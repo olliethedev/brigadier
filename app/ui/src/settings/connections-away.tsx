@@ -12,6 +12,7 @@ import { UsageBar } from "../components/usage-bar";
 import { run } from "../onboarding/api";
 import { MAC } from "../onboarding/parts";
 import { useSave } from "./general";
+import { LicenceRows } from "./licence";
 import { SettingsSection } from "./parts";
 
 /** `remote status`'s relay: what is chosen, the address the gateway was given, and how its socket is. `closed` is null until it closes once; `usage` until the relay first says it. */
@@ -125,7 +126,7 @@ export function AwaySection({ relay, push, tailscale, load, offline }: { relay: 
           <Segmented label={REACH_WORDS.route} value={mode} options={MODES} disabled={busy || offline} onChange={choose} />
         </SettingsRow>
         {shown && relay.usage && <UsageRow usage={relay.usage} />}
-        {/* licence */}
+        {picked === null && relay.mode === "hosted" && <LicenceRows offline={offline} />}
         <SettingsRow
           label="Notifications"
           description="Paired phones hear when a session needs you or is done, also with the relay off. Only your phone can read them."
