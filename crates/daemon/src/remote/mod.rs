@@ -254,9 +254,10 @@ pub(super) fn cli(data: &Path, args: &[String]) -> Value {
         }
     }
     let answer = pair::cli(data, args);
-    // Allow connections off: the rule the page added goes too, the owner saying yes again.
+    // Allow connections off: the rule the page added goes too, in whatever state, the owner saying
+    // yes again.
     #[cfg(windows)]
-    if args.len() == 2 && args[1] == "off" && answer["ok"] == true && firewall::allowed() {
+    if args.len() == 2 && args[1] == "off" && answer["ok"] == true && firewall::present() {
         let done = firewall::remove();
         STATE.lock().unwrap().firewall = Some(firewall::allowed());
         if let Err(e) = done {

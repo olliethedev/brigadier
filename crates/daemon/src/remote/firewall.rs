@@ -51,6 +51,18 @@ pub(super) fn allowed() -> bool {
     (String::from_utf8_lossy(&out.stdout).lines()).any(|p| p.trim().to_lowercase() == package)
 }
 
+/// Whether a rule of Brigadier's name is there at all, enabled or not: Off takes it away even when
+/// the owner turned it off or changed it in Windows' own settings.
+pub(super) fn present() -> bool {
+    let script = format!(
+        "if (Get-NetFirewallRule -DisplayName '{RULE}' -ErrorAction SilentlyContinue) {{ exit 0 }}; exit 1"
+    );
+    brigadier_frames::spawn::windowless(shell())
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
 fn shell() -> PathBuf {
     system(r"WindowsPowerShell\v1.0\powershell.exe")
 }
