@@ -403,6 +403,13 @@ fn edit(
         };
         let temp = temp(&e.file, &new)?;
         if read(&e.file)? == text {
+            // Windows shares a file with the accounts' homes by hard link (port.md), which a
+            // rename would cut, leaving each account its own copy: written in place there instead.
+            #[cfg(windows)]
+            if crate::os::linked(&e.file) {
+                let _ = fs::remove_file(&temp);
+                return fs::write(&e.file, &new);
+            }
             return fs::rename(&temp, &e.file).inspect_err(|_| drop(fs::remove_file(&temp)));
         }
         let _ = fs::remove_file(&temp);

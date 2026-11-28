@@ -45,6 +45,15 @@ pub fn open_id(file: &File) -> Option<(u64, u64)> {
     Some((u64::from(i.dwVolumeSerialNumber), index))
 }
 
+/// Whether the file at `path` has more than one name (a hard link into an account home).
+#[cfg(windows)]
+pub fn linked(path: &Path) -> bool {
+    File::open(path)
+        .ok()
+        .and_then(|f| info(&f))
+        .is_some_and(|i| i.nNumberOfLinks > 1)
+}
+
 #[cfg(windows)]
 fn info(
     file: &File,
