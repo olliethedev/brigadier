@@ -30,6 +30,11 @@ pub(super) fn keep_check(data: &Path, a: &dyn Adapter, cwd: &Path, out: &Value) 
         .unwrap_or_else(|| json!({}));
     if let (Some(map), Some(raw)) = (all.as_object_mut(), cwd.to_str()) {
         let cwd = core::checked::key(cwd);
+        // Keys an older build's canonicalize left `\\?\` on (port.md).
+        *map = std::mem::take(map)
+            .into_iter()
+            .map(|(k, v)| (brigadier_frames::plain(&k), v))
+            .collect();
         // A deleted session's folder goes with it, under either form of the sessions root.
         let own = data.join("sessions");
         let real = PathBuf::from(core::checked::key(data)).join("sessions");

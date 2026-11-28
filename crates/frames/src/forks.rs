@@ -343,7 +343,7 @@ pub fn read(dir: &Path) -> Vec<(i32, u64)> {
         return vec![];
     }
     let mut lines = whole.lines();
-    if lines.next() != Some(here(dir).as_str()) {
+    if lines.next().map(crate::plain) != Some(here(dir)) {
         return vec![];
     }
     (lines.filter_map(|l| l.split_once(' ')))

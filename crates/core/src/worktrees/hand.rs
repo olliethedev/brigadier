@@ -11,6 +11,13 @@ pub fn folder(dir: &Path) -> Option<PathBuf> {
     read(dir).ok().flatten()?.path.map(PathBuf::from)
 }
 
+/// A record's paths without the `\\?\` an older build's canonicalize left on them (port.md).
+pub(super) fn plain(mut owned: Owned) -> Owned {
+    owned.repo = brigadier_frames::plain(&owned.repo);
+    owned.path = owned.path.as_deref().map(brigadier_frames::plain);
+    owned
+}
+
 /// Marks the folder of a deleted session that still holds a worktree another session uses: not
 /// a session any more, removed with that worktree [D35, D1080].
 pub const RETAINED: &str = "retained";

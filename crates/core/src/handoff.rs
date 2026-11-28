@@ -259,7 +259,8 @@ pub fn build(
 
     let newest = p.entries.iter().rev().find(|e| said(e));
     // A fork in a folder of its own: the record's paths are the source's (O50).
-    let was = crate::fork::record(&spec.dir).and_then(|r| r["cwd"].as_str().map(String::from));
+    let was =
+        crate::fork::record(&spec.dir).and_then(|r| r["cwd"].as_str().map(brigadier_frames::plain));
     let was = was.filter(|w| *w != spec.cwd);
     if let Some(w) = &was {
         out += &format!(

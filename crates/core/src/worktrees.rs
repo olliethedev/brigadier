@@ -133,7 +133,9 @@ pub fn lock(dir: &Path) -> io::Result<File> {
 
 fn read(dir: &Path) -> io::Result<Option<Owned>> {
     match fs::read(dir.join(RECORD)) {
-        Ok(bytes) => Ok(Some(branch::settled(serde_json::from_slice(&bytes)?))),
+        Ok(bytes) => Ok(Some(branch::settled(hand::plain(serde_json::from_slice(
+            &bytes,
+        )?)))),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }

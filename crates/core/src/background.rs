@@ -57,7 +57,7 @@ impl Marks {
                 let name = format!("{}=", crate::agent::SESSION);
                 env.iter()
                     .find_map(|v| v.strip_prefix(&name))
-                    .map(Into::into)
+                    .map(brigadier_frames::plain)
             });
             if mark.is_some() || now.saturating_sub(p.start_us) > SETTLED_US {
                 self.of.insert(key, mark);
@@ -143,7 +143,7 @@ fn of(dir: &Path, fold: &Fold, all: &[Proc], fresh: Duration, links: &mut Links)
     }
     // Only spawned for this folder: a copied log names another's [D220].
     let here = brigadier_frames::canonical(dir).unwrap_or_else(|_| dir.into());
-    let own = |g: &&(i32, u64, String)| here.to_str() == Some(g.2.as_str());
+    let own = |g: &&(i32, u64, String)| here.to_str() == Some(&brigadier_frames::plain(&g.2));
     let Some(first) = fold.groups.iter().filter(own).map(|g| g.1).min() else {
         return vec![];
     };

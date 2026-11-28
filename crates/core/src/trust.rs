@@ -69,7 +69,16 @@ fn err<T>(m: String) -> io::Result<T> {
 
 fn load(data: &Path) -> io::Result<Records> {
     match fs::read(data.join("trust.json")) {
-        Ok(b) => Ok(serde_json::from_slice(&b)?),
+        Ok(b) => {
+            let mut records: Records = serde_json::from_slice(&b)?;
+            // Files an older build's canonicalize left `\\?\` on (port.md): the keys stay, as written.
+            for e in records.values_mut().flatten() {
+                if let Some(f) = e.file.to_str() {
+                    e.file = brigadier_frames::plain(f).into();
+                }
+            }
+            Ok(records)
+        }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Records::new()),
         Err(e) => Err(e),
     }

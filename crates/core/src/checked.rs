@@ -30,7 +30,11 @@ pub fn key(cwd: &Path) -> String {
 /// kept before keys were canonical).
 pub fn saved(data: &Path, agent: &str, cwd: &Path) -> Option<Value> {
     let path = data.join("agents").join(format!("{agent}.json"));
-    let all: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+    let all: serde_json::Map<String, Value> = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+    // Keys an older build's canonicalize left `\\?\` on (port.md).
+    let all: serde_json::Map<_, _> = (all.into_iter())
+        .map(|(k, v)| (brigadier_frames::plain(&k), v))
+        .collect();
     let at = |k: &str| all.get(k).filter(|v| v.is_object()).cloned();
     at(&key(cwd)).or_else(|| at(cwd.to_str()?))
 }

@@ -132,8 +132,8 @@ pub fn settle(
     let data = match failed {
         Some(why) => serde_json::json!({"event": "summary", "turn": turn, "failed": why}),
         None => {
-            let was =
-                crate::fork::record(&spec.dir).and_then(|r| r["cwd"].as_str().map(String::from));
+            let was = crate::fork::record(&spec.dir)
+                .and_then(|r| r["cwd"].as_str().map(brigadier_frames::plain));
             let was = was.filter(|w| *w != spec.cwd);
             let text = reply.trim_end();
             // A second walk, each item's words looked through for the quotes and let go.

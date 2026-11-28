@@ -91,7 +91,7 @@ impl Runner {
                 log::INTENT => drop(v["cid"].as_str().map(|c| cids.insert(c.to_string(), false))),
                 log::DELIVERED => drop(v["cid"].as_str().map(|c| cids.insert(c.to_string(), true))),
                 // Only groups spawned for this folder: a copied log names another's live ones [D220].
-                log::SPAWNED if v["dir"].as_str() == here.to_str() => {
+                log::SPAWNED if v["dir"].as_str().map(crate::plain).as_deref() == here.to_str() => {
                     groups.push((
                         v["pgid"].as_i64().unwrap_or(0) as i32,
                         v["start_us"].as_u64().unwrap_or(0),

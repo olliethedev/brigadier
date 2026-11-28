@@ -452,7 +452,7 @@ pub fn sweep(f: &Fold, dir: &Path) -> usize {
     let here = brigadier_frames::canonical(dir).unwrap_or_else(|_| dir.into());
     fold::live_groups(f, &procs::all())
         .iter()
-        .filter(|g| here.to_str() == Some(g.2.as_str()))
+        .filter(|g| here.to_str() == Some(&brigadier_frames::plain(&g.2)))
         .map(|&&(g, s, _)| procs::kill_group(g, s))
         .sum()
 }
