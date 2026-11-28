@@ -13,6 +13,8 @@ mod bridge;
 mod container;
 mod devices;
 mod files;
+#[cfg(windows)]
+mod firewall;
 mod fresh;
 mod gateway;
 mod link;
@@ -60,6 +62,8 @@ struct State {
     warning: Option<&'static str>,
     /// Why the gateway last failed to start, for Connections' one line.
     unable: Option<String>,
+    /// Windows: whether Windows Firewall lets phones in (`firewall`); None elsewhere.
+    firewall: Option<bool>,
     sessions: HashMap<String, devices::Session>,
     relay: relay::Relay,
     push: push::Push,
@@ -105,6 +109,8 @@ pub(super) struct Remote {
 impl Remote {
     pub(super) fn pass(&mut self, data: &Path, rows: &BTreeMap<String, Value>) {
         pair::forget_again(&mut STATE.lock().unwrap(), data);
+        #[cfg(windows)]
+        bonjour::reap();
         // Before the gateway is looked at, so notices that came while it was down are no news later.
         if enabled() {
             push::pass(&mut STATE.lock().unwrap(), data, rows);
@@ -127,8 +133,14 @@ impl Remote {
             route::pass(&mut s);
             relay::pass(&mut s, data);
             let open = s.offer.as_ref().is_some_and(pair::Offer::open);
-            if open != running.open {
-                running.bonjour.update(&bonjour::txt(&s.public, open));
+            // One that didn't take is tried again next pass, whatever the offer.
+            #[cfg(windows)]
+            let lost = running.bonjour.wanted();
+            #[cfg(not(windows))]
+            let lost = false;
+            if (open != running.open || lost)
+                && running.bonjour.update(&bonjour::txt(&s.public, open))
+            {
                 running.open = open;
             }
         }
@@ -146,7 +158,14 @@ impl Remote {
         match started {
             Ok(started) => {
                 GATEWAY.store(started.pid(), Ordering::SeqCst);
-                STATE.lock().unwrap().unable = None;
+                // Read before the lock: netsh takes a moment.
+                #[cfg(windows)]
+                let firewall = Some(firewall::allowed());
+                #[cfg(not(windows))]
+                let firewall = None;
+                let mut s = STATE.lock().unwrap();
+                (s.unable, s.firewall) = (None, firewall);
+                drop(s);
                 self.gateway = Some(started);
             }
             Err(e) => {
@@ -210,5 +229,15 @@ fn name() -> String {
 
 /// The app's `remote …` commands (Settings › Connections).
 pub(super) fn cli(data: &Path, args: &[String]) -> Value {
+    // Off the remote state's lock: it waits for the owner's answer to Windows' prompt.
+    #[cfg(windows)]
+    if args.len() == 2 && args[1] == "firewall" {
+        let done = firewall::allow();
+        STATE.lock().unwrap().firewall = Some(firewall::allowed());
+        return match done {
+            Ok(()) => serde_json::json!({"ok": true}),
+            Err(e) => serde_json::json!({"ok": false, "error": e}),
+        };
+    }
     pair::cli(data, args)
 }

@@ -43,6 +43,8 @@ type Status = {
   relay: Relay;
   push: Push;
   tailscale: Tailscale;
+  /** Windows: whether Windows Firewall lets phones in to the gateway; null elsewhere, or before it first starts. */
+  firewall: boolean | null;
 };
 
 /** Where Add is: the card, the Allow question, the QR, the "You're connected" card. The check is the daemon's `pending`. */
@@ -85,6 +87,13 @@ export function ConnectionsPage() {
   const [revoked, setRevoked] = useState<ReadonlySet<string>>(new Set());
   const save = useSave();
   const awakeSave = useSave();
+  const firewallSave = useSave();
+  // Windows' prompt is up until it is answered: one at a time.
+  const [asking, setAsking] = useState(false);
+  const allowFirewall = () => {
+    setAsking(true);
+    firewallSave.run(() => remote("firewall").then(load).finally(() => setAsking(false)));
+  };
   // Polls, refreshes and reloads overlap: a reply older than one already shown is dropped.
   const asked = useRef(0);
   const shown = useRef(0);
@@ -155,7 +164,13 @@ export function ConnectionsPage() {
             >
               <Switch aria-label={CONNECTIONS_ROWS.allow.label} checked={on} disabled={wanted !== null} onCheckedChange={allow} />
             </SettingsRow>
-            {/* windows firewall */}
+            {status.firewall === false && (
+              <SettingsRow label={REACH_WORDS.firewall} description={REACH_WORDS.firewallLine} error={firewallSave.error}>
+                <Button size="sm" variant="secondary" disabled={asking} onClick={allowFirewall}>
+                  {REACH_WORDS.firewallAllow}
+                </Button>
+              </SettingsRow>
+            )}
           </SettingsCard>
         )}
       </SettingsSection>

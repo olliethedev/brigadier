@@ -116,9 +116,9 @@ pub(in super::super) fn register(port: u16, txt: &[u8]) -> io::Result<Registrati
 }
 
 impl Registration {
-    pub(in super::super) fn update(&self, txt: &[u8]) {
+    pub(in super::super) fn update(&self, txt: &[u8]) -> bool {
         let Some((conn, group, name)) = &self.0 else {
-            return;
+            return true;
         };
         let args = (
             ANY,
@@ -129,9 +129,11 @@ impl Registration {
             "",
             entries(txt),
         );
-        if let Err(e) = call(conn, group, GROUP, "UpdateServiceTxt", &args) {
+        let updated = call(conn, group, GROUP, "UpdateServiceTxt", &args);
+        if let Err(e) = &updated {
             eprintln!("brigadierd: the announce's record: {e}");
         }
+        updated.is_ok()
     }
 }
 

@@ -22,10 +22,13 @@ unsafe extern "C" {
 #[cfg(target_os = "macos")]
 const UTF8: u32 = 0x0800_0100;
 
-/// Not on macOS or Linux yet: the phone never keeps the computer awake there.
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+/// Windows: on mains, or with no battery of its own (a desktop).
+#[cfg(windows)]
 pub(super) fn plugged_in() -> bool {
-    false
+    use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    let mut power: SYSTEM_POWER_STATUS = unsafe { std::mem::zeroed() };
+    let read = unsafe { GetSystemPowerStatus(&mut power) } != 0;
+    read && (power.ACLineStatus == 1 || power.BatteryFlag == 128)
 }
 
 /// Linux: an external supply online (mains, USB of any kind, wireless), or no battery of the
@@ -56,9 +59,22 @@ pub(super) fn plugged_in() -> bool {
 
 /// Seconds since the owner last typed or moved the pointer, or None where this can't be read
 /// (push then always goes, and Connections says so) [beat-competitors D113 D132].
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 pub(super) fn idle() -> Option<f64> {
     Some(brigadier::computer::idle(brigadier::computer::ANY)).filter(|s| *s < f64::MAX)
+}
+
+/// Windows: the last input in this daemon's session (none read in a service's: push then always goes).
+#[cfg(windows)]
+pub(super) fn idle() -> Option<f64> {
+    use windows_sys::Win32::System::SystemInformation::GetTickCount;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut last = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    (unsafe { GetLastInputInfo(&mut last) } != 0)
+        .then(|| f64::from(unsafe { GetTickCount() }.wrapping_sub(last.dwTime)) / 1000.0)
 }
 
 /// Linux: GNOME's idle monitor, else the freedesktop screensaver's (KDE and others), on the

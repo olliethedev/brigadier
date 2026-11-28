@@ -71,5 +71,8 @@ export const REACH_WORDS = {
   tailscaleSignIn: "Open Tailscale and sign in, here and on your phone, to the same tailnet.",
   getTailscale: "Get Tailscale",
   notLearned: (phone: string) => `Open Brigadier on ${phone} once on this Wi-Fi so it learns the way in from away.`,
+  firewall: "Windows Firewall",
+  firewallLine: "Phones on this Wi-Fi and on your tailnet can't reach this computer until you allow it once. Brigadier's relay works without it.",
+  firewallAllow: "Allow",
   can: (powers: readonly string[]) => (powers.length ? `Can also: ${powers.join(", ")}` : "Sessions only"),
 } as const;

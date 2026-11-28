@@ -2,7 +2,7 @@
 //! `dns_sd.h`), only while the gateway runs. Dropping the registration takes the Mac off. Its TXT
 //! carries `v` (the pairing version), `pk` (the Mac's Noise key, base64url) and `o=1` while an
 //! offer is open, so a phone with only the typed code finds the Mac (remote design §4 "Typed code").
-//! On Linux Avahi announces it (`avahi.rs`).
+//! On Linux Avahi announces it (`avahi.rs`), on Windows its own DNS-SD (`dnssd.rs`).
 
 #![cfg_attr(not(target_os = "macos"), allow(dead_code, unused_imports))]
 
@@ -11,6 +11,11 @@
 mod avahi;
 #[cfg(target_os = "linux")]
 pub(super) use avahi::{Registration, announced, register};
+#[cfg(windows)]
+#[path = "dnssd.rs"]
+mod dnssd;
+#[cfg(windows)]
+pub(super) use dnssd::{Registration, announced, reap, register};
 
 use std::ffi::{c_char, c_void};
 use std::io;
@@ -43,17 +48,17 @@ unsafe extern "C" {
     fn DNSServiceRefDeallocate(sd_ref: *mut c_void);
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 pub(super) struct Registration(*mut c_void);
 
 // Only ever deallocated, once, by its owner.
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 unsafe impl Send for Registration {}
 
 /// Whether this network is told of the computer (always while the gateway runs, on macOS).
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 pub(super) fn announced() -> bool {
-    cfg!(target_os = "macos")
+    true
 }
 
 /// The TXT record: each entry its length byte, then `key=value`.
@@ -70,12 +75,6 @@ pub(super) fn txt(public: &[u8], open: bool) -> Vec<u8> {
         out.extend(entry.as_bytes());
     }
     out
-}
-
-/// Not announced: the QR carries the address, and the typed code goes through the relay.
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub(super) fn register(_port: u16, _txt: &[u8]) -> io::Result<Registration> {
-    Ok(Registration(ptr::null_mut()))
 }
 
 /// Announces `port` under the Mac's own name, on every interface.
@@ -106,26 +105,19 @@ pub(super) fn register(port: u16, txt: &[u8]) -> io::Result<Registration> {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 impl Registration {
-    /// Replaces the TXT record (a null record names the registration's own).
-    pub(super) fn update(&self, txt: &[u8]) {
-        #[cfg(target_os = "macos")]
+    /// Replaces the TXT record (a null record names the registration's own); false if it didn't.
+    pub(super) fn update(&self, txt: &[u8]) -> bool {
         let len = txt.len() as u16;
-        #[cfg(target_os = "macos")]
-        unsafe {
-            DNSServiceUpdateRecord(self.0, ptr::null_mut(), 0, len, txt.as_ptr().cast(), 0)
-        };
-        let _ = txt;
+        let t = txt.as_ptr().cast();
+        unsafe { DNSServiceUpdateRecord(self.0, ptr::null_mut(), 0, len, t, 0) == 0 }
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 impl Drop for Registration {
     fn drop(&mut self) {
-        #[cfg(target_os = "macos")]
-        unsafe {
-            DNSServiceRefDeallocate(self.0)
-        };
+        unsafe { DNSServiceRefDeallocate(self.0) };
     }
 }
