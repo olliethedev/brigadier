@@ -210,6 +210,7 @@ pub(super) fn browse(cx: &Ctx, req: &Value) -> Value {
         Err(e) => return json!({"ok": false, "error": e.to_string()}),
     };
     let data = brigadier_frames::canonical(cx.data).unwrap_or_else(|_| cx.data.into());
+    let data_id = id(&data);
     let mut entries: Vec<(bool, String, PathBuf)> = vec![];
     let mut cut = false;
     for (n, entry) in read.flatten().enumerate() {
@@ -229,10 +230,14 @@ pub(super) fn browse(cx: &Ctx, req: &Value) -> Value {
             true => brigadier_frames::canonical(entry.path()).ok(),
             false => Some(entry.path()),
         };
-        // A link into the data folder is left out, as the folder itself is.
-        // One not in UTF-8 can't go in the answer.
-        let path = path
-            .filter(|p| !name.starts_with('.') && !p.starts_with(&data) && p.to_str().is_some());
+        // The data folder is left out by the file itself (a share's name for it too), and a link
+        // into it; `dir` passed `resolve`, so a plain entry is in it only by being it. One not
+        // in UTF-8 can't go in the answer.
+        let data_here = |p: &PathBuf| match kind.is_symlink() {
+            true => in_dir(p, &data),
+            false => data_id.zip(id(p)).is_none_or(|(d, it)| d == it),
+        };
+        let path = path.filter(|p| !name.starts_with('.') && !data_here(p) && p.to_str().is_some());
         if let Some(path) = path {
             entries.push((!path.is_dir(), name, path));
         }
