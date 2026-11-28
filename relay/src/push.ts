@@ -1,8 +1,8 @@
 import { type Env, unb64, utf8 } from "./wire";
 
-// Shown only where the phone's extension doesn't run; app/shared/away.ts's pushWords().fallback, macOS's (the relay
+// Shown only where the phone's extension doesn't run; app/shared/away.ts's pushWords(false).fallback (the relay
 // doesn't know the computer's system), copied as the relay imports nothing.
-const FALLBACK = "Your Mac needs you";
+const FALLBACK = "Your computer needs you";
 const TOPIC = "sh.brigadier.mobile";
 // APNs' limit on a notification's payload.
 const MAX = 4096;
