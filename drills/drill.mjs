@@ -964,28 +964,33 @@ async function scale() {
   // The first start includes any owner start-up over the 100 big sessions (B folds them all).
   r.first_start_ms = Math.round(cli(['start', ids[0], '--backend', 'fake', '--cwd', TMP, ...fakeOpts()]).ms)
   for (const id of ids.slice(1)) startFake(id)
-  for (const id of ids) cli(['send', id, `${cid()} tree:600`])
+  // Half stay mid-turn as busy neighbours; the timed sends go to the idle half, which answers at once:
+  // a message sent into a turn waits its agent's confirm window (10 s on the fake), not Brigadier [D199].
+  const busy = ids.slice(0, live / 2), timed = ids.slice(live / 2)
+  for (const id of busy) cli(['send', id, `${cid()} tree:600`])
   const t0 = now()
   const rebuild = low(5, `${BIN}/brigadier`, ['index', '--cold'], { env: { ...process.env, BRIGADIER_DATA: DATA }, stdio: ['ignore', 'pipe', 'ignore'] })
   let rebuildOut = ''
   rebuild.stdout.on('data', (d) => { rebuildOut += d })
   const done = new Promise((res) => rebuild.on('exit', res))
-  const lat = { send: [], status: [] }
+  const lat = { send: [], status: [], results: {} }
   let finished = false
   done.then(() => { finished = true })
   // The rebuild's peak memory, sampled each round (proposed, D176): flat in the logs' size since the fix.
   let peak = 0
   while (!finished) {
     if (!WIN) peak = Math.max(peak, +spawnSync('ps', ['-o', 'rss=', '-p', String(rebuild.pid)], { encoding: 'utf8' }).stdout.trim() || 0)
-    const id = ids[lat.send.length % live]
+    const id = timed[lat.send.length % timed.length]
     lat.status.push(cli(['status', id]).ms)
-    lat.send.push(cli(['send', id, `${cid()} say:1`]).ms)
+    const sent = cli(['send', id, `${cid()} say:1`])
+    lat.send.push(sent.ms)
+    lat.results[sent.out.result ?? 'none'] = (lat.results[sent.out.result ?? 'none'] ?? 0) + 1
     await sleep(50)
   }
   r.index_rebuild_cold_ms = now() - t0
   r.index_rebuild_cold_out = JSON.parse(rebuildOut.trim() || '{}')
   r.index_rebuild_peak_rss_mb = WIN ? null : Math.round(peak / 1024)
-  r.latency_during_rebuild = { send_p50: pct(lat.send, 0.5), send_p99: pct(lat.send, 0.99), status_p50: pct(lat.status, 0.5), status_p99: pct(lat.status, 0.99), n: lat.send.length }
+  r.latency_during_rebuild = { send_p50: pct(lat.send, 0.5), send_p99: pct(lat.send, 0.99), status_p50: pct(lat.status, 0.5), status_p99: pct(lat.status, 0.99), n: lat.send.length, results: lat.results }
   r.index_rebuild_warm = cli(['index'], {}, 600000).out
   // Memory per idle owner.
   for (const id of ids) cli(['stop', id])
