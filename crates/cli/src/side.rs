@@ -38,6 +38,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     if let Some(done) = done {
         return Ok(reply(target, &done));
     }
+    // `--kept`: the intent a paired phone's gateway checked, run only if still the one logged.
+    if flag(args, "--kept")
+        .is_some_and(|k| serde_json::to_string(&intent).ok().as_deref() != Some(k))
+    {
+        return Err(io::Error::other("This start changed since it was checked."));
+    }
     owner::ensure(data, &src)?;
     let note = |data_: Value| owner::call(data, source, json!({"op": "note", "data": data_}));
     // A replay keeps the logged command id and text: the log holds the operation.
@@ -164,6 +170,12 @@ pub(crate) fn next_run(src: &Spec, f: &Fold) -> Spec {
     }
     run.backend = backend;
     run
+}
+
+/// The intent a run of `side <source> <target>` would replay, its parts in place of any given: a
+/// paired phone's gateway checks them and passes it back as `--kept` [beat-competitors D51].
+pub fn kept(data: &Path, source: &str, target: &str) -> io::Result<Option<Value>> {
+    Ok(records(&core::load(data, source)?.dir, target)?.0)
 }
 
 /// The operation's intent and result notes in the source's log, by target id.

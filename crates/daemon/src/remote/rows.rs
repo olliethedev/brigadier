@@ -7,7 +7,7 @@
 
 use super::allow::{Ctx, Fail, Flags, REFUSED, draft_target, ids, json_of, number, plain, words};
 use super::fresh::{self, Need};
-use super::paths::{has_files, outside, parts};
+use super::paths::{outside, parts};
 use super::{devices, powers};
 use brigadier_core::git::{self, Target, files};
 use brigadier_core::{projects, worktrees};
@@ -248,18 +248,15 @@ pub(super) fn row(
             cx.visible(a(1)?)?;
             plain(a(2)?)?;
             *need = fresh::signed(args);
+            let mut given = None;
             if n > 3 {
                 let f = Flags::parse(rest(3), &SIDE)?;
                 words(f.get("--text").ok_or(REFUSED)?)?;
                 plain(f.get("--cid").ok_or(REFUSED)?)?;
                 f.get("--qid").map(plain).transpose()?;
-                // No Mac path: a replay (`side <src> <new>`) runs the parts kept, signed alone.
-                if let Some(p) = f.get("--parts")
-                    && (parts(cx, Some(a(1)?), p)? || has_files(p)?)
-                {
-                    return Err(REFUSED);
-                }
+                given = f.get("--parts").map(String::from);
             }
+            super::paths::side(cx, args, given.as_deref())?;
         }
         "fork" => {
             cx.visible(a(1)?)?;

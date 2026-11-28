@@ -96,12 +96,40 @@ pub(super) fn kept(cx: &Ctx, session: &str, op: &[String]) -> Result<bool, Fail>
     Ok(wide)
 }
 
+/// `side <src> <new> [--parts P]`: refused if the parts carry a Mac path or the Mac's files, the
+/// phone's own or those already logged for `new`, which a replay runs in their place unshown. The
+/// intent checked goes on as `--kept`: the CLI runs only that one, under its lock.
+pub(super) fn side(cx: &Ctx, args: &mut Vec<String>, given: Option<&str>) -> Result<(), Fail> {
+    let (src, new) = (args[1].clone(), args[2].clone());
+    let intent = brigadier::side_kept(cx.data, &src, &new).map_err(|_| REFUSED)?;
+    // A start that fails deletes its target: with none logged, never a session already there.
+    if intent.is_none() && brigadier_core::session_dir(cx.data, &new).exists() {
+        return Err(REFUSED);
+    }
+    // An object or none: a message's parts get its files set.
+    let bad = |p: &str| -> Result<bool, Fail> {
+        let shape = json_of(p).is_ok_and(|v| v.is_null() || v.is_object());
+        Ok(!shape || parts(cx, Some(&src), p)? || has_files(p)?)
+    };
+    let kept = intent.as_ref().map(|i| i["parts"].to_string());
+    // Any answer about a logged part is a plain refusal: its path's resolved form is never said.
+    if given.map(bad).transpose()? == Some(true) || kept.is_some_and(|p| bad(&p) != Ok(false)) {
+        return Err(REFUSED);
+    }
+    args.extend(["--kept".into(), json!(intent).to_string()]);
+    Ok(())
+}
+
 /// Whether `--parts` carries files: taken from the Mac's own draft by a command with no slot.
 pub(super) fn has_files(raw: &str) -> Result<bool, Fail> {
     let p = json_of(raw)?;
+    // Any part's `attachmentId` or note `kept` is taken as a file (`message::ids`, `notes::kept`).
     Ok(p["attachmentIds"].as_array().is_some_and(|a| !a.is_empty())
-        || (p["parts"].as_array().into_iter().flatten())
-            .any(|x| matches!(x["kind"].as_str(), Some("image" | "paste"))))
+        || (p["parts"].as_array().into_iter().flatten()).any(|x| {
+            matches!(x["kind"].as_str(), Some("image" | "paste"))
+                || !x["attachmentId"].is_null()
+                || !x["kept"].is_null()
+        }))
 }
 
 /// `browse {path}`: a Mac folder's entries for the phone's file browser, power (e) on: `~`, `~/…`
