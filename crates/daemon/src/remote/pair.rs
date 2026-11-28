@@ -265,7 +265,7 @@ fn status(s: &State, data: &Path) -> Value {
         "offer": s.offer.as_ref().filter(|o| o.open()).map(|o| shown(s, o)),
         "pending": pending, "warning": s.warning, "unable": s.unable, "devices": devices, "awake": awake_asked(data),
         "relay": super::relay::shown(s, data), "push": super::push::shown(s, data),
-        "tailscale": super::route::tailscale()})
+        "tailscale": super::route::tailscale(), "announced": s.live.is_some() && super::bonjour::announced()})
 }
 
 pub(super) fn awake_asked(data: &Path) -> bool {

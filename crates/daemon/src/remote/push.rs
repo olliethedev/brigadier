@@ -55,7 +55,7 @@ pub(super) fn set(data: &Path, args: &[String]) -> Value {
 }
 
 pub(super) fn shown(s: &State, data: &Path) -> Value {
-    json!({"on": on(data), "last": s.push.last})
+    json!({"on": on(data), "last": s.push.last, "knows_away": super::power::idle().is_some()})
 }
 
 /// The `push` row: `{id, op, n, token}`, `n` the phone's notification key (X25519, base64) and
@@ -178,10 +178,10 @@ fn sender() -> Option<String> {
     relay::fits(&url).then_some(url)
 }
 
-/// Nothing goes while the owner is at the Mac (design §4). A debug build's demo may say away.
+/// Nothing goes while the owner is at the computer (design §4), where that can be read. A debug build's demo may say away.
 fn away() -> bool {
     let said = relay::dev() && std::env::var_os("BRIGADIER_PUSH_AWAY").is_some_and(|v| v == "1");
-    said || brigadier::computer::idle(brigadier::computer::ANY) >= AWAY_S
+    said || super::power::idle().is_none_or(|s| s >= AWAY_S)
 }
 
 /// The gateway's answer for one push: the sender's `{"t":"pushed","status"}`, or `code` when its

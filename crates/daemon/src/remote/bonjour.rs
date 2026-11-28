@@ -2,8 +2,15 @@
 //! `dns_sd.h`), only while the gateway runs. Dropping the registration takes the Mac off. Its TXT
 //! carries `v` (the pairing version), `pk` (the Mac's Noise key, base64url) and `o=1` while an
 //! offer is open, so a phone with only the typed code finds the Mac (remote design §4 "Typed code").
+//! On Linux Avahi announces it (`avahi.rs`).
 
 #![cfg_attr(not(target_os = "macos"), allow(dead_code, unused_imports))]
+
+#[cfg(target_os = "linux")]
+#[path = "avahi.rs"]
+mod avahi;
+#[cfg(target_os = "linux")]
+pub(super) use avahi::{Registration, announced, register};
 
 use std::ffi::{c_char, c_void};
 use std::io;
@@ -36,10 +43,18 @@ unsafe extern "C" {
     fn DNSServiceRefDeallocate(sd_ref: *mut c_void);
 }
 
+#[cfg(not(target_os = "linux"))]
 pub(super) struct Registration(*mut c_void);
 
 // Only ever deallocated, once, by its owner.
+#[cfg(not(target_os = "linux"))]
 unsafe impl Send for Registration {}
+
+/// Whether this network is told of the computer (always while the gateway runs, on macOS).
+#[cfg(not(target_os = "linux"))]
+pub(super) fn announced() -> bool {
+    cfg!(target_os = "macos")
+}
 
 /// The TXT record: each entry its length byte, then `key=value`.
 pub(super) fn txt(public: &[u8], open: bool) -> Vec<u8> {
@@ -57,9 +72,8 @@ pub(super) fn txt(public: &[u8], open: bool) -> Vec<u8> {
     out
 }
 
-/// Not announced off macOS: the QR carries the address, and the typed code goes through the relay.
-// shortcut: no announce on Linux yet; Avahi comes next (phase 11 L2).
-#[cfg(not(target_os = "macos"))]
+/// Not announced: the QR carries the address, and the typed code goes through the relay.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(super) fn register(_port: u16, _txt: &[u8]) -> io::Result<Registration> {
     Ok(Registration(ptr::null_mut()))
 }
@@ -92,6 +106,7 @@ pub(super) fn register(port: u16, txt: &[u8]) -> io::Result<Registration> {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 impl Registration {
     /// Replaces the TXT record (a null record names the registration's own).
     pub(super) fn update(&self, txt: &[u8]) {
@@ -105,6 +120,7 @@ impl Registration {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 impl Drop for Registration {
     fn drop(&mut self) {
         #[cfg(target_os = "macos")]

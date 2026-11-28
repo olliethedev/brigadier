@@ -1,6 +1,6 @@
 //! Whether the Mac runs on mains power, read from IOKit for the phone's Keep this Mac awake
 //! (remote design §4.6). Read each pass, so no `pmset` runs every tick. A Mac with no battery
-//! reports mains power.
+//! reports mains power. Also how long the owner has been away from it, for push.
 
 #[cfg(target_os = "macos")]
 use std::ffi::{CStr, c_char, c_void};
@@ -22,10 +22,98 @@ unsafe extern "C" {
 #[cfg(target_os = "macos")]
 const UTF8: u32 = 0x0800_0100;
 
-/// Remote access stays macOS's (proposed): elsewhere the phone never keeps the computer awake.
-#[cfg(not(target_os = "macos"))]
+/// Not on macOS or Linux yet: the phone never keeps the computer awake there.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(super) fn plugged_in() -> bool {
     false
+}
+
+/// Linux: an external supply online (mains, USB of any kind, wireless), or no battery of the
+/// computer's own at all (a desktop, a VM; a mouse's battery is the device's, not the computer's).
+#[cfg(target_os = "linux")]
+pub(super) fn plugged_in() -> bool {
+    let read =
+        |p: &std::path::Path, f: &str| std::fs::read_to_string(p.join(f)).unwrap_or_default();
+    let Ok(all) = std::fs::read_dir("/sys/class/power_supply") else {
+        return true;
+    };
+    let mut battery = false;
+    for supply in all.flatten().map(|e| e.path()) {
+        let kind = read(&supply, "type");
+        match kind.trim() {
+            "Battery" => battery |= read(&supply, "scope").trim() != "Device",
+            k if (k == "Mains" || k == "Wireless" || k.starts_with("USB"))
+                && read(&supply, "online").trim() == "1" =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+    }
+    !battery
+}
+
+/// Seconds since the owner last typed or moved the pointer, or None where this can't be read
+/// (push then always goes, and Connections says so) [beat-competitors D113 D132].
+#[cfg(not(target_os = "linux"))]
+pub(super) fn idle() -> Option<f64> {
+    Some(brigadier::computer::idle(brigadier::computer::ANY)).filter(|s| *s < f64::MAX)
+}
+
+/// Linux: GNOME's idle monitor, else the freedesktop screensaver's (KDE and others), on the
+/// session bus, sampled every 10 s off the remote state's lock (a stuck desktop service holds up
+/// nothing) and counted on from the last sample.
+#[cfg(target_os = "linux")]
+pub(super) fn idle() -> Option<f64> {
+    use std::sync::{Mutex, Once};
+    use std::time::{Duration, Instant};
+    static SEEN: Mutex<Option<(f64, Instant)>> = Mutex::new(None);
+    static SAMPLER: Once = Once::new();
+    SAMPLER.call_once(|| {
+        std::thread::spawn(|| {
+            let mut conn = None;
+            loop {
+                let seen = sample(&mut conn).map(|s| (s, Instant::now()));
+                *SEEN.lock().unwrap() = seen;
+                std::thread::sleep(Duration::from_secs(10));
+            }
+        });
+    });
+    let (idle, at) = (*SEEN.lock().unwrap())?;
+    Some(idle + at.elapsed().as_secs_f64())
+}
+
+#[cfg(target_os = "linux")]
+fn sample(conn: &mut Option<zbus::Connection>) -> Option<f64> {
+    let wait = std::time::Duration::from_secs(2);
+    if conn.is_none() {
+        let built = zbus::connection::Builder::session().method_timeout(wait);
+        *conn = zruntime::block_on(built.build()).ok();
+    }
+    let bus = conn.as_ref()?;
+    let read = zruntime::block_on(async {
+        let mutter = "org.gnome.Mutter.IdleMonitor";
+        let core = "/org/gnome/Mutter/IdleMonitor/Core";
+        if let Ok(reply) = bus
+            .call_method(Some(mutter), core, Some(mutter), "GetIdletime", &())
+            .await
+            && let Ok(ms) = reply.body().deserialize::<u64>()
+        {
+            return Some(ms as f64 / 1000.0);
+        }
+        let saver = "org.freedesktop.ScreenSaver";
+        let path = "/org/freedesktop/ScreenSaver";
+        let reply = bus
+            .call_method(Some(saver), path, Some(saver), "GetSessionIdleTime", &())
+            .await
+            .ok()?;
+        reply.body().deserialize::<u32>().ok().map(f64::from)
+    });
+    if read.is_none() {
+        // A bus that went (a logout) is dialled again next time.
+        *conn = None;
+    }
+    read
 }
 
 #[cfg(target_os = "macos")]
