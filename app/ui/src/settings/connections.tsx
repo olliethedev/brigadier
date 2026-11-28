@@ -153,7 +153,7 @@ export function ConnectionsPage() {
           </SettingsCard>
         )}
       </SettingsSection>
-      {status && on && <AwaySection relay={status.relay} push={status.push} paired={devices.length > 0} load={load} offline={error !== null} />}
+      {status && on && <AwaySection relay={status.relay} push={status.push} load={load} offline={error !== null} />}
       {awakeRow && (
         <SettingsSection title="Other settings">
           <SettingsCard>{awakeRow}</SettingsCard>

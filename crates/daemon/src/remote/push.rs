@@ -171,8 +171,8 @@ fn seal(n: &str, device: &str, note: &[u8]) -> Option<Vec<u8>> {
     Some([enc.to_bytes().as_slice(), &ct].concat())
 }
 
-/// The push sender: always the hosted one, whose Apple key alone reaches the app's phones, so an
-/// own relay's users have it too. A test deploy points it elsewhere, as the relay's `hosted`.
+/// The push sender: always the hosted one, whose Apple key alone reaches the app's phones, so
+/// phones on the same Wi-Fi or Tailscale have it too, with the relay off [beat-competitors D101 a]. A test deploy points it elsewhere, as the relay's `hosted`.
 fn sender() -> Option<String> {
     let url = std::env::var("BRIGADIER_RELAY_URL").unwrap_or_else(|_| HOSTED.into());
     relay::fits(&url).then_some(url)

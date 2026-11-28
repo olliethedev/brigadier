@@ -1,5 +1,4 @@
-//! The relay, step 2 (remote design §4): while `data/remote/relay` names one (`hosted` or
-//! `own <url>`), the gateway keeps a socket to it and the daemon does the talking. The relay asks
+//! The relay, step 2 (remote design §4): while `data/remote/relay` says `hosted`, the gateway keeps a socket to it and the daemon does the talking. The relay asks
 //! the computer to prove its room with a P-256 key of its own (`remote/relay-key`; the Noise key
 //! is X25519, which can't sign); then the daemon keeps the relay's lists equal to its own: the
 //! hashes of each paired phone's relay token, and while an offer is open its QR and code invites
@@ -74,20 +73,22 @@ pub(super) fn fits(url: &str) -> bool {
     ok && !url.contains(['&', '#', ' '])
 }
 
-/// The relay chosen, if any and usable. `hosted` may be pointed elsewhere for a test deploy.
-pub(super) fn chosen(data: &Path) -> Option<String> {
-    let text = fs::read_to_string(data.join("remote/relay")).ok()?;
-    let url = match text.trim().split_once(' ') {
-        None if text.trim() == "hosted" => {
-            std::env::var("BRIGADIER_RELAY_URL").unwrap_or_else(|_| HOSTED.into())
-        }
-        Some(("own", url)) => url.into(),
-        _ => return None,
-    };
-    fits(&url).then_some(url)
+/// What `data/remote/relay` says; anything else, such as a user's own relay saved before it was
+/// taken out [beat-competitors D128], reads as off.
+fn mode(data: &Path) -> &'static str {
+    match fs::read_to_string(data.join("remote/relay")).as_deref().map(str::trim) {
+        Ok("hosted") => "hosted",
+        _ => "off",
+    }
 }
 
-/// `remote relay off | hosted | own <url>`.
+/// The relay chosen, if any and usable. `hosted` may be pointed elsewhere for a test deploy.
+pub(super) fn chosen(data: &Path) -> Option<String> {
+    let url = std::env::var("BRIGADIER_RELAY_URL").unwrap_or_else(|_| HOSTED.into());
+    (mode(data) == "hosted" && fits(&url)).then_some(url)
+}
+
+/// `remote relay off | hosted`.
 pub(super) fn set(data: &Path, args: &[String]) -> Value {
     let path = data.join("remote/relay");
     let written = match (args.get(2).map(String::as_str), args.get(3)) {
@@ -97,13 +98,7 @@ pub(super) fn set(data: &Path, args: &[String]) -> Value {
             true => Ok(()),
         }),
         (Some("hosted"), None) => brigadier_core::write_atomic(&path, b"hosted"),
-        (Some("own"), Some(url)) if args.len() == 4 && fits(&wss(url)) => {
-            brigadier_core::write_atomic(&path, format!("own {}", wss(url)).as_bytes())
-        }
-        (Some("own"), Some(_)) => {
-            return json!({"ok": false, "error": "That isn't a wss:// or https:// address."});
-        }
-        _ => return json!({"ok": false, "error": "usage: remote relay off|hosted|own <wss url>"}),
+        _ => return json!({"ok": false, "error": "usage: remote relay off|hosted"}),
     };
     match written {
         Ok(()) => json!({"ok": true}),
@@ -115,17 +110,6 @@ pub(super) fn remove(path: &Path) -> std::io::Result<()> {
     match fs::remove_file(path) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
-    }
-}
-
-/// Cloudflare shows a deployed relay's address as `https://` or bare (`name.account.workers.dev`);
-/// the computer reaches it as `wss://`.
-fn wss(url: &str) -> String {
-    let url = url.trim();
-    match url.strip_prefix("https://") {
-        Some(rest) => format!("wss://{rest}"),
-        None if !url.contains("://") => format!("wss://{url}"),
-        None => url.into(),
     }
 }
 
@@ -394,13 +378,7 @@ pub(super) fn reset(s: &mut State) {
 
 /// For `remote status`.
 pub(super) fn shown(s: &State, data: &Path) -> Value {
-    let mode = fs::read_to_string(data.join("remote/relay")).ok();
-    let mode = mode
-        .as_deref()
-        .map(str::trim)
-        .and_then(|m| m.split(' ').next())
-        .unwrap_or("off");
     let room = s.relay.key.as_ref().map(|k| devices::hex(&room(k)));
-    json!({"mode": mode, "url": s.relay.told, "ready": s.relay.ready, "room": room,
+    json!({"mode": mode(data), "url": s.relay.told, "ready": s.relay.ready, "room": room,
         "seen": s.relay.seen, "closed": s.relay.closed, "usage": s.relay.usage})
 }

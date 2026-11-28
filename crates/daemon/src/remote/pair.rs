@@ -396,7 +396,7 @@ fn command(s: &mut State, data: &Path, args: &[String]) -> Value {
         (Some("relay"), Some(_)) => super::relay::set(data, args),
         (Some("push"), Some(_)) => super::push::set(data, args),
         _ => {
-            json!({"ok": false, "error": "usage: remote status|on|off|awake on|off|offer|allow|deny|revoke <device>|device <id> power <p> on|off|log <device>|relay off|hosted|own <url>|push on|off"})
+            json!({"ok": false, "error": "usage: remote status|on|off|awake on|off|offer|allow|deny|revoke <device>|device <id> power <p> on|off|log <device>|relay off|hosted|push on|off"})
         }
     }
 }
