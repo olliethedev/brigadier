@@ -2495,7 +2495,8 @@ async function noIdentity() {
 // The phone gateway off macOS [beat-competitors D131 D132] (proposed): with Allow connections on, the
 // daemon starts it confined (Windows: an AppContainer, in a job of its own nested in any the daemon
 // is in, as on CI; Linux: no new privileges, a seccomp filter), listening on the status's port. It is
-// in no session's group, kept through a session's Stop and its host's death, and gone with the daemon.
+// in no session's group, kept through a session's Stop, its host's death and the daemon's sweep of what
+// that host left, which never lists it, and gone with the daemon.
 const GATEWAY_LOOK = `Add-Type @'
 using System; using System.Runtime.InteropServices;
 public static class G {
@@ -2541,16 +2542,28 @@ async function gatewayDrill() {
   r.daemon = daemon && look(daemon.pid)
   r.gateway = gw && look(gw.pid)
   r.listening = !!gw && !!st.port && listening(st.port, gw.pid)
-  // t1 is stopped while it runs; t2's host is killed.
+  // t1 is stopped while it runs; t2's host dies with its watchdog, so the daemon's sweep ends what it left
+  // (Windows: the host's job ends it, so the sweep has nothing to list and its check is Linux's).
   for (const id of ['t1', 't2']) startFake(id)
-  // A task each, so their agents are running.
-  for (const id of ['t1', 't2']) cli(['send', id, `${cid()} tree:60`])
-  r.agent = (await waitFor(() => agentsOf('t1').length && agentsOf('t2').length, 15000)).ok
+  // A task each, its own length, so their agents are running and a count of `sleep N` tells whose is left.
+  for (const id of ['t1', 't2']) cli(['send', id, `${cid()} tree:6${id[1]}`])
+  r.agent = (await waitFor(() => agentsOf('t1').length && agentsOf('t2').length && sleeps(61) && sleeps(62), 15000)).ok
   r.groups = [...new Set([...agentsOf('t1'), ...agentsOf('t2')].map((a) => a.pgid))]
   r.gateway_pgid = gw && record(gw.pid)?.pgid
-  r.stop = cli(['stop', 't1']).out.ok && (await waitFor(() => !agentsOf('t1').length, 10000)).ok
+  // A Stop ends the turn and its command: by its agent's interrupt, else by its group's kill [D159 D222].
+  r.stop = cli(['stop', 't1']).out.ok === true && (await waitFor(() => status(['t1']).t1?.state === 'stopped' && !sleeps(61), 10000)).ok
   const host = owner('t2')
+  const dog = host && ps().find((p) => p.ppid === host.pid && p.cmd.includes('--watchdog'))
+  // What the sweep lists: t2's recorded groups, by their leaders' starts, as procs::group reads them.
+  const recorded = cli(['read', 't2']).all.filter((i) => i.kind === 'spawned')
+  const listed = () => ps().filter((p) => recorded.some((g) => p.pgid === g.pid && p.start_us >= g.start_us)).map((p) => p.pid)
+  const seen = new Set(listed())
+  // The watchdog frozen first, so it can't end the groups before the sweep does.
+  r.watchdog = WIN || (!!dog && kill(dog, 'SIGSTOP'))
   r.host_killed = !!host && kill(host) && (await waitFor(() => record(host.pid)?.start_us !== host.start_us, 5000)).ok
+  if (dog) kill(dog)
+  r.swept = recorded.length > 0 && (await waitFor(() => { const l = listed(); l.forEach((p) => seen.add(p)); return !l.length && !sleeps(62) }, 15000)).ok
+  r.sweep_listed_gateway = !!gw && seen.has(gw.pid)
   await sleep(3000)
   r.kept = !!gw && record(gw.pid)?.start_us === gw.start_us
   // Frozen, it can't leave on its own as the daemon's pipe ends: on Windows only its job ends it.
@@ -2563,7 +2576,8 @@ async function gatewayDrill() {
   verdict('gateway', {
     started: !!gw && r.on && !r.status.unable, confined, listening: r.listening,
     in_no_group: !r.groups.includes(r.gateway_pgid) || r.gateway_pgid === gw?.pid,
-    kept_through_stop_and_host_death: r.agent && r.stop && r.host_killed && r.kept, ...(WIN && { frozen: r.frozen }), ended_with_daemon: r.daemon_killed && r.ended, no_leftovers: r.leftovers.length === 0,
+    kept_through_stop_and_host_death: r.agent && r.stop && r.host_killed && r.kept,
+    ...(!WIN && { kept_through_sweep: r.watchdog && r.swept && !r.sweep_listed_gateway && r.kept }), ...(WIN && { frozen: r.frozen }), ended_with_daemon: r.daemon_killed && r.ended, no_leftovers: r.leftovers.length === 0,
   })
 }
 
