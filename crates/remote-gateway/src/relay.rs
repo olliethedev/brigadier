@@ -35,8 +35,21 @@ const WAIT: Duration = Duration::from_secs(61);
 /// Noise, which is the backpressure.
 const QUEUE: usize = 1024;
 
-trait Io: Read + Write + Send {}
-impl<T: Read + Write + Send> Io for T {}
+/// The TCP socket under it, whose own handle the poll timeout must be set on: on Windows a
+/// `try_clone`'s timeout isn't the original's, so a read would wait out the 10 s handshake one.
+trait Io: Read + Write + Send {
+    fn tcp(&self) -> &TcpStream;
+}
+impl Io for TcpStream {
+    fn tcp(&self) -> &TcpStream {
+        self
+    }
+}
+impl Io for rustls::StreamOwned<rustls::ClientConnection, TcpStream> {
+    fn tcp(&self) -> &TcpStream {
+        &self.sock
+    }
+}
 
 type Socket = WebSocket<Box<dyn Io>>;
 
@@ -215,7 +228,6 @@ fn connect(url: &str, keep: &dyn Fn(TcpStream) -> bool) -> Result<Option<Socket>
     tcp.set_nodelay(true)?;
     tcp.set_read_timeout(Some(DEADLINE))?;
     tcp.set_write_timeout(Some(DEADLINE))?;
-    let kept = tcp.try_clone()?;
     if !keep(tcp.try_clone()?) {
         return Ok(None);
     }
@@ -240,7 +252,7 @@ fn connect(url: &str, keep: &dyn Fn(TcpStream) -> bool) -> Result<Option<Socket>
         .headers_mut()
         .insert("User-Agent", "brigadier".parse()?);
     let (ws, _) = tungstenite::client::client(request, io).map_err(|e| e.to_string())?;
-    kept.set_read_timeout(Some(POLL))?;
+    ws.get_ref().tcp().set_read_timeout(Some(POLL))?;
     Ok(Some(ws))
 }
 
