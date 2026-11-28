@@ -240,3 +240,15 @@ export const linkPath = (href: string) => {
     return path;
   }
 };
+
+/** A ref's line, and column, at its end: `src/a.ts:12`. */
+export const LINE = /((?::\d+){1,2})$/;
+const pathish = (word: string) => !word.startsWith("#") && (word.includes(".") || word.slice(1).includes("/"));
+/** Markdown links' targets, which may be paths WORD can't take whole (`~/a.png`, spaces): `<…>` whole, else to a space. */
+const LINK = /\]\((?:<([^>\n]+)>|([^)\s]+))/g;
+
+/** What a whole answer asks Rust's `paths` about: its path-like words and links' targets, each once, without a line [D251]. */
+export function refPaths(text: string): string[] {
+  const links = [...text.matchAll(LINK)].map((match) => linkPath((match[1] ?? match[2])!));
+  return [...new Set([...[...text.matchAll(WORD)].map((match) => match[0]), ...links].map((word) => word.replace(LINE, "")).filter(pathish))].slice(0, 200);
+}

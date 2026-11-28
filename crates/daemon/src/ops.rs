@@ -314,8 +314,16 @@ pub(super) fn serve(
             // Which of an answer's path-like words are the checkout's files and folders [D251].
             "paths" => {
                 let (out, data, req) = (out.clone(), PathBuf::from(data), req.clone());
+                // A phone's, by its own rules [D115]; the desktop's as it always was.
+                let phone = match &caller {
+                    caller::Caller::Remote(device) => Some(device.id()),
+                    _ => None,
+                };
                 thread::spawn(move || {
-                    let mut reply = brigadier::mention::paths(&data, &req);
+                    let mut reply = match phone {
+                        Some(device) => super::remote::paths(&data, &device, &req),
+                        None => brigadier::mention::paths(&data, &req),
+                    };
                     reply["re"] = re;
                     let _ = out.send(reply.to_string());
                 });

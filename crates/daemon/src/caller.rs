@@ -31,7 +31,7 @@ pub(super) enum Caller {
     Refused(String),
     /// A signed-in phone. Only `remote::bridge` can make its `Device`, and every request it
     /// sends that way has passed `remote::allow`'s table first.
-    Remote(#[cfg_attr(unix, expect(dead_code, reason = "read from M3b on"))] super::remote::Device),
+    Remote(super::remote::Device),
 }
 
 /// The session id a session folder path names, if it is one of this data folder's.

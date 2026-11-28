@@ -61,6 +61,7 @@ struct State {
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(Mutex::default);
 
 pub(super) use bridge::Device;
+pub(super) use rows::lookup as paths;
 
 type Row = dyn Fn(&str) -> Option<Value> + Send + Sync;
 

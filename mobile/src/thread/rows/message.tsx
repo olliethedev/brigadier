@@ -15,6 +15,7 @@ import { ReplyImages } from "../../powers/View";
 import { color, radius, space, spacing, text } from "../../theme";
 import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
+import { AnswerRefs } from "../Refs";
 import { Live, Opening, StepIcon, useKept, Words } from "./parts";
 
 type Message = Extract<Item, { kind: "message" }>;
@@ -107,12 +108,14 @@ export function PeerBubble({ item }: { item: Message }) {
   );
 }
 
-/** The agent's message, an image path in it shown when tapped; under a turn's final answer, its marks. */
+/** The agent's message, an image path in it shown when tapped, its files and folders as refs; under a turn's final answer, its marks. */
 export function AssistantMessage({ item, final }: { item: Message; final: boolean }) {
   return (
     <View style={{ gap: space(1.5) }}>
       <ReplyImages keep={item.id}>
-        <Markdown text={tidy(item.text)} keep={item.id} streaming={item.streaming} />
+        <AnswerRefs text={tidy(item.text)} done={!item.streaming}>
+          <Markdown text={tidy(item.text)} keep={item.id} streaming={item.streaming} />
+        </AnswerRefs>
       </ReplyImages>
       {final && <AnswerMarks time={item.sentAt} />}
     </View>

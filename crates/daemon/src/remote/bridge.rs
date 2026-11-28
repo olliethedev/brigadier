@@ -22,11 +22,13 @@ static MADE: AtomicU64 = AtomicU64::new(0);
 
 /// The device a `Caller::Remote` serves. Its field is private, so only this file makes one.
 pub(crate) struct Device {
-    #[expect(
-        dead_code,
-        reason = "the op table reads it from M3b on (the powers' log)"
-    )]
     id: String,
+}
+
+impl Device {
+    pub(crate) fn id(&self) -> String {
+        self.id.clone()
+    }
 }
 
 pub(super) struct Bridge {
@@ -54,7 +56,7 @@ impl Bridge {
 /// The bridge's own id for a request whose answer it redacts: a string, which no phone's id is
 /// (`allow` takes only numbers), so no other answer can take its mark.
 fn marked(req: &Value) -> Option<String> {
-    let op = (req["op"].as_str()).filter(|op| matches!(*op, "mention"))?;
+    let op = (req["op"].as_str()).filter(|op| matches!(*op, "mention" | "paths"))?;
     Some(format!("{op} {}", req["id"]))
 }
 
@@ -95,6 +97,8 @@ fn pump(mut from: UnixStream, id: u32, n: u64) {
                 .and_then(|(_, id)| id.parse::<u64>().ok())
                 .into();
             no_paths(&mut frame);
+            let device = stream.device.clone();
+            super::rows::found(&s.data, &device, &mut frame);
         }
         if link::reply(&mut s, id, &frame).is_err() {
             return;
@@ -113,6 +117,9 @@ fn no_paths(frame: &mut Value) {
         _ => {}
     }
 }
+
+/// Proposed: the `@` menu and `paths` answers a stream may await at once.
+const MARKS: usize = 8;
 
 /// A phone's request after `hello`: through the table and on, or refused here.
 /// Proposed: `attachment` pieces (256 KB each) a stream may take per minute, about 60 MB.
@@ -172,10 +179,21 @@ pub(super) fn request(
             return link::reply(s, id, &refused).map_err(|e| e.to_string());
         }
     };
+    if checked.value()["op"] == "paths" {
+        // Nothing left to ask, its paths none or all dropped: answered here, unasked.
+        if checked.value()["paths"]
+            .as_array()
+            .is_some_and(Vec::is_empty)
+        {
+            let none = serde_json::json!({"re": req["id"], "ok": true, "found": {}});
+            return link::reply(s, id, &none).map_err(|e| e.to_string());
+        }
+    }
     let stream = s.streams.get_mut(&id).ok_or("gone")?;
-    // An `@` menu answer awaited under this same id would take its redaction marker.
+    // An `@` menu or `paths` answer awaited under this same id would take its redaction marker;
+    // past `MARKS` awaited, the stream asks no more till one is answered.
     if let Some(key) = marked(checked.value())
-        && !stream.mentions.insert(key)
+        && (stream.mentions.len() >= MARKS || !stream.mentions.insert(key))
     {
         let refused = serde_json::json!({"re": req["id"], "ok": false, "error": allow::REFUSED});
         return link::reply(s, id, &refused).map_err(|e| e.to_string());

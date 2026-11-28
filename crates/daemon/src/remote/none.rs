@@ -7,6 +7,12 @@ use std::path::Path;
 /// Never made here: no phone signs in.
 pub(crate) struct Device;
 
+impl Device {
+    pub(crate) fn id(&self) -> String {
+        String::new()
+    }
+}
+
 type Serve = dyn Fn(Stream, u64, Device) + Send + Sync;
 type Row = dyn Fn(&str) -> Option<Value> + Send + Sync;
 
@@ -39,6 +45,10 @@ pub(super) fn awake(_data: &Path) -> bool {
 
 pub(super) fn under_gateway(_pid: i32) -> bool {
     false
+}
+
+pub(super) fn paths(_data: &Path, _device: &str, _req: &Value) -> Value {
+    json!({"ok": false})
 }
 
 pub(super) fn cli(_data: &Path, _args: &[String]) -> Value {

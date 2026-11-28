@@ -3,6 +3,7 @@
 // opened to its diff. Rust sends each side whole and where its hunks sit; the lines of a hunk are matched here.
 // A line tapped takes a comment to the agent (Comments.tsx). Phone-only: one file shows at a time, its header taking
 // it back to the list; no Open in or diff options.
+// And a file a reply names, read whole (FileSheet), as the desktop's preview tab.
 import { Fragment, useEffect, useState, useSyncExternalStore } from "react";
 import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { type CommentRange, newComment } from "../../../app/shared/chips";
@@ -12,6 +13,7 @@ import { ChevronDown, ChevronLeft, Dot, Spinner } from "../../../app/ui/src/icon
 import { FileIcon } from "../../../app/ui/src/icons/file-types";
 import { Spin, usePulse } from "../compose/motion";
 import { forMac } from "../compose/state";
+import { CodeBlock } from "../thread/Code";
 import { color, mono, radius, space, spacing, text, touch } from "../theme";
 import { CommentBox, CommentNote } from "./Comments";
 import { MenuSheet, Sheet, st as sheet } from "./Sheet";
@@ -154,6 +156,31 @@ function FileView({ id, scope, review, file, onBack }: { id: string; scope: Scop
         <Diff id={id} path={file.path} {...contents} />
       )}
     </>
+  );
+}
+
+/** A file an answer names, read only as the Mac has it now: its uncommitted side, whole, in the reply's code block.
+ * One `review-file` wouldn't read as that same file (`shut`: a plain folder, a worker's edit folder) only says so. */
+export function FileSheet({ id, path, shut, onClose }: { id: string; path: string; shut?: boolean; onClose: () => void }) {
+  const { run } = forMac();
+  const [got, setGot] = useState<{ code?: string; error?: string } | null>(shut ? { error: "This file opens only on the Mac." } : null);
+  useEffect(() => {
+    if (shut) return;
+    void run(["source", id, "review-file", "uncommitted", path]).then((reply) =>
+      setGot(!reply.ok ? { error: failure(reply) } : reply.contents.error ? { error: String(reply.contents.error) } : { code: String(reply.contents.after) }),
+    );
+  }, [id, path, shut]);
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return (
+    <Sheet title={name} description={path} onClose={onClose}>
+      {got?.code !== undefined ? (
+        <CodeBlock code={got.code.replace(/\n$/, "")} language={name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : ""} keep={`file:${path}`} live={false} />
+      ) : got ? (
+        <Text accessibilityRole="alert" style={st.error}>{got.error}</Text>
+      ) : (
+        <Spin><Spinner className="size-icon-sm text-muted-foreground" /></Spin>
+      )}
+    </Sheet>
   );
 }
 

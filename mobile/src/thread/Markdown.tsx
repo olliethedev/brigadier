@@ -294,7 +294,7 @@ const components: Components = {
   // A link to a session the Mac lists is its ref, as the desktop's; a web, mail or anchor link stays a link.
   a: ({ href, children }) => {
     const link = <Link url={href ?? ""}>{children}</Link>;
-    return !href || /^(https?:|mailto:|#)/i.test(href) ? link : <RefWord word={linkPath(href)} plain={link} />;
+    return !href || /^(https?:|mailto:|#)/i.test(href) ? link : <RefWord word={linkPath(href)} label={children} plain={link} />;
   },
   img: ({ src, alt }) => <Link url={String(src ?? "")}>{alt || String(src ?? "").split("/").pop()}</Link>,
   strong: ({ children }) => <Text style={st.strong}>{children}</Text>,

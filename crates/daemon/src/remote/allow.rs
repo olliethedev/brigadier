@@ -124,6 +124,7 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
             copy("q", &text)?;
             &["q", "owner"]
         }
+        "paths" => super::rows::paths(cx, req, &mut out)?,
         // The sidebar's search over message text, read only: what its hits name, the phone lists.
         "search" => {
             req["q"].as_str().ok_or(REFUSED)?;
@@ -144,7 +145,7 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
     // The session a reading op names, visible to this device; `mention` names it `owner`.
     let session = match op {
         "subscribe" | "run" | "search" => None,
-        "mention" => Some(("owner", &req["owner"])),
+        "mention" | "paths" => Some(("owner", &req["owner"])),
         _ => Some(("session", &req["session"])),
     };
     if let Some((key, id)) = session {

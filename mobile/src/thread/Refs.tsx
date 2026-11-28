@@ -1,22 +1,76 @@
 // A reply's refs, as the desktop's thread/refs.tsx draws them: a word remarkRefs marked is a PR the session's card
-// lists, a `/` command its composer lists, or another session, where the answer names it; anything else stays the word
-// [D251]. Phone-only: no file or folder links (Rust's `paths` isn't the phone's to ask, and the Mac's files don't open
-// here), and a command's chip opens nothing (its source is the Mac's).
+// lists, a `/` command its composer lists, another session, or a file or folder Rust's `paths` finds, where the answer
+// names it; anything else stays the word [D251]. Phone-only: a command's chip opens nothing (its source is the Mac's), a
+// folder neither, nor a file outside the checkout that isn't an image (no Files tab or Finder here); a file in it opens
+// read only (FileSheet), an image in the reply's viewer (ReplyImages), where the Mac says its reader reads that same
+// file (`opens`), else either says it opens on the Mac.
 import { useNavigation } from "@react-navigation/native";
-import { type ReactNode, useSyncExternalStore } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { Linking, Text } from "react-native";
+import { LINE, refPaths } from "../../../app/shared/markdown";
 import { SIDEBAR_WORDS } from "../../../app/shared/words";
-import { Chat, PR_LOOK } from "../../../app/ui/src/icons";
+import { Chat, File, Folder, PR_LOOK } from "../../../app/ui/src/icons";
 import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { CommandIcon } from "../compose/KindIcons";
 import { COMMAND_TONES, listedOf } from "../compose/Menus";
+import { canned } from "../compose/state";
+import { ask } from "../link";
 import { lists, openThread, thread } from "../mac/mac";
+import { sheet } from "../sheets/Sheets";
 import { color } from "../theme";
+import { ViewImage } from "./Markdown";
 
-export function RefWord({ word, plain }: { word: string; plain: ReactNode }) {
+/** A `paths` hit as the phone gets it: no Mac path but an outside one's, which only power (e) lets it see (D81). */
+type Hit = { path: string; folder: boolean; image: boolean; outside?: boolean; opens?: boolean };
+const Found = createContext<Record<string, Hit>>({});
+/** The phone's `paths` asks, one at a time: the Mac answers a device's second while one runs with `busy`. */
+let asking: Promise<unknown> = Promise.resolve();
+
+/** An answer's files and folders, asked of Rust once it's whole, as the desktop's AnswerRefs. */
+export function AnswerRefs({ text, done, children }: { text: string; done: boolean; children: ReactNode }) {
+  const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
+  const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
+  const [found, setFound] = useState<Record<string, Hit>>({});
+  useEffect(() => {
+    const paths = refPaths(text);
+    if (!owner || !done || !ready || !paths.length) return;
+    let live = true;
+    // A sample screen's canned answer, else the Mac's.
+    const sample = canned.reply?.(["paths", owner]);
+    // Asked again a second on while `busy`: a lookup from before a reconnect still holds this phone's turn.
+    const mac = async () => {
+      while (live) {
+        const reply = await ask({ op: "paths", owner, paths });
+        if (reply.error !== "busy") return reply;
+        await new Promise((wake) => setTimeout(wake, 1000));
+      }
+      return null;
+    };
+    const asked = sample ? Promise.resolve(sample) : asking.then(mac);
+    if (!sample) asking = asked.catch(() => {});
+    void asked.then((reply) => live && reply?.ok && setFound(reply.found), () => {});
+    return () => {
+      live = false;
+    };
+  }, [owner, text, done, ready]);
+  return <Found.Provider value={found}>{children}</Found.Provider>;
+}
+
+/** A file the answer names: the desktop's blue link with a file icon [D113]. */
+const FileRef = ({ word, open }: { word: ReactNode; open?: () => void }) => (
+  <Text style={{ color: color.chatLink }} accessibilityRole={open ? "link" : undefined} onPress={open}>
+    <File className="size-icon-sm text-chat-link" />
+    {word}
+  </Text>
+);
+
+/** `label`: a link's words, where it is one. */
+export function RefWord({ word, label, plain }: { word: string; label?: ReactNode; plain: ReactNode }) {
   const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
   const { rows, projects } = useSyncExternalStore(lists.subscribe, lists.get);
   const listed = useSyncExternalStore(listedOf.subscribe, () => (owner ? listedOf.get().get(owner) : undefined));
+  const found = useContext(Found);
+  const view = useContext(ViewImage);
   const navigation = useNavigation<{ setParams: (params: { id: string; title: string }) => void }>();
   if (!owner) return plain;
   if (/^#\d+$/.test(word)) {
@@ -44,6 +98,22 @@ export function RefWord({ word, plain }: { word: string; plain: ReactNode }) {
     );
   }
   const row = word !== owner ? rows.find((each) => each.id === word) : undefined;
+  const hit = row ? undefined : found[word.replace(LINE, "")];
+  if (hit?.folder && !hit.outside) {
+    return (
+      <Text style={{ color: color.link }}>
+        <Folder className="size-icon-sm text-muted-foreground" />
+        {hit.path.slice(hit.path.lastIndexOf("/") + 1)}
+      </Text>
+    );
+  }
+  if (hit) {
+    const file = () => sheet.set({ kind: "file", id: owner, path: hit.path, shut: !hit.opens });
+    // An image in the reply's viewer outside the checkout, or in it where the viewer reads that same file (`opens`).
+    const image = hit.outside || hit.opens ? view && (() => view(hit.path)) : file;
+    const open = hit.image ? image : hit.outside ? null : file;
+    return <FileRef word={label ?? word} open={open ?? undefined} />;
+  }
   if (!row) return plain;
   const title = row.title || SIDEBAR_WORDS.untitled;
   const open = () => {

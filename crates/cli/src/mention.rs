@@ -3,7 +3,7 @@
 //! files, folders and other sessions, capped. Rust searches; the UI only marks the matched letters. Each reply echoes its
 //! query, so an older one drops [D71, D127, D2010, D2021].
 
-use brigadier_core::git::{self, Target, files};
+use brigadier_core::git::{self, Checkout, Target, files};
 use brigadier_core::message::is_image;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -158,10 +158,28 @@ pub fn paths(data: &Path, req: &Value) -> Value {
     let checkout = git::files_of(data, &target).ok();
     let listed =
         (checkout.as_ref()).and_then(|c| files::mention(c, "", &AtomicBool::new(false)).ok());
+    paths_in(data, req, checkout.as_ref(), listed.as_deref(), false)
+}
+
+/// `paths` over `listed`, the checkout's listing (none: a plain folder's). A phone's (`phone`) says
+/// too whether `review-file` reads that same file (`opens`); `only` answers from `listed` alone,
+/// reading no path of ours (a phone's with its `paths` power off) [D81, D115].
+pub fn paths_in(
+    data: &Path,
+    req: &Value,
+    checkout: Option<&Checkout>,
+    listed: Option<&[(u8, String, bool)]>,
+    only: bool,
+) -> Value {
+    let target = Target::Session(req["owner"].as_str().unwrap_or(""));
+    let phone = req["phone"] == true;
+    let opens = phone
+        && checkout
+            .is_some_and(|c| git::checkout(data, &target).is_ok_and(|own| own.root == c.root));
     // A plain folder has no listing: a path in it counts when it's there [D388].
-    let plain = checkout.as_ref().filter(|_| listed.is_none());
+    let plain = checkout.filter(|_| listed.is_none() && !only);
     let all = listed.unwrap_or_default();
-    let root = (checkout.as_ref()).map_or_else(String::new, |c| format!("{}/", c.root.display()));
+    let root = checkout.map_or_else(String::new, |c| format!("{}/", c.root.display()));
     let home = std::env::home_dir()
         .unwrap_or_default()
         .display()
@@ -171,6 +189,9 @@ pub fn paths(data: &Path, req: &Value) -> Value {
         let whole = asked
             .strip_prefix("~/")
             .map_or_else(|| asked.to_string(), |rest| format!("{home}/{rest}"));
+        if only && whole.starts_with('/') {
+            continue;
+        }
         // Under the root as it is, its folder's links followed (`/tmp/a` is in `/private/tmp/`); its
         // own name kept, so a tracked link isn't taken for its target.
         let path = Path::new(&whole);
@@ -207,10 +228,11 @@ pub fn paths(data: &Path, req: &Value) -> Value {
         if let Some((path, folder)) = hit {
             let at = format!("{root}{path}");
             let image = !folder && is_image(Path::new(&path));
-            found.insert(
-                asked.into(),
-                json!({"path": path, "at": at, "folder": folder, "image": image}),
-            );
+            let mut hit = json!({"path": path, "at": at, "folder": folder, "image": image});
+            if phone {
+                hit["opens"] = opens.into();
+            }
+            found.insert(asked.into(), hit);
         }
     }
     json!({"ok": true, "found": found})

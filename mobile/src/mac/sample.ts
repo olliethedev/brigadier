@@ -50,6 +50,10 @@ export function loadSample(powers = false, reply = false) {
       { ...row("s6", "Old onboarding copy", "p2", null, 60 * 24 * 9), archived: Date.now() - 3_600_000 },
     ],
   });
+  // The reply's files and folder, as the Mac's `paths` finds them (Refs.tsx).
+  const hit = (path: string, folder = false) => ({ path, folder, image: false, opens: true });
+  const found = { "login.test.ts": hit("tests/login.test.ts"), "session.ts": hit("src/session.ts"), "src/session.ts": hit("src/session.ts"), "tests/": hit("tests", true) };
+  if (reply) canned.reply = (args) => (args[0] === "paths" ? { ok: true, found } : undefined);
   const items = (reply ? markdown.items : [...message.items, ...group.items, ...tool.items, ...file.items, ...(powers ? shell.items : [])]) as Item[];
   thread.set({ id: "s1", status: "ready", session: { id: "s1", title: "Fix the failing login test", before: null, turns: [], items, work: [], approvals: (reply ? [] : [approvals[0]]) as PendingApproval[], questions: (reply ? [] : [questions[2]]) as PendingQuestion[] } });
 }

@@ -1,5 +1,6 @@
 // The open thread's sheets, one at a time: from the header's ⋯ (changes, background, plan, fork from the latest answer,
-// rewind to a message) or a `!` command's row (its output). A held message selects its text, so nothing hangs on that.
+// rewind to a message), a `!` command's row (its output) or a reply's file (it, read only). A held message selects its
+// text, so nothing hangs on that.
 import { useState, useSyncExternalStore } from "react";
 import type { Draft } from "../../../app/shared/draft";
 import { store } from "../../../app/shared/store";
@@ -10,13 +11,14 @@ import { thread } from "../mac/mac";
 import { macNow } from "../link";
 import { type Lost, lostRewinds, Rewind } from "../rewind/Rewind";
 import { Background } from "./Background";
-import { Changes, type File } from "./Changes";
+import { Changes, type File, FileSheet } from "./Changes";
 import { Plan } from "./Plan";
 import { MenuItem, MenuLabel, MenuSeparator, MenuSheet } from "./Sheet";
 import { ShellOutput } from "./Shell";
 
 type Open =
   | { kind: "changes"; file?: File }
+  | { kind: "file"; path: string; shut?: boolean }
   | { kind: "background" | "plan" }
   | { kind: "shell"; cmd: string; command: string }
   | { kind: "rewind"; cid: string; text: string; draft?: Draft | null; lost?: Lost }
@@ -76,6 +78,8 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
   switch (open.kind) {
     case "changes":
       return <Changes id={id} file={open.file} onClose={close} />;
+    case "file":
+      return <FileSheet key={open.path} id={id} path={open.path} shut={open.shut} onClose={close} />;
     case "background":
       return <Background id={id} onClose={close} />;
     case "plan":

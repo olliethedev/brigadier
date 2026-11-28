@@ -59,7 +59,7 @@ pub(super) struct Stream {
     pub(super) device: String,
     offer: u64,
     buf: Vec<u8>,
-    /// The way to the op table once `hello` fits, and the `@` menu requests it is answering.
+    /// The way to the op table once `hello` fits, and the `@` menu and `paths` asks it answers.
     pub(super) bridge: Option<Bridge>,
     pub(super) mentions: HashSet<String>,
     /// Challenges issued on this stream, not yet used.
