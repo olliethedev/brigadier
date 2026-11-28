@@ -120,12 +120,17 @@ fn owner_info(data: &Path, id: &str) -> Option<Value> {
 }
 
 pub fn state(data: &Path, id: &str) -> Owner {
+    state_in(data, id, &[])
+}
+
+/// `state`, the host read from `all` when it's there (`procs::same_in`) [D200].
+pub fn state_in(data: &Path, id: &str, all: &[procs::Proc]) -> Owner {
     if !lock_held(&session_dir(data, id).join("owner.lock")) {
         return Owner::Dead;
     }
     let info = owner_info(data, id).unwrap_or_default();
     let pid = info["pid"].as_i64().unwrap_or(0) as i32;
-    match procs::same(pid, info["start_us"].as_u64().unwrap_or(0)) {
+    match procs::same_in(all, pid, info["start_us"].as_u64().unwrap_or(0)) {
         Some(p) if p.stopped => Owner::Frozen,
         _ => Owner::Alive,
     }

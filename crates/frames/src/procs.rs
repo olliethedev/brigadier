@@ -59,6 +59,16 @@ pub fn same(pid: i32, start_us: u64) -> Option<Proc> {
     info(pid).filter(|p| p.start_us == start_us && !p.zombie)
 }
 
+/// `same`, read from a snapshot already taken when it's there, so one gone since reads alive till
+/// the next: on Windows each `info` reads every process and job of the system (proposed) [D200].
+pub fn same_in(all: &[Proc], pid: i32, start_us: u64) -> Option<Proc> {
+    let found = all.iter().find(|p| (p.pid, p.start_us) == (pid, start_us));
+    found
+        .filter(|p| !p.zombie)
+        .copied()
+        .or_else(|| same(pid, start_us))
+}
+
 /// Live members of a process group that started no earlier than its leader did. The start check
 /// keeps a recycled group id from making us signal a stranger, and so does the leader check: a
 /// live leader that isn't ours means the id now names someone else's group.

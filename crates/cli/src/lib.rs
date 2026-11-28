@@ -200,7 +200,7 @@ fn child(data: &Path, id: &str) -> core::Running {
 fn status_of(data: &Path, id: &str, all: &[procs::Proc]) -> io::Result<Value> {
     let dir = core::session_dir(data, id);
     let f = core::fold(&dir, true)?;
-    let live = fold::live(&f.fold, owner::state(data, id), &dir, all);
+    let live = fold::live(&f.fold, owner::state_in(data, id, all), &dir, all);
     let mut s = fold::status(&f.fold, &live);
     s["id"] = id.into();
     Ok(s)

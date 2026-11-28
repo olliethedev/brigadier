@@ -329,7 +329,7 @@ pub fn live(fold: &Fold, owner: Owner, dir: &Path, all: &[procs::Proc]) -> Live 
         .child
         .as_ref()
         .filter(|c| !c.exited)
-        .and_then(|c| procs::same(c.pid, c.start_us));
+        .and_then(|c| procs::same_in(all, c.pid, c.start_us));
     let running_below = child.map_or(0, |c| {
         procs::descendants(all, c.pid)
             .iter()
