@@ -16,6 +16,8 @@ import { color, colorOf, fontWeight, mono, radius, space, spacing, text } from "
 import { ErrorLine } from "../thread/rows/parts";
 import { Line, Sheet, st as sheet } from "./Sheet";
 import type { IBufferCell, Terminal as Term } from "@xterm/headless";
+import { isMac } from "../pair/pair";
+import { macWord } from "../../../app/shared/files";
 
 // xterm reads the browser's name as it loads; React Native has none.
 const nav = globalThis.navigator as { userAgent?: string; platform?: string };
@@ -209,7 +211,7 @@ export function TerminalScreen({ id, tab, name, start, onClose, onClosed }: { id
     type(control(words[0] ?? "") + words.slice(1));
   };
   const close = () =>
-    Alert.alert(`${TERMINAL_WORDS.close}?`, "Its shell stops on your Mac, with what is running in it.", [
+    Alert.alert(`${TERMINAL_WORDS.close}?`, `Its shell stops on your ${macWord(isMac())}, with what is running in it.`, [
       { text: "Cancel", style: "cancel" },
       {
         text: "Close",

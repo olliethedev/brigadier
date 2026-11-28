@@ -13,13 +13,15 @@ import { color, space, text } from "../theme";
 import { Cards } from "./Cards";
 import { type Line, lineMaker, withSetup } from "../../../app/shared/lines";
 import { Row } from "./Row";
+import { isMac } from "../pair/pair";
+import { macWord } from "../../../app/shared/files";
 
 /** The open session's thread, read only: its rows as the desktop draws them, its waiting cards under them. */
 export function Thread({ navigation }: NativeStackScreenProps<Screens, "thread">) {
   const open = useSyncExternalStore(thread.subscribe, thread.get);
   useSeen(open?.status === "missing" ? undefined : open?.id);
   if (!open || (!open.session && open.status === "loading")) return <Centered><ActivityIndicator color={color.foreground} /></Centered>;
-  const problem = open.status === "missing" ? "This session is no longer on your Mac." : open.status === "error" ? "Couldn't open this session." : null;
+  const problem = open.status === "missing" ? `This session is no longer on your ${macWord(isMac())}.` : open.status === "error" ? "Couldn't open this session." : null;
   if (!open.session) return <Centered><Text style={styles.muted}>{problem}</Text></Centered>;
   return (
     <View style={styles.page}>

@@ -1,4 +1,5 @@
 // A session's pull requests, as the desktop's panel and the phone both name them [D143, D160, D168, D202].
+import { macWord } from "./files";
 
 /** A PR's state as GitHub says it, wherever a PR shows [D202]: never Ready for one waiting on review. */
 export const STATE_WORDS: Record<"open" | "draft" | "merged" | "closed", string> = { open: "Open", draft: "Draft", merged: "Merged", closed: "Closed" };
@@ -27,8 +28,8 @@ export const PR_WORDS = {
   message: "Message",
   // The phone sends its text as written: the Mac's message writer would change it after the signature.
   messageHint: "Description",
-  noBase: "Brigadier couldn't name the branch this lands into. Create it on your Mac.",
-  onBase: "This chat is on the branch it would land into. Create it on your Mac, with a new branch.",
+  noBase: (mac = true) => `Brigadier couldn't name the branch this lands into. Create it on your ${macWord(mac)}.`,
+  onBase: (mac = true) => `This chat is on the branch it would land into. Create it on your ${macWord(mac)}, with a new branch.`,
   merged: "Merged PRs",
   hideMerged: "Hide merged PRs",
   ask: "Create this pull request on GitHub?",

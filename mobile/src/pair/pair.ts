@@ -1,6 +1,6 @@
 // Pairing and signing in, as crates/daemon/src/remote/pair.rs has them; the keys never leave the native module.
 import Link, { type Mac, type Pass } from "../../modules/link";
-import { ask, close, closeCount, connect, next, send, streamNow } from "../link";
+import { ask, close, closeCount, connect, macNow, next, send, streamNow } from "../link";
 import { PROTO } from "../../../app/shared/proto";
 import { register } from "../push";
 
@@ -53,16 +53,22 @@ export async function keepRoute(pk: string, route: { away?: unknown; addresses?:
   else if (route.relay && typeof route.relay === "object") await Link.relay(pk, route.relay as Pass);
 }
 
+// Each computer's system as its last `hello` said, this run.
+const systems = new Map<string, unknown>();
+/** Whether the computer (the one signed in to, by default) is a Mac: until its `hello` says, and from a daemon too old to say, yes [D131]. */
+export const isMac = (pk = macNow()) => (systems.get(pk) ?? "macos") === "macos";
+
 /**
  * The first request: the version check. A new relay pass replaces the one kept with the Mac; none (its relay socket
  * down for a moment, or turned off) keeps the old one, which then meets an offline relay after the direct paths.
  */
 async function hello(pk: string): Promise<"ok" | Problem> {
   const r = await ask({ op: "hello", proto: PROTO, build: Link.build });
+  systems.set(pk, r.os);
   if (r.ok) {
     if (r.relay) await Link.relay(pk, r.relay);
     if (r.route) await keepRoute(pk, r.route);
-    void register(pk);
+    void register(pk, isMac(pk));
     return "ok";
   }
   if (r.error === "proto") return PROTO < r.proto_min ? "updatePhone" : "updateMac";

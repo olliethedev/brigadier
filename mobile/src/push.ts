@@ -3,17 +3,18 @@
 import * as Notifications from "expo-notifications";
 import Link from "../modules/link";
 import Notify from "../modules/notify";
-import { PUSH_WORDS } from "../../app/shared/away";
+import { pushWords } from "../../app/shared/away";
 import { ask } from "./link";
 
 /** The native APNs token, not Expo's service. A failure only leaves this Mac without notifications. */
-export async function register(pk: string) {
+export async function register(pk: string, mac: boolean) {
   try {
     const asked = await Notifications.getPermissionsAsync();
     const granted = asked.granted || (asked.canAskAgain && (await Notifications.requestPermissionsAsync()).granted);
     const device = (await Link.macs()).find((m) => m.pk === pk)?.device;
     if (!granted || !device) return;
-    const [token, n] = await Promise.all([Notifications.getDevicePushTokenAsync(), Notify.key(device, PUSH_WORDS)]);
+    // The phone keeps one record, the last computer to register's (its device id too): the fallback names that one.
+    const [token, n] = await Promise.all([Notifications.getDevicePushTokenAsync(), Notify.key(device, pushWords(mac))]);
     await ask({ op: "push", n, token: String(token.data) });
   } catch (e) {
     console.warn("notifications:", e);

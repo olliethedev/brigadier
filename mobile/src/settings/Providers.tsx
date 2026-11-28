@@ -16,6 +16,8 @@ import { Page, Row, Section, st, Toggle, UsageText, useChanges } from "./parts";
 import { change, kept, RECHECK_MS, settings } from "./state";
 import { SetupBlock, setupArgs } from "./Setup";
 import type { Go } from "./Settings";
+import { isMac } from "../pair/pair";
+import { macWord } from "../../../app/shared/files";
 
 type Read = { agents: AgentRow[] | null; accounts: SwitchAgent[]; switchAgents: boolean; error: string | null };
 const NONE: Read = { agents: null, accounts: [], switchAgents: false, error: null };
@@ -114,7 +116,7 @@ export function Providers({ go }: { go: Go }) {
         <Section title="Not set up" aside={OVERVIEW_ROWS.notSetUp}>
           {notSetUp.map((agent) => (
             <Row key={agent.name} label={agent.label} line="Not installed" below={<SetupBlock agent={agent} run={agent.setup} changes={changes} onChanged={again} />}>
-              <DialogButton title="Set up" variant="soft" size="sm" disabled={agent.setup?.running} onPress={() => ask(`setup:${agent.name}`, { title: `Install ${agent.label} on your Mac?`, body: "Its own installer runs on your Mac.", shown: agent.label, args: setupArgs(agent.name, "install") }, again)} />
+              <DialogButton title="Set up" variant="soft" size="sm" disabled={agent.setup?.running} onPress={() => ask(`setup:${agent.name}`, { title: `Install ${agent.label} on your ${macWord(isMac())}?`, body: `Its own installer runs on your ${macWord(isMac())}.`, shown: agent.label, args: setupArgs(agent.name, "install") }, again)} />
             </Row>
           ))}
         </Section>
@@ -139,11 +141,11 @@ export function Agent({ name }: { name: string }) {
     state === "install" ? { title: "Install", does: "install" } : (state === "signIn" || run?.action === "sign-in") && agent.sign_in ? { title: agent.sign_in, does: "sign-in" } : agent.update && agent.outdated ? { title: "Update", does: "update" } : null;
   const version = !agent.path ? "Not installed" : [versionText(agent), agent.outdated && agent.latest ? `v${agent.latest} is out` : "up to date"].filter(Boolean).join(" · ");
   const begin = (does: "install" | "sign-in" | "update", title: string) =>
-    ask(`setup:${name}`, { title: `${title} on your Mac?`, body: does === "sign-in" ? `${agent.label}'s sign-in opens on your Mac; where it gives a code, it shows here.` : `${agent.label}'s own ${does === "install" ? "installer" : "updater"} runs on your Mac.`, shown: agent.label, args: setupArgs(name, does) }, again);
+    ask(`setup:${name}`, { title: `${title} on your ${macWord(isMac())}?`, body: does === "sign-in" ? `${agent.label}'s sign-in opens on your ${macWord(isMac())}; where it gives a code, it shows here.` : `${agent.label}'s own ${does === "install" ? "installer" : "updater"} runs on your ${macWord(isMac())}.`, shown: agent.label, args: setupArgs(name, does) }, again);
   // A program the Mac will run for this agent: its whole path, typed, shown in full before Face ID.
   const changePath = () =>
-    Alert.prompt(`Run ${agent.label} from another program`, "Its full path on your Mac.", (path) => {
-      if (path?.trim()) ask("path", { title: `Run ${agent.label} from this program?`, body: `Your Mac runs it with --version to check it is ${agent.label}, then for every ${agent.label} session.`, shown: path.trim(), args: ["settings", "agent-path", name, path.trim()] }, again);
+    Alert.prompt(`Run ${agent.label} from another program`, `Its full path on your ${macWord(isMac())}.`, (path) => {
+      if (path?.trim()) ask("path", { title: `Run ${agent.label} from this program?`, body: `Your ${macWord(isMac())} runs it with --version to check it is ${agent.label}, then for every ${agent.label} session.`, shown: path.trim(), args: ["settings", "agent-path", name, path.trim()] }, again);
     }, "plain-text", agent.path ?? "");
   const models = (agent.models ?? []).filter((each) => !each.legacy);
   return (

@@ -16,6 +16,8 @@ import { color, mono, radius, space, text } from "../theme";
 import { Box, ErrorLine, s } from "../thread/rows/parts";
 import { Page, Row, Section, st, Toggle, useChanges } from "./parts";
 import { change } from "./state";
+import { isMac } from "../pair/pair";
+import { macWord } from "../../../app/shared/files";
 
 type Library = { items: Item[]; projects: { id: string; name: string }[] };
 type Signing = { item: Item; url: string; code: string | null; error?: string };
@@ -34,7 +36,7 @@ export function Plugins() {
   useEffect(() => void run(["plugins"]).then((reply) => (reply.ok ? took(reply) : setError(refusal(reply)))), []);
   const pick = (then: () => void) => (setNext(() => then), setMenu(null));
   const signIn = (item: Item) =>
-    ask(item.key, { title: `Sign in to ${item.name}?`, body: "Where the server gives a code, it shows here, to finish in any browser; else it finishes in a browser on your Mac.", shown: item.name, args: ["plugins", "signin", item.key] }, (reply) => {
+    ask(item.key, { title: `Sign in to ${item.name}?`, body: `Where the server gives a code, it shows here, to finish in any browser; else it finishes in a browser on your ${macWord(isMac())}.`, shown: item.name, args: ["plugins", "signin", item.key] }, (reply) => {
       setSigning({ item, url: reply.url, code: typeof reply.code === "string" ? reply.code : null });
       // Answered once the sign-in ends, however it ends.
       void run(["plugins", "wait", item.key]).then((done) => (done.ok ? (took(done), setSigning(null)) : setSigning((now) => now && { ...now, error: refusal(done) })));
@@ -42,7 +44,7 @@ export function Plugins() {
   const list = (kind: Item["kind"]) => (library?.items ?? []).filter((item) => item.kind === kind);
   const rows = (kind: Item["kind"]) => {
     const items = list(kind);
-    if (items.length === 0) return <Row label={kind === "server" ? "No MCP servers yet" : "No skills yet"} line="Add them from Settings › Plugins on your Mac" />;
+    if (items.length === 0) return <Row label={kind === "server" ? "No MCP servers yet" : "No skills yet"} line={`Add them from Settings › Plugins on your ${macWord(isMac())}`} />;
     return items.map((item) => {
       const status = item.on && item.status ? STATUS[item.status].label : null;
       return (
@@ -50,7 +52,7 @@ export function Plugins() {
           <Pressable accessibilityRole="button" accessibilityLabel={`${item.name}, actions`} hitSlop={12} onPress={() => setMenu(item)}>
             <DotsHorizontal className="size-icon-md text-muted-foreground" />
           </Pressable>
-          <Toggle label={item.name} on={item.on} onChange={(on) => ask(item.key, { ...change(item.name, on ? "On" : "Off", ["plugins", "set", item.key, JSON.stringify({ on })]), ...(on && item.repo ? { title: `Switch on ${item.name}?`, body: "It comes from the project's own files, and runs as they say on your Mac." } : {}) }, took)} />
+          <Toggle label={item.name} on={item.on} onChange={(on) => ask(item.key, { ...change(item.name, on ? "On" : "Off", ["plugins", "set", item.key, JSON.stringify({ on })]), ...(on && item.repo ? { title: `Switch on ${item.name}?`, body: `It comes from the project's own files, and runs as they say on your ${macWord(isMac())}.` } : {}) }, took)} />
         </Row>
       );
     });
@@ -58,7 +60,7 @@ export function Plugins() {
   return (
     <Page title="Plugins" line={PLUGINS_LINE}>
       {error ? <Text style={[st.rowLine, { color: color.destructive }]}>{error}</Text> : null}
-      {!library && !error ? <Text style={st.rowLine}>Reading your Mac's library…</Text> : null}
+      {!library && !error ? <Text style={st.rowLine}>Reading your {macWord(isMac())}'s library…</Text> : null}
       {library && (
         <>
           <Section title={PLUGINS_ROWS.server.label} aside={PLUGINS_ROWS.server.description}>{rows("server")}</Section>
@@ -83,7 +85,7 @@ export function Plugins() {
       {signing && (
         <Sheet
           title={`Sign in to ${signing.item.name}`}
-          description={signing.error ?? (signing.code ? "Enter this code on its page, in any browser." : "This server's sign-in finishes in a browser on your Mac: sign in from Settings › Plugins there.")}
+          description={signing.error ?? (signing.code ? "Enter this code on its page, in any browser." : `This server's sign-in finishes in a browser on your ${macWord(isMac())}: sign in from Settings › Plugins there.`)}
           onClose={() => setSigning(null)}
           footer={<DialogButton title="Close" variant="ghost" onPress={() => setSigning(null)} />}
         >

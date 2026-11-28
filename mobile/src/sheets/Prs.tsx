@@ -18,6 +18,7 @@ import { color, radius, space, text } from "../theme";
 import { Markdown } from "../thread/Markdown";
 import { ErrorLine } from "../thread/rows/parts";
 import { Line, Sheet, st } from "./Sheet";
+import { isMac } from "../pair/pair";
 
 const stateOf = (pr: Pick<Pr, "state" | "draft">) => (pr.state === "open" && pr.draft ? "draft" : pr.state);
 
@@ -185,7 +186,7 @@ export function CreatePr({ id, onClose, onAsk }: { id: string; onClose: () => vo
   return (
     <Sheet
       title={PR_WORDS.create}
-      description={at === null ? "Couldn't read this chat's branch." : at && !at.base ? PR_WORDS.noBase : at && onBase ? PR_WORDS.onBase : undefined}
+      description={at === null ? "Couldn't read this chat's branch." : at && !at.base ? PR_WORDS.noBase(isMac()) : at && onBase ? PR_WORDS.onBase(isMac()) : undefined}
       onClose={onClose}
       footer={
         <>

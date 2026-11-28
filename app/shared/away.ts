@@ -1,5 +1,5 @@
 // Away from home's words for both apps: the relay's monthly meter and its pause (relay-wire rev 3), and Settings › Connections's.
-import { thisMac } from "./files";
+import { macWord, thisMac } from "./files";
 
 /** The relay's last `usage` for this computer: bytes this month (UTC), its ceiling (0: none), when the month ends (unix s), why phones are paused. */
 export type Usage = { month: string; used: number; ceiling: number; until: number; paused: "ceiling" | "budget" | null };
@@ -37,7 +37,7 @@ export function pausedLine(until: number, name?: string) {
  * A notification's words on the phone (relay-wire rev 4): its body by the sealed kind under the session's title, and
  * `fallback`, all Apple and the relay see and what iOS 16 shows. It names the Mac: macOS's wording, the default.
  */
-export const PUSH_WORDS = { needs: "Needs you", done: "Done", failed: "Stopped with an error", fallback: "Your Mac needs you" } as const;
+export const pushWords = (mac = true) => ({ needs: "Needs you", done: "Done", failed: "Stopped with an error", fallback: `Your ${macWord(mac)} needs you` }) as const;
 
 const here = (mac: boolean) => thisMac(mac).replace("This", "this");
 

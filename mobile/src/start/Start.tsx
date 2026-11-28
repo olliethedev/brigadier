@@ -26,6 +26,8 @@ import { Pill } from "../compose/Pill";
 import { canned, forMac, newId } from "../compose/state";
 import { lists } from "../mac/mac";
 import { color, fontWeight, opacity, space, spacing, text, touch, tracking } from "../theme";
+import { isMac } from "../pair/pair";
+import { macWord } from "../../../app/shared/files";
 
 /**
  * A kept start as the phone sends it: one the Mac's book brought back is its stored command (`--home` or `--slot` in
@@ -181,7 +183,7 @@ export function Start({ project, folder, name, onStarted }: { project?: string; 
     }
     setError(null);
     // The link closed before the Mac answered: the phone can't ask again by itself (each start is signed), so it says so.
-    if (lostReply(reply)) return uncertain.markGoing(key, cid, { stuck: "The connection to your Mac ended before it answered, so it may have started.", booked: entry.booked || reply.unsettled === true || !!reply.session, reached: entry.reached, left: reply.left === true });
+    if (lostReply(reply)) return uncertain.markGoing(key, cid, { stuck: `The connection to your ${macWord(isMac())} ended before it answered, so it may have started.`, booked: entry.booked || reply.unsettled === true || !!reply.session, reached: entry.reached, left: reply.left === true });
     switch (startOutcome(reply)) {
       case "back":
         // Its session is gone, Rust says: its words are this draft's again, above what's typed, once whichever way they come.
@@ -296,8 +298,8 @@ export function Start({ project, folder, name, onStarted }: { project?: string; 
       </SafeAreaView>
       {asking && (
         <Confirm
-          title="Start this chat on your Mac?"
-          body={cwdOf(asking.entry.op) ? `In this folder on your Mac, on ${modelOf(asking.entry.op)}. It's outside a project, so this iPhone starts it only with Face ID.` : `In ${name}, on ${modelOf(asking.entry.op)}.`}
+          title={`Start this chat on your ${macWord(isMac())}?`}
+          body={cwdOf(asking.entry.op) ? `In this folder on your ${macWord(isMac())}, on ${modelOf(asking.entry.op)}. It's outside a project, so this iPhone starts it only with Face ID.` : `In ${name}, on ${modelOf(asking.entry.op)}.`}
           shown={cwdOf(asking.entry.op) ? `${cwdOf(asking.entry.op)}\n\n${textOf(asking.entry.op)}` : textOf(asking.entry.op)}
           args={asking.entry.op}
           onDone={(reply) => land(asking, reply)}

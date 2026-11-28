@@ -14,6 +14,8 @@ import { type Power, refusal } from "../powers/powers";
 import { color, space } from "../theme";
 import { Choice, Page, Row, Section, st, Toggle, useChanges } from "./parts";
 import { change } from "./state";
+import { isMac } from "../pair/pair";
+import { macWord } from "../../../app/shared/files";
 
 type Results = { jobs: { job: string | null; models: { agent: string; model: string; kept: number | null; of: number; finished: number; retried: number }[] }[] };
 
@@ -36,7 +38,7 @@ export function Routing() {
   const save = (key: string, make: (now: Table) => Power) =>
     void run(["routing"]).then((now) => (took(now), Array.isArray(now.jobs) ? ask(key, make(now as Table), took) : setError(refusal(now))));
   const offer = (each: Offer, how: "use" | "later" | "never", label: string) => ask(each.id, { title: `${label}?`, body: each.facts, shown: each.title, args: ["routing", "offer", each.id, how] }, took);
-  if (!table) return <Page title="Routing" line={error ?? "Reading your Mac's routing…"}>{null}</Page>;
+  if (!table) return <Page title="Routing" line={error ?? `Reading your ${macWord(isMac())}'s routing…`}>{null}</Page>;
   const drawing = groups.flatMap((group) => group.models.filter((model) => model.draws).map((model) => ({ value: `${group.provider}/${model.id}`, label: `${model.name} · ${group.short ?? group.label}` })));
   const images = [{ value: "", label: "Automatic" }, ...drawing];
   return (

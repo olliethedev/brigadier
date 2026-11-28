@@ -10,7 +10,7 @@ import { useNavigation } from "@react-navigation/native";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { Frame } from "../../../app/shared/client";
-import { baseName, buildTree, dirName, type FileList, FILES_WORDS, folderIn, thisMac } from "../../../app/shared/files";
+import { baseName, buildTree, dirName, type FileList, FILES_WORDS, folderIn, macWord, thisMac } from "../../../app/shared/files";
 import { newProjectId } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
 import { ChatCompose, ChevronLeft, ChevronRight, Desktop, DotsHorizontal, Folder, FolderPlus, Paperclip } from "../../../app/ui/src/icons";
@@ -23,6 +23,7 @@ import { type Power, refusal } from "../powers/powers";
 import { color, radius, space, spacing, text } from "../theme";
 import { FileBody } from "./Changes";
 import { Line, MenuItem, MenuSheet, Sheet, st as sheet } from "./Sheet";
+import { isMac } from "../pair/pair";
 
 /** Waits this long after typing before the search is asked, as Notes' does. */
 const SEARCH_AFTER_MS = 120;
@@ -35,7 +36,7 @@ export function Files({ id, file: first, mac: folder, onClose }: { id: string; f
   // The Mac folder shown (`~` to start), or none: the project's.
   const [mac, setMac] = useState<string | null>(folder ?? null);
   return (
-    <Sheet title={file ? baseName(file) : mac !== null ? thisMac() : "Files"} description={file ?? (mac === null ? at || undefined : undefined)} onClose={onClose}>
+    <Sheet title={file ? baseName(file) : mac !== null ? thisMac(isMac()) : "Files"} description={file ?? (mac === null ? at || undefined : undefined)} onClose={onClose}>
       <View style={st.tab}>
         {mac !== null ? (
           <MacFiles id={id} path={mac} onPath={setMac} onBack={() => setMac(null)} onDone={onClose} />
@@ -120,8 +121,8 @@ function ProjectFiles({ id, at, onAt, onOpen, onMac }: { id: string; at: string;
           {at ? (
             <Back title={dirName(at) || "All files"} onPress={() => onAt(dirName(at))} />
           ) : (
-            <Line icon={<Desktop className="size-icon-sm text-muted-foreground" />} end={<ChevronRight className="size-icon-sm text-muted-foreground" />} onPress={onMac} label={thisMac()}>
-              <Text style={sheet.lineText}>{thisMac()}</Text>
+            <Line icon={<Desktop className="size-icon-sm text-muted-foreground" />} end={<ChevronRight className="size-icon-sm text-muted-foreground" />} onPress={onMac} label={thisMac(isMac())}>
+              <Text style={sheet.lineText}>{thisMac(isMac())}</Text>
             </Line>
           )}
           {names.length + folder.files.length === 0 ? <Text style={st.empty}>{FILES_WORDS.none}</Text> : null}
@@ -139,7 +140,13 @@ type Entry = { name: string; folder: boolean; path: string };
 type Browsed = { path: string; up: string | null; entries: Entry[]; truncated: boolean };
 const ICON = "size-icon-md text-muted-foreground";
 const OUTSIDE = "It's outside this session's project, so this iPhone does it only with Face ID.";
-export const ATTACH_WORDS = { title: "Attach this file from your Mac?", body: OUTSIDE };
+export const ATTACH_WORDS = {
+  // Read as it's shown: the computer signed in to then.
+  get title() {
+    return `Attach this file from your ${macWord(isMac())}?`;
+  },
+  body: OUTSIDE,
+};
 
 /** This Mac's folder `path` (`~`: home), its folders opening in its place; a file's tap and a folder's ⋯ say what to do with it. */
 function MacFiles({ id, path, onPath, onBack, onDone }: { id: string; path: string; onPath: (path: string) => void; onBack: () => void; onDone: () => void }) {
@@ -176,7 +183,7 @@ function MacFiles({ id, path, onPath, onBack, onDone }: { id: string; path: stri
   const addProject = (entry: Entry) =>
     setAsking({
       title: "Add this folder as a project?",
-      body: "Your Mac adds it as its own Add project does. " + OUTSIDE,
+      body: `Your ${macWord(isMac())} adds it as its own Add project does. ` + OUTSIDE,
       shown: entry.path,
       args: ["projects", "add", entry.path, "--id", newProjectId()],
       then: (reply) => (reply.ok ? Alert.alert(`Added ${reply.project?.name ?? entry.name}`) : setError(refusal(reply))),

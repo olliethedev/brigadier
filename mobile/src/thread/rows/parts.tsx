@@ -6,6 +6,8 @@ import { ChevronRight, ChevronRightAlt, EditPencil, File, Folder, Globe, Info, t
 import { Shimmer } from "../../compose/motion";
 import { thread } from "../../mac/mac";
 import { color, mono, radius, space, text } from "../../theme";
+import { isMac } from "../../pair/pair";
+import { macWord } from "../../../../app/shared/files";
 
 // What the user opened stays open while its row scrolls out of the list and back, as the desktop's useKept;
 // keyed by the open session too, since row ids (i2) repeat from one session to the next.
@@ -153,7 +155,7 @@ export const ErrorLine = ({ error, xs = false }: { error: string | null | undefi
   error ? <Text style={[xs ? text.xs : s.row, { color: color.destructive }]} accessibilityRole="alert">{error}</Text> : null;
 
 /** What the phone can't draw yet: one quiet row. */
-export const OnMac = () => <Text style={[s.row, s.object]}>Shown on your Mac</Text>;
+export const OnMac = () => <Text style={[s.row, s.object]}>Shown on your {macWord(isMac())}</Text>;
 
 /** Lines shown before "Show all" on a long output. */
 const CAP = 12;

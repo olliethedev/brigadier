@@ -6,6 +6,8 @@ import type { Runner } from "../../../app/shared/session/run";
 import type { Settings } from "../../../app/shared/settings";
 import { store } from "../../../app/shared/store";
 import type { Power } from "../powers/powers";
+import { isMac } from "../pair/pair";
+import { macWord } from "../../../app/shared/files";
 
 /** Queue or Steer, the Mac's Follow-up behaviour (Settings › General), as its composer reads it [D188]. */
 export const followUp = store<FollowUp>("queue");
@@ -24,8 +26,8 @@ export function kept(reply: Record<string, any>) {
 }
 
 /** The sheet before a change: what it is, its value whole, the command it signs. */
-export const change = (what: string, value: string, args: string[], body = "It changes on your Mac at once."): Power => ({
-  title: "Change this on your Mac?",
+export const change = (what: string, value: string, args: string[], body = `It changes on your ${macWord(isMac())} at once.`): Power => ({
+  title: `Change this on your ${macWord(isMac())}?`,
   body,
   shown: `${what}: ${value}`,
   args,

@@ -1,15 +1,17 @@
 // The powers (D57, crates/daemon/src/remote/powers.rs): what the Face ID sheet shows for each, and the Mac's words when it refuses.
 import { failure } from "../../../app/shared/session/run";
+import { isMac } from "../pair/pair";
+import { macWord } from "../../../app/shared/files";
 
 /** A `<Confirm>` sheet's words and the exact command it signs. */
 export type Power = { title: string; body?: string; shown: string; args: string[] };
 
 /** The Mac's refusal in its own words ("Needs Face ID", "Turned off for this iPhone on your Mac", …). */
-export const refusal = (reply: Record<string, any>) => (reply.error === "closed" && !reply.message ? "Not connected to your Mac" : failure(reply));
+export const refusal = (reply: Record<string, any>) => (reply.error === "closed" && !reply.message ? `Not connected to your ${macWord(isMac())}` : failure(reply));
 
 /** A `!` command through the session's queue: at once between turns, else in its turn; only ever with these flags. */
 export const shellPower = (id: string, line: string, qid: string, slot?: number): Power => ({
-  title: "Run this command on your Mac?",
+  title: `Run this command on your ${macWord(isMac())}?`,
   body: "It runs in this session's folder, exactly as shown.",
   shown: line,
   args: ["queue", id, "add", line, "--qid", qid, "--shell", ...(slot === undefined ? [] : ["--at", String(slot)])],
@@ -22,7 +24,7 @@ export const shellPower = (id: string, line: string, qid: string, slot?: number)
  */
 export const terminalPower = (id: string, tab: string, name: string, folder: string, size: { cols: number; rows: number }, fresh = false): Power => ({
   title: fresh ? "Open a terminal and type into it?" : "Type into this terminal?",
-  body: "What you type runs on your Mac as you, until you leave the terminal.",
+  body: `What you type runs on your ${macWord(isMac())} as you, until you leave the terminal.`,
   shown: `${name} in ${folder}`,
   args: fresh ? ["tabs", id, "open", tab, "terminal", "--behind"] : terminalStart(id, tab, size),
 });

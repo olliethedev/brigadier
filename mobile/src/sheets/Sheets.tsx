@@ -31,6 +31,8 @@ import { MenuItem, MenuLabel, MenuSeparator, MenuSheet } from "./Sheet";
 import { ShellOutput } from "./Shell";
 import { Sources } from "./Sources";
 import { phoneSize, TerminalScreen, Terminals } from "./Terminal";
+import { isMac } from "../pair/pair";
+import { macWord } from "../../../app/shared/files";
 
 type Open =
   | { kind: "changes"; file?: File }
@@ -118,7 +120,7 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
       return (
         <Confirm
           title={`${NOTE_WORDS.chat}?`}
-          body="A chat of its own starts on your Mac at Auto, working in this project's notes: it reads the project and can write this note."
+          body={`A chat of its own starts on your ${macWord(isMac())} at Auto, working in this project's notes: it reads the project and can write this note.`}
           shown={open.name}
           args={["note", id, "chat", open.note, open.chat]}
           onDone={(reply) => {

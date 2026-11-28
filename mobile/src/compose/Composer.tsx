@@ -39,6 +39,8 @@ import { ChipTile, type ComposerRow, Field, Link, type Named, named, NightSky, O
 import { sendActions } from "./send";
 import { type Attachment, chipInto, forMac, type Picked } from "./state";
 import { sheet } from "../sheets/Sheets";
+import { isMac } from "../pair/pair";
+import { macWord } from "../../../app/shared/files";
 
 export function Composer({ id }: { id: string }) {
   const mac = forMac();
@@ -315,7 +317,7 @@ export function Composer({ id }: { id: string }) {
   const verb = running && !blank ? (follow === "steer" ? W.steer : W.queue) : W.send;
   // Why Send waits, in the desktop's words: offline it says so, as it does.
   const held = connected ? undefined : W.reconnecting;
-  const gone = toGone ? `${to.name} is no longer on your Mac` : undefined;
+  const gone = toGone ? `${to.name} is no longer on your ${macWord(isMac())}` : undefined;
   const blocked = held ?? waits ?? gone ?? (toSending ? sendTo(toWorker?.name ?? "the worker") : undefined);
   const runs = state === "send" && shell;
   const tip = state === "stop" ? W.stop : state === "resume" ? W.resume : (blocked ?? (runs ? (running || commands ? W.runAfter : W.runNow) : toWorker ? sendTo(toWorker.name) : verb));

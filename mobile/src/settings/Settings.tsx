@@ -20,6 +20,8 @@ import { Routing } from "./Routing";
 import { Page, Row, Section } from "./parts";
 import { Agent, forget, Providers } from "./Providers";
 import { kept } from "./state";
+import { isMac } from "../pair/pair";
+import { macWord } from "../../../app/shared/files";
 
 type At = { page: "home" | "general" | "configuration" | "providers" | "plugins" | "routing" | "git" | "computerUse" | "browser" | "storage" | "projects" } | { page: "agent"; name: string } | { page: "project"; id: string };
 export type Go = (at: At) => void;
@@ -81,10 +83,10 @@ function Home({ go }: { go: Go }) {
   const read = () => void run(["settings"]).then((reply) => (kept(reply), setOff(reply.ok ? null : refusal(reply))));
   useEffect(read, []);
   return (
-    <Page title="Settings" line={off === undefined ? "Reading your Mac's settings…" : undefined}>
+    <Page title="Settings" line={off === undefined ? `Reading your ${macWord(isMac())}'s settings…` : undefined}>
       {off ? (
         <Section>
-          <Row label={off} line="Settings and accounts is turned on or off for each iPhone in Settings › Connections on your Mac.">
+          <Row label={off} line={`Settings and accounts is turned on or off for each iPhone in Settings › Connections on your ${macWord(isMac())}.`}>
             <DialogButton title="Try again" variant="soft" size="sm" onPress={read} />
           </Row>
         </Section>

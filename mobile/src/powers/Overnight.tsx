@@ -13,13 +13,15 @@ import { Pill, PillDivider } from "../compose/Pill";
 import { newId } from "../compose/state";
 import { color, fontWeight, opacity, radius, space, spacing, text, touch } from "../theme";
 import { type Power, refusal } from "./powers";
+import { isMac } from "../pair/pair";
+import { macWord } from "../../../app/shared/files";
 
 /** Each act's sheet words; `night`, the user is back from one. */
 export const nightWords = (act: Act, night: boolean): { title: string; body?: string } =>
   act === "on"
     ? { title: "Turn Overnight on?", body: "It asks what it needs, then finishes the job while you’re away." }
     : act === "start"
-      ? { title: "Start night?", body: "This Mac stays awake. It picks what you skip and tells you in the morning." }
+      ? { title: "Start night?", body: `This ${macWord(isMac())} stays awake. It picks what you skip and tells you in the morning.` }
       : { title: night ? "I’m back: end the night?" : "Turn Overnight off?" };
 
 /** What the session's overnight is, null off: the last act taken until the row has it. */
@@ -124,7 +126,7 @@ export function NightReady({ night, connected }: { night: Night; connected: bool
         <Text style={st.readyTitle}>{N.ready}</Text>
         {night.now.words ? <Text style={st.readyWords}>{night.now.words}</Text> : null}
       </View>
-      <StartNight label={N.awake()} night={night} connected={connected} />
+      <StartNight label={N.awake(isMac())} night={night} connected={connected} />
     </View>
   );
 }

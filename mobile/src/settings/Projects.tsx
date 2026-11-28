@@ -12,6 +12,8 @@ import { lists } from "../mac/mac";
 import { Choice, Page, Row, Section, Toggle, useChanges } from "./parts";
 import { change } from "./state";
 import type { Go } from "./Settings";
+import { isMac } from "../pair/pair";
+import { macWord } from "../../../app/shared/files";
 
 const W = PROJECT_WORDS;
 
@@ -42,7 +44,7 @@ export function Project({ id }: { id: string }) {
   const { ask, failed, sheet } = useChanges();
   // Which of gh's logins can see its repositories, as the desktop's asks on open.
   useEffect(() => void run(["projects", "accounts", id]), [id]);
-  if (!project) return <Page title="Project" line="It's no longer on your Mac.">{null}</Page>;
+  if (!project) return <Page title="Project" line={`It's no longer on your ${macWord(isMac())}.`}>{null}</Page>;
   const set = (key: string, what: string, flag: string, value: string, shown = value) => ask(key, change(`${project.name}: ${what}`, shown, ["projects", "set", id, flag, value]));
   const prompt = (title: string, now: string, then: (value: string) => void) => Alert.prompt(title, undefined, (value) => value !== undefined && then(value.trim()), "plain-text", now);
   const github = project.github;

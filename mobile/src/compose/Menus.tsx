@@ -13,6 +13,7 @@ import { forMac } from "./state";
 import { KIND_HEADINGS, MENU_NOTES, NEW_SESSION_WORDS, OVERNIGHT_WORDS, TOOL_LINES } from "../../../app/shared/session/composer";
 import { store } from "../../../app/shared/store";
 import { commandMatches, type CommandKind, fuzzyMatch, listedCommand, type Mention, type MentionGroup } from "../../../app/shared/menus";
+import { isMac } from "../pair/pair";
 export { fuzzyMatch };
 export type { Mention };
 
@@ -189,7 +190,7 @@ export function PlusMenu({ listed, chats, onPhotos, onFiles, onMac, onCommand, o
       <MenuLabel>Add</MenuLabel>
       <MenuRow icon={<FileImage className="size-icon-md text-muted-foreground" />} title="Photo Library" onPress={onPhotos} />
       <MenuRow icon={<Paperclip className="size-icon-md text-muted-foreground" />} title="Files" onPress={onFiles} />
-      <MenuRow icon={<Desktop className="size-icon-md text-muted-foreground" />} title={thisMac()} onPress={onMac} />
+      <MenuRow icon={<Desktop className="size-icon-md text-muted-foreground" />} title={thisMac(isMac())} onPress={onMac} />
       {(["tool", "skill", "mcp", "prompt"] as const).map(kind)}
       {chats.length > 0 ? <MenuLabel>Chats</MenuLabel> : null}
       {chats.slice(0, CHAT_ROWS).map((chat) => <MenuRow key={chat.id} icon={<MentionIcon item={chat} />} title={chat.label} hint="Chat" onPress={() => onChat(chat)} />)}

@@ -7,6 +7,8 @@ import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
 import { refusal } from "../powers/powers";
 import { Page, Row, Section, useChanges } from "./parts";
+import { isMac } from "../pair/pair";
+import { macWord } from "../../../app/shared/files";
 
 type Sizes = Record<string, Record<string, number>>;
 
@@ -25,7 +27,7 @@ export function Storage() {
   const sizeOf = (holder: Holder, group: Group) => PER_CHAT.filter((kind) => holder.goes[kind] === group).reduce((total, kind) => total + (sizes[kind]?.[holder.id] ?? 0), 0);
   const total = Object.values(sizes).reduce((all, each) => all + Object.values(each).reduce((sum, size) => sum + size, 0), 0);
   return (
-    <Page title="Storage" line={error ?? (chats ? `Brigadier's chats take ${gb(total)} on your Mac.` : "Counting…")} actions={<DialogButton title="Refresh" variant="soft" size="sm" onPress={count} />}>
+    <Page title="Storage" line={error ?? (chats ? `Brigadier's chats take ${gb(total)} on your ${macWord(isMac())}.` : "Counting…")} actions={<DialogButton title="Refresh" variant="soft" size="sm" onPress={count} />}>
       {GROUPS.map(({ group, label, line }) => {
         const going = holders.filter((holder) => sizeOf(holder, group) > 0);
         return (
@@ -33,7 +35,7 @@ export function Storage() {
             {going.length === 0 ? <Row label="Nothing to free up" line={STORAGE_ROWS.free.description} /> : null}
             {going.map((holder) => (
               <Row key={holder.id} label={holder.title || "Untitled"} line={gb(sizeOf(holder, group))} error={failed[`${group}:${holder.id}`]}>
-                <DialogButton title="Free" variant="soft" size="sm" onPress={() => ask(`${group}:${holder.id}`, { title: "Free this up on your Mac?", body: line, shown: `${label}: ${holder.title || "Untitled"}, ${gb(sizeOf(holder, group))}`, args: ["storage", "free", group, holder.id] }, count)} />
+                <DialogButton title="Free" variant="soft" size="sm" onPress={() => ask(`${group}:${holder.id}`, { title: `Free this up on your ${macWord(isMac())}?`, body: line, shown: `${label}: ${holder.title || "Untitled"}, ${gb(sizeOf(holder, group))}`, args: ["storage", "free", group, holder.id] }, count)} />
               </Row>
             ))}
           </Section>

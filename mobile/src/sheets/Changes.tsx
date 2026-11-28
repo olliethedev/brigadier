@@ -13,12 +13,13 @@ import { ChevronDown, ChevronLeft, Dot, Spinner } from "../../../app/ui/src/icon
 import { FileIcon } from "../../../app/ui/src/icons/file-types";
 import { Spin, usePulse } from "../compose/motion";
 import { forMac } from "../compose/state";
-import { baseName, IMAGE_FILE } from "../../../app/shared/files";
+import { baseName, IMAGE_FILE, macWord } from "../../../app/shared/files";
 import { CodeBlock } from "../thread/Code";
 import { forgetImage, ThreadImage } from "../thread/Image";
 import { color, mono, radius, space, spacing, text, touch } from "../theme";
 import { CommentBox, CommentNote } from "./Comments";
 import { MenuSheet, Sheet, st as sheet } from "./Sheet";
+import { isMac } from "../pair/pair";
 
 type Scope = "last" | "uncommitted" | "branch";
 export type File = { path: string; from: string | null; status: string; insertions: number; deletions: number; binary?: boolean };
@@ -175,7 +176,7 @@ export function FileSheet({ id, path, shut, onClose }: { id: string; path: strin
  * read as that same file (`shut`: a plain folder, a worker's edit folder) only says so. */
 export function FileBody({ id, path, shut }: { id: string; path: string; shut?: boolean }) {
   const { run } = forMac();
-  const [got, setGot] = useState<{ code?: string; image?: string; error?: string } | null>(shut ? { error: "This file opens only on the Mac." } : null);
+  const [got, setGot] = useState<{ code?: string; image?: string; error?: string } | null>(shut ? { error: `This file opens only on the ${macWord(isMac())}.` } : null);
   useEffect(() => {
     if (shut) return;
     let live = true;

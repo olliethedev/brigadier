@@ -9,6 +9,8 @@ import { DialogButton } from "../Button";
 import { PROBLEMS } from "../Notice";
 import type { Problem } from "../pair/pair";
 import { color, fontWeight, radius, space, text } from "../theme";
+import { isMac } from "../pair/pair";
+import { macWord } from "../../../app/shared/files";
 
 /**
  * `seen`: the relay says the Mac is offline, and when it was last there (unix s, 0 if never). `paused`: the relay
@@ -48,7 +50,7 @@ export function Macs({ macs, status, onConnect, onForget, onAdd }: {
               </View>
               {s === "connected" && <DialogButton title="Open" variant="soft" size="sm" onPress={() => onConnect(mac)} />}
               {s !== "connected" && s !== "connecting" && <DialogButton title="Try again" variant="soft" size="sm" onPress={() => onConnect(mac)} />}
-              <DialogButton title="Forget this Mac" variant="soft" size="sm" onPress={() => onForget(mac)} />
+              <DialogButton title={`Forget this ${macWord(isMac(mac.pk))}`} variant="soft" size="sm" onPress={() => onForget(mac)} />
               {index < macs.length - 1 && <View pointerEvents="none" style={st.hair} />}
             </View>
           );

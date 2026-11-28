@@ -12,6 +12,8 @@ import { ChevronRight, Commit, Cursor, Dock, Globe, type IconProps, Key, Pencil,
 import { color, fontWeight, opacity, radius, space, spacing, text, touch } from "../theme";
 import { ThreadImage } from "./Image";
 import { CodeSpans, describe } from "./rows/asks";
+import { isMac } from "../pair/pair";
+import { macWord } from "../../../app/shared/files";
 
 /** A worker's approval on its parent's card: the worker answers it. */
 type Approval = PendingApproval & { session?: string; parent?: string };
@@ -444,7 +446,7 @@ function Action({ title, onPress, primary = false, medium = false }: { title: st
   );
 }
 
-const OnMac = () => <Text style={st.onMac}>Answer on your Mac</Text>;
+const OnMac = () => <Text style={st.onMac}>Answer on your {macWord(isMac())}</Text>;
 
 const st = StyleSheet.create({
   cards: { gap: space(3), paddingTop: space(6) },
