@@ -95,7 +95,7 @@ export function AwaySection({ relay, push, tailscale, load, offline }: { relay: 
         <SettingsRow
           label={REACH_WORDS.route}
           description={
-            mode === "tailscale" && !busy ? (
+            mode === "tailscale" && !busy && !offline ? (
               tailscale.address ? (
                 REACH_WORDS.tailnetAt(tailscale.address)
               ) : (

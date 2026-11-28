@@ -31,6 +31,8 @@ export const CONNECTIONS_ROWS = {
 type Status = {
   on: boolean;
   port: number | null;
+  /** Where a phone finds this computer: its local-network addresses, and its tailnet one while Tailscale is the way. */
+  addresses: string[];
   name: string;
   offer: { url: string; code: string | null; svg: string; expires: number } | null;
   pending: { device: string; check: string } | null;
@@ -54,10 +56,12 @@ const AUTO_MS = 10_000;
 const remote = (...args: string[]) => run(["remote", ...args]);
 
 /** The page's glance: whether a phone can reach this computer now, and how. */
-function reach({ on, port, relay, tailscale }: Status): [tone: "ready" | "needs" | "off", line: string] {
+function reach({ on, port, addresses, relay, tailscale }: Status): [tone: "ready" | "needs" | "off", line: string] {
   if (!on) return ["off", REACH_WORDS.off(MAC)];
   // On, but the gateway isn't listening yet (or failed to start): nothing can reach it.
   if (port === null) return ["needs", CONNECTION_WORDS.connecting];
+  // No address to be found at, and no relay carrying it: no phone can reach it.
+  if (addresses.length === 0 && !(relay.mode === "hosted" && relay.ready)) return ["needs", REACH_WORDS.noNetwork(MAC)];
   if (relay.mode === "hosted") {
     if (relay.usage && current(relay.usage).paused !== null) return ["needs", REACH_WORDS.relayPaused];
     if (relay.ready) return ["ready", REACH_WORDS.viaRelay];
@@ -131,8 +135,6 @@ export function ConnectionsPage() {
     );
   // While status can't be read the last glance would be stale: the error line says what is wrong instead.
   const glance = status && !error ? reach(status) : null;
-  // Over Tailscale a phone that never heard this computer's tailnet address has no way in from away.
-  const tailnet = status?.relay.mode === "tailscale" && status.tailscale.address !== null;
   return (
     <SettingsPage title="Connections">
       <SettingsSection title={CONNECTIONS_ROWS.allow.section} setting={CONNECTIONS_ROWS.allow.label}>
@@ -179,7 +181,7 @@ export function ConnectionsPage() {
           ) : (
             <SettingsCard>
               {devices.map((device) => (
-                <DeviceRow key={device.id} device={device} stale={tailnet && !device.learned} revoke={() => revoke(device.id)} load={load} />
+                <DeviceRow key={device.id} device={device} stale={!device.learned} revoke={() => revoke(device.id)} load={load} />
               ))}
             </SettingsCard>
           )}

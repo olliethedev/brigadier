@@ -52,6 +52,7 @@ export const REACH_WORDS = {
   emptyTitle: (mac = true) => `Control ${here(mac)} from your phone`,
   emptyLine: "Continue sessions, start new ones and answer your agents from anywhere.",
   off: (mac = true) => `Off. Phones can't reach ${here(mac)}.`,
+  noNetwork: (mac = true) => `Not on a network: phones can't reach ${here(mac)}`,
   wifiOnly: "Reachable on this Wi-Fi only",
   viaRelay: "Reachable on this Wi-Fi and through Brigadier's relay",
   relayConnecting: "Reachable on this Wi-Fi, connecting to Brigadier's relay",
@@ -69,6 +70,6 @@ export const REACH_WORDS = {
   noTailscale: (mac = true) => `Tailscale isn't on ${here(mac)}. Install it here and on your phone, and sign in to the same tailnet on both.`,
   tailscaleSignIn: "Open Tailscale and sign in, here and on your phone, to the same tailnet.",
   getTailscale: "Get Tailscale",
-  notLearned: (phone: string) => `Open Brigadier on ${phone} once on this Wi-Fi so it learns the way in over Tailscale.`,
+  notLearned: (phone: string) => `Open Brigadier on ${phone} once on this Wi-Fi so it learns the way in from away.`,
   can: (powers: readonly string[]) => (powers.length ? `Can also: ${powers.join(", ")}` : "Sessions only"),
 } as const;

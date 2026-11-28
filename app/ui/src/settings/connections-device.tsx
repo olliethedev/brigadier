@@ -22,7 +22,7 @@ export type Device = {
   paired: number;
   seen: number | null;
   powers: Record<Power, boolean> | null;
-  /** False while Tailscale is the way and this phone was never told this computer's tailnet address. */
+  /** False while this phone would have no way in from away: no pass to the relay carrying this computer, or never told its tailnet address while Tailscale is the way. */
   learned: boolean;
 };
 
@@ -41,7 +41,7 @@ const LABEL = Object.fromEntries(POWERS.map((each) => [each.power, each.label]))
 
 type Entry = { at: number; power: Power; argv: string[] };
 
-/** One device: its name, what it is, when it last connected and what more it may do, Revoke access; opened, its powers' switches and its Activity. `stale`: it can't come in over Tailscale yet. */
+/** One device: its name, what it is, when it last connected and what more it may do, Revoke access; opened, its powers' switches and its Activity. `stale`: it can't come in from away yet. */
 export function DeviceRow({ device, stale, revoke, load }: { device: Device; stale: boolean; revoke: () => void; load: () => Promise<unknown> }) {
   const [open, setOpen] = useState(false);
   return (

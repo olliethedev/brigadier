@@ -260,7 +260,8 @@ fn status(s: &State, data: &Path) -> Value {
         .live
         .clone()
         .map_or((None, None), |(p, n)| (Some(p), Some(n)));
-    json!({"ok": true, "on": data.join("remote/on").exists(), "port": port,
+    let addresses = super::route::addresses(port.unwrap_or(0), data);
+    json!({"ok": true, "on": data.join("remote/on").exists(), "port": port, "addresses": addresses,
         "name": name.unwrap_or_else(super::name),
         "offer": s.offer.as_ref().filter(|o| o.open()).map(|o| shown(s, o)),
         "pending": pending, "warning": s.warning, "unable": s.unable, "devices": devices, "awake": awake_asked(data),

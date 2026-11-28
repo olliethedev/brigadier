@@ -5,7 +5,7 @@
 //! the way; choosing another ends its streams at once.
 
 use super::link::{self, Step};
-use super::{State, devices, relay};
+use super::{State, devices, gateway, relay};
 use serde_json::{Value, json};
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::Path;
@@ -127,36 +127,54 @@ pub(super) fn pass(s: &mut State) {
         return;
     }
     let sent = now(s);
+    // A relayed stream ends with the relay just left (`relay::pass`, next), maybe before the gateway
+    // sends what it queued: still sent, its one chance, but only its pass is taken as gone, so the
+    // page asks until the phone shows it learned the new way in.
+    let ending = relay::chosen(&s.data).is_none();
     let told: Vec<(u32, String)> = (s.streams.iter())
         .filter(|(_, st)| st.step == Step::Device { hello: true })
         .map(|(id, st)| (*id, st.device.clone()))
         .collect();
     for (id, device) in told {
         if link::reply(s, id, &json!({ "route": sent })).is_ok() {
-            kept(s, &device, &sent);
+            // Recorded as told no address and holding no pass.
+            let unproven = json!({"away": "off"});
+            let dying = ending && id & gateway::TOP != 0;
+            kept(s, &device, if dying { &unproven } else { &sent });
         }
     }
     s.route = route;
 }
 
-/// The addresses `device` was last told, in its record: the page warns about a phone that would
-/// have no way in over Tailscale because it never learned this computer's tailnet address.
+/// The addresses `device` was last told and the relay room of the pass it keeps (as `keepRoute`
+/// keeps one), in its record: the page warns about a phone that would have no way in from away.
 pub(super) fn kept(s: &State, device: &str, route: &Value) {
     let Ok(mut all) = devices::list(&s.data) else {
         return;
     };
-    match all.iter_mut().find(|d| d["id"] == device) {
-        Some(d) if d["told"] != route["addresses"] => d["told"] = route["addresses"].clone(),
-        _ => return,
+    let Some(d) = all.iter_mut().find(|d| d["id"] == device) else {
+        return;
+    };
+    let was = d.clone();
+    d["told"] = route["addresses"].clone();
+    if route["away"] != "hosted" {
+        d["room"] = Value::Null;
+    } else if !route["relay"].is_null() {
+        d["room"] = route["relay"]["room"].clone();
     }
-    let _ = devices::save(&s.data, &all);
+    if *d != was {
+        let _ = devices::save(&s.data, &all);
+    }
 }
 
-/// For `remote status`: false only while Tailscale is the way, this computer is on its tailnet, and
-/// `device` hasn't been told that address.
+/// For `remote status`: false only while `device` would have no way in from away: the relay carries
+/// this computer and it holds no pass to this room, or Tailscale is the way, this computer is on its
+/// tailnet, and it hasn't been told that address.
 pub(super) fn learned(s: &State, device: &Value) -> bool {
-    if relay::mode(&s.data) != "tailscale" {
-        return true;
+    match relay::mode(&s.data) {
+        "hosted" => return !s.relay.ready || device["room"] == relay::shown(s, &s.data)["room"],
+        "tailscale" => {}
+        _ => return true,
     }
     let port = s.live.as_ref().map_or(0, |l| l.0);
     let Some(address) = (tailscale()["address"].as_str()).map(|a| format!("{a}:{port}")) else {
