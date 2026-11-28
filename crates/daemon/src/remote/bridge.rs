@@ -43,8 +43,19 @@ impl Drop for Bridge {
 
 impl Bridge {
     pub(super) fn send(&mut self, req: Checked) -> io::Result<()> {
-        wire::write_frame(&mut self.to, &req.value().to_string())
+        let mut req = req.value().clone();
+        if let Some(key) = marked(&req) {
+            req["id"] = key.into();
+        }
+        wire::write_frame(&mut self.to, &req.to_string())
     }
+}
+
+/// The bridge's own id for a request whose answer it redacts: a string, which no phone's id is
+/// (`allow` takes only numbers), so no other answer can take its mark.
+fn marked(req: &Value) -> Option<String> {
+    let op = (req["op"].as_str()).filter(|op| matches!(*op, "mention"))?;
+    Some(format!("{op} {}", req["id"]))
 }
 
 /// The bridge for stream `id`, signed in as `device`.
@@ -75,7 +86,14 @@ fn pump(mut from: UnixStream, id: u32, n: u64) {
         let Some(stream) = s.streams.get_mut(&id).filter(|st| st.bridge_n() == Some(n)) else {
             return;
         };
-        if stream.mentions.remove(&frame["re"].to_string()) {
+        if let Some(key) = frame["re"].as_str().map(String::from) {
+            // Only the bridge's own ids are strings: one it isn't awaiting goes nowhere.
+            if !stream.mentions.remove(&key) {
+                continue;
+            }
+            frame["re"] = (key.split_once(' '))
+                .and_then(|(_, id)| id.parse::<u64>().ok())
+                .into();
             no_paths(&mut frame);
         }
         if link::reply(&mut s, id, &frame).is_err() {
@@ -155,13 +173,12 @@ pub(super) fn request(
         }
     };
     let stream = s.streams.get_mut(&id).ok_or("gone")?;
-    // An id still awaiting an `@` menu answer would take its redaction marker.
-    if stream.mentions.contains(&checked.value()["id"].to_string()) {
+    // An `@` menu answer awaited under this same id would take its redaction marker.
+    if let Some(key) = marked(checked.value())
+        && !stream.mentions.insert(key)
+    {
         let refused = serde_json::json!({"re": req["id"], "ok": false, "error": allow::REFUSED});
         return link::reply(s, id, &refused).map_err(|e| e.to_string());
-    }
-    if checked.value()["op"] == "mention" {
-        stream.mentions.insert(checked.value()["id"].to_string());
     }
     // Checked against its fresh signature, if it needs one; nothing reaches the agent otherwise.
     if let Some(need) = checked.need()
