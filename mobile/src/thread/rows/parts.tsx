@@ -4,13 +4,16 @@ import { Pressable, StyleSheet, Text, type TextStyle, View } from "react-native"
 import type { StepKind } from "../../../../app/shared/thread";
 import { ChevronRight, ChevronRightAlt, EditPencil, File, Folder, Globe, Info, type IconProps, MagnifyingGlassSmSearch, RobotHead, Terminal, Tools, ToolsSkills } from "../../../../app/ui/src/icons";
 import { Shimmer } from "../../compose/motion";
+import { thread } from "../../mac/mac";
 import { color, mono, radius, space, text } from "../../theme";
 
-// What the user opened stays open while its row scrolls out of the list and back, as the desktop's useKept.
+// What the user opened stays open while its row scrolls out of the list and back, as the desktop's useKept;
+// keyed by the open session too, since row ids (i2) repeat from one session to the next.
 const kept = new Map<string, boolean>();
 export function useKept(key: string, initial = false): [boolean, (open: boolean) => void] {
-  const [open, setOpen] = useState(() => kept.get(key) ?? initial);
-  return [open, (next) => (kept.set(key, next), setOpen(next))];
+  const at = `${thread.get()?.id ?? ""}:${key}`;
+  const [open, setOpen] = useState(() => kept.get(at) ?? initial);
+  return [open, (next) => (kept.set(at, next), setOpen(next))];
 }
 
 /** Live words, as the desktop's `shimmer`: the live text's colour, pulsing. */

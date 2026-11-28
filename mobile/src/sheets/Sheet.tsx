@@ -3,8 +3,8 @@
 // (components/menu.tsx) as a bottom sheet: the desktop's menu surface, its rows a finger tall. Both see-through over a
 // blur, as the desktop's [D109].
 import { BlurView } from "expo-blur";
-import type { ReactNode } from "react";
-import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { type ReactNode, useEffect, useState } from "react";
+import { AccessibilityInfo, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { X } from "../../../app/ui/src/icons";
 import { color, fontWeight, opacity, radius, shadow, space, spacing, text, touch } from "../theme";
@@ -53,11 +53,33 @@ export function MenuSheet({ visible = true, onClose, onDismiss, children }: { vi
   );
 }
 
+// The last answer, so a surface opened later starts right; solid until iOS first answers.
+let reduced: boolean | null = null;
+/** Whether iOS's Reduce Transparency is on, kept as it changes. */
+function useReduceTransparency() {
+  const [on, setOn] = useState(reduced ?? true);
+  useEffect(() => {
+    let live = true;
+    const set = (now: boolean) => ((reduced = now), live && setOn(now));
+    void AccessibilityInfo.isReduceTransparencyEnabled().then(set);
+    const changed = AccessibilityInfo.addEventListener("reduceTransparencyChanged", set);
+    return () => {
+      live = false;
+      changed.remove();
+    };
+  }, []);
+  return on;
+}
+
 /**
  * The blur under a see-through surface, filling it; the surface's own fill is the tint (bg-material, bg-menu).
  * UIKit takes no radius (theme.css's --blur-material, --blur-popover): its thinnest dark material in full is the nearest.
+ * With Reduce Transparency on, no blur: the popover both tints mix from, solid.
  */
-export const Blur = () => <BlurView intensity={100} tint="systemUltraThinMaterialDark" style={StyleSheet.absoluteFill} />;
+export function Blur() {
+  if (useReduceTransparency()) return <View style={[StyleSheet.absoluteFill, { backgroundColor: color.popover }]} />;
+  return <BlurView intensity={100} tint="systemUltraThinMaterialDark" style={StyleSheet.absoluteFill} />;
+}
 
 /** A menu's row, the desktop's DropdownMenuItem with its MenuRow: a 16 icon in grey, its title, a hint at its end. */
 export function MenuItem({ icon, title, hint, disabled, onPress }: { icon?: ReactNode; title: string; hint?: string; disabled?: boolean; onPress: () => void }) {

@@ -121,7 +121,7 @@ function Part({ mark, title, line, more, after, keep }: { mark: ReactNode; title
   );
   if (!more) return <View style={st.part}>{body}</View>;
   return (
-    <Opening keep={keep} label={title} detail={<View style={st.more}><Markdown text={more} style={{ ...text.label, color: color.mutedForeground }} /></View>}>
+    <Opening keep={keep} label={title} detail={<View style={st.more}><Markdown text={more} keep={keep} style={{ ...text.label, color: color.mutedForeground }} /></View>}>
       <View style={[st.part, st.grow]}>{body}</View>
     </Opening>
   );
@@ -241,7 +241,7 @@ export function PeerRow({ item }: { item: Peer }) {
   if (!item.text) return <View><Line>{head}</Line>{reason}</View>;
   return (
     <View>
-      <Opening keep={item.id} label={item.text.split("\n", 1)[0]!} detail={<Markdown text={item.text} style={{ ...text.sm, color: color.rowForeground }} />}>
+      <Opening keep={item.id} label={item.text.split("\n", 1)[0]!} detail={<Markdown text={item.text} keep={item.id} style={{ ...text.sm, color: color.rowForeground }} />}>
         {head}
       </Opening>
       {reason}

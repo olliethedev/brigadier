@@ -72,7 +72,8 @@ function Bubble({ keep, text: words, time, files }: { keep: string; text: string
         {/* A message of only files (a paste, an image) has no bubble under them. */}
         {(words.trim() !== "" || !files) && (
           <View style={st.bubble}>
-            <Markdown bubble text={folds && !more ? lines.slice(0, FOLD_LINES).join("\n") : words} />
+            {/* A fold cut through a fence leaves it open, so it offers no Copy of half its code (as a reply still streaming). */}
+            <Markdown bubble keep={keep} streaming={folds && !more} text={folds && !more ? lines.slice(0, FOLD_LINES).join("\n") : words} />
             {folds && (
               <Pressable accessibilityRole="button" accessibilityState={{ expanded: more }} onPress={() => setMore(!more)} hitSlop={6} style={st.more}>
                 <Text style={[text.xs, { color: color.mutedForeground }]}>{more ? "Show less" : "Show more"}</Text>
@@ -111,7 +112,7 @@ export function AssistantMessage({ item, final }: { item: Message; final: boolea
   return (
     <View style={{ gap: space(1.5) }}>
       <ReplyImages keep={item.id}>
-        <Markdown text={tidy(item.text)} streaming={item.streaming} />
+        <Markdown text={tidy(item.text)} keep={item.id} streaming={item.streaming} />
       </ReplyImages>
       {final && <AnswerMarks time={item.sentAt} />}
     </View>
@@ -132,7 +133,7 @@ export function ThinkingLine({ heading }: { heading?: string | null }) {
 export function ThoughtRow({ item }: { item: Extract<Item, { kind: "reasoning" }> }) {
   const words = item.heading || item.text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim() || "Thought";
   return (
-    <Opening keep={item.id} label={words} detail={<View style={{ paddingLeft: space(6) }}><Markdown text={item.text} style={{ color: color.rowForeground }} /></View>}>
+    <Opening keep={item.id} label={words} detail={<View style={{ paddingLeft: space(6) }}><Markdown text={item.text} keep={item.id} style={{ color: color.rowForeground }} /></View>}>
       <StepIcon icon={Lightbulb} />
       <Words verb={words} />
     </Opening>

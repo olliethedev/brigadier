@@ -6,6 +6,7 @@ import { Chat, ChevronDown, ChevronUp } from "../icons";
 import { useFindSearching } from "./find-text";
 import { useKept } from "./kept";
 import { type Message, messageOf, peek, wroteWords } from "../../../shared/markdown";
+import { copyWords } from "../../../shared/code";
 
 /**
  * A reply as Copy response gives it: each message card's JSON turned back into its words, a `text` fence titled
@@ -59,7 +60,7 @@ export function Draft({ keep, icon, title, text, live = false, children }: { kee
       </button>
       {!live && (
         <div className="absolute end-7 top-0 flex h-control-md items-center">
-          <CopyButton text={text} tooltip="Copy" copiedTooltip="Copied" size="icon-xs" />
+          <CopyButton text={text} tooltip={copyWords(false)} copiedTooltip={copyWords(true)} size="icon-xs" />
         </div>
       )}
       {(open || searched) && (

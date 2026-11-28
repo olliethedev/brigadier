@@ -27,7 +27,8 @@ export function Cards({ approvals, questions, session }: { approvals?: PendingAp
     for (const [owner, answers] of all)
       for (const [id, answer] of answers) if (!answer.error && !listed.has(id) && (owner === session || seen.has(owner))) forget(owner, id);
   });
-  if (!session) return <List approvals={approvals ?? []} questions={questions ?? []} />;
+  // Read only (the samples): every card, the approvals then the questions, none paged, as the desktop's thread demo lists them.
+  if (!session) return <View style={st.listed}>{[...(approvals ?? []).map((each) => <ApprovalCard key={each.id} approval={each} />), ...(questions ?? []).map((each) => <QuestionCard key={each.id} question={each} />)]}</View>;
   const shows = (owner: string, id: string) => mine(owner).get(id)?.error !== undefined || !mine(owner).has(id);
   // Its own refused cards and its workers', those of a worker since gone included.
   const stale = [...all].flatMap(([owner, answers]) => [...answers.values()].filter((answer) => answer.error !== undefined && !listed.has(answer.card.id) && (owner === session || (answer.card as Approval).parent === session)).map((answer) => answer.card));
@@ -40,7 +41,7 @@ export function Cards({ approvals, questions, session }: { approvals?: PendingAp
 }
 
 /** The approvals, then the questions, each one at a time as the desktop shows them: questions on the rail, approvals in the composer's place. */
-function List({ approvals, questions, session, listed }: { approvals: Approval[]; questions: PendingQuestion[]; session?: string; listed?: Set<string> }) {
+function List({ approvals, questions, session, listed }: { approvals: Approval[]; questions: PendingQuestion[]; session: string; listed: Set<string> }) {
   const all = useSyncExternalStore(answering.subscribe, answering.get);
   const approval = useShown(approvals);
   const question = useShown(questions);
@@ -58,7 +59,7 @@ function List({ approvals, questions, session, listed }: { approvals: Approval[]
             question={question.card}
             session={session}
             error={questionError}
-            onDismiss={session && questionError && !listed?.has(question.card.id) ? () => forget(session, question.card!.id) : undefined}
+            onDismiss={questionError && !listed.has(question.card.id) ? () => forget(session, question.card!.id) : undefined}
           />
           {questions.length > 1 && (
             <View style={st.more}>
@@ -75,7 +76,7 @@ function List({ approvals, questions, session, listed }: { approvals: Approval[]
             approval={approval.card}
             owner={owner}
             error={approvalError}
-            onDismiss={owner && approvalError && !listed?.has(approval.card.id) ? () => forget(owner, approval.card!.id) : undefined}
+            onDismiss={owner && approvalError && !listed.has(approval.card.id) ? () => forget(owner, approval.card!.id) : undefined}
             step={{ index: approval.at, total: approvals.length, onStep: approval.show }}
           />
         </View>
@@ -150,7 +151,7 @@ type Step = { index: number; total: number; onStep: (index: number) => void };
 // The refusal typed on an approval, by its owner and id, kept outside the card: paging between cards keeps it.
 const reasons = new Map<string, string>();
 
-function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: Approval; owner?: string; error?: string; onDismiss?: () => void; step: Step }) {
+function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: Approval; owner?: string; error?: string; onDismiss?: () => void; step?: Step }) {
   const shown = describe(approval);
   const reasonKey = `${owner}\n${approval.id}`;
   const [typed, setReason] = useState(() => reasons.get(reasonKey) ?? "");
@@ -194,7 +195,7 @@ function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: A
           <Icon className="size-4.5 shrink-0 text-card-kind" />
           <Text style={st.kind}>{shown.kind}</Text>
           {approval.agent ? <Text style={[st.kind, st.shrink]} numberOfLines={1}>· {approval.agent}</Text> : null}
-          {step.total > 1 && (
+          {step && step.total > 1 && (
             <View style={st.end}>
               <StepCounter noun="request" at={step.index} count={step.total} canBack={step.index > 0} canForward={step.index < step.total - 1} onStep={(by) => step.onStep(step.index + by)} />
             </View>
@@ -447,6 +448,8 @@ const OnMac = () => <Text style={st.onMac}>Answer on your Mac</Text>;
 
 const st = StyleSheet.create({
   cards: { gap: space(3), paddingTop: space(6) },
+  // The desktop's SampleCards: gap-4 pt-8.
+  listed: { gap: space(4), paddingTop: space(8) },
   // The approval in the composer's place; a question on the composer's rail.
   slot: { borderRadius: radius.composer, backgroundColor: color.composer },
   rail: { borderRadius: radius.overlay, borderWidth: 1, borderColor: color.border, backgroundColor: color.codeSurface, overflow: "hidden" },

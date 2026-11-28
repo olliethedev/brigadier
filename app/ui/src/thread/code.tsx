@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 
-import { FOLDED_LINES, foldWords, isProse, languageName, LONG_LINES, linesWords } from "../../../shared/code";
+import { copyWords, FOLDED_LINES, wrapWords, foldWords, isProse, languageName, LONG_LINES, linesWords } from "../../../shared/code";
 import { CopyButton } from "../components/copy-button";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
@@ -76,7 +76,7 @@ export function CodeBlock({
         {long && <span className="font-normal text-muted-foreground">{linesWords(count)}</span>}
         {canWrap && (
           <TooltipIconButton
-            tooltip={wrap ? "Don't wrap lines" : "Wrap lines"}
+            tooltip={wrapWords(wrap)}
             pressed={wrap}
             size={frame.button}
             className="ms-auto aria-pressed:bg-fill-subtle aria-pressed:text-foreground"
@@ -85,7 +85,7 @@ export function CodeBlock({
             <ArrowCurvedLeft />
           </TooltipIconButton>
         )}
-        {!live && <CopyButton text={code} tooltip="Copy" copiedTooltip={long ? `Copied ${count.toLocaleString()} lines` : "Copied"} size={frame.button} className={canWrap ? undefined : "ms-auto"} />}
+        {!live && <CopyButton text={code} tooltip={copyWords(false)} copiedTooltip={copyWords(true, long ? count : undefined)} size={frame.button} className={canWrap ? undefined : "ms-auto"} />}
       </div>
       <div className="relative">
         <pre data-find-clip={cut || undefined} className={cx("overflow-x-auto font-mono", (prose || wrap) && "break-words whitespace-pre-wrap", frame.pre, cut && "max-h-code-folded overflow-y-hidden")}>

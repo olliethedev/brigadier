@@ -1,18 +1,21 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, type TextStyle, View } from "react-native";
-import { FOLDED_LINES, foldWords, isProse, languageName, LONG_LINES, linesWords } from "../../../app/shared/code";
+import { copyWords, FOLDED_LINES, foldWords, isProse, languageName, LONG_LINES, linesWords, wrapWords } from "../../../app/shared/code";
 import { highlight } from "../../../app/shared/highlight";
-import { ChevronDown, ChevronUp, Code, FENCE_ICONS } from "../../../app/ui/src/icons";
+import { ArrowCurvedLeft, ChevronDown, ChevronUp, Code, FENCE_ICONS } from "../../../app/ui/src/icons";
+import { CopyButton, ToggleIconButton } from "../Button";
 import { color, fontWeight, mono, radius, space, spacing, syntax, text } from "../theme";
+import { useKept } from "./rows/parts";
 
 /**
  * A reply's code block, as the desktop's thread/code.tsx draws it: its language (or `title`, the words after it, by
- * its kind's icon) over the code, coloured once it settles, folded when long.
- * Phone-only: no copy or wrap button (the text is selectable).
+ * its kind's icon) and Copy over the code, coloured once it settles, folded when long; `keep` keeps the fold.
+ * `live`: still being written, so no copy of half its text. Code wraps when asked, prose always.
  */
-export function CodeBlock({ code, language, title }: { code: string; language: string; title?: string }) {
-  // shortcut: the fold isn't kept when the row scrolls away, as the desktop's useKept; key it if a long reply needs it.
-  const [open, setOpen] = useState(false);
+export function CodeBlock({ code, language, title, keep, live }: { code: string; language: string; title?: string; keep: string; live: boolean }) {
+  const [open, setOpen] = useKept(keep);
+  const [wrap, setWrap] = useKept(`${keep}:wrap`);
+  const prose = isProse(language);
   const count = code.split("\n").length;
   const long = count > LONG_LINES;
   const shown = long && !open ? code.split("\n", FOLDED_LINES).join("\n") : code;
@@ -25,9 +28,17 @@ export function CodeBlock({ code, language, title }: { code: string; language: s
         <Icon className="size-icon-sm text-chat-foreground" />
         <Text style={[st.name, title ? { color: color.foreground } : null]} numberOfLines={1}>{title ?? languageName(language)}</Text>
         {long ? <Text style={st.lines}>{linesWords(count)}</Text> : null}
+        <View style={[st.end, st.buttons]}>
+          {!prose ? (
+            <ToggleIconButton label={wrapWords(wrap)} on={wrap} size="code" onPress={() => setWrap(!wrap)}>
+              <ArrowCurvedLeft className={`size-icon-sm ${wrap ? "text-foreground" : "text-chat-foreground"}`} />
+            </ToggleIconButton>
+          ) : null}
+          {!live ? <CopyButton text={code} copied={copyWords(true, long ? count : undefined)} size="code" /> : null}
+        </View>
       </View>
       <View>
-        {isProse(language) ? <View style={st.pre}>{body}</View> : <ScrollView horizontal contentContainerStyle={st.pre}>{body}</ScrollView>}
+        {prose || wrap ? <View style={st.pre}>{body}</View> : <ScrollView horizontal contentContainerStyle={st.pre}>{body}</ScrollView>}
         {long && !open ? <View pointerEvents="none" style={st.fade} /> : null}
       </View>
       {long ? (
@@ -92,6 +103,8 @@ const st = StyleSheet.create({
   head: { flexDirection: "row", alignItems: "center", height: space(12), gap: space(2), paddingStart: space(5), paddingEnd: space(1.5) },
   name: { ...text.sm, flexShrink: 1, fontWeight: fontWeight.medium, color: color.chatForeground },
   lines: { ...text.sm, color: color.mutedForeground },
+  end: { marginStart: "auto" },
+  buttons: { flexDirection: "row", alignItems: "center" },
   pre: { paddingHorizontal: space(5), paddingBottom: space(3) },
   code: { ...text.code, fontFamily: mono, color: color.chatForeground },
   fade: { position: "absolute", left: 0, right: 0, bottom: 0, height: space(11.5), experimental_backgroundImage: `linear-gradient(to top, ${color.codeCard}, transparent)` },

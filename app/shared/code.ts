@@ -37,3 +37,6 @@ export const isProse = (language: string) => /^(|text|txt|plain|plaintext)$/i.te
 
 export const linesWords = (count: number) => `· ${count.toLocaleString()} lines`;
 export const foldWords = (open: boolean, count: number) => (open ? "Show less" : `Show more · lines ${FOLDED_LINES + 1}–${count.toLocaleString()}`);
+/** A code block's or card's Copy, and its words once copied: a long block's say how many lines. */
+export const wrapWords = (wrap: boolean) => (wrap ? "Don't wrap lines" : "Wrap lines");
+export const copyWords = (copied: boolean, lines?: number) => (!copied ? "Copy" : lines ? `Copied ${lines.toLocaleString()} lines` : "Copied");

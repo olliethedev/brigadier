@@ -16,7 +16,7 @@ import { Draft, MessageCard, MessageFrame, WritingCard } from "./ReplyCards";
 export const ViewImage = createContext<((path: string) => void) | null>(null);
 const IMAGE = /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?|svg)$/i;
 /** The text a block's words take, whether they sit on the user's bubble, and where a fence still being written ends (-1: none). */
-const Look = createContext<{ base: TextStyle; bubble: boolean; openEnd: number }>({ base: {}, bubble: false, openEnd: -1 });
+const Look = createContext<{ base: TextStyle; bubble: boolean; openEnd: number; keep: string }>({ base: {}, bubble: false, openEnd: -1, keep: "" });
 /** How deep a list is (a child bullet list draws circles) and the marker of the item being drawn. */
 const Depth = createContext(0);
 const Marker = createContext("");
@@ -242,26 +242,27 @@ function fenceIn(pre: Node, openEnd: number) {
   const classes = Array.isArray(code?.properties?.className) ? (code.properties.className as string[]) : [];
   const language = classes.find((name) => name.startsWith("language-"))?.slice("language-".length) ?? "";
   const text = textOf(code);
-  return { language, said: text.replace(/\n$/, ""), fence: fenceOf(language, code?.data?.meta, text, live) };
+  return { language, live, said: text.replace(/\n$/, ""), fence: fenceOf(language, code?.data?.meta, text, live) };
 }
 
-/** A fence as the card it is, or a code block. */
+/** A fence as the card it is, or a code block; its fold kept by where it starts, as the desktop's. */
 function Pre({ node }: { node?: Node }) {
-  const { base, openEnd } = useContext(Look);
+  const { base, openEnd, keep } = useContext(Look);
   if (node?.children?.[0]?.tagName !== "code") return null;
-  const { language, said, fence } = fenceIn(node, openEnd);
+  const { language, live, said, fence } = fenceIn(node, openEnd);
+  const at = `${keep}:${node.position?.start.offset ?? 0}`;
   if (fence.kind === "preview") {
     return (
-      <Draft icon={<Eye className="size-icon-sm shrink-0 text-muted-foreground" />} title={fence.title} text={said}>
+      <Draft keep={at} icon={<Eye className="size-icon-sm shrink-0 text-muted-foreground" />} title={fence.title} text={said} live={live}>
         <View style={st.preview}>
-          <Markdown text={said} style={base} />
+          <Markdown text={said} style={base} keep={at} streaming={live} />
         </View>
       </Draft>
     );
   }
-  if (fence.kind === "message") return fence.message ? <MessageCard {...fence.message} base={base} /> : <MessageFrame />;
-  if (fence.kind === "writing") return <WritingCard title={fence.title} text={said} base={base} />;
-  return <CodeBlock code={said} language={language} title={fence.title} />;
+  if (fence.kind === "message") return fence.message ? <MessageCard {...fence.message} base={base} keep={at} /> : <MessageFrame />;
+  if (fence.kind === "writing") return <WritingCard title={fence.title} text={said} base={base} keep={at} live={live} />;
+  return <CodeBlock code={said} language={language} title={fence.title} keep={at} live={live} />;
 }
 
 const components: Components = {
@@ -330,15 +331,15 @@ const collapse = () => (tree: Node) => {
 // Links keep any target: Link opens only web ones and shows a Mac path's image.
 const keepUrl = (url: string) => url;
 
-/** Markdown drawn in `style`'s text: an answer's, or (with `bubble`) the user's bubble's. */
-export function Markdown({ text, style, bubble = false, streaming = false }: { text: string; style?: TextStyle; bubble?: boolean; streaming?: boolean }) {
+/** Markdown drawn in `style`'s text: an answer's, or (with `bubble`) the user's bubble's; `keep` keys its cards' folds. */
+export function Markdown({ text, keep, style, bubble = false, streaming = false }: { text: string; keep: string; style?: TextStyle; bubble?: boolean; streaming?: boolean }) {
   const base: TextStyle = StyleSheet.flatten([st.text, style]) ?? st.text;
   const source = nestUnderItems(text);
   // As the desktop's openFence, less a quote's next `>`: only a reply still streaming has a fence still open.
   const codeAt = fenceWalk();
   const openEnd = streaming && source.trimEnd().split("\n").map(codeAt).at(-1) !== null ? source.replace(/[\s>]+$/, "").length : -1;
   return (
-    <Look.Provider value={{ base, bubble, openEnd }}>
+    <Look.Provider value={{ base, bubble, openEnd, keep }}>
       <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks, remarkRefs]} rehypePlugins={[callouts, collapse, box]} components={components} allowedElements={allowed} unwrapDisallowed urlTransform={keepUrl}>
         {source}
       </ReactMarkdown>

@@ -19,15 +19,19 @@ export function ProviderMark({ mark, size = spacing.iconMd }: { mark: string | n
 
 const TOOL_ICONS: Record<string, typeof Desktop> = { computer: Desktop, browser: Globe, mockup: Grid, image: ImageSquare, research: Search, workers: TeamGlyph };
 
-/** A `/` row's icon: a tool's own, Rust's SVG mark, else its kind's in its colour (an image URL is the Mac's, so its kind's). */
-export function CommandIcon({ command }: { command: Command }) {
+/**
+ * A `/` row's icon: a tool's own, Rust's SVG mark, else its kind's in its colour (an image URL is the Mac's, so its kind's);
+ * `sm`, a chip's in the text.
+ */
+export function CommandIcon({ command, sm = false }: { command: Command; sm?: boolean }) {
+  const size = sm ? "size-icon-sm" : "size-icon-md";
   if (command.kind === "tool") {
     const Icon = TOOL_ICONS[command.id];
-    return Icon ? <Icon className="size-icon-md" color={COMMAND_TONES.tool} /> : null;
+    return Icon ? <Icon className={size} color={COMMAND_TONES.tool} /> : null;
   }
-  if (command.icon?.startsWith("<svg")) return <ProviderMark mark={command.icon} />;
+  if (command.icon?.startsWith("<svg")) return <ProviderMark mark={command.icon} size={sm ? spacing.iconSm : spacing.iconMd} />;
   const Icon = command.kind === "skill" ? ToolsSkills : command.kind === "mcp" || command.kind === "prompt" ? Mcp : CodeSquareSlash;
-  return <Icon className="size-icon-md" color={COMMAND_TONES[command.kind]} />;
+  return <Icon className={size} color={COMMAND_TONES[command.kind]} />;
 }
 
 /** A mention's icon: a chat, a worker's glyph, a tab, a note, a plugin, a folder or a file. */

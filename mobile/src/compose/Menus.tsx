@@ -1,7 +1,7 @@
 // The composer's `/`, `@` and + menus, as the desktop's composer/menus.tsx, kind-icons.tsx and tools.tsx: a panel as
 // wide as the card just over it, in the rail's place, headed by kind, each row an icon, the name with the letters typed
 // in bold, and its line in grey after it.
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { request } from "../link";
 import { color, fontWeight, mono, opacity, radius, shadow, space, spacing, text, touch } from "../theme";
@@ -10,6 +10,7 @@ import { FileImage, Paperclip } from "../../../app/ui/src/icons";
 import { CommandIcon, MentionIcon } from "./KindIcons";
 import { forMac } from "./state";
 import { KIND_HEADINGS, MENU_NOTES, NEW_SESSION_WORDS, OVERNIGHT_WORDS, TOOL_LINES } from "../../../app/shared/session/composer";
+import { store } from "../../../app/shared/store";
 import { commandMatches, type CommandKind, fuzzyMatch, listedCommand, type Mention, type MentionGroup } from "../../../app/shared/menus";
 export { fuzzyMatch };
 export type { Mention };
@@ -73,20 +74,23 @@ export function MenuRow({ icon, title, detail, hint, mono: code = false, disable
   );
 }
 
+/** Each session's `/` list as its composer last read it, for the chips its answers draw, as the desktop's listedOf [D251]. */
+export const listedOf = store<ReadonlyMap<string, Command[]>>(new Map());
+
 /**
- * The agent's commands from Rust and this session's chats, for the `/` and + menus, asked again as a turn starts or
- * ends (`fresh`) and as a menu opens (`opened`); null while not read yet.
+ * The agent's commands from Rust and this session's chats, for the `/` and + menus, asked as the thread opens, again as
+ * a turn starts or ends (`fresh`) and as a menu opens (`opened`); null while not read yet.
  */
 export function useCommands(id: string, fresh: unknown, opened: number) {
   const { run } = forMac();
-  const [listed, setListed] = useState<Command[] | null>(null);
+  const listed = useSyncExternalStore(listedOf.subscribe, () => listedOf.get().get(id) ?? null);
   const [chats, setChats] = useState<Mention[]>([]);
   useEffect(() => {
     let live = true;
     void run(["commands", id]).then((reply) => {
       if (!live) return;
       const list: { name: string; description?: string; kind: Command["kind"]; instant: boolean; icon?: string | null }[] = reply.ok ? (reply.commands ?? []) : [];
-      setListed(list.map((each) => ({ ...listedCommand(each), icon: each.icon })));
+      listedOf.set(new Map(listedOf.get()).set(id, list.map((each) => ({ ...listedCommand(each), icon: each.icon }))));
     });
     try {
       request({ op: "mention", owner: id, q: "" }, (reply) => {

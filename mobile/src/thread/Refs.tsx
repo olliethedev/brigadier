@@ -1,19 +1,22 @@
 // A reply's refs, as the desktop's thread/refs.tsx draws them: a word remarkRefs marked is a PR the session's card
-// lists or another session, where the answer names it; anything else stays the word [D251]. Phone-only: no file or
-// folder links (Rust's `paths` isn't the phone's to ask, and the Mac's files don't open here), nor `/` commands (the
-// phone lists them only as the composer's menu opens).
+// lists, a `/` command its composer lists, or another session, where the answer names it; anything else stays the word
+// [D251]. Phone-only: no file or folder links (Rust's `paths` isn't the phone's to ask, and the Mac's files don't open
+// here), and a command's chip opens nothing (its source is the Mac's).
 import { useNavigation } from "@react-navigation/native";
 import { type ReactNode, useSyncExternalStore } from "react";
 import { Linking, Text } from "react-native";
 import { SIDEBAR_WORDS } from "../../../app/shared/words";
 import { Chat, PR_LOOK } from "../../../app/ui/src/icons";
 import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
+import { CommandIcon } from "../compose/KindIcons";
+import { COMMAND_TONES, listedOf } from "../compose/Menus";
 import { lists, openThread, thread } from "../mac/mac";
 import { color } from "../theme";
 
 export function RefWord({ word, plain }: { word: string; plain: ReactNode }) {
   const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
   const { rows, projects } = useSyncExternalStore(lists.subscribe, lists.get);
+  const listed = useSyncExternalStore(listedOf.subscribe, () => (owner ? listedOf.get().get(owner) : undefined));
   const navigation = useNavigation<{ setParams: (params: { id: string; title: string }) => void }>();
   if (!owner) return plain;
   if (/^#\d+$/.test(word)) {
@@ -28,6 +31,15 @@ export function RefWord({ word, plain }: { word: string; plain: ReactNode }) {
     return (
       <Text style={{ color: color.link }} accessibilityRole="link" accessibilityHint={pr.title} onPress={url ? () => void Linking.openURL(url) : undefined}>
         <Icon className={`size-icon-sm ${tint}`} />#{pr.number}
+      </Text>
+    );
+  }
+  const command = listed?.find((each) => each.label === word || each.label === `/${word}`);
+  if (command) {
+    return (
+      <Text style={{ color: COMMAND_TONES[command.kind] }}>
+        <CommandIcon command={command} sm />
+        {command.label}
       </Text>
     );
   }
