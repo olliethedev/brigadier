@@ -2551,7 +2551,10 @@ async function gatewayDrill() {
   r.groups = [...new Set([...agentsOf('t1'), ...agentsOf('t2')].map((a) => a.pgid))]
   r.gateway_pgid = gw && record(gw.pid)?.pgid
   // A Stop ends the turn and its command: by its agent's interrupt, else by its group's kill [D159 D222].
-  r.stop = cli(['stop', 't1']).out.ok === true && (await waitFor(() => status(['t1']).t1?.state === 'stopped' && !sleeps(61), 10000)).ok
+  // Its parts apart, so a failure names which: the reply (and how), t1's state, the `sleep 61`s left.
+  const stopped = cli(['stop', 't1']).out
+  await waitFor(() => status(['t1']).t1?.state === 'stopped' && !sleeps(61), 10000)
+  r.stop = { ok: stopped.ok === true, how: stopped.how ?? null, state: status(['t1']).t1?.state ?? null, sleeps: sleeps(61) }
   const host = owner('t2')
   const dog = host && ps().find((p) => p.ppid === host.pid && p.cmd.includes('--watchdog'))
   // What the sweep lists: t2's recorded groups, by their leaders' starts, as procs::group reads them.
@@ -2576,7 +2579,7 @@ async function gatewayDrill() {
   verdict('gateway', {
     started: !!gw && r.on && !r.status.unable, confined, listening: r.listening,
     in_no_group: !r.groups.includes(r.gateway_pgid) || r.gateway_pgid === gw?.pid,
-    kept_through_stop_and_host_death: r.agent && r.stop && r.host_killed && r.kept,
+    kept_through_stop_and_host_death: r.agent && r.stop.ok && r.stop.state === 'stopped' && r.stop.sleeps === 0 && r.host_killed && r.kept,
     ...(!WIN && { kept_through_sweep: r.watchdog && r.swept && !r.sweep_listed_gateway && r.kept }), ...(WIN && { frozen: r.frozen }), ended_with_daemon: r.daemon_killed && r.ended, no_leftovers: r.leftovers.length === 0,
   })
 }
