@@ -206,6 +206,7 @@ fn status_of(data: &Path, id: &str, all: &[procs::Proc]) -> io::Result<Value> {
     Ok(s)
 }
 
+pub use attach::note::own as own_notes;
 pub use attach::slot::forget_device;
 pub use out::heard;
 use start::start;

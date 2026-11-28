@@ -11,6 +11,7 @@ import { History, MinimizeRight } from "../icons/note";
 import { ago } from "../panel/words";
 import { HOME } from "../shell/tab-store";
 import { useNoteRun } from "./run";
+import { NOTE_WORDS } from "../../../shared/notes";
 import { Chat } from "../icons/thread";
 import { ChatCompose } from "../icons/tab";
 import { X } from "../icons";
@@ -161,7 +162,7 @@ function ChatTitle({ id }: { id: string | null }) {
 function ChatButton({ id, onClick }: { id: string | null; onClick: () => void }) {
   const working = Boolean(useChatRow(id)?.works);
   return (
-    <TooltipIconButton tooltip="Chat about this note" side="left" size="icon" variant="secondary" dot={working ? "bg-primary" : undefined} className="size-10 rounded-full bg-composer shadow-hairline backdrop-blur-lg" onClick={onClick}>
+    <TooltipIconButton tooltip={NOTE_WORDS.chat} side="left" size="icon" variant="secondary" dot={working ? "bg-primary" : undefined} className="size-10 rounded-full bg-composer shadow-hairline backdrop-blur-lg" onClick={onClick}>
       <Chat />
     </TooltipIconButton>
   );

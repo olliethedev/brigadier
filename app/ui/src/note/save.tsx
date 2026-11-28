@@ -8,7 +8,8 @@ import { StickyNote } from "../icons";
 import { failure } from "../session/composer";
 import { newId } from "../session/store";
 import { openTab } from "../shell/tab-store";
-import { copiedReply } from "../thread/reply-cards";
+import { copiedReply } from "../../../shared/markdown";
+import { NOTE_WORDS } from "../../../shared/notes";
 import { useNoteRun } from "./run";
 
 /** Under an answer: a new note of the project's with the reply's text, opened in a tab, named by its first line [D913 D921]. */
@@ -23,7 +24,7 @@ export function SaveAsNote({ text }: { text: string }) {
     void run(["write", id, "", copiedReply(text)]).then((reply) => (reply.ok ? openTab(session.id, "note", id) : showToast(failure(reply), { tone: "error" })));
   };
   return (
-    <TooltipIconButton tooltip="Save as note" size="icon-answer" onClick={save}>
+    <TooltipIconButton tooltip={NOTE_WORDS.save} size="icon-answer" onClick={save}>
       <StickyNote />
     </TooltipIconButton>
   );

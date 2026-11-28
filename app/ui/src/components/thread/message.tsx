@@ -6,7 +6,7 @@ import { ArrowDown, ChevronRightAlt, EditPencil, Trash } from "../../icons";
 import type { RewindOffer } from "./rewind";
 import { useKept } from "../../thread/kept";
 import { Markdown } from "../../thread/markdown";
-import { copiedReply } from "../../thread/reply-cards";
+import { copiedReply } from "../../../../shared/markdown";
 import { type Attachment, AttachmentsContext, ChipNumbers } from "../composer/attachments";
 import { ChipContext, ComposerChip, type OpenKind } from "../composer/chip";
 import type { Chip, Draft } from "../composer/draft";

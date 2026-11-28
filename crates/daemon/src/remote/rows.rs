@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 pub(super) const NOT_CANONICAL: &str = "not_canonical";
 
 /// `MAX_BYTES` (`crates/core/src/message.rs`): the most one file may be, as base64.
-const MAX_B64: usize = (10 << 20) / 3 * 4 + 4;
+pub(super) const MAX_B64: usize = (10 << 20) / 3 * 4 + 4;
 
 /// A branch or ref name: what git allows, never a flag or a way up.
 fn reference(r: &str) -> Result<(), Fail> {
@@ -218,7 +218,7 @@ pub(super) fn booked(
 
 pub(super) fn row(
     cx: &Ctx,
-    args: &[String],
+    args: &mut Vec<String>,
     need: &mut Option<Need>,
     slot: &mut bool,
 ) -> Result<(), Fail> {
@@ -436,6 +436,7 @@ pub(super) fn row(
                 _ => return Err(REFUSED),
             }
         }
+        "note" => *need = super::notes::row(cx, args)?,
         // An instant command the agent lists: the CLI refuses any other name.
         "command" if n == 3 => {
             cx.visible(a(1)?)?;

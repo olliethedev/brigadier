@@ -1,6 +1,6 @@
 // A session's row and a project as Rust keeps them, and the facts a row carries, for both apps [D58].
 import type { StepKind } from "./thread";
-import { hhmm, resetWords } from "./words";
+import { hhmm, plural, resetWords } from "./words";
 
 export type Daemon = { pid: number; version: string; build: number };
 /** A project as Rust keeps it [D165, D171]: `trusted` is null until the owner answers; `include` (paths to copy into worktrees) and `setup` are Project settings' [D178, D202]; `removing` while Remove project runs [D172]. */
@@ -255,4 +255,15 @@ export function projectInitials(name: string): string {
   const [first = "", second] = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const letters = second === undefined ? [...first].slice(0, 2) : [[...first][0], [...second][0]];
   return letters.join("").toUpperCase();
+}
+
+/** "5 minutes ago", "2 hours ago", "3 days ago" (the old BranchPicker's). */
+export function ago(atMs: number, nowMs: number): string {
+  const minutes = Math.floor(Math.max(0, nowMs - atMs) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${plural(minutes, "minute")} ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${plural(hours, "hour")} ago`;
+  const days = Math.floor(hours / 24);
+  return days < 30 ? `${plural(days, "day")} ago` : days < 365 ? `${plural(Math.floor(days / 30), "month")} ago` : `${plural(Math.floor(days / 365), "year")} ago`;
 }

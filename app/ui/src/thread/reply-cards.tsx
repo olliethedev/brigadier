@@ -5,20 +5,8 @@ import { cx } from "../components/cx";
 import { Chat, ChevronDown, ChevronUp } from "../icons";
 import { useFindSearching } from "./find-text";
 import { useKept } from "./kept";
-import { type Message, messageOf, peek, wroteWords } from "../../../shared/markdown";
+import { type Message, peek, wroteWords } from "../../../shared/markdown";
 import { copyWords } from "../../../shared/code";
-
-/**
- * A reply as Copy response gives it: each message card's JSON turned back into its words, a `text` fence titled
- * where it goes [D520]. JSON that isn't a card stays as written.
- */
-export function copiedReply(text: string): string {
-  return text.replace(/^([ \t]*)```brigadier-message[^\n]*\n([\s\S]*?)\n[ \t]*```[ \t]*$/gm, (fence, pad: string, json: string) => {
-    const spec = messageOf(json);
-    if (!spec) return fence;
-    return [`\`\`\`text ${spec.to}`, ...spec.text.split("\n"), "```"].map((line) => pad + line).join("\n");
-  });
-}
 
 /** A message card's frame while its JSON still arrives, so the JSON never shows raw [D520]. */
 export function MessageFrame() {

@@ -81,7 +81,7 @@ pub(crate) fn listed(data: &Path, owner: &str, project: Option<&str>) -> io::Res
         .map(|p| vec!["--project".into(), p.into()])
         .unwrap_or_default();
     let dir = folder_of(data, owner, &args)?;
-    Ok(list::run(data, &dir, None)["notes"]
+    Ok(list::run(data, &dir, None, true)["notes"]
         .as_array()
         .cloned()
         .unwrap_or_default())
@@ -95,6 +95,33 @@ pub(crate) fn text_of(
 ) -> io::Result<Option<(PathBuf, String)>> {
     let path = locate(data, &folder_of(data, owner, &[])?, note)?;
     Ok(fs::read_to_string(&path).ok().map(|text| (path, text)))
+}
+
+/// `owner`'s notes folder as a paired phone may use it: no link in it, nor on the way down to it
+/// from the data folder, so nothing read or written there leads elsewhere; None otherwise. The
+/// phone's commands carry `--here`, so a note is never looked for in another project's folder
+/// [beat-competitors D51].
+// shortcut: checked, then used; a link an agent swaps in between is followed. Walk by fd if that matters.
+pub fn own(data: &Path, owner: &str) -> Option<PathBuf> {
+    let dir = folder_of(data, owner, &[]).ok()?;
+    let link = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_symlink());
+    let mut at = data.to_path_buf();
+    let down = dir.strip_prefix(data).ok()?.components();
+    // Its entries, and those of its images folders (a write's `.tmp` beside an image); one it can't
+    // list is refused, as it can't be checked. None yet: nothing to check.
+    let within = |d: &Path| match fs::read_dir(d) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Some(vec![]),
+        listed => listed.ok()?.map(|e| e.map(|e| e.path()).ok()).collect(),
+    };
+    if down.into_iter().any(|c| (at.push(c), link(&at)).1) {
+        return None;
+    }
+    for p in within(&dir)? {
+        if link(&p) || p.is_dir() && within(&p)?.iter().any(|q| link(q)) {
+            return None;
+        }
+    }
+    Some(dir)
 }
 
 /// The images a note shows, whole paths in order, each with its alt text.
@@ -150,7 +177,12 @@ fn shown(text: &str) -> Value {
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let id = arg(args, 1)?;
-    settle(data);
+    // `--here` (a paired phone's): only this folder's notes, never one found in another, and no
+    // move of notes waiting elsewhere, which `own` didn't check.
+    let here = has(args, "--here");
+    if !here {
+        settle(data);
+    }
     let dir = folder_of(data, id, args)?;
     // Home's notes have no session yet: their side chat takes the new chat's pick [D287].
     let spec = (id != HOME_DRAFT)
@@ -158,7 +190,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         .transpose()?;
     // A note's file, and the folder it and its chats' record are in.
     let at = |note: &str| -> io::Result<(PathBuf, PathBuf)> {
-        let path = locate(data, &dir, note)?;
+        let path = match here {
+            true => check_id(note).map(|_| dir.join(format!("{note}.md")))?,
+            false => locate(data, &dir, note)?,
+        };
         Ok((path.parent().unwrap_or(&dir).to_path_buf(), path))
     };
     match arg(args, 2)? {
@@ -173,7 +208,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             }
             let mut reply = shown(&text);
             reply["ok"] = true.into();
-            reply["chat"] = chat_of(&home, note).into();
+            reply["chat"] = chat_of(&home, note)
+                .filter(|c| bound(data, &home, note, c))
+                .into();
             Ok(reply)
         }
         "write" => {
@@ -206,6 +243,14 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "delete" => {
             let note = arg(args, 3)?;
             let (home, path) = at(note)?;
+            // A phone's, which doesn't finish a move (`settle`): not while a chat it records is
+            // a session that doesn't name it yet, so the move's record isn't lost.
+            let moving = |c: &String| core::load(data, c).is_ok() && !bound(data, &home, note, c);
+            if here && chats_of(&home, note).iter().any(moving) {
+                return Ok(
+                    json!({"ok": false, "error": "This note is still moving. Try again on your Mac."}),
+                );
+            }
             drop_chat(data, &home, note)?;
             images::remove(&path)?;
             remove(&path)?;
@@ -223,22 +268,34 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             check_id(chat)?;
             let mut mine = chats_of(&dir, note);
             if has(args, "--open") {
-                let Some((was, _)) = all_chats(&dir).into_iter().find(|(_, c)| c == chat) else {
+                // Its spec first, then the records: one cut short between is found again here.
+                let here =
+                    |was: &str| bound(data, &dir, was, chat) || bound(data, &dir, note, chat);
+                let had: Vec<String> = (all_chats(&dir).into_iter())
+                    .filter_map(|(was, c)| (c == chat && was != note).then_some(was))
+                    .collect();
+                if !had.iter().any(|was| here(was))
+                    && !(mine.iter().any(|c| c == chat) && here(note))
+                {
                     return Err(io::Error::other("not one of this project's side chats"));
-                };
-                let mut theirs = chats_of(&dir, &was);
-                theirs.retain(|c| c != chat);
-                set_chats(&dir, &was, &theirs)?;
-                mine.retain(|c| c != chat);
-                mine.push(chat.into());
-                set_chats(&dir, note, &mine)?;
+                }
                 let mut moved = core::load(data, chat)?;
                 moved.opts.insert("note".into(), path.display().to_string());
                 resave(&moved)?;
+                mine.retain(|c| c != chat);
+                mine.push(chat.into());
+                set_chats(&dir, note, &mine)?;
+                // Out of every other note's record, a retry's leftovers too.
+                for was in had {
+                    let mut theirs = chats_of(&dir, &was);
+                    theirs.retain(|c| c != chat);
+                    set_chats(&dir, &was, &theirs)?;
+                }
                 return Ok(json!({"ok": true, "chat": chat}));
             }
+            // One whose start was refused, or that was deleted since, is made anew.
             if !has(args, "--new")
-                && let Some(kept) = mine.last()
+                && let Some(kept) = mine.last().filter(|c| bound(data, &dir, note, c))
             {
                 return Ok(json!({"ok": true, "chat": kept}));
             }
@@ -260,7 +317,13 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             fs::create_dir_all(&dir)?;
             mine.push(chat.into());
             set_chats(&dir, note, &mine)?;
-            crate::run(data, &start_args(pick, &dir, &path, chat))?;
+            let started = crate::run(data, &start_args(pick, &dir, &path, chat))?;
+            // Refused before anything was made: not kept, so the note shows no chat that isn't.
+            if started["ok"] == false && core::load(data, chat).is_err() {
+                mine.retain(|c| c != chat);
+                set_chats(&dir, note, &mine)?;
+                return Ok(started);
+            }
             Ok(json!({"ok": true, "chat": chat}))
         }
         "chats" => {
@@ -268,7 +331,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             Ok(json!({"ok": true, "chats": chats}))
         }
         // The newest first, as the old New tab's Recents.
-        "list" => Ok(list::run(data, &dir, flag(args, "--q"))),
+        "list" => Ok(list::run(data, &dir, flag(args, "--q"), !here)),
         "pin" => {
             let note = arg(args, 3)?;
             let (home, _) = at(note)?;
@@ -340,10 +403,25 @@ fn resave(spec: &core::Spec) -> io::Result<()> {
     )
 }
 
+/// Whether session `chat` is a side chat of `note` in `dir`, as its own spec says:
+/// an id in a `.chat` record alone is never trusted to show, reopen or delete a session.
+fn bound(data: &Path, dir: &Path, note: &str, chat: &str) -> bool {
+    let Ok(spec) = core::load(data, chat) else {
+        return false;
+    };
+    let at = spec.opts.get("note").map(PathBuf::from).unwrap_or_default();
+    let real = |p: &Path| fs::canonicalize(p).ok();
+    at.file_stem().is_some_and(|s| s == note)
+        && at
+            .parent()
+            .and_then(real)
+            .is_some_and(|p| Some(p) == real(dir))
+}
+
 /// Deletes the note's side chats, their record last, so a delete cut short is done again.
 pub(crate) fn drop_chat(data: &Path, dir: &Path, note: &str) -> io::Result<()> {
     for chat in chats_of(dir, note) {
-        if core::session_dir(data, &chat).join("session.json").exists() {
+        if bound(data, dir, note, &chat) {
             crate::sessions::delete(data, &chat, &core::session::Chosen::All(false), "delete")?;
         }
     }

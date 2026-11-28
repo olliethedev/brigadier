@@ -1,10 +1,15 @@
-// The open thread's sheets, one at a time: from the header's ⋯ (changes, background, plan, fork from the latest answer,
-// rewind to a message), a `!` command's row (its output) or a reply's file (it, read only). A held message selects its
+// The open thread's sheets, one at a time: from the header's ⋯ (changes, notes, background, plan, fork from the latest
+// answer, rewind to a message), a `!` command's row (its output) or a reply's file (it, read only). A held message selects its
 // text, so nothing hangs on that.
 import { useState, useSyncExternalStore } from "react";
+import { Alert } from "react-native";
 import type { Draft } from "../../../app/shared/draft";
 import { store } from "../../../app/shared/store";
-import { BranchAlt, Compare, EditPencil, Tasks } from "../../../app/ui/src/icons";
+import { NOTE_WORDS } from "../../../app/shared/notes";
+import { failure } from "../../../app/shared/session/run";
+import { BranchAlt, Compare, EditPencil, StickyNote, Tasks } from "../../../app/ui/src/icons";
+import { Confirm } from "../act/Confirm";
+import { newId } from "../compose/state";
 import { Clock } from "../../../app/ui/src/landing/icons";
 import { Fork } from "../fork/Fork";
 import { thread } from "../mac/mac";
@@ -12,6 +17,7 @@ import { macNow } from "../link";
 import { type Lost, lostRewinds, Rewind } from "../rewind/Rewind";
 import { Background } from "./Background";
 import { Changes, type File, FileSheet } from "./Changes";
+import { Notes } from "./Notes";
 import { Plan } from "./Plan";
 import { MenuItem, MenuLabel, MenuSeparator, MenuSheet } from "./Sheet";
 import { ShellOutput } from "./Shell";
@@ -19,6 +25,8 @@ import { ShellOutput } from "./Shell";
 type Open =
   | { kind: "changes"; file?: File }
   | { kind: "file"; path: string; shut?: boolean }
+  | { kind: "notes"; note?: string }
+  | { kind: "note-chat"; note: string; name: string; chat: string }
   | { kind: "background" | "plan" }
   | { kind: "shell"; cmd: string; command: string }
   | { kind: "rewind"; cid: string; text: string; draft?: Draft | null; lost?: Lost }
@@ -59,6 +67,7 @@ function SessionMenu({ id, rewinds }: { id: string; rewinds: boolean }) {
       ) : (
         <>
           <MenuItem icon={<Compare className={ICON} />} title="Changes" onPress={() => go({ kind: "changes" })} />
+          <MenuItem icon={<StickyNote className={ICON} />} title="Notes" onPress={() => go({ kind: "notes" })} />
           <MenuItem icon={<Clock className={ICON} />} title="Background" onPress={() => go({ kind: "background" })} />
           <MenuItem icon={<Tasks className={ICON} />} title="Plan" onPress={() => go({ kind: "plan" })} />
           <MenuSeparator />
@@ -80,6 +89,26 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
       return <Changes id={id} file={open.file} onClose={close} />;
     case "file":
       return <FileSheet key={open.path} id={id} path={open.path} shut={open.shut} onClose={close} />;
+    case "notes":
+      // A note's chat it has opens at once; a new one starts an agent, so Face ID first.
+      return <Notes id={id} note={open.note} onClose={close} onChat={(note, name, chat) => (chat ? (close(), onOpen(chat, name)) : sheet.set({ id, kind: "note-chat", note, name, chat: newId() }))} />;
+    case "note-chat":
+      return (
+        <Confirm
+          title={`${NOTE_WORDS.chat}?`}
+          body="A chat of its own starts on your Mac at Auto, working in this project's notes: it reads the project and can write this note."
+          shown={open.name}
+          args={["note", id, "chat", open.note, open.chat]}
+          onDone={(reply) => {
+            const back = () => sheet.set({ id, kind: "notes", note: open.note });
+            // Told over the sheet, which goes with it: an alert can't show over a sheet going away.
+            if (reply && !reply.ok) return Alert.alert("Couldn't start the chat", failure(reply), [{ text: "OK", onPress: back }]);
+            if (!reply) return back();
+            close();
+            onOpen(String(reply.chat), open.name);
+          }}
+        />
+      );
     case "background":
       return <Background id={id} onClose={close} />;
     case "plan":

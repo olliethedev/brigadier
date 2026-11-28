@@ -252,3 +252,15 @@ export function refPaths(text: string): string[] {
   const links = [...text.matchAll(LINK)].map((match) => linkPath((match[1] ?? match[2])!));
   return [...new Set([...[...text.matchAll(WORD)].map((match) => match[0]), ...links].map((word) => word.replace(LINE, "")).filter(pathish))].slice(0, 200);
 }
+
+/**
+ * A reply as Copy response gives it: each message card's JSON turned back into its words, a `text` fence titled
+ * where it goes [D520]. JSON that isn't a card stays as written.
+ */
+export function copiedReply(text: string): string {
+  return text.replace(/^([ \t]*)```brigadier-message[^\n]*\n([\s\S]*?)\n[ \t]*```[ \t]*$/gm, (fence, pad: string, json: string) => {
+    const spec = messageOf(json);
+    if (!spec) return fence;
+    return [`\`\`\`text ${spec.to}`, ...spec.text.split("\n"), "```"].map((line) => pad + line).join("\n");
+  });
+}

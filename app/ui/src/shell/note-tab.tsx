@@ -11,15 +11,14 @@ import { NotesColumn } from "../note/list";
 import { useNoteChanges, useNoteRun } from "../note/run";
 import { NoteEditor, focusNoteStart } from "../note/editor";
 import { NoteOfEditor, noteDrop } from "../note/image";
-import { EmojiButton, headOf, NoteTopBar, splitHead } from "../note/top-bar";
+import { EmojiButton, NoteTopBar } from "../note/top-bar";
+import { headOf, NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
 import "../note/page.css";
 import { CHAT, closeTab, openTab, replaceTab, selectTab } from "./tab-store";
 import { quoted } from "../note/tools";
 import { putBack } from "../session/side";
 import type { Chip } from "../components/composer/draft";
 
-/** What a note with nothing written yet is called, by its tab and the New tab. */
-export const UNTITLED_NOTE = "Untitled note";
 /** How long typing rests before an edit is kept, as the old app's. */
 const KEEP_AFTER_MS = 500;
 
@@ -201,14 +200,14 @@ export function NoteTab({ owner, note, tabId, active }: { owner: string; note: s
             onDelete={remove}
           />
           {conflict && (
-            <Banner text="This note changed elsewhere. Which version do you want to keep?">
-              <Button size="sm" variant="ghost" onClick={keepMine}>Keep mine</Button>
-              <Button size="sm" variant="ghost" onClick={useTheirs}>Use theirs</Button>
-              <Button size="sm" variant="ghost" onClick={keepBoth}>Keep both</Button>
+            <Banner text={NOTE_WORDS.conflict}>
+              <Button size="sm" variant="ghost" onClick={keepMine}>{NOTE_WORDS.mine}</Button>
+              <Button size="sm" variant="ghost" onClick={useTheirs}>{NOTE_WORDS.theirs}</Button>
+              <Button size="sm" variant="ghost" onClick={keepBoth}>{NOTE_WORDS.both}</Button>
             </Banner>
           )}
           {error && !conflict && (
-            <Banner tone="error" text={`Your last changes aren't saved yet: ${error}. They're kept here and saved with your next edit.`}>
+            <Banner tone="error" text={NOTE_WORDS.unsaved(error)}>
               <Button size="sm" variant="ghost" onClick={() => ((pending.current ??= latest.current), keep())}>Try again</Button>
             </Banner>
           )}

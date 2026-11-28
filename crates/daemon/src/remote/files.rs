@@ -2,11 +2,13 @@
 //! pieces (remote design §4.4; msgs/w40-outline.md §R2 1) [beat-competitors D51]. Served: a
 //! visible session's sent `attachments/` and `viewed/` images, and this device's own unsent files
 //! (`drafts/<device>-attachments/` in the session, or in the data folder for its Home drafts,
-//! `owner: "@home"`). Never the Mac's own drafts, and never through a link.
+//! `owner: "@home"`), and the images of a visible session's project's notes. Never the Mac's own
+//! drafts, and never through a link.
 
-use super::allow::{Ctx, REFUSED};
+use super::allow::{Ctx, REFUSED, plain};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
+use brigadier_core::message::notes;
 use serde_json::{Value, json};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
@@ -43,9 +45,20 @@ pub(super) fn attachment(cx: &Ctx, req: &Value) -> Value {
         }
         _ => return json!({"ok": false, "error": REFUSED}),
     };
-    let found = (folders.iter())
-        .filter_map(|f| brigadier_core::message::file_in(f, id))
-        .find(|p| unlinked(&data, p));
+    // A note's image, `<note>.images/<name>` as its Markdown names it: the session's project's own.
+    let found = match id.split_once(".images/") {
+        Some((note, name))
+            if owner != "@home" && plain(note).is_ok() && notes::plain_name(name) =>
+        {
+            let dir = brigadier::own_notes(&data, owner);
+            (dir.and_then(|d| notes::file(&d.join(format!("{note}.md")), note, name)))
+                .filter(|p| unlinked(&data, p))
+        }
+        Some(_) => None,
+        None => (folders.iter())
+            .filter_map(|f| brigadier_core::message::file_in(f, id))
+            .find(|p| unlinked(&data, p)),
+    };
     let Some(path) = found else {
         return json!({"ok": false, "error": "not_found"});
     };
@@ -74,8 +87,17 @@ fn unlinked(data: &Path, path: &Path) -> bool {
 }
 
 fn piece(path: &PathBuf, offset: u64) -> std::io::Result<(u64, Vec<u8>)> {
-    let mut file = File::open(path)?;
-    let size = file.metadata()?.len();
+    // Its last part a link swapped in since the check: not opened (a note's chat writes there).
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NOFOLLOW);
+    let mut file: File = options.open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(std::io::Error::other("not a file"));
+    }
+    let size = meta.len();
     if size > MOST {
         return Err(std::io::Error::other("too large"));
     }

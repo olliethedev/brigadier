@@ -28,6 +28,7 @@ import { Spinner } from "../icons";
 import { daemonSource, openFolders } from "../projects/store";
 import { failure } from "../session/composer";
 import { base64, dropped } from "../session/files";
+import { decoded, nameFor, NOTE_IMAGE, NOTE_KINDS as KINDS, NOTE_WORDS, type Picture, pictureOf, written } from "../../../shared/notes";
 import { $ensureCaret, PICK_IMAGE_COMMAND } from "./blocks";
 import type { useNoteRun } from "./run";
 
@@ -36,21 +37,7 @@ type Run = ReturnType<typeof useNoteRun>;
 /** The note an editor shows, whose images it draws and adds to. */
 export const NoteOfEditor = createContext<{ note: string; run: Run } | null>(null);
 
-/** An image in a note's Markdown, `![alt](<note>.images/<path>)`: `path` as written, in `<>` where it holds spaces, `title` with its space and quotes. */
-type Picture = { note: string; path: string; alt: string; title: string };
 type SerializedImageNode = Spread<Picture, SerializedLexicalNode>;
-
-const decoded = (path: string) => {
-  try {
-    return decodeURIComponent(path);
-  } catch {
-    return path;
-  }
-};
-const written = ({ note, path, alt, title }: Picture) => {
-  const to = `${note}.images/${path}`;
-  return `![${alt.replace(/[\\[\]]/g, "\\$&")}](${/[\s()]/.test(path) ? `<${to}>` : to}${title})`;
-};
 
 /** An image where it sits in the note's text, in a line, a list or a table cell. */
 export class ImageNode extends DecoratorNode<ReactNode> {
@@ -104,18 +91,13 @@ export class ImageNode extends DecoratorNode<ReactNode> {
   }
 }
 
-/** The form Rust reads too (crates/core/src/message/notes.rs). */
-const NOTE = /(?:\.\/)?([A-Za-z0-9_][A-Za-z0-9_-]{0,127})\.images\//.source;
-const KIND = /\.(?:png|jpe?g|gif|webp)/.source;
-const FORM = new RegExp(`(?<!\\\\)!\\[((?:\\\\.|[^[\\]\\\\])*)\\]\\((?:${NOTE}([^()<>.\\s/\\\\][^()\\s/\\\\]*${KIND})|<${NOTE}([^.<>/\\\\][^<>/\\\\]*${KIND})>)(\\s+"[^"()]*")?\\)`, "i");
-
 export const IMAGE: TextMatchTransformer = {
   dependencies: [ImageNode],
   export: (node) => (node instanceof ImageNode ? written(node.getPicture()) : null),
-  importRegExp: FORM,
-  regExp: new RegExp(`${FORM.source}$`, "i"),
-  replace: (text, [, alt = "", plain, plainPath, angled = "", angledPath = "", title = ""]) => {
-    text.replace(new ImageNode({ note: plain ?? angled, path: plainPath ?? angledPath, title, alt: alt.replace(/\\([^\w\s])/g, "$1") }));
+  importRegExp: NOTE_IMAGE,
+  regExp: new RegExp(`${NOTE_IMAGE.source}$`, "i"),
+  replace: (text, match) => {
+    text.replace(new ImageNode(pictureOf(match)));
   },
   trigger: ")",
   type: "text-match",
@@ -144,16 +126,10 @@ async function add(run: Run, note: string, path: string, from: () => Promise<str
   if (preview) URL.revokeObjectURL(preview);
 }
 
-/** A name of its own in the note's folder, after the file's, plain in a path and in Markdown. */
-const nameFor = (name: string, extension: string) =>
-  `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "image"}-${crypto.randomUUID().slice(0, 8)}.${extension}`;
-
-const KINDS: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" };
-
 /** Puts `files`' images where the caret is, each kept in the note's folder behind it. Call inside an update. */
 function $addImages(run: Run, note: string, files: File[]): void {
   const images = files.filter((file) => file.type in KINDS);
-  if (images.length < files.length) showToast("Notes take PNG, JPEG, GIF and WebP images.", { tone: "error" });
+  if (images.length < files.length) showToast(NOTE_WORDS.kinds, { tone: "error" });
   if (images.length === 0) return;
   $ensureCaret();
   const selection = $getSelection();

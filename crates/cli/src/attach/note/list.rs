@@ -84,7 +84,8 @@ fn matched(text: &str, words: &[String]) -> Option<String> {
 }
 
 /// `list [--q <words>]`: the notes of `dir`, and those still waiting to move into it.
-pub(super) fn run(data: &Path, dir: &Path, q: Option<&str>) -> Value {
+/// `waiting`: with the notes still waiting to move into `dir`, as they are anywhere but a phone's.
+pub(super) fn run(data: &Path, dir: &Path, q: Option<&str>, waiting: bool) -> Value {
     let words: Vec<String> = q
         .unwrap_or("")
         .to_lowercase()
@@ -94,7 +95,8 @@ pub(super) fn run(data: &Path, dir: &Path, q: Option<&str>) -> Value {
     let pinned = pins(dir);
     let paths = (fs::read_dir(dir).into_iter().flatten().flatten()).map(|e| e.path());
     let mut notes: Vec<(bool, u64, Value)> = vec![];
-    for path in paths.chain(moved::waiting_into(data, dir)) {
+    let waits = waiting.then(|| moved::waiting_into(data, dir));
+    for path in paths.chain(waits.into_iter().flatten()) {
         let Some(note) = note_of(&path) else { continue };
         let at = (fs::metadata(&path).and_then(|m| m.modified()).ok())
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())

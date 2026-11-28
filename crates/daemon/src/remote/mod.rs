@@ -14,6 +14,7 @@ mod files;
 mod fresh;
 mod gateway;
 mod link;
+mod notes;
 mod pair;
 mod power;
 mod powers;

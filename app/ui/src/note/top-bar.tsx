@@ -11,25 +11,11 @@ import { SimpleSmile, SquarePlus } from "../icons/note";
 import { Download } from "../icons/sidebar";
 import { StickyNote } from "../icons/tab";
 import { EditPencil, Trash } from "../icons/thread";
+import { EMOJI, headOf, NOTE_WORDS } from "../../../shared/notes";
 import { applyBlock, BLOCKS } from "./blocks";
 import { BlockRow } from "./tools";
 
 type Content = { emoji: string | null; title: string; body: string };
-
-const EMOJI = [
-  "📝", "📄", "📌", "📎", "📚", "📖", "🗒️", "🗂️",
-  "💡", "✅", "☑️", "⭐", "🔥", "🚀", "🎯", "🏁",
-  "🐛", "🔧", "🛠️", "⚙️", "🧪", "🧭", "🧩", "🔒",
-  "📈", "📊", "🗓️", "⏰", "💬", "❓", "❗", "⚠️",
-  "🎨", "🖼️", "🎵", "🌱", "🌍", "🏠", "❤️", "🙂",
-];
-
-/** A note's `# ` line as its emoji (one of the picker's, before a space) and its title. */
-export function splitHead(head: string): { emoji: string | null; title: string } {
-  const emoji = EMOJI.find((each) => head === each || head.startsWith(`${each} `)) ?? null;
-  return { emoji, title: emoji ? head.slice(emoji.length).trim() : head };
-}
-export const headOf = (content: Content) => [content.emoji, content.title].filter(Boolean).join(" ");
 
 /** The note as one Markdown document: its title as the top heading, then its body, as the old app's page. */
 const asMarkdown = (content: Content) => (headOf(content) ? `# ${headOf(content)}\n\n${content.body}` : content.body);
@@ -67,7 +53,7 @@ export function EmojiButton({ emoji, onChange }: { emoji: string | null; onChang
 /** What deleting a note does, its name on one line whatever its length. */
 export const DeletedLine = ({ name }: { name: string }) => (
   <>
-    “<span className="inline-block max-w-11/12 truncate align-bottom">{name}</span>” is removed with its chat. This can't be undone.
+    “<span className="inline-block max-w-11/12 truncate align-bottom">{name}</span>” {NOTE_WORDS.deleted}
   </>
 );
 
@@ -150,7 +136,7 @@ export function NoteTopBar({ content, name, listing, editor, onList, onRename, o
       <ConfirmDialog
         open={deleting}
         onOpenChange={setDeleting}
-        title="Delete this note?"
+        title={NOTE_WORDS.deleteTitle}
         description={<DeletedLine name={name} />}
         confirm="Delete"
         destructive

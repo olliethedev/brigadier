@@ -9,13 +9,12 @@ import { Pin, Unpin } from "../icons/sidebar";
 import { StickyNote } from "../icons/tab";
 import { EditPencil, Trash } from "../icons/thread";
 import { ago } from "../panel/words";
-import { setNoteTitle, UNTITLED_NOTE } from "../shell/note-tab";
-import { DeletedLine, splitHead } from "./top-bar";
+import { setNoteTitle } from "../shell/note-tab";
+import { type Listed, NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
+import { DeletedLine } from "./top-bar";
 import { useNoteChanges } from "./run";
 import type { daemonRun } from "../session/composer";
 
-/** A note as `note list` gives it: its name as shown and whole (what a rename starts from), its `# ` line, the line under the name, and the line a search matched. */
-export type Listed = { id: string; title: string; name: string; head: string; preview: string; at: number; pinned: boolean; match: string | null };
 
 /** Waits this long after typing before the search is asked, so each letter doesn't cost a read of every note. */
 const SEARCH_AFTER_MS = 120;
@@ -69,8 +68,8 @@ export function NotesColumn({
     <aside aria-label="Notes" className="note-list-column">
       <div className="note-list-search">
         <Input
-          aria-label="Search notes"
-          placeholder="Search notes"
+          aria-label={NOTE_WORDS.search}
+          placeholder={NOTE_WORDS.search}
           value={query}
           onChange={(event) => (setQuery(event.target.value), setAt(0))}
           onKeyDown={(event) => {
@@ -79,12 +78,12 @@ export function NotesColumn({
             if (event.key === "Enter" && shown[at]) (event.preventDefault(), onOpen(shown[at].id));
           }}
         />
-        <TooltipIconButton tooltip="New note" onClick={onNew}>
+        <TooltipIconButton tooltip={NOTE_WORDS.new} onClick={onNew}>
           <Plus />
         </TooltipIconButton>
       </div>
       <ul aria-label="Notes" className="note-list">
-        {notes && !shown.length && <li className="note-list-empty">{query ? "No notes match." : "No notes yet."}</li>}
+        {notes && !shown.length && <li className="note-list-empty">{query ? NOTE_WORDS.noMatch : NOTE_WORDS.none}</li>}
         {shown.map((row, index) => {
           const { emoji } = splitHead(row.head);
           const title = row.title || UNTITLED_NOTE;
@@ -144,7 +143,7 @@ export function NotesColumn({
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(open) => !open && setDeleting(null)}
-        title="Delete this note?"
+        title={NOTE_WORDS.deleteTitle}
         description={<DeletedLine name={deleting?.title || UNTITLED_NOTE} />}
         confirm="Delete"
         destructive

@@ -23,7 +23,7 @@ export const Row = memo(function Row({ line, onToggle, dated }: { line: Line; on
         {line.type === "setup" ? (
           <SetupRow keep={line.id} setup={line.setup} />
         ) : line.type === "marks" ? (
-          <AnswerMarks time={line.item.sentAt} />
+          <AnswerMarks time={line.item.sentAt} text={line.item.text} />
         ) : line.type === "work" ? (
           <WorkHeader turn={line.turn} work={line.work} open={line.open} onToggle={onToggle} />
         ) : line.type === "group" ? (

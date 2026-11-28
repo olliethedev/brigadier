@@ -1,17 +1,22 @@
 // The messages, after the desktop's components/thread/message.tsx and peers/message.tsx.
 import type { ReactNode } from "react";
 import { useSyncExternalStore } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { PASTE_LABEL, PR_FIX } from "../../../../app/shared/chips";
 import { UNKNOWN_SESSION, sentByCaption } from "../../../../app/shared/peers";
 import { kindOf } from "../../../../app/shared/session/composer";
 import type { Item, SentFile } from "../../../../app/shared/thread";
 import { sentAt } from "../../../../app/shared/words";
-import { tidy } from "../../../../app/shared/markdown";
-import { Chat, ChevronRightAlt, FileDocument, FileImage, Lightbulb, Paperclip } from "../../../../app/ui/src/icons";
+import { copiedReply, tidy } from "../../../../app/shared/markdown";
+import { NOTE_WORDS } from "../../../../app/shared/notes";
+import { failure } from "../../../../app/shared/session/run";
+import { Chat, ChevronRightAlt, FileDocument, FileImage, Lightbulb, Paperclip, StickyNote } from "../../../../app/ui/src/icons";
+import { ToggleIconButton } from "../../Button";
 import { Card } from "../../compose/parts";
+import { forMac, newId } from "../../compose/state";
 import { lists, thread } from "../../mac/mac";
 import { ReplyImages } from "../../powers/View";
+import { sheet } from "../../sheets/Sheets";
 import { color, radius, space, spacing, text } from "../../theme";
 import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
@@ -117,14 +122,37 @@ export function AssistantMessage({ item, final }: { item: Message; final: boolea
           <Markdown text={tidy(item.text)} keep={item.id} streaming={item.streaming} />
         </AnswerRefs>
       </ReplyImages>
-      {final && <AnswerMarks time={item.sentAt} />}
+      {final && <AnswerMarks time={item.sentAt} text={item.text} />}
     </View>
   );
 }
 
-/** A finished answer's marks: its time (Copy, Save as note and Fork are the Mac's). */
-export function AnswerMarks({ time }: { time?: number }) {
-  return time === undefined ? null : <View style={st.marks}><Text style={[st.time, { color: color.faintForeground }]}>{sentAt(time)}</Text></View>;
+/** A finished answer's marks: its time and Save as note (Copy and Fork are the Mac's). */
+export function AnswerMarks({ time, text: words }: { time?: number; text: string }) {
+  if (time === undefined) return null;
+  return (
+    <View style={st.marks}>
+      <Text style={[st.time, { color: color.faintForeground }]}>{sentAt(time)}</Text>
+      <SaveAsNote text={words} />
+    </View>
+  );
+}
+
+/** A new note of the project's with the reply's text, opened in the Notes sheet, as the desktop's note/save.tsx [D913 D921]. */
+function SaveAsNote({ text: words }: { text: string }) {
+  const id = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
+  const chat = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((row) => row.id === id)?.noteChat);
+  // A note's own chat writes its note itself.
+  if (!id || chat) return null;
+  const save = () => {
+    const note = newId();
+    void forMac().run(["note", id, "write", note, "", copiedReply(words)]).then((reply) => (reply.ok ? sheet.set({ id, kind: "notes", note }) : Alert.alert(failure(reply))));
+  };
+  return (
+    <ToggleIconButton label={NOTE_WORDS.save} on={false} size="xs" onPress={save}>
+      <StickyNote className="size-icon-xs text-muted-foreground" />
+    </ToggleIconButton>
+  );
 }
 
 /** The live "Thinking" line: the thought's newest heading if there is one. */
