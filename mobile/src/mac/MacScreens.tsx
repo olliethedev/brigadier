@@ -13,6 +13,7 @@ import { Start } from "../start/Start";
 import { StateDot } from "../StateDot";
 import { color, radius, space, text, touch } from "../theme";
 import { Thread } from "../thread/Thread";
+import { allMacs } from "../pair/pair";
 import { closeThread, lists, openThread } from "./mac";
 
 export type Screens = { sessions: undefined; thread: { id: string; title: string }; samples: undefined; start: { project?: string; folder?: string; name: string } };
@@ -39,8 +40,8 @@ export function MacScreens({ name, onMacs, open }: { name: string; onMacs: () =>
               </View>
             ),
             headerLeft: () => (
-              <Pressable accessibilityRole="button" accessibilityLabel="Your Macs" onPress={onMacs} hitSlop={12}>
-                <Text style={{ ...text.base, color: color.foreground }}>Macs</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={allMacs() ? "Your Macs" : "Your computers"} onPress={onMacs} hitSlop={12}>
+                <Text style={{ ...text.base, color: color.foreground }}>{allMacs() ? "Macs" : "Computers"}</Text>
               </Pressable>
             ),
           }}

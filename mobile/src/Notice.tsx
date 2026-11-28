@@ -1,38 +1,45 @@
 import type { ReactNode } from "react";
 import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, View } from "react-native";
 import { DialogButton } from "./Button";
-import type { Problem } from "./pair/pair";
+import { isMac, type Problem } from "./pair/pair";
+import { macWord } from "../../app/shared/files";
 import { color, fontWeight, space, text } from "./theme";
 
-export const PROBLEMS: Record<Problem, { title: string; body: string }> = {
-  expired: { title: "This code can't be used", body: "It has expired or was already used. On your Mac, choose Add again for a new one." },
-  reused: {
-    title: "Pairing stopped",
-    body: "This code was used again, so your Mac stopped pairing to keep it safe. On your Mac, choose Add again for a new one.",
-  },
-  denied: { title: "Your Mac didn't allow this iPhone", body: "If that was a mistake, choose Add on your Mac and pair again." },
-  unreachable: {
-    title: "Can't reach your Mac",
-    body: "Check that your Mac is on with Brigadier open. On the same Wi-Fi, Brigadier needs the local network (Settings › Brigadier); away from it, your Mac needs Away from home on (Settings › Connections).",
-  },
-  noOffer: {
-    title: "No Mac is waiting for a code",
-    body: "On your Mac, open Brigadier › Settings › Connections, choose Add, then Enter code manually.",
-  },
-  wrongCode: { title: "That code didn't match", body: "Check the 16 characters your Mac shows and try again." },
-  notPaired: {
-    title: "Your Mac doesn't know this iPhone any more",
-    body: "Its access may have been revoked, or Face ID changed on this iPhone. Forget this Mac and pair again.",
-  },
-  localNetwork: {
-    title: "Brigadier can't use the local network",
-    body: "Allow it in Settings › Privacy & Security › Local Network, then try again.",
-  },
-  updatePhone: { title: "Update Brigadier on this iPhone", body: "Your Mac runs a newer Brigadier than this app. Install the latest build from TestFlight." },
-  updateMac: { title: "Update Brigadier on your Mac", body: "This app is newer than your Mac's Brigadier. Update Brigadier on your Mac, then try again." },
-  lost: { title: "The connection was lost", body: "Try again in a moment." },
-  badQr: { title: "That isn't a Brigadier code", body: "Scan the code in Brigadier › Settings › Connections on your Mac." },
+/** What went wrong, in words for the computer `mac` says it is: a Mac unless its `hello` said otherwise [D146]. */
+export const problems = (mac = isMac()): Record<Problem, { title: string; body: string }> => {
+  const M = macWord(mac);
+  return {
+    expired: { title: "This code can't be used", body: `It has expired or was already used. On your ${M}, choose Add again for a new one.` },
+    reused: {
+      title: "Pairing stopped",
+      body: `This code was used again, so your ${M} stopped pairing to keep it safe. On your ${M}, choose Add again for a new one.`,
+    },
+    denied: { title: `Your ${M} didn't allow this iPhone`, body: `If that was a mistake, choose Add on your ${M} and pair again.` },
+    unreachable: {
+      title: `Can't reach your ${M}`,
+      body: `Check that your ${M} is on with Brigadier open. On the same Wi-Fi, Brigadier needs the local network (Settings › Brigadier); away from it, your ${M} needs Away from home on (Settings › Connections).`,
+    },
+    noOffer: {
+      title: `No ${M} is waiting for a code`,
+      body: `On your ${M}, open Brigadier › Settings › Connections, choose Add, then Enter code manually.`,
+    },
+    wrongCode: { title: "That code didn't match", body: `Check the 16 characters your ${M} shows and try again.` },
+    notPaired: {
+      title: `Your ${M} doesn't know this iPhone any more`,
+      body: `Its access may have been revoked, or Face ID changed on this iPhone. Forget this ${M} and pair again.`,
+    },
+    localNetwork: {
+      title: "Brigadier can't use the local network",
+      body: "Allow it in Settings › Privacy & Security › Local Network, then try again.",
+    },
+    updatePhone: { title: "Update Brigadier on this iPhone", body: `Your ${M} runs a newer Brigadier than this app. Install the latest build from TestFlight.` },
+    updateMac: { title: `Update Brigadier on your ${M}`, body: `This app is newer than your ${M}'s Brigadier. Update Brigadier on your ${M}, then try again.` },
+    lost: { title: "The connection was lost", body: "Try again in a moment." },
+    badQr: { title: "That isn't a Brigadier code", body: `Scan the code in Brigadier › Settings › Connections on your ${M}.` },
+  };
 };
+// The screens read the computer signed in to.
+export const PROBLEMS = new Proxy({} as Record<Problem, { title: string; body: string }>, { get: (_, problem) => problems()[problem as Problem] });
 
 /**
  * A pairing step as the whole screen: the desktop's Add dialog (settings/connections.tsx) without its card, as the

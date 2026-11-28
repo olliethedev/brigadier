@@ -21,7 +21,9 @@ export type { Mention };
 export type Command = { id: string; kind: CommandKind; label: string; description?: string; instant: boolean; /** Its own icon from Rust: an SVG mark or an image. */ icon?: string | null };
 
 /** Brigadier's own tools, as the desktop's tools.tsx. */
-export const TOOLS: Command[] = TOOL_LINES.map(([id, line]): Command => ({ id, kind: "tool", label: `/${id}`, description: line, instant: false }));
+const TOOLS: Command[] = TOOL_LINES.map(([id, line]): Command => ({ id, kind: "tool", label: `/${id}`, description: line, instant: false }));
+/** Those the computer signed in to has: computer use is macOS's alone, as on the desktop [D146]. */
+export const tools = () => TOOLS.filter((tool) => tool.id !== "computer" || isMac());
 
 /** The desktop's session/side.tsx NEW_SESSION and sessions/overnight.ts OVERNIGHT. */
 export const NEW_SESSION: Command = { id: "new-session", kind: "command", ...NEW_SESSION_WORDS, instant: false };
@@ -108,7 +110,7 @@ export function useCommands(id: string, fresh: unknown, opened: number) {
 
 /** The `/` menu: Brigadier's tools first, then the agent's commands and `extra`, under their kinds' headings. */
 export function Commands({ listed, extra, query, onPick }: { listed: Command[] | null; extra: Command[]; query: string; onPick: (command: Command) => void }) {
-  const shown = listed ? commandMatches([...TOOLS, ...listed, ...extra], query) : [];
+  const shown = listed ? commandMatches([...tools(), ...listed, ...extra], query) : [];
   return (
     <Panel>
       {shown.map((each, at) => (
@@ -175,7 +177,7 @@ const CHAT_ROWS = 5;
  */
 export function PlusMenu({ listed, chats, onPhotos, onFiles, onMac, onCommand, onChat }: { listed: Command[] | null; chats: readonly Mention[]; onPhotos: () => void; onFiles: () => void; /** This Mac's folders (Files, power (e)). */ onMac: () => void; onCommand: (command: Command) => void; onChat: (chat: Mention) => void }) {
   const kind = (wanted: "tool" | "skill" | "mcp" | "prompt") => {
-    const of = [...TOOLS, ...(listed ?? [])].filter((command) => command.kind === wanted);
+    const of = [...tools(), ...(listed ?? [])].filter((command) => command.kind === wanted);
     if (of.length === 0) return null;
     return (
       <View key={wanted}>

@@ -6,10 +6,10 @@ import { pausedLine } from "../../../app/shared/away";
 import { CONNECTION_WORDS, sentAt } from "../../../app/shared/words";
 import type { Mac } from "../../modules/link";
 import { DialogButton } from "../Button";
-import { PROBLEMS } from "../Notice";
+import { problems } from "../Notice";
 import type { Problem } from "../pair/pair";
 import { color, fontWeight, radius, space, text } from "../theme";
-import { isMac } from "../pair/pair";
+import { allMacs, isMac } from "../pair/pair";
 import { macWord } from "../../../app/shared/files";
 
 /**
@@ -18,9 +18,9 @@ import { macWord } from "../../../app/shared/files";
  */
 export type Status = "connecting" | "connected" | Problem | "cancelled" | { seen: number } | { paused: number };
 
-const said = (s: Status, name: string) =>
+const said = (s: Status, name: string, mac: boolean) =>
   typeof s === "object" ? ("paused" in s ? pausedLine(s.paused, name) : s.seen ? `Offline · last online ${sentAt(s.seen * 1000)}` : "Offline")
-  : s === "connected" ? CONNECTION_WORDS.ready : s === "connecting" ? CONNECTION_WORDS.connecting : s === "cancelled" ? "Not connected" : PROBLEMS[s].title;
+  : s === "connected" ? CONNECTION_WORDS.ready : s === "connecting" ? CONNECTION_WORDS.connecting : s === "cancelled" ? "Not connected" : problems(mac)[s].title;
 
 /** The paired Macs: each one's name, how it stands, Open or Try again, and Forget this Mac, as a device's row and its Revoke access. */
 export function Macs({ macs, status, onConnect, onForget, onAdd }: {
@@ -35,7 +35,7 @@ export function Macs({ macs, status, onConnect, onForget, onAdd }: {
   return (
     <ScrollView style={st.page} contentContainerStyle={st.column} contentInsetAdjustmentBehavior="automatic">
       <View style={st.header}>
-        <Text accessibilityRole="header" style={st.title}>Your Macs</Text>
+        <Text accessibilityRole="header" style={st.title}>{allMacs(macs.map((mac) => mac.pk)) ? "Your Macs" : "Your computers"}</Text>
         <DialogButton title={CONNECTION_WORDS.add} size="sm" onPress={onAdd} />
       </View>
       <View style={st.card}>
@@ -46,7 +46,7 @@ export function Macs({ macs, status, onConnect, onForget, onAdd }: {
               <View style={[st.rowText, words]}>
                 <Text style={st.rowTitle}>{mac.name}</Text>
                 {/* Paused: the desktop's Away from home notice, its row's description in warning. */}
-                <Text style={[st.rowLine, typeof s === "object" && "paused" in s && st.warning]}>{said(s, mac.name)}</Text>
+                <Text style={[st.rowLine, typeof s === "object" && "paused" in s && st.warning]}>{said(s, mac.name, isMac(mac.pk))}</Text>
               </View>
               {s === "connected" && <DialogButton title="Open" variant="soft" size="sm" onPress={() => onConnect(mac)} />}
               {s !== "connected" && s !== "connecting" && <DialogButton title="Try again" variant="soft" size="sm" onPress={() => onConnect(mac)} />}

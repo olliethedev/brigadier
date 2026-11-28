@@ -38,6 +38,8 @@ const PAGES = [
   { page: "storage", label: "Storage" },
   { page: "projects", label: "Projects" },
 ] as const;
+/** The pages the computer signed in to has: computer use is macOS's alone, as on the desktop [D146]. */
+const shown = () => PAGES.filter((each) => each.page !== "computerUse" || isMac());
 
 export function Settings({ onClose }: { onClose: () => void }) {
   // Before any page reads: the first render of each is of this Mac's answers only.
@@ -92,7 +94,7 @@ function Home({ go }: { go: Go }) {
         </Section>
       ) : off === null ? (
         <Section>
-          {PAGES.map((each) => (
+          {shown().map((each) => (
             <Pressable key={each.page} accessibilityRole="button" onPress={() => go({ page: each.page })}>
               <Row label={each.label}>
                 <ChevronRight className="size-icon-sm text-faint-foreground" />
