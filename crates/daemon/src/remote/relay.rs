@@ -73,11 +73,12 @@ pub(super) fn fits(url: &str) -> bool {
     ok && !url.contains(['&', '#', ' '])
 }
 
-/// What `data/remote/relay` says; anything else, such as a user's own relay saved before it was
-/// taken out [beat-competitors D128], reads as off.
-fn mode(data: &Path) -> &'static str {
+/// The way away from home `data/remote/relay` names: `hosted`, `tailscale`, or off; anything else,
+/// such as a user's own relay saved before it was taken out [beat-competitors D128], reads as off.
+pub(super) fn mode(data: &Path) -> &'static str {
     match fs::read_to_string(data.join("remote/relay")).as_deref().map(str::trim) {
         Ok("hosted") => "hosted",
+        Ok("tailscale") => "tailscale",
         _ => "off",
     }
 }
@@ -88,17 +89,21 @@ pub(super) fn chosen(data: &Path) -> Option<String> {
     (mode(data) == "hosted" && fits(&url)).then_some(url)
 }
 
-/// `remote relay off | hosted`.
+/// `remote relay off | hosted | tailscale`: Tailscale needs no relay, so it is off for the relay.
 pub(super) fn set(data: &Path, args: &[String]) -> Value {
     let path = data.join("remote/relay");
+    // Without the relay its key goes too, unless push still signs with it [beat-competitors D107].
+    let unkeyed = || match super::push::on(data) {
+        false => remove(&data.join("remote/relay-key")),
+        true => Ok(()),
+    };
     let written = match (args.get(2).map(String::as_str), args.get(3)) {
-        // The key goes too, unless push still signs with it: then nothing of it is left.
-        (Some("off"), None) => remove(&path).and_then(|()| match super::push::on(data) {
-            false => remove(&data.join("remote/relay-key")),
-            true => Ok(()),
-        }),
+        (Some("off"), None) => remove(&path).and_then(|()| unkeyed()),
+        (Some("tailscale"), None) => {
+            brigadier_core::write_atomic(&path, b"tailscale").and_then(|()| unkeyed())
+        }
         (Some("hosted"), None) => brigadier_core::write_atomic(&path, b"hosted"),
-        _ => return json!({"ok": false, "error": "usage: remote relay off|hosted"}),
+        _ => return json!({"ok": false, "error": "usage: remote relay off|hosted|tailscale"}),
     };
     match written {
         Ok(()) => json!({"ok": true}),

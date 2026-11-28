@@ -1,0 +1,122 @@
+//! The ways a phone reaches this computer [beat-competitors D128]: on the same network always, and
+//! away from home through Brigadier's relay or the user's own Tailscale (`relay::mode`). Over
+//! Tailscale nothing of ours is in between: the gateway listens on every interface, the QR and each
+//! phone's `route` carry the tailnet address, and a tailnet phone is let in only while Tailscale is
+//! the way; choosing another ends its streams at once.
+
+use super::link::{self, Step};
+use super::{State, relay};
+use serde_json::{Value, json};
+use std::net::{IpAddr, Ipv4Addr};
+use std::path::Path;
+
+/// Where Tailscale's program usually is besides PATH: macOS's app and Homebrew, Linux's packages,
+/// Windows' installer [beat-competitors D131].
+const PLACES: &[&str] = &[
+    "/Applications/Tailscale.app",
+    "/opt/homebrew/bin/tailscale",
+    "/usr/local/bin/tailscale",
+    "/usr/bin/tailscale",
+    "/usr/sbin/tailscale",
+    r"C:\Program Files\Tailscale\tailscale.exe",
+];
+
+/// Debug builds only, as `relay::dev`: this address stands in for a tailnet one in a demo.
+fn dev() -> Option<IpAddr> {
+    let ip = std::env::var("BRIGADIER_TAILSCALE_DEV").ok()?.parse().ok()?;
+    cfg!(debug_assertions).then_some(ip)
+}
+
+/// Tailscale's 100.64/10 and fd7a:115c:a1e0::/48, given as an address or a gateway source
+/// (`[::ffff:…]` from the dual-stack listener too).
+pub(super) fn tailnet(source: &str) -> bool {
+    let Ok(ip) = (source.trim_start_matches('[').trim_end_matches(']')).parse::<IpAddr>() else {
+        return false;
+    };
+    let ip = match ip {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
+        v4 => v4,
+    };
+    dev() == Some(ip)
+        || match ip {
+            IpAddr::V4(v4) => v4.octets()[0] == 100 && v4.octets()[1] & 0xc0 == 64,
+            IpAddr::V6(v6) => v6.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],
+        }
+}
+
+/// This computer's IPv4 addresses.
+// shortcut: getifaddrs is Unix's; Windows' port (phase 11, D131) gives its own list here.
+fn mine() -> Vec<Ipv4Addr> {
+    let mut found = vec![];
+    let mut list = std::ptr::null_mut();
+    if unsafe { libc::getifaddrs(&mut list) } != 0 {
+        return found;
+    }
+    let mut at = list;
+    while let Some(ifa) = unsafe { at.as_ref() } {
+        let addr = unsafe { ifa.ifa_addr.as_ref() };
+        if addr.is_some_and(|a| a.sa_family as i32 == libc::AF_INET) {
+            let v4 = unsafe { &*(ifa.ifa_addr as *const libc::sockaddr_in) };
+            found.push(Ipv4Addr::from(u32::from_be(v4.sin_addr.s_addr)));
+        }
+        at = ifa.ifa_next;
+    }
+    unsafe { libc::freeifaddrs(list) };
+    found
+}
+
+/// Where a phone finds this computer: each private or link-local address, and the tailnet one only
+/// while Tailscale is the way (else it would be refused).
+pub(super) fn addresses(port: u16, data: &Path) -> Vec<String> {
+    let away = relay::mode(data) == "tailscale";
+    let near = |ip: &Ipv4Addr| match tailnet(&ip.to_string()) {
+        true => away,
+        false => ip.is_private() || ip.is_link_local(),
+    };
+    let mut all: Vec<String> = (mine().iter().filter(|ip| near(ip)))
+        .map(|ip| format!("{ip}:{port}"))
+        .collect();
+    all.dedup();
+    all
+}
+
+/// For `remote status`: whether Tailscale's program is here, and this computer's tailnet address.
+pub(super) fn tailscale() -> Value {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let on_path = std::env::split_paths(&path)
+        .any(|dir| dir.join("tailscale").exists() || dir.join("tailscale.exe").exists());
+    let placed = PLACES.iter().any(|p| Path::new(p).exists());
+    let address = (mine().into_iter().map(|ip| ip.to_string())).find(|ip| tailnet(ip));
+    json!({"installed": on_path || placed || dev().is_some(), "address": address})
+}
+
+/// What a signed-in phone keeps of the way here: `hello`'s `route`, and pushed again when it changes.
+pub(super) fn now(s: &State) -> Value {
+    let port = s.live.as_ref().map_or(0, |l| l.0);
+    json!({"away": relay::mode(&s.data), "addresses": addresses(port, &s.data)})
+}
+
+/// Each pass: a tailnet stream ends once Tailscale isn't the way, and a changed route goes to every
+/// phone signed in, so one paired before its tailnet address existed learns it before it leaves.
+pub(super) fn pass(s: &mut State) {
+    let away = relay::mode(&s.data) == "tailscale";
+    let cut: Vec<u32> = (s.streams.iter())
+        .filter(|(_, st)| !away && tailnet(&st.source))
+        .map(|(id, _)| *id)
+        .collect();
+    for id in cut {
+        link::close(s, id);
+    }
+    let route = now(s);
+    if route == s.route {
+        return;
+    }
+    let told: Vec<u32> = (s.streams.iter())
+        .filter(|(_, st)| st.step == Step::Device { hello: true })
+        .map(|(id, _)| *id)
+        .collect();
+    for id in told {
+        let _ = link::reply(s, id, &json!({ "route": route }));
+    }
+    s.route = route;
+}

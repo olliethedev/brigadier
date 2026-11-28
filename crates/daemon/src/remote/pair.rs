@@ -163,30 +163,6 @@ pub(super) fn tick(s: &mut State) {
     }
 }
 
-/// Where the phone finds this Mac: each private, link-local or Tailscale IPv4 address it has.
-fn addresses(port: u16) -> Vec<String> {
-    let mut found = vec![];
-    let mut list = std::ptr::null_mut();
-    if unsafe { libc::getifaddrs(&mut list) } != 0 {
-        return found;
-    }
-    let mut at = list;
-    while let Some(ifa) = unsafe { at.as_ref() } {
-        let addr = unsafe { ifa.ifa_addr.as_ref() };
-        if addr.is_some_and(|a| a.sa_family as i32 == libc::AF_INET) {
-            let v4 = unsafe { &*(ifa.ifa_addr as *const libc::sockaddr_in) };
-            let ip = std::net::Ipv4Addr::from(u32::from_be(v4.sin_addr.s_addr));
-            let [a, b, ..] = ip.octets();
-            if ip.is_private() || ip.is_link_local() || (a == 100 && b & 0xc0 == 64) {
-                found.push(format!("{ip}:{port}"));
-            }
-        }
-        at = ifa.ifa_next;
-    }
-    unsafe { libc::freeifaddrs(list) };
-    found
-}
-
 /// 10 bytes as 16 Crockford base32 characters, 5 bits each.
 fn crockford(bytes: &[u8; 10]) -> String {
     const ABC: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -203,7 +179,7 @@ fn shown(s: &State, offer: &Offer) -> Value {
         "https://brigadier.sh/p#v=1&m={}&s={}&a={}&e={}",
         URL.encode(s.public),
         URL.encode(offer.secret),
-        addresses(port).join(","),
+        super::route::addresses(port, &s.data).join(","),
         offer.expires / 1000
     );
     // Away from home too, while the relay carries this computer: an old phone ignores both.
@@ -284,7 +260,8 @@ fn status(s: &State, data: &Path) -> Value {
         "name": name.unwrap_or_else(super::name),
         "offer": s.offer.as_ref().filter(|o| o.open()).map(|o| shown(s, o)),
         "pending": pending, "warning": s.warning, "devices": devices, "awake": awake_asked(data),
-        "relay": super::relay::shown(s, data), "push": super::push::shown(s, data)})
+        "relay": super::relay::shown(s, data), "push": super::push::shown(s, data),
+        "tailscale": super::route::tailscale()})
 }
 
 pub(super) fn awake_asked(data: &Path) -> bool {
@@ -352,6 +329,7 @@ pub(super) fn cli(data: &Path, args: &[String]) -> Value {
     let answer = command(&mut s, data, args);
     // A revoke or a new phone reaches the relay now, not at the next pass.
     if s.live.is_some() {
+        super::route::pass(&mut s);
         super::relay::pass(&mut s, data);
     }
     answer
@@ -396,7 +374,7 @@ fn command(s: &mut State, data: &Path, args: &[String]) -> Value {
         (Some("relay"), Some(_)) => super::relay::set(data, args),
         (Some("push"), Some(_)) => super::push::set(data, args),
         _ => {
-            json!({"ok": false, "error": "usage: remote status|on|off|awake on|off|offer|allow|deny|revoke <device>|device <id> power <p> on|off|log <device>|relay off|hosted|push on|off"})
+            json!({"ok": false, "error": "usage: remote status|on|off|awake on|off|offer|allow|deny|revoke <device>|device <id> power <p> on|off|log <device>|relay off|hosted|tailscale|push on|off"})
         }
     }
 }

@@ -21,6 +21,7 @@ mod power;
 mod powers;
 mod push;
 mod relay;
+mod route;
 mod rows;
 mod terminal;
 
@@ -57,6 +58,8 @@ struct State {
     sessions: HashMap<String, devices::Session>,
     relay: relay::Relay,
     push: push::Push,
+    /// The route last told to signed-in phones (`route`).
+    route: Value,
     /// Revoked devices whose files are removed again for a while: when revoked, last tried.
     forgetting: HashMap<String, (Instant, Instant)>,
 }
@@ -116,6 +119,7 @@ impl Remote {
         if let Some(running) = &mut self.gateway {
             let mut s = STATE.lock().unwrap();
             link::tick(&mut s);
+            route::pass(&mut s);
             relay::pass(&mut s, data);
             let open = s.offer.as_ref().is_some_and(pair::Offer::open);
             if open != running.open {

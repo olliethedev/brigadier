@@ -47,7 +47,7 @@ pub(super) enum Step {
 }
 
 pub(super) struct Stream {
-    source: String,
+    pub(super) source: String,
     pub(super) step: Step,
     since: Instant,
     t: Option<TransportState>,
@@ -99,6 +99,10 @@ fn open(s: &mut State, id: u32, peer: &str) {
         false => peer.rsplit_once(':').map_or(peer, |(ip, _)| ip),
     };
     let source = source.to_string();
+    // A tailnet phone only while Tailscale is the way [beat-competitors D128].
+    if super::route::tailnet(&source) && super::relay::mode(&s.data) != "tailscale" {
+        return gateway::send(s, id, gateway::CLOSE, &[]);
+    }
     let opens = s.opens.entry(source.clone()).or_default();
     opens.retain(|at| at.elapsed() < Duration::from_secs(60));
     let unproven = (s.streams.values())
@@ -274,7 +278,7 @@ fn request(s: &mut State, id: u32, req: &Value) -> Result<(), Fail> {
                     }
                     json!({"ok": fits, "error": (!fits).then_some("proto"), "proto_min": PROTO.0,
                         "proto_max": PROTO.1, "build": brigadier_frames::wire::build(), "name": s.live.as_ref().map(|l| &l.1),
-                        "relay": super::relay::hello(s)})
+                        "relay": super::relay::hello(s), "route": super::route::now(s)})
                 }
                 _ if !hello => json!({"ok": false, "error": "proto"}),
                 _ => return Ok(bridge::request(s, id, &device, req)?),
