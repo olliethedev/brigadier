@@ -43,7 +43,8 @@ pub(super) fn plugged_in() -> bool {
         match kind.trim() {
             "Battery" => battery |= read(&supply, "scope").trim() != "Device",
             k if (k == "Mains" || k == "Wireless" || k.starts_with("USB"))
-                && read(&supply, "online").trim() == "1" =>
+                // 2 is a USB-PD supply in programmable mode: online too.
+                && !matches!(read(&supply, "online").trim(), "" | "0") =>
             {
                 return true;
             }
@@ -61,7 +62,7 @@ pub(super) fn idle() -> Option<f64> {
 }
 
 /// Linux: GNOME's idle monitor, else the freedesktop screensaver's (KDE and others), on the
-/// session bus, sampled every 10 s off the remote state's lock (a stuck desktop service holds up
+/// session bus, sampled every 2 s off the remote state's lock (a stuck desktop service holds up
 /// nothing) and counted on from the last sample.
 #[cfg(target_os = "linux")]
 pub(super) fn idle() -> Option<f64> {
@@ -75,7 +76,8 @@ pub(super) fn idle() -> Option<f64> {
             loop {
                 let seen = sample(&mut conn).map(|s| (s, Instant::now()));
                 *SEEN.lock().unwrap() = seen;
-                std::thread::sleep(Duration::from_secs(10));
+                // Short, so an owner back at the keyboard holds pushes off within a moment.
+                std::thread::sleep(Duration::from_secs(2));
             }
         });
     });
