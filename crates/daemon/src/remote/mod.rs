@@ -240,6 +240,19 @@ pub(super) fn cli(data: &Path, args: &[String]) -> Value {
             Err(e) => serde_json::json!({"ok": false, "error": e}),
         };
     }
+    // Status re-reads the firewall (changed in Windows' own settings too), off the lock and at
+    // most every 5 s: the page asks each second, and PowerShell takes a moment.
+    #[cfg(windows)]
+    if args.len() == 2 && args[1] == "status" {
+        static READ: Mutex<Option<Instant>> = Mutex::new(None);
+        let mut at = READ.lock().unwrap();
+        if at.is_none_or(|t| t.elapsed() > Duration::from_secs(5))
+            && STATE.lock().unwrap().firewall.is_some()
+        {
+            *at = Some(Instant::now());
+            STATE.lock().unwrap().firewall = Some(firewall::allowed());
+        }
+    }
     let answer = pair::cli(data, args);
     // Allow connections off: the rule the page added goes too, the owner saying yes again.
     #[cfg(windows)]
