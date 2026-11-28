@@ -96,8 +96,8 @@ fn pump(mut from: UnixStream, id: u32, n: u64) {
             frame["re"] = (key.split_once(' '))
                 .and_then(|(_, id)| id.parse::<u64>().ok())
                 .into();
-            no_paths(&mut frame);
             let device = stream.device.clone();
+            no_paths(&s.data, &mut frame);
             super::rows::found(&s.data, &device, &mut frame);
         }
         if link::reply(&mut s, id, &frame).is_err() {
@@ -107,8 +107,8 @@ fn pump(mut from: UnixStream, id: u32, n: u64) {
 }
 
 /// An `@` menu reply with only the file and folder results inside the session's checkout, as
-/// git lists it: never a Mac path (§4.1, power (e)).
-fn no_paths(frame: &mut Value) {
+/// git lists it: never a Mac path (§4.1, power (e)), nor a note that is a link to one (D118).
+fn no_paths(data: &std::path::Path, frame: &mut Value) {
     match frame {
         Value::Array(items) => {
             items.retain(|i| {
@@ -116,9 +116,16 @@ fn no_paths(frame: &mut Value) {
                 !matches!(i["type"].as_str(), Some("file" | "folder"))
                     || path("id").is_some() && path("id") == path("label")
             });
-            items.iter_mut().for_each(no_paths);
+            items.retain(|i| {
+                i["type"] != "note"
+                    || brigadier_core::message::notes::unlinked(
+                        data,
+                        i["id"].as_str().unwrap_or(""),
+                    )
+            });
+            items.iter_mut().for_each(|i| no_paths(data, i));
         }
-        Value::Object(map) => map.values_mut().for_each(no_paths),
+        Value::Object(map) => map.values_mut().for_each(|v| no_paths(data, v)),
         _ => {}
     }
 }

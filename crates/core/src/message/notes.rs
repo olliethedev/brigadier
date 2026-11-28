@@ -166,7 +166,12 @@ pub fn file(note: &Path, id: &str, name: &str) -> Option<PathBuf> {
 /// Where a note is: its project's notes or the shared ones, then where one still waits to move, as
 /// its list shows it [D922].
 fn located(data: &Path, id: &str) -> Option<(PathBuf, String)> {
-    check_id(id).ok()?;
+    places(data, id).find_map(|path| fs::read_to_string(&path).ok().map(|text| (path, text)))
+}
+
+/// Where `located` looks for note `id`, in its order.
+fn places(data: &Path, id: &str) -> impl Iterator<Item = PathBuf> {
+    let ok = check_id(id).is_ok();
     let projects = (fs::read_dir(data.join("projects"))
         .into_iter()
         .flatten()
@@ -176,8 +181,32 @@ fn located(data: &Path, id: &str) -> Option<(PathBuf, String)> {
         .map(|s| session_dir(data, &s).join("notes"))
         .chain([data.join("home-notes")]);
     (projects.chain([data.join("notes")]).chain(waiting))
-        .map(|dir| dir.join(format!("{id}.md")))
-        .find_map(|path| fs::read_to_string(&path).ok().map(|text| (path, text)))
+        .filter(move |_| ok)
+        .map(move |dir| dir.join(format!("{id}.md")))
+}
+
+/// Whether note `id`, where a message finds it, is read from its own place with no link on the way
+/// (none found: nothing is read). A link is never read here: a paired phone's mention of one that
+/// leads elsewhere is a path outside [beat-competitors D118].
+// shortcut: checked, then read again by `freeze`; a link swapped in between is followed. Read once by fd if local writers there matter.
+pub fn unlinked(data: &Path, id: &str) -> bool {
+    let Ok(root) = fs::canonicalize(data) else {
+        return false;
+    };
+    for path in places(data, id) {
+        // Missing or a dangling link: `located` passes it by too.
+        let Ok(real) = fs::canonicalize(&path) else {
+            continue;
+        };
+        if path.strip_prefix(data).map(|rel| root.join(rel)).ok() != Some(real) {
+            return false;
+        }
+        // Never a FIFO's read, which would wait on the gateway's lock.
+        if fs::metadata(&path).is_ok_and(|m| m.is_file()) && fs::read_to_string(&path).is_ok() {
+            return true;
+        }
+    }
+    true
 }
 
 fn hashed(bytes: &[u8]) -> String {

@@ -123,6 +123,7 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
         // as git lists them; any other path is taken out of the reply (`bridge`).
         "mention" => {
             copy("q", &text)?;
+            out.insert("phone".into(), true.into());
             &["q", "owner"]
         }
         "paths" => super::rows::paths(cx, req, &mut out)?,

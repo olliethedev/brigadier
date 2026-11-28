@@ -59,7 +59,11 @@ pub(super) fn parts(cx: &Ctx, session: Option<&str>, raw: &str) -> Result<bool, 
             (None, _) if part.is_string() => {}
             (Some("mention"), Some("chat")) => drop(cx.visible(id)?),
             (Some("mention"), Some("worker")) => cx.worker_of(id, session.ok_or(REFUSED)?)?,
-            (Some("mention"), Some("note" | "tab" | "plugin")) => {}
+            // A note's file that leads out of its folder is a path outside: power (e), never echoed.
+            (Some("mention"), Some("note")) => {
+                wide |= !brigadier_core::message::notes::unlinked(cx.data, id)
+            }
+            (Some("mention"), Some("tab" | "plugin")) => {}
             // A path in the session's checkout, as its `@` menu gives it: the agent's own folder.
             (Some("mention"), Some("file" | "folder")) if part["label"] == id => {
                 if super::rows::inside(id).is_err() {
