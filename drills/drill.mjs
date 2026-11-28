@@ -2542,8 +2542,9 @@ async function gatewayDrill() {
   r.gateway = gw && look(gw.pid)
   r.listening = !!gw && !!st.port && listening(st.port, gw.pid)
   // t1 is stopped while it runs; t2's host is killed.
-  startFake('t1')
-  startFake('t2')
+  for (const id of ['t1', 't2']) startFake(id)
+  // A task each, so their agents are running.
+  for (const id of ['t1', 't2']) cli(['send', id, `${cid()} tree:60`])
   r.agent = (await waitFor(() => agentsOf('t1').length && agentsOf('t2').length, 15000)).ok
   r.groups = [...new Set([...agentsOf('t1'), ...agentsOf('t2')].map((a) => a.pgid))]
   r.gateway_pgid = gw && record(gw.pid)?.pgid
