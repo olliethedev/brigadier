@@ -9,7 +9,8 @@ import { attentionOf, hueOf, type Hit, type Project, projectInitials, type Row, 
 import { archivedOf, closed, deleteAsk, deleteFailed, deleting as underWay, laidOver } from "../../../app/shared/session/actions";
 import { store } from "../../../app/shared/store";
 import { CONNECTION_WORDS, newSessionIn, SIDEBAR_WORDS } from "../../../app/shared/words";
-import { Chat, ChevronDown, ComposeEditSquare, MagnifyingGlassSearch, SidebarSpinner } from "../../../app/ui/src/icons";
+import { Chat, ChevronDown, ComposeEditSquare, MagnifyingGlassSearch, SettingsCog, SidebarSpinner } from "../../../app/ui/src/icons";
+import { Settings } from "../settings/Settings";
 import { Confirm } from "../act/Confirm";
 import { Spin } from "../compose/motion";
 import { ask, macNow } from "../link";
@@ -85,6 +86,7 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Row) => v
   const toggle = (key: string) => setFolded(isOpen(key) ? [...folded, key] : folded.filter((each) => each !== key));
   // The dock's fold, folded at first as the desktop's.
   const [dockOpen, setDockOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<{ q: string; hits: Hit[] }>({ q: "", hits: [] });
   const needle = query.trim();
@@ -163,11 +165,19 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Row) => v
       }
       ListEmptyComponent={<Text style={st.empty}>{needle ? `No sessions match “${needle}”` : CONNECTION_WORDS.connecting}</Text>}
       ListFooterComponent={
-        <Pressable accessibilityRole="link" accessibilityLabel="Samples" onPress={onSamples} style={st.footer}>
-          <Text style={st.faint}>Samples</Text>
-        </Pressable>
+        <View style={st.footer}>
+          {/* The desktop's sidebar ends in Settings too. */}
+          <Pressable accessibilityRole="button" accessibilityLabel="Settings" onPress={() => setSettingsOpen(true)} style={st.settings}>
+            <SettingsCog className="size-icon-md text-quiet-foreground" />
+            <Text style={st.settingsText}>Settings</Text>
+          </Pressable>
+          <Pressable accessibilityRole="link" accessibilityLabel="Samples" onPress={onSamples}>
+            <Text style={st.faint}>Samples</Text>
+          </Pressable>
+        </View>
       }
     />
+    {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
     {/* The desktop's ArchivedSection: by the desktop's Settings › Archived arrow, which a phone has no Settings for. */}
     {/* A search already lists archived rows, so the dock steps aside. */}
     {archived.length > 0 && !needle && (
@@ -279,7 +289,9 @@ const st = StyleSheet.create({
   // Over the room the row leaves it, 5 in, as RowAction's 22 square there.
   badgeAt: { position: "absolute", top: 0, bottom: 0, left: space(1.25), width: space(5.5), alignItems: "center", justifyContent: "center" },
   empty: { ...text.sm, color: color.faintForeground, minHeight: spacing.navRow, paddingHorizontal: space(2), lineHeight: spacing.navRow },
-  footer: { padding: space(5), alignItems: "center" },
+  footer: { padding: space(5), alignItems: "center", gap: space(4) },
+  settings: { flexDirection: "row", alignItems: "center", gap: space(2), minHeight: 44 },
+  settingsText: { ...text.label, color: color.quietForeground },
   // The dock: px-2 pt-1 pb-2, at most 2/5 of the list's height; its title row has no section gap over it; rows 4 apart.
   dock: { maxHeight: "40%", backgroundColor: color.background, paddingHorizontal: space(2), paddingTop: space(1), paddingBottom: space(2) },
   dockHead: { marginTop: 0 },

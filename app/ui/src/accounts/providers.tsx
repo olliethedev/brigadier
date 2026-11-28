@@ -20,6 +20,7 @@ import { AgentPage } from "./agent-page";
 import { type Account, type SwitchAgent, accountChats, loadAccounts, removeAccount, setAgents, setAuto, useAccounts } from "./api";
 import { AgentMark, CheckAgainButton, OVERVIEW_ROWS, PlanChip, ROW_TITLE, SetupLine, standing, useFailed } from "./parts";
 import { UsageMeter, tightest } from "./usage";
+import { SWITCH_ASKS } from "../../../shared/accounts";
 
 /** The page's rows, for Settings search. */
 export const PROVIDERS_ROWS = {
@@ -40,7 +41,6 @@ export type Ask = { kind: "auto"; agent: SwitchAgent } | { kind: "agents" } | { 
 
 /** How often the accounts, and so their usage, are read again while Providers is open. */
 const USAGE_MS = 5 * 60_000;
-const listNames = (names: string[]) => (names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
 /** An agent's page's route, under Providers. */
 export const agentHref = (name: string) => `#settings/providers/${encodeURIComponent(name)}`;
@@ -141,20 +141,20 @@ export function ProvidersPage({ detail }: { detail?: string }) {
         destructive={ask?.kind === "remove"}
         title={
           ask?.kind === "auto"
-            ? `Switch ${ask.agent.label} accounts automatically?`
+            ? SWITCH_ASKS.autoTitle(ask.agent.label)
             : ask?.kind === "agents"
-              ? "Switch to another agent automatically?"
+              ? SWITCH_ASKS.agentsTitle
               : ask?.kind === "remove"
-                ? `Remove ${ask.account.name}?`
+                ? SWITCH_ASKS.removeTitle(ask.account.name)
                 : null
         }
         description={
           ask?.kind === "auto"
-            ? `Switching ${ask.agent.label} accounts automatically to keep working past a usage limit may breach ${ask.agent.accounts?.vendor}'s terms. You turn it on at your own risk.`
+            ? SWITCH_ASKS.auto(ask.agent.label, ask.agent.accounts?.vendor)
             : ask?.kind === "agents"
-              ? `When an agent's accounts are all at their limit, the conversation goes to another vendor's agent${targets.length ? ` (${listNames(targets)})` : ""}, and that agent sees the whole thread, including what it read. You turn it on at your own risk.`
+              ? SWITCH_ASKS.agents(targets)
               : ask?.kind === "remove"
-                ? `${ask.account.check.kept_apart === false ? "Its sign-in kind isn't kept in its own folder, so it isn't signed out: only its folder is deleted." : `${ask.agent.label} signs it out with its own sign-out, then its folder is deleted.`} Your history stays.${ask.chats === null ? " Chats on this account will go on with this computer's login." : ask.chats ? ` ${ask.chats} chat${ask.chats === 1 ? "" : "s"} on this account will go on with this computer's login.` : ""}`
+                ? SWITCH_ASKS.remove(ask.agent.label, ask.account.check.kept_apart, ask.chats)
                 : ""
         }
         confirm={ask?.kind === "remove" ? "Remove" : "Turn on"}

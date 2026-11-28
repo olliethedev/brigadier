@@ -1,46 +1,10 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
 import type { Row } from "../daemon";
-import type { Run } from "../onboarding/agents";
+import type { Account, SwitchAgent } from "../../../shared/accounts";
 import { errorText, run } from "../onboarding/api";
 
-/** One account as Rust checked it in its own home [D51]; `id` "" is the computer's own login. */
-export type Account = {
-  id: string;
-  name: string;
-  check: {
-    installed: boolean;
-    signed_in?: boolean | null;
-    how?: string;
-    /** Who signed in, where its CLI says: email, plan ("max") and organization. */
-    email?: string | null;
-    plan?: string | null;
-    org?: string | null;
-    kept_apart?: boolean;
-    models?: string[];
-    /** Its usage limits, shortest window first; null where they weren't read [D28]. */
-    usage?: Limit[] | null;
-    error?: string;
-  };
-  /** An added account the computer's own login is signed in to as well: one row, saying so. */
-  own_login?: boolean;
-  /** Until when an automatic switch skips it: its limit's reset, as its CLI said, or 5 hours on [D74]. */
-  /** Until when an automatic switch skips it: its limit's reset as its CLI said, or 5 hours on [D74]. */
-  limited_until: number | null;
-  /** Its sign-in run, read as the setup's own [D29]. */
-  sign_in: Run | null;
-};
-
-/** One usage limit: its name ("5-hour", "Weekly · Opus"), the whole percent used, and when it resets (ms). */
-export type Limit = { name: string; used: number; resets: number | null };
-
-/** An agent with its switching settings; `accounts` is null for one that keeps one login. `use`: the account new sessions start on. */
-export type SwitchAgent = {
-  name: string;
-  label: string;
-  installed: boolean;
-  accounts: { vendor: string; auto: boolean; use: string; list: Account[] } | null;
-};
+export type { Account, Limit, SwitchAgent } from "../../../shared/accounts";
 
 type State = { agents?: SwitchAgent[]; switchAgents?: boolean; error?: string; loading: boolean };
 

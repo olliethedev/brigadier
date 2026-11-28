@@ -17,7 +17,7 @@ use p256::ecdsa::signature::Verifier;
 use p256::ecdsa::{Signature, VerifyingKey};
 use serde_json::{Value, json};
 use snow::TransportState;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 pub(super) const PATTERN: &str = "Noise_IKpsk2_25519_ChaChaPoly_SHA256";
@@ -62,6 +62,9 @@ pub(super) struct Stream {
     /// The way to the op table once `hello` fits, and the `@` menu and `paths` asks it answers.
     pub(super) bridge: Option<Bridge>,
     pub(super) mentions: HashSet<String>,
+    /// The sign-ins this stream started, signed, whose code and page its reads may show, each by
+    /// its run's id and when that run was made (`settings`).
+    pub(super) codes: HashMap<String, u64>,
     /// Challenges issued on this stream, not yet used.
     pub(super) nonces: Vec<super::fresh::Nonce>,
     /// When its last `attachment` pieces were served, for their limit.
@@ -125,6 +128,7 @@ fn open(s: &mut State, id: u32, peer: &str) {
         buf: vec![],
         bridge: None,
         mentions: HashSet::new(),
+        codes: HashMap::new(),
         nonces: vec![],
         pieces: vec![],
         term: None,

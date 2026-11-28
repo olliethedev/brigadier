@@ -60,6 +60,11 @@ const KEYS: [(&str, &[&str]); 17] = [
     ("carry_on", SWITCH),
 ];
 
+/// A setting's choices, as `settings KEY VALUE` takes them; none for a key it doesn't know.
+pub fn choices(key: &str) -> Option<&'static [&'static str]> {
+    KEYS.iter().find(|(k, _)| *k == key).map(|(_, c)| *c)
+}
+
 /// Every setting, read or Rust's default for one unset or unknown.
 pub fn read(data: &Path) -> Value {
     let saved: Value = fs::read(data.join("settings.json"))

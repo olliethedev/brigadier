@@ -59,7 +59,8 @@ pub fn run_state(data: &Path, id: &str, agent: Option<&dyn Adapter>) -> Value {
     let ended_badly =
         exited["code"].as_i64().is_some_and(|c| c != 0) || !exited["signal"].is_null();
     let said = ended_badly || (action == Some("update") && !exited.is_null());
-    json!({"id": id, "action": action, "running": running, "code": exited["code"],
+    // `created` tells this run from one made again under its id after it (remote/settings.rs).
+    json!({"id": id, "created": spec.created, "action": action, "running": running, "code": exited["code"],
         "signal": exited["signal"], "code_page": setup::code_page(&out).filter(|_| shows),
         "device_code": device_code, "error": error, "prompts": page && agent.is_some_and(|a| a.sign_in_prompts()),
         "reason": said.then(|| setup::reason(&out)).flatten()})

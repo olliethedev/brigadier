@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 
+import type { Agent } from "../../../shared/accounts";
 import { store as sharedStore } from "../../../shared/store";
 import { ask } from "../daemon";
 
@@ -88,42 +89,7 @@ export function store<T>(initial: T): Store<T> {
 }
 
 /** One agent as Rust checked it [D45]: each adapter says how it is found, installed and signed in. */
-export type Agent = {
-  name: string;
-  label: string;
-  install: boolean;
-  sign_in: string | null;
-  /** Its mark, one SVG from its adapter [D118, D123]; none: a generic terminal. */
-  mark: string | null;
-  /** Its card's surface once installed, a theme name (`--agent-card-<brand>`), and its docs page [D616]. */
-  brand?: string | null;
-  docs?: string | null;
-  /** Off: left out of new sessions, onboarding and switching; its sessions keep working [D2079]. */
-  enabled: boolean;
-  /** The command its Update runs, as typed; none: it can't be updated from here [D2082]. */
-  update: string | null;
-  /** Its models hidden from new sessions' pickers [D2082]. */
-  models_off: string[];
-  /**
-   * A running sign-in's code page, or the one-time code it printed (`device_code`) to enter on that page; once it
-   * failed, a sign-in's own `error` words; and `reason`: a failed run's or an ended update's last line, in the CLI's
-   * own words [D2077].
-   */
-  setup: { id: string; action: "install" | "sign-in" | "update"; running: boolean; code: number | null; signal: number | null; code_page: string | null; device_code?: string | null; error?: string | null; reason: string | null; prompts?: boolean } | null;
-  path?: string | null;
-  version?: string | null;
-  /** The newest version its own updater would install, where it could be looked up; `outdated`: newer than `version`. */
-  latest?: string | null;
-  outdated?: boolean;
-  signed_in?: boolean;
-  how?: string | null;
-  /** Its plan where its CLI names one ("max"). */
-  plan?: string | null;
-  /** Each login of an agent that keeps several in one home. */
-  logins?: string[];
-  models?: { id: string; name?: string; local: boolean; legacy?: boolean }[];
-  error?: string;
-};
+export type { Agent } from "../../../shared/accounts";
 
 /** Static or saved cards arrive with the profile; live checks replace them by name. */
 type Agents = { list?: Agent[]; checking: ReadonlySet<string>; error?: string };

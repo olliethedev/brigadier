@@ -23,6 +23,7 @@ mod push;
 mod relay;
 mod route;
 mod rows;
+mod settings;
 mod terminal;
 
 use serde_json::Value;

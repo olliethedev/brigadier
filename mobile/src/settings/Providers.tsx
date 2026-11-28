@@ -1,0 +1,181 @@
+// Settings › Providers, as the desktop's accounts/providers.tsx and agent-page.tsx draw it: the fallback switches, the
+// agents set up (each opens its page: on or off, its install, program and sign-in, its accounts with their usage, its
+// models), and those not set up with Set up. Read again every two seconds while one of its runs goes on the Mac.
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { Alert, Pressable, Text, View } from "react-native";
+import { type Agent as AgentRow, OVERVIEW_ROWS, type SwitchAgent, standing, stateOf, SWITCH_ASKS, tightest, versionText } from "../../../app/shared/accounts";
+import { store } from "../../../app/shared/store";
+import { ChevronRight } from "../../../app/ui/src/icons";
+import { DialogButton } from "../Button";
+import { ProviderMark } from "../compose/KindIcons";
+import { forMac } from "../compose/state";
+import { StateDot } from "../StateDot";
+import { color, space } from "../theme";
+import { Accounts } from "./Accounts";
+import { Page, Row, Section, st, Toggle, UsageText, useChanges } from "./parts";
+import { change, kept, RECHECK_MS, settings } from "./state";
+import { SetupBlock, setupArgs } from "./Setup";
+import type { Go } from "./Settings";
+
+type Read = { agents: AgentRow[] | null; accounts: SwitchAgent[]; switchAgents: boolean; error: string | null };
+const NONE: Read = { agents: null, accounts: [], switchAgents: false, error: null };
+const read = store<Read>(NONE);
+
+/** What the last Mac said goes as Settings opens: nothing of one Mac is shown, or acted on, as another's. */
+export function forget() {
+  read.set(NONE);
+  settings.set(null);
+}
+
+/** The agents and their accounts from the Mac: `agents` (saved checks first, or one agent's), and `accounts`. */
+export function reload(run: ReturnType<typeof forMac>["run"], name?: string, cached = false) {
+  void run(name ? ["agents", name] : cached ? ["agents", "--cached"] : ["agents"]).then((reply) => {
+    if (!reply.ok) return read.set({ ...read.get(), error: reply.message ?? reply.error });
+    const fresh = reply.agents as AgentRow[];
+    const had = read.get().agents ?? [];
+    read.set({ ...read.get(), error: null, agents: name ? [...had.map((each) => fresh.find((one) => one.name === each.name) ?? each), ...fresh.filter((one) => !had.some((each) => each.name === one.name))] : fresh });
+  });
+  void run(["accounts"]).then((reply) => reply.ok && read.set({ ...read.get(), accounts: reply.agents, switchAgents: reply.switch_agents }));
+}
+
+/** The Mac's agents, read when a page opens and again while a run of theirs goes. */
+function useAgents(name?: string) {
+  const { run } = forMac();
+  const now = useSyncExternalStore(read.subscribe, read.get);
+  useEffect(() => {
+    if (!name) reload(run, undefined, true);
+    reload(run, name);
+    void run(["settings"]).then(kept);
+  }, [name]);
+  const running = (now.agents ?? []).some((each) => each.setup?.running) || now.accounts.some((each) => each.accounts?.list.some((account) => account.sign_in?.running));
+  useEffect(() => {
+    if (!running) return;
+    const again = setInterval(() => reload(run, name), RECHECK_MS);
+    return () => clearInterval(again);
+  }, [running, name]);
+  return { ...now, reload: () => reload(run, name) };
+}
+
+const onOff = (on: boolean) => (on ? "On" : "Off");
+
+export function Providers({ go }: { go: Go }) {
+  const { agents, accounts, switchAgents, error, reload: again } = useAgents();
+  const now = useSyncExternalStore(settings.subscribe, settings.get);
+  const changes = useChanges();
+  const { ask, failed, sheet } = changes;
+  const list = agents ?? [];
+  const setUp = list.filter((each) => stateOf(each) !== "install");
+  const notSetUp = list.filter((each) => stateOf(each) === "install" && each.install);
+  const others = (name?: string) => setUp.filter((each) => each.name !== name && each.enabled).map((each) => each.label);
+  return (
+    <Page title="Providers" line="The coding agents Brigadier runs, the accounts you use with them, and which models do what." actions={<DialogButton title="Check again" variant="soft" size="sm" onPress={again} />}>
+      {error ? <Text style={[st.rowLine, { color: color.destructive }]}>{error}</Text> : null}
+      <Section title="Fallback">
+        <Row label={OVERVIEW_ROWS.switch.label} line={OVERVIEW_ROWS.switch.description} error={failed.agents}>
+          <Toggle label={OVERVIEW_ROWS.switch.label} on={switchAgents} onChange={(on) => ask("agents", on ? { title: SWITCH_ASKS.agentsTitle, body: SWITCH_ASKS.agents(others()), shown: `${OVERVIEW_ROWS.switch.label}: On`, args: ["switching", "--agents", "on"] } : change(OVERVIEW_ROWS.switch.label, "Off", ["switching", "--agents", "off"]), again)} />
+        </Row>
+        {now && (
+          <Row label={OVERVIEW_ROWS.carryOn.label} line={OVERVIEW_ROWS.carryOn.description} error={failed.carry_on}>
+            <Toggle label={OVERVIEW_ROWS.carryOn.label} on={now.carry_on} onChange={(on) => ask("carry_on", change(OVERVIEW_ROWS.carryOn.label, onOff(on), ["settings", "carry_on", String(on)]), kept)} />
+          </Row>
+        )}
+      </Section>
+      <Section title="Agents">
+        {agents === null ? <Row label="Checking…" /> : setUp.length === 0 ? <Row label="No agent is installed yet." /> : null}
+        {setUp.map((agent) => {
+          const mine = accounts.find((each) => each.name === agent.name);
+          const { tone, line } = standing(agent, mine);
+          const inUse = mine?.accounts?.list.find((each) => each.id === mine.accounts?.use);
+          const limit = inUse?.check.signed_in ? tightest(inUse.check.usage ?? []) : null;
+          return (
+            <Pressable key={agent.name} accessibilityRole="button" accessibilityLabel={`${agent.label}, ${line}`} onPress={() => go({ page: "agent", name: agent.name })}>
+              <Row
+                label={agent.label}
+                error={failed[agent.name]}
+                below={
+                  <>
+                    <View style={look.line}>
+                      <ProviderMark mark={agent.mark} />
+                      <StateDot tone={tone} />
+                      <Text style={[st.rowLine, { flex: 1 }]}>{line}</Text>
+                    </View>
+                    {limit ? <UsageText limit={limit} suffix=" · in use" /> : null}
+                  </>
+                }
+              >
+                <Toggle label={`Use ${agent.label}`} on={agent.enabled} onChange={(on) => ask(agent.name, change(`Use ${agent.label}`, onOff(on), ["settings", "agent", agent.name, on ? "on" : "off"]), again)} />
+                <ChevronRight className="size-icon-sm text-faint-foreground" />
+              </Row>
+            </Pressable>
+          );
+        })}
+      </Section>
+      {notSetUp.length > 0 && (
+        <Section title="Not set up" aside={OVERVIEW_ROWS.notSetUp}>
+          {notSetUp.map((agent) => (
+            <Row key={agent.name} label={agent.label} line="Not installed" below={<SetupBlock agent={agent} run={agent.setup} changes={changes} onChanged={again} />}>
+              <DialogButton title="Set up" variant="soft" size="sm" disabled={agent.setup?.running} onPress={() => ask(`setup:${agent.name}`, { title: `Install ${agent.label} on your Mac?`, body: "Its own installer runs on your Mac.", shown: agent.label, args: setupArgs(agent.name, "install") }, again)} />
+            </Row>
+          ))}
+        </Section>
+      )}
+      {sheet}
+    </Page>
+  );
+}
+
+/** An agent's page. */
+export function Agent({ name }: { name: string }) {
+  const { agents, accounts, reload: again } = useAgents(name);
+  const changes = useChanges();
+  const { ask, failed, sheet } = changes;
+  const agent = agents?.find((each) => each.name === name);
+  if (!agent) return <Page title="Providers" line="Checking…">{null}</Page>;
+  const mine = accounts.find((each) => each.name === name);
+  const { tone, line } = standing(agent, mine, true);
+  const run = agent.setup;
+  const state = stateOf(agent);
+  const action: { title: string; does: "install" | "sign-in" | "update" } | null =
+    state === "install" ? { title: "Install", does: "install" } : (state === "signIn" || run?.action === "sign-in") && agent.sign_in ? { title: agent.sign_in, does: "sign-in" } : agent.update && agent.outdated ? { title: "Update", does: "update" } : null;
+  const version = !agent.path ? "Not installed" : [versionText(agent), agent.outdated && agent.latest ? `v${agent.latest} is out` : "up to date"].filter(Boolean).join(" · ");
+  const begin = (does: "install" | "sign-in" | "update", title: string) =>
+    ask(`setup:${name}`, { title: `${title} on your Mac?`, body: does === "sign-in" ? `${agent.label}'s sign-in opens on your Mac; where it gives a code, it shows here.` : `${agent.label}'s own ${does === "install" ? "installer" : "updater"} runs on your Mac.`, shown: agent.label, args: setupArgs(name, does) }, again);
+  // A program the Mac will run for this agent: its whole path, typed, shown in full before Face ID.
+  const changePath = () =>
+    Alert.prompt(`Run ${agent.label} from another program`, "Its full path on your Mac.", (path) => {
+      if (path?.trim()) ask("path", { title: `Run ${agent.label} from this program?`, body: `Your Mac runs it with --version to check it is ${agent.label}, then for every ${agent.label} session.`, shown: path.trim(), args: ["settings", "agent-path", name, path.trim()] }, again);
+    }, "plain-text", agent.path ?? "");
+  const models = (agent.models ?? []).filter((each) => !each.legacy);
+  return (
+    <Page title={agent.label} line={line} actions={<DialogButton title="Check again" variant="soft" size="sm" onPress={again} />}>
+      <Section>
+        <Row label="Enabled" error={failed.enabled} below={<View style={look.line}><ProviderMark mark={agent.mark} /><StateDot tone={tone} /><Text style={st.rowLine}>{agent.label}</Text></View>}>
+          <Toggle label={`Use ${agent.label}`} on={agent.enabled} onChange={(on) => ask("enabled", change(`Use ${agent.label}`, onOff(on), ["settings", "agent", name, on ? "on" : "off"]), again)} />
+        </Row>
+      </Section>
+      <Section title="Installation">
+        <Row label={agent.label} line={version} below={run?.action !== "sign-in" || mine?.accounts ? <SetupBlock agent={agent} run={run} changes={changes} onChanged={again} onRetry={run ? () => begin(run.action, "Try again") : undefined} /> : null}>
+          {action && !run?.running ? <DialogButton title={action.title} variant="soft" size="sm" onPress={() => begin(action.does, action.title)} /> : null}
+        </Row>
+        {agent.path ? (
+          <Row label="Location" error={failed.path} below={<Text selectable style={st.mono}>{agent.path}</Text>}>
+            <DialogButton title="Change" variant="soft" size="sm" onPress={changePath} />
+          </Row>
+        ) : null}
+      </Section>
+      <Accounts agent={agent} mine={mine} changes={changes} onChanged={again} onSignIn={() => begin("sign-in", agent.sign_in ?? "Sign in")} />
+      {agent.enabled && models.length > 0 && (
+        <Section title="Models" aside={`${models.filter((each) => !agent.models_off.includes(each.id)).length} on`}>
+          {models.map((model) => (
+            <Row key={model.id} label={model.name ?? model.id} line={model.id} error={failed[`model:${model.id}`]}>
+              <Toggle label={model.name ?? model.id} on={!agent.models_off.includes(model.id)} onChange={(on) => ask(`model:${model.id}`, change(`${agent.label} model ${model.name ?? model.id}`, onOff(on), ["settings", "model", name, model.id, on ? "on" : "off"]), again)} />
+            </Row>
+          ))}
+        </Section>
+      )}
+      {sheet}
+    </Page>
+  );
+}
+
+const look = { line: { flexDirection: "row", alignItems: "center", gap: space(2) } } as const;

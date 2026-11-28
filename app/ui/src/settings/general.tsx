@@ -11,6 +11,7 @@ import { useDaemon } from "../daemon";
 import { errorText } from "../onboarding/api";
 import { startTour } from "../onboarding/tour";
 import { keysOf } from "../shortcuts";
+import { FOLLOW_UPS, GENERAL_WORDS, KEEP_AWAKE, NOTIFY_FINISHED } from "../../../shared/settings";
 import { type Settings, lidHint, lidShown, setChatLayout, setLid, setSetting, useLid, useSettings } from "./api";
 import { ChatLayoutChoice } from "./chat-layout";
 import { sendNotice } from "./notices";
@@ -30,34 +31,19 @@ const SYSTEM_NOTICES =
 /** The General page's rows, for the page and for Settings search (the old app's words). */
 export const GENERAL_ROWS = {
   chatLayout: { label: "Chat layout", description: "Centered with your messages in bubbles, or stacked across the panel", section: "Thread" },
-  followUp: { label: "Follow-up behaviour", description: "What a message sent while an agent works does", section: "Composer" },
-  notifyFinished: { label: "Notify when a session finishes", description: "A notification when a chat or session is done", section: "Notifications" },
-  needsYou: { label: "When something needs you", description: "Approvals and questions waiting for your answer", section: "Notifications" },
+  followUp: GENERAL_WORDS.followUp,
+  notifyFinished: GENERAL_WORDS.notifyFinished,
+  needsYou: GENERAL_WORDS.needsYou,
   sound: { label: "Play a sound", description: `${PLATFORM === "darwin" ? "macOS's" : "The system's"} notification sound with each notification`, section: "Notifications" },
   systemSettings: { ...SYSTEM_NOTICES, section: "Notifications" },
-  keepAwake: { label: "Keep the computer awake", description: "Whether this computer may sleep while Brigadier is open", section: "Power" },
-  lidClosed: { label: "Keep going with the lid closed", description: "Applied whenever the computer is kept awake", section: "Power" },
+  keepAwake: GENERAL_WORDS.keepAwake,
+  lidClosed: GENERAL_WORDS.lidClosed,
   tour: { label: "Take the tour", description: "A short walk through the sidebar, tabs and the rest of the app", section: "Help" },
   version: { label: "Version", description: "The Brigadier you're running", section: "About" },
   build: { label: "Build", description: "The build this Brigadier was made as", section: "About" },
 } as const;
 
-export const KEEP_AWAKE: readonly { value: Settings["awake"]; label: string; hint: string }[] = [
-  { value: "off", label: "Off", hint: "The computer sleeps as it normally would" },
-  { value: "work", label: "While agents work", hint: "The screen stays on and the computer doesn't sleep while an agent is working" },
-  { value: "always", label: "Always", hint: "The screen stays on and the computer doesn't sleep until you turn this off" },
-];
-
-const NOTIFY_FINISHED: readonly { value: Settings["notify_finished"]; label: string; hint: string }[] = [
-  { value: "background", label: "In the background", hint: "Only while Brigadier isn't the app in front" },
-  { value: "always", label: "Always", hint: "Also while you're in Brigadier" },
-  { value: "never", label: "Never", hint: "No notification when work is done" },
-];
-
-const FOLLOW_UPS = [
-  { value: "queue", label: "Queue" },
-  { value: "steer", label: "Steer" },
-] as const;
+export { KEEP_AWAKE };
 
 /** A change shown at once; what it failed with stays under its row until the next try [D30]. */
 export function useSave() {

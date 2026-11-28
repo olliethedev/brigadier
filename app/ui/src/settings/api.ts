@@ -2,38 +2,11 @@ import { useEffect } from "react";
 
 import { useDaemon } from "../daemon";
 import { errorText, run, store } from "../onboarding/api";
+import { type LidState, type Settings, lidHint } from "../../../shared/settings";
 
-/** The app's settings as Rust keeps them, each with Rust's default [D71, D2004]. */
-export type Settings = {
-  follow_up: "queue" | "steer";
-  default_level: "ask" | "auto" | "full";
-  notify_finished: "background" | "always" | "never";
-  notify_needs_you: boolean;
-  sound: boolean;
-  /** What the last notice did: none sent yet, went through, or macOS refused it [D2024]. */
-  notices: "unasked" | "sent" | "blocked";
-  awake: "off" | "work" | "always";
-  /** Keeping awake holds with the lid closed too [D333]. */
-  awake_lid: boolean;
-  /** A chat at its usage limit carries on by itself at the reset, outside a night; on unless turned off [C34, C54]. */
-  carry_on: boolean;
-  /** How many workers a family runs at once: a number, as Rust keeps it [D3001, D3007]. */
-  workers: string;
-  /** Each agent's own memory in sessions, off unless turned on; workers never [D2049]. */
-  memory: boolean;
-  /** Where web links and local dev URLs open: Brigadier's browser or the default one (Settings › Browser) [D507]. */
-  web_links_in: "brigadier" | "system";
-  local_links_in: "brigadier" | "system";
-  /** An agent cursor shows where computer use acts; on unless turned off [D956]. */
-  computer_cursor: boolean;
-  /** Computer use leaves a browser's web pages to Brigadier's browser, unless the user names theirs; on unless turned off [D2032]. */
-  computer_web: boolean;
-  /** The thread's column centred or the pane's full width, and its messages in bubbles or stacked [D914, D915]. */
-  thread_width: "centered" | "full";
-  message_layout: "bubbles" | "stacked";
-  /** The models starred in the model picker, as `<agent>/<id>`. */
-  models_starred: string[];
-};
+export { lidHint };
+
+export type { LidState, Settings } from "../../../shared/settings";
 
 const settings = store<{ value?: Settings; error?: string }>({});
 export const useSettings = settings.use;
@@ -86,8 +59,6 @@ async function saveShown(change: Partial<Settings>, args: string[]): Promise<voi
   }
 }
 
-/** How the lid stands, as Rust reads it: no rule yet, battery too low, sleep off now (Brigadier's or another app's), ready [D333], or no hold on this system. */
-export type LidState = "setup" | "low" | "on" | "ready" | "unsupported";
 /** With the lid closed too, as the daemon pushes it: held now, this discharge's low-battery warning, and the sleep a low battery brought, until seen. */
 export type LidHold = { held: boolean; warned: { at: number; percent: number } | null; slept: { at: number; percent: number } | null };
 const lid = store<{ state?: LidState; settingUp?: boolean }>({});
@@ -139,14 +110,4 @@ export async function setLid(on: boolean): Promise<void> {
   await setSetting("awake_lid", on);
   // The daemon applies it on its next pass.
   setTimeout(loadLid, 1000);
-}
-
-/** What the lid switch does, as it stands now: the old app's words. */
-export function lidHint(settings: Settings, state: { state?: LidState; settingUp?: boolean }): string {
-  if (state.settingUp) return "Waiting for the administrator password…";
-  if (settings.awake === "off") return "Takes effect once keeping awake is on";
-  if (state.state === "setup") return "Asks for your administrator password once";
-  if (state.state === "low" && settings.awake_lid) return "The battery is low, so closing the lid sleeps the computer; plug it in";
-  if (state.state === "on" && settings.awake_lid) return "Sleep is off, even with the lid closed; keep it plugged in";
-  return "Applied whenever the computer is kept awake; best plugged in";
 }

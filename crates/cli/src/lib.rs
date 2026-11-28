@@ -210,6 +210,7 @@ pub use attach::book::kept_op;
 pub use attach::note::own as own_notes;
 pub use attach::slot::forget_device;
 pub use out::heard;
+pub use settings::choices as setting_choices;
 pub use side::kept as side_kept;
 use start::start;
 pub use switching::{switch_settings, wants};

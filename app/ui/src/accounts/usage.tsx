@@ -1,9 +1,8 @@
 import { UsageBar } from "../components/usage-bar";
 import { cx } from "../components/cx";
-import type { Limit } from "./api";
+import { type Limit, countdown, resetsWords, tightest } from "../../../shared/accounts";
 
-/** The limit nearest its end. */
-export const tightest = (limits: readonly Limit[]) => limits.reduce<Limit | null>((top, each) => (top && top.used >= each.used ? top : each), null);
+export { countdown, tightest };
 
 /** Usage's text and bar colours, the old app's: normal below 80% used, warning from 80%, danger from 90%. */
 function tone(used: number) {
@@ -61,25 +60,4 @@ export function UsageMeter({ limit, now }: { limit: Limit; now: number }) {
       <UsageBar value={limit.used} fill={fill} label={limit.name} />
     </div>
   );
-}
-
-const DAY_MS = 86_400_000;
-const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: "short" });
-const TIME = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
-
-/** When a limit resets: "Resets in 2h 14m" within a day, else its day and time ("Resets Tue 9:00 AM"). */
-function resetsWords(resets: number, now: number): string {
-  if (resets - now < DAY_MS) return `Resets in ${countdown(resets, now)}`;
-  return `Resets ${WEEKDAY.format(resets)} ${TIME.format(resets)}`;
-}
-
-/** "now", "42m", "2h 5m", "3d 4h": the time left until `ms`. */
-export function countdown(ms: number, now: number): string {
-  const minutes = Math.ceil((ms - now) / 60_000);
-  if (minutes <= 0) return "now";
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return minutes % 60 === 0 ? `${hours}h` : `${hours}h ${minutes % 60}m`;
-  const days = Math.floor(hours / 24);
-  return hours % 24 === 0 ? `${days}d` : `${days}d ${hours % 24}h`;
 }

@@ -9,26 +9,15 @@ import { useDaemon } from "../daemon";
 import { ArrowUpRight, Plug, Spinner, Terminal, Warning } from "../icons";
 import { type Agent, checkAll, checkOne, errorText, run, store, useAgents } from "./api";
 import { HERE, PILL, RAISED_BUTTON, StepFooter, StepHeader } from "./parts";
+import { listNames, type Run, type State, runFailure, stateOf } from "../../../shared/accounts";
+
+export { type Run, runFailure, stateOf };
 
 /** How often an agent is checked again while its install or sign-in runs. */
 const RECHECK_MS = 2000;
 
-type State = "checking" | "running" | "error" | "install" | "signIn" | "noModel" | "ready";
-
-/** Installed, signed in and has a usable model are separate: only the last makes it ready [D45]. */
-export function stateOf(agent: Agent | undefined): State {
-  if (!agent || agent.path === undefined) return "checking";
-  if (agent.setup?.running) return "running";
-  if (agent.error) return "error";
-  if (!agent.path) return "install";
-  if (agent.models?.length) return "ready";
-  return agent.signed_in ? "noModel" : "signIn";
-}
-
 /** Connected first, then found on this computer, then the rest. */
 const RANK: Record<State, number> = { ready: 0, noModel: 1, signIn: 1, running: 2, install: 2, error: 3, checking: 4 };
-
-const listNames = (names: string[]) => (names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
 type SetupAction = "install" | "sign-in" | "update";
 /** Each agent whose run was asked for and hasn't answered yet, with which: one window-wide, so a view drawn again (the sidebar collapsed) or another of the same agent still knows. */
@@ -392,21 +381,6 @@ function TestFailed({ failures }: { failures: TestFailure[] }) {
       ))}
     </div>
   );
-}
-
-/** An install, update or sign-in run, as Rust reads it (an added account's sign-in too). */
-export type Run = NonNullable<Agent["setup"]>;
-
-/**
- * Why a run ended badly, or null: the last line its CLI printed when there is one, else a sign-in's own error words
- * where the agent gives them, else ours [D2078, D1324, D2077]. It stays until tried again.
- */
-export function runFailure(run: Run | null | undefined, label: string): string | null {
-  if (!run || run.running || run.code === 0) return null;
-  if (run.reason) return run.reason;
-  if (run.action === "update") return run.code === null ? "The update was stopped." : `The update stopped with code ${run.code}.`;
-  if (run.action === "install") return `${label} couldn't be installed. Try again.`;
-  return run.error ? `${label}: ${run.error}` : `Signing in to ${label} didn't finish. Try again.`;
 }
 
 /**

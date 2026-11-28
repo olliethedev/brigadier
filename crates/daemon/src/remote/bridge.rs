@@ -54,10 +54,14 @@ impl Bridge {
     }
 }
 
-/// The bridge's own id for a request whose answer it redacts: a string, which no phone's id is
+/// The bridge's own id for a request whose answer it redacts (or, Settings and accounts', checks again): a string, which no phone's id is
 /// (`allow` takes only numbers), so no other answer can take its mark.
 fn marked(req: &Value) -> Option<String> {
-    let op = (req["op"].as_str()).filter(|op| matches!(*op, "mention" | "paths"))?;
+    let op = match req["op"].as_str()? {
+        op @ ("mention" | "paths") => op,
+        "run" => super::settings::marks(req)?,
+        _ => return None,
+    };
     Some(format!("{op} {}", req["id"]))
 }
 
@@ -86,6 +90,7 @@ fn pump(mut from: UnixStream, id: u32, n: u64) {
             continue;
         };
         let mut s = STATE.lock().unwrap();
+        let data = s.data.clone();
         let signed = super::terminal::signed_in(&s, s.streams.get(&id));
         let Some(stream) = s.streams.get_mut(&id).filter(|st| st.bridge_n() == Some(n)) else {
             return;
@@ -101,9 +106,13 @@ fn pump(mut from: UnixStream, id: u32, n: u64) {
             frame["re"] = (key.split_once(' '))
                 .and_then(|(_, id)| id.parse::<u64>().ok())
                 .into();
-            let device = stream.device.clone();
-            no_paths(&s.data, &mut frame);
-            super::rows::found(&s.data, &device, &mut frame);
+            if let Some(signs) = (key.split_once(' ')).and_then(|(k, _)| super::settings::kind(k)) {
+                super::settings::passed(&data, stream, &mut frame, signs);
+            } else {
+                let device = stream.device.clone();
+                no_paths(&data, &mut frame);
+                super::rows::found(&data, &device, &mut frame);
+            }
         }
         if link::reply(&mut s, id, &frame).is_err() {
             return;
@@ -199,6 +208,11 @@ pub(super) fn request(
             let mut refused = serde_json::json!({"re": req["id"], "ok": false, "error": why});
             if why == super::paths::NOT_CANONICAL {
                 refused["path"] = cx.resolved.take().into();
+            }
+            // Off, the phone's composer still sends as the Mac's does: that one setting, alone.
+            if why == fresh::OFF && req["args"] == serde_json::json!(["settings"]) {
+                let all = brigadier::run(&data, &["settings".into()]).unwrap_or_default();
+                refused["follow_up"] = all["follow_up"].clone();
             }
             return link::reply(s, id, &refused).map_err(|e| e.to_string());
         }

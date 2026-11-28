@@ -1,0 +1,239 @@
+//! Settings and accounts from the phone, power (d) (remote design §4.1 "Settings and accounts",
+//! §4.7; D57) [beat-competitors D51]: the forms the desktop's Settings sends, each field fixed here.
+//! Every one needs the device's Settings and accounts switch on, read before anything else, so
+//! with it off nothing of them is said; but Follow-up behaviour, which the phone's composer needs
+//! (`bridge`). Reads go unsigned; each write is the power's use, signed afresh over the exact
+//! command. The device switches themselves (`remote device … power …`) are no form here, nor
+//! anything else of Settings › Connections: those stay the Mac's.
+
+use super::allow::{Ctx, Fail, Flags, REFUSED, plain, words};
+use super::fresh::{self, Need};
+use super::link::Stream;
+use super::{devices, powers};
+use brigadier_core::adapters;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::path::Path;
+
+/// The keys of `settings KEY VALUE` a phone may set: not what the last notice did (the Mac's own
+/// record), nor the thread's layout (the Mac's window), nor computer use (`computer on|off`).
+const KEYS: [&str; 13] = [
+    "follow_up",
+    "default_level",
+    "notify_finished",
+    "notify_needs_you",
+    "sound",
+    "workers",
+    "memory",
+    "awake_lid",
+    "carry_on",
+    "web_links_in",
+    "local_links_in",
+    "computer_cursor",
+    "computer_web",
+];
+
+/// Whether the table's command is one of this file's.
+pub(super) fn ours(args: &[String]) -> bool {
+    let at = |i: usize| args.get(i).map(String::as_str);
+    matches!(
+        at(0),
+        Some("settings" | "awake" | "accounts" | "switching" | "setup" | "agents")
+    )
+}
+
+/// A checked request of this file's, whose answer `passed` sees first: the bridge's mark for it,
+/// `signin` for the two that start a sign-in (its code may then be shown), else `settings`.
+pub(super) fn marks(req: &Value) -> Option<&'static str> {
+    let args: Vec<String> = serde_json::from_value(req["args"].clone()).unwrap_or_default();
+    let at = |i: usize| args.get(i).map(String::as_str);
+    let signs = matches!((at(0), at(1)), (Some("accounts"), Some("add")))
+        || at(0) == Some("setup") && at(2) == Some("sign-in");
+    ours(&args).then_some(if signs { "signin" } else { "settings" })
+}
+
+/// A mark's kind, as `marks` made it: whether it started a sign-in.
+pub(super) fn kind(mark: &str) -> Option<bool> {
+    match mark {
+        "signin" => Some(true),
+        "settings" => Some(false),
+        _ => None,
+    }
+}
+
+fn on(data: &Path, device: &str) -> bool {
+    devices::find(data, device).is_some_and(|d| powers::on(&d, "settings"))
+}
+
+/// The device's Settings and accounts switch, on the Mac.
+pub(super) fn switched_on(cx: &Ctx) -> Result<(), Fail> {
+    on(cx.data, cx.device).then_some(()).ok_or(fresh::OFF)
+}
+
+/// An answer to one of this file's commands, as it reaches the phone: refused if the switch went
+/// off while it ran; a sign-in's code and page (with which any browser could finish it) only for
+/// the very run this stream started, signed: the answer to its `signs` start names it, as made then.
+pub(super) fn passed(data: &Path, stream: &mut Stream, frame: &mut Value, signs: bool) {
+    if !on(data, &stream.device) {
+        *frame = json!({"re": frame["re"], "ok": false, "error": fresh::OFF});
+        return;
+    }
+    // A sign-in's start answers with its run (one already running, whatever it does, included).
+    if let Some(run) = frame["id"]
+        .as_str()
+        .filter(|id| signs && id.starts_with("setup-"))
+        && let Ok(spec) = brigadier_core::load(data, run)
+        && spec.opts.get("setup").is_some_and(|a| a == "sign-in")
+    {
+        stream.codes.insert(run.into(), spec.created);
+    }
+    kept_back(frame, &stream.codes);
+}
+
+fn kept_back(v: &mut Value, codes: &HashMap<String, u64>) {
+    match v {
+        Value::Object(o) => {
+            if o.contains_key("device_code") || o.contains_key("code_page") {
+                let id = o.get("id").and_then(Value::as_str).unwrap_or("");
+                // One made again under its id since is another's.
+                if codes
+                    .get(id)
+                    .is_none_or(|made| o.get("created") != Some(&(*made).into()))
+                {
+                    o.insert("device_code".into(), Value::Null);
+                    o.insert("code_page".into(), Value::Null);
+                }
+            }
+            o.values_mut().for_each(|x| kept_back(x, codes));
+        }
+        Value::Array(a) => a.iter_mut().for_each(|x| kept_back(x, codes)),
+        _ => {}
+    }
+}
+
+fn agent(name: &str) -> Result<(), Fail> {
+    adapters::get(name).map(drop).ok_or(REFUSED)
+}
+
+fn on_off(v: &str) -> Result<(), Fail> {
+    matches!(v, "on" | "off").then_some(()).ok_or(REFUSED)
+}
+
+/// A model's id as its agent names it ("gpt-5.1-codex", "anthropic/claude-sonnet-4"): one word.
+fn model(id: &str) -> Result<(), Fail> {
+    let ok = |c: char| c.is_ascii_alphanumeric() || "._/:@-".contains(c);
+    (!id.is_empty() && id.len() <= 200 && !id.starts_with('-') && id.chars().all(ok))
+        .then_some(())
+        .ok_or(REFUSED)
+}
+
+/// An account of an agent: an added one's plain id, or "" for the computer's own login.
+fn account(id: &str) -> Result<(), Fail> {
+    if id.is_empty() { Ok(()) } else { plain(id) }
+}
+
+/// The size a sign-in's terminal starts at (`--cols C --rows R`), both given, each 1-1000.
+fn size(f: &Flags) -> Result<(), Fail> {
+    for key in ["--cols", "--rows"] {
+        let n: u64 = (f.get(key).ok_or(REFUSED)?.parse()).map_err(|_| REFUSED)?;
+        (1..=1000).contains(&n).then_some(()).ok_or(REFUSED)?;
+    }
+    Ok(())
+}
+
+/// `settings`, `awake`, `accounts`, `switching`, `setup` and `agents` as Settings › General,
+/// Configuration and Providers send them. Returns the signature a write needs.
+pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
+    switched_on(cx)?;
+    let a = |i: usize| args.get(i).map(String::as_str).ok_or(REFUSED);
+    let n = args.len();
+    let rest = |from: usize| args.get(from..).unwrap_or(&[]);
+    // Every write names at least its verb and one word, which the signature names.
+    let write = || Ok(fresh::power("settings", args));
+    match (a(0)?, n) {
+        ("settings" | "accounts", 1) => Ok(None),
+        ("settings", 3) => {
+            let (key, value) = (a(1)?, a(2)?);
+            let choices = brigadier::setting_choices(key).ok_or(REFUSED)?;
+            (KEYS.contains(&key) && choices.contains(&value))
+                .then(write)
+                .ok_or(REFUSED)?
+        }
+        ("settings", 4) if a(1)? == "agent" => {
+            agent(a(2)?)?;
+            on_off(a(3)?)?;
+            write()
+        }
+        // A program the Mac will run (`--version` first): the phone shows the path whole.
+        ("settings", 4) if a(1)? == "agent-path" => {
+            agent(a(2)?)?;
+            let path = a(3)?;
+            let clean = !path.chars().any(char::is_control);
+            (path.starts_with('/') && clean)
+                .then(write)
+                .ok_or(REFUSED)?
+        }
+        ("settings", 5) if a(1)? == "model" => {
+            agent(a(2)?)?;
+            model(a(3)?)?;
+            on_off(a(4)?)?;
+            write()
+        }
+        // The lid's hold is read; setting it up asks the Mac's administrator password, there.
+        ("awake", 2) if a(1)? == "lid" => Ok(None),
+        ("awake", 2) if brigadier_core::AWAKE_MODES.contains(&a(1)?) => write(),
+        ("switching", 3) if a(1)? == "--agents" => {
+            on_off(a(2)?)?;
+            write()
+        }
+        ("switching", 5) if a(1)? == "--agent" && a(3)? == "--auto" => {
+            agent(a(2)?)?;
+            on_off(a(4)?)?;
+            write()
+        }
+        ("accounts", 4) if a(1)? == "remove" && a(3)? == "--check" => plain(a(2)?).map(|_| None),
+        ("accounts", 3) if a(1)? == "remove" => plain(a(2)?).and_then(|_| write()),
+        ("accounts", 4) if a(1)? == "use" => {
+            agent(a(2)?)?;
+            account(a(3)?)?;
+            write()
+        }
+        ("accounts", 5) if a(1)? == "rename" => {
+            agent(a(2)?)?;
+            account(a(3)?)?;
+            words(a(4)?)?;
+            write()
+        }
+        ("accounts", _) if a(1)? == "add" => {
+            agent(a(2)?)?;
+            let f = Flags::parse(rest(3), &[("--cols", true), ("--rows", true)])?;
+            size(&f)?;
+            write()
+        }
+        // What the desktop's Check again asks: every agent, its saved checks, or one.
+        ("agents", 1) => Ok(None),
+        ("agents", 2) if a(1)? == "--cached" => Ok(None),
+        ("agents", 2) => agent(a(1)?).map(|_| None),
+        // Install, update or sign in (in a terminal on the Mac), close one, or type its code.
+        ("setup", _) => {
+            agent(a(1)?)?;
+            let (from, sized) = match a(2)? {
+                "install" | "sign-in" | "update" => (3, true),
+                "close" => (3, false),
+                "code" => {
+                    words(a(3)?)?;
+                    (4, false)
+                }
+                _ => return Err(REFUSED),
+            };
+            let spec = [("--account", true), ("--cols", true), ("--rows", true)];
+            let f = Flags::parse(rest(from), &spec[..if sized { 3 } else { 1 }])?;
+            f.get("--account").map(plain).transpose()?;
+            if sized {
+                size(&f)?;
+            }
+            write()
+        }
+        _ => Err(REFUSED),
+    }
+}

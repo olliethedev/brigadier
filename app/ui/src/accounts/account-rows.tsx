@@ -12,10 +12,10 @@ import type { Agent } from "../onboarding/api";
 import { type Account, type SwitchAgent, addAccount, closeSignIn, loadAccounts, removeAccount, renameAccount, signIn, signInRun, startOn } from "./api";
 import { ROW_LINE, ROW_TITLE, SetupLine, hasEmail, maskEmails, planName, useFailed } from "./parts";
 import { LimitLine, TightestUsage, tightest } from "./usage";
+import { OWN_LOGIN } from "../../../shared/accounts";
 
 /** How often the accounts are checked again while a sign-in runs. */
 const RECHECK_MS = 2000;
-const OWN_LOGIN = "This computer's login";
 
 /**
  * One agent's accounts on its page, inside a card the caller draws, the old app's [D51, D24]: the computer's own login

@@ -1,0 +1,89 @@
+// The Mac's Settings on the phone, from the sessions list's foot as the desktop's sidebar has it: the desktop's pages
+// (settings/pages.ts) that mean something away from the Mac, each a native page over the last, Back to it, Done to
+// leave. With Settings and accounts off for this iPhone (Settings › Connections, on the Mac only) none is read. Not here:
+// Connections itself (pairing and the powers stay the Mac's), Keyboard shortcuts, Import Browser Data, and Archived
+// (the sessions list's own dock). The licence's row goes here when it is built (R9).
+import { useEffect, useState } from "react";
+import { Modal, Pressable, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { ChevronRight } from "../../../app/ui/src/icons";
+import { DialogButton } from "../Button";
+import { forMac } from "../compose/state";
+import { refusal } from "../powers/powers";
+import { color, space, text } from "../theme";
+import { Configuration, General } from "./General";
+import { Page, Row, Section } from "./parts";
+import { Agent, forget, Providers } from "./Providers";
+import { kept } from "./state";
+
+type At = { page: "home" | "general" | "configuration" | "providers" } | { page: "agent"; name: string };
+export type Go = (at: At) => void;
+
+const PAGES = [
+  { page: "general", label: "General" },
+  { page: "configuration", label: "Configuration" },
+  { page: "providers", label: "Providers" },
+] as const;
+
+export function Settings({ onClose }: { onClose: () => void }) {
+  // Before any page reads: the first render of each is of this Mac's answers only.
+  useState(forget);
+  const [stack, setStack] = useState<At[]>([{ page: "home" }]);
+  const at = stack[stack.length - 1]!;
+  const go: Go = (next) => setStack([...stack, next]);
+  return (
+    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      <SafeAreaView edges={["top", "bottom"]} style={{ flex: 1, backgroundColor: color.background }}>
+        <View style={bar.row}>
+          {stack.length > 1 ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="Back" hitSlop={12} onPress={() => setStack(stack.slice(0, -1))}>
+              <Text style={bar.button}>Back</Text>
+            </Pressable>
+          ) : <View />}
+          <Pressable accessibilityRole="button" accessibilityLabel="Done" hitSlop={12} onPress={onClose}>
+            <Text style={[bar.button, { fontWeight: "600" }]}>Done</Text>
+          </Pressable>
+        </View>
+        {at.page === "home" ? <Home go={go} /> : null}
+        {at.page === "general" ? <General /> : null}
+        {at.page === "configuration" ? <Configuration /> : null}
+        {at.page === "providers" ? <Providers go={go} /> : null}
+        {at.page === "agent" ? <Agent name={at.name} /> : null}
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+/** The pages, once the Mac has said Settings and accounts is on for this iPhone; else its words alone. */
+function Home({ go }: { go: Go }) {
+  const { run } = forMac();
+  const [off, setOff] = useState<string | null | undefined>(undefined);
+  const read = () => void run(["settings"]).then((reply) => (kept(reply), setOff(reply.ok ? null : refusal(reply))));
+  useEffect(read, []);
+  return (
+    <Page title="Settings" line={off === undefined ? "Reading your Mac's settings…" : undefined}>
+      {off ? (
+        <Section>
+          <Row label={off} line="Settings and accounts is turned on or off for each iPhone in Settings › Connections on your Mac.">
+            <DialogButton title="Try again" variant="soft" size="sm" onPress={read} />
+          </Row>
+        </Section>
+      ) : off === null ? (
+        <Section>
+          {PAGES.map((each) => (
+            <Pressable key={each.page} accessibilityRole="button" onPress={() => go({ page: each.page })}>
+              <Row label={each.label}>
+                <ChevronRight className="size-icon-sm text-faint-foreground" />
+              </Row>
+            </Pressable>
+          ))}
+        </Section>
+      ) : null}
+    </Page>
+  );
+}
+
+const bar = {
+  row: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: space(5), paddingVertical: space(3) },
+  button: { ...text.base, color: color.foreground },
+} as const;

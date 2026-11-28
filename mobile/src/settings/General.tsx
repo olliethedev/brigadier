@@ -1,0 +1,100 @@
+// Settings › General and Configuration, as the desktop's settings/general.tsx and configuration.tsx draw them, cut to
+// what means something away from the Mac: Follow-up behaviour, the notifications Brigadier sends, Keep awake and the
+// lid; the default level, workers at once and the agents' own memory. Not here: Chat layout (the Mac's window), macOS's
+// own notification settings, the tour, and the version.
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { FULL_ACCESS_WORDS, LEVEL_WORDS } from "../../../app/shared/session/composer";
+import { CONFIGURATION_LINE, CONFIGURATION_WORDS, FOLLOW_UPS, GENERAL_WORDS, KEEP_AWAKE, type LidState, lidHint, NOTIFY_FINISHED, type Settings, WORKER_COUNTS } from "../../../app/shared/settings";
+import { forMac } from "../compose/state";
+import { Choice, Page, Row, Section, Toggle, useChanges } from "./parts";
+import { change, kept, settings } from "./state";
+
+const SOUND = { label: "Play a sound", description: "macOS's notification sound with each notification" };
+const onOff = (on: boolean) => (on ? "On" : "Off");
+const labelOf = (options: readonly { value: string; label: string }[], value: string) => options.find((each) => each.value === value)?.label ?? value;
+
+/** The Mac's settings, read when a page opens; null till then. */
+function useSettings() {
+  const { run } = forMac();
+  useEffect(() => void run(["settings"]).then(kept), []);
+  return useSyncExternalStore(settings.subscribe, settings.get);
+}
+
+/** One key's change, as `settings KEY VALUE` takes it: its words, its row's key. */
+function useSet() {
+  const changes = useChanges();
+  const set = <K extends keyof Settings>(key: K, what: string, value: string, shown: string, body?: string) =>
+    changes.ask(key, change(what, shown, ["settings", key, value], body), kept);
+  return { ...changes, set };
+}
+
+export function General() {
+  const now = useSettings();
+  const { run } = forMac();
+  const { ask, set, failed, sheet } = useSet();
+  const [lid, setLid] = useState<LidState | undefined>(undefined);
+  useEffect(() => void run(["awake", "lid"]).then((reply) => reply.ok && setLid(reply.lid)), [now?.awake, now?.awake_lid]);
+  if (!now) return <Page title="General" line="Reading your Mac's settings…">{null}</Page>;
+  const W = GENERAL_WORDS;
+  return (
+    <Page title="General">
+      <Section title="Composer">
+        <Row label={W.followUp.label} line={`${W.followUp.description}; holding Send does the other for one message`} error={failed.follow_up}>
+          <Choice label={W.followUp.label} value={now.follow_up} options={FOLLOW_UPS} onChange={(v) => set("follow_up", W.followUp.label, v, labelOf(FOLLOW_UPS, v))} />
+        </Row>
+      </Section>
+      <Section title="Notifications">
+        <Row label={W.notifyFinished.label} line={W.notifyFinished.description} error={failed.notify_finished}>
+          <Choice label={W.notifyFinished.label} value={now.notify_finished} options={NOTIFY_FINISHED} onChange={(v) => set("notify_finished", W.notifyFinished.label, v, labelOf(NOTIFY_FINISHED, v))} />
+        </Row>
+        <Row label={W.needsYou.label} line={W.needsYou.description} error={failed.notify_needs_you}>
+          <Toggle label={W.needsYou.label} on={now.notify_needs_you} onChange={(on) => set("notify_needs_you", W.needsYou.label, String(on), onOff(on))} />
+        </Row>
+        <Row label={SOUND.label} line={SOUND.description} error={failed.sound}>
+          <Toggle label={SOUND.label} on={now.sound} onChange={(on) => set("sound", SOUND.label, String(on), onOff(on))} />
+        </Row>
+      </Section>
+      <Section title="Power">
+        <Row label={W.keepAwake.label} line={W.keepAwake.description} error={failed.awake}>
+          <Choice label={W.keepAwake.label} value={now.awake} options={KEEP_AWAKE} onChange={(v) => ask("awake", change(W.keepAwake.label, labelOf(KEEP_AWAKE, v), ["awake", v]), (reply) => settings.set({ ...now, awake: reply.awake }))} />
+        </Row>
+        {lid !== undefined && lid !== "unsupported" && (
+          // Its first time on asks for the Mac's administrator password, there: so it's set up on the Mac.
+          <Row label={W.lidClosed.label} line={lid === "setup" ? "Turn it on on your Mac first: it asks for your administrator password there once" : lidHint(now, { state: lid })} error={failed.awake_lid}>
+            {lid !== "setup" && <Toggle label={W.lidClosed.label} on={now.awake_lid} onChange={(on) => set("awake_lid", W.lidClosed.label, String(on), onOff(on))} />}
+          </Row>
+        )}
+      </Section>
+      {sheet}
+    </Page>
+  );
+}
+
+export function Configuration() {
+  const now = useSettings();
+  const { set, failed, sheet } = useSet();
+  if (!now) return <Page title="Configuration" line="Reading your Mac's settings…">{null}</Page>;
+  const W = CONFIGURATION_WORDS;
+  const levels = LEVEL_WORDS.map((each) => ({ value: each.level, label: each.label, hint: each.detail }));
+  return (
+    <Page title="Configuration" line={CONFIGURATION_LINE}>
+      <Section>
+        <Row label={W.permission.label} line={W.permission.description} error={failed.default_level}>
+          {/* Full access says what it reaches first, as the desktop's picker does. */}
+          <Choice label={W.permission.label} value={now.default_level} options={levels} onChange={(v) => set("default_level", W.permission.label, v, labelOf(levels, v), v === "full" ? FULL_ACCESS_WORDS.body : undefined)} />
+        </Row>
+      </Section>
+      <Section title={W.workers.section}>
+        <Row label={W.workers.label} line={W.workers.description} error={failed.workers}>
+          <Choice label={W.workers.label} value={now.workers} options={WORKER_COUNTS} onChange={(v) => set("workers", W.workers.label, v, v)} />
+        </Row>
+      </Section>
+      <Section title={W.memory.section}>
+        <Row label={W.memory.label} line={W.memory.description} error={failed.memory}>
+          <Toggle label={W.memory.label} on={now.memory} onChange={(on) => set("memory", W.memory.label, String(on), onOff(on))} />
+        </Row>
+      </Section>
+      {sheet}
+    </Page>
+  );
+}

@@ -1,7 +1,7 @@
 // The composer under a session's thread, as the desktop's session/composer.tsx and composer/composer.tsx lay it out
 // and wire it [D183, D188, D363, D2108]: the rail (the night, Before you go, the queue) tucked under one card, which holds
 // the tiles, the field and the footer (+, the level pill, Overnight, To ‹worker›, then status, the model and Send). Send,
-// or while a turn runs Queue (hold Send to Steer, where the agent can); Stop and Resume; messages on their way with Try
+// or while a turn runs Queue or Steer as the Mac is set (held, Send does the other, where the agent can steer); Stop and Resume; messages on their way with Try
 // again and Discard, nothing sent again by itself; this phone's own draft kept on the Mac; `/`, `@` and +; `!` commands,
 // Run in background, the level pill, Overnight and /new, each signed with Face ID [D57].
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -20,6 +20,7 @@ import { COMPOSER_WORDS as W, messageTo, NIGHT_WORDS, nightPlaceholder, sendTo, 
 import { Confirm } from "../act/Confirm";
 import { streamNow } from "../link";
 import { lists, thread } from "../mac/mac";
+import { followUp, loadFollowUp } from "../settings/state";
 import { color, spacing, opacity, touch } from "../theme";
 import { LevelPill } from "../powers/Level";
 import { NightReady, OvernightPill, OvernightStrip, StartNight, useNight } from "../powers/Overnight";
@@ -45,6 +46,9 @@ export function Composer({ id }: { id: string }) {
   const { run, unsaved, drafts, sends: sending, uncertain, chips: waitingChips, edits, files: fileStore } = mac;
   const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((each) => each.id === id)) as ComposerRow | undefined;
   const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? streamNow() : -1));
+  const follow = useSyncExternalStore(followUp.subscribe, followUp.get);
+  // The Mac's Queue or Steer, read again at each thread and sign-in, as the desktop reads it at each connect.
+  useEffect(() => void (conn >= 0 && loadFollowUp(run)), [id, conn]);
   // A sample screen draws as if connected: nothing it asks goes anywhere.
   const connected = conn >= 0 || composerSample !== null;
   const session = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? thread.get()?.session : null) ?? null);
@@ -308,7 +312,7 @@ export function Composer({ id }: { id: string }) {
   // also a tap (a steer turns the button into Stop meanwhile).
   const steers = state === "send" && !shell && (toWorker !== null || (running && canSteer));
   const hold = () => (steers ? submit(true) : press());
-  const verb = running && !blank ? W.queue : W.send;
+  const verb = running && !blank ? (follow === "steer" ? W.steer : W.queue) : W.send;
   // Why Send waits, in the desktop's words: offline it says so, as it does.
   const held = connected ? undefined : W.reconnecting;
   const gone = toGone ? `${to.name} is no longer on your Mac` : undefined;
@@ -439,7 +443,7 @@ export function Composer({ id }: { id: string }) {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={tip}
-                accessibilityHint={steers ? "Hold to steer it into the running turn" : undefined}
+                accessibilityHint={steers ? (follow === "steer" ? "Hold to queue it" : "Hold to steer it into the running turn") : undefined}
                 accessibilityState={{ disabled: off }}
                 disabled={off}
                 onPress={press}

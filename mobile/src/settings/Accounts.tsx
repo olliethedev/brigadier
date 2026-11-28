@@ -1,0 +1,107 @@
+// An agent's accounts on its page, as the desktop's accounts/account-rows.tsx: Switch accounts automatically, then the
+// computer's own login while signed in and each added account, its email masked, its plan and usage; a tap offers Use,
+// Sign in, Rename and Remove; then Add. Each change signed with Face ID first.
+import { useState } from "react";
+import { Alert, Pressable, Text } from "react-native";
+import { type Account, type Agent, maskEmails, OVERVIEW_ROWS, OWN_LOGIN, planName, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
+import { DotsHorizontal } from "../../../app/ui/src/icons";
+import { forMac } from "../compose/state";
+import { MenuItem, MenuSheet } from "../sheets/Sheet";
+import { Row, Section, st, Toggle, UsageText, type useChanges } from "./parts";
+import { change } from "./state";
+import { SetupBlock, SIZE } from "./Setup";
+
+/** An account's title, as the desktop's row names it: its name, else its email masked, else whose it is. */
+const titleOf = (account: Account) => {
+  const email = account.check.email ?? null;
+  return account.name && account.name !== email ? account.name : email ? maskEmails(email) : account.id === "" ? OWN_LOGIN : "New account";
+};
+
+function lineOf(account: Account, label: string): string {
+  const c = account.check;
+  const line: string[] = [];
+  if (!c.installed) line.push(`${label} isn't installed`);
+  else {
+    if (account.name && c.email && account.name !== c.email) line.push(maskEmails(c.email));
+    if (account.sign_in?.running) line.push("Signing in…");
+    else if (c.signed_in !== true) line.push(c.error ? "Couldn't check its sign-in" : "Not signed in");
+    else if (c.kept_apart === false) line.push(`${c.how} · this sign-in kind isn't kept apart, so it's never used`);
+    else if (c.plan) line.push(`${planName(c.plan)} plan`);
+  }
+  if ((account.id === "" || account.own_login) && titleOf(account) !== OWN_LOGIN) line.push(OWN_LOGIN);
+  return line.join(" · ");
+}
+
+export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent: Agent; mine: SwitchAgent | undefined; changes: ReturnType<typeof useChanges>; onChanged: () => void; onSignIn: () => void }) {
+  const { run } = forMac();
+  const { ask, failed } = changes;
+  const [menu, setMenu] = useState<Account | null>(null);
+  const [next, setNext] = useState<(() => void) | null>(null);
+  const kept = mine?.accounts;
+  const own = (name: string, signedIn: boolean | undefined): Account => ({ id: "", name, check: { installed: Boolean(agent.path), signed_in: signedIn }, limited_until: null, sign_in: null });
+  const rows = (kept?.list ?? (agent.logins?.length ? agent.logins.map((login) => own(login, true)) : [own("", agent.signed_in)])).filter((each) => each.id !== "" || each.check.signed_in === true);
+  const anySignedIn = rows.some((each) => each.check.signed_in === true);
+  const add = anySignedIn ? `Add another ${agent.label} account` : `Add ${/^[aeiou]/i.test(agent.label) ? "an" : "a"} ${agent.label} account`;
+  const name = agent.label;
+  const pick = (then: () => void) => (setNext(() => then), setMenu(null));
+  const use = (account: Account) => ask(account.id, change(`${name}: new sessions start on`, titleOf(account), ["accounts", "use", agent.name, account.id]), onChanged);
+  const signIn = (account: Account) => ask(account.id, { title: `Sign in to ${name} on your Mac?`, body: `${name}'s sign-in opens on your Mac; where it gives a code, it shows here.`, shown: titleOf(account), args: ["setup", agent.name, "sign-in", "--account", account.id, ...SIZE] }, onChanged);
+  const rename = (account: Account) =>
+    Alert.prompt("Name this account", undefined, (named) => named !== undefined && ask(account.id, change(`${name} account's name`, named.trim() || "Its own name", ["accounts", "rename", agent.name, account.id, named.trim()]), onChanged), "plain-text", account.name);
+  const remove = (account: Account) =>
+    void run(["accounts", "remove", account.id, "--check"]).then((reply) =>
+      ask(account.id, { title: SWITCH_ASKS.removeTitle(titleOf(account)), body: SWITCH_ASKS.remove(name, account.check.kept_apart, reply.ok ? reply.chats : null), shown: titleOf(account), args: ["accounts", "remove", account.id] }, onChanged),
+    );
+  const now = Date.now();
+  return (
+    <>
+      <Section title="Accounts" aside={kept ? "Usage refreshes every few minutes" : undefined}>
+        {kept ? (
+          <Row label={OVERVIEW_ROWS.switchAccounts.label} line={OVERVIEW_ROWS.switchAccounts.description} error={failed.auto}>
+            <Toggle label={OVERVIEW_ROWS.switchAccounts.label} on={kept.auto} onChange={(on) => ask("auto", on ? { title: SWITCH_ASKS.autoTitle(name), body: SWITCH_ASKS.auto(name, kept.vendor), shown: `${OVERVIEW_ROWS.switchAccounts.label}: On`, args: ["switching", "--agent", agent.name, "--auto", "on"] } : change(OVERVIEW_ROWS.switchAccounts.label, "Off", ["switching", "--agent", agent.name, "--auto", "off"]), onChanged)} />
+          </Row>
+        ) : null}
+        {rows.map((account) => {
+          const inUse = account.id === (kept?.use ?? "");
+          const limited = account.limited_until !== null && now < account.limited_until;
+          const limits = account.check.signed_in === true ? (account.check.usage ?? []) : [];
+          return (
+            <Row
+              key={account.id || account.name}
+              label={titleOf(account)}
+              line={[lineOf(account, name), inUse ? "In use" : null, limited ? "Hit its limit" : null].filter(Boolean).join(" · ")}
+              error={failed[account.id]}
+              below={
+                <>
+                  {limits.map((limit) => <UsageText key={limit.name} limit={limit} suffix={limit.resets !== null ? ` · ${resetsWords(limit.resets, now)}` : ""} />)}
+                  {kept && account.id ? <SetupBlock agent={agent} run={account.sign_in} account={account.id} changes={changes} onChanged={onChanged} onRetry={() => signIn(account)} /> : null}
+                </>
+              }
+            >
+              {kept && (account.id || !inUse) ? (
+                <Pressable accessibilityRole="button" accessibilityLabel={`${titleOf(account)}, actions`} hitSlop={12} onPress={() => setMenu(account)}>
+                  <DotsHorizontal className="size-icon-md text-muted-foreground" />
+                </Pressable>
+              ) : null}
+            </Row>
+          );
+        })}
+        <Row label={add} error={failed.add} below={!kept ? <SetupBlock agent={agent} run={agent.setup?.action === "sign-in" ? agent.setup : null} changes={changes} onChanged={onChanged} /> : null}>
+          <Pressable
+            accessibilityRole="button"
+            disabled={!agent.path}
+            onPress={() => (kept ? ask("add", { title: `Add a ${name} account on your Mac?`, body: `${name}'s sign-in for it opens on your Mac; where it gives a code, it shows here.`, shown: add, args: ["accounts", "add", agent.name, ...SIZE] }, onChanged) : onSignIn())}
+          >
+            <Text style={st.link}>Add</Text>
+          </Pressable>
+        </Row>
+      </Section>
+      <MenuSheet visible={menu !== null} onClose={() => setMenu(null)} onDismiss={() => (next?.(), setNext(null))}>
+        {menu && !(menu.id === (kept?.use ?? "")) && menu.check.signed_in === true && menu.check.kept_apart !== false ? <MenuItem title="Use" onPress={() => pick(() => use(menu))} /> : null}
+        {menu?.id ? <MenuItem title={menu.check.signed_in === true ? "Sign in again" : "Sign in"} onPress={() => pick(() => signIn(menu))} /> : null}
+        {menu ? <MenuItem title="Rename" onPress={() => pick(() => rename(menu))} /> : null}
+        {menu?.id ? <MenuItem title="Remove" onPress={() => pick(() => remove(menu))} /> : null}
+      </MenuSheet>
+    </>
+  );
+}
