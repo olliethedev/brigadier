@@ -24,6 +24,8 @@ import { HERE, MAC } from "./parts";
 export const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 /** A home-relative path for display (`~/Development/app`), as the old app showed it. */
 export const shortPath = (path: string) => path.replace(/^(\/Users|\/home|[A-Za-z]:\\Users)[\\/][^\\/]+(?=[\\/]|$)/, "~");
+/** A folder as this computer writes it: `~/Development/` is `~\Development\` on Windows. */
+const native = (path: string) => (window.brigadier?.platform === "win32" ? path.replaceAll("/", "\\") : path);
 
 /** "mac", "new", or a GitHub account as `@login` (`@` alone: gh's own, missing or signed out). */
 export type Where = string;
@@ -280,7 +282,7 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
   const disabled = !online || (where === "new" && !fresh) || (inits.length > 0 && who !== null && !(who.name.trim() && who.email.trim()));
   const submit = () => !disabled && busy === null && void finish();
   const flip = (list: string[], item: string) => (list.includes(item) ? list.filter((each) => each !== item) : [...list, item]);
-  const hint = adding && current ? `Cloning ${current}…` : where === "new" ? `In ${parent}` : targets.length ? `Clones go into ${parent}` : undefined;
+  const hint = adding && current ? `Cloning ${current}…` : where === "new" ? `In ${native(parent)}` : targets.length ? `Clones go into ${native(parent)}` : undefined;
   const go = (next: Where) => (setWhere(next), setError(null));
   const account = (each: string) => {
     const login = each.slice(1);
@@ -460,7 +462,7 @@ function NewProject({ name, onName, parent, onParent, busy }: { name: string; on
       <div className={cx(BOX, "ps-1.5")}>
         <button type="button" disabled={busy} onClick={onParent} title="Choose where it goes" className="flex h-8 shrink-0 cursor-pointer items-center gap-2 rounded-capsule px-2 font-mono text-xs text-muted-foreground outline-none hover:bg-fill-hover hover:text-foreground focus-visible:focus-ring">
           <Folder />
-          {parent}
+          {native(parent)}
         </button>
         <span aria-hidden className="h-5 w-px shrink-0 bg-divider" />
         <input ref={field} value={name} autoFocus spellCheck={false} autoComplete="off" maxLength={200} disabled={busy} aria-label="Name" placeholder="my-project" onChange={(event) => onName(event.target.value)} className={BOX_INPUT} />
