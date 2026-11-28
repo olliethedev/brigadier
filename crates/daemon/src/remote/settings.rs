@@ -206,7 +206,7 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
             agent(a(2)?)?;
             let path = a(3)?;
             let clean = !path.chars().any(char::is_control);
-            (path.starts_with('/') && clean)
+            (std::path::Path::new(path).is_absolute() && clean)
                 .then(write)
                 .ok_or(REFUSED)?
         }

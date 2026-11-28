@@ -14,6 +14,7 @@ import { ViewImage } from "../thread/Markdown";
 import { color, text } from "../theme";
 import { refusal } from "./powers";
 import type { Frame } from "../../../app/shared/client";
+import { absolute } from "../../../app/shared/files";
 import { store } from "../../../app/shared/store";
 
 /** Paths waiting to be signed, oldest first, each with the Mac and session it was asked in; the first is the sheet's till it settles. */
@@ -73,7 +74,7 @@ export function ReplyImages({ keep, children }: { keep: string; children: ReactN
       return set(path, n, { id: reply.id });
     }
     // To sign: the path the Mac resolved it to, or an absolute path already in that form.
-    const sign = reply.error === "not_canonical" && typeof reply.path === "string" ? reply.path : !signed && reply.error === "Needs Face ID" && sent.startsWith("/") ? sent : null;
+    const sign = reply.error === "not_canonical" && typeof reply.path === "string" ? reply.path : !signed && reply.error === "Needs Face ID" && absolute(sent) ? sent : null;
     if (sign === null) return set(path, n, { error: refusal(reply) });
     set(path, n, { sign });
     const done = (signedReply: Frame | null) =>

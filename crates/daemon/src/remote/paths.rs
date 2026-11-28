@@ -10,6 +10,12 @@ use std::path::{Path, PathBuf};
 
 /// Power (e)'s path named other than as its resolved form; the answer carries that form.
 pub(super) const NOT_CANONICAL: &str = "not_canonical";
+/// What divides a path in a file's name: on Windows `\\` too, and `:` names a file's hidden stream.
+pub(super) const CUTS: &[char] = if cfg!(windows) {
+    &['/', '\\', ':']
+} else {
+    &['/']
+};
 /// Proposed: the most entries one `browse` lists.
 const ENTRIES: usize = 2000;
 
@@ -22,22 +28,66 @@ fn resolve(cx: &Ctx, path: &Path, own: Option<PathBuf>) -> Result<PathBuf, Fail>
         return Err(fresh::OFF);
     }
     let real = brigadier_frames::canonical(path).map_err(|_| REFUSED)?;
+    // A verbatim `\\?\C:\data.` resolves as typed, but its plain form `C:\data.` is `C:\data`.
+    let again = brigadier_frames::canonical(&real).map_err(|_| REFUSED)?;
     let data = brigadier_frames::canonical(cx.data).map_err(|_| REFUSED)?;
-    if real.starts_with(&data) && !own.is_some_and(|c| real.starts_with(c)) {
+    if again.as_os_str() != real.as_os_str()
+        || in_dir(&real, &data) && !own.is_some_and(|c| real.starts_with(c))
+    {
         return Err(REFUSED);
     }
     Ok(real)
+}
+
+/// Whether `path` is `dir` or in it, also by another name for it (a share's, a firmlink's): by the
+/// file itself, and taken as in it wherever that can't be told.
+fn in_dir(path: &Path, dir: &Path) -> bool {
+    let Some(dir_id) = id(dir) else {
+        return true;
+    };
+    path.starts_with(dir)
+        || path
+            .ancestors()
+            .any(|a| id(a).is_none_or(|it| it == dir_id))
+}
+
+/// A file's identity: its device and inode.
+#[cfg(unix)]
+fn id(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(path).ok().map(|m| (m.dev(), m.ino()))
+}
+
+/// A file's identity: its volume's serial number and its index there (std's own is unstable).
+#[cfg(windows)]
+fn id(path: &Path) -> Option<(u64, u64)> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, GetFileInformationByHandle,
+    };
+    // No access asked, as std's `metadata`; a folder opens only with backup semantics.
+    let file = (std::fs::OpenOptions::new().access_mode(0))
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)
+        .ok()?;
+    // SAFETY: a plain-data struct, filled by the call on a handle open for its length.
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } != 0;
+    let index = (info.nFileIndexHigh as u64) << 32 | info.nFileIndexLow as u64;
+    ok.then_some((info.dwVolumeSerialNumber.into(), index))
 }
 
 /// Power (e)'s path in a command: absolute, as the CLI takes it (`attach::named`), and its own
 /// resolved form. One that isn't is answered with that form, which the phone can't work out, to
 /// show and sign; the answer grants nothing.
 pub(super) fn outside(cx: &Ctx, path: &str, own: Option<PathBuf>) -> Result<(), Fail> {
-    if !path.starts_with('/') {
+    // "/…" here, a drive's "C:\…" or a share's "\\host\share\…" on Windows.
+    if !Path::new(path).is_absolute() {
         return Err(REFUSED);
     }
     let real = resolve(cx, Path::new(path), own)?;
-    if real != Path::new(path) {
+    // As spelled, not as compared: `C:/x/./y` is equal to `C:\x\y` as a `Path`.
+    if real.to_str() != Some(path) {
         cx.resolved.set(Some(real.to_str().ok_or(REFUSED)?.into()));
         return Err(NOT_CANONICAL);
     }
@@ -148,7 +198,7 @@ pub(super) fn browse(cx: &Ctx, req: &Value) -> Value {
         _ if fields.into_iter().any(|k| !allowed.contains(&k.as_str())) => None,
         Some("~") => Some(home),
         Some(p) if p.starts_with("~/") => Some(home.join(&p[2..])),
-        Some(p) if p.starts_with('/') => Some(p.into()),
+        Some(p) if Path::new(p).is_absolute() => Some(p.into()),
         _ => None,
     };
     let dir = match asked.ok_or(REFUSED).and_then(|p| resolve(cx, &p, None)) {

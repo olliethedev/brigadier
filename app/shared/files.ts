@@ -25,8 +25,15 @@ export const FILES_WORDS = {
 /** The computer's own files, as the phone's Files names them: macOS's word unless it's another computer. */
 export const thisMac = (mac = true) => (mac ? "This Mac" : "This computer");
 
-export const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
-export const dirName = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+/** A Windows path: a drive letter and a slash either way, or a share's "\\" (a slash either way after the first). */
+const windows = (path: string) => /^([A-Za-z]:[\\/]|\\[\\/])/.test(path);
+/** An absolute path as the computer takes one: "/" first, or a Windows one. */
+export const absolute = (path: string) => path.startsWith("/") || windows(path);
+
+// A Windows path divides at "\\" too; elsewhere it's a name's own character.
+const cut = (path: string) => (windows(path) ? Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) : path.lastIndexOf("/"));
+export const baseName = (path: string) => path.slice(cut(path) + 1);
+export const dirName = (path: string) => path.slice(0, Math.max(0, cut(path)));
 
 /** A file the image viewer shows rather than the code view, by its name, as Rust's own `is_image`. */
 export const IMAGE_FILE = /\.(png|jpe?g|gif|webp)$/i;

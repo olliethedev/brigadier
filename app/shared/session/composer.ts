@@ -157,7 +157,7 @@ export function kindOf(name: string, mime: string): string {
   return extension ? `${extension} file` : "File";
 }
 
-export const baseName = (name: string) => name.slice(name.lastIndexOf("/") + 1);
+export { baseName } from "../files";
 
 /** Overnight's pill, rail and Start night. */
 export const NIGHT_WORDS = {

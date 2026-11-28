@@ -284,7 +284,7 @@ fn svg(path: &Path) -> bool {
 /// Where an image's path, as a message writes it, is on disk: whole or under `~/`, anywhere; else inside the session's
 /// checkout, never out of it, where a bare name is found as its refs find it [D251].
 fn named(data: &Path, owner: &str, asked: &str) -> Option<PathBuf> {
-    if asked.starts_with('/') {
+    if asked.starts_with('/') || asked.starts_with('\\') || Path::new(asked).is_absolute() {
         return Some(asked.into());
     }
     if let Some(rest) = asked.strip_prefix("~/") {

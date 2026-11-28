@@ -4,6 +4,7 @@ import { Animated, Modal, Pressable, StyleSheet, Text, TextInput, useWindowDimen
 import { SafeAreaView } from "react-native-safe-area-context";
 import { agentChipWords, COMMENT_WORDS, type Chip as PanelChip, commentAt } from "../../../app/shared/chips";
 import { type Chip, type Draft, plainText } from "../../../app/shared/draft";
+import { absolute } from "../../../app/shared/files";
 import type { Going } from "../../../app/shared/session/uncertain";
 import { baseName, COMPOSER_WORDS, failedWords, kindOf } from "../../../app/shared/session/composer";
 import { color, spacing, radius, text, shadow, opacity, mono, night, touch } from "../theme";
@@ -71,7 +72,7 @@ export const unsigned = (reply: Record<string, any>) => ["Needs Face ID", "Turne
 export type To = { id: string; name: string };
 export const isNew = (part: Draft["parts"][number]) => typeof part !== "string" && part.kind === "command" && part.id === NEW_SESSION.id;
 /** A file or folder named by its whole Mac path (the Mac browser's), not the checkout's: power (e), signed. */
-export const isWide = (part: Draft["parts"][number]) => typeof part !== "string" && part.kind === "mention" && (part.type === "file" || part.type === "folder") && part.id.startsWith("/");
+export const isWide = (part: Draft["parts"][number]) => typeof part !== "string" && part.kind === "mention" && (part.type === "file" || part.type === "folder") && absolute(part.id);
 
 /**
  * The field, as the desktop's field.tsx: at least 44 tall, a quarter of the screen at most, then it scrolls and fades

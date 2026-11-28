@@ -297,7 +297,7 @@ pub(super) fn row(
                 ("add", _) => {
                     plain(a(3)?)?;
                     let name = a(4)?;
-                    if name.contains('/') || name.starts_with('.') {
+                    if name.contains(super::paths::CUTS) || name.starts_with('.') {
                         return Err(REFUSED);
                     }
                     words(name)?;
