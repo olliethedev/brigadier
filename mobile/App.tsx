@@ -1,6 +1,6 @@
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
-import { AppState } from "react-native";
+import { AppState, Linking } from "react-native";
 import { CONNECTION_WORDS } from "../app/shared/words";
 import { CheckCircle } from "../app/ui/src/icons";
 import Link, { type Mac } from "./modules/link";
@@ -78,6 +78,9 @@ export default function App() {
   now.current.shown = at.at === "mac" || at.at === "macs";
   // Each sign-in's number: only the latest one's result counts.
   const reaching = useRef(0);
+  // A brigadier.sh/p link the Camera app (or any app) opened, kept until the app is unlocked and its Macs are read;
+  // undefined until the link the app was opened with (if any) is known, so the sign-in on opening waits for it.
+  const [link, setLink] = useState<string | null | undefined>(sample ? null : undefined);
 
   /** `auto`: on the way back from the background; a failure there shows the Macs list, where Try again is. */
   async function reach(mac: Mac, auto = false) {
@@ -136,6 +139,12 @@ export default function App() {
     }
   }
 
+  /** A QR's text, from the scanner or a link: paired only by an offer `readQr` takes, as the scanner always was. */
+  function scanned(url: string) {
+    const offer = readQr(url);
+    offer ? void run({ offer }) : setAt({ at: "notice", problem: "badQr" });
+  }
+
   useEffect(() => {
     if (sample) return;
     Link.macs().then((list) => {
@@ -162,12 +171,28 @@ export default function App() {
       const ended: Status = paused === undefined ? "lost" : { paused };
       setStatus((s) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v === "connected" ? ended : v])));
     });
+    // The Camera app's link to brigadier.sh/p (the app's associated domain): on opening, or while it runs.
+    const first = (url?: string | null) => setLink((held) => (held === undefined ? (url ?? null) : held));
+    Linking.getInitialURL().then(first, () => first(null));
+    const links = Linking.addEventListener("url", ({ url }) => setLink(url));
     return () => {
       path.remove();
       wake.remove();
       unsubscribe();
+      links.remove();
     };
   }, []);
+
+  // Before the sign-in on opening, which the link's pairing takes the place of. A link during a pairing is dropped, so
+  // the pairing on screen (its 6 digits, its Cancel) is never replaced or run over; one not to brigadier.sh/p (the
+  // app's own scheme, which any app may open) is no QR and changes nothing.
+  useEffect(() => {
+    if (!link || !unlocked || !macs) return;
+    setLink(null);
+    if (at.at === "finishing" || !link.startsWith("https://brigadier.sh/p")) return;
+    opened.current = true;
+    scanned(link);
+  }, [link, unlocked, macs]);
 
   // A network change kept while pairing or signing in: acted on once a Mac or the list shows.
   useEffect(() => {
@@ -177,10 +202,10 @@ export default function App() {
 
   // Once unlocked, sign in to the first Mac (one stream at a time in this step).
   useEffect(() => {
-    if (sample || !unlocked || !macs || opened.current) return;
+    if (sample || !unlocked || !macs || link === undefined || opened.current) return;
     opened.current = true;
     if (macs.length) void reach(macs[0]);
-  }, [unlocked, macs]);
+  }, [unlocked, macs, link]);
 
   if (!unlocked) return <Lock onUnlock={() => setUnlocked(true)} />;
   return (
@@ -204,10 +229,7 @@ export default function App() {
         <Scan
           sample={!!sample}
           onBack={() => setAt(home())}
-          onScanned={(url) => {
-            const offer = readQr(url);
-            offer ? void run({ offer }) : setAt({ at: "notice", problem: "badQr" });
-          }}
+          onScanned={scanned}
         />
       )}
       {at.at === "code" && <Code onBack={() => setAt(home())} onCode={(code) => void run({ code })} />}

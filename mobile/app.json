@@ -15,6 +15,9 @@
       "appleTeamId": "7JQSPMWT79",
       "buildNumber": "5",
       "supportsTablet": false,
+      "associatedDomains": [
+        "applinks:brigadier.sh"
+      ],
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSFaceIDUsageDescription": "Face ID keeps Brigadier locked and confirms what you ask your Mac to do.",
