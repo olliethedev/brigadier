@@ -1,5 +1,7 @@
 import { type SVGProps, useEffect, useRef, useState } from "react";
 
+import { cx } from "../components/cx";
+
 /*
  * Brigadier's mark, the old app's striped disc (brand-glyph.tsx): a solid core with bars through it and
  * fifteen thin strokes around it, on a 256-unit grid, in the current colour. With `spinOnHover` it spins
@@ -107,12 +109,13 @@ export function BrigadierMark({
   const ratio = window.devicePixelRatio;
   const small = pixels ?? (ratio < 2 ? under2x : undefined);
   const grid = small && (ratio < 2 ? Math.max(2, Math.round((small * ratio) / 2) * 2) : small);
+  const extent = grid && ratio < 2 ? grid / ratio : undefined;
   const [hovered, setHovered] = useState(false);
   const offset = useSpinOffset(spinOnHover && hovered);
   const t = offset / COLUMN_GAP;
   const x = (column: number) => FIRST_COLUMN_X + column * COLUMN_GAP + offset;
   const height = (heights: number[], column: number) => (heights[column] ?? 0) * (1 - t) + (heights[column + 1] ?? 0) * t;
-  return (
+  const mark = (
     <svg
       viewBox="0 0 256 256"
       fill="currentColor"
@@ -120,6 +123,7 @@ export function BrigadierMark({
       onPointerEnter={spinOnHover ? () => setHovered(true) : undefined}
       onPointerLeave={spinOnHover ? () => setHovered(false) : undefined}
       {...props}
+      {...(extent && { width: extent, height: extent, className: "size-auto shrink-0" })}
     >
       {grid ? (
         <SmallCut size={grid} />
@@ -132,4 +136,6 @@ export function BrigadierMark({
       )}
     </svg>
   );
+  // Keep the cut at its physical size instead of squeezing its stripes back into the caller's box.
+  return extent ? <span className={cx("inline-flex items-center justify-center", props.className)}>{mark}</span> : mark;
 }
