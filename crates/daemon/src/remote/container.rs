@@ -49,6 +49,19 @@ const NAME: &str = "Brigadier.Gateway";
 /// internetClient, internetClientServer, privateNetworkClientServer.
 const CAPABILITIES: [&str; 3] = ["S-1-15-3-1", "S-1-15-3-2", "S-1-15-3-3"];
 const SE_GROUP_ENABLED: u32 = 4;
+/// The environment the gateway gets: where Windows and this user's profile are, nothing else.
+const SYSTEM_ENV: [&str; 10] = [
+    "SystemRoot",
+    "SystemDrive",
+    "windir",
+    "ALLUSERSPROFILE",
+    "ProgramData",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "TEMP",
+    "TMP",
+];
 
 /// The gateway: its process, and the job whose last handle, this, ends it.
 pub(super) struct Child {
@@ -180,9 +193,11 @@ fn grant(program: &Path, sid: &Sid) -> io::Result<()> {
 /// channel to write. Created in its job (so never outside it, even if this daemon dies at once) and
 /// suspended, then let run.
 pub(super) fn spawn(program: &Path, port: u16, dev: bool) -> io::Result<(Child, Stream, Stream)> {
-    let job = job()?;
-    let sid = container()?;
-    grant(program, &sid)?;
+    // Each step named in its failure, for Connections' one line.
+    let step = |name: &'static str| move |e: io::Error| io::Error::other(format!("{name}: {e}"));
+    let job = job().map_err(step("its job"))?;
+    let sid = container().map_err(step("its AppContainer"))?;
+    grant(program, &sid).map_err(step("its program's access"))?;
     let (to, to_child) = wire::pair_with(true)?;
     let (from, from_child) = wire::pair_with(true)?;
     let ends = [to_child.as_raw_handle(), from_child.as_raw_handle()];
@@ -244,13 +259,17 @@ pub(super) fn spawn(program: &Path, port: u16, dev: bool) -> io::Result<(Child, 
         info.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
         (info.StartupInfo.hStdInput, info.StartupInfo.hStdOutput) = (ends[0], ends[1]);
         info.lpAttributeList = attrs;
-        // Winsock needs SystemRoot; nothing else of this daemon's environment goes.
-        let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-        let mut env = format!("SystemRoot={root}\0");
+        // Only the system's own folders, no secret: Winsock needs SystemRoot, and Windows points
+        // the profile ones at the container's own folders, failing where they are missing.
+        let mut env: Vec<String> = (SYSTEM_ENV.iter())
+            .filter_map(|key| Some(format!("{key}={}\0", std::env::var(key).ok()?)))
+            .collect();
         if dev {
-            env += "BRIGADIER_RELAY_DEV=1\0";
+            env.push("BRIGADIER_RELAY_DEV=1\0".into());
         }
-        let env: Vec<u16> = (env + "\0").encode_utf16().collect();
+        // Windows asks for the block sorted, case aside.
+        env.sort_by_key(|e| e.to_uppercase());
+        let env: Vec<u16> = (env.concat() + "\0").encode_utf16().collect();
         let mut line = wide(format!("\"{}\" {port}", program.display()));
         let mut made: PROCESS_INFORMATION = unsafe { zeroed() };
         let flags = CREATE_SUSPENDED
@@ -272,6 +291,7 @@ pub(super) fn spawn(program: &Path, port: u16, dev: bool) -> io::Result<(Child, 
             )
         })
         .map(|()| made)
+        .map_err(step("starting it"))
     });
     unsafe { DeleteProcThreadAttributeList(attrs) };
     let made = made?;
