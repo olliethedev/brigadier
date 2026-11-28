@@ -3,7 +3,8 @@
 //! which only this file can make and which is the only thing the bridge writes to a phone's
 //! `ops::serve` [beat-competitors D51]. Rows needing a fresh Face ID signature carry what it must
 //! name (`fresh`); `rows` holds those that start, fork, attach, read diffs or branches, set a
-//! model, act on a session as the sidebar does, write the Review tab's comments, or the notes.
+//! model, act on a session as the sidebar does, write the Review tab's comments, or the notes;
+//! `terminal` the terminal tab's, power (a).
 
 use super::Host;
 use super::fresh::{self, Need};
@@ -40,6 +41,9 @@ pub(super) struct Ctx<'a> {
     pub(super) data: &'a Path,
     /// The resolved path a [`super::paths::NOT_CANONICAL`] refusal tells the phone.
     pub(super) resolved: Cell<Option<String>>,
+    /// The terminal this stream was granted, the session it was granted in, and whether its start
+    /// passed (power (a), `terminal`).
+    pub(super) term: Option<(String, String, bool)>,
 }
 
 pub(super) type Fail = &'static str;
@@ -89,6 +93,9 @@ pub(super) fn json_of(s: &str) -> Result<Value, Fail> {
 /// A request frame from a signed-in phone, after `hello`.
 pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
     let op = req["op"].as_str().unwrap_or("");
+    if matches!(op, "terminal" | "keys" | "resize" | "term_ack") {
+        return super::terminal::check(cx, req).map(|v| Checked(v, None));
+    }
     let mut out = Map::new();
     let mut need = None;
     out.insert("id".into(), req["id"].as_u64().ok_or(REFUSED)?.into());
@@ -163,6 +170,14 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
         return Err(REFUSED);
     }
     Ok(Checked(Value::Object(out), need))
+}
+
+/// The end of a terminal's watch, when its grant ends (`terminal`).
+pub(super) fn stop(term: &str) -> Checked {
+    Checked(
+        json!({"id": 0, "op": "terminal", "session": term, "stop": true}),
+        None,
+    )
 }
 
 /// The flags after a command's positional words: each allowed one at most once, its value checked.
@@ -414,6 +429,7 @@ fn run(
             plain(a(3)?)?;
         }
         "answer" | "level" | "overnight" => *need = fresh::row(cx, &args)?,
+        "terminal" | "tabs" => *need = super::terminal::row(cx, &args)?,
         "start" | "side" | "fork" | "attach" | "source" | "set" | "command" | "projects"
         | "pin" | "restore" | "archive" | "rename" | "delete" | "chips" | "note" => {
             super::rows::row(cx, &mut args, need, &mut slot)?

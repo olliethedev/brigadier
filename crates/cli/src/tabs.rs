@@ -277,7 +277,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         "open" => {
             let (tab, kind) = (arg(args, 3)?, kind()?);
-            let mut target = args.get(5).cloned();
+            // A kind with no target (a terminal) may be opened `--behind` too.
+            let mut target = args.get(5).filter(|t| *t != "--behind").cloned();
             core::check_id(tab)?;
             if kind == "review" && !home {
                 target = target.map(|t| relative(data, id, t)).transpose()?;

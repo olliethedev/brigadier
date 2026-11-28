@@ -3,6 +3,7 @@ import { type ITheme, Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { ANSI, bytesOf, TERMINAL_WORDS } from "../../../shared/terminal";
 import { openLink, swapped } from "../browser/links";
 import { Button } from "../components/button";
 import { EmptyState } from "../components/empty-state";
@@ -12,9 +13,6 @@ import { ask, termHandlers, useDaemon } from "../daemon";
 
 /** The pane's states: the stream loading, the run not started yet, live, ended, failed. */
 type State = { is: "loading" | "closed" | "live" | "exited" } | { is: "error"; message: string };
-
-// The 16 colours' tokens: ansi-<name> and ansi-bright-<name>.
-const ANSI = ["ansi-black", "ansi-red", "ansi-green", "ansi-yellow", "ansi-blue", "ansi-magenta", "ansi-cyan", "ansi-white"];
 
 /** The terminal in the theme's colours, the old app's tokens. */
 function theme(): ITheme {
@@ -29,8 +27,6 @@ function theme(): ITheme {
   const [background, foreground, scrim] = ["terminal-background", "terminal-foreground", "scrim"].map(token);
   return { ...colors, background, foreground, cursor: foreground, cursorAccent: background, selectionBackground: scrim };
 }
-
-const bytesOf = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 
 /**
  * A terminal on its own host: a setup run's output (core::SETUP: an install, update or sign-in) under its line's Show
@@ -110,7 +106,7 @@ export function TerminalPane({ id, ended, onRestart, onGone, active = true }: { 
       if (frame.watch !== mine) return;
       if (frame.reset) return void (mine = ask({ op: "terminal", session: id }, opened));
       if (frame.error === "not_found" && onGone) return onGone();
-      if (frame.error) return setState({ is: "error", message: frame.error === "not_found" ? "Session not found" : frame.error });
+      if (frame.error) return setState({ is: "error", message: frame.error === "not_found" ? TERMINAL_WORDS.gone : frame.error });
       if (frame.start) {
         const { spawn, cols, rows } = frame.start;
         inOrder(() => {
@@ -165,17 +161,17 @@ export function TerminalPane({ id, ended, onRestart, onGone, active = true }: { 
         <div ref={host} className="absolute inset-0 px-3 font-mono text-xs" />
         {(state.is === "closed" || state.is === "error") && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-terminal-background text-sm">
-            {state.is === "closed" && <p className="text-muted-foreground">Starting…</p>}
+            {state.is === "closed" && <p className="text-muted-foreground">{TERMINAL_WORDS.starting}</p>}
             {state.is === "error" && <p className="text-destructive">{state.message}</p>}
           </div>
         )}
         {/* It keeps its last screen: that is the sign-in's result. */}
         {(state.is === "exited" || (ended && state.is === "live")) && (
           <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-3 border-t border-divider bg-terminal-background py-2 text-sm">
-            <span className="text-muted-foreground">The terminal ended</span>
+            <span className="text-muted-foreground">{TERMINAL_WORDS.ended}</span>
             {onRestart && (
               <Button size="xs" variant="ghost" onClick={onRestart}>
-                Restart
+                {TERMINAL_WORDS.restart}
               </Button>
             )}
           </div>

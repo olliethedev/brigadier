@@ -5,6 +5,7 @@ import { ask, useDaemon } from "../daemon";
 import { Compare, Dock, Document, FileDocument, Globe, ImageSquare, PlayCircle, RobotHead, StickyNote } from "../icons";
 import { TeamGlyph } from "../icons/worker-glyphs";
 import { Clock, PullRequestOpen } from "../landing/icons";
+import { TERMINAL_WORDS } from "../../../shared/terminal";
 import { HOME_DRAFT } from "../session/draft";
 import { newId } from "../session/store";
 
@@ -20,7 +21,7 @@ export const HOME = HOME_DRAFT;
 /** Each kind's name and icon, shared by the tab bar and the page under it: a new kind adds one line. */
 export const TAB_KINDS = {
   new: { name: "New tab", icon: Globe },
-  terminal: { name: "Terminal", icon: Dock },
+  terminal: { name: TERMINAL_WORDS.name, icon: Dock },
   file: { name: "File", icon: Document },
   pr: { name: "Pull request", icon: PullRequestOpen },
   review: { name: "Review", icon: Compare },

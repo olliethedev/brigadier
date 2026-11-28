@@ -136,9 +136,9 @@ fn live(data: &Path, id: &str) -> bool {
 /// Every terminal an open tab of a live owner holds: a session not archived or going, Home's
 /// draft, a project's draft while the project is there. Then the `!` commands of a retired one,
 /// whose output its agent was pointed to.
-fn held(data: &Path) -> (HashSet<String>, HashSet<String>) {
-    let (mut owners, mut held) = (vec![HOME_DRAFT.to_string()], HashSet::new());
-    let mut retired = HashSet::new();
+/// Home and each project's Home that keeps tabs.
+fn homes(data: &Path) -> Vec<String> {
+    let mut owners = vec![HOME_DRAFT.to_string()];
     for entry in fs::read_dir(data).into_iter().flatten().flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
         if let Some(project) = name
@@ -149,6 +149,21 @@ fn held(data: &Path) -> (HashSet<String>, HashSet<String>) {
             owners.push(format!("@home:{project}"));
         }
     }
+    owners
+}
+
+/// Every owner whose tabs hold terminal tab `tab`, archived sessions' too: a terminal's host is
+/// named by its tab alone, so one held twice is one shell for both [beat-competitors D51].
+pub fn holders(data: &Path, tab: &str) -> Vec<String> {
+    let mut owners = homes(data);
+    owners.extend(core::ids(data));
+    owners.retain(|o| terminals(data, o).iter().any(|t| t == tab));
+    owners
+}
+
+fn held(data: &Path) -> (HashSet<String>, HashSet<String>) {
+    let (mut owners, mut held) = (homes(data), HashSet::new());
+    let mut retired = HashSet::new();
     for id in core::ids(data) {
         let dir = core::session_dir(data, &id);
         if !dir.join("session.json").exists() {

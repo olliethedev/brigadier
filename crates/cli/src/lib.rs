@@ -213,6 +213,7 @@ pub use out::heard;
 pub use side::kept as side_kept;
 use start::start;
 pub use switching::{switch_settings, wants};
+pub use tabs::terminal::holders as terminal_holders;
 
 /// Home's unsent words have no session to live in; this can't be a session id.
 const HOME_DRAFT: &str = "@home";

@@ -104,7 +104,11 @@ export function older(): boolean {
   return re !== 0;
 }
 
+/** Who takes a terminal's pushes (`term`), as the desktop's termHandlers: the terminal sheet open. */
+export const termHandlers = new Set<(frame: Frame) => void>();
+
 function onFrame(frame: Frame) {
+  if (frame.term !== undefined) return termHandlers.forEach((handler) => handler(frame));
   if (frame.thread !== undefined) return applyThread(frame);
   if (frame.re !== undefined || typeof frame.n !== "number" || n === undefined) return;
   if (frame.n !== n + 1) return subscribe();

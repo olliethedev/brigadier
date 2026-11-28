@@ -22,6 +22,7 @@ mod powers;
 mod push;
 mod relay;
 mod rows;
+mod terminal;
 
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};

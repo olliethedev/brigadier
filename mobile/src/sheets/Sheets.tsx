@@ -1,19 +1,22 @@
-// The open thread's sheets, one at a time: from the header's ⋯ (changes, files, notes, background, plan, fork from the latest
+// The open thread's sheets, one at a time: from the header's ⋯ (changes, files, notes, terminal, background, plan, fork from the latest
 // answer, rewind to a message), a `!` command's row (its output) or a reply's file (it, read only). A held message selects its
 // text, so nothing hangs on that.
 import { useState, useSyncExternalStore } from "react";
-import { Alert } from "react-native";
+import { Alert, Dimensions } from "react-native";
+import type { Frame } from "../../../app/shared/client";
 import type { Draft } from "../../../app/shared/draft";
 import { store } from "../../../app/shared/store";
 import { NOTE_WORDS } from "../../../app/shared/notes";
 import { failure } from "../../../app/shared/session/run";
-import { BranchAlt, Compare, EditPencil, Folder, StickyNote, Tasks } from "../../../app/ui/src/icons";
+import { BranchAlt, Compare, Dock, EditPencil, Folder, StickyNote, Tasks } from "../../../app/ui/src/icons";
+import { TERMINAL_WORDS } from "../../../app/shared/terminal";
 import { Confirm } from "../act/Confirm";
 import { newId } from "../compose/state";
 import { Clock } from "../../../app/ui/src/landing/icons";
 import { Fork } from "../fork/Fork";
-import { thread } from "../mac/mac";
+import { lists, thread } from "../mac/mac";
 import { macNow } from "../link";
+import { refusal, terminalPower, terminalStart } from "../powers/powers";
 import { type Lost, lostRewinds, Rewind } from "../rewind/Rewind";
 import { Background } from "./Background";
 import { Changes, type File, FileSheet } from "./Changes";
@@ -22,6 +25,7 @@ import { Notes } from "./Notes";
 import { Plan } from "./Plan";
 import { MenuItem, MenuLabel, MenuSeparator, MenuSheet } from "./Sheet";
 import { ShellOutput } from "./Shell";
+import { phoneSize, TerminalScreen, Terminals } from "./Terminal";
 
 type Open =
   | { kind: "changes"; file?: File }
@@ -31,6 +35,9 @@ type Open =
   | { kind: "files"; file?: string; mac?: string }
   | { kind: "background" | "plan" }
   | { kind: "shell"; cmd: string; command: string }
+  | { kind: "terminals" }
+  | { kind: "terminal-sign"; tab: string; name: string; fresh?: boolean }
+  | { kind: "terminal"; tab: string; name: string; start?: string[] }
   | { kind: "rewind"; cid: string; text: string; draft?: Draft | null; lost?: Lost }
   | { kind: "fork" }
   | { kind: "menu" | "rewinds" };
@@ -71,6 +78,7 @@ function SessionMenu({ id, rewinds }: { id: string; rewinds: boolean }) {
           <MenuItem icon={<Compare className={ICON} />} title="Changes" onPress={() => go({ kind: "changes" })} />
           <MenuItem icon={<Folder className={ICON} />} title="Files" onPress={() => go({ kind: "files" })} />
           <MenuItem icon={<StickyNote className={ICON} />} title="Notes" onPress={() => go({ kind: "notes" })} />
+          <MenuItem icon={<Dock className={ICON} />} title={TERMINAL_WORDS.name} onPress={() => go({ kind: "terminals" })} />
           <MenuItem icon={<Clock className={ICON} />} title="Background" onPress={() => go({ kind: "background" })} />
           <MenuItem icon={<Tasks className={ICON} />} title="Plan" onPress={() => go({ kind: "plan" })} />
           <MenuSeparator />
@@ -114,6 +122,27 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
       );
     case "files":
       return <Files id={id} file={open.file} mac={open.mac} onClose={close} />;
+    case "terminals":
+      return <Terminals id={id} onClose={close} onOpen={(tab) => sheet.set({ id, kind: "terminal-sign", tab: tab.id, name: tab.name, fresh: tab.fresh })} />;
+    case "terminal-sign": {
+      const folder = lists.get().rows.find((row) => row.id === id)?.folder ?? "your home folder";
+      const back = () => sheet.set({ id, kind: "terminals" });
+      const size = phoneSize(Dimensions.get("window"));
+      const failed = (reply: Frame) => Alert.alert("Couldn't open the terminal", refusal(reply), [{ text: "OK", onPress: back }]);
+      return (
+        <Confirm
+          {...terminalPower(id, open.tab, open.name, folder, size, open.fresh)}
+          onDone={(reply) => {
+            if (!reply) return back();
+            if (!reply.ok) return failed(reply);
+            // A new tab is granted as it is made: its shell then starts unsigned, in the terminal's sheet, which gives the grant up if left first.
+            sheet.set({ id, kind: "terminal", tab: open.tab, name: open.name, start: open.fresh ? terminalStart(id, open.tab, size) : undefined });
+          }}
+        />
+      );
+    }
+    case "terminal":
+      return <TerminalScreen key={open.tab} id={id} tab={open.tab} name={open.name} start={open.start} onClose={close} onClosed={() => sheet.set({ id, kind: "terminals" })} />;
     case "background":
       return <Background id={id} onClose={close} />;
     case "plan":

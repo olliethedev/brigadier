@@ -15,6 +15,19 @@ export const shellPower = (id: string, line: string, qid: string, slot?: number)
   args: ["queue", id, "add", line, "--qid", qid, "--shell", ...(slot === undefined ? [] : ["--at", String(slot)])],
 });
 
+/**
+ * Typing into one of the session's terminal tabs (power (a)): one Face ID for as long as the phone stays in it. Its
+ * shell started at the phone's size if it isn't running; a new tab (`fresh`) made first, behind the Mac's front tab,
+ * and its shell then started under the same grant. `folder`: where it works, as the Mac said.
+ */
+export const terminalPower = (id: string, tab: string, name: string, folder: string, size: { cols: number; rows: number }, fresh = false): Power => ({
+  title: fresh ? "Open a terminal and type into it?" : "Type into this terminal?",
+  body: "What you type runs on your Mac as you, until you leave the terminal.",
+  shown: `${name} in ${folder}`,
+  args: fresh ? ["tabs", id, "open", tab, "terminal", "--behind"] : terminalStart(id, tab, size),
+});
+export const terminalStart = (id: string, tab: string, size: { cols: number; rows: number }) => ["terminal", id, "start", tab, String(size.cols), String(size.rows)];
+
 /** What waits in the queue goes on while the command keeps running. */
 export const backgroundPower = (id: string, cmd: string, line: string): Power => ({
   title: "Run in background?",

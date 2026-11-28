@@ -66,6 +66,8 @@ pub(super) struct Stream {
     pub(super) nonces: Vec<super::fresh::Nonce>,
     /// When its last `attachment` pieces were served, for their limit.
     pub(super) pieces: Vec<Instant>,
+    /// The terminal it may type into, power (a) (`terminal`).
+    pub(super) term: Option<super::terminal::Grant>,
 }
 
 impl Stream {
@@ -121,6 +123,7 @@ fn open(s: &mut State, id: u32, peer: &str) {
         mentions: HashSet::new(),
         nonces: vec![],
         pieces: vec![],
+        term: None,
     };
     s.streams.insert(id, stream);
 }

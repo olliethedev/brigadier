@@ -44,9 +44,10 @@ impl Drop for Bridge {
 }
 
 impl Bridge {
-    pub(super) fn send(&mut self, req: Checked) -> io::Result<()> {
+    /// `key`: the bridge's own id to send it under, as a terminal's watch takes.
+    pub(super) fn send(&mut self, req: Checked, key: Option<String>) -> io::Result<()> {
         let mut req = req.value().clone();
-        if let Some(key) = marked(&req) {
+        if let Some(key) = marked(&req).or(key) {
             req["id"] = key.into();
         }
         wire::write_frame(&mut self.to, &req.to_string())
@@ -85,9 +86,13 @@ fn pump(mut from: UnixStream, id: u32, n: u64) {
             continue;
         };
         let mut s = STATE.lock().unwrap();
+        let signed = super::terminal::signed_in(&s, s.streams.get(&id));
         let Some(stream) = s.streams.get_mut(&id).filter(|st| st.bridge_n() == Some(n)) else {
             return;
         };
+        if !super::terminal::pass(stream, &mut frame, signed) {
+            continue;
+        }
         if let Some(key) = frame["re"].as_str().map(String::from) {
             // Only the bridge's own ids are strings: one it isn't awaiting goes nowhere.
             if !stream.mentions.remove(&key) {
@@ -151,11 +156,13 @@ pub(super) fn request(
         answer["re"] = req["id"].clone();
         return link::reply(s, id, &answer).map_err(|e| e.to_string());
     }
+    let signed = super::terminal::signed_in(s, s.streams.get(&id));
     let cx = allow::Ctx {
         device,
         host,
         data: &data,
         resolved: Default::default(),
+        term: (s.streams.get(&id)).and_then(|st| super::terminal::granted(st, signed)),
     };
     if req["op"] == "push" {
         let answer = super::push::register(&data, device, req);
@@ -222,6 +229,10 @@ pub(super) fn request(
         let refused = serde_json::json!({"re": req["id"], "ok": false, "error": why});
         return link::reply(s, id, &refused).map_err(|e| e.to_string());
     }
+    let (key, stop) = super::terminal::mark(stream, checked.value(), &req["id"], signed);
     let bridge = stream.bridge.as_mut().ok_or("no bridge")?;
-    bridge.send(checked).map_err(|e| e.to_string())
+    if let Some(stop) = stop {
+        bridge.send(stop, None).map_err(|e| e.to_string())?;
+    }
+    bridge.send(checked, key).map_err(|e| e.to_string())
 }

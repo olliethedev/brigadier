@@ -380,7 +380,17 @@ fn command(s: &mut State, data: &Path, args: &[String]) -> Value {
         (Some("deny"), None) => answer(s, false),
         (Some("revoke"), Some(device)) => revoke(s, data, device),
         (Some("device"), Some(id)) if args.len() == 6 && args[3] == "power" => {
-            super::powers::set(data, id, &args[4], &args[5])
+            let set = super::powers::set(data, id, &args[4], &args[5]);
+            // Shell off ends at once each terminal its streams were granted (power (a)).
+            if set["ok"] == true && args[4] == "shell" && args[5] == "off" {
+                for stream in s.streams.values_mut().filter(|st| st.device == *id) {
+                    let stop = super::terminal::ended(stream);
+                    if let (Some(stop), Some(bridge)) = (stop, stream.bridge.as_mut()) {
+                        let _ = bridge.send(stop, None);
+                    }
+                }
+            }
+            set
         }
         (Some("log"), Some(device)) if args.len() == 3 => super::powers::entries(data, device),
         (Some("relay"), Some(_)) => super::relay::set(data, args),
