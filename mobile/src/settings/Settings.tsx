@@ -1,8 +1,9 @@
 // The Mac's Settings on the phone, from the sessions list's foot as the desktop's sidebar has it: the desktop's pages
 // (settings/pages.ts) that mean something away from the Mac, each a native page over the last, Back to it, Done to
-// leave. With Settings and accounts off for this iPhone (Settings › Connections, on the Mac only) none is read. Not here:
-// Connections itself (pairing and the powers stay the Mac's), Keyboard shortcuts, Import Browser Data, and Archived
-// (the sessions list's own dock). The licence's row goes here when it is built (R9).
+// leave; and each project's settings. With Settings and accounts off for this iPhone (Settings › Connections, on the
+// Mac only) none is read. Not here: Connections itself (pairing and the powers stay the Mac's), Keyboard shortcuts (no
+// keyboard), Import Browser Data (other browsers on the Mac), and Archived (the sessions list's own dock). The
+// licence's row goes here when it is built (R9).
 import { useEffect, useState } from "react";
 import { Modal, Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -11,14 +12,16 @@ import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
 import { refusal } from "../powers/powers";
 import { color, space, text } from "../theme";
-import { Configuration, General, Git } from "./General";
+import { Browser, ComputerUse, Configuration, General, Git } from "./General";
+import { Project, Projects } from "./Projects";
+import { Storage } from "./Storage";
 import { Plugins } from "./Plugins";
 import { Routing } from "./Routing";
 import { Page, Row, Section } from "./parts";
 import { Agent, forget, Providers } from "./Providers";
 import { kept } from "./state";
 
-type At = { page: "home" | "general" | "configuration" | "providers" | "plugins" | "routing" | "git" } | { page: "agent"; name: string };
+type At = { page: "home" | "general" | "configuration" | "providers" | "plugins" | "routing" | "git" | "computerUse" | "browser" | "storage" | "projects" } | { page: "agent"; name: string } | { page: "project"; id: string };
 export type Go = (at: At) => void;
 
 const PAGES = [
@@ -28,6 +31,10 @@ const PAGES = [
   { page: "plugins", label: "Plugins" },
   { page: "routing", label: "Routing" },
   { page: "git", label: "Git" },
+  { page: "computerUse", label: "Computer use" },
+  { page: "browser", label: "Browser" },
+  { page: "storage", label: "Storage" },
+  { page: "projects", label: "Projects" },
 ] as const;
 
 export function Settings({ onClose }: { onClose: () => void }) {
@@ -57,6 +64,11 @@ export function Settings({ onClose }: { onClose: () => void }) {
         {at.page === "plugins" ? <Plugins /> : null}
         {at.page === "routing" ? <Routing /> : null}
         {at.page === "git" ? <Git /> : null}
+        {at.page === "computerUse" ? <ComputerUse /> : null}
+        {at.page === "browser" ? <Browser /> : null}
+        {at.page === "storage" ? <Storage /> : null}
+        {at.page === "projects" ? <Projects go={go} /> : null}
+        {at.page === "project" ? <Project id={at.id} /> : null}
       </SafeAreaView>
     </Modal>
   );

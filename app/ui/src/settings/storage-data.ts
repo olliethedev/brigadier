@@ -3,17 +3,9 @@ import { useEffect } from "react";
 import { showToast } from "../components/toast";
 import { useDaemon } from "../daemon";
 import { errorText, run, store } from "../onboarding/api";
+import { type Chat, type Group, type Holder, type Kind, type Own, type Whole, GROUPS, PER_CHAT, gb } from "../../../shared/storage";
 
-/** What Rust measures for Settings › Storage, in bytes. */
-export type Kind = "worktrees" | "build" | "temp" | "history" | Whole;
-/** The kinds no chat holds. */
-type Whole = "browser" | "programs";
-type Own = Exclude<Kind, Whole>;
-/** The two things Free up space takes: live chats' finished workers' build files, and archived chats' leftovers. */
-export type Group = "build" | "left";
-/** A chat's own files, or one of its workers'. `goes`: the kinds Rust says can go now, each with its group. */
-export type Holder = { id: string; title: string; archived: boolean; worker: boolean; working: boolean; unmerged: boolean; goes: Partial<Record<Own, Group>> };
-export type Chat = Holder & { project: string | null; workers: Holder[] };
+export { type Chat, type Group, type Holder, type Kind, GROUPS, PER_CHAT, gb };
 
 /** What is counted so far: the chats, and each kind as it lands. */
 export type Counted = {
@@ -34,14 +26,8 @@ export const KINDS: { kind: Kind; label: string; fill: string }[] = [
   { kind: "browser", label: "Browser data", fill: "bg-tile-coral" },
   { kind: "programs", label: "Brigadier's programs", fill: "bg-tile-periwinkle" },
 ];
-export const PER_CHAT: readonly Own[] = ["build", "worktrees", "temp", "history"];
 const WHOLE: readonly Whole[] = ["browser", "programs"];
 const isWhole = (kind: Kind): kind is Whole => WHOLE.includes(kind as Whole);
-
-export const GROUPS: { group: Group; label: string; line: string }[] = [
-  { group: "build", label: "Finished workers' build files", line: "The next build makes them again. Their code stays." },
-  { group: "left", label: "Leftovers of archived chats", line: "Build files, temp files, and worktrees with nothing unmerged. Unarchive makes the worktree again." },
-];
 
 const GB = 1e9;
 /** Less than this counts as none, where a part of it all is drawn or offered. */
@@ -49,7 +35,6 @@ export const SOME = 0.05 * GB;
 /** The chats the page names; the rest are counted together. */
 const NAMED = 10;
 
-export const gb = (size: number) => (size >= 0.95 * GB ? `${(size / GB).toFixed(1)} GB` : `${Math.round(size / 1e6)} MB`);
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 const holdersOf = (chat: Chat): Holder[] => [chat, ...chat.workers];
 

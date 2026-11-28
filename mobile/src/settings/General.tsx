@@ -1,12 +1,12 @@
 // Settings › General and Configuration, as the desktop's settings/general.tsx and configuration.tsx draw them, cut to
-// what means something away from the Mac (and Git's message writer): Follow-up behaviour, the notifications Brigadier sends, Keep awake and the
+// what means something away from the Mac (and Git's message writer, Computer use, and where Browser's links open): Follow-up behaviour, the notifications Brigadier sends, Keep awake and the
 // lid; the default level, workers at once and the agents' own memory. Not here: Chat layout (the Mac's window), macOS's
 // own notification settings, the tour, and the version.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { FULL_ACCESS_WORDS, LEVEL_WORDS } from "../../../app/shared/session/composer";
 import { asGroups, type ModelGroup } from "../../../app/shared/session/model";
 import { refusal } from "../powers/powers";
-import { CONFIGURATION_LINE, CONFIGURATION_WORDS, FOLLOW_UPS, GENERAL_WORDS, GIT_ROWS, KEEP_AWAKE, type LidState, lidHint, NOTIFY_FINISHED, type Settings, WORKER_COUNTS } from "../../../app/shared/settings";
+import { BROWSER_ROWS, COMPUTER_USE_ROWS, CONFIGURATION_LINE, CONFIGURATION_WORDS, FOLLOW_UPS, GENERAL_WORDS, GIT_ROWS, LINK_TARGETS, KEEP_AWAKE, type LidState, lidHint, NOTIFY_FINISHED, type Settings, WORKER_COUNTS } from "../../../app/shared/settings";
 import { forMac } from "../compose/state";
 import { Choice, Page, Row, Section, Toggle, useChanges } from "./parts";
 import { change, kept, settings } from "./state";
@@ -131,6 +131,61 @@ export function Git() {
             />
           ) : null}
         </Row>
+      </Section>
+      {sheet}
+    </Page>
+  );
+}
+
+/** Computer use: on or off (macOS asks its permissions on the Mac, and only there), the cursor and web pages, and
+ * how its permissions stand. Not here: granting them, System Settings, and the screen test (all the Mac's). */
+export function ComputerUse() {
+  const now = useSettings();
+  const { run } = forMac();
+  const { ask, set, failed, sheet } = useSet();
+  const [status, setStatus] = useState<{ on: boolean; accessibility: string; screenRecording: string } | null>(null);
+  const read = () => void run(["computer", "status"]).then((reply) => reply.ok !== false && setStatus(reply as never));
+  useEffect(read, []);
+  if (!now || !status) return <Page title="Computer use" line="Reading your Mac's settings…">{null}</Page>;
+  const W = COMPUTER_USE_ROWS;
+  const state = (s: string) => (s === "granted" ? "Granted" : s === "notGranted" ? "Not granted: grant it on your Mac" : "Unknown");
+  return (
+    <Page title="Computer use">
+      <Section title={W.enable.section}>
+        <Row label={W.enable.label} line={W.enable.description} error={failed.computer}>
+          <Toggle label={W.enable.label} on={status.on} onChange={(on) => ask("computer", change(W.enable.label, on ? "On" : "Off", ["computer", on ? "on" : "off"], on ? "macOS asks for its permissions on your Mac, where you answer." : undefined), read)} />
+        </Row>
+        <Row label={W.cursor.label} line={W.cursor.description} error={failed.computer_cursor}>
+          <Toggle label={W.cursor.label} on={now.computer_cursor} onChange={(on) => set("computer_cursor", W.cursor.label, String(on), on ? "On" : "Off")} />
+        </Row>
+        <Row label={W.web.label} line={W.web.description} error={failed.computer_web}>
+          <Toggle label={W.web.label} on={now.computer_web} onChange={(on) => set("computer_web", W.web.label, String(on), on ? "On" : "Off")} />
+        </Row>
+      </Section>
+      <Section title={W.accessibility.section}>
+        <Row label={W.accessibility.label} line={`${W.accessibility.description} · ${state(status.accessibility)}`} />
+        <Row label={W.screenRecording.label} line={`${W.screenRecording.description} · ${state(status.screenRecording)}`} />
+      </Section>
+      {sheet}
+    </Page>
+  );
+}
+
+/** Browser: where web links and local dev URLs open. Not here: its profiles and browsing data (the Mac's browser's). */
+export function Browser() {
+  const now = useSettings();
+  const { set, failed, sheet } = useSet();
+  if (!now) return <Page title="Browser" line="Reading your Mac's settings…">{null}</Page>;
+  const row = (key: "web_links_in" | "local_links_in", words: { label: string; description: string }) => (
+    <Row label={words.label} line={words.description} error={failed[key]}>
+      <Choice label={words.label} value={now[key]} options={LINK_TARGETS} onChange={(v) => set(key, words.label, v, labelOf(LINK_TARGETS, v))} />
+    </Row>
+  );
+  return (
+    <Page title="Browser">
+      <Section title={BROWSER_ROWS.webLinks.section}>
+        {row("web_links_in", BROWSER_ROWS.webLinks)}
+        {row("local_links_in", BROWSER_ROWS.localLinks)}
       </Section>
       {sheet}
     </Page>

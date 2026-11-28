@@ -94,3 +94,26 @@ export function lidHint(settings: Settings, state: { state?: LidState; settingUp
 export const GIT_ROWS = {
   writer: { label: "Write with", description: "The model that writes a pull request’s title and message, and its commit’s, when you leave them empty" },
 } as const;
+
+/** The Browser page's rows, for the page and for Settings search (the old app's words). */
+export const BROWSER_ROWS = {
+  webLinks: { label: "Open web links in", description: "Where links in answers, search results and pull requests open", section: "General" },
+  localLinks: { label: "Open local dev URLs in", description: "Where localhost and other local development sites open, such as a running preview", section: "General" },
+  data: { label: "Browsing data", description: "Clear the built-in browser's cookies, site data and cache", section: "General" },
+  profiles: { label: "Profiles", description: "Separate sign-ins for each part of your life, and which profile new sessions start on" },
+} as const;
+
+/** Where a kind of link opens. */
+export const LINK_TARGETS = [
+  { value: "brigadier", label: "Brigadier's browser" },
+  { value: "system", label: "Your default browser" },
+] as const;
+
+/** The Computer use page's rows, for the page and for Settings search (the old app's words, macOS's) [D911, D912]. */
+export const COMPUTER_USE_ROWS = {
+  enable: { label: "Let sessions use apps on this Mac", description: "Sessions, Chats and their workers can see and control apps in the background.", section: "Enable" },
+  cursor: { label: "Show cursor", description: "A cursor shows where an agent clicks, types and scrolls. Your own pointer stays yours.", section: "Enable" },
+  web: { label: "Web pages in Brigadier's browser", description: "Agents open web pages in Brigadier's browser, not in yours, unless you name your browser in the chat.", section: "Enable" },
+  accessibility: { label: "Accessibility", description: "Read what's in app windows and use their controls", section: "Permissions" },
+  screenRecording: { label: "Screen Recording", description: "See app windows, to check what happened", section: "Permissions" },
+} as const;

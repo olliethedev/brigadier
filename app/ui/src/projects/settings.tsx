@@ -24,6 +24,7 @@ import { IconPicker } from "./icon-picker";
 import { type Project, setProject, useProjects } from "./projects";
 import { openRemoveProject, plural } from "./remove";
 import { closeProject, daemonSource, type FolderCheck, useProjectSettings } from "./store";
+import { githubWords, PROJECT_WORDS } from "../../../shared/projects";
 
 /*
  * A project's settings, a dialog over the page in front [D176 D780 D782]: everything set for one project in one list, no Plugins (Settings › Plugins, D185),
@@ -212,19 +213,15 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
   const github = project.github;
   const account = project.github_account ?? "";
   const logins = github?.logins ?? [];
-  // A folder's several repositories are seen together; one is in a single repository's words.
-  const several = github?.of && github.of.length > 1 ? `all ${github.of.length} repositories` : null;
-  const on = github?.host ? ` on ${github.host}` : "";
-  const sees = (known: boolean | null) => (known === null ? (checking ? "Checking…" : undefined) : `${known ? "Can" : "Can't"} see ${several ? several + on : "this repository"}`);
-  const used = `${several ? `Pull requests and sessions in ${several}` : "Its pull requests and sessions"}${on} use it`;
+  const { sees, line: githubLine } = githubWords(github, checking);
 
   const showGithub = github?.github ?? Boolean(account);
   // If its GitHub facts arrive after opening Settings, add the row below the existing controls.
   const [githubAtTop] = useState(showGithub);
   const githubRow = showGithub && (
-    <Row label="GitHub account" line={github?.ssh ? `${used}; pushes over SSH use your SSH key` : used} error={errors.github_account}>
+    <Row label={PROJECT_WORDS.github.label} line={githubLine} error={errors.github_account}>
       <Select
-        label="GitHub account"
+        label={PROJECT_WORDS.github.label}
         value={account}
         disabled={!account && logins.length === 0}
         align="end"
@@ -279,11 +276,11 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
             options={profiles.map((each) => ({ value: each.id, label: <Profile {...each} /> }))}
           />
         </Row>
-        <Row label="Trust this folder" line="Agents work here, asking only as your permission level says; off, every session here asks first" error={errors.trusted}>
-          <Switch aria-label="Trust this folder" checked={project.trusted === true} onCheckedChange={(on) => save("trusted", { trusted: on }, ["--trusted", String(on)])} />
+        <Row label={PROJECT_WORDS.trust.label} line={PROJECT_WORDS.trust.line} error={errors.trusted}>
+          <Switch aria-label={PROJECT_WORDS.trust.label} checked={project.trusted === true} onCheckedChange={(on) => save("trusted", { trusted: on }, ["--trusted", String(on)])} />
         </Row>
-        <Row label="Branch prefix" line="Starts each new session's branch name; leave it empty for none" error={errors.branch_prefix}>
-          <SavedInput aria-label="Branch prefix" className="font-mono" placeholder="No prefix" value={project.branch_prefix ?? "brigadier/"} onSave={(prefix) => save("branch_prefix", { branch_prefix: prefix }, ["--branch-prefix", prefix])} onBack={() => clear("branch_prefix")} />
+        <Row label={PROJECT_WORDS.branchPrefix.label} line={PROJECT_WORDS.branchPrefix.line} error={errors.branch_prefix}>
+          <SavedInput aria-label={PROJECT_WORDS.branchPrefix.label} className="font-mono" placeholder={PROJECT_WORDS.branchPrefix.none} value={project.branch_prefix ?? PROJECT_WORDS.branchPrefix.default} onSave={(prefix) => save("branch_prefix", { branch_prefix: prefix }, ["--branch-prefix", prefix])} onBack={() => clear("branch_prefix")} />
         </Row>
         <Row wide label="Secret files" line="Git-ignored files, such as .env.local, copied into every new session's worktree and never shown" error={errors.include}>
           <div className="flex w-full flex-col gap-1.5">

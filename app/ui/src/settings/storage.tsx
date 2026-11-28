@@ -11,14 +11,10 @@ import { useDaemon } from "../daemon";
 import { CheckCircle, ChevronRight } from "../icons";
 import { SettingsPage, SettingsSection } from "./parts";
 import { GROUPS, type Group, KINDS, SOME, type Storage, gb, useStorage } from "./storage-data";
+import { STORAGE_ROWS } from "../../../shared/storage";
 import { ChatList, CountingRows, Recount, Size, Stays, TotalBar, titleOf } from "./storage-parts";
 
-/** The Storage page's rows, for Settings search. */
-export const STORAGE_ROWS = {
-  free: { label: "Free up space", description: "Finished workers' build files and leftovers of archived chats" },
-  everything: { label: "Everything", description: "Build files, worktrees, temp files, chat history, browser data and Brigadier's programs" },
-  chats: { label: "Largest chats", description: "How much each chat and its workers take" },
-} as const;
+export { STORAGE_ROWS } from "../../../shared/storage";
 
 /** How much disk Brigadier takes, as Rust measures it, and Free up space; what can go comes first. */
 export function StoragePage() {

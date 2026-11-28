@@ -39,10 +39,12 @@ pub(super) fn ours(args: &[String]) -> bool {
     let family = matches!(
         at(0),
         Some("settings" | "awake" | "accounts" | "switching" | "setup" | "agents")
-            | Some("plugins" | "routing" | "profile")
+            | Some("plugins" | "routing" | "profile" | "storage" | "computer")
     );
+    // A project's own settings; its branches and adding one are `rows`'.
+    let project = at(0) == Some("projects") && matches!(at(1), Some("set" | "pin" | "accounts"));
     // Every agent's models, hidden ones too, for Routing's and Git's pickers.
-    family || args == ["models", "--all"]
+    family || project || args == ["models", "--all"]
 }
 
 /// A checked request of this file's, whose answer `passed` sees first: the bridge's mark for it,
@@ -175,8 +177,9 @@ fn writer(raw: &str) -> Result<(), Fail> {
 }
 
 /// `settings`, `awake`, `accounts`, `switching`, `setup`, `agents`, `plugins`, `routing`,
-/// `profile` and `models --all` as Settings › General, Configuration, Providers, Plugins,
-/// Routing and Git send them. Returns the signature a write needs.
+/// `profile`, `models --all`, `projects`, `storage` and `computer` as Settings › General,
+/// Configuration, Providers, Plugins, Routing, Git, Computer use, Storage and a project's settings
+/// send them. Returns the signature a write needs.
 pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
     switched_on(cx)?;
     let a = |i: usize| args.get(i).map(String::as_str).ok_or(REFUSED);
@@ -294,6 +297,46 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
         // The profile as Git's page reads it, and its message writer set.
         ("profile", 1) => Ok(None),
         ("profile", 3) if a(1)? == "--git-writer" => writer(a(2)?).and_then(|_| write()),
+        // A project's settings, one change a signature: its name, trust, branch prefix or GitHub
+        // account; its pin. Its GitHub logins read (Rust keeps the one it finds, as on the Mac).
+        ("projects", 3) if a(1)? == "accounts" => cx.project(a(2)?).map(|_| None),
+        ("projects", 3 | 4) if a(1)? == "pin" => {
+            cx.project(a(2)?)?;
+            (n == 3 || a(3)? == "--off").then(write).ok_or(REFUSED)?
+        }
+        ("projects", 5) if a(1)? == "set" => {
+            cx.project(a(2)?)?;
+            let value = a(4)?;
+            let ok = match a(3)? {
+                "--name" => !value.trim().is_empty() && words(value).is_ok(),
+                "--trusted" => matches!(value, "true" | "false"),
+                "--branch-prefix" => {
+                    words(value).is_ok() && !value.chars().any(char::is_whitespace)
+                }
+                "--github-account" => value.is_empty() || plain(value).is_ok(),
+                _ => false,
+            };
+            ok.then(write).ok_or(REFUSED)?
+        }
+        // Storage: what Brigadier takes, read; one chat's leftovers freed, signed.
+        ("storage", 1) => Ok(None),
+        ("storage", 2) if STORAGE.contains(&a(1)?) => Ok(None),
+        ("storage", 4) if a(1)? == "free" && matches!(a(2)?, "build" | "left") => {
+            plain(a(3)?).and_then(|_| write())
+        }
+        // Computer use: its state read, switched on or off (macOS asks its permissions on the Mac).
+        ("computer", 2) if a(1)? == "status" => Ok(None),
+        ("computer", 2) if matches!(a(1)?, "on" | "off") => write(),
         _ => Err(REFUSED),
     }
 }
+
+/// What `storage KIND` measures.
+const STORAGE: [&str; 6] = [
+    "build",
+    "worktrees",
+    "temp",
+    "history",
+    "browser",
+    "programs",
+];
