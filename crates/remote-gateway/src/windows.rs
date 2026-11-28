@@ -1,20 +1,25 @@
-//! Windows: the daemon's channel is two pipes, read as stdin and written as stdout (one handle
-//! each, so a read waiting never holds up a write). It binds its own listener, as an AppContainer
-//! can be given no socket: on every interface, IPv4 too, at the port the daemon names if free.
+//! Windows: the daemon's channel is two pipes it names on the command line, one read and one
+//! written (so a read waiting never holds up a write), opened here: it is handed no handle. It
+//! binds its own listener, as an AppContainer can be given no socket: on every interface, IPv4
+//! too, at the port the daemon names if free.
 
-use std::fs::File;
+use std::fs::OpenOptions;
 use std::io;
 use std::net::{Ipv6Addr, SocketAddr, TcpListener};
-use std::os::windows::io::AsHandle;
 
 pub fn main() {
-    let port = std::env::args().nth(1).and_then(|p| p.parse().ok());
+    let mut args = std::env::args().skip(1);
+    let port = args.next().and_then(|p| p.parse().ok());
+    let mut open = |write: bool| {
+        (args.next())
+            .and_then(|name| OpenOptions::new().read(!write).write(write).open(name).ok())
+            .unwrap_or_else(|| std::process::exit(1))
+    };
+    let from = open(false);
+    let to = open(true);
     let listener = port
         .map_or_else(|| listen(0), listen)
         .or_else(|_| listen(0));
-    let handle = |h: io::Result<_>| h.map(File::from).unwrap_or_else(|_| std::process::exit(1));
-    let from = handle(io::stdin().as_handle().try_clone_to_owned());
-    let to = handle(io::stdout().as_handle().try_clone_to_owned());
     let Ok(listener) = listener else {
         std::process::exit(1)
     };

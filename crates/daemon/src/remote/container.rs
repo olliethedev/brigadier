@@ -1,6 +1,8 @@
 //! Windows: the gateway in an AppContainer of its own, "Brigadier.Gateway" [beat-competitors D132].
 //! It may open none of this user's files, pipes or keys (only what grants app containers, or it
-//! by name: its own program, below), so neither the daemon's pipe nor the data folder. It may take
+//! by name: its own program, below, and its two channels), so neither the daemon's pipe nor the
+//! data folder. It is handed no handle: its channels are pipes it opens by a random name, so
+//! nothing this daemon makes inheritable for its other children can reach it, or they its channels. It may take
 //! connections from this network and make them out (its two capabilities), but reach nothing on
 //! this computer's loopback. It runs in a job of its own that lets it start no process and ends
 //! it when this daemon goes, nested in any job the daemon is in (no breakaway).
@@ -12,12 +14,10 @@ use brigadier_frames::win::{Handle, wide};
 use brigadier_frames::wire::{self, Stream};
 use std::io;
 use std::mem::{size_of, size_of_val, zeroed};
-use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 use std::ptr::{null, null_mut};
-use windows_sys::Win32::Foundation::{
-    HANDLE_FLAG_INHERIT, LocalFree, SetHandleInformation, WAIT_OBJECT_0,
-};
+use std::time::{Duration, Instant};
+use windows_sys::Win32::Foundation::{LocalFree, WAIT_OBJECT_0};
 use windows_sys::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSidToSidW, EXPLICIT_ACCESS_W, GRANT_ACCESS,
     GetNamedSecurityInfoW, NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT, SetEntriesInAclW,
@@ -39,16 +39,17 @@ use windows_sys::Win32::System::JobObjects::{
 use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
     DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, INFINITE,
-    InitializeProcThreadAttributeList, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-    PROC_THREAD_ATTRIBUTE_JOB_LIST, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
-    PROCESS_INFORMATION, ResumeThread, STARTF_USESTDHANDLES, STARTUPINFOEXW, TerminateProcess,
-    UpdateProcThreadAttribute, WaitForSingleObject,
+    InitializeProcThreadAttributeList, PROC_THREAD_ATTRIBUTE_JOB_LIST,
+    PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, PROCESS_INFORMATION, ResumeThread, STARTUPINFOEXW,
+    TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
 };
 
 const NAME: &str = "Brigadier.Gateway";
 /// internetClient (out to the relay), privateNetworkClientServer (phones in, on this network).
 const CAPABILITIES: [&str; 2] = ["S-1-15-3-1", "S-1-15-3-3"];
 const SE_GROUP_ENABLED: u32 = 4;
+/// How long it has to open both channels once let run, as gateway.rs waits for its ready.
+const STUCK: Duration = Duration::from_secs(5);
 /// The environment the gateway gets: where Windows and this user's profile are, nothing else.
 const SYSTEM_ENV: [&str; 10] = [
     "SystemRoot",
@@ -209,12 +210,13 @@ pub(super) fn spawn(program: &Path, port: u16, dev: bool) -> io::Result<(Child, 
     let job = job().map_err(step("its job"))?;
     let sid = container().map_err(step("its AppContainer"))?;
     grant(program, &sid).map_err(step("its program's access"))?;
-    let (to, to_child) = wire::pair_with(true)?;
-    let (from, from_child) = wire::pair_with(true)?;
-    let ends = [to_child.as_raw_handle(), from_child.as_raw_handle()];
-    for end in ends {
-        ok(unsafe { SetHandleInformation(end, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) })?;
-    }
+    // Its two channels by name, random so none can be guessed before it is made.
+    let mut token = [0u8; 16];
+    getrandom::fill(&mut token).map_err(|e| io::Error::other(e.to_string()))?;
+    let token: String = token.iter().map(|b| format!("{b:02x}")).collect();
+    let names = [0, 1].map(|n| format!(r"\\.\pipe\brigadier-gateway-{token}-{n}"));
+    let to = wire::pair_for(sid.0, &names[0], false).map_err(step("its channel"))?;
+    let from = wire::pair_for(sid.0, &names[1], true).map_err(step("its channel"))?;
     let mut caps = vec![];
     for cap in CAPABILITIES {
         let mut s = null_mut();
@@ -235,10 +237,10 @@ pub(super) fn spawn(program: &Path, port: u16, dev: bool) -> io::Result<(Child, 
         Reserved: 0,
     };
     let mut size = 0;
-    unsafe { InitializeProcThreadAttributeList(null_mut(), 3, 0, &mut size) };
+    unsafe { InitializeProcThreadAttributeList(null_mut(), 2, 0, &mut size) };
     let mut list = vec![0usize; size.div_ceil(size_of::<usize>())];
     let attrs = list.as_mut_ptr().cast();
-    ok(unsafe { InitializeProcThreadAttributeList(attrs, 3, 0, &mut size) })?;
+    ok(unsafe { InitializeProcThreadAttributeList(attrs, 2, 0, &mut size) })?;
     let set = |attr: u32, at: *const core::ffi::c_void, len: usize| {
         ok(unsafe {
             UpdateProcThreadAttribute(attrs, 0, attr as usize, at, len, null_mut(), null())
@@ -249,14 +251,6 @@ pub(super) fn spawn(program: &Path, port: u16, dev: bool) -> io::Result<(Child, 
         (&raw const security).cast(),
         size_of::<SECURITY_CAPABILITIES>(),
     )
-    // Only the two ends are inherited, whatever else is inheritable in this process.
-    .and_then(|()| {
-        set(
-            PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-            ends.as_ptr().cast(),
-            size_of_val(&ends),
-        )
-    })
     .and_then(|()| {
         set(
             PROC_THREAD_ATTRIBUTE_JOB_LIST,
@@ -267,8 +261,6 @@ pub(super) fn spawn(program: &Path, port: u16, dev: bool) -> io::Result<(Child, 
     .and_then(|()| {
         let mut info: STARTUPINFOEXW = unsafe { zeroed() };
         info.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
-        info.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-        (info.StartupInfo.hStdInput, info.StartupInfo.hStdOutput) = (ends[0], ends[1]);
         info.lpAttributeList = attrs;
         // Only the system's own folders, no secret: Winsock needs SystemRoot, and Windows points
         // the profile ones at the container's own folders, failing where they are missing.
@@ -281,7 +273,12 @@ pub(super) fn spawn(program: &Path, port: u16, dev: bool) -> io::Result<(Child, 
         // Windows asks for the block sorted, case aside.
         env.sort_by_key(|e| e.to_uppercase());
         let env: Vec<u16> = (env.concat() + "\0").encode_utf16().collect();
-        let mut line = wide(format!("\"{}\" {port}", program.display()));
+        let mut line = wide(format!(
+            "\"{}\" {port} {} {}",
+            program.display(),
+            names[0],
+            names[1]
+        ));
         let mut made: PROCESS_INFORMATION = unsafe { zeroed() };
         let flags = CREATE_SUSPENDED
             | CREATE_NO_WINDOW
@@ -293,7 +290,7 @@ pub(super) fn spawn(program: &Path, port: u16, dev: bool) -> io::Result<(Child, 
                 line.as_mut_ptr(),
                 null(),
                 null(),
-                1,
+                0,
                 flags,
                 env.as_ptr().cast(),
                 null(),
@@ -312,6 +309,22 @@ pub(super) fn spawn(program: &Path, port: u16, dev: bool) -> io::Result<(Child, 
         unsafe { TerminateProcess(process.0, 1) };
         return Err(e);
     }
+    // Both channels opened by it, and by nothing else, within the bound; else it is ended here.
+    let end = Instant::now() + STUCK;
+    let opened = to
+        .connect(made.dwProcessId, STUCK)
+        .and_then(|to| {
+            let left = end.saturating_duration_since(Instant::now());
+            Ok((to, from.connect(made.dwProcessId, left)?))
+        })
+        .map_err(step("its channel"));
+    let (to, from) = match opened {
+        Ok(ends) => ends,
+        Err(e) => {
+            unsafe { TerminateProcess(process.0, 1) };
+            return Err(e);
+        }
+    };
     let child = Child {
         process,
         _job: job,

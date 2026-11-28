@@ -2589,6 +2589,26 @@ async function gatewayDrill() {
   r.daemon = daemon && look(daemon.pid)
   r.gateway = gw && look(gw.pid)
   r.listening = !!gw && !!st.port && listening(st.port, gw.pid)
+  // Windows: its two channels' names are on its command line; one instance each, already its own, so
+  // anyone else's open of either is refused as busy (231; any other error proves nothing).
+  if (WIN && gw) {
+    const open = `Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class P {
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateFileW(string n, uint a, uint s, IntPtr sa, uint c, uint f, IntPtr t);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  public static int Open(string n) {
+    IntPtr h = CreateFileW(n, 3u << 30, 0, IntPtr.Zero, 3, 0, IntPtr.Zero);
+    if (h == new IntPtr(-1)) return Marshal.GetLastWin32Error();
+    CloseHandle(h); return 0;
+  }
+}
+'@
+$c = (Get-CimInstance Win32_Process -Filter "ProcessId=${gw.pid}").CommandLine
+$c.Split(' ') | Where-Object { $_ -like '\\\\.\\pipe\\*' } | ForEach-Object { [P]::Open($_) }`
+    const tried = spawnSync('powershell', ['-NoProfile', '-Command', open], { encoding: 'utf8' })
+    r.second_open = tried.stdout.trim().split(/\r?\n/).filter(Boolean)
+  }
   // t1 is stopped while it runs; t2's host dies with its watchdog, so the daemon's sweep ends what it left
   // (Windows: the host's job ends it, so the sweep has nothing to list and its check is Linux's).
   for (const id of ['t1', 't2']) startFake(id)
@@ -2627,7 +2647,7 @@ async function gatewayDrill() {
     started: !!gw && r.on && !r.status.unable, confined, listening: r.listening,
     in_no_group: !r.groups.includes(r.gateway_pgid) || r.gateway_pgid === gw?.pid,
     kept_through_stop_and_host_death: r.agent && r.stop.ok && r.stop.state === 'stopped' && r.stop.sleeps === 0 && r.host_killed && r.kept,
-    ...(!WIN && { kept_through_sweep: r.watchdog && r.swept && !r.sweep_listed_gateway && r.kept }), ...(WIN && { frozen: r.frozen }), ended_with_daemon: r.daemon_killed && r.ended, no_leftovers: r.leftovers.length === 0,
+    ...(!WIN && { kept_through_sweep: r.watchdog && r.swept && !r.sweep_listed_gateway && r.kept }), ...(WIN && { frozen: r.frozen, second_open_refused: r.second_open?.length === 2 && r.second_open.every((e) => e === '231') }), ended_with_daemon: r.daemon_killed && r.ended, no_leftovers: r.leftovers.length === 0,
   })
 }
 

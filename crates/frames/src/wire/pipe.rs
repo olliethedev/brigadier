@@ -45,6 +45,9 @@ use windows_sys::Win32::System::Threading::{
     CreateEventW, GetCurrentProcess, INFINITE, OpenProcessToken, WaitForSingleObject,
 };
 
+mod child;
+pub use child::{Waiting, pair_for};
+
 /// The pipe a socket path stands for.
 pub fn pipe_name(path: &Path) -> io::Result<String> {
     let bad = || io::Error::other(format!("No local socket is named {}.", path.display()));
