@@ -19,7 +19,10 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 pub(super) const NEEDS: &str = "Needs Face ID";
+#[cfg(target_os = "macos")]
 pub(super) const OFF: &str = "Turned off for this iPhone on your Mac";
+#[cfg(not(target_os = "macos"))]
+pub(super) const OFF: &str = "Turned off for this iPhone on your computer";
 const LIFE: Duration = Duration::from_secs(60);
 /// Proposed: nonces a stream may hold at once; the oldest goes first.
 const HELD: usize = 16;
