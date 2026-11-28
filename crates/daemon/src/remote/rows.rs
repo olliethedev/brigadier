@@ -372,7 +372,7 @@ pub(super) fn row(
                 _ => return Err(REFUSED),
             }
         }
-        // A session's own agent; the CLI checks the model and effort against the agent's list.
+        // The CLI checks the agent is set up, and the model and effort against its list.
         "set" => {
             let row = cx.visible(a(1)?)?;
             let f = Flags::parse(rest(2), &SET)?;
@@ -383,11 +383,14 @@ pub(super) fn row(
                 }
             } else {
                 let agent = f.get("--agent").ok_or(REFUSED)?;
-                if row["backend"] != agent {
-                    return Err(REFUSED);
-                }
+                brigadier_core::adapters::get(agent).ok_or(REFUSED)?;
                 reference(f.get("--model").ok_or(REFUSED)?)?;
                 f.get("--effort").map(plain).transpose()?;
+                // Another agent ("Switch to X?") signed; its own only while still its as it runs.
+                match row["backend"] == agent {
+                    true => args.push("--same".into()),
+                    false => *need = fresh::signed(args),
+                }
             }
         }
         // The new chat's branch pick, read only, as the desktop's `projects branches` answers.

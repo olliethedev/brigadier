@@ -11,36 +11,11 @@ import type { Item as PluginItem } from "../settings/plugins";
 import { openSettings } from "../settings/shell";
 import { openTab } from "../shell/tab-store";
 import type { Item } from "../thread/item";
+import { shownLink, sourcesOf } from "../../../shared/session/sources";
 import { CardSection } from "./card";
 import { Line, Rows } from "./source/rows";
 
-type Source = { kind: "link"; url: string } | { kind: "server" | "skill"; name: string };
-
-const URLS = /https?:\/\/[^\s<>()"'`\]]+/g;
 const NONE: readonly Item[] = [];
-
-/**
- * What the session drew on, from its thread's rows [D153 D154]: the links it fetched, the ones its searches found and
- * the ones its answers cite, then the plugins it called (an MCP server's tools, a skill), each once, first seen first.
- * shortcut: only the rows the view holds (the newest 2000 and any paged in); have Rust keep the list if older ones must count.
- */
-function sourcesOf(items: readonly Item[]): Source[] {
-  const links = new Set<string>();
-  const plugins = new Map<string, "server" | "skill">();
-  const add = (text: string) => text.match(URLS)?.forEach((url) => links.add(url.replace(/[.,;:!?]+$/, "")));
-  for (const item of items) {
-    if (item.kind === "message" && item.role === "assistant") add(item.text);
-    if (item.kind !== "tool") continue;
-    // Brigadier's own tools aren't a plugin.
-    if (item.server && item.server !== "brigadier") plugins.set(item.server, "server");
-    else if (!item.server && item.step === "skill" && item.name) plugins.set(item.name, "skill");
-    if (item.step === "web") add(/^https?:\/\//.test(item.input) ? item.input : item.output);
-  }
-  return [...[...links].map((url) => ({ kind: "link" as const, url })), ...[...plugins].map(([name, kind]) => ({ kind, name }))];
-}
-
-/** "example.com/docs/x": a link without its scheme, www and trailing slash. */
-const shown = (url: string) => url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
 
 /**
  * Sources [D146 D153 D154 D155]: a row a link, opening in a browser tab, and a row a plugin the session
@@ -85,7 +60,7 @@ export function SourcesCard({ owner }: { owner: string }) {
         {(source) =>
           source.kind === "link" ? (
             <Line key={source.url} icon={<Link />} title={source.url} onClick={() => openTab(owner, "browser", source.url)}>
-              {shown(source.url)}
+              {shownLink(source.url)}
             </Line>
           ) : (
             <Line key={source.name} icon={source.kind === "server" ? <Mcp /> : <ToolsSkills />} onClick={() => openSettings("plugins")}>

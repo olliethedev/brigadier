@@ -7,7 +7,8 @@ import { exchangeWords, HOPS_STOPPED, peerExchange, peerOf, RATE_STOPPED, sessio
 import { type Item, MORNING_WORDS } from "../../../../app/shared/thread";
 import { duration, FORKED_FROM, forkedAfter, forkedSource, hhmm, IMAGE_WORDS, type MockupMoment, mockupName, mockupWords, STARTED_STATUS, startedStatus, startedWords, startError, startFailed, tooBigToCopy } from "../../../../app/shared/words";
 import { BranchAlt, Chat, Check, Clock, ImageSquare, Moon, Shuffle, Sun, XCircleFilled } from "../../../../app/ui/src/icons";
-import { lists } from "../../mac/mac";
+import { lists, thread } from "../../mac/mac";
+import { sheet } from "../../sheets/Sheets";
 import { color, fontWeight, radius, space, spacing, text } from "../../theme";
 import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
@@ -78,8 +79,13 @@ export function ImageRow({ item }: { item: Extract<Item, { kind: "image" }> }) {
 
 /**
  * The lead's row for its mockup worker's mockup [D2055, D560]: "Mockup · drawing 3 variants", "Mockup · round 1
- * ready", "You → mockup · 3 notes on A and B · round 2 drawing". Its live read, title and Open are the Mac's.
+ * ready", "You → mockup · 3 notes on A and B · round 2 drawing", and Open, its tab read only; its notes and Use are the Mac's.
  */
+const openMockup = (worker: string) => {
+  const id = thread.get()?.id;
+  if (id) sheet.set({ id, kind: "mockup", worker });
+};
+
 export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> }) {
   const moment: MockupMoment = item.round
     ? { kind: "notes", count: item.count, on: item.on ?? [], round: item.round }
@@ -91,7 +97,10 @@ export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> })
     <Line>
       <View style={s.glyphSm}><ImageSquare className="size-icon-sm shrink-0 text-row-foreground" /></View>
       <Text style={[s.row, { color: color.foreground, fontWeight: fontWeight.medium }]}>{lead}</Text>
-      <Text style={[s.row, s.shrink]} numberOfLines={1}>· {rest}</Text>
+      <Text style={[s.row, s.shrink]} numberOfLines={1}>· {rest} ·</Text>
+      <Pressable accessibilityRole="button" hitSlop={space(3)} onPress={() => openMockup(item.worker)}>
+        <Text style={[s.row, { color: color.link }]}>Open</Text>
+      </Pressable>
     </Line>
   );
 }

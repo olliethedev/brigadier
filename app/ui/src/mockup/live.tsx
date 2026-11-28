@@ -13,7 +13,7 @@ import { openReview } from "../panel/open";
 import { CHAT, openTab, selectTab, type Tab } from "../shell/tab-store";
 import type { Zoom } from "./frame";
 import { type MockupActions, MockupView } from "./mockup";
-import { ready as allIn, busy, type Load, type Mockup } from "./model";
+import { ready as allIn, busy, type Load, type Mockup } from "../../../shared/mockup";
 import { NO_NOTES, type Notes } from "./notes";
 import { type MockupMoment, MockupRow, MockupTabIcon } from "./row";
 import type { Send } from "./tray";

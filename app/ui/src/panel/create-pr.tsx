@@ -11,6 +11,7 @@ import { errorText, run } from "../onboarding/api";
 import { MergeDialog } from "../landing/pr-dialogs";
 import { mergeBlocked } from "../landing/pr-tab";
 import type { PullRequest } from "../landing/pull-requests";
+import { PR_WORDS } from "../../../shared/prs";
 import { pastedRef } from "../pull-requests/route";
 import type { Pr } from "./types";
 
@@ -61,14 +62,14 @@ function CreatePrDialog({ ask, open, onOpenChange }: { ask: CreateAsk; open: boo
       .catch((cause) => setError(errorText(cause)))
       .finally(() => setBusy(null));
   };
-  const head = newName || (needsBranch ? "New branch" : branch);
+  const head = newName || (needsBranch ? PR_WORDS.newBranch : branch);
   // Never committed or pushed onto the base itself; nothing goes before the base is known or not.
   const blocked = Boolean(busy) || base === undefined || (needsBranch && (!newName || newName === base));
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && (onOpenChange(next), setExists(null))}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Create PR</DialogTitle>
+          <DialogTitle>{PR_WORDS.create}</DialogTitle>
           {exists && <DialogDescription>A pull request already exists for this branch</DialogDescription>}
         </DialogHeader>
         {exists ? (
@@ -77,8 +78,8 @@ function CreatePrDialog({ ask, open, onOpenChange }: { ask: CreateAsk; open: boo
           </DialogFooter>
         ) : (
           <>
-            {needsBranch && <Input aria-label="New branch" placeholder="New branch" value={name} disabled={Boolean(busy)} onChange={(event) => setName(event.target.value)} />}
-            {changed && <CheckboxRow label="Commit and push local changes" checked={commit} disabled={Boolean(busy)} onCheckedChange={setCommit} />}
+            {needsBranch && <Input aria-label={PR_WORDS.newBranch} placeholder={PR_WORDS.newBranch} value={name} disabled={Boolean(busy)} onChange={(event) => setName(event.target.value)} />}
+            {changed && <CheckboxRow label={PR_WORDS.commit} checked={commit} disabled={Boolean(busy)} onCheckedChange={setCommit} />}
             <label className="flex flex-col gap-1.5 text-sm">
               Title
               <Input placeholder="Title" value={title} disabled={Boolean(busy)} onChange={(event) => setTitle(event.target.value)} />
@@ -95,10 +96,10 @@ function CreatePrDialog({ ask, open, onOpenChange }: { ask: CreateAsk; open: boo
             <ErrorLine error={error} />
             <DialogFooter>
               <Button variant="outline" disabled={blocked} onClick={() => create(!startDraft)}>
-                {busy === (startDraft ? "ready" : "draft") ? "Creating…" : startDraft ? "Create PR" : "Create draft PR"}
+                {busy === (startDraft ? "ready" : "draft") ? "Creating…" : startDraft ? PR_WORDS.create : PR_WORDS.createDraft}
               </Button>
               <Button disabled={blocked} onClick={() => create(startDraft)}>
-                {busy === (startDraft ? "draft" : "ready") ? "Creating…" : startDraft ? "Create draft PR" : "Create PR"}
+                {busy === (startDraft ? "draft" : "ready") ? "Creating…" : startDraft ? PR_WORDS.createDraft : PR_WORDS.create}
               </Button>
             </DialogFooter>
           </>
@@ -119,7 +120,7 @@ function AttachPrDialog({ owner, open, onOpenChange }: { owner: string; open: bo
   const attach = async () => {
     const number = /^#?(\d+)$/.exec(text.trim())?.[1];
     const ref = pastedRef(text) ?? (number ? ((await run(["host", owner, "view", number])).pr?.ref as string | undefined) : undefined);
-    if (!ref) throw new Error("Paste a pull request link, owner/name#n or #n.");
+    if (!ref) throw new Error(PR_WORDS.attachHint);
     await run(["host", owner, "attach", ref]);
     return ref;
   };
@@ -139,7 +140,7 @@ function AttachPrDialog({ owner, open, onOpenChange }: { owner: string; open: bo
     <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Attach pull request</DialogTitle>
+          <DialogTitle>{PR_WORDS.attach}</DialogTitle>
         </DialogHeader>
         <Input autoFocus aria-label="Existing pull request" placeholder="Existing pull request" value={text} disabled={busy} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => event.key === "Enter" && text.trim() && go()} />
         <ErrorLine error={error} />

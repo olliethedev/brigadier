@@ -182,7 +182,18 @@ pub fn push(
     }
     // Login PATH for git-lfs. A hook has no timeout of its own: one that hangs is ended only by
     // the push's 60 s deadline, and holds up only this dialog, not the branch fence.
-    let args = ["push", "--quiet", "-u", remote, branch];
+    // To its own name and nowhere else: no push refspec of the remote's moves it onto another
+    // branch, and no submodule or tag is published with it, so a PR's sheet shows all it publishes.
+    let to = format!("refs/heads/{branch}:refs/heads/{branch}");
+    let args = [
+        "push",
+        "--quiet",
+        "--no-recurse-submodules",
+        "--no-follow-tags",
+        "-u",
+        remote,
+        &to,
+    ];
     run(checkout, super::sync::net(checkout, hooks), &args, stop)?;
     Ok(true)
 }

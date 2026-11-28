@@ -1,5 +1,6 @@
 // The session's model pill and its sheet, as the desktop's session/model.tsx, model-picker.tsx and model-columns.tsx:
-// the session's own agent's models only, as a phone may set no other [allow.rs `set`]; a worker's shown but fixed [D293].
+// the session's own agent's models, and the other agents set up on the Mac, whose model asks "Switch to X?" with Face
+// ID first (switch-agent.tsx, rows.rs `set`); a worker's shown but fixed [D293].
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { asGroups, choiceOf, effortOf, favorites, isOld as old, loadModels, type Model, type ModelChoice, type ModelGroup, type ModelRow, setArgs, star } from "../../../app/shared/session/model";
@@ -12,7 +13,9 @@ import { fuzzyMatch, MatchedText } from "./Menus";
 import { Pill } from "./Pill";
 import type { Runner } from "../../../app/shared/session/run";
 import { forMac, newId } from "./state";
-import { afterTurn, couldntSwitch, effortLabel, MODEL_WORDS, noFast, noMatch, notSetUp, showOlder } from "../../../app/shared/session/composer";
+import { afterTurn, couldntSwitch, effortLabel, MODEL_WORDS, noFast, noMatch, notSetUp, showOlder, switchAsk } from "../../../app/shared/session/composer";
+import { Confirm } from "../act/Confirm";
+import { refusal } from "../powers/powers";
 
 // shortcut: the shared stars sit in the phone's localStorage, state.ts's in-memory one, so they last till the app quits; upgrade with a storage package.
 
@@ -30,6 +33,8 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
   const [pending, setPending] = useState<{ op: string; choice: ModelChoice } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(opened);
+  // Another agent's model, waiting on its Face ID sheet.
+  const [switching, setSwitching] = useState<{ op: string; choice: ModelChoice } | null>(null);
   useEffect(() => {
     if (connected) void run(["models", "--session", id]).then((reply) => reply.ok && setGroups((now) => now ?? asGroups(reply.groups)));
   }, [id, connected]);
@@ -46,6 +51,7 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
   };
   const change = (choice: ModelChoice) => {
     const op = newId();
+    if (choice.provider !== row?.backend) return (setOpen(false), setSwitching({ op, choice }));
     setPending({ op, choice });
     setError(null);
     void run(setArgs(id, choice, op)).then((reply) => {
@@ -69,9 +75,31 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
         {fast ? <Bolt className="size-icon-xs text-glyph-5" /> : null}
         {effort ? <Text style={st.effort} numberOfLines={1}>{effort}</Text> : null}
       </Pill>
-      {open && groups ? <Sheet group={groups.find((group) => group.provider === row?.backend)} value={value} onPick={change} onClose={() => setOpen(false)} /> : null}
+      {open && groups ? <Sheet groups={groups} own={row?.backend} value={value} onPick={change} onClose={() => setOpen(false)} /> : null}
+      {switching ? (
+        <SwitchAsk
+          id={id}
+          to={switching}
+          groups={groups}
+          onDone={(reply) => {
+            setSwitching(null);
+            if (reply?.ok) setPending(switching);
+            else if (reply) setError(refusal(reply));
+          }}
+        />
+      ) : null}
     </>
   );
+}
+
+/** "Switch to X?" as the desktop asks it, the agent and model named whole, signed with Face ID. */
+function SwitchAsk({ id, to, groups, onDone }: { id: string; to: { op: string; choice: ModelChoice }; groups: ModelGroup[] | null; onDone: (reply: Record<string, any> | null) => void }) {
+  const group = groups?.find((each) => each.provider === to.choice.provider);
+  const name = group?.label ?? to.choice.provider;
+  const model = group?.models.find((each) => each.id === to.choice.model)?.name ?? to.choice.model;
+  const ask = switchAsk(name);
+  const effort = to.choice.effort ? `, ${effortLabel(to.choice.effort)}` : "";
+  return <Confirm title={ask.title} body={ask.description} shown={`${name} · ${model}${to.choice.fast ? ", Fast" : ""}${effort}`} args={setArgs(id, to.choice, to.op)} onDone={onDone} />;
 }
 
 function SwitchAfter({ id, name, now, onError }: { id: string; name: string; now: boolean; onError: (error: string) => void }) {
@@ -100,10 +128,13 @@ function SwitchAfter({ id, name, now, onError }: { id: string; name: string; now
  * The agent's models, as the desktop's model-columns.tsx stacked in a sheet: a search over them, the starred ones first,
  * older ones behind Show N more, a check on the one in use; its effort levels; Fast in the footer. A model or a level
  * picks and closes; Fast and a star keep it open. A new model keeps the effort when it has that level, else takes its
- * own default. One agent only, so no rail: its Favorites and name head its rows.
+ * own default. The agents set up on the Mac above them, as the desktop's rail: one picked shows its models.
  */
-function Sheet({ group, value, onPick, onClose }: { group: ModelGroup | undefined; value: ModelChoice; onPick: (choice: ModelChoice) => void; onClose: () => void }) {
+function Sheet({ groups, own, value, onPick, onClose }: { groups: ModelGroup[]; own: string | undefined; value: ModelChoice; onPick: (choice: ModelChoice) => void; onClose: () => void }) {
   const stars = useSyncExternalStore(favorites.subscribe, favorites.get);
+  const [browsed, setBrowsed] = useState(own);
+  const group = groups.find((each) => each.provider === browsed);
+  const agents = groups.filter((each) => each.provider === own || !each.unavailable);
   const [older, setOlder] = useState(false);
   const [query, setQuery] = useState("");
   const needle = query.trim();
@@ -147,6 +178,17 @@ function Sheet({ group, value, onPick, onClose }: { group: ModelGroup | undefine
   const fastOn = Boolean(value.fast && used?.fast);
   return (
     <Frame title={MODEL_WORDS.title} onClose={onClose}>
+      {agents.length > 1 ? (
+        <View style={st.list}>
+          {agents.map((each) => (
+            <Pressable key={each.provider} accessibilityRole="radio" accessibilityState={{ checked: each.provider === browsed }} onPress={() => (setBrowsed(each.provider), setQuery(""))} style={({ pressed }) => [st.item, pressed && { backgroundColor: color.fill }]}>
+              <ProviderMark mark={each.mark} />
+              <Text style={st.name} numberOfLines={1}>{each.label}</Text>
+              {each.provider === browsed ? <Check aria-hidden className="size-icon-sm text-foreground" /> : null}
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
       {!group || group.unavailable ? (
         <View style={st.notSetUp}>
           {group ? <View style={{ opacity: opacity.pickerDim }}><ProviderMark mark={group.mark} size={spacing.iconMark} /></View> : null}

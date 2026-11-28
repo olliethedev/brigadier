@@ -92,8 +92,8 @@ impl Repo {
         format!("https://{}/{}", self.host, self.path)
     }
 
-    /// Its key in `READER`.
-    fn key(&self) -> String {
+    /// Its key in `READER`, and its name as a create's sheet on the phone shows it.
+    pub fn key(&self) -> String {
         format!("{}/{}", self.host, self.path)
     }
 

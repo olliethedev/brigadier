@@ -1,11 +1,9 @@
 // The user's notes on a mockup, as the old app's mockupNotes.ts: a click drops a numbered pin on a variant and a note
 // says what to change there; they are kept until sent together, as one message to the mockup worker [D2055].
 
-/** A note at a point of one variant, as fractions of its frame's width and height. */
-export type MockupNote = { id: string; variant: string; x: number; y: number; text: string };
+import type { MockupNote, Notes } from "../../../shared/mockup";
 
-/** The notes not sent yet: the pinned ones and the one for all variants (proposed, w13), and the round they're on, 1-based. */
-export type Notes = { pins: MockupNote[]; all: string; round?: number };
+export type { MockupNote, Notes } from "../../../shared/mockup";
 export const NO_NOTES: Notes = { pins: [], all: "" };
 
 /** How many notes go with a send: each pin, and the one for all variants. */

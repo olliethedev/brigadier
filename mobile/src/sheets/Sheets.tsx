@@ -1,5 +1,6 @@
-// The open thread's sheets, one at a time: from the header's ⋯ (changes, files, notes, terminal, background, plan, fork from the latest
-// answer, rewind to a message), a `!` command's row (its output) or a reply's file (it, read only). A held message selects its
+// The open thread's sheets, one at a time: from the header's ⋯ (changes, files, notes, terminal, background, plan, pull
+// requests, sources, fork from the latest answer, rewind to a message), a `!` command's row (its output), a reply's file
+// (it, read only) or a mockup's row (its tab, read only). A held message selects its
 // text, so nothing hangs on that.
 import { useState, useSyncExternalStore } from "react";
 import { Alert, Dimensions } from "react-native";
@@ -8,7 +9,8 @@ import type { Draft } from "../../../app/shared/draft";
 import { store } from "../../../app/shared/store";
 import { NOTE_WORDS } from "../../../app/shared/notes";
 import { failure } from "../../../app/shared/session/run";
-import { BranchAlt, Compare, Dock, EditPencil, Folder, StickyNote, Tasks } from "../../../app/ui/src/icons";
+import type { Pr } from "../../../app/shared/rows";
+import { BranchAlt, Compare, Dock, EditPencil, Folder, Link, PullRequestOpen, StickyNote, Tasks } from "../../../app/ui/src/icons";
 import { TERMINAL_WORDS } from "../../../app/shared/terminal";
 import { Confirm } from "../act/Confirm";
 import { newId } from "../compose/state";
@@ -16,15 +18,18 @@ import { Clock } from "../../../app/ui/src/landing/icons";
 import { Fork } from "../fork/Fork";
 import { lists, thread } from "../mac/mac";
 import { macNow } from "../link";
-import { refusal, terminalPower, terminalStart } from "../powers/powers";
+import { type Power, refusal, terminalPower, terminalStart } from "../powers/powers";
 import { type Lost, lostRewinds, Rewind } from "../rewind/Rewind";
 import { Background } from "./Background";
 import { Changes, type File, FileSheet } from "./Changes";
 import { Files } from "./Files";
+import { Mockup } from "./Mockup";
 import { Notes } from "./Notes";
 import { Plan } from "./Plan";
+import { AttachPr, CreatePr, Prs, PrView } from "./Prs";
 import { MenuItem, MenuLabel, MenuSeparator, MenuSheet } from "./Sheet";
 import { ShellOutput } from "./Shell";
+import { Sources } from "./Sources";
 import { phoneSize, TerminalScreen, Terminals } from "./Terminal";
 
 type Open =
@@ -40,6 +45,10 @@ type Open =
   | { kind: "terminal"; tab: string; name: string; start?: string[] }
   | { kind: "rewind"; cid: string; text: string; draft?: Draft | null; lost?: Lost }
   | { kind: "fork" }
+  | { kind: "prs" | "pr-attach" | "pr-create" | "sources" }
+  | { kind: "pr"; pr: Pr }
+  | { kind: "pr-sign"; power: Power }
+  | { kind: "mockup"; worker: string }
   | { kind: "menu" | "rewinds" };
 /** The sheet open over session `id`'s thread. */
 export const sheet = store<(Open & { id: string }) | null>(null);
@@ -81,6 +90,8 @@ function SessionMenu({ id, rewinds }: { id: string; rewinds: boolean }) {
           <MenuItem icon={<Dock className={ICON} />} title={TERMINAL_WORDS.name} onPress={() => go({ kind: "terminals" })} />
           <MenuItem icon={<Clock className={ICON} />} title="Background" onPress={() => go({ kind: "background" })} />
           <MenuItem icon={<Tasks className={ICON} />} title="Plan" onPress={() => go({ kind: "plan" })} />
+          <MenuItem icon={<PullRequestOpen className={ICON} />} title="Pull requests" onPress={() => go({ kind: "prs" })} />
+          <MenuItem icon={<Link className={ICON} />} title="Sources" onPress={() => go({ kind: "sources" })} />
           <MenuSeparator />
           <MenuItem icon={<BranchAlt className={ICON} />} title="Fork" onPress={() => go({ kind: "fork" })} />
           <MenuItem icon={<EditPencil className={ICON} />} title="Rewind" onPress={() => go({ kind: "rewinds" })} />
@@ -153,6 +164,31 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
       return <Rewind key={open.lost?.op ?? open.cid} id={id} cid={open.cid} text={open.text} draft={open.draft} lost={open.lost} onClose={close} />;
     case "fork":
       return <Fork id={id} onForked={onOpen} onClose={close} />;
+    case "prs":
+      return <Prs id={id} onClose={close} onOpen={(pr) => sheet.set({ id, kind: "pr", pr })} onAttach={() => sheet.set({ id, kind: "pr-attach" })} onCreate={() => sheet.set({ id, kind: "pr-create" })} />;
+    case "pr":
+      return <PrView id={id} pr={open.pr} onClose={() => sheet.set({ id, kind: "prs" })} />;
+    case "pr-attach":
+      return <AttachPr id={id} onClose={() => sheet.set({ id, kind: "prs" })} />;
+    case "pr-create":
+      return <CreatePr id={id} onClose={() => sheet.set({ id, kind: "prs" })} onAsk={(power) => sheet.set({ id, kind: "pr-sign", power })} />;
+    case "pr-sign":
+      return (
+        <Confirm
+          {...open.power}
+          onDone={(reply) => {
+            const back = () => sheet.set({ id, kind: "prs" });
+            if (!reply) return sheet.set({ id, kind: "pr-create" });
+            if (!reply.ok) return Alert.alert("Couldn't create the pull request", refusal(reply), [{ text: "OK", onPress: back }]);
+            if (reply.existing) return Alert.alert("A pull request already exists for this branch", String(reply.url ?? ""), [{ text: "OK", onPress: back }]);
+            Alert.alert(`Created PR #${reply.number}`, String(reply.url ?? ""), [{ text: "OK", onPress: back }]);
+          }}
+        />
+      );
+    case "sources":
+      return <Sources id={id} onClose={close} />;
+    case "mockup":
+      return <Mockup worker={open.worker} onClose={close} />;
     case "menu":
     case "rewinds":
       return <SessionMenu key={open.kind} id={id} rewinds={open.kind === "rewinds"} />;

@@ -82,12 +82,21 @@ pub(crate) fn label(v: &Value, a: &dyn Adapter, id: &str) -> String {
 /// Switches a session at its limit [D51]: to the account the user picked (`--account`, "" for the
 /// computer's login), or, with `--auto`, to the one the settings allow, if any. A refused resume
 /// starts a new conversation with a hand-off on the same account (D90 Q4).
-pub fn switch_session(data: &Path, id: &str, pick: Option<&str>, auto: bool) -> io::Result<Value> {
-    let mut r = attempt(data, id, pick, auto, None);
+/// `agent`: the agent a phone's signature showed the switch on; the chat on another by now, refused.
+pub fn switch_session(
+    data: &Path,
+    id: &str,
+    pick: Option<&str>,
+    auto: bool,
+    agent: Option<&str>,
+) -> io::Result<Value> {
+    let mut r = attempt(data, id, pick, auto, None, agent);
     // A log moved meanwhile (a note, a check) is no reason to give up on an automatic switch.
     for _ in 0..3 {
         match &r {
-            Ok(v) if auto && v["error"] == "changed" => r = attempt(data, id, pick, auto, None),
+            Ok(v) if auto && v["error"] == "changed" => {
+                r = attempt(data, id, pick, auto, None, agent)
+            }
             _ => break,
         }
     }
@@ -118,7 +127,7 @@ pub(crate) type To = (&'static dyn Adapter, String, Option<String>, Option<Strin
 
 /// A worker's move the user's call on its hold made: to `to`, behind the same divider [D2028].
 pub(crate) fn switch_to(data: &Path, id: &str, to: To) -> io::Result<Value> {
-    attempt(data, id, None, false, Some(to))
+    attempt(data, id, None, false, Some(to), None)
 }
 
 fn attempt(
@@ -127,6 +136,7 @@ fn attempt(
     pick: Option<&str>,
     auto: bool,
     to: Option<To>,
+    expect: Option<&str>,
 ) -> io::Result<Value> {
     let spec = core::load(data, id)?;
     owner::ensure(data, &spec)?;
@@ -145,6 +155,9 @@ fn attempt(
     } else {
         &f.backend
     };
+    if expect.is_some_and(|e| e != b) {
+        return Err(io::Error::other("The chat's agent changed. Look again."));
+    }
     let a = agent(b)?;
     let cur = f.accounts.get(b).cloned().unwrap_or_default();
     // The account at the limit was removed since: the chat is on the login now [C40].

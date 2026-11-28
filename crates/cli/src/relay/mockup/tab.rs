@@ -108,7 +108,7 @@ fn working(data: &Path, wid: &str) -> io::Result<bool> {
     Ok(!f.turns.is_empty() || f.cids.is_empty())
 }
 
-/// The mockup as the tab draws it (`app/ui/src/mockup/model.ts`): the last round draws while its
+/// The mockup as the tab draws it (`app/shared/mockup.ts`): the last round draws while its
 /// worker works, the pick builds while it does, and a worker the user stopped.
 fn shown(data: &Path, wid: &str) -> io::Result<Value> {
     let mut m = state(data, wid).ok_or_else(none)?;

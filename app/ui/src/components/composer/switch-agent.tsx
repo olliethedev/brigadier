@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 
+import { switchAsk } from "../../../../shared/session/composer";
 import { ConfirmForm } from "../confirm-dialog";
 import { Dialog, DialogContent } from "../dialog";
 
@@ -27,13 +28,7 @@ export function SwitchAgentDialog({
     <Dialog open={to !== null} onOpenChange={(open) => !open && onCancel()}>
       <DialogContent initialFocus={confirm}>
         <ConfirmForm
-          title={fork ? `Fork to ${name}?` : `Switch to ${name}?`}
-          description={
-            fork
-              ? `The fork goes on with ${name} in a new conversation, and it gets everything up to this answer.`
-              : `The chat goes on with ${name} in a new conversation, and it gets everything so far, so nothing is lost.`
-          }
-          confirm={fork ? "Fork" : "Switch"}
+          {...switchAsk(name, fork)}
           onCancel={onCancel}
           onConfirm={onConfirm}
           confirmRef={confirm}

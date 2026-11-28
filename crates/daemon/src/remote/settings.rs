@@ -38,7 +38,7 @@ pub(super) fn ours(args: &[String]) -> bool {
     let at = |i: usize| args.get(i).map(String::as_str);
     let family = matches!(
         at(0),
-        Some("settings" | "awake" | "accounts" | "switching" | "setup" | "agents")
+        Some("settings" | "awake" | "accounts" | "switching" | "switch" | "setup" | "agents")
             | Some("plugins" | "routing" | "profile" | "storage" | "computer")
     );
     // A project's own settings; its branches and adding one are `rows`'.
@@ -176,7 +176,7 @@ fn writer(raw: &str) -> Result<(), Fail> {
     only.then_some(()).ok_or(REFUSED)
 }
 
-/// `settings`, `awake`, `accounts`, `switching`, `setup`, `agents`, `plugins`, `routing`,
+/// `settings`, `awake`, `accounts`, `switching`, `switch`, `setup`, `agents`, `plugins`, `routing`,
 /// `profile`, `models --all`, `projects`, `storage` and `computer` as Settings › General,
 /// Configuration, Providers, Plugins, Routing, Git, Computer use, Storage and a project's settings
 /// send them. Returns the signature a write needs.
@@ -226,6 +226,16 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
         ("switching", 5) if a(1)? == "--agent" && a(3)? == "--auto" => {
             agent(a(2)?)?;
             on_off(a(4)?)?;
+            write()
+        }
+        // A session past its limit (its thread's switch row): to the account named, or a new
+        // conversation. Not Try again (`--auto`), which picks where it goes after the signature.
+        // Each names the agent the sheet showed it on, which the CLI checks under the chat's fence.
+        ("switch", 4 | 6) => {
+            cx.visible(a(1)?)?;
+            let f = Flags::parse(rest(2), &[("--account", true), ("--agent", true)])?;
+            f.get("--account").map(account).transpose()?;
+            agent(f.get("--agent").ok_or(REFUSED)?)?;
             write()
         }
         ("accounts", 4) if a(1)? == "remove" && a(3)? == "--check" => plain(a(2)?).map(|_| None),

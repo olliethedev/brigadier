@@ -113,6 +113,14 @@ export const showOlder = (older: boolean, hidden: number) => (older ? "Show less
 /** Another agent picked while a turn runs: it takes over as the turn ends, or now. */
 export const afterTurn = (name: string, going: boolean) => (going ? `Switching to ${name}…` : `${name} after this turn`);
 export const couldntSwitch = (why: string) => `Couldn't switch now: ${why}`;
+/** "Switch to X?": the chat goes on with another agent; `fork`: the same with Fork's words [D90, D162, D1071]. */
+export const switchAsk = (name: string, fork = false) => ({
+  title: fork ? `Fork to ${name}?` : `Switch to ${name}?`,
+  description: fork
+    ? `The fork goes on with ${name} in a new conversation, and it gets everything up to this answer.`
+    : `The chat goes on with ${name} in a new conversation, and it gets everything so far, so nothing is lost.`,
+  confirm: fork ? "Fork" : "Switch",
+});
 
 /** A message on its way that failed: `maybe`, a host was asked, so it may have gone. */
 export const failedWords = (maybe: boolean, why: string) => `${maybe ? "May have been sent" : "Not sent"} · ${why}`;

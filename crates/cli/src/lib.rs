@@ -96,7 +96,7 @@ pub const USAGE: &str = "usage: brigadier start <id> [--backend B] (B: fake, the
        brigadier projects branches I | drop-branches <repo> <branch>... | put-branches <repo> <branch>=<commit>... | find | inspect <path> | clone <url|owner/name> --to <dest> [--github [--account <login>]] --id <id> | init <dest> [--here] --id <id> | github | warm
        brigadier accounts [add <agent> [--name N] [--cols N] [--rows N] | remove <id> | use <agent> <id> | rename <agent> <id> <name>]
        brigadier switching [--agent A --auto on|off] [--agents on|off]
-       brigadier switch <id> [--account A] [--auto] | rebirth <id> [--go-on] | reconnect <id> [--now]";
+       brigadier switch <id> [--account A] [--auto] [--agent B] | rebirth <id> [--go-on] | reconnect <id> [--now]";
 
 fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     args.iter()

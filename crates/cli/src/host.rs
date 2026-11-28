@@ -160,7 +160,10 @@ fn writes(data: &Path, id: &str, args: &[String]) -> io::Result<Option<Value>> {
     let word = |i: usize| arg(args, i);
     let mut done = match verb {
         "create" => create(data, id, args)?,
-        "base" => json!({"base": host::pr(data, id)?.learn(data)}),
+        "base" => {
+            let pr = host::pr(data, id)?;
+            json!({"base": pr.learn(data), "repo": pr.repo.as_ref().map(host::Repo::key)})
+        }
         "compare" => json!({"url": host::pr(data, id)?.compare(word(3)?, word(4)?)?}),
         "attach" | "detach" => {
             let (at, n) = named(args)?;
@@ -288,7 +291,7 @@ const WRITES: [&str; 23] = [
 ];
 
 /// The branch row's Create PR [D168]: `create [--branch NEW] [--commit] [--title T] [--message M]
-/// [--draft] [--base B] [--head H] [--as-is]`, a session's only. A new branch or a commit changes the
+/// [--draft] [--base B] [--head H] [--as-is] [--repo R]`, a session's only. A new branch or a commit changes the
 /// checkout, so it holds the branch fence and waits for no agent working there [D1021, D1082]. An
 /// empty title or message is the message writer's [D1029].
 fn create(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
@@ -296,6 +299,17 @@ fn create(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
         return Err(io::Error::other("A PR is created from a session's branch."));
     }
     let pr = host::pr(data, id)?;
+    // `--repo`: the repository a phone's signature showed, its branch `--head`; either moved since,
+    // or a push that would reach another address too, refused.
+    if let Some(repo) = super::flag(args, "--repo")
+        && (pr.repo.as_ref().map(host::Repo::key).as_deref() != Some(repo)
+            || super::flag(args, "--head").is_some_and(|head| head != pr.branch)
+            || !pr.pushes_once())
+    {
+        return Err(io::Error::other(
+            "The repository or branch changed since. Look again.",
+        ));
+    }
     let new = super::flag(args, "--branch");
     let commit = super::has(args, "--commit");
     let changes = new.is_some() || commit;

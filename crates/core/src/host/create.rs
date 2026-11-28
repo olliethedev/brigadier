@@ -109,6 +109,20 @@ impl Pr {
         )
     }
 
+    /// Whether the branch's push reaches one address: git pushes to each `pushurl` of its remote,
+    /// else to each `url`, and `repo` names only one of them.
+    pub fn pushes_once(&self) -> bool {
+        let never = AtomicBool::new(false);
+        let count = |key: String| {
+            let all = crate::git::read(&self.checkout.root, &["config", "--get-all", &key], &never);
+            all.map_or(0, |out| String::from_utf8_lossy(&out).lines().count())
+        };
+        match count(format!("remote.{}.pushurl", self.remote)) {
+            0 => count(format!("remote.{}.url", self.remote)) == 1,
+            n => n == 1,
+        }
+    }
+
     /// Ties PR `at#number` to the session, so its card lists it, or unties it (Undo) [D169]. Only a
     /// PR on the session's own server: its card reads one server.
     pub fn attach(&self, at: &str, number: u64, on: bool) -> io::Result<()> {

@@ -286,7 +286,7 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
     }
     let (Some(b), Some(m)) = (flag(args, "--agent"), flag(args, "--model")) else {
         return Err(io::Error::other(
-            "usage: brigadier set <session> --agent B --model M [--effort E] [--fast] --op OP",
+            "usage: brigadier set <session> --agent B --model M [--effort E] [--fast] --op OP [--same]",
         ));
     };
     let effort = flag(args, "--effort");
@@ -326,6 +326,10 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
     } else {
         &f.backend
     };
+    // `--same`: a phone's unsigned pick, only of the agent the session is on now (remote `set`).
+    if b != current && args.iter().any(|a| a == "--same") {
+        return refuse("changed", "The session's agent changed. Look again.");
+    }
     // The thread's line names both sides as the picker does [D76].
     let name = |id: &str| {
         let models = g["models"].as_array().into_iter().flatten();

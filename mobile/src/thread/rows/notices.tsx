@@ -1,7 +1,11 @@
 // Notices, lines across the thread, compaction and the limit's switch, after the desktop's components/thread/{body,cards,line}.tsx and accounts/limit.tsx.
 import type { ComponentType } from "react";
-import { useSyncExternalStore } from "react";
-import { Text, View } from "react-native";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { Pressable, Text, View } from "react-native";
+import { type Account, maskEmails, OWN_LOGIN, type SwitchAgent } from "../../../../app/shared/accounts";
+import { Confirm } from "../../act/Confirm";
+import { forMac } from "../../compose/state";
+import { refusal } from "../../powers/powers";
 import type { Item, Progress } from "../../../../app/shared/thread";
 import { COMPACTION, FAILED_CAUSE, lineWords, NOTICE_WORDS, switchWords, TURN_FAILED } from "../../../../app/shared/words";
 import { ArrowRotateCw, ExclamationMarkCircle, type IconProps, Info, PauseCircle, Plug, ShieldExclamation, Sparkle, Stop, TextShorterConcise, Warning } from "../../../../app/ui/src/icons";
@@ -71,7 +75,9 @@ type Switch = Extract<Item, { kind: "switch" }>;
 
 /**
  * A usage limit, or a refused resume, and the switch past it: one divider whose state Rust changes in place [D51,
- * D132]. Its one-click switch and Try again are the Mac's; the words are its.
+ * D132]. With Settings and accounts on for this iPhone, the desktop's switch past it (accounts/limit.tsx): to each other
+ * signed-in account of the agent, or a new conversation for one it won't resume; each with Face ID first. Try again's
+ * automatic switch is the Mac's.
  */
 export function SwitchRow({ item: change }: { item: Switch }) {
   const rows = useSyncExternalStore(lists.subscribe, rowsNow);
@@ -81,6 +87,36 @@ export function SwitchRow({ item: change }: { item: Switch }) {
   const carries = live ? rows.find((row) => row.id === open)?.reset : null;
   const from = change.from || change.backend || (change.reason === "unresumable" ? "The agent" : "this account");
   const { status, words = "", tip } = switchWords(change, change.state, from, carries);
-  if (status !== undefined) return <Divider icon={Warning} iconGap={space(1.5)} tip={tip || undefined}>{words ? `${status} ${words}` : status}</Divider>;
-  return <Divider tip={tip || undefined} live={change.state === "switching"}>{words}</Divider>;
+  const after = live && open ? <SwitchPast id={open} change={change} /> : undefined;
+  if (status !== undefined) return <Divider icon={Warning} iconGap={space(1.5)} tip={tip || undefined} after={after}>{words ? `${status} ${words}` : status}</Divider>;
+  return <Divider tip={tip || undefined} live={change.state === "switching"} after={after}>{words}</Divider>;
+}
+
+/** The switch's links; none while the Mac keeps its accounts from this iPhone (Settings and accounts off). */
+function SwitchPast({ id, change }: { id: string; change: Switch }) {
+  const { run } = forMac();
+  const [agents, setAgents] = useState<SwitchAgent[] | null>(null);
+  const [ask, setAsk] = useState<{ to: string; args: string[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => void run(["accounts"]).then((reply) => reply.ok !== false && setAgents(reply.agents ?? [])), [id]);
+  const agent = agents?.find((each) => each.name === change.backend);
+  const name = (account: Account) => account.name || (account.check.email ? maskEmails(account.check.email) : account.id === "" ? OWN_LOGIN : "another account");
+  const others = (agent?.accounts?.list ?? []).filter((each) => each.id !== (change.account ?? "") && each.check.signed_in === true && each.check.kept_apart !== false);
+  // Never Try again's automatic switch: where it goes is picked after the signature, so the phone names the account.
+  const links =
+    change.reason === "unresumable"
+        ? [{ to: "Start a new conversation", args: ["switch", id, "--agent", change.backend ?? ""] }]
+        : others.map((each) => ({ to: `Switch to ${name(each)}`, args: ["switch", id, "--account", each.id, "--agent", change.backend ?? ""] }));
+  if (!agents || !change.backend) return null;
+  return (
+    <>
+      {links.map((link) => (
+        <Pressable key={link.to} accessibilityRole="button" hitSlop={space(2)} onPress={() => setAsk(link)}>
+          <Text style={[s.row, { color: color.link }]}>{link.to}</Text>
+        </Pressable>
+      ))}
+      {error ? <Text style={[s.row, { color: color.destructive }]}>{error}</Text> : null}
+      {ask ? <Confirm title={`${ask.to}?`} body="This chat goes on past its limit as shown." shown={ask.to.replace(/^Switch to /, "")} args={ask.args} onDone={(reply) => (setAsk(null), setError(reply && !reply.ok ? refusal(reply) : null))} /> : null}
+    </>
+  );
 }

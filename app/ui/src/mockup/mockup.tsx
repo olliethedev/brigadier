@@ -12,7 +12,7 @@ import { type Choice, Segmented } from "../components/segmented";
 import { Check, CheckCircle, ChevronDown, Spinner } from "../icons";
 import { matches } from "../shortcuts";
 import { type PageOf, VariantColumn, type Zoom } from "./frame";
-import { drawn, type Load, type Mockup, ready as allIn, slots, statusOf } from "./model";
+import { drawn, type Load, type Mockup, ready as allIn, slots, statusOf } from "../../../shared/mockup";
 import { type MockupNote, noteCount, type Notes } from "./notes";
 import { type Send, Tray } from "./tray";
 

@@ -7,7 +7,7 @@ import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { followLayout } from "../browser/follow";
 import { ImageSquare } from "../icons";
-import { drawn, type Load, type Variant } from "./model";
+import { drawn, type Load, type Variant } from "../../../shared/mockup";
 import type { MockupNote } from "./notes";
 import { PinLayer } from "./pins";
 

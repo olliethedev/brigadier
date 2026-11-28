@@ -1,6 +1,11 @@
 // A mockup as Rust folds it from its mockup worker [D2055, D2056]: the rounds, each with the named variants
 // drawn so far, the pick, and the real screen it was built into.
-import type { MockupNote, Notes } from "./notes";
+
+/** A note at a point of one variant, as fractions of its frame's width and height. */
+export type MockupNote = { id: string; variant: string; x: number; y: number; text: string };
+
+/** The notes not sent yet: the pinned ones and the one for all variants (proposed, w13), and the round they're on, 1-based. */
+export type Notes = { pins: MockupNote[]; all: string; round?: number };
 
 /** One named variant of a round: a live fixture page and its screenshot, the fallback [D2059]. */
 export type Variant = { letter: string; name: string; why?: string | null; url?: string | null; shot?: string | null };

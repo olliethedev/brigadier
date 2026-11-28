@@ -177,6 +177,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             id,
             flag(args, "--account"),
             args.iter().any(|a| a == "--auto"),
+            flag(args, "--agent"),
         ),
         _ => Err(io::Error::other(crate::USAGE)),
     }

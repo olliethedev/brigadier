@@ -20,6 +20,7 @@ mod gateway;
 mod link;
 mod notes;
 mod pair;
+mod panel;
 mod paths;
 mod power;
 mod powers;

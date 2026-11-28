@@ -8,6 +8,7 @@ import { Eye } from "../icons/settings";
 import { ago, STATE_WORDS } from "../landing/pr-words";
 import { openTab } from "../shell/tab-store";
 import { CardSection, RowMenu, WarnLine } from "./card";
+import { PR_WORDS } from "../../../shared/prs";
 import { prTarget } from "./open";
 import { Line, Rows } from "./source/rows";
 import type { KeptPrs, Pr } from "./types";
@@ -66,7 +67,7 @@ export function PrsCard({ owner, prs, kept, nowMs, offline = false }: { owner: s
   const row = (pr: Pr) => <PrRow key={`${pr.repo ?? ""}#${pr.number}`} owner={owner} pr={pr} nowMs={nowMs} />;
   const done = prs.filter((pr) => pr.state === "merged");
   return (
-    <CardSection title="Pull requests" fold="pull-requests" count={prs.length}>
+    <CardSection title={PR_WORDS.title} fold="pull-requests" count={prs.length}>
       <div className={cx("flex flex-col", offline && "opacity-disabled")} inert={offline}>
         <Rows items={prs.filter((pr) => pr.state !== "merged")}>{row}</Rows>
         {done.length > 0 && (
@@ -77,7 +78,7 @@ export function PrsCard({ owner, prs, kept, nowMs, offline = false }: { owner: s
               onClick={() => setShowMerged(!showMerged)}
               className="text-muted-foreground"
             >
-              {showMerged ? "Hide merged PRs" : "Merged PRs"}
+              {showMerged ? PR_WORDS.hideMerged : PR_WORDS.merged}
             </Line>
           </>
         )}

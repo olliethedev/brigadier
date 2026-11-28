@@ -4,7 +4,8 @@
 //! `ops::serve` [beat-competitors D51]. Rows needing a fresh Face ID signature carry what it must
 //! name (`fresh`); `rows` holds those that start, fork, attach, read diffs or branches, set a
 //! model, act on a session as the sidebar does, write the Review tab's comments, or the notes;
-//! `terminal` the terminal tab's, power (a); `settings` Settings and accounts', power (d).
+//! `terminal` the terminal tab's, power (a); `settings` Settings and accounts', power (d); `panel`
+//! a session's pull requests and mockup.
 
 use super::Host;
 use super::fresh::{self, Need};
@@ -431,6 +432,7 @@ fn run(
         }
         "answer" | "level" | "overnight" => *need = fresh::row(cx, &args)?,
         "terminal" | "tabs" => *need = super::terminal::row(cx, &args)?,
+        "host" | "mockup" => *need = super::panel::row(cx, &args)?,
         "start" | "side" | "fork" | "attach" | "source" | "set" | "command" | "projects"
         | "pin" | "restore" | "archive" | "rename" | "delete" | "chips" | "note" => {
             super::rows::row(cx, &mut args, need, &mut slot)?

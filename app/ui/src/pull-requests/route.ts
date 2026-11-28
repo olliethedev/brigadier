@@ -42,14 +42,7 @@ export function prName(ref: string): string {
   return `${repo!.split("/").slice(1).join("/")} #${n}`;
 }
 
-/** A PR named by a pasted link or `owner/name#n`, as its ref; null for anything else [D160]. */
-export function pastedRef(text: string): string | null {
-  const t = text.trim();
-  const url = /^(?:https?:\/\/)?([^/\s]+)\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)/.exec(t);
-  if (url) return `${url[1]}/${url[2]}/${url[3]}#${url[4]}`;
-  const short = /^([\w.-]+)\/([\w.-]+)#(\d+)$/.exec(t);
-  return short ? `github.com/${short[1]}/${short[2]}#${short[3]}` : null;
-}
+export { pastedRef } from "../../../shared/prs";
 
 function kept<T>(key: string, initial: T) {
   const saved = localStorage.getItem(key);

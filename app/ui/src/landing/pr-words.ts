@@ -1,7 +1,4 @@
-import type { PrState } from "./pull-requests";
-
-/** A PR's state as GitHub says it, wherever a PR shows [D202]: never Ready for one waiting on review. */
-export const STATE_WORDS: Record<PrState, string> = { open: "Open", draft: "Draft", merged: "Merged", closed: "Closed" };
+export { STATE_WORDS } from "../../../shared/prs";
 
 /** "20 s ago", "14 min ago", "3 h ago", "2 d ago". */
 export function ago(ms: number, now: number): string {
