@@ -20,6 +20,12 @@ fn backup(data: &Path, file: &File) -> io::Result<PathBuf> {
         .join(format!("{volume:x}-{index:x}.json")))
 }
 
+pub fn read(data: &Path, file: &Path) -> io::Result<String> {
+    let _lock = crate::projects::lock(data, "trust.lock")?;
+    recover(data, file)?;
+    fs::read_to_string(file)
+}
+
 pub fn write(data: &Path, file: &Path, temp: &Path, toml: bool) -> io::Result<()> {
     recover(data, file)?;
     let mut out = OpenOptions::new().read(true).write(true).open(file)?;

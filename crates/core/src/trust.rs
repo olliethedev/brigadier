@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 mod doc;
 #[cfg(windows)]
-mod linked;
+pub(crate) mod linked;
 
 /// How a CLI keeps folder trust: `<table>.<root>.<key>` in its settings file.
 #[derive(Clone, Copy)]

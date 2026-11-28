@@ -136,7 +136,11 @@ fn naked(spec: &Spec) -> Value {
     // Its servers can only be turned off by name: the user's and the project's; its plugins' go
     // with `features.plugins`.
     let home = super::super::cli_home(spec, ".codex", "");
-    for server in servers(&home, std::path::Path::new(&spec.cwd)) {
+    for server in servers(
+        &crate::data_of(spec),
+        &home,
+        std::path::Path::new(&spec.cwd),
+    ) {
         let name = server["name"].as_str().unwrap_or("");
         if !name.starts_with("plugin:") {
             config[format!("mcp_servers.{name}.enabled")] = false.into();
@@ -156,7 +160,8 @@ fn library(spec: &Spec, open: &mut Value) -> Value {
     );
     // Its own servers the library holds off here; a plugin's by its plugin's own switch for it
     // (config reference, `plugins.<plugin>.mcp_servers.<server>`).
-    let (data, own) = (crate::data_of(spec), servers(&home, cwd));
+    let data = crate::data_of(spec);
+    let own = servers(&data, &home, cwd);
     let held = crate::library::own_off(&data, spec.project.as_deref(), &own);
     for s in own
         .iter()
@@ -228,19 +233,20 @@ fn skills_off(
         .collect();
     if !off.is_empty() {
         // The flag replaces the user's own list, so theirs goes first.
-        let mut all = skills_config(home, cwd);
+        let mut all = skills_config(&crate::data_of(spec), home, cwd);
         all.extend(off);
         open["launch"] = json!(["-c", format!("skills.config=[{}]", all.join(", "))]);
     }
 }
 
 /// The user's own `[[skills.config]]` entries, the folder's then its home's, as inline tables.
-fn skills_config(home: &std::path::Path, folder: &std::path::Path) -> Vec<String> {
+fn skills_config(
+    data: &std::path::Path,
+    home: &std::path::Path,
+    folder: &std::path::Path,
+) -> Vec<String> {
     let files = [folder.join(".codex/config.toml"), home.join("config.toml")];
-    let docs = files.iter().filter_map(|f| {
-        let text = std::fs::read_to_string(f).ok()?;
-        text.parse::<toml_edit::DocumentMut>().ok()
-    });
+    let docs = files.iter().filter_map(|f| config(data, f));
     let mut all = vec![];
     for doc in docs {
         let entries = doc.get("skills").and_then(|s| s.get("config"));
@@ -257,11 +263,14 @@ fn skills_config(home: &std::path::Path, folder: &std::path::Path) -> Vec<String
 /// relay takes it [D100], and those of the plugins on in them, each with the file or plugin it
 /// comes from [D565].
 // shortcut: `env_vars` and `bearer_token_env_var` aren't passed; upgrade with the library (4.12).
-pub fn servers(home: &std::path::Path, folder: &std::path::Path) -> Vec<Value> {
+pub fn servers(
+    data: &std::path::Path,
+    home: &std::path::Path,
+    folder: &std::path::Path,
+) -> Vec<Value> {
     let (mut all, mut on) = (vec![], std::collections::BTreeMap::new());
     for file in [folder.join(".codex/config.toml"), home.join("config.toml")] {
-        let text = std::fs::read_to_string(&file).unwrap_or_default();
-        let Ok(doc) = text.parse::<toml_edit::DocumentMut>() else {
+        let Some(doc) = config(data, &file) else {
             continue;
         };
         let servers = doc.get("mcp_servers").and_then(|t| t.as_table_like());
@@ -302,14 +311,29 @@ pub fn servers(home: &std::path::Path, folder: &std::path::Path) -> Vec<Value> {
 
 /// Its servers but those that work only inside Codex, not shared with other agents: its bundled
 /// plugins' (codex_app, cua_repl) and the ChatGPT app's (node_repl) [D722].
-pub fn shared(home: &std::path::Path, folder: &std::path::Path) -> Vec<Value> {
-    let mut all = servers(home, folder);
+pub fn shared(
+    data: &std::path::Path,
+    home: &std::path::Path,
+    folder: &std::path::Path,
+) -> Vec<Value> {
+    let mut all = servers(data, home, folder);
     let app = |c: &str| c.contains("/ChatGPT.app/") || c.contains("/Codex.app/");
     all.retain(|s| {
         let source = s["source"].as_str().unwrap_or("");
         !source.ends_with("@openai-bundled") && !s["command"].as_str().is_some_and(app)
     });
     all
+}
+
+fn config(data: &std::path::Path, file: &std::path::Path) -> Option<toml_edit::DocumentMut> {
+    #[cfg(windows)]
+    let text = crate::trust::linked::read(data, file).ok()?;
+    #[cfg(not(windows))]
+    let text = {
+        let _ = data;
+        std::fs::read_to_string(file).ok()?
+    };
+    text.parse().ok()
 }
 
 /// A TOML item as JSON: tables, arrays, strings, numbers and booleans.

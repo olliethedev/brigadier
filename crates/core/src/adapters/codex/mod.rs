@@ -233,15 +233,15 @@ impl Adapter for Codex {
     }
 
     fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
-        control::shared(&home_path(".codex"), folder)
+        control::shared(&crate::data_dir(), &home_path(".codex"), folder)
     }
 
     fn launched_servers(&self, spec: &Spec) -> Vec<Value> {
-        control::servers(&cli_home(spec, ".codex", ""), Path::new(&spec.cwd))
+        let home = cli_home(spec, ".codex", "");
+        control::servers(&crate::data_of(spec), &home, Path::new(&spec.cwd))
     }
 
-    /// Its compact, then the skills its folders hold: the repo's `.agents`, its home's, the user's
-    /// `.agents` (ext/skills host_roots.rs).
+    /// Its compact and the repo's, account's and user's `.agents` skills (ext/skills host_roots.rs).
     fn fixed_commands(&self, cwd: Option<&Path>, run: Option<&Spec>) -> Vec<Value> {
         let home = run.map_or_else(|| home_path(".codex"), |s| cli_home(s, ".codex", ""));
         let roots = (cwd.map(|c| c.join(".agents/skills")).into_iter())
