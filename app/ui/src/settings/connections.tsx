@@ -62,12 +62,17 @@ const AUTO_MS = 10_000;
 const remote = (...args: string[]) => run(["remote", ...args]);
 
 /** The page's glance: whether a phone can reach this computer now, and how. */
-function reach({ on, port, addresses, relay, tailscale, unable }: Status): [tone: "ready" | "needs" | "off", line: string] {
+function reach({ on, port, addresses, relay, tailscale, unable, firewall }: Status): [tone: "ready" | "needs" | "off", line: string] {
   if (!on) return ["off", REACH_WORDS.off(MAC)];
   // Off macOS (D131): why the gateway can't start there, e.g. an older Linux.
   if (port === null && unable && !MAC) return ["needs", unable];
   // On, but the gateway isn't listening yet (or failed to start): nothing can reach it.
   if (port === null) return ["needs", CONNECTION_WORDS.connecting];
+  // Windows without its firewall rule (D132): this Wi-Fi and the tailnet are kept out, the relay isn't.
+  if (firewall === false) {
+    const relayUp = relay.mode === "hosted" && relay.ready && !(relay.usage && current(relay.usage).paused !== null);
+    return relayUp ? ["ready", REACH_WORDS.relayOnly] : ["needs", REACH_WORDS.firewallBlocked];
+  }
   // No address to be found at, and no relay carrying it: no phone can reach it.
   if (addresses.length === 0 && !(relay.mode === "hosted" && relay.ready)) return ["needs", REACH_WORDS.noNetwork(MAC)];
   if (relay.mode === "hosted") {
