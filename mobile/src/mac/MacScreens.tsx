@@ -15,7 +15,7 @@ import { color, radius, space, text, touch } from "../theme";
 import { Thread } from "../thread/Thread";
 import { closeThread, lists, openThread } from "./mac";
 
-export type Screens = { sessions: undefined; thread: { id: string; title: string }; samples: undefined; start: { project: string; name: string } };
+export type Screens = { sessions: undefined; thread: { id: string; title: string }; samples: undefined; start: { project?: string; folder?: string; name: string } };
 const Stack = createNativeStackNavigator<Screens>();
 
 const theme = { ...DarkTheme, colors: { ...DarkTheme.colors, background: color.background, card: color.background, text: color.foreground, border: color.border, primary: color.primary } };
@@ -61,6 +61,7 @@ export function MacScreens({ name, onMacs, open }: { name: string; onMacs: () =>
           {({ navigation, route }) => (
             <Start
               project={route.params.project}
+              folder={route.params.folder}
               name={route.params.name}
               onStarted={(id, title) => {
                 openThread(id);

@@ -1,14 +1,13 @@
-//! The allowlist's rows that start or fork an agent, attach files, read a checkout's diffs or a
-//! project's branches, set a session's model, archive, restore, pin, rename or delete a session,
-//! as the desktop's sidebar sends them, or add and drop the Review tab's comments (remote design
-//! §4.1, with msgs/w40-outline.md §R2's `source` rows) [beat-competitors D51]. A start, a side session, a creating fork and a
-//! delete (it removes a worktree) each need a fresh signature (§4.2); an image outside the project
-//! is power (e).
+//! The allowlist's rows that start or fork an agent, attach files, read a checkout's diffs, files or
+//! a project's branches, set a session's model, archive, restore, pin, rename or delete a session as
+//! the desktop's sidebar does, add and drop the Review tab's comments, or add a project (remote design
+//! §4.1, with msgs/w40-outline.md §R2's `source` rows) [beat-competitors D51]. A start, a side session,
+//! a creating fork and a delete (it removes a worktree) need a fresh signature (§4.2); a path outside
+//! the project (an image, a file, a chat's folder, a project's) is power (e).
 
-use super::allow::{
-    Ctx, Fail, Flags, REFUSED, draft_target, has_files, ids, json_of, number, parts, plain, words,
-};
+use super::allow::{Ctx, Fail, Flags, REFUSED, draft_target, ids, json_of, number, plain, words};
 use super::fresh::{self, Need};
+use super::paths::{has_files, outside, parts};
 use super::{devices, powers};
 use brigadier_core::git::{self, Target, files};
 use brigadier_core::{projects, worktrees};
@@ -18,9 +17,6 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
-
-/// Power (e)'s image named other than as its resolved path; the answer carries that path.
-pub(super) const NOT_CANONICAL: &str = "not_canonical";
 
 /// `MAX_BYTES` (`crates/core/src/message.rs`): the most one file may be, as base64.
 pub(super) const MAX_B64: usize = (10 << 20) / 3 * 4 + 4;
@@ -42,30 +38,6 @@ pub(super) fn inside(path: &str) -> Result<(), Fail> {
     (!path.is_empty() && !path.starts_with('~') && !path.starts_with("--") && down)
         .then_some(())
         .ok_or(REFUSED)
-}
-
-/// Power (e)'s image: an absolute path, as the CLI takes it (`attach::named`), its switch on, and
-/// never in the data folder but for the session's own checkout: the Mac's drafts, the devices'
-/// records and its pairing keys are there. One that isn't its own resolved form is answered with
-/// that form, which the phone can't work out, to show and sign; the answer grants nothing.
-fn outside(cx: &Ctx, path: &str, own: Option<PathBuf>) -> Result<(), Fail> {
-    if !path.starts_with('/') {
-        return Err(REFUSED);
-    }
-    let device = devices::find(cx.data, cx.device).ok_or(REFUSED)?;
-    if !powers::on(&device, "paths") {
-        return Err(fresh::OFF);
-    }
-    let real = brigadier_frames::canonical(path).map_err(|_| REFUSED)?;
-    let data = brigadier_frames::canonical(cx.data).map_err(|_| REFUSED)?;
-    if real.starts_with(&data) && !own.is_some_and(|c| real.starts_with(c)) {
-        return Err(REFUSED);
-    }
-    if real != Path::new(path) {
-        cx.resolved.set(Some(real.to_str().ok_or(REFUSED)?.into()));
-        return Err(NOT_CANONICAL);
-    }
-    Ok(())
 }
 
 /// A diff comment as the Review tab makes one (`app/shared/chips.ts` `Chip`), its own fields and
@@ -235,7 +207,16 @@ pub(super) fn row(
         "start" => {
             plain(a(1)?)?;
             let f = Flags::parse(rest(2), &START)?;
-            cx.project(f.get("--project").ok_or(REFUSED)?)?;
+            // Or a chat with no project in a Mac folder (D388): power (e), the folder as resolved,
+            // looked at only once the power is known on, so nothing about it is said otherwise.
+            let folder = match (f.get("--project"), f.get("--cwd")) {
+                (Some(p), None) => cx.project(p).map(|_| false)?,
+                (None, Some(c)) if !f.has("--base") => {
+                    outside(cx, c, None)?;
+                    Path::new(c).is_dir().then_some(true).ok_or(REFUSED)?
+                }
+                _ => return Err(REFUSED),
+            };
             plain(f.get("--cid").ok_or(REFUSED)?)?;
             json_of(f.get("--draft").ok_or(REFUSED)?)?;
             f.get("--draft-rev").map(number).transpose()?;
@@ -255,26 +236,30 @@ pub(super) fn row(
                     return Err(REFUSED);
                 }
             }
-            f.get("--parts").map(|p| parts(cx, None, p)).transpose()?;
-            (*need, *slot) = (fresh::signed(args), true);
+            let parts = f.get("--parts").map(|p| parts(cx, None, p)).transpose()?;
+            *need = match folder || parts == Some(true) {
+                true => fresh::power("paths", args),
+                false => fresh::signed(args),
+            };
+            *slot = true;
         }
         // Send as a new session; the replay form only on the user's tap. No slot: no files.
         "side" => {
             cx.visible(a(1)?)?;
             plain(a(2)?)?;
+            *need = fresh::signed(args);
             if n > 3 {
                 let f = Flags::parse(rest(3), &SIDE)?;
                 words(f.get("--text").ok_or(REFUSED)?)?;
                 plain(f.get("--cid").ok_or(REFUSED)?)?;
                 f.get("--qid").map(plain).transpose()?;
-                if let Some(p) = f.get("--parts") {
-                    parts(cx, Some(a(1)?), p)?;
-                    if has_files(p)? {
-                        return Err(REFUSED);
-                    }
+                // No Mac path: a replay (`side <src> <new>`) runs the parts kept, signed alone.
+                if let Some(p) = f.get("--parts")
+                    && (parts(cx, Some(a(1)?), p)? || has_files(p)?)
+                {
+                    return Err(REFUSED);
                 }
             }
-            *need = fresh::signed(args);
         }
         "fork" => {
             cx.visible(a(1)?)?;
@@ -319,15 +304,19 @@ pub(super) fn row(
                         return Err(REFUSED);
                     }
                     words(name)?;
-                    let f = Flags::parse(
-                        rest(5),
-                        &[("--backend", true), ("--in", true), ("--data", true)],
-                    )?;
+                    let f = Flags::parse(rest(5), &ATTACH)?;
                     f.get("--backend").map(plain).transpose()?;
                     f.get("--in").map(ids).transpose()?;
-                    let data = f.get("--data").ok_or(REFUSED)?;
-                    if data.len() > MAX_B64 || data.starts_with("--") {
-                        return Err(REFUSED);
+                    match (f.get("--data"), f.get("--path")) {
+                        (Some(data), None) if data.len() <= MAX_B64 && !data.starts_with("--") => {}
+                        // A plain file on the Mac (no device or pipe) by its path: power (e), as resolved.
+                        (None, Some(path)) => {
+                            outside(cx, path, None)?;
+                            (std::fs::metadata(path).ok().filter(|m| m.is_file()))
+                                .ok_or(REFUSED)?;
+                            *need = fresh::power("paths", args);
+                        }
+                        _ => return Err(REFUSED),
                     }
                     *slot = true;
                 }
@@ -406,6 +395,12 @@ pub(super) fn row(
         }
         // The new chat's branch pick, read only, as the desktop's `projects branches` answers.
         "projects" if n == 3 && a(1)? == "branches" => cx.project(a(2)?)?,
+        // Add project, as the desktop adds a folder: power (e), the folder as resolved.
+        "projects" if n == 5 && a(1)? == "add" && a(3)? == "--id" => {
+            plain(a(4)?)?;
+            outside(cx, a(2)?, None)?;
+            *need = fresh::power("paths", args);
+        }
         // The sidebar's own marks on one visible session (`sidebar/actions.ts`); archive's
         // `--named` workers only narrow which of its finished workers lose their ignored files.
         "pin" if n == 2 || n == 3 && a(2)? == "--off" => drop(cx.visible(a(1)?)?),
@@ -460,8 +455,15 @@ pub(super) fn row(
     Ok(())
 }
 
-const START: [(&str, bool); 11] = [
+const ATTACH: [(&str, bool); 4] = [
+    ("--backend", true),
+    ("--in", true),
+    ("--data", true),
+    ("--path", true),
+];
+const START: [(&str, bool); 12] = [
     ("--project", true),
+    ("--cwd", true),
     ("--text", true),
     ("--cid", true),
     ("--backend", true),

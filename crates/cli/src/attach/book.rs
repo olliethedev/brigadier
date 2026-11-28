@@ -17,7 +17,7 @@ mod verdict;
 
 use args::bare;
 pub(crate) use args::{has_opt, opt, opts};
-pub use ops::ops;
+pub use ops::{kept_op, ops};
 pub use place::Place;
 use place::{Undo, finish, hold};
 pub(crate) use place::{crash_at, stalls};

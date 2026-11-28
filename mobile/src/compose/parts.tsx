@@ -70,6 +70,8 @@ export const unsigned = (reply: Record<string, any>) => ["Needs Face ID", "Turne
 /** The worker a To: sends to, its name as it was picked. */
 export type To = { id: string; name: string };
 export const isNew = (part: Draft["parts"][number]) => typeof part !== "string" && part.kind === "command" && part.id === NEW_SESSION.id;
+/** A file or folder named by its whole Mac path (the Mac browser's), not the checkout's: power (e), signed. */
+export const isWide = (part: Draft["parts"][number]) => typeof part !== "string" && part.kind === "mention" && (part.type === "file" || part.type === "folder") && part.id.startsWith("/");
 
 /**
  * The field, as the desktop's field.tsx: at least 44 tall, a quarter of the screen at most, then it scrolls and fades

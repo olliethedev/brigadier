@@ -35,6 +35,8 @@ const NO_LOST: readonly ToLost[] = [];
 /** A `brigadier` command on the connected Mac, answered with its reply, a refusal included; with no stream, refused with why. */
 /** The sample screens' replies, set by mac/sample.ts: no Mac there. */
 export const canned: { reply?: (args: string[]) => Record<string, any> | undefined } = {};
+/** A chip picked elsewhere (the Mac browser) for session `id`'s composer, which puts it in where the caret was. */
+export const chipInto = store<{ id: string; chip: Extract<Draft["parts"][number], { kind: "mention" }> } | null>(null);
 
 const ask: Runner = (args) =>
   new Promise((done) => {
@@ -216,8 +218,8 @@ function fileState(run: Runner) {
       load(owner);
     }
   };
-  /** The tiles leave with a message: its files are the session's now. */
-  const sent = (owner: string) => change(owner, (files) => ({ ...files, tiles: [] }));
+  /** The tiles leave with a message (`ids`: only those it took): its files are the session's now. */
+  const sent = (owner: string, ids?: readonly string[]) => change(owner, (files) => ({ ...files, tiles: ids ? files.tiles.filter((each) => !ids.includes(each)) : [] }));
   return { owners, of, load, attach, remove, restore, sent };
 }
 

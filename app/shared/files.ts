@@ -22,6 +22,9 @@ export const FILES_WORDS = {
   truncated: (n: number) => `Only the first ${n.toLocaleString()} files are listed. Search to find the others.`,
 };
 
+/** The computer's own files, as the phone's Files names them: macOS's word unless it's another computer. */
+export const thisMac = (mac = true) => (mac ? "This Mac" : "This computer");
+
 export const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 export const dirName = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 

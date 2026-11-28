@@ -31,12 +31,20 @@ pub fn ops(
         return Ok(json!({"ok": false, "maybe": true, "cid": cid, "error": error}));
     }
     match (arg(args, 2)?, place) {
-        ("retry", _) => retry(place, id, cid, run),
+        ("retry", _) => retry(place, id, cid, flag(args, "--kept"), run),
         ("adopt", _) => adopt(place, args, id, cid),
         ("drop", Place::Session(dir, _)) => discard(place, dir, cid),
         ("drop", _) => place::discard(place, cid),
         _ => Err(io::Error::other(USAGE)),
     }
+}
+
+/// The command device `device`'s book for `id` (a session, or a Home draft) keeps under `cid`, as
+/// `retry` would run it: a paired phone's gateway checks it again first [beat-competitors D51].
+pub fn kept_op(data: &std::path::Path, id: &str, device: &str, cid: &str) -> Option<Vec<String>> {
+    let place = crate::attach::place(data, id, Some(device)).ok()?;
+    let book = super::read(&place.file());
+    book.find(cid).map(|(_, g)| g.op.clone())
 }
 
 /// Whether send or start `cid` is on its way and a try of it may have reached a host: then it's
@@ -96,16 +104,26 @@ impl super::Book {
     }
 }
 
+/// `kept`: the command a paired phone's gateway checked (`--kept`, its JSON), run only if it's still
+/// the one kept, read under this message's lock [beat-competitors D51].
 fn retry(
     place: &Place,
     id: &str,
     cid: &str,
+    kept: Option<&str>,
     run: impl FnOnce(&[String]) -> io::Result<Value>,
 ) -> io::Result<Value> {
     let found = change(place, |book| {
         let again = book.refused.iter().any(|c| c == cid);
         Ok((again, book.find(cid).map(|(queue, g)| (queue, g.clone()))))
     })?;
+    let checked =
+        |g: &Going| kept.is_none_or(|k| serde_json::to_string(&g.op).ok().as_deref() == Some(k));
+    if found.1.as_ref().is_some_and(|(_, g)| !checked(g)) {
+        return Err(io::Error::other(
+            "This message changed since it was checked.",
+        ));
+    }
     let again = json!({"ok": false, "logged": false, "given_back": true, "again": true, "cid": cid, "error": "This message was given back or discarded."});
     let (queue, g) = match found {
         (true, _) => return Ok(again),

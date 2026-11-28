@@ -7,6 +7,7 @@
 
 use super::Host;
 use super::fresh::{self, Need};
+use super::paths::{has_files, parts};
 use serde_json::{Map, Value, json};
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -37,7 +38,7 @@ pub(super) struct Ctx<'a> {
     pub(super) device: &'a str,
     pub(super) host: &'a Host,
     pub(super) data: &'a Path,
-    /// The resolved path a [`super::rows::NOT_CANONICAL`] refusal tells the phone.
+    /// The resolved path a [`super::paths::NOT_CANONICAL`] refusal tells the phone.
     pub(super) resolved: Cell<Option<String>>,
 }
 
@@ -207,43 +208,6 @@ impl<'a> Flags<'a> {
     }
 }
 
-/// `--parts` (design §4.1 "The parts rule"): plain text, mentions of a visible chat, a note, a
-/// worker of `session`, a tab or a plugin, a file or folder in its checkout, images and pastes by
-/// attachment id, command chips.
-pub(super) fn parts(cx: &Ctx, session: Option<&str>, raw: &str) -> Result<(), Fail> {
-    let parts = json_of(raw)?;
-    if parts.is_null() {
-        return Ok(());
-    }
-    for part in parts["parts"].as_array().into_iter().flatten() {
-        let id = part["id"].as_str().unwrap_or("");
-        match (part["kind"].as_str(), part["type"].as_str()) {
-            (None, _) if part.is_string() => {}
-            (Some("mention"), Some("chat")) => drop(cx.visible(id)?),
-            (Some("mention"), Some("worker")) => cx.worker_of(id, session.ok_or(REFUSED)?)?,
-            (Some("mention"), Some("note" | "tab" | "plugin")) => {}
-            // A path in the session's checkout, as its `@` menu gives it: the agent's own folder.
-            (Some("mention"), Some("file" | "folder"))
-                if part["label"] == id && super::rows::inside(id).is_ok() => {}
-            (Some("image" | "paste"), _) => plain(part["attachmentId"].as_str().ok_or(REFUSED)?)?,
-            (Some("command"), _) => {}
-            _ => return Err(REFUSED),
-        }
-    }
-    for id in parts["attachmentIds"].as_array().into_iter().flatten() {
-        plain(id.as_str().ok_or(REFUSED)?)?;
-    }
-    Ok(())
-}
-
-/// Whether `--parts` carries files: taken from the Mac's own draft by a command with no slot.
-pub(super) fn has_files(raw: &str) -> Result<bool, Fail> {
-    let p = json_of(raw)?;
-    Ok(p["attachmentIds"].as_array().is_some_and(|a| !a.is_empty())
-        || (p["parts"].as_array().into_iter().flatten())
-            .any(|x| matches!(x["kind"].as_str(), Some("image" | "paste"))))
-}
-
 /// The draft a command names: a visible session, `@home`, or `@home:<known project>`.
 pub(super) fn draft_target(cx: &Ctx, target: &str) -> Result<(), Fail> {
     match target.strip_prefix("@home") {
@@ -281,7 +245,9 @@ fn run(
             words(a(2)?)?;
             let f = Flags::parse(rest(3), &SEND)?;
             plain(f.get("--cid").ok_or(REFUSED)?)?;
-            send_flags(cx, id, &f)?;
+            if send_flags(cx, id, &f)? {
+                *need = fresh::power("paths", &args);
+            }
             if let Some(from) = f.get("--from") {
                 // Messaging a worker directly: `<id>` is a worker of the visible `--from`, as a steer.
                 cx.worker_of(id, from)?;
@@ -317,7 +283,9 @@ fn run(
                         }
                         *need = fresh::power("shell", &args);
                     }
-                    send_flags(cx, id, &f)?;
+                    if send_flags(cx, id, &f)? {
+                        *need = fresh::power("paths", &args);
+                    }
                     slot = true;
                 }
                 ("remove" | "edit" | "steer", 4) => plain(a(3)?)?,
@@ -338,7 +306,18 @@ fn run(
             slot = true;
             match a(2).ok() {
                 None => {}
-                Some("retry" | "drop") if n == 4 => plain(a(3)?)?,
+                Some("drop") if n == 4 => plain(a(3)?)?,
+                // One naming a Mac path runs again only as power (e) allows now, signed afresh.
+                Some("retry") if n == 4 => {
+                    plain(a(3)?)?;
+                    // None kept: refused, so one kept meanwhile never runs on this check.
+                    let op = brigadier::kept_op(cx.data, a(1)?, cx.device, a(3)?).ok_or(REFUSED)?;
+                    if super::paths::kept(cx, a(1)?, &op)? {
+                        *need = fresh::power("paths", &args);
+                    }
+                    // Run only as checked: the CLI compares it under the message's lock.
+                    args.extend(["--kept".into(), json!(op).to_string()]);
+                }
                 Some("adopt") => {
                     plain(a(3)?)?;
                     let f = Flags::parse(rest(4), &ADOPT)?;
@@ -364,9 +343,11 @@ fn run(
                     }
                     json_of(f.get("--draft").ok_or(REFUSED)?)?;
                     f.get("--draft-rev").map(number).transpose()?;
-                    if signed.is_some() {
-                        *need = fresh::signed(&args);
-                    }
+                    // Signed as the start itself is: a folder's, a path's, under power (e).
+                    *need = signed.and_then(|kept| match kept.power {
+                        Some(power) => fresh::power(power, &args),
+                        None => fresh::signed(&args),
+                    });
                 }
                 Some(words) => {
                     json_of(words)
@@ -482,11 +463,11 @@ const ADOPT: [(&str, bool); 4] = [
     ("--draft-rev", true),
 ];
 
-/// The fields `send` and `queue add` share.
-fn send_flags(cx: &Ctx, session: &str, f: &Flags) -> Result<(), Fail> {
-    f.get("--parts")
-        .map(|p| parts(cx, Some(session), p))
-        .transpose()?;
+/// The fields `send` and `queue add` share; true when its parts name a path outside the project.
+fn send_flags(cx: &Ctx, session: &str, f: &Flags) -> Result<bool, Fail> {
+    let wide = (f.get("--parts").map(|p| parts(cx, Some(session), p)))
+        .transpose()?
+        .unwrap_or(false);
     f.get("--chips").map(ids).transpose()?;
     f.get("--retry-of").map(plain).transpose()?;
     f.get("--draft").map(json_of).transpose()?;
@@ -494,5 +475,5 @@ fn send_flags(cx: &Ctx, session: &str, f: &Flags) -> Result<(), Fail> {
     if f.has("--draft-rev") && !f.has("--draft") {
         return Err(REFUSED);
     }
-    Ok(())
+    Ok(wide)
 }

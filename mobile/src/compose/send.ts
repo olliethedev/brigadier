@@ -15,7 +15,7 @@ import { lists } from "../mac/mac";
 import { type Power, refusal, shellPower } from "../powers/powers";
 import { shellLine } from "../../../app/shared/shell";
 import { NEW_SESSION } from "./Menus";
-import { type ComposerRow, isNew, lostReply, type Op, type Pulled, type Sub, type To, unsigned, unsure } from "./parts";
+import { type ComposerRow, isNew, isWide, lostReply, type Op, type Pulled, type Sub, type To, unsigned, unsure } from "./parts";
 import { type forMac, newId, type ToLost } from "./state";
 
 /** What the composer's actions read from its render, each render's own. */
@@ -151,6 +151,8 @@ export function sendActions({ id, mac, row, connected, worker, to, toWorker, toS
       });
     }
     if (waitsFor()) return;
+    // A file or folder named by its Mac path goes signed, to this session only.
+    if (parts.some(isWide)) return toWorker || to || parts.some(isNew) ? setError("A file or folder from your Mac goes only to this session from iPhone, with no To: or /new") : submitWide(parts, tiles);
     if (toWorker && !isEmpty({ parts, attachmentIds: tiles })) return sendTo(toWorker, parts, tiles, other);
     // With a To:, nothing falls to this session's own send: what waits above the field is this session's.
     if (to) return void (sent.length > 0 && setError("Clear the To: to send what waits to this session"));
@@ -272,6 +274,43 @@ export function sendActions({ id, mac, row, connected, worker, to, toWorker, toS
         if (!reply.ok || !reply.session) return setPowerError(reply.ok ? String(reply.message ?? "Refused") : refusal(reply));
         if (pulled && editing.get()?.qid === pulled.qid) editing.set(null);
         // Only the message leaves the field: one given back above it while the sheet was open stays.
+        const now = words$.current;
+        if (now === was) setField([]);
+        else if (now.endsWith(`\n\n${was}`)) setField(fieldParts(now.slice(0, -was.length - 2)));
+      },
+    });
+  };
+  /**
+   * A message naming a file or folder by its Mac path (power (e)): every such path shown whole, then signed with Face ID,
+   * through the queue as a `!` command goes (at once between turns, else in its turn); the field kept till the Mac has it.
+   */
+  // What waits above the field stays for the next message: its chips go only with a message's draft (`--draft`).
+  const submitWide = (parts: Draft["parts"], tiles: string[]) => {
+    const message = plainText(parts);
+    if (message.startsWith("--")) return setError("A message can't start with --");
+    const draft = payload(parts, tiles);
+    // One whose reply was lost keeps its id when confirmed again: the Mac queues an id once (kept as a `!` line's is).
+    const key = `${id}\n${message}\n${draft}`;
+    // An edit's id gone with other words already (its reply lost): these are a new message, not that edit.
+    const spent = (qid: string) => [...mac.shells].some(([each, kept]) => kept === qid && each !== key);
+    if (editing.get() && spent(editing.get()!.qid)) editing.set(null);
+    const pulled = editing.get();
+    const qid = mac.shells.get(key) ?? pulled?.qid ?? newId();
+    const paths = [...new Set(parts.flatMap((part) => (isWide(part) && typeof part !== "string" && "label" in part ? [part.label] : [])))];
+    const was = words$.current;
+    setPowerError(null);
+    setPower({
+      title: "Send with these from your Mac?",
+      body: "They're outside this session's project, so this iPhone names them only with Face ID.",
+      shown: paths.join("\n"),
+      args: ["queue", id, ...addArgs(message, qid, pulled?.slot, draft)],
+      then: (reply) => {
+        if (reply.error === "closed") mac.shells.set(key, qid);
+        else if (reply.ok && mac.shells.get(key) === qid) mac.shells.delete(key);
+        if (!reply.ok) return setPowerError(refusal(reply));
+        if (pulled && editing.get()?.qid === pulled.qid) editing.set(null);
+        // Only the files it took: any given back meanwhile stay.
+        fileStore.sent(id, tiles);
         const now = words$.current;
         if (now === was) setField([]);
         else if (now.endsWith(`\n\n${was}`)) setField(fieldParts(now.slice(0, -was.length - 2)));

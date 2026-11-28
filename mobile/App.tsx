@@ -12,6 +12,7 @@ import { FULL_ACCESS } from "./src/powers/Level";
 import { nightWords } from "./src/powers/Overnight";
 import { shellPower } from "./src/powers/powers";
 import { VIEW_WORDS } from "./src/powers/View";
+import { ATTACH_WORDS } from "./src/sheets/Files";
 import { Lock } from "./src/Lock";
 import { Macs, type Status } from "./src/macs/Macs";
 import { Notice, PROBLEMS } from "./src/Notice";
@@ -38,6 +39,7 @@ const POWER_SHEETS: Record<string, { title: string; body?: string; shown: string
   "power-full": { ...FULL_ACCESS, args: ["level", "s1", "full", "--op", "o1"] },
   "power-overnight": { ...nightWords("start", false), shown: "Fix the failing login test", args: ["overnight", "s1", "start", "--op", "o1"] },
   "start-confirm": { title: "Start this chat on your Mac?", body: "In brigadier, on Opus 4.5, High.", shown: "Add a dark mode switch to Settings, and remember the choice", args: [] },
+  "power-path": { ...ATTACH_WORDS, shown: "/Users/ada/Downloads/Q3 report.pdf", args: ["attach", "s1", "add", "f1", "Q3 report.pdf", "--path", "/Users/ada/Downloads/Q3 report.pdf"] },
   "power-view": { ...VIEW_WORDS, shown: "/private/tmp/screenshots/login-page.png", args: ["attach", "s1", "view", "/private/tmp/screenshots/login-page.png"] },
 };
 const powers = sample === "powers" || (sample !== null && sample in POWER_SHEETS);

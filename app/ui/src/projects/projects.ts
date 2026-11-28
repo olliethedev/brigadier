@@ -1,6 +1,7 @@
 import { showToast } from "../components/toast";
 import { type Project, useDaemon } from "../daemon";
 import { errorText, run, store } from "../onboarding/api";
+import { newProjectId } from "../../../shared/rows";
 
 export type { Project };
 /** A project as shown: `pending` while Rust hasn't answered an add made here [D30]. */
@@ -30,8 +31,7 @@ export function useProjects(): Shown[] | undefined {
   return shown.toSorted((a, b) => a.added - b.added);
 }
 
-/** An id made here for a project being added, so its row shows at once and settles by it [D30]. */
-export const newProjectId = () => `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+export { newProjectId };
 
 /**
  * Adds the repository `folder` is in as a project, or with `args` a clone or new repository there:

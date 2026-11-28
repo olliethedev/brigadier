@@ -1,7 +1,8 @@
 // New chat in a project, as the desktop's home/start.ts starts one [D30, D161, C65]: this iPhone's own Home draft of
 // the project (`@home:<project>`, kept by Rust), the project's last model, and the start signed with Face ID. The Mac
 // picks the worktree and the project's level. Refused, Rust gives the words back into this draft; nothing is sent again
-// by itself.
+// by itself. Or a chat with no project in a Mac folder (`--cwd`, from Files' This Mac; D388): Home's own draft, the
+// folder shown whole and signed as the Mac resolved it (power (e)), no branch.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ActionSheetIOS, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -48,9 +49,10 @@ const filesOf = (draft: Pick<Draft, "parts" | "attachmentIds"> | undefined): Fil
 });
 
 
-export function Start({ project, name, onStarted }: { project: string; name: string; onStarted: (id: string, title: string) => void }) {
+export function Start({ project, folder, name, onStarted }: { project?: string; folder?: string; name: string; onStarted: (id: string, title: string) => void }) {
   const { run, drafts, unsaved, uncertain } = forMac();
-  const key = `${HOME_DRAFT}:${project}`;
+  const key = project ? `${HOME_DRAFT}:${project}` : HOME_DRAFT;
+  const place = project ? ["--project", project] : ["--cwd", folder ?? ""];
   const header = useHeaderHeight();
   const { height } = useWindowDimensions();
   const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? streamNow() : -1));
@@ -110,7 +112,7 @@ export function Start({ project, name, onStarted }: { project: string; name: str
   const [groups, setGroups] = useState<ModelGroup[] | null>(null);
   const [picked, setPicked] = useState<ModelChoice | null>(null);
   useEffect(() => {
-    if (connected) void run(["models", "--project", project]).then((reply) => reply.ok && setGroups(asGroups(reply.groups)));
+    if (connected) void run(["models", ...(project ? ["--project", project] : [])]).then((reply) => reply.ok && setGroups(asGroups(reply.groups)));
   }, [connected]);
   const rows = useSyncExternalStore(lists.subscribe, () => lists.get().rows) as ModelRow[];
   // The link gives a project only the Mac's cached list (remote/allow.rs), so once here it counts as the fresh one.
@@ -136,7 +138,7 @@ export function Start({ project, name, onStarted }: { project: string; name: str
   const [repo, setRepo] = useState<RepoInfo | null>(null);
   const [base, setBase] = useState<string | null>(null);
   useEffect(() => {
-    if (connected) void run(["projects", "branches", project]).then((reply) => reply.ok && setRepo(reply.repo));
+    if (connected && project) void run(["projects", "branches", project]).then((reply) => reply.ok && setRepo(reply.repo));
   }, [connected]);
   const listed = repo ? baseBranches(repo) : [];
   const pickBase = () =>
@@ -152,7 +154,7 @@ export function Start({ project, name, onStarted }: { project: string; name: str
     setError(null);
     const rev = drafts.revOf(key);
     const cid = newId();
-    const op = ["start", sessionId(), "--project", project, "--cid", cid, "--draft", JSON.stringify(draft), "--draft-rev", String(rev), "--text", message, ...(withFiles ? ["--parts", JSON.stringify(draft)] : []), "--backend", choice.provider, "--model", choice.model, ...(choice.effort ? ["--effort", choice.effort] : []), ...(choice.fast ? ["--fast"] : []), ...(base ? ["--base", base] : [])];
+    const op = ["start", sessionId(), ...place, "--cid", cid, "--draft", JSON.stringify(draft), "--draft-rev", String(rev), "--text", message, ...(withFiles ? ["--parts", JSON.stringify(draft)] : []), "--backend", choice.provider, "--model", choice.model, ...(choice.effort ? ["--effort", choice.effort] : []), ...(choice.fast ? ["--fast"] : []), ...(base ? ["--base", base] : [])];
     // Kept before the field empties, so a give-back by any way takes this copy once, and nothing typed since.
     const entry = uncertain.keepGoing(key, { cid, kind: "start", op, draft, rev, at: Date.now() });
     put("", NO_FILES);
@@ -160,6 +162,8 @@ export function Start({ project, name, onStarted }: { project: string; name: str
     setAsking({ entry, fresh: true });
   };
   const textOf = (op: readonly string[]) => flagOf(op, "--text") ?? "";
+  // The folder a kept start goes to, from its own command: Home's draft holds every folder's.
+  const cwdOf = (op: readonly string[]) => flagOf(op, "--cwd");
   const modelOf = (op: readonly string[]) => shown({ provider: flagOf(op, "--backend") ?? "", model: flagOf(op, "--model") ?? "", effort: flagOf(op, "--effort") ?? null, fast: op.includes("--fast") });
   const titleOf = (op: readonly string[]) => textOf(op).split("\n")[0]!.slice(0, 80);
   /** The start's reply, read by its outcome as the desktop's `land`, never by the session merely existing. */
@@ -293,8 +297,8 @@ export function Start({ project, name, onStarted }: { project: string; name: str
       {asking && (
         <Confirm
           title="Start this chat on your Mac?"
-          body={`In ${name}, on ${modelOf(asking.entry.op)}.`}
-          shown={textOf(asking.entry.op)}
+          body={cwdOf(asking.entry.op) ? `In this folder on your Mac, on ${modelOf(asking.entry.op)}. It's outside a project, so this iPhone starts it only with Face ID.` : `In ${name}, on ${modelOf(asking.entry.op)}.`}
+          shown={cwdOf(asking.entry.op) ? `${cwdOf(asking.entry.op)}\n\n${textOf(asking.entry.op)}` : textOf(asking.entry.op)}
           args={asking.entry.op}
           onDone={(reply) => land(asking, reply)}
         />

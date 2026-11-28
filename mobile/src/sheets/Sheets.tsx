@@ -28,7 +28,7 @@ type Open =
   | { kind: "file"; path: string; shut?: boolean }
   | { kind: "notes"; note?: string }
   | { kind: "note-chat"; note: string; name: string; chat: string }
-  | { kind: "files"; file?: string }
+  | { kind: "files"; file?: string; mac?: string }
   | { kind: "background" | "plan" }
   | { kind: "shell"; cmd: string; command: string }
   | { kind: "rewind"; cid: string; text: string; draft?: Draft | null; lost?: Lost }
@@ -113,7 +113,7 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
         />
       );
     case "files":
-      return <Files id={id} file={open.file} onClose={close} />;
+      return <Files id={id} file={open.file} mac={open.mac} onClose={close} />;
     case "background":
       return <Background id={id} onClose={close} />;
     case "plan":

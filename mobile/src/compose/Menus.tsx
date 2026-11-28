@@ -6,7 +6,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { request } from "../link";
 import { color, fontWeight, mono, opacity, radius, shadow, space, spacing, text, touch } from "../theme";
 import { Blur, MenuLabel } from "../sheets/Sheet";
-import { FileImage, Paperclip } from "../../../app/ui/src/icons";
+import { Desktop, FileImage, Paperclip } from "../../../app/ui/src/icons";
+import { thisMac } from "../../../app/shared/files";
 import { CommandIcon, MentionIcon } from "./KindIcons";
 import { forMac } from "./state";
 import { KIND_HEADINGS, MENU_NOTES, NEW_SESSION_WORDS, OVERNIGHT_WORDS, TOOL_LINES } from "../../../app/shared/session/composer";
@@ -168,10 +169,10 @@ export function Mentions({ id, query, onPick, onDirect }: { id: string; query: s
 const CHAT_ROWS = 5;
 
 /**
- * The + menu: "Add" with this phone's Photo Library and Files, then the `/` menu's tools, skills, MCP servers and
+ * The + menu: "Add" with this phone's Photo Library and Files and This Mac's folders, then the `/` menu's tools, skills, MCP servers and
  * prompts, and up to five chats, each picked in at the end of the text.
  */
-export function PlusMenu({ listed, chats, onPhotos, onFiles, onCommand, onChat }: { listed: Command[] | null; chats: readonly Mention[]; onPhotos: () => void; onFiles: () => void; onCommand: (command: Command) => void; onChat: (chat: Mention) => void }) {
+export function PlusMenu({ listed, chats, onPhotos, onFiles, onMac, onCommand, onChat }: { listed: Command[] | null; chats: readonly Mention[]; onPhotos: () => void; onFiles: () => void; /** This Mac's folders (Files, power (e)). */ onMac: () => void; onCommand: (command: Command) => void; onChat: (chat: Mention) => void }) {
   const kind = (wanted: "tool" | "skill" | "mcp" | "prompt") => {
     const of = [...TOOLS, ...(listed ?? [])].filter((command) => command.kind === wanted);
     if (of.length === 0) return null;
@@ -188,6 +189,7 @@ export function PlusMenu({ listed, chats, onPhotos, onFiles, onCommand, onChat }
       <MenuLabel>Add</MenuLabel>
       <MenuRow icon={<FileImage className="size-icon-md text-muted-foreground" />} title="Photo Library" onPress={onPhotos} />
       <MenuRow icon={<Paperclip className="size-icon-md text-muted-foreground" />} title="Files" onPress={onFiles} />
+      <MenuRow icon={<Desktop className="size-icon-md text-muted-foreground" />} title={thisMac()} onPress={onMac} />
       {(["tool", "skill", "mcp", "prompt"] as const).map(kind)}
       {chats.length > 0 ? <MenuLabel>Chats</MenuLabel> : null}
       {chats.slice(0, CHAT_ROWS).map((chat) => <MenuRow key={chat.id} icon={<MentionIcon item={chat} />} title={chat.label} hint="Chat" onPress={() => onChat(chat)} />)}

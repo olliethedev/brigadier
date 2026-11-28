@@ -174,11 +174,16 @@ pub(super) fn request(
         answer["re"] = req["id"].as_u64().into();
         return link::reply(s, id, &answer).map_err(|e| e.to_string());
     }
+    if req["op"] == "browse" {
+        let mut answer = super::paths::browse(&cx, req);
+        answer["re"] = req["id"].as_u64().into();
+        return link::reply(s, id, &answer).map_err(|e| e.to_string());
+    }
     let checked = match allow::check(&cx, req) {
         Ok(checked) => checked,
         Err(why) => {
             let mut refused = serde_json::json!({"re": req["id"], "ok": false, "error": why});
-            if why == super::rows::NOT_CANONICAL {
+            if why == super::paths::NOT_CANONICAL {
                 refused["path"] = cx.resolved.take().into();
             }
             return link::reply(s, id, &refused).map_err(|e| e.to_string());

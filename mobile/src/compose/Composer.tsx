@@ -36,7 +36,8 @@ import { Pill, PillDivider } from "./Pill";
 import { QueueCard } from "./Queue";
 import { ChipTile, type ComposerRow, Field, Link, type Named, named, NightSky, OnItsWay, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useLatest, Viewer } from "./parts";
 import { sendActions } from "./send";
-import { type Attachment, forMac, type Picked } from "./state";
+import { type Attachment, chipInto, forMac, type Picked } from "./state";
+import { sheet } from "../sheets/Sheets";
 
 export function Composer({ id }: { id: string }) {
   const mac = forMac();
@@ -280,6 +281,14 @@ export function Composer({ id }: { id: string }) {
     keep(partsNow());
   };
 
+  // A chip the Mac browser picked for this composer.
+  const into = useSyncExternalStore(chipInto.subscribe, chipInto.get);
+  useEffect(() => {
+    if (into?.id !== id) return;
+    chipInto.set(null);
+    insert(into.chip);
+  }, [into]);
+
   const waits = waitsFor();
   const add = (picked: Picked[]) => picked.forEach((each) => fileStore.attach(id, each, row?.backend));
   const photos = () => {
@@ -374,7 +383,7 @@ export function Composer({ id }: { id: string }) {
             }}
           />
         ) : plus ? (
-          <PlusMenu listed={listed} chats={chats} onPhotos={photos} onFiles={documents} onCommand={(command) => pickCommand(command, insert)} onChat={(chat) => insert({ kind: "mention", id: chat.id, type: "chat", label: chat.label })} />
+          <PlusMenu listed={listed} chats={chats} onPhotos={photos} onFiles={documents} onMac={() => (setPlus(false), sheet.set({ id, kind: "files", mac: "~" }))} onCommand={(command) => pickCommand(command, insert)} onChat={(chat) => insert({ kind: "mention", id: chat.id, type: "chat", label: chat.label })} />
         ) : rail.length > 0 ? (
           <View style={st.rail}>{rail.map((item, at) => <View key={at} style={at > 0 && st.ruled}>{item}</View>)}</View>
         ) : null}

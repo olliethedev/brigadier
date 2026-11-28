@@ -59,7 +59,7 @@ export function loadSample(powers = false, reply = false) {
 }
 
 /** `-screen <one>` of P4a's: New chat, its Face ID sheet, the thread's ⋯ menu, or one of its sheets, on canned replies. */
-export const SHEETS = ["start", "start-confirm", "menu", "changes", "files", "file", "background", "shell-output", "plan", "fork", "rewind"];
+export const SHEETS = ["start", "start-confirm", "menu", "changes", "files", "file", "mac-files", "background", "shell-output", "plan", "fork", "rewind"];
 const BEFORE = "import { login } from './auth';\n\ntest('logs in', async () => {\n  const user = await login('a@b.c', 'pw');\n  expect(user).toBeTruthy();\n});\n";
 const AFTER = "import { login } from './auth';\n\ntest('logs in', async () => {\n  const user = await login('a@b.c', 'secret');\n  expect(user.id).toBe('u1');\n  expect(user.name).toBe('Ada');\n});\n";
 const FILE = { path: "src/auth/login.test.ts", from: null, status: "modified", insertions: 3, deletions: 2 };
@@ -72,6 +72,14 @@ const REPLIES: [string, Record<string, any>][] = [
   ["source s1 review-file", { ok: true, contents: { before: BEFORE, after: AFTER, hunks: [{ id: "h1", header: "@@ -3,4 +3,5 @@" }] } }],
   ["source s1 files", { ok: true, list: { files: ["README.md", "package.json", "docs/login-flow.png", "src/app.tsx", "src/auth/login.ts", "src/auth/login.test.ts", "src/auth/session.ts", "src/settings/theme.ts"], truncated: false, ignored: [], marks: { files: {}, folders: {} } } }],
   ["source s1 find", { ok: true, found: ["src/auth/login.ts", "src/auth/login.test.ts"] }],
+  ["browse ~", { ok: true, path: "/Users/ada", up: "/Users", truncated: false, entries: [
+    { name: "Desktop", folder: true, path: "/Users/ada/Desktop" },
+    { name: "Documents", folder: true, path: "/Users/ada/Documents" },
+    { name: "Downloads", folder: true, path: "/Users/ada/Downloads" },
+    { name: "website", folder: true, path: "/Users/ada/Code/website" },
+    { name: "notes.md", folder: false, path: "/Users/ada/notes.md" },
+    { name: "Q3 report.pdf", folder: false, path: "/Users/ada/Q3 report.pdf" },
+  ] }],
   ["jobs s1 history", { ok: true, history: [{ label: "pnpm dev", startedAt: Date.now() - 40 * 60_000, endedAt: null, status: "running" }, { label: "pnpm test --watch", startedAt: Date.now() - 90 * 60_000, endedAt: Date.now() - 80 * 60_000, status: "stopped" }] }],
   ["shell s1 output", { ok: true, running: true, output: " RUN  v2.1.4 /Users/ada/brigadier\n\n ✓ src/auth/session.test.ts (4)\n ✓ src/auth/token.test.ts (7)\n ❯ src/auth/login.test.ts (3)\n   × logs in\n\nTest Files  1 failed | 2 passed (3)" }],
   ["fork s1 --latest", { ok: true, at: "t1", worktree: "snapshot", default: "worktree", agent: "claude", fingerprint: "f1" }],
@@ -93,6 +101,7 @@ export function loadSheets(screen: string) {
   if (screen === "changes") sheet.set({ ...at, kind: "changes", file: FILE });
   if (screen === "files") sheet.set({ ...at, kind: "files" });
   if (screen === "file") sheet.set({ ...at, kind: "files", file: FILE.path });
+  if (screen === "mac-files") sheet.set({ ...at, kind: "files", mac: "~" });
   if (screen === "background") sheet.set({ ...at, kind: "background" });
   if (screen === "shell-output") sheet.set({ ...at, kind: "shell", cmd: "c-sh2", command: "pnpm test" });
   if (screen === "plan") sheet.set({ ...at, kind: "plan" });

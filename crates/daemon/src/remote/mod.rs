@@ -16,6 +16,7 @@ mod gateway;
 mod link;
 mod notes;
 mod pair;
+mod paths;
 mod power;
 mod powers;
 mod push;
