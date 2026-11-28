@@ -15,7 +15,7 @@ import { errorText, run } from "../onboarding/api";
 import { useSave } from "./general";
 import { AWAY_ROW, AwaySection, ROUTE_ROW, type Push, type Relay, type Tailscale } from "./connections-away";
 import { type Device, DeviceRow } from "./connections-device";
-import { MAC } from "../onboarding/parts";
+import { HERE, MAC } from "../onboarding/parts";
 import { SettingsPage, SettingsSection } from "./parts";
 
 /** The Connections page's rows, for the page and for Settings search (the reference's words, design §1) [D45]. */
@@ -24,7 +24,7 @@ export const CONNECTIONS_ROWS = {
   allow: { label: "Allow connections", section: REACH_WORDS.control(MAC) },
   away: AWAY_ROW,
   route: ROUTE_ROW,
-  awake: { label: "Keep this Mac awake", description: "Prevent sleep when this computer is plugged in and remote access is enabled", section: "Other settings" },
+  awake: { label: `Keep ${HERE} awake`, description: "Prevent sleep when this computer is plugged in and remote access is enabled", section: "Other settings" },
 } as const;
 
 /** `brigadier remote status`, as the daemon says it (lane A's M2a). */
@@ -45,6 +45,10 @@ type Status = {
   tailscale: Tailscale;
   /** Windows: whether Windows Firewall lets phones in to the gateway; null elsewhere, or before it first starts. */
   firewall: boolean | null;
+  /** Why the gateway last failed to start, in the daemon's words. */
+  unable: string | null;
+  /** Whether this network is told of the computer while the gateway runs (Linux without Avahi: no). */
+  announced: boolean;
 };
 
 /** Where Add is: the card, the Allow question, the QR, the "You're connected" card. The check is the daemon's `pending`. */
@@ -58,8 +62,10 @@ const AUTO_MS = 10_000;
 const remote = (...args: string[]) => run(["remote", ...args]);
 
 /** The page's glance: whether a phone can reach this computer now, and how. */
-function reach({ on, port, addresses, relay, tailscale }: Status): [tone: "ready" | "needs" | "off", line: string] {
+function reach({ on, port, addresses, relay, tailscale, unable }: Status): [tone: "ready" | "needs" | "off", line: string] {
   if (!on) return ["off", REACH_WORDS.off(MAC)];
+  // Off macOS (D131): why the gateway can't start there, e.g. an older Linux.
+  if (port === null && unable && !MAC) return ["needs", unable];
   // On, but the gateway isn't listening yet (or failed to start): nothing can reach it.
   if (port === null) return ["needs", CONNECTION_WORDS.connecting];
   // No address to be found at, and no relay carrying it: no phone can reach it.
@@ -154,10 +160,13 @@ export function ConnectionsPage() {
               label={CONNECTIONS_ROWS.allow.label}
               description={
                 glance && (
-                  <span data-slot="remote-reach" className="flex items-center gap-2">
-                    <StateDot tone={glance[0]} />
-                    {glance[1]}
-                  </span>
+                  <>
+                    <span data-slot="remote-reach" className="flex items-center gap-2">
+                      <StateDot tone={glance[0]} />
+                      {glance[1]}
+                    </span>
+                    {status.port !== null && status.announced === false && <span className="block">{REACH_WORDS.unannounced}</span>}
+                  </>
                 )
               }
               error={save.error}
@@ -245,7 +254,7 @@ function AddDialog({ status, step, setStep, allow, load, awakeRow, error }: { st
         {shown === "qr" && <Offer status={status} load={load} error={error} />}
         {shown === "check" && pending && (
           <>
-            <Head title={`Allow “${pending.device}” to control this Mac?`} line="Check that your device shows the same code." />
+            <Head title={`Allow “${pending.device}” to control ${HERE}?`} line="Check that your device shows the same code." />
             <p data-slot="remote-check" className="font-mono text-page-title tracking-widest">
               {checkWords(pending.check)}
             </p>
@@ -302,7 +311,7 @@ function Offer({ status, load, error }: { status: Status; load: () => Promise<un
   });
   return (
     <>
-      <Head title="Approve on your device to control this Mac remotely" />
+      <Head title={`Approve on your device to control ${HERE} remotely`} />
       {reused && <p className="text-label text-warning">This code was already used, so a new one was made. Scan the new one.</p>}
       <div className="flex flex-col items-center gap-2">
         {/* While polls fail the shown offer may be gone (a restart drops it): no QR to scan. */}

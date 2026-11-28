@@ -74,5 +74,8 @@ export const REACH_WORDS = {
   firewall: "Windows Firewall",
   firewallLine: "Phones on this Wi-Fi and on your tailnet can't reach this computer until you allow it once. Brigadier's relay works without it.",
   firewallAllow: "Allow",
+  // Off macOS only: no same-network announce (Linux without Avahi), and no telling whether the owner is at the computer.
+  unannounced: "This Wi-Fi isn't told this computer is here: pair with the QR code, or a typed code works only through Brigadier's relay.",
+  pushAlways: "This computer can't tell whether you're at it, so they come even while you are.",
   can: (powers: readonly string[]) => (powers.length ? `Can also: ${powers.join(", ")}` : "Sessions only"),
 } as const;

@@ -24,7 +24,7 @@ type Mode = "off" | "hosted" | "tailscale";
 export type Tailscale = { installed: boolean; address: string | null };
 
 /** `remote status`'s push: its own switch, apart from the relay's (relay-wire rev 4). */
-export type Push = { on: boolean };
+export type Push = { on: boolean; knows_away: boolean };
 
 export const AWAY_ROW = { label: REACH_WORDS.away, description: REACH_WORDS.awayLine(MAC), section: REACH_WORDS.away } as const;
 /** The route choice, for Settings search: its options' names find it. */
@@ -129,7 +129,12 @@ export function AwaySection({ relay, push, tailscale, load, offline }: { relay: 
         {picked === null && relay.mode === "hosted" && <LicenceRows offline={offline} />}
         <SettingsRow
           label="Notifications"
-          description="Paired phones hear when a session needs you or is done, also with the relay off. Only your phone can read them."
+          description={
+            <>
+              Paired phones hear when a session needs you or is done, also with the relay off. Only your phone can read them.
+              {push.knows_away === false && <span className="block">{REACH_WORDS.pushAlways}</span>}
+            </>
+          }
           error={pushSave.error}
         >
           <Switch aria-label="Notifications" checked={pushOn} disabled={offline} onCheckedChange={togglePush} />

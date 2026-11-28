@@ -284,7 +284,9 @@ fn request(s: &mut State, id: u32, req: &Value) -> Result<(), Fail> {
                     }
                     json!({"ok": fits, "error": (!fits).then_some("proto"), "proto_min": PROTO.0,
                         "proto_max": PROTO.1, "build": brigadier_frames::wire::build(), "name": s.live.as_ref().map(|l| &l.1),
-                        "relay": super::relay::hello(s), "route": route})
+                        "relay": super::relay::hello(s), "route": route,
+                        // The phone's words name the computer by it; none (an older daemon) is macOS.
+                        "os": std::env::consts::OS})
                 }
                 _ if !hello => json!({"ok": false, "error": "proto"}),
                 _ => return Ok(bridge::request(s, id, &device, req)?),

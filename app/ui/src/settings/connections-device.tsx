@@ -9,6 +9,7 @@ import { SettingsRow } from "../components/settings-row";
 import { Switch } from "../components/switch";
 import { ChevronRight } from "../icons";
 import { errorText, run } from "../onboarding/api";
+import { HERE } from "../onboarding/parts";
 import { ago, clock } from "../panel/words";
 import { REACH_WORDS } from "../../../shared/away";
 import { useSave } from "./general";
@@ -30,11 +31,11 @@ type Power = "shell" | "level" | "overnight" | "settings" | "paths";
 
 /** The five powers a phone may use with a fresh Face ID each time, switched per device on this Mac only, and what each risks (design §4.7) [D57]. */
 const POWERS: readonly { power: Power; label: string; description: string }[] = [
-  { power: "shell", label: "Shell", description: "One Face ID runs any command on this Mac as you." },
+  { power: "shell", label: "Shell", description: `One Face ID runs any command on ${HERE} as you.` },
   { power: "level", label: "Permission level", description: "One Face ID sets a session to Full access, so its agent then acts without asking." },
   { power: "overnight", label: "Overnight", description: "One Face ID hands a session to its agent to run alone until someone turns it off." },
   { power: "settings", label: "Settings and accounts", description: "One Face ID can change which program Brigadier runs for an agent, or which account it uses." },
-  { power: "paths", label: "Paths outside projects", description: "One Face ID can hand any file you can read on this Mac to an agent." },
+  { power: "paths", label: "Paths outside projects", description: `One Face ID can hand any file you can read on ${HERE} to an agent.` },
 ];
 
 const LABEL = Object.fromEntries(POWERS.map((each) => [each.power, each.label])) as Record<Power, string>;
