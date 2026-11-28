@@ -9,8 +9,8 @@ publish = false
 name = "brigadier-remote"
 path = "src/main.rs"
 
-# The relay client: unix.rs only, as the gateway is.
-[target.'cfg(unix)'.dependencies]
+# The relay client.
+[dependencies]
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std"] }
 tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
 webpki-roots = "=1.0.12"
@@ -18,3 +18,7 @@ webpki-roots = "=1.0.12"
 # Its own confinement: Landlock and seccomp through raw system calls.
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true
+
+# Its listener, which takes IPv4 too only once told (std can't).
+[target.'cfg(windows)'.dependencies]
+socket2 = "=0.6.5"

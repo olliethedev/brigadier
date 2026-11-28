@@ -9,6 +9,8 @@
 mod allow;
 mod bonjour;
 mod bridge;
+#[cfg(windows)]
+mod container;
 mod devices;
 mod files;
 mod fresh;
@@ -26,9 +28,9 @@ mod rows;
 mod settings;
 mod terminal;
 
+use brigadier_frames::wire::Stream;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
@@ -49,7 +51,7 @@ struct State {
     public: [u8; 32],
     /// The running gateway's port and the Mac's name, and the way to it.
     live: Option<(u16, String)>,
-    out: Option<Arc<Mutex<UnixStream>>>,
+    out: Option<Arc<Mutex<Stream>>>,
     streams: HashMap<u32, link::Stream>,
     opens: HashMap<String, Vec<Instant>>,
     offer: Option<pair::Offer>,
@@ -76,7 +78,7 @@ type Row = dyn Fn(&str) -> Option<Value> + Send + Sync;
 
 /// What the phone side needs of the daemon: its op table, served as a device, and its own rows.
 pub(super) struct Host {
-    pub(super) serve: Box<dyn Fn(UnixStream, u64, Device) + Send + Sync>,
+    pub(super) serve: Box<dyn Fn(Stream, u64, Device) + Send + Sync>,
     /// A session's row, if the daemon lists it.
     pub(super) row: Box<Row>,
     pub(super) project: Box<dyn Fn(&str) -> bool + Send + Sync>,
@@ -178,7 +180,13 @@ pub(super) fn under_gateway(mut pid: i32) -> bool {
 }
 
 /// The computer's name as the phone shows it.
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+fn name() -> String {
+    std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Computer".into())
+}
+
+/// The computer's name as the phone shows it.
+#[cfg(not(any(target_os = "macos", windows)))]
 fn name() -> String {
     let mut buf = [0u8; 256];
     let ok = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) } == 0;

@@ -2409,6 +2409,80 @@ async function noIdentity() {
 // Windows: what Brigadier starts from a process with no console (the app's daemon) opens no window, which the
 // default terminal would show. A fake `claude` notes its window at every start while `agents`, started detached as
 // the app starts the daemon, checks it, model read included.
+// The phone gateway off macOS [beat-competitors D131 D132] (proposed): with Allow connections on, the
+// daemon starts it confined (Windows: an AppContainer, in a job of its own nested in any the daemon
+// is in, as on CI; Linux: no new privileges, a seccomp filter), listening on the status's port. It is
+// in no session's group, kept through a session's Stop and its host's death, and gone with the daemon.
+const GATEWAY_LOOK = `Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class G {
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint a, bool i, int p);
+  [DllImport("kernel32.dll")] static extern bool IsProcessInJob(IntPtr p, IntPtr j, out bool r);
+  [DllImport("advapi32.dll")] static extern bool OpenProcessToken(IntPtr p, uint a, out IntPtr t);
+  [DllImport("advapi32.dll")] static extern bool GetTokenInformation(IntPtr t, int c, out int v, int l, out int r);
+  public static string Look(int pid) {
+    IntPtr p = OpenProcess(0x1000, false, pid), t; bool job = false; int ac = -1, n;
+    if (p == IntPtr.Zero) return "{}";
+    IsProcessInJob(p, IntPtr.Zero, out job);
+    if (OpenProcessToken(p, 8, out t)) GetTokenInformation(t, 29, out ac, 4, out n);
+    return "{\\"job\\":" + (job ? "true" : "false") + ",\\"appcontainer\\":" + ac + "}";
+  }
+}
+'@
+`
+function look(pid) {
+  if (!WIN) {
+    const st = fs.readFileSync(`/proc/${pid}/status`, 'utf8')
+    return { no_new_privs: /^NoNewPrivs:\s*1$/m.test(st), seccomp: +(st.match(/^Seccomp:\s*(\d)/m)?.[1] ?? 0) }
+  }
+  const r = spawnSync('powershell', ['-NoProfile', '-Command', `${GATEWAY_LOOK}[G]::Look(${pid})`], { encoding: 'utf8' })
+  try { return JSON.parse(r.stdout.trim()) } catch { return { error: r.stderr.trim().slice(0, 200) } }
+}
+function listening(port, pid) {
+  const r = WIN ? spawnSync('powershell', ['-NoProfile', '-Command', `(Get-NetTCPConnection -State Listen -LocalPort ${port} -ErrorAction SilentlyContinue).OwningProcess`], { encoding: 'utf8' })
+    : spawnSync('ss', ['-ltnpH', `sport = :${port}`], { encoding: 'utf8' })
+  return WIN ? r.stdout.split(/\s+/).includes(String(pid)) : r.stdout.includes(`pid=${pid},`)
+}
+async function gatewayDrill() {
+  if (process.platform === 'darwin') return log({ summary: 'gateway', pass: true, skipped: 'macOS has its own checks' })
+  freshData('gateway')
+  process.env.BRIGADIER_REMOTE = '1'
+  startDaemon()
+  const r = {}
+  const of = (name) => ps().filter((p) => p.prog === `${BIN}/${name}`)
+  const daemon = (await waitFor(() => of('brigadierd')[0], 10000)).v
+  r.on = (await waitFor(() => cli(['remote', 'on']).out.ok, 10000)).ok
+  const gw = (await waitFor(() => of('brigadier-remote').find((p) => p.ppid === daemon?.pid), 15000)).v
+  const st = (await waitFor(() => { const s = cli(['remote', 'status']).out; return s.port && s }, 10000)).v ?? cli(['remote', 'status']).out
+  r.status = { port: st.port, unable: st.unable }
+  r.daemon = daemon && look(daemon.pid)
+  r.gateway = gw && look(gw.pid)
+  r.listening = !!gw && !!st.port && listening(st.port, gw.pid)
+  // t1 is stopped while it runs; t2's host is killed.
+  startFake('t1')
+  startFake('t2')
+  r.agent = (await waitFor(() => agentsOf('t1').length && agentsOf('t2').length, 15000)).ok
+  r.groups = [...new Set([...agentsOf('t1'), ...agentsOf('t2')].map((a) => a.pgid))]
+  r.gateway_pgid = gw && record(gw.pid)?.pgid
+  r.stop = cli(['stop', 't1']).out.ok && (await waitFor(() => !agentsOf('t1').length, 10000)).ok
+  const host = owner('t2')
+  r.host_killed = !!host && kill(host) && (await waitFor(() => record(host.pid)?.start_us !== host.start_us, 5000)).ok
+  await sleep(3000)
+  r.kept = !!gw && record(gw.pid)?.start_us === gw.start_us
+  // Frozen, it can't leave on its own as the daemon's pipe ends: on Windows only its job ends it.
+  r.frozen = WIN && !!gw && kill(gw, 'SIGSTOP')
+  r.daemon_killed = !!daemon && kill(daemon)
+  r.ended = !!gw && (await waitFor(() => record(gw.pid)?.start_us !== gw.start_us, 10000)).ok
+  r.leftovers = cleanup()
+  log({ drill: 'gateway', ...r })
+  const confined = WIN ? r.gateway?.appcontainer === 1 && r.gateway?.job === true : r.gateway?.no_new_privs && r.gateway?.seccomp === 2
+  verdict('gateway', {
+    started: !!gw && r.on && !r.status.unable, confined, listening: r.listening,
+    in_no_group: !r.groups.includes(r.gateway_pgid) || r.gateway_pgid === gw?.pid,
+    kept_through_stop_and_host_death: r.agent && r.stop && r.host_killed && r.kept, ...(WIN && { frozen: r.frozen }), ended_with_daemon: r.daemon_killed && r.ended, no_leftovers: r.leftovers.length === 0,
+  })
+}
+
 async function consoles() {
   if (!WIN) return log({ summary: 'consoles', pass: true, skipped: 'Windows only' })
   freshData('consoles')
@@ -2429,6 +2503,6 @@ async function consoles() {
 const [drill, arg] = process.argv.slice(2)
 if (!BIN) throw new Error('set BIN to a folder with the brigadier binaries')
 fs.mkdirSync(ROOT, { recursive: true })
-const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles }[drill]
-if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles')
+const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill }[drill]
+if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway')
 await run()

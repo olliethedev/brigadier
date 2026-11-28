@@ -1,23 +1,25 @@
-//! Starts `brigadier-remote` beside this daemon's program, under its Seatbelt profile on macOS (on
-//! Linux it confines itself, remote-gateway/src/linux.rs), with fd 3
-//! its end of a socket pair and fd 4 the TCP listener bound here on every interface, at the port
-//! last used (`data/remote/port`) or a free one. Frames on the pair are `[stream u32][kind u8]
+//! Starts `brigadier-remote` beside this daemon's program: on macOS under its Seatbelt profile, on
+//! Linux confining itself (remote-gateway/src/linux.rs), both with fd 3 its end of a socket pair
+//! and fd 4 the TCP listener bound here on every interface; on Windows in an AppContainer and a
+//! job (`container`), binding its own. The port is the one last used (`data/remote/port`) or a
+//! free one. Frames on the channel are `[stream u32][kind u8]
 //! [len u16][bytes]`: kind 0 data, 1 a peer's opening (its address), 2 a close; each goes to
 //! `link` under the remote state's lock. Stream 0 is the relay's: kind 4 names it to the gateway,
 //! kind 5 carries its control frames; its phone streams have the top bit set.
 
 use super::{STATE, State, bonjour, link};
+use brigadier_frames::wire::Stream;
 use std::io::{self, Read, Write};
 use std::net::Shutdown;
-use std::net::TcpListener;
-use std::os::unix::io::AsRawFd;
-use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use std::{fs, thread};
+
+#[cfg(windows)]
+use super::container::Child;
+#[cfg(unix)]
+use std::process::Child;
 
 #[cfg(target_os = "macos")]
 const PROFILE: &str = include_str!("../../../remote-gateway/sandbox.sb");
@@ -37,7 +39,7 @@ const STUCK: Duration = Duration::from_secs(5);
 pub(super) struct Gateway {
     child: Child,
     pub(super) port: u16,
-    pub(super) out: Arc<Mutex<UnixStream>>,
+    pub(super) out: Arc<Mutex<Stream>>,
     pub(super) bonjour: bonjour::Registration,
     /// Whether the TXT record says an offer is open.
     pub(super) open: bool,
@@ -62,22 +64,69 @@ impl Drop for Gateway {
 
 pub(super) fn start(data: &Path, public: &[u8]) -> io::Result<Gateway> {
     // Seatbelt matches the real path, so the program is named by it.
-    let program =
-        brigadier_frames::canonical(std::env::current_exe()?.with_file_name("brigadier-remote"))?;
+    let program = brigadier_frames::canonical(brigadier_frames::beside("brigadier-remote"))?;
     let saved = data.join("remote/port");
     let last = fs::read_to_string(&saved)
         .ok()
         .and_then(|p| p.trim().parse().ok());
+    let (mut child, mut ours, out) = spawn(&program, last)?;
+    let started = (|| {
+        // First "confined and running" and its port; without it, it is ended here [D132].
+        let mut ready = [0; 3];
+        ours.set_read_timeout(Some(STUCK))?;
+        if ours.read_exact(&mut ready).is_err() || ready[0] != 1 {
+            return Err(io::Error::other(
+                "The phone gateway couldn't confine itself, so it didn't start.",
+            ));
+        }
+        ours.set_read_timeout(None)?;
+        let port = u16::from_be_bytes([ready[1], ready[2]]);
+        if last != Some(port) {
+            brigadier_core::write_atomic(&saved, port.to_string().as_bytes())?;
+        }
+        out.set_write_timeout(Some(STUCK))?;
+        Ok((port, bonjour::register(port, &bonjour::txt(public, false))?))
+    })();
+    // Ended and reaped on any failure, so none is left running or a zombie.
+    let (port, bonjour) = match started {
+        Ok(started) => started,
+        Err(e) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(e);
+        }
+    };
+    let out = Arc::new(Mutex::new(out));
+    thread::spawn(move || pump(ours));
+    Ok(Gateway {
+        child,
+        port,
+        out,
+        bonjour,
+        open: false,
+    })
+}
+
+#[cfg(windows)]
+fn spawn(program: &Path, last: Option<u16>) -> io::Result<(Child, Stream, Stream)> {
+    super::container::spawn(program, last.unwrap_or(0), super::relay::dev())
+}
+
+/// The gateway, its channel to read and its channel to write.
+#[cfg(unix)]
+fn spawn(program: &Path, last: Option<u16>) -> io::Result<(Child, Stream, Stream)> {
+    use std::net::TcpListener;
+    use std::os::unix::io::AsRawFd;
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
     // `::` takes IPv4 too: macOS and Linux sockets aren't IPv6-only unless asked.
     let listener = match last.map(|p: u16| TcpListener::bind(("::", p))) {
         Some(Ok(listener)) => listener,
         _ => TcpListener::bind(("::", 0))?,
     };
-    let port = listener.local_addr()?.port();
-    if last != Some(port) {
-        brigadier_core::write_atomic(&saved, port.to_string().as_bytes())?;
-    }
-    let (ours, theirs) = UnixStream::pair()?;
+    let (ours, theirs) = Stream::pair()?;
+    // Before the spawn, so nothing after it can fail and leave a child unreaped.
+    let out = ours.try_clone()?;
     let fds = [theirs.as_raw_fd(), listener.as_raw_fd()];
     #[cfg(target_os = "macos")]
     let mut command = {
@@ -90,11 +139,11 @@ pub(super) fn start(data: &Path, public: &[u8]) -> io::Result<Gateway> {
             .arg("-D")
             .arg(format!("GATEWAY={}", program.display()))
             .args(["-p", &profile])
-            .arg(&program);
+            .arg(program);
         command
     };
     #[cfg(not(target_os = "macos"))]
-    let mut command = Command::new(&program);
+    let mut command = Command::new(program);
     command
         .env_clear()
         .stdin(Stdio::null())
@@ -132,32 +181,10 @@ pub(super) fn start(data: &Path, public: &[u8]) -> io::Result<Gateway> {
             command.env("BRIGADIER_RELAY_DEV", "1");
         }
     }
-    let mut child = command.spawn()?;
+    let child = command.spawn()?;
     // Ours no more: a gateway that ends reads as the pair's end at once.
     drop(theirs);
-    // Its first byte says it is confined and running; without it, it is ended here [D132].
-    let mut ready = [0];
-    ours.set_read_timeout(Some(STUCK))?;
-    if (&ours).read_exact(&mut ready).is_err() {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(io::Error::other(
-            "The phone gateway couldn't confine itself, so it didn't start.",
-        ));
-    }
-    ours.set_read_timeout(None)?;
-    let bonjour = bonjour::register(port, &bonjour::txt(public, false))?;
-    let out = ours.try_clone()?;
-    out.set_write_timeout(Some(STUCK))?;
-    let out = Arc::new(Mutex::new(out));
-    thread::spawn(move || pump(ours));
-    Ok(Gateway {
-        child,
-        port,
-        out,
-        bonjour,
-        open: false,
-    })
+    Ok((child, ours, out))
 }
 
 /// One frame to the gateway; a gateway that's gone or stuck drops it and is cut off, and the
@@ -169,15 +196,15 @@ pub(super) fn send(s: &State, stream: u32, kind: u8, bytes: &[u8]) {
     frame.extend((bytes.len() as u16).to_be_bytes());
     frame.extend(bytes);
     if let Some(out) = &s.out {
-        let out = out.lock().unwrap();
-        if (&*out).write_all(&frame).is_err() {
+        let mut out = out.lock().unwrap();
+        if out.write_all(&frame).is_err() {
             let _ = out.shutdown(Shutdown::Both);
         }
     }
 }
 
 /// The gateway's frames, until it goes.
-fn pump(mut from: UnixStream) {
+fn pump(mut from: Stream) {
     let mut head = [0; 7];
     while from.read_exact(&mut head).is_ok() {
         let stream = u32::from_be_bytes([head[0], head[1], head[2], head[3]]);

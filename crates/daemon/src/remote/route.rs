@@ -47,8 +47,55 @@ pub(super) fn tailnet(source: &str) -> bool {
         }
 }
 
+/// This computer's IPv4 addresses: each up adapter's unicast ones.
+#[cfg(windows)]
+fn mine() -> Vec<Ipv4Addr> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST,
+        GetAdaptersAddresses, IP_ADAPTER_ADDRESSES_LH,
+    };
+    use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+    use windows_sys::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+    let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    let mut size = 16 * 1024u32;
+    let mut buf = vec![0u64; size as usize / 8];
+    for _ in 0..3 {
+        buf.resize(size as usize / 8 + 1, 0);
+        let at = buf.as_mut_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+        let got = unsafe {
+            GetAdaptersAddresses(u32::from(AF_INET), flags, std::ptr::null(), at, &mut size)
+        };
+        // ERROR_BUFFER_OVERFLOW: `size` now says how much it needs.
+        if got == 111 {
+            continue;
+        }
+        let mut found = vec![];
+        let mut adapter = if got == 0 {
+            at.cast_const()
+        } else {
+            std::ptr::null()
+        };
+        while let Some(a) = unsafe { adapter.as_ref() } {
+            let mut addr = a.FirstUnicastAddress.cast_const();
+            while let Some(u) = unsafe { addr.as_ref() }.filter(|_| a.OperStatus == IfOperStatusUp)
+            {
+                let sa = u.Address.lpSockaddr;
+                if !sa.is_null() && unsafe { (*sa).sa_family } == AF_INET {
+                    let v4 = unsafe { &*sa.cast::<SOCKADDR_IN>() };
+                    let raw = unsafe { v4.sin_addr.S_un.S_addr };
+                    found.push(Ipv4Addr::from(u32::from_be(raw)));
+                }
+                addr = u.Next;
+            }
+            adapter = a.Next;
+        }
+        return found;
+    }
+    vec![]
+}
+
 /// This computer's IPv4 addresses.
-// shortcut: getifaddrs is Unix's; Windows' port (phase 11, D131) gives its own list here.
+#[cfg(unix)]
 fn mine() -> Vec<Ipv4Addr> {
     let mut found = vec![];
     let mut list = std::ptr::null_mut();

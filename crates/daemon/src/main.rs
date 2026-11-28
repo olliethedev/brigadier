@@ -61,10 +61,6 @@ mod install;
 mod logging;
 mod ops;
 mod prs;
-#[cfg(unix)]
-mod remote;
-#[cfg(windows)]
-#[path = "remote/none.rs"]
 mod remote;
 mod reset;
 mod store;

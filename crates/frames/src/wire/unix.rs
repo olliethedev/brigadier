@@ -11,6 +11,11 @@ use std::path::Path;
 pub type Stream = UnixStream;
 pub type Listener = UnixListener;
 
+/// Two connected ends in this process.
+pub fn pair() -> io::Result<(Stream, Stream)> {
+    UnixStream::pair()
+}
+
 /// Binds the socket. Call only while holding the lock that owns it, so a live owner's socket is
 /// never replaced.
 pub fn bind(path: &Path) -> io::Result<UnixListener> {

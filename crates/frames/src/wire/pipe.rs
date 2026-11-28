@@ -391,6 +391,54 @@ impl Listener {
     }
 }
 
+/// Two connected ends in this process, as `UnixStream::pair` makes: the server's overlapped, the
+/// client's overlapped too unless `child`, when it is a plain handle for a child's stdin and stdout
+/// (a program reading it synchronously can't take an overlapped one). Only this user may open it.
+pub fn pair_with(child: bool) -> io::Result<(Stream, Stream)> {
+    static MADE: AtomicU64 = AtomicU64::new(0);
+    let n = MADE.fetch_add(1, Ordering::SeqCst);
+    let name = wide(format!(
+        r"\\.\pipe\brigadier-pair-{}-{n}",
+        std::process::id()
+    ));
+    let server = instance(&name, &owner_only()?, true)?;
+    let flags = if child { 0 } else { FILE_FLAG_OVERLAPPED };
+    let h = unsafe {
+        CreateFileW(
+            name.as_ptr(),
+            GENERIC_READ | GENERIC_WRITE,
+            0,
+            std::ptr::null(),
+            OPEN_EXISTING,
+            flags | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
+            std::ptr::null_mut(),
+        )
+    };
+    if h == INVALID_HANDLE_VALUE {
+        return Err(last());
+    }
+    let client = Handle(h);
+    // Already connected: the client opened it before this call. An overlapped pipe takes an
+    // OVERLAPPED even so.
+    let mut ov: OVERLAPPED = unsafe { zeroed() };
+    if unsafe { ConnectNamedPipe(server.0, &mut ov) } != 0
+        || unsafe { GetLastError() } != ERROR_PIPE_CONNECTED
+    {
+        return Err(io::Error::other("The pipe pair didn't connect."));
+    }
+    Ok((Stream::new(server, true), Stream::new(client, false)))
+}
+
+pub fn pair() -> io::Result<(Stream, Stream)> {
+    pair_with(false)
+}
+
+impl std::os::windows::io::AsRawHandle for Stream {
+    fn as_raw_handle(&self) -> std::os::windows::io::RawHandle {
+        self.pipe.0
+    }
+}
+
 /// Opens the pipe `path` names, waiting a little while every instance is busy.
 pub fn connect_socket(path: &Path) -> io::Result<Stream> {
     let name = wide(pipe_name(path)?);

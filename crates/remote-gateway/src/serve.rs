@@ -1,6 +1,6 @@
 //! `brigadier-remote`: the phone gateway (remote design §4). The daemon starts it confined
-//! (`sandbox.sb` on macOS, `linux.rs` on Linux) with two inherited descriptors: 3, its end of a socket pair to the daemon, and 4,
-//! the TCP listener the daemon bound. It holds no keys and parses nothing: it passes each peer's
+//! (`sandbox.sb` on macOS, `linux.rs` on Linux, an AppContainer and a job on Windows) with its
+//! channel to the daemon and a TCP listener (main.rs, windows.rs). It holds no keys and parses nothing: it passes each peer's
 //! length-prefixed messages (2-byte length, as Noise frames them) to the daemon as
 //! `[stream u32][kind u8][len u16][bytes]`, and the daemon's back, dropping any peer that isn't
 //! on a private, link-local or Tailscale address before a byte reaches the daemon. It also keeps
@@ -12,8 +12,6 @@ mod relay;
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Shutdown, TcpListener, TcpStream};
-use std::os::unix::io::FromRawFd;
-use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -27,28 +25,28 @@ const MAX_STREAMS: usize = 32;
 const FIRST: Duration = Duration::from_secs(10);
 
 type Peers = Arc<Mutex<HashMap<u32, TcpStream>>>;
-type Daemon = Arc<Mutex<UnixStream>>;
+type Daemon = Arc<Mutex<Box<dyn Write + Send>>>;
 
-pub fn main() {
-    let (daemon, listener) = unsafe { (UnixStream::from_raw_fd(3), TcpListener::from_raw_fd(4)) };
+/// Serves until the daemon goes: `to` and `from` are its channel's two directions.
+pub fn serve(mut to: Box<dyn Write + Send>, from: impl Read, listener: TcpListener) {
     let peers: Peers = Arc::default();
-    // One byte first: the daemon takes it as "confined and running" (the confinement came first).
-    if (&daemon).write_all(&[1]).is_err() {
+    // First: "confined and running" (the confinement came first) and the port it listens on.
+    let port = listener.local_addr().map_or(0, |a| a.port()).to_be_bytes();
+    if to.write_all(&[1, port[0], port[1]]).is_err() {
         std::process::exit(1);
     }
-    let reader = daemon.try_clone().unwrap_or_else(|_| std::process::exit(1));
-    let daemon: Daemon = Arc::new(Mutex::new(daemon));
+    let daemon: Daemon = Arc::new(Mutex::new(to));
     {
         let (daemon, peers) = (daemon.clone(), peers.clone());
         thread::spawn(move || accept(listener, &daemon, &peers));
     }
-    let _ = from_daemon(reader, &peers, &daemon);
+    let _ = from_daemon(from, &peers, &daemon);
     // The daemon is gone: so is everything it was carrying.
     std::process::exit(0);
 }
 
 /// Private (RFC 1918, ULA, which holds Tailscale's IPv6), link-local, and Tailscale's 100.64/10.
-/// Loopback is not: no other program on this Mac reaches the daemon through here.
+/// Loopback is not: no other program on this computer reaches the daemon through here.
 fn near(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
@@ -112,7 +110,7 @@ fn from_peer(mut conn: TcpStream, id: u32, daemon: &Daemon) -> io::Result<()> {
     }
 }
 
-fn from_daemon(mut from: UnixStream, peers: &Peers, daemon: &Daemon) -> io::Result<()> {
+fn from_daemon(mut from: impl Read, peers: &Peers, daemon: &Daemon) -> io::Result<()> {
     let mut head = [0; 7];
     let relay = relay::Relay::default();
     loop {

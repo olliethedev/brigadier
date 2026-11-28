@@ -12,7 +12,6 @@ use brigadier_frames::wire;
 use serde_json::Value;
 use std::io::{self, Write};
 use std::net::Shutdown;
-use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::Duration;
@@ -32,7 +31,7 @@ impl Device {
 }
 
 pub(super) struct Bridge {
-    to: UnixStream,
+    to: wire::Stream,
     pub(super) n: u64,
 }
 
@@ -68,7 +67,7 @@ fn marked(req: &Value) -> Option<String> {
 /// The bridge for stream `id`, signed in as `device`.
 pub(super) fn open(id: u32, device: &str) -> io::Result<Bridge> {
     let host = HOST.get().ok_or_else(|| io::Error::other("no host"))?;
-    let (mut ours, theirs) = UnixStream::pair()?;
+    let (mut ours, theirs) = wire::pair()?;
     ours.set_write_timeout(Some(Duration::from_secs(5)))?;
     ours.write_all(&wire::DAEMON_PROTOCOL.to_be_bytes())?;
     let n = MADE.fetch_add(1, Ordering::SeqCst) + 1;
@@ -83,7 +82,7 @@ pub(super) fn open(id: u32, device: &str) -> io::Result<Bridge> {
 
 /// The op table's frames to the phone, until either side ends. Its greeting is the daemon's own
 /// and stays here: the phone had `hello`.
-fn pump(mut from: UnixStream, id: u32, n: u64) {
+fn pump(mut from: wire::Stream, id: u32, n: u64) {
     let _ = wire::read_frame(&mut from);
     while let Ok(text) = wire::read_frame(&mut from) {
         let Ok(mut frame) = serde_json::from_str::<Value>(&text) else {

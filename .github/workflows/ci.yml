@@ -107,6 +107,10 @@ jobs:
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
           for i in $(seq 50); do [ -S "/run/user/$(id -u)/systemd/private" ] && break; sleep 0.2; done
       - run: node drills/drill.mjs procs
+      # The phone gateway, confined, in the runner's own job on Windows [beat-competitors D131 D132].
+      - run: node drills/drill.mjs gateway
+        timeout-minutes: 5
+        continue-on-error: true
       - run: node drills/drill.mjs killloop 5
         timeout-minutes: 10
         continue-on-error: true

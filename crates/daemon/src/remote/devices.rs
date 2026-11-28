@@ -5,9 +5,8 @@
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::fs::{self, Permissions};
+use std::fs;
 use std::io;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -37,7 +36,13 @@ pub(super) fn hex(bytes: &[u8]) -> String {
 pub(super) fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     fs::create_dir_all(path.parent().unwrap_or(path))?;
     brigadier_core::write_atomic(path, bytes)?;
-    fs::set_permissions(path, Permissions::from_mode(0o600))
+    // On Windows the profile's own ACL, as brigadier_frames::private says.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(())
 }
 
 /// The Mac's X25519 key pair, made the first time: 32 private bytes, then 32 public.
