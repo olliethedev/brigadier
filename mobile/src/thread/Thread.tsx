@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, FlatList, StyleSheet, Text, View } from "react-native";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { ActivityIndicator, FlatList, Keyboard, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, StyleSheet, Text, View } from "react-native";
 import type { Session } from "../../../app/shared/thread";
 import { datedMessages } from "../../../app/shared/words";
 import { lists, older, openThread, thread } from "../mac/mac";
@@ -7,6 +7,7 @@ import { request, streamNow } from "../link";
 import { Composer } from "../compose/Composer";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { Screens } from "../mac/MacScreens";
+import { useReduceTransparency } from "../sheets/Sheet";
 import { Sheets } from "../sheets/Sheets";
 import { color, space, text } from "../theme";
 import { Cards } from "./Cards";
@@ -79,29 +80,96 @@ export function Rows({ session, onOlder = older }: { session: Session; onOlder?:
   const work = useMemo(() => new Map((session.work ?? []).map((w) => [w.turnId, w])), [session.work]);
   const lines = setupRow(make(session.items, turns, work, opened), session);
   const dated = useMemo(() => datedMessages(session.items), [session.items]);
+  const flat = useReduceTransparency();
+  const list = useRef<FlatList<Line>>(null);
+  const atEnd = useRef(true);
+  // The reader's distance from the end, and when the first row last changed (an older page came in above).
+  const fromEnd = useRef(0);
+  const top = useRef<{ id: string; at: number; session?: Session }>({ id: "", at: 0 });
+  // The content's height and the list's own.
+  const height = useRef(0);
+  const view = useRef(0);
+  // Not before the reader scrolls: the flat list opens at its top for a moment, before it is at its end.
+  const [scrolled, setScrolled] = useState(false);
+  // A list remade for the setting opens at its end, not where the other one was.
+  useLayoutEffect(() => {
+    atEnd.current = true;
+    setScrolled(false);
+  }, [flat]);
+  // From the measured heights: scrollToEnd reckons from its rows' measurements, none yet as the list opens.
+  const toEnd = () => list.current?.scrollToOffset({ offset: Math.max(0, height.current - view.current), animated: false });
+  // The keyboard shortens the list over its animation, so its end is only reachable once the keyboard is up.
+  useEffect(() => {
+    if (!flat) return;
+    const up = Keyboard.addListener("keyboardDidShow", () => atEnd.current && toEnd());
+    return () => up.remove();
+  }, [flat]);
   // Inverted, so it opens at the newest row and stays there as rows come.
-  const data = useMemo(() => lines.slice().reverse(), [lines]);
+  const data = useMemo(() => (flat ? lines : lines.slice().reverse()), [lines, flat]);
   const toggle = (id: string) =>
     setOpened((was) => {
       const next = new Set(was);
       next.has(id) ? next.delete(id) : next.add(id);
       return next;
     });
+  const cards = <Cards approvals={session.approvals} questions={session.questions} session={session.id} />;
+  const loading = session.before != null ? <ActivityIndicator style={{ padding: space(4) }} color={color.mutedForeground} /> : undefined;
+  // shortcut: two list paths because iOS 27.2 does not draw a flipped scroll view under Reduce Transparency, move to one non-inverted path when the thread list is next reworked
+  const shape = flat
+    ? {
+        // Oldest first, opening at the end and following new rows while the reader is there; a page put on top keeps the row being read in place.
+        contentContainerStyle: [styles.content, styles.flat],
+        maintainVisibleContentPosition: { minIndexForVisible: 0 },
+        onScroll: ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
+          fromEnd.current = e.contentSize.height - e.contentOffset.y;
+          atEnd.current = fromEnd.current - e.layoutMeasurement.height < 40;
+        },
+        // The list taller or shorter (the composer growing, the keyboard going) keeps the newest row in sight.
+        onLayout: (e: LayoutChangeEvent) => {
+          view.current = e.nativeEvent.layout.height;
+          if (atEnd.current) toEnd();
+        },
+        onContentSizeChange: (_w: number, h: number) => {
+          const grew = h - height.current;
+          height.current = h;
+          if (data[0]?.id !== top.current.id) top.current = { id: data[0]?.id, at: Date.now(), session };
+          if (atEnd.current) toEnd();
+          // The list's own shift misses a page's rows it draws a moment later (it anchors on their placeholder): for a second, the reader stays as far from the end.
+          else if (Date.now() - top.current.at < 1000) {
+            // But news from the Mac meanwhile grew below the reader, whom the list keeps in place: as far from the new end, then.
+            if (session !== top.current.session) {
+              top.current.session = session;
+              fromEnd.current += grew;
+            } else list.current?.scrollToOffset({ offset: h - fromEnd.current, animated: false });
+          }
+        },
+        onScrollBeginDrag: () => setScrolled(true),
+        onStartReached: scrolled ? () => void onOlder() : undefined,
+        onStartReachedThreshold: 0.5,
+        ListHeaderComponent: loading,
+        ListFooterComponent: cards,
+      }
+    : {
+        inverted: true,
+        contentContainerStyle: styles.content,
+        // Rows coming in keep the one being read in place; near the newest, it follows them.
+        maintainVisibleContentPosition: { minIndexForVisible: 0, autoscrollToTopThreshold: 40 },
+        onEndReached: () => void onOlder(),
+        onEndReachedThreshold: 0.5,
+        // Inverted: the header is at the bottom, under the newest row.
+        ListHeaderComponent: cards,
+        ListFooterComponent: loading,
+      };
   return (
     <FlatList
+      // Remade when the setting changes: an offset of one list is the other end of the other.
+      key={flat ? "flat" : "inverted"}
+      ref={list}
       style={styles.page}
-      inverted
       data={data}
       keyExtractor={(line) => line.id}
       renderItem={({ item }) => <Row line={item} onToggle={toggle} dated={dated.has(item.id)} />}
-      contentContainerStyle={styles.content}
-      // Rows coming in keep the one being read in place; near the newest, it follows them.
-      maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 40 }}
-      onEndReached={() => void onOlder()}
-      onEndReachedThreshold={0.5}
-      // Inverted: the header is at the bottom, under the newest row.
-      ListHeaderComponent={<Cards approvals={session.approvals} questions={session.questions} session={session.id} />}
-      ListFooterComponent={session.before != null ? <ActivityIndicator style={{ padding: space(4) }} color={color.mutedForeground} /> : undefined}
+      {...shape}
     />
   );
 }
@@ -119,6 +187,8 @@ const styles = StyleSheet.create({
   // The desktop's COLUMN, px-4, and the thread's pb-8 under the newest row: the list is inverted, so its top here.
   // Each row's gap is above it (Row.tsx).
   content: { paddingHorizontal: space(4), paddingTop: space(8) },
+  // Not inverted: the pb-8 under the newest row, a short thread at the bottom as the inverted one.
+  flat: { paddingTop: 0, paddingBottom: space(8), flexGrow: 1, justifyContent: "flex-end" },
   muted: { ...text.sm, color: color.mutedForeground, textAlign: "center" },
   banner: { padding: space(3), borderBottomWidth: 1, borderBottomColor: color.border },
 });

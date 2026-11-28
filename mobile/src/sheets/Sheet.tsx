@@ -56,7 +56,7 @@ export function MenuSheet({ visible = true, onClose, onDismiss, children }: { vi
 // The last answer, so a surface opened later starts right; solid until iOS first answers.
 let reduced: boolean | null = null;
 /** Whether iOS's Reduce Transparency is on, kept as it changes. */
-function useReduceTransparency() {
+export function useReduceTransparency() {
   const [on, setOn] = useState(reduced ?? true);
   useEffect(() => {
     let live = true;
