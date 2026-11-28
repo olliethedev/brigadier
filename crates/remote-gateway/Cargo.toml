@@ -14,3 +14,7 @@ path = "src/main.rs"
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std"] }
 tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
 webpki-roots = "=1.0.12"
+
+# Its own confinement: Landlock and seccomp through raw system calls.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true

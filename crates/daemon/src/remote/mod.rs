@@ -56,6 +56,8 @@ struct State {
     made: u64,
     pending: Option<pair::Pending>,
     warning: Option<&'static str>,
+    /// Why the gateway last failed to start, for Connections' one line.
+    unable: Option<String>,
     sessions: HashMap<String, devices::Session>,
     relay: relay::Relay,
     push: push::Push,
@@ -142,9 +144,13 @@ impl Remote {
         match started {
             Ok(started) => {
                 GATEWAY.store(started.pid(), Ordering::SeqCst);
+                STATE.lock().unwrap().unable = None;
                 self.gateway = Some(started);
             }
-            Err(e) => eprintln!("brigadierd: the phone gateway: {e}"),
+            Err(e) => {
+                eprintln!("brigadierd: the phone gateway: {e}");
+                STATE.lock().unwrap().unable = Some(e.to_string());
+            }
         }
     }
 }
@@ -171,7 +177,19 @@ pub(super) fn under_gateway(mut pid: i32) -> bool {
     false
 }
 
+/// The computer's name as the phone shows it.
+#[cfg(not(target_os = "macos"))]
+fn name() -> String {
+    let mut buf = [0u8; 256];
+    let ok = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) } == 0;
+    let name = String::from_utf8_lossy(buf.split(|&b| b == 0).next().unwrap_or_default());
+    Some(name.trim().to_string())
+        .filter(|n| ok && !n.is_empty())
+        .unwrap_or_else(|| "Computer".into())
+}
+
 /// The Mac's name as the phone shows it.
+#[cfg(target_os = "macos")]
 fn name() -> String {
     let out = std::process::Command::new("/usr/sbin/scutil")
         .args(["--get", "ComputerName"])

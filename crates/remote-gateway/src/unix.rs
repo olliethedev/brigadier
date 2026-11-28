@@ -1,5 +1,5 @@
-//! `brigadier-remote`: the phone gateway (remote design §4). The daemon starts it under
-//! `sandbox.sb` with two inherited descriptors: 3, its end of a socket pair to the daemon, and 4,
+//! `brigadier-remote`: the phone gateway (remote design §4). The daemon starts it confined
+//! (`sandbox.sb` on macOS, `linux.rs` on Linux) with two inherited descriptors: 3, its end of a socket pair to the daemon, and 4,
 //! the TCP listener the daemon bound. It holds no keys and parses nothing: it passes each peer's
 //! length-prefixed messages (2-byte length, as Noise frames them) to the daemon as
 //! `[stream u32][kind u8][len u16][bytes]`, and the daemon's back, dropping any peer that isn't
@@ -32,6 +32,10 @@ type Daemon = Arc<Mutex<UnixStream>>;
 pub fn main() {
     let (daemon, listener) = unsafe { (UnixStream::from_raw_fd(3), TcpListener::from_raw_fd(4)) };
     let peers: Peers = Arc::default();
+    // One byte first: the daemon takes it as "confined and running" (the confinement came first).
+    if (&daemon).write_all(&[1]).is_err() {
+        std::process::exit(1);
+    }
     let reader = daemon.try_clone().unwrap_or_else(|_| std::process::exit(1));
     let daemon: Daemon = Arc::new(Mutex::new(daemon));
     {

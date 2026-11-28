@@ -57,10 +57,11 @@ pub(super) fn txt(public: &[u8], open: bool) -> Vec<u8> {
     out
 }
 
-/// Remote access stays macOS's (proposed).
+/// Not announced off macOS: the QR carries the address, and the typed code goes through the relay.
+// shortcut: no announce on Linux yet; Avahi comes next (phase 11 L2).
 #[cfg(not(target_os = "macos"))]
 pub(super) fn register(_port: u16, _txt: &[u8]) -> io::Result<Registration> {
-    Err(io::Error::other("Remote access is only on macOS."))
+    Ok(Registration(ptr::null_mut()))
 }
 
 /// Announces `port` under the Mac's own name, on every interface.

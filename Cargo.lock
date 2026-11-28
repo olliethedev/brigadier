@@ -235,6 +235,7 @@ dependencies = [
 name = "brigadier-remote"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "rustls",
  "tungstenite",
  "webpki-roots",

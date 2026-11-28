@@ -259,7 +259,7 @@ fn status(s: &State, data: &Path) -> Value {
     json!({"ok": true, "on": data.join("remote/on").exists(), "port": port,
         "name": name.unwrap_or_else(super::name),
         "offer": s.offer.as_ref().filter(|o| o.open()).map(|o| shown(s, o)),
-        "pending": pending, "warning": s.warning, "devices": devices, "awake": awake_asked(data),
+        "pending": pending, "warning": s.warning, "unable": s.unable, "devices": devices, "awake": awake_asked(data),
         "relay": super::relay::shown(s, data), "push": super::push::shown(s, data),
         "tailscale": super::route::tailscale()})
 }

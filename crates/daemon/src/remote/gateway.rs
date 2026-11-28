@@ -1,4 +1,5 @@
-//! Starts `brigadier-remote` beside this daemon's program, under its Seatbelt profile, with fd 3
+//! Starts `brigadier-remote` beside this daemon's program, under its Seatbelt profile on macOS (on
+//! Linux it confines itself, remote-gateway/src/linux.rs), with fd 3
 //! its end of a socket pair and fd 4 the TCP listener bound here on every interface, at the port
 //! last used (`data/remote/port`) or a free one. Frames on the pair are `[stream u32][kind u8]
 //! [len u16][bytes]`: kind 0 data, 1 a peer's opening (its address), 2 a close; each goes to
@@ -18,6 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use std::{fs, thread};
 
+#[cfg(target_os = "macos")]
 const PROFILE: &str = include_str!("../../../remote-gateway/sandbox.sb");
 pub(super) const DATA: u8 = 0;
 pub(super) const OPEN: u8 = 1;
@@ -66,7 +68,7 @@ pub(super) fn start(data: &Path, public: &[u8]) -> io::Result<Gateway> {
     let last = fs::read_to_string(&saved)
         .ok()
         .and_then(|p| p.trim().parse().ok());
-    // `::` takes IPv4 too: macOS sockets aren't IPv6-only unless asked.
+    // `::` takes IPv4 too: macOS and Linux sockets aren't IPv6-only unless asked.
     let listener = match last.map(|p: u16| TcpListener::bind(("::", p))) {
         Some(Ok(listener)) => listener,
         _ => TcpListener::bind(("::", 0))?,
@@ -77,16 +79,23 @@ pub(super) fn start(data: &Path, public: &[u8]) -> io::Result<Gateway> {
     }
     let (ours, theirs) = UnixStream::pair()?;
     let fds = [theirs.as_raw_fd(), listener.as_raw_fd()];
-    let mut profile = PROFILE.to_string();
-    if super::relay::dev() {
-        profile += "(allow network-outbound (remote ip \"localhost:*\"))\n";
-    }
-    let mut command = Command::new("/usr/bin/sandbox-exec");
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut profile = PROFILE.to_string();
+        if super::relay::dev() {
+            profile += "(allow network-outbound (remote ip \"localhost:*\"))\n";
+        }
+        let mut command = Command::new("/usr/bin/sandbox-exec");
+        command
+            .arg("-D")
+            .arg(format!("GATEWAY={}", program.display()))
+            .args(["-p", &profile])
+            .arg(&program);
+        command
+    };
+    #[cfg(not(target_os = "macos"))]
+    let mut command = Command::new(&program);
     command
-        .arg("-D")
-        .arg(format!("GATEWAY={}", program.display()))
-        .args(["-p", &profile])
-        .arg(&program)
         .env_clear()
         .stdin(Stdio::null())
         .stdout(Stdio::null());
@@ -103,7 +112,40 @@ pub(super) fn start(data: &Path, public: &[u8]) -> io::Result<Gateway> {
             Ok(())
         })
     };
-    let child = command.spawn()?;
+    // The gateway refuses to start without its rules; this says why before it is tried [D132].
+    #[cfg(target_os = "linux")]
+    {
+        let abi = unsafe {
+            libc::syscall(
+                libc::SYS_landlock_create_ruleset,
+                std::ptr::null::<u8>(),
+                0,
+                1,
+            )
+        };
+        if abi < 4 {
+            return Err(io::Error::other(
+                "Phone access needs Linux 6.7 or later on this computer.",
+            ));
+        }
+        if super::relay::dev() {
+            command.env("BRIGADIER_RELAY_DEV", "1");
+        }
+    }
+    let mut child = command.spawn()?;
+    // Ours no more: a gateway that ends reads as the pair's end at once.
+    drop(theirs);
+    // Its first byte says it is confined and running; without it, it is ended here [D132].
+    let mut ready = [0];
+    ours.set_read_timeout(Some(STUCK))?;
+    if (&ours).read_exact(&mut ready).is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(io::Error::other(
+            "The phone gateway couldn't confine itself, so it didn't start.",
+        ));
+    }
+    ours.set_read_timeout(None)?;
     let bonjour = bonjour::register(port, &bonjour::txt(public, false))?;
     let out = ours.try_clone()?;
     out.set_write_timeout(Some(STUCK))?;
