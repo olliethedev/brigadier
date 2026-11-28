@@ -6,6 +6,7 @@ import { cx } from "../components/cx";
 import { Input } from "../components/input";
 import { SettingsRow } from "../components/settings-row";
 import { run } from "../onboarding/api";
+import { MAC } from "../onboarding/parts";
 import { useSave } from "./general";
 
 const STATUS_MS = 2000;
@@ -38,7 +39,7 @@ export function LicenceRows({ offline }: { offline: boolean }) {
       </SettingsRow>
     );
   }
-  const description = state === "expired" ? LICENCE_WORDS.expired : `${LICENCE_WORDS[state]} · ${LICENCE_WORDS.used(licence!)}`;
+  const description = state === "expired" ? LICENCE_WORDS.expired : `${LICENCE_WORDS[state]} · ${LICENCE_WORDS.used(licence!, MAC)}`;
   return (
     <SettingsRow label={LICENCE_WORDS.label} description={<span className={cx(state !== "active" && "text-warning")}>{description}</span>} error={error}>
       <Button variant="soft" size="sm" disabled={offline} onClick={() => send("remove")}>

@@ -311,6 +311,8 @@ export class Room extends DurableObject<Env> {
       const r = await asked.catch(() => ((this.licences = this.env.LICENCES.get(this.env.LICENCES.idFromName("all"))), null));
       // The computer keeps a removed key until it hears this, and sends the removal again until then.
       if (r && p.remove === true) this.mac()?.send(JSON.stringify({ t: "released", h }));
+      // A key refused for good is dropped by the computer, so its reconnects don't spend the room's tries.
+      if (r && n === this.asked && p.remove !== true && (r.error === "refused" || r.error === "full")) this.mac()?.send(JSON.stringify({ t: "refused", h, a: p.a }));
       if (n === this.asked) await this.hold(r?.licence ?? null, r ? r.error : "unreachable");
     }
     // Any other `t` is from a newer computer: ignored.

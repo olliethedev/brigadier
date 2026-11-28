@@ -11,7 +11,7 @@ export const LICENCE_WORDS = {
   active: "Unlimited",
   past_due: "Unlimited · the last payment didn't go through",
   expired: "Brigadier Relay has ended. The monthly limit is back.",
-  used: (l: Licence, mac?: boolean) => `On ${l.used} of ${l.of} computers, ${thisMac(mac)} included`,
+  used: (l: Licence, mac?: boolean) => `${l.used > 1 ? `${thisMac(mac)} and ${l.used - 1} more` : `${thisMac(mac)} only`} · ${l.used} of ${l.of} computers`,
   field: "Licence key",
   enter: "Enter licence key",
   remove: "Remove",

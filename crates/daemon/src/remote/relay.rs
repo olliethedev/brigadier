@@ -51,6 +51,10 @@ pub(super) struct Relay {
     licence_sent: Option<Instant>,
     /// The hash of a key the room says it has let go, from its `released`.
     removed: Option<String>,
+    /// A key the room refused for good, by hash, and the claim it answers: dropped here unless a
+    /// later claim (numbered from the clock, so none repeats after a restart) went out since.
+    refused: Option<(String, u64)>,
+    attempt: u64,
     /// Kept across reconnects, so a removal made while away still goes out.
     sent: Lists,
 }
@@ -246,11 +250,13 @@ pub(super) fn pass(s: &mut State, data: &Path) {
     }
     let sent = std::mem::take(&mut s.relay.sent);
     let fresh = std::mem::take(&mut s.relay.fresh);
-    // A removal is kept until the room says it let that key go.
-    if let Some(gone) = s.relay.removed.take()
-        && read_key(data, OFF).is_some_and(|k| hash(k.as_bytes()) == gone)
-    {
-        let _ = remove(&data.join(OFF));
+    // A removal is kept until the room says it let that key go; a key goes when the room refused
+    // its latest claim.
+    let refused = (s.relay.refused.take()).filter(|r| r.1 == s.relay.attempt);
+    for (gone, file) in [(s.relay.removed.take(), OFF), (refused.map(|r| r.0), ON)] {
+        if gone.is_some_and(|g| read_key(data, file).is_some_and(|k| hash(k.as_bytes()) == g)) {
+            let _ = remove(&data.join(file));
+        }
     }
     // At every `ready` and daily: a removal not yet taken goes again, the room's state lapses a
     // week after its last check, and a place freed on the key is taken again.
@@ -337,6 +343,9 @@ pub(super) fn from_relay(s: &mut State, bytes: &[u8]) {
         Some("usage") => s.relay.usage = Some(frame),
         Some("licence") => s.relay.licence = Some(frame),
         Some("released") => s.relay.removed = frame["h"].as_str().map(String::from),
+        Some("refused") => {
+            s.relay.refused = (frame["h"].as_str().map(String::from)).zip(frame["a"].as_u64())
+        }
         // A replaced attempt's end, crossing the newer URL on its way: not this one's.
         Some("closed") if frame["n"].as_u64() != Some(s.relay.named) => {}
         Some("closed") => {
@@ -430,12 +439,19 @@ pub(super) fn licensed(data: &Path) -> bool {
     data.join(ON).exists() || data.join(OFF).exists()
 }
 
-fn send_licence(s: &State, data: &Path) {
+fn send_licence(s: &mut State, data: &Path) {
     if let Some(key) = read_key(data, OFF) {
         control(s, &json!({"t": "licence", "key": key, "remove": true}));
     }
     if let Some(key) = read_key(data, ON) {
-        control(s, &json!({"t": "licence", "key": key}));
+        let ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
+        s.relay.attempt = (s.relay.attempt + 1).max(ms as u64);
+        control(
+            s,
+            &json!({"t": "licence", "key": key, "a": s.relay.attempt}),
+        );
     }
 }
 
