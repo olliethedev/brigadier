@@ -1,7 +1,7 @@
 // The paired Macs as the desktop's Settings › Connections lists its devices (settings/connections.tsx,
 // connections-device.tsx, parts.tsx SettingsPage, components/settings-card.tsx): the page's title with Add at its end,
 // then one card, a row each, hairlines between.
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { pausedLine } from "../../../app/shared/away";
 import { CONNECTION_WORDS, sentAt } from "../../../app/shared/words";
 import type { Mac } from "../../modules/link";
@@ -28,6 +28,8 @@ export function Macs({ macs, status, onConnect, onForget, onAdd }: {
   onForget: (mac: Mac) => void;
   onAdd: () => void;
 }) {
+  // The words' share of a row grows with the text size, so a large one puts the buttons under them, not a word in half.
+  const words = { minWidth: `${Math.min(100, 35 * useWindowDimensions().fontScale)}%` } as const;
   return (
     <ScrollView style={st.page} contentContainerStyle={st.column} contentInsetAdjustmentBehavior="automatic">
       <View style={st.header}>
@@ -39,7 +41,7 @@ export function Macs({ macs, status, onConnect, onForget, onAdd }: {
           const s = status[mac.pk] ?? "cancelled";
           return (
             <View key={mac.pk} style={st.row}>
-              <View style={st.rowText}>
+              <View style={[st.rowText, words]}>
                 <Text style={st.rowTitle}>{mac.name}</Text>
                 {/* Paused: the desktop's Away from home notice, its row's description in warning. */}
                 <Text style={[st.rowLine, typeof s === "object" && "paused" in s && st.warning]}>{said(s, mac.name)}</Text>
