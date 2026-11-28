@@ -134,7 +134,7 @@ pub(super) fn remove(path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// The relay key, made the first time a relay is chosen; never while none is.
+/// The relay key, made the first time a relay or a push needs it.
 fn key(data: &Path) -> std::io::Result<SigningKey> {
     let path = data.join("remote/relay-key");
     match fs::read(&path) {

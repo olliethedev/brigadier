@@ -6,12 +6,16 @@ import Security
 /// Curve25519_SHA256_ChachaPoly to the key N, info "brigadier/push/v1" + the device id. Shared by the app, which makes
 /// N, and the notification extension, which opens each push; only Apple's CryptoKit (D74).
 struct Sealed {
-    /// The session's title, its kind ("needs", "done" or "failed"), its id and the Mac's counter.
+    /// The session's title, its kind ("needs", "done" or "failed"), its id, the Mac's counter and the Mac's id.
     struct Note: Decodable {
         let t: String
         let k: String
         let s: String
         let n: UInt64
+        let m: String?
+
+        /// Where its counter is kept: one per device and computer, as each computer counts on its own clock.
+        func slot(_ device: String) -> String { m.map { "\(device)/\($0)" } ?? device }
     }
 
     let key: Curve25519.KeyAgreement.PrivateKey
@@ -65,18 +69,20 @@ struct Sealed {
         return key
     }
 
-    /// Whether `n` is above the highest counter opened for `device`, which it then becomes: a push seen before,
-    /// replayed by anyone on the way, is not shown again.
-    static func newer(_ n: UInt64, device: String, seen: inout [String: UInt64]) -> Bool {
-        guard n > seen[device, default: 0] else { return false }
-        seen[device] = n
+    /// Whether `n` is above the highest counter opened in `slot`, which it then becomes: a push seen before,
+    /// replayed by anyone on the way, is not shown again. A slot new to this phone starts at `floor`'s, the one
+    /// counter per device kept before each computer had its own.
+    static func newer(_ n: UInt64, slot: String, floor: String, seen: inout [String: UInt64]) -> Bool {
+        guard n > seen[slot] ?? seen[floor] ?? 0 else { return false }
+        seen[slot] = n
         return true
     }
 
     /// `newer` against the counters kept beside N; not kept, the push counts as seen.
-    static func fresh(_ n: UInt64, device: String) -> Bool {
+    static func fresh(_ note: Note, device: String) -> Bool {
         var seen = read("push-seen").flatMap { try? JSONDecoder().decode([String: UInt64].self, from: $0) } ?? [:]
-        return newer(n, device: device, seen: &seen) && (try? write("push-seen", JSONEncoder().encode(seen))) != nil
+        return newer(note.n, slot: note.slot(device), floor: device, seen: &seen)
+            && (try? write("push-seen", JSONEncoder().encode(seen))) != nil
     }
 
     /// `e`, the encapsulated key (32 bytes) then the ciphertext, opened to its note. CryptoKit's HPKE starts at iOS 17.

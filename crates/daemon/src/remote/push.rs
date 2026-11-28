@@ -1,6 +1,6 @@
 //! Push (remote design §4 "Push", step 2): a row's new notice goes to each paired phone that sent
 //! its `push` row, sealed with HPKE to the phone's notification key `N`, so Apple and the relay
-//! see only the fixed "Your Mac needs you". Push has its own switch (`data/remote/push`) and its
+//! see only the fixed "Your computer needs you". Push has its own switch (`data/remote/push`) and its
 //! own socket to the hosted push sender per notification, apart from the relay's: with the relay
 //! off, notifications still go (D101 a); with Allow connections off, nothing does.
 
@@ -124,6 +124,10 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
     let (Ok(all), Some(sender)) = (devices::list(data), sender()) else {
         return;
     };
+    // Which computer counted it: a phone paired with several keeps a counter for each.
+    let mac = devices::mac_key(data).map_or(String::new(), |(_, public)| {
+        devices::id_of(&public)[..16].into()
+    });
     for row in &new {
         let id = row["id"].as_str().unwrap_or("");
         let kind = match row["notice"]["kind"].as_str() {
@@ -137,7 +141,8 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
             .chars()
             .take(TITLE)
             .collect();
-        let note = json!({"t": title, "k": kind, "s": id, "n": counter(data)}).to_string();
+        let note =
+            json!({"t": title, "k": kind, "s": id, "n": counter(data), "m": mac}).to_string();
         for d in &all {
             let (Some(n), Some(token)) = (d["push"]["n"].as_str(), d["push"]["token"].as_str())
             else {
