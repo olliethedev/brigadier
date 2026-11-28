@@ -118,8 +118,8 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
             copy("query", &text)?;
             &["before", "after", "n", "limit", "query"]
         }
-        // The `@` menu: chats, workers, tabs, notes and plugins. Its file and folder results are
-        // taken out of the reply (`bridge`): inside the project from step 2, outside power (e).
+        // The `@` menu: chats, workers, tabs, notes, plugins, and the checkout's files and folders
+        // as git lists them; any other path is taken out of the reply (`bridge`).
         "mention" => {
             copy("q", &text)?;
             &["q", "owner"]
@@ -208,8 +208,8 @@ impl<'a> Flags<'a> {
 }
 
 /// `--parts` (design §4.1 "The parts rule"): plain text, mentions of a visible chat, a note, a
-/// worker of `session`, a tab or a plugin, images and pastes by attachment id, command chips.
-/// A file or folder mention carries a Mac path: refused (power (e), step 2).
+/// worker of `session`, a tab or a plugin, a file or folder in its checkout, images and pastes by
+/// attachment id, command chips.
 pub(super) fn parts(cx: &Ctx, session: Option<&str>, raw: &str) -> Result<(), Fail> {
     let parts = json_of(raw)?;
     if parts.is_null() {
@@ -222,6 +222,9 @@ pub(super) fn parts(cx: &Ctx, session: Option<&str>, raw: &str) -> Result<(), Fa
             (Some("mention"), Some("chat")) => drop(cx.visible(id)?),
             (Some("mention"), Some("worker")) => cx.worker_of(id, session.ok_or(REFUSED)?)?,
             (Some("mention"), Some("note" | "tab" | "plugin")) => {}
+            // A path in the session's checkout, as its `@` menu gives it: the agent's own folder.
+            (Some("mention"), Some("file" | "folder"))
+                if part["label"] == id && super::rows::inside(id).is_ok() => {}
             (Some("image" | "paste"), _) => plain(part["attachmentId"].as_str().ok_or(REFUSED)?)?,
             (Some("command"), _) => {}
             _ => return Err(REFUSED),

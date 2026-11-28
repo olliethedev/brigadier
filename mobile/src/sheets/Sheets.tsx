@@ -1,4 +1,4 @@
-// The open thread's sheets, one at a time: from the header's ⋯ (changes, notes, background, plan, fork from the latest
+// The open thread's sheets, one at a time: from the header's ⋯ (changes, files, notes, background, plan, fork from the latest
 // answer, rewind to a message), a `!` command's row (its output) or a reply's file (it, read only). A held message selects its
 // text, so nothing hangs on that.
 import { useState, useSyncExternalStore } from "react";
@@ -7,7 +7,7 @@ import type { Draft } from "../../../app/shared/draft";
 import { store } from "../../../app/shared/store";
 import { NOTE_WORDS } from "../../../app/shared/notes";
 import { failure } from "../../../app/shared/session/run";
-import { BranchAlt, Compare, EditPencil, StickyNote, Tasks } from "../../../app/ui/src/icons";
+import { BranchAlt, Compare, EditPencil, Folder, StickyNote, Tasks } from "../../../app/ui/src/icons";
 import { Confirm } from "../act/Confirm";
 import { newId } from "../compose/state";
 import { Clock } from "../../../app/ui/src/landing/icons";
@@ -17,6 +17,7 @@ import { macNow } from "../link";
 import { type Lost, lostRewinds, Rewind } from "../rewind/Rewind";
 import { Background } from "./Background";
 import { Changes, type File, FileSheet } from "./Changes";
+import { Files } from "./Files";
 import { Notes } from "./Notes";
 import { Plan } from "./Plan";
 import { MenuItem, MenuLabel, MenuSeparator, MenuSheet } from "./Sheet";
@@ -27,6 +28,7 @@ type Open =
   | { kind: "file"; path: string; shut?: boolean }
   | { kind: "notes"; note?: string }
   | { kind: "note-chat"; note: string; name: string; chat: string }
+  | { kind: "files"; file?: string }
   | { kind: "background" | "plan" }
   | { kind: "shell"; cmd: string; command: string }
   | { kind: "rewind"; cid: string; text: string; draft?: Draft | null; lost?: Lost }
@@ -67,6 +69,7 @@ function SessionMenu({ id, rewinds }: { id: string; rewinds: boolean }) {
       ) : (
         <>
           <MenuItem icon={<Compare className={ICON} />} title="Changes" onPress={() => go({ kind: "changes" })} />
+          <MenuItem icon={<Folder className={ICON} />} title="Files" onPress={() => go({ kind: "files" })} />
           <MenuItem icon={<StickyNote className={ICON} />} title="Notes" onPress={() => go({ kind: "notes" })} />
           <MenuItem icon={<Clock className={ICON} />} title="Background" onPress={() => go({ kind: "background" })} />
           <MenuItem icon={<Tasks className={ICON} />} title="Plan" onPress={() => go({ kind: "plan" })} />
@@ -109,6 +112,8 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
           }}
         />
       );
+    case "files":
+      return <Files id={id} file={open.file} onClose={close} />;
     case "background":
       return <Background id={id} onClose={close} />;
     case "plan":

@@ -106,11 +106,16 @@ fn pump(mut from: UnixStream, id: u32, n: u64) {
     }
 }
 
-/// An `@` menu reply without its file and folder results: Mac paths (§4.1, power (e)).
+/// An `@` menu reply with only the file and folder results inside the session's checkout, as
+/// git lists it: never a Mac path (§4.1, power (e)).
 fn no_paths(frame: &mut Value) {
     match frame {
         Value::Array(items) => {
-            items.retain(|i| !matches!(i["type"].as_str(), Some("file" | "folder")));
+            items.retain(|i| {
+                let path = |k: &str| i[k].as_str().filter(|p| super::rows::inside(p).is_ok());
+                !matches!(i["type"].as_str(), Some("file" | "folder"))
+                    || path("id").is_some() && path("id") == path("label")
+            });
             items.iter_mut().for_each(no_paths);
         }
         Value::Object(map) => map.values_mut().for_each(no_paths),

@@ -34,7 +34,7 @@ fn reference(r: &str) -> Result<(), Fail> {
 }
 
 /// A path inside a checkout, as its repository names it: relative, never going up.
-fn inside(path: &str) -> Result<(), Fail> {
+pub(super) fn inside(path: &str) -> Result<(), Fail> {
     let p = Path::new(path);
     let down = p
         .components()
@@ -191,6 +191,10 @@ pub(super) fn found(data: &Path, device: &str, frame: &mut Value) {
         }
         true
     });
+}
+
+fn folder_chat(cx: &Ctx, id: &str) -> bool {
+    brigadier_core::load(cx.data, id).is_ok_and(|s| brigadier_core::folder::chat(&s))
 }
 
 /// A known project's local branches, read as `projects branches` reads them.
@@ -358,6 +362,15 @@ pub(super) fn row(
             cx.visible(session)?;
             match (a(2)?, n) {
                 ("status" | "truth" | "since", 3) => {}
+                // The Files tree and its filename search, from git's listing alone (`--listed`: what
+                // it ignores left out, D115). A folder chat's stay the Mac's: a repo it hasn't claimed
+                // is the project's own folder.
+                ("files", 3) | ("find", 4) if target == session && !folder_chat(cx, session) => {
+                    args.get(3).map(|q| words(q)).transpose()?;
+                    if n == 3 {
+                        args.push("--listed".into());
+                    }
+                }
                 ("review", 4) => reference(a(3)?)?,
                 ("review-file", 5 | 6) if a(3)? != "last" => {
                     reference(a(3)?)?;

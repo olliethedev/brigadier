@@ -1,0 +1,80 @@
+// A checkout's files as both apps' Files show them [D1002]: the listing Rust sends (git's), and the tree it makes, a
+// folder chat's repos each one folder however deep [D776]. Data and its rules only; each app draws its own.
+
+/** How a changed file differs from git's last commit. */
+export type FileStatus = "modified" | "added" | "deleted" | "renamed" | "copied" | "typeChanged" | "untracked" | "conflicted";
+
+/** A checkout's files as git lists them, capped; what it ignores ("dist/" a folder) is listed apart. */
+export type FileList = { files: string[]; truncated: boolean; ignored: string[]; /** A folder chat's repos, its top folders, each one's files under its name: only those asked for are read [D776]. */ repos?: string[] };
+
+/** Change marks, worked out in Rust: each changed file's status, and each folder's most severe one. */
+export type ChangeMarks = { files: Record<string, FileStatus>; folders: Record<string, FileStatus> };
+
+/** One entry of an ignored folder, read from disk when it's opened. */
+export type FolderEntry = { name: string; folder: boolean };
+
+/** Files' own words, as the desktop's tree says them. */
+export const FILES_WORDS = {
+  filter: "Filter files…",
+  none: "No files",
+  noMatch: "No matching files",
+  couldntList: (error: string) => `Couldn't list the files: ${error}`,
+  truncated: (n: number) => `Only the first ${n.toLocaleString()} files are listed. Search to find the others.`,
+};
+
+export const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+export const dirName = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+
+/** A file the image viewer shows rather than the code view, by its name, as Rust's own `is_image`. */
+export const IMAGE_FILE = /\.(png|jpe?g|gif|webp)$/i;
+
+export type Folder = { folders: Map<string, Folder>; files: string[]; ignored: boolean };
+export type Tree = { root: Folder; ignoredFiles: ReadonlySet<string>; /** A folder chat's: its repos top, in Rust's order. */ repos: boolean };
+
+/** `path`'s folder; a folder chat's repo is one folder however deep, its whole name a top row [D776]. */
+export function folderIn(root: Folder, path: string, repos: readonly string[] = []): Folder {
+  let folder = root;
+  const repo = repos.find((each) => path === each || path.startsWith(`${each}/`));
+  const parts = repo ? [repo, ...path.slice(repo.length + 1).split("/").filter(Boolean)] : path.split("/");
+  for (const part of parts) {
+    let next = folder.folders.get(part);
+    if (!next) folder.folders.set(part, (next = { folders: new Map(), files: [], ignored: false }));
+    folder = next;
+  }
+  return folder;
+}
+
+/** The tree of the listed files, the ones deleted from the index too, and what the opened ignored folders hold. */
+export function buildTree(list: FileList, marks: ChangeMarks, loaded: Readonly<Record<string, FolderEntry[]>>): Tree {
+  const root: Folder = { folders: new Map(), files: [], ignored: false };
+  const folderAt = (path: string) => folderIn(root, path, list.repos);
+  const listed = new Set(list.files);
+  const add = (path: string) => {
+    const slash = path.lastIndexOf("/");
+    (slash < 0 ? root : folderAt(path.slice(0, slash))).files.push(path);
+  };
+  for (const repo of list.repos ?? []) folderAt(repo);
+  for (const path of list.files) add(path);
+  for (const [path, status] of Object.entries(marks.files)) if (status === "deleted" && !listed.has(path)) add(path);
+  const ignoredFiles = new Set<string>();
+  for (const entry of list.ignored) {
+    if (entry.endsWith("/")) folderAt(entry.slice(0, -1)).ignored = true;
+    else {
+      ignoredFiles.add(entry);
+      add(entry);
+    }
+  }
+  // In order, so a folder is there before what it holds. (`sort`: the iPhone's Hermes has no `toSorted`.)
+  for (const [path, entries] of Object.entries(loaded).sort(([a], [b]) => a.length - b.length)) {
+    const node = folderAt(path);
+    for (const entry of entries) {
+      const child = `${path}/${entry.name}`;
+      if (entry.folder) folderAt(child).ignored = true;
+      else if (!node.files.includes(child)) {
+        ignoredFiles.add(child);
+        node.files.push(child);
+      }
+    }
+  }
+  return { root, ignoredFiles, repos: Boolean(list.repos) };
+}

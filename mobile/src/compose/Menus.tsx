@@ -135,8 +135,8 @@ export function Mentions({ id, query, onPick, onDirect }: { id: string; query: s
     }
   }, [query]);
   const answered = found?.query === query;
-  // The Mac takes file and folder results out (a Mac path the phone may not send); Message directly only where it goes.
-  const groups = (found?.groups ?? []).map((group) => ({ ...group, items: group.items.filter((item) => item.type !== "file" && item.type !== "folder" && (item.type !== "direct" || onDirect)) }));
+  // Files and folders are the session's checkout's, as git lists them (the Mac keeps out any other); Message directly only where it goes.
+  const groups = (found?.groups ?? []).map((group) => ({ ...group, items: group.items.filter((item) => item.type !== "direct" || onDirect) }));
   const empty = groups.every((group) => group.items.length === 0 && !group.note);
   return (
     <Panel>

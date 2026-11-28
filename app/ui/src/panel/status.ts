@@ -1,6 +1,8 @@
 /* How a changed file differs from git's last commit, shared by Source, the Files tree and Search (the old sourceStatus.ts). */
 
-export type FileStatus = "modified" | "added" | "deleted" | "renamed" | "copied" | "typeChanged" | "untracked" | "conflicted";
+import type { FileStatus } from "../../../shared/files";
+
+export type { FileStatus };
 
 /** Each status as a letter in its colour. */
 export const LETTERS: Record<FileStatus, { letter: string; label: string; className: string }> = {

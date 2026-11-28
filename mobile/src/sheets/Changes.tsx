@@ -3,7 +3,7 @@
 // opened to its diff. Rust sends each side whole and where its hunks sit; the lines of a hunk are matched here.
 // A line tapped takes a comment to the agent (Comments.tsx). Phone-only: one file shows at a time, its header taking
 // it back to the list; no Open in or diff options.
-// And a file a reply names, read whole (FileSheet), as the desktop's preview tab.
+// And a file a reply names or Files opens, read whole (FileSheet, FileBody), as the desktop's preview tab.
 import { Fragment, useEffect, useState, useSyncExternalStore } from "react";
 import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { type CommentRange, newComment } from "../../../app/shared/chips";
@@ -13,7 +13,9 @@ import { ChevronDown, ChevronLeft, Dot, Spinner } from "../../../app/ui/src/icon
 import { FileIcon } from "../../../app/ui/src/icons/file-types";
 import { Spin, usePulse } from "../compose/motion";
 import { forMac } from "../compose/state";
+import { baseName, IMAGE_FILE } from "../../../app/shared/files";
 import { CodeBlock } from "../thread/Code";
+import { forgetImage, ThreadImage } from "../thread/Image";
 import { color, mono, radius, space, spacing, text, touch } from "../theme";
 import { CommentBox, CommentNote } from "./Comments";
 import { MenuSheet, Sheet, st as sheet } from "./Sheet";
@@ -159,28 +161,39 @@ function FileView({ id, scope, review, file, onBack }: { id: string; scope: Scop
   );
 }
 
-/** A file an answer names, read only as the Mac has it now: its uncommitted side, whole, in the reply's code block.
- * One `review-file` wouldn't read as that same file (`shut`: a plain folder, a worker's edit folder) only says so. */
+/** A file an answer names, read whole (FileBody) in a sheet of its own. */
 export function FileSheet({ id, path, shut, onClose }: { id: string; path: string; shut?: boolean; onClose: () => void }) {
+  return (
+    <Sheet title={baseName(path)} description={path} onClose={onClose}>
+      <FileBody id={id} path={path} shut={shut} />
+    </Sheet>
+  );
+}
+
+/** A checkout file read only as the Mac has it now: an image as its viewer shows it (`attach … view`, its copy in the
+ * session's `viewed/`), any other its uncommitted side, whole, in the reply's code block. One `review-file` wouldn't
+ * read as that same file (`shut`: a plain folder, a worker's edit folder) only says so. */
+export function FileBody({ id, path, shut }: { id: string; path: string; shut?: boolean }) {
   const { run } = forMac();
-  const [got, setGot] = useState<{ code?: string; error?: string } | null>(shut ? { error: "This file opens only on the Mac." } : null);
+  const [got, setGot] = useState<{ code?: string; image?: string; error?: string } | null>(shut ? { error: "This file opens only on the Mac." } : null);
   useEffect(() => {
     if (shut) return;
-    void run(["source", id, "review-file", "uncommitted", path]).then((reply) =>
-      setGot(!reply.ok ? { error: failure(reply) } : reply.contents.error ? { error: String(reply.contents.error) } : { code: String(reply.contents.after) }),
-    );
+    let live = true;
+    const read = IMAGE_FILE.test(path)
+      ? run(["attach", id, "view", path]).then((reply) => (reply.ok ? (forgetImage(id, reply.id), { image: String(reply.id) }) : { error: failure(reply) }))
+      : run(["source", id, "review-file", "uncommitted", path]).then((reply) => (!reply.ok ? { error: failure(reply) } : reply.contents.error ? { error: String(reply.contents.error) } : { code: String(reply.contents.after) }));
+    void read.then((next) => live && setGot(next));
+    return () => void (live = false);
   }, [id, path, shut]);
-  const name = path.slice(path.lastIndexOf("/") + 1);
-  return (
-    <Sheet title={name} description={path} onClose={onClose}>
-      {got?.code !== undefined ? (
-        <CodeBlock code={got.code.replace(/\n$/, "")} language={name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : ""} keep={`file:${path}`} live={false} />
-      ) : got ? (
-        <Text accessibilityRole="alert" style={st.error}>{got.error}</Text>
-      ) : (
-        <Spin><Spinner className="size-icon-sm text-muted-foreground" /></Spin>
-      )}
-    </Sheet>
+  const name = baseName(path);
+  return got?.image ? (
+    <ThreadImage owner={id} attachment={got.image} label={path} style={st.image} whole />
+  ) : got?.code !== undefined ? (
+    <CodeBlock code={got.code.replace(/\n$/, "")} language={name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : ""} keep={`file:${path}`} live={false} />
+  ) : got ? (
+    <Text accessibilityRole="alert" style={st.error}>{got.error}</Text>
+  ) : (
+    <Spin><Spinner className="size-icon-sm text-muted-foreground" /></Spin>
   );
 }
 
@@ -277,6 +290,7 @@ const st = StyleSheet.create({
   trigger: { flexDirection: "row", alignItems: "center", height: spacing.controlXs, gap: space(1), paddingHorizontal: space(1.5), borderRadius: radius.control },
   triggerText: { ...text.sm, color: color.mutedForeground },
   error: { ...text.sm, lineHeight: space(5.25), color: color.destructive },
+  image: { width: "100%", aspectRatio: 4 / 3, borderRadius: radius.surface },
   listError: { paddingHorizontal: space(4), paddingVertical: space(3) },
   empty: { ...text.sm, color: color.quietForeground, paddingVertical: space(8), textAlign: "center" },
   brief: { gap: space(1), paddingHorizontal: space(3), paddingVertical: space(2.5), borderBottomWidth: 1, borderBottomColor: color.divider, backgroundColor: color.fillFaint },
