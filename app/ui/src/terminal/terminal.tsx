@@ -157,7 +157,7 @@ export function TerminalPane({ id, ended, onRestart, onGone, active = true }: { 
 
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-terminal-background">
-      <div className={`relative min-h-0 flex-1 ${daemon ? "" : "opacity-disabled"}`}>
+      <div className={`relative min-h-0 flex-1 overflow-hidden ${daemon ? "" : "opacity-disabled"}`}>
         <div ref={host} className="absolute inset-0 px-3 font-mono text-xs" />
         {(state.is === "closed" || state.is === "error") && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-terminal-background text-sm">
