@@ -1,9 +1,10 @@
 //! What a pass stores of each session as it reads it: its text, fold and title together.
 
 use super::{Entry, Row, row};
-use brigadier_core as core;
+use brigadier_core::{self as core, Folded};
 use rusqlite::{Connection, params};
 use std::path::Path;
+use std::sync::Arc;
 
 /// A replaced log's old text and the stored fold past it go together, so a stop between keeps
 /// neither.
@@ -51,7 +52,7 @@ pub(super) fn fold_into(
     let mut title = e.title.clone();
     let mut rewound = false;
     let mut summary = (e.done.fold.turns.first()).is_some_and(|t| t.origin == "summary");
-    let folded = core::fold_from(dir, e.done.clone(), |item| {
+    let folded = core::fold_from(dir, Folded::clone(&e.done), |item| {
         rewound |= item["kind"] == "note" && item["event"] == "rewound";
         let skip = core::archive::summary(item, &mut summary);
         let entry = core::archive::entry(item, core::archive::at(item));
@@ -81,6 +82,7 @@ pub(super) fn fold_into(
                 params![id, title, blob],
             )?;
             tx.commit()?;
+            let f = Arc::new(f);
             // For this process's later reads; a one-shot rebuild has none.
             if keep {
                 core::keep(dir, &f);

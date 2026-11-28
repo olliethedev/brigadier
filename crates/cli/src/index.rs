@@ -18,6 +18,7 @@ pub use search::search;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{fs, io};
 use store::{fold_into, reset};
@@ -43,8 +44,8 @@ pub(crate) fn db_err(e: rusqlite::Error) -> io::Error {
 
 #[derive(Default)]
 struct Entry {
-    /// The last clean fold, the one stored and resumed from.
-    done: Folded,
+    /// The last clean fold, the one stored and resumed from, shared with core's kept one [O111].
+    done: Arc<Folded>,
     /// A fold past `done` that ended mid-line: good for status, never stored.
     ahead: Option<Folded>,
     title: String,
@@ -412,7 +413,7 @@ fn load(db: &Connection) -> rusqlite::Result<BTreeMap<String, Entry>> {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         let entry = Entry {
-            done,
+            done: Arc::new(done),
             title,
             ..Default::default()
         };
