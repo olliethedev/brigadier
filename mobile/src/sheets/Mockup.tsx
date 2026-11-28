@@ -48,7 +48,7 @@ export function Mockup({ worker, onClose }: { worker: string; onClose: () => voi
               <View key={variant.letter} style={css.variant}>
                 <Text style={st.heading}>{`${variant.letter}${variant.name ? ` · ${variant.name}` : ""}${picked ? " · Picked" : ""}`}</Text>
                 {variant.why ? <Text style={st.muted}>{variant.why}</Text> : null}
-                {at ? <ThreadImage owner={at[1]} attachment={at[2]} label={`${variant.letter} ${variant.name}`} style={css.shot} whole /> : <Text style={st.note}>{variant.name ? `No screenshot: it shows on your ${macWord(isMac())}.` : "Drawing…"}</Text>}
+                {at ? <ThreadImage owner={at[1]} attachment={at[2]} rev={variant.shot ?? ""} label={`${variant.letter} ${variant.name}`} style={css.shot} whole /> : <Text style={st.note}>{variant.name ? `No screenshot: it shows on your ${macWord(isMac())}.` : "Drawing…"}</Text>}
               </View>
             );
           })}

@@ -17,11 +17,12 @@ function toBase64(b: Uint8Array): string {
 
 // shortcut: every image read this run stays in memory as a data URI; fine for a thread's few, upgrade to a file cache if threads hold many.
 const read = new Map<string, Promise<string | null>>();
+// Ids are each Mac's own: one Mac's image never stands in for another's; `rev`, a redrawn one under the same id.
+const keyOf = (owner: string, attachment: string, rev = "") => `${macNow()}\n${owner}\n${attachment}\n${rev}`;
 
 /** The image's bytes as a data URI, or null when the Mac hasn't it (or the stream ended: tried again next time). */
-export function imageUri(owner: string, attachment: string, mime = "image/png"): Promise<string | null> {
-  // Ids are each Mac's own: one Mac's image never stands in for another's.
-  const key = `${macNow()}\n${owner}\n${attachment}`;
+export function imageUri(owner: string, attachment: string, mime = "image/png", rev = ""): Promise<string | null> {
+  const key = keyOf(owner, attachment, rev);
   const had = read.get(key);
   if (had) return had;
   const going = (async () => {
@@ -47,10 +48,10 @@ export function imageUri(owner: string, attachment: string, mime = "image/png"):
 }
 
 /** Read again next time: a viewed image's id is its path's, and the file there may have changed since. */
-export const forgetImage = (owner: string, attachment: string) => void read.delete(`${macNow()}\n${owner}\n${attachment}`);
+export const forgetImage = (owner: string, attachment: string) => void read.delete(keyOf(owner, attachment));
 
 /** An image this phone sent the Mac (a picked photo), drawn from its own bytes rather than read back. */
-export const keepImage = (owner: string, attachment: string, uri: string) => void read.set(`${macNow()}\n${owner}\n${attachment}`, Promise.resolve(uri));
+export const keepImage = (owner: string, attachment: string, uri: string) => void read.set(keyOf(owner, attachment), Promise.resolve(uri));
 
 /** Saves a data URI's image to Photos (add only), through a file in the app's cache that goes whatever happens. */
 async function saveToPhotos(uri: string) {
@@ -78,18 +79,18 @@ const offerSave = (uri: string) =>
   ActionSheetIOS.showActionSheetWithOptions({ options: ["Save to Photos", "Cancel"], cancelButtonIndex: 1 }, (at) => at === 0 && void saveToPhotos(uri));
 
 /** An image of the open thread's session (or `owner`'s), drawn once its bytes are in. */
-export function ThreadImage({ attachment, owner, mime, label, style, whole }: { attachment: string; owner?: string | null; mime?: string; label: string; style: StyleProp<ImageStyle>; /** Fitted whole in its box, not cropped to fill it. */ whole?: boolean }) {
+export function ThreadImage({ attachment, owner, mime, rev = "", label, style, whole }: { attachment: string; owner?: string | null; mime?: string; /** Its revision, when it is redrawn under the same id. */ rev?: string; label: string; style: StyleProp<ImageStyle>; /** Fitted whole in its box, not cropped to fill it. */ whole?: boolean }) {
   const open = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
   // Signed in again: a read that failed meanwhile is tried again.
   const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
   const from = owner ?? open;
   // The image drawn, by what it is: a lost stream keeps it; another image starts grey.
   const [got, setGot] = useState<{ key: string; uri: string | null }>({ key: "", uri: null });
-  const key = `${macNow()}\n${from}\n${attachment}`;
+  const key = keyOf(from ?? "", attachment, rev);
   const uri = got.key === key ? got.uri : null;
   useEffect(() => {
     let live = true;
-    if (from && ready && !uri) void imageUri(from, attachment, mime).then((read) => live && read && setGot({ key, uri: read }));
+    if (from && ready && !uri) void imageUri(from, attachment, mime, rev).then((read) => live && read && setGot({ key, uri: read }));
     return () => {
       live = false;
     };
