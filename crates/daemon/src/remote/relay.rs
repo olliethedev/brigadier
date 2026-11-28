@@ -66,7 +66,9 @@ pub(super) fn dev() -> bool {
 
 pub(super) fn fits(url: &str) -> bool {
     let plain = url.strip_prefix("ws://");
-    let ok = url.starts_with("wss://")
+    let ok = url
+        .strip_prefix("wss://")
+        .is_some_and(|host| !host.is_empty())
         || (dev() && plain.is_some_and(|rest| rest.starts_with("127.0.0.1:")));
     // It rides in the QR's fragment: nothing that would end a field there.
     ok && !url.contains(['&', '#', ' '])
@@ -99,7 +101,7 @@ pub(super) fn set(data: &Path, args: &[String]) -> Value {
             brigadier_core::write_atomic(&path, format!("own {}", wss(url)).as_bytes())
         }
         (Some("own"), Some(_)) => {
-            return json!({"ok": false, "error": "That isn't a wss:// address."});
+            return json!({"ok": false, "error": "That isn't a wss:// or https:// address."});
         }
         _ => return json!({"ok": false, "error": "usage: remote relay off|hosted|own <wss url>"}),
     };
@@ -116,11 +118,15 @@ pub(super) fn remove(path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Cloudflare shows a deployed relay's address as `https://`; the computer reaches it as `wss://`.
+/// Cloudflare shows a deployed relay's address as `https://` or bare (`name.account.workers.dev`);
+/// the computer reaches it as `wss://`.
 fn wss(url: &str) -> String {
     let url = url.trim();
-    url.strip_prefix("https://")
-        .map_or(url.into(), |rest| format!("wss://{rest}"))
+    match url.strip_prefix("https://") {
+        Some(rest) => format!("wss://{rest}"),
+        None if !url.contains("://") => format!("wss://{url}"),
+        None => url.into(),
+    }
 }
 
 /// The relay key, made the first time a relay is chosen; never while none is.

@@ -154,7 +154,7 @@ export function AwaySection({ relay, push, paired, load, offline }: { relay: Rel
                 if (url) ask(["own", url]);
               }}
             >
-              <Input aria-label="Your relay's address" placeholder="wss://….workers.dev" value={address} aria-invalid={Boolean(save.error) || undefined} onChange={(event) => setEdit(event.target.value)} />
+              <Input aria-label="Your relay's address" placeholder="https://….workers.dev" value={address} aria-invalid={Boolean(save.error) || undefined} onChange={(event) => setEdit(event.target.value)} />
               <Button type="submit" size="sm" disabled={!url || busy || offline || (relay.mode === "own" && url === relay.url)}>
                 Use
               </Button>
