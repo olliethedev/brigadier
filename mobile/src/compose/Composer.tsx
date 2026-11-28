@@ -389,7 +389,7 @@ export function Composer({ id }: { id: string }) {
             </View>
           ) : null}
           {/* The chips' own row after the files', as the desktop's session/composer.tsx tiles. */}
-          {panel.length > 0 ? <View style={st.tiles}>{panel.map((chip) => <ChipTile key={chip.id} chip={chip} />)}</View> : null}
+          {panel.length > 0 ? <View style={st.tiles}>{panel.map((chip) => <ChipTile key={chip.id} chip={chip} onRemove={() => waitingChips.drop(id, [chip.id])} />)}</View> : null}
           <Field words={words} chips={named$.current} shell={shell} placeholder={placeholder} night={night.now !== null} onChange={typed} onCursor={lookAt} />
           <View style={st.footer}>
             {shell ? (

@@ -7,15 +7,12 @@ import { TooltipIconButton } from "../components/icon-button";
 import { Kbd } from "../components/kbd";
 import { keysOf, matches } from "../shortcuts";
 import type { DiffComment } from "./types";
-import { commentAt } from "../../../shared/chips";
+import { COMMENT_WORDS, commentAt } from "../../../shared/chips";
 
 /**
  * Comments to the agent (D1040): select lines or press a line's +, write in the box under them, and the comment
  * becomes a chip above the composer with its excerpt. It stays marked on the diff until it's sent.
  */
-
-/** "line 19", "lines 29–31". */
-export const lineWords = (start: number, end: number) => (start === end ? `line ${start}` : `lines ${start}–${end}`);
 
 /** The box under the picked lines: Comment (⌘⏎) makes it a chip, Cancel (Esc) drops it. */
 export function CommentBox({
@@ -44,13 +41,13 @@ export function CommentBox({
   };
   return (
     <div data-slot="comment-box" className="m-2 flex max-w-110 flex-col gap-2 rounded-overlay bg-popover p-2 font-sans shadow-overlay ring ring-border">
-      <span className="px-1 text-xs text-muted-foreground">Comment on {lineWords(start, end)}</span>
+      <span className="px-1 text-xs text-muted-foreground">{COMMENT_WORDS.box(start, end)}</span>
       <textarea
         // oxlint-disable-next-line jsx-a11y/no-autofocus -- the box opens because the user asked to write in it
         autoFocus
         rows={2}
         value={text}
-        aria-label={`Comment on ${lineWords(start, end)}`}
+        aria-label={COMMENT_WORDS.box(start, end)}
         onChange={(event) => {
           setText(event.target.value);
           onText?.(event.target.value);
@@ -60,10 +57,10 @@ export function CommentBox({
       />
       <div className="flex items-center justify-end gap-1">
         <Button variant="ghost" size="xs" onClick={onCancel}>
-          Cancel
+          {COMMENT_WORDS.cancel}
         </Button>
         <Button size="xs" disabled={!text.trim()} onClick={submit}>
-          Comment <Kbd variant="chip">{keysOf("comment")[0]}</Kbd>
+          {COMMENT_WORDS.comment} <Kbd variant="chip">{keysOf("comment")[0]}</Kbd>
         </Button>
       </div>
     </div>
@@ -76,10 +73,10 @@ export function CommentNote({ comment, onRemove }: { comment: DiffComment; onRem
     <div data-slot="comment-note" className="m-2 flex max-w-110 items-start gap-2 rounded-control bg-fill px-2.5 py-2 font-sans text-sm">
       <Comment className="mt-0.5 size-icon-sm shrink-0 text-muted-foreground" />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="text-xs text-muted-foreground">You · {lineWords(comment.start, comment.end)}</span>
+        <span className="text-xs text-muted-foreground">{COMMENT_WORDS.mine(comment.start, comment.end)}</span>
         <span className="text-foreground">{comment.text}</span>
       </span>
-      <TooltipIconButton tooltip="Delete comment" size="icon-xs" onClick={onRemove}>
+      <TooltipIconButton tooltip={COMMENT_WORDS.delete} size="icon-xs" onClick={onRemove}>
         <Trash />
       </TooltipIconButton>
     </div>
@@ -101,7 +98,7 @@ export function CommentChip({ comment, onRemove }: { comment: DiffComment; onRem
           <span className="truncate font-mono">{comment.excerpt}</span>
         </span>
       }
-      remove={<TileRemove label="Remove comment" onClick={onRemove} />}
+      remove={<TileRemove label={COMMENT_WORDS.remove} onClick={onRemove} />}
     />
   );
 }

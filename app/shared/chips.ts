@@ -38,6 +38,43 @@ export const agentChipWords = (chip: AgentChip): { title: string; detail: string
 /** Where a diff comment is: "auth.ts:12" or "auth.ts:12–14". */
 export const commentAt = (comment: DiffComment) => `${comment.path.slice(comment.path.lastIndexOf("/") + 1)}:${comment.start === comment.end ? comment.start : `${comment.start}–${comment.end}`}`;
 
+/** "line 19", "lines 29–31". */
+export const commentLines = (start: number, end: number) => (start === end ? `line ${start}` : `lines ${start}–${end}`);
+
+/** The Review tab's comment words, for both apps. */
+export const COMMENT_WORDS = {
+  box: (start: number, end: number) => `Comment on ${commentLines(start, end)}`,
+  mine: (start: number, end: number) => `You · ${commentLines(start, end)}`,
+  comment: "Comment",
+  cancel: "Cancel",
+  delete: "Delete comment",
+  remove: "Remove comment",
+};
+
+/** The lines picked for a comment, one side's: a pick across both sides keeps its end's line. */
+export type CommentRange = { start: number; end: number; side?: "additions" | "deletions"; endSide?: "additions" | "deletions" };
+export const commentPick = (range: CommentRange): CommentRange => (range.endSide && range.endSide !== range.side ? { start: range.end, end: range.end, side: range.endSide } : range);
+
+/** A new comment on `range` of `path`, its excerpt the picked lines of that side's whole text. */
+export function newComment(path: string, range: CommentRange, sides: { before: string; after: string }, text: string): DiffComment {
+  const side = range.side ?? "additions";
+  const start = Math.min(range.start, range.end);
+  const end = Math.max(range.start, range.end);
+  const excerpt = (side === "additions" ? sides.after : sides.before).split("\n").slice(start - 1, end).join("\n");
+  return { id: crypto.randomUUID(), path, side, start, end, excerpt, text };
+}
+
+/** Each session's chip writes, one at a time and in order: the daemon runs each on its own thread. `written`: once those so far are in. */
+export function chipWrites(run: (args: string[]) => Promise<Record<string, any>>) {
+  const chains = new Map<string, Promise<Record<string, any>>>();
+  const tell = (session: string, args: string[]) => {
+    const next = (chains.get(session) ?? Promise.resolve({})).then(() => run(["chips", session, ...args]));
+    chains.set(session, next);
+    return next;
+  };
+  return { tell, written: (session: string) => chains.get(session) ?? Promise.resolve({}) };
+}
+
 /** Chips waiting again: those given back, then those a read held back (`held`) that a given-back message names in `ids`. */
 export const chipsBack = (given: readonly Chip[], held: readonly Chip[], ids: readonly string[]): Chip[] => [
   ...given,

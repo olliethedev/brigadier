@@ -17,7 +17,7 @@ import { HOME } from "../shell/tab-store";
 
 export type { Chip } from "../../../shared/chips";
 export { withChips } from "../../../shared/chips";
-import { type Chip, chipsBack as backOf } from "../../../shared/chips";
+import { type Chip, chipsBack as backOf, chipWrites } from "../../../shared/chips";
 
 /** The comment box being written: the diff it's on, its lines and its words so far. */
 export type CommentDraft = { on: string; path: string; side: "additions" | "deletions"; start: number; end: number; text: string };
@@ -36,24 +36,15 @@ const loaded = new Map<string, unknown>();
 const withheld = new Map<string, readonly Chip[]>();
 // Each session's handover under way, which a later message waits for.
 const handing = new Map<string, Promise<void>>();
-// One change at a time per session, in order: the daemon runs each on its own thread.
-const chains = new Map<string, Promise<Record<string, any>>>();
+const { tell, written } = chipWrites((args) => new Promise<Record<string, any>>((resolve) => ask({ op: "run", args }, resolve)));
 
 function set(session: string, next: readonly Chip[]): void {
   chips.set(session, next);
   for (const listener of listeners) listener();
 }
 
-function tell(session: string, args: string[]): Promise<Record<string, any>> {
-  const next = (chains.get(session) ?? Promise.resolve({})).then(
-    () => new Promise<Record<string, any>>((resolve) => ask({ op: "run", args: ["chips", session, ...args] }, resolve)),
-  );
-  chains.set(session, next);
-  return next;
-}
-
 /** Once this session's chip writes so far are in: a message goes after them, as its chips' take did, so none it names is missing [D237, D1174]. */
-export const chipsWritten = (session: string) => chains.get(session) ?? Promise.resolve({});
+export const chipsWritten = written;
 
 /** Rust's chips, which settles any a send was handing off, with what was added here meanwhile. */
 function load(session: string): void {

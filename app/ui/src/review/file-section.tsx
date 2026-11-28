@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 
+import { commentPick, newComment } from "../../../shared/chips";
 import { couldntReadDiff, REVIEW_WORDS } from "../../../shared/words";
 import { ChevronDown, ChevronRight, ExternalLink, FolderOpen, Folders, Spinner } from "../icons";
 import { FileIcon } from "../icons/file-types";
@@ -126,7 +127,7 @@ function FileBody({ file, contents, look, connected, onRetry, comments, onCommen
     if (kept && !draft) setRange(kept.range);
   }, [kept?.range.start, kept?.range.end]);
   // A pick across both sides keeps its end's line: a comment's numbers are one side's.
-  const pick = useCallback((range: LineRange) => setDraft(range.endSide && range.endSide !== range.side ? { start: range.end, end: range.end, side: range.endSide } : range), [onDraft]);
+  const pick = useCallback((range: LineRange) => setDraft(commentPick(range)), [onDraft]);
   const sides = contents && "hunks" in contents ? contents : null;
   const patch = contents && "patch" in contents ? contents.patch : null;
   // Kept while its patch is: the engine reads it once, when a fold is first opened.
@@ -166,7 +167,6 @@ function FileBody({ file, contents, look, connected, onRetry, comments, onCommen
   }
   if (sides && sides.before === sides.after) return muted(REVIEW_WORDS.noContentChanges);
   // A host's patch has no whole file to quote: its comments go with a review, not as chips [D262].
-  const sideLines = (side: "additions" | "deletions") => (sides ? (side === "additions" ? sides.after : sides.before).split("\n") : []);
   const render = ({ metadata }: DiffNote<Note>) =>
     metadata.kind === "node" ? (
       <div className="p-2 font-sans">{metadata.node}</div>
@@ -180,10 +180,7 @@ function FileBody({ file, contents, look, connected, onRetry, comments, onCommen
         onText={(text) => onDraft?.({ range: metadata.range, text })}
         onCancel={() => setDraft(null)}
         onSubmit={(text) => {
-          const side = metadata.range.side ?? "additions";
-          const start = Math.min(metadata.range.start, metadata.range.end);
-          const end = Math.max(metadata.range.start, metadata.range.end);
-          const sent = onComment?.({ id: crypto.randomUUID(), path: file.path, side, start, end, excerpt: sideLines(side).slice(start - 1, end).join("\n"), text });
+          const sent = onComment?.(newComment(file.path, metadata.range, sides ?? { before: "", after: "" }, text));
           if (sent) sent.then(() => setDraft(null), () => {});
           else setDraft(null);
         }}

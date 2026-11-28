@@ -61,7 +61,7 @@ export function sendActions({ id, mac, row, connected, worker, to, toWorker, toS
     const key = newId();
     setOps((now) => [...now, { ...op, key }]);
     setError(null);
-    void run(["queue", id, ...args]).then((reply) => {
+    void waitingChips.written(id).then(() => run(["queue", id, ...args])).then((reply) => {
       then?.(reply);
       if (reply.ok) return setOps((now) => now.map((each) => (each.key === key ? { ...each, at: reply.at ?? 0 } : each)));
       setOps((now) => now.filter((each) => each.key !== key));
@@ -94,7 +94,7 @@ export function sendActions({ id, mac, row, connected, worker, to, toWorker, toS
   };
   // Sent at once or steered, an edited message's kept copy goes.
   const sendNow = (message: string, pulled: Pulled, steer: boolean, cid: string, parts: string | undefined, sub: Sub) => {
-    void sending.go(run, id, { cid, kind: "send", op: sendOp(id, message, cid, { parts, steer, chips: sub.chips }), draft: sub.draft, chips: sub.chips, at: Date.now() }, sub.rev);
+    void sending.go((args) => waitingChips.written(id).then(() => run(args)), id, { cid, kind: "send", op: sendOp(id, message, cid, { parts, steer, chips: sub.chips }), draft: sub.draft, chips: sub.chips, at: Date.now() }, sub.rev);
     if (pulled) act({ kind: "remove", qid: pulled.qid }, ["remove", pulled.qid]);
   };
   const steerQueued = (qid: string) => act({ kind: "remove", qid }, ["steer", qid]);

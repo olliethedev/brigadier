@@ -3,7 +3,7 @@
 //! which only this file can make and which is the only thing the bridge writes to a phone's
 //! `ops::serve` [beat-competitors D51]. Rows needing a fresh Face ID signature carry what it must
 //! name (`fresh`); `rows` holds those that start, fork, attach, read diffs or branches, set a
-//! model, or act on a session as the sidebar does.
+//! model, act on a session as the sidebar does, or write the Review tab's comments.
 
 use super::Host;
 use super::fresh::{self, Need};
@@ -269,7 +269,6 @@ fn run(
         }
         "stop" if n == 2 => drop(cx.visible(a(1)?)?),
         "title" if n == 2 => words(a(1)?)?,
-        "chips" if n == 2 => drop(cx.visible(a(1)?)?),
         "reconnect" if n == 3 && a(2)? == "--now" => drop(cx.visible(a(1)?)?),
         "rebirth" if n == 3 && a(2)? == "--go-on" => drop(cx.visible(a(1)?)?),
         "send" => {
@@ -430,7 +429,7 @@ fn run(
         }
         "answer" | "level" | "overnight" => *need = fresh::row(cx, &args)?,
         "start" | "side" | "fork" | "attach" | "source" | "set" | "command" | "projects"
-        | "pin" | "restore" | "archive" | "rename" | "delete" => {
+        | "pin" | "restore" | "archive" | "rename" | "delete" | "chips" => {
             super::rows::row(cx, &args, need, &mut slot)?
         }
         "jobs" => {

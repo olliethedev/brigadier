@@ -1,9 +1,11 @@
 // The session's changes, as the desktop's Review tab draws them (review/review-tab.tsx, brief.tsx, file-section.tsx,
 // hunks.tsx, engine.tsx) [D1035, D1036]: the scope menu over the brief and a scope's files with their counts, one
 // opened to its diff. Rust sends each side whole and where its hunks sit; the lines of a hunk are matched here.
-// Phone-only: one file shows at a time, its header taking it back to the list; no comments, Open in or diff options.
-import { useEffect, useState } from "react";
+// A line tapped takes a comment to the agent (Comments.tsx). Phone-only: one file shows at a time, its header taking
+// it back to the list; no Open in or diff options.
+import { Fragment, useEffect, useState, useSyncExternalStore } from "react";
 import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { type CommentRange, newComment } from "../../../app/shared/chips";
 import { failure } from "../../../app/shared/session/run";
 import { branchSince, couldntReadDiff, NO_TURN_WORDS, plural, REVIEW_SCOPES, REVIEW_WORDS } from "../../../app/shared/words";
 import { ChevronDown, ChevronLeft, Dot, Spinner } from "../../../app/ui/src/icons";
@@ -11,6 +13,7 @@ import { FileIcon } from "../../../app/ui/src/icons/file-types";
 import { Spin, usePulse } from "../compose/motion";
 import { forMac } from "../compose/state";
 import { color, mono, radius, space, spacing, text, touch } from "../theme";
+import { CommentBox, CommentNote } from "./Comments";
 import { MenuSheet, Sheet, st as sheet } from "./Sheet";
 
 type Scope = "last" | "uncommitted" | "branch";
@@ -24,7 +27,7 @@ const SLOP = (touch - spacing.controlXs) / 2;
 
 /** `file`: one opened from the start (a sample screen). */
 export function Changes({ id, file: opened, onClose }: { id: string; file?: File; onClose: () => void }) {
-  const { run } = forMac();
+  const { run, chips } = forMac();
   const [scope, setScope] = useState<Scope>("last");
   const [review, setReview] = useState<Review | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -32,6 +35,8 @@ export function Changes({ id, file: opened, onClose }: { id: string; file?: File
   const [file, setFile] = useState<File | null>(opened ?? null);
   const [picking, setPicking] = useState(false);
   useEffect(() => void run(["source", id, "status"]).then((reply) => reply.ok && setBranch(reply.git?.head?.branch ?? null)), [id]);
+  // Its comments, as Rust has them now.
+  useEffect(() => chips.load(id), [id]);
   useEffect(() => {
     let live = true;
     setReview(null);
@@ -146,17 +151,43 @@ function FileView({ id, scope, review, file, onBack }: { id: string; scope: Scop
       ) : contents.hunks.length === 0 ? (
         <Text style={st.muted}>{REVIEW_WORDS.noContentChanges}</Text>
       ) : (
-        <Diff {...contents} />
+        <Diff id={id} path={file.path} {...contents} />
       )}
     </>
   );
 }
 
 type Line = { mark: " " | "-" | "+"; number: number; line: string } | { gap: number };
+type Side = "additions" | "deletions";
 
 /** The engine's unified look: numbered lines, a changed one tinted with a bar at its start, and the unchanged lines
- * between hunks as "N unmodified lines", as its line-info separators. */
-function Diff({ before, after, hunks }: { before: string; after: string; hunks: Hunk[] }) {
+ * between hunks as "N unmodified lines", as its line-info separators. Under a line, its comments and the box. */
+function Diff({ id, path, before, after, hunks }: { id: string; path: string; before: string; after: string; hunks: Hunk[] }) {
+  const { chips } = forMac();
+  const waiting = useSyncExternalStore(chips.chips.subscribe, () => chips.of(id));
+  const comments = waiting.flatMap((chip) => (chip.kind === "comment" && chip.on === "review" && chip.comment.path === path ? [chip.comment] : []));
+  const kept = chips.writing.get(id);
+  const [box, setRange] = useState<CommentRange | null>(kept?.path === path ? kept.range : null);
+  const setBox = (range: CommentRange | null) => {
+    setRange(range);
+    if (range) chips.writing.set(id, { path, range, text: chips.writing.get(id)?.text ?? "" });
+    else chips.writing.delete(id);
+  };
+  // A second tap on the box's side takes in the lines between; one on the other side starts there.
+  const pick = (side: Side, number: number) => setBox(box && box.side === side ? { start: box.start, end: number, side } : { start: number, end: number, side });
+  const [low, high] = box ? [Math.min(box.start, box.end), Math.max(box.start, box.end)] : [0, 0];
+  const submit = async (text: string) => {
+    const sent = box!;
+    // The draft as sent: a box reopened and typed in meanwhile holds a newer one, which the reply leaves alone.
+    const draft = chips.writing.get(id);
+    const comment = newComment(path, sent, { before, after }, text);
+    const reply = await chips.add(id, { kind: "comment", id: comment.id, on: "review", comment });
+    if (!reply.ok) return failure(reply);
+    // Only the box it came from closes: one picked since stays open.
+    setRange((now) => (now === sent ? null : now));
+    if (chips.writing.get(id) === draft) chips.writing.delete(id);
+    return null;
+  };
   const old = before.split("\n");
   const now = after.split("\n");
   const lines: Line[] = [];
@@ -179,25 +210,38 @@ function Diff({ before, after, hunks }: { before: string; after: string; hunks: 
   if (total > shown) lines.push({ gap: total - shown });
   const digits = String(Math.max(old.length, now.length)).length;
   return (
-    <ScrollView horizontal contentContainerStyle={st.diffScroll}>
+    <ScrollView horizontal contentContainerStyle={st.diffScroll} keyboardShouldPersistTaps="handled">
       <View style={st.diff}>
-        {lines.map((each, at) =>
-          "gap" in each ? (
-            <View key={at} style={[st.separator, at === 0 && { marginTop: 0 }, at === lines.length - 1 && { marginBottom: 0 }]}>
-              <Text style={st.separatorText}>{plural(each.gap, "unmodified line")}</Text>
-            </View>
-          ) : (
-            <View key={at} style={[st.line, each.mark !== " " && { backgroundColor: each.mark === "+" ? color.diffAdded : color.diffRemoved }]}>
-              {each.mark !== " " ? <View style={[st.indicator, { backgroundColor: each.mark === "+" ? color.success : color.destructive }]} /> : null}
-              <Text style={[st.code, st.number]}>{String(each.number).padStart(digits)}</Text>
-              <Text style={[st.code, st.content]}>{each.line}</Text>
-            </View>
-          ),
-        )}
+        {lines.map((each, at) => {
+          if ("gap" in each) {
+            return (
+              <View key={at} style={[st.separator, at === 0 && { marginTop: 0 }, at === lines.length - 1 && { marginBottom: 0 }]}>
+                <Text style={st.separatorText}>{plural(each.gap, "unmodified line")}</Text>
+              </View>
+            );
+          }
+          const side: Side = each.mark === "-" ? "deletions" : "additions";
+          const picked = box?.side === side && each.number >= low && each.number <= high;
+          return (
+            <Fragment key={at}>
+              <Pressable accessibilityRole="button" accessibilityHint={COMMENT_HINT} onPress={() => pick(side, each.number)} style={[st.line, each.mark !== " " && { backgroundColor: each.mark === "+" ? color.diffAdded : color.diffRemoved }, picked && { backgroundColor: color.fillActive }]}>
+                {each.mark !== " " ? <View style={[st.indicator, { backgroundColor: each.mark === "+" ? color.success : color.destructive }]} /> : null}
+                <Text style={[st.code, st.number]}>{String(each.number).padStart(digits)}</Text>
+                <Text style={[st.code, st.content]}>{each.line}</Text>
+              </Pressable>
+              {comments.filter((comment) => comment.side === side && comment.end === each.number).map((comment) => <CommentNote key={comment.id} comment={comment} onRemove={() => chips.drop(id, [comment.id])} />)}
+              {box && box.side === side && high === each.number ? (
+                <CommentBox key={`${low}-${high}`} start={low} end={high} initial={kept?.path === path ? kept.text : ""} onText={(text) => box && chips.writing.set(id, { path, range: box, text })} onCancel={() => setBox(null)} onSubmit={submit} />
+              ) : null}
+            </Fragment>
+          );
+        })}
       </View>
     </ScrollView>
   );
 }
+
+const COMMENT_HINT = "Comment on this line, or take it into the comment open";
 
 const st = StyleSheet.create({
   // The tab's own background, out to the sheet's edges.

@@ -2,7 +2,7 @@
 // app/ui/src/session/{draft,uncertain,sent}.ts and panel/chips.ts wire it.
 import { File, Paths } from "expo-file-system";
 import { uuid } from "expo-modules-core";
-import { chipsBack, type Chip as PanelChip } from "../../../app/shared/chips";
+import { chipsBack, chipWrites, type CommentRange, type Chip as PanelChip } from "../../../app/shared/chips";
 import type { Draft } from "../../../app/shared/draft";
 import { draftState } from "../../../app/shared/session/draft";
 import { modelState } from "../../../app/shared/session/model";
@@ -51,30 +51,57 @@ const ask: Runner = (args) =>
 const NONE: readonly PanelChip[] = [];
 
 /**
- * What waits above a session's composer for the agent (the Mac's diff comments, a Fix or Resolve with agent), as
- * Rust keeps it (`chips <id>`). A phone reads them and sends them with its next message, never adds or drops one.
+ * What waits above a session's composer for the agent (the diff comments, a Fix or Resolve with agent), as Rust keeps
+ * it (`chips <id>`), as the desktop's panel/chips.ts: a comment made on the Review tab added, one dropped by hand, all
+ * sent with the next message, which goes after the writes so far (`written`). The comment being written stays here.
  */
 function chipState(uncertain: ReturnType<typeof uncertainState>, run: Runner) {
   const chips = store<ReadonlyMap<string, readonly PanelChip[]>>(new Map());
-  // Taken by a message here: a read doesn't bring them back.
+  const { tell, written } = chipWrites(run);
+  // Taken by a message here or dropped by hand: a read doesn't bring them back.
   const gone = new Set<string>();
+  // Of those, the ones dropped by hand: a read that still finds one tells Rust again, as the desktop's.
+  const dropped = new Set<string>();
+  // Added here, Rust's answer still to come: a read asked before it doesn't take it away.
+  const adding = new Set<string>();
   // Rust's chips a read held back for a message kept here: they wait again if Rust gave it back.
   const withheld = new Map<string, readonly PanelChip[]>();
   const of = (id: string) => chips.get().get(id) ?? NONE;
   const put = (id: string, list: readonly PanelChip[]) => chips.set(new Map(chips.get()).set(id, list));
   function load(id: string) {
-    void run(["chips", id]).then((reply) => {
+    void tell(id, []).then((reply) => {
       if (!reply.ok) return;
       // A tool pill saved before tools were chips in the text goes, as the desktop's.
       const theirs = (reply.chips as { kind: string }[]).filter((chip): chip is PanelChip => chip.kind !== "tool");
       const held = uncertain.heldChips(id);
       withheld.set(id, theirs.filter((chip) => held.has(chip.id)));
-      put(id, theirs.filter((chip) => !gone.has(chip.id) && !held.has(chip.id)));
+      const mine = of(id).filter((chip) => adding.has(chip.id) && !theirs.some((each) => each.id === chip.id));
+      put(id, [...theirs.filter((chip) => !gone.has(chip.id) && !held.has(chip.id)), ...mine]);
+      const stale = theirs.filter((chip) => dropped.has(chip.id)).map((chip) => chip.id);
+      if (stale.length > 0) void tell(id, ["drop", ...stale]);
     });
   }
   const leave = (id: string, sent: readonly PanelChip[]) => {
     for (const chip of sent) gone.add(chip.id);
     put(id, of(id).filter((chip) => !sent.some((each) => each.id === chip.id)));
+  };
+  /** Shows `chip` at once; a refusal takes it away again, its reply for the box to say why. */
+  const add = (id: string, chip: PanelChip) => {
+    adding.add(chip.id);
+    put(id, [...of(id), chip]);
+    return tell(id, ["add", JSON.stringify(chip)]).then((reply) => {
+      adding.delete(chip.id);
+      if (!reply.ok) put(id, of(id).filter((each) => each.id !== chip.id));
+      return reply;
+    });
+  };
+  const drop = (id: string, ids: readonly string[]) => {
+    for (const each of ids) {
+      gone.add(each);
+      dropped.add(each);
+    }
+    put(id, of(id).filter((chip) => !ids.includes(chip.id)));
+    void tell(id, ["drop", ...ids]);
   };
   uncertain.onChipsBack((id, given, ids = []) => {
     const back = chipsBack(given, withheld.get(id) ?? NONE, ids);
@@ -82,7 +109,9 @@ function chipState(uncertain: ReturnType<typeof uncertainState>, run: Runner) {
     for (const chip of back) gone.delete(chip.id);
     put(id, [...back, ...of(id).filter((chip) => !back.some((each) => each.id === chip.id))]);
   });
-  return { chips, of, load, leave };
+  /** The comment box open on a session's Review tab, kept while the app runs: Rust's own slot is the Mac's. */
+  const writing = new Map<string, { path: string; range: CommentRange; text: string }>();
+  return { chips, of, load, leave, add, drop, written, writing };
 }
 
 /** A file of the composer's: stored by Rust under its session's folder, settled by its id, failed with why [D127, D487]. */

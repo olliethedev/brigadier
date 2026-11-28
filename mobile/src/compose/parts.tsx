@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Animated, Modal, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { agentChipWords, type Chip as PanelChip, commentAt } from "../../../app/shared/chips";
+import { agentChipWords, COMMENT_WORDS, type Chip as PanelChip, commentAt } from "../../../app/shared/chips";
 import { type Chip, type Draft, plainText } from "../../../app/shared/draft";
 import type { Going } from "../../../app/shared/session/uncertain";
 import { baseName, COMPOSER_WORDS, failedWords, kindOf } from "../../../app/shared/session/composer";
@@ -124,7 +124,8 @@ export const Remove = ({ label, onPress, image }: { label: string; onPress: () =
 /** A card in the tiles row: an icon in its box, a title over a second line, and its ✕ where it has one. */
 export function Card({ icon, title, detail, label = detail, invalid, children }: { icon: React.ReactNode; title: string; detail: React.ReactNode; label?: React.ReactNode; invalid?: boolean; children?: React.ReactNode }) {
   return (
-    <View accessible accessibilityLabel={`${title}, ${label}`} style={[st.fileCard, invalid && { borderColor: color.invalid }]}>
+    // Read as one, but for a card with its ✕, which VoiceOver must reach on its own.
+    <View accessible={!children} accessibilityLabel={`${title}, ${label}`} style={[st.fileCard, invalid && { borderColor: color.invalid }]}>
       <View style={st.iconBox}>{icon}</View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={st.cardTitle} numberOfLines={1}>{title}</Text>
@@ -179,9 +180,9 @@ export const Pulsing = () => <Animated.View style={[StyleSheet.absoluteFill, { b
 
 /**
  * What waits above the field for the agent, as the desktop's CommentChip and AgentChipTile: a diff comment, a Resolve or
- * a Fix with agent. A phone only reads them and sends them with its next message, so no ✕ [allow.rs `chips`].
+ * a Fix with agent; its ✕ takes it away.
  */
-export function ChipTile({ chip }: { chip: PanelChip }) {
+export function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => void }) {
   if (chip.kind === "comment") {
     const at = commentAt(chip.comment);
     // The place, then the excerpt in mono, as the desktop's CommentChip.
@@ -191,10 +192,18 @@ export function ChipTile({ chip }: { chip: PanelChip }) {
         <Text style={{ fontFamily: mono }}>{`  ${chip.comment.excerpt}`}</Text>
       </>
     );
-    return <Card icon={<Comment className="size-icon-md" />} title={chip.comment.text} detail={detail} label={`${at} ${chip.comment.excerpt}`} />;
+    return (
+      <Card icon={<Comment className="size-icon-md" />} title={chip.comment.text} detail={detail} label={`${at} ${chip.comment.excerpt}`}>
+        <Remove label={COMMENT_WORDS.remove} onPress={onRemove} image={false} />
+      </Card>
+    );
   }
   const words = agentChipWords(chip.chip);
-  return <Card icon={chip.chip.kind === "resolve" ? <Sparkles className="size-icon-md" /> : <XCircle className="size-icon-md text-destructive" />} {...words} />;
+  return (
+    <Card icon={chip.chip.kind === "resolve" ? <Sparkles className="size-icon-md" /> : <XCircle className="size-icon-md text-destructive" />} {...words}>
+      <Remove label={`Remove ${words.title}`} onPress={onRemove} image={false} />
+    </Card>
+  );
 }
 
 /** An image tile opened whole, as the desktop's viewer; held, it saves to Photos. */

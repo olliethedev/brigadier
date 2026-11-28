@@ -1,7 +1,7 @@
 //! The allowlist's rows that start or fork an agent, attach files, read a checkout's diffs or a
-//! project's branches, set a session's model, or archive, restore, pin, rename or delete a
-//! session, as the desktop's sidebar sends them (remote design §4.1, with msgs/w40-outline.md
-//! §R2's `source` rows) [beat-competitors D51]. A start, a side session, a creating fork and a
+//! project's branches, set a session's model, archive, restore, pin, rename or delete a session,
+//! as the desktop's sidebar sends them, or add and drop the Review tab's comments (remote design
+//! §4.1, with msgs/w40-outline.md §R2's `source` rows) [beat-competitors D51]. A start, a side session, a creating fork and a
 //! delete (it removes a worktree) each need a fresh signature (§4.2); an image outside the project
 //! is power (e).
 
@@ -61,6 +61,35 @@ fn outside(cx: &Ctx, path: &str, own: Option<PathBuf>) -> Result<(), Fail> {
         return Err(NOT_CANONICAL);
     }
     Ok(())
+}
+
+/// A diff comment as the Review tab makes one (`app/shared/chips.ts` `Chip`), its own fields and
+/// nothing else: the Mac's composer shows and quotes it, so a malformed one is never kept.
+fn comment(raw: &str) -> Result<(), Fail> {
+    let chip = json_of(raw)?;
+    let c = &chip["comment"];
+    let only = |v: &serde_json::Value, keys: &[&str]| {
+        (v.as_object())
+            .is_some_and(|o| o.len() == keys.len() && keys.iter().all(|k| o.contains_key(*k)))
+    };
+    let line = |k: &str| c[k].as_u64().filter(|n| *n > 0).ok_or(REFUSED);
+    let ok = only(&chip, &["kind", "id", "on", "comment"])
+        && only(
+            c,
+            &["id", "path", "side", "start", "end", "excerpt", "text"],
+        )
+        && chip["kind"] == "comment"
+        && chip["on"] == "review"
+        && chip["id"] == c["id"]
+        && matches!(c["side"].as_str(), Some("additions" | "deletions"))
+        && line("start")? <= line("end")?
+        && c["excerpt"].is_string()
+        && c["text"].as_str().is_some_and(|t| !t.trim().is_empty());
+    if !ok {
+        return Err(REFUSED);
+    }
+    plain(c["id"].as_str().ok_or(REFUSED)?)?;
+    inside(c["path"].as_str().ok_or(REFUSED)?)
 }
 
 /// A known project's local branches, read as `projects branches` reads them.
@@ -293,6 +322,18 @@ pub(super) fn row(
         "delete" if n == 4 && a(2)? == "--branch" && a(3)? == "keep" => {
             cx.visible(a(1)?)?;
             *need = fresh::signed(args);
+        }
+        // What waits above the composer, and the Review tab's comments the desktop's panel/chips.ts
+        // writes: one added, some dropped. The comment being written is the Mac's own (`draft`, one
+        // a session), and a send takes its chips itself (`--chips`), so no `take` or `back`.
+        "chips" => {
+            cx.visible(a(1)?)?;
+            match (args.get(2).map(String::as_str), n) {
+                (None, _) => {}
+                (Some("add"), 4) => comment(a(3)?)?,
+                (Some("drop"), 4..) => rest(3).iter().try_for_each(|id| plain(id))?,
+                _ => return Err(REFUSED),
+            }
         }
         // An instant command the agent lists: the CLI refuses any other name.
         "command" if n == 3 => {
