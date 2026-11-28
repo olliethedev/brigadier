@@ -78,11 +78,7 @@ pub fn recover(data: &Path, file: &Path) -> io::Result<()> {
             if now == after || restore {
                 fs::remove_file(backup)?;
             } else {
-                eprintln!(
-                    "brigadier: ambiguous settings recovery for {}; keeping {}",
-                    file.display(),
-                    backup.display()
-                );
+                keep(file, &backup)?;
             }
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -99,18 +95,24 @@ pub fn recover(data: &Path, file: &Path) -> io::Result<()> {
                 let mut out = OpenOptions::new().write(true).open(file)?;
                 replace(&mut out, &after)?;
             } else if now != after {
-                eprintln!(
-                    "brigadier: ambiguous settings recovery for {}; keeping {}",
-                    file.display(),
-                    legacy.display()
-                );
-                return Ok(());
+                return keep(file, &legacy);
             }
             fs::remove_file(legacy)
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e),
     }
+}
+
+fn keep(file: &Path, backup: &Path) -> io::Result<()> {
+    let kept = backup.with_added_extension(format!("{}.kept", crate::adapters::uuid()));
+    fs::rename(backup, &kept)?;
+    eprintln!(
+        "brigadier: ambiguous settings recovery for {}; keeping {}",
+        file.display(),
+        kept.display()
+    );
+    Ok(())
 }
 
 fn partial(now: &[u8], after: &[u8], toml: bool) -> bool {
