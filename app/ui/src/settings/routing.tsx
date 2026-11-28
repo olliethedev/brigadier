@@ -13,32 +13,11 @@ import { asGroups } from "../session/model";
 import { SettingsPage, SettingsSection } from "./parts";
 import { type Answer, Jobs } from "./routing-jobs";
 import { type Results, YourResults } from "./routing-results";
+import { type Job, ROUTING_LINE, ROUTING_ROWS, type Routing, routingArgs } from "../../../shared/routing";
 import { Rules } from "./routing-rules";
 
-/** One place in a job's order (C5); `effort` null is the model's own default. */
-export type Entry = { agent: string; model: string; effort: string | null };
-/** A rule, added from menus and exact [D338, D341]: never a model, or never above an effort (on one agent, or every one). */
-export type Rule = { never: "model"; agent: string; model: string } | { never: "above"; effort: string; agent: string | null };
-/** A job: its name, the line agents read to pick it, and the models it tries in order [D383, D387]. */
-export type Job = { name: string; for: string; entries: Entry[] };
-/** Brigadier's offer, from facts it can see [D383, D386]; `job` null is the quiet line under Jobs. */
-export type Offer = { id: string; job: string | null; kind: "newer" | "results" | "mark" | "alias"; title: string; facts: string; done: string };
-/** What each job would run now, by its name: its row's line, and each model's quota or why it can't run, by `agent/model`. */
-export type Now = Readonly<Record<string, { runs: string; entries: Readonly<Record<string, { text: string | null; off: boolean }>> }>>;
-/** Rust's routing table (C5): the jobs in your order, the rules, the review switch, the model images go to first (null: automatic), the open offers and the page's grey lines. */
-type Routing = { jobs: Job[]; rules: Rule[]; review: boolean; images?: { agent: string; model: string } | null; offers: Offer[]; notes: { review: string; rules: string }; now?: Now };
-
-/** The page's rows, for Settings search; the page draws these words. */
-export const ROUTING_ROWS = {
-  jobs: { label: "Jobs", description: "Your agents start each worker on the job that fits. Each job tries its models in your order: the next runs only when one is out of quota or can't run." },
-  review: {
-    label: "Adversarial review",
-    description: "Another company's agent tries to break work that needs it before you get it: a worker's changes that touch build or dependency files, remove tests, are large, took many tries, that its author flags, or that a quick look by a small model finds sensitive (sign-in, secrets, permissions, money, user data); and each plan before it's acted on. Small, ordinary changes, docs, lockfiles and generated files go through without one, and each result says why.",
-  },
-  images: { label: "Images", description: "Images your agents are asked to make or edit go to this model first, else to another that makes images." },
-  rules: { label: "Rules", description: "Every model Brigadier starts follows these" },
-  results: { label: "Your results", description: "Per job, how much of each model's work was merged and kept. Credited to the model that really ran." },
-} as const;
+export type { Entry, Job, Now, Offer, Rule } from "../../../shared/routing";
+export { ROUTING_ROWS } from "../../../shared/routing";
 
 // Whether an offer on a job is open: the dot on Routing and on the sidebar's Settings [D386]. One reader, no polling.
 let offered = false;
@@ -132,7 +111,7 @@ function RoutingPage({
   // The editor shows a refusal in its place; anything else shows over the page.
   const editorOpen = draft !== null || shown?.jobs.some((job) => job.name === editing);
   return (
-    <SettingsPage title="Routing" description="Which models do which job, the rules every model follows, and how their work went. Changes apply to new work only.">
+    <SettingsPage title="Routing" description={ROUTING_LINE}>
       {!shown ? (
         <SettingsCard>
           <SettingsRow label={ROUTING_ROWS.jobs.label} description={error ? undefined : "Loading…"} error={error} />
@@ -231,7 +210,7 @@ export function RoutingSettings() {
     <RoutingPage
       value={value}
       groups={groups}
-      onChange={(next) => send(["routing", "set", JSON.stringify({ jobs: next.jobs, rules: next.rules, review: next.review, images: next.images ?? null })])}
+      onChange={(next) => send(routingArgs(next, {}))}
       onOffer={(id, answer) => send(["routing", "offer", id, answer])}
       error={error}
       offline={!online}

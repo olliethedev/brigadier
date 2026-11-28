@@ -89,3 +89,8 @@ export function lidHint(settings: Settings, state: { state?: LidState; settingUp
   if (state.state === "on" && settings.awake_lid) return "Sleep is off, even with the lid closed; keep it plugged in";
   return "Applied whenever the computer is kept awake; best plugged in";
 }
+
+/** Git's rows, for the page and for Settings search. */
+export const GIT_ROWS = {
+  writer: { label: "Write with", description: "The model that writes a pull request’s title and message, and its commit’s, when you leave them empty" },
+} as const;

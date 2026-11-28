@@ -6,7 +6,7 @@
 //! command. The device switches themselves (`remote device … power …`) are no form here, nor
 //! anything else of Settings › Connections: those stay the Mac's.
 
-use super::allow::{Ctx, Fail, Flags, REFUSED, plain, words};
+use super::allow::{Ctx, Fail, Flags, REFUSED, json_of, plain, words};
 use super::fresh::{self, Need};
 use super::link::Stream;
 use super::{devices, powers};
@@ -36,10 +36,13 @@ const KEYS: [&str; 13] = [
 /// Whether the table's command is one of this file's.
 pub(super) fn ours(args: &[String]) -> bool {
     let at = |i: usize| args.get(i).map(String::as_str);
-    matches!(
+    let family = matches!(
         at(0),
         Some("settings" | "awake" | "accounts" | "switching" | "setup" | "agents")
-    )
+            | Some("plugins" | "routing" | "profile")
+    );
+    // Every agent's models, hidden ones too, for Routing's and Git's pickers.
+    family || args == ["models", "--all"]
 }
 
 /// A checked request of this file's, whose answer `passed` sees first: the bridge's mark for it,
@@ -141,8 +144,39 @@ fn size(f: &Flags) -> Result<(), Fail> {
     Ok(())
 }
 
-/// `settings`, `awake`, `accounts`, `switching`, `setup` and `agents` as Settings › General,
-/// Configuration and Providers send them. Returns the signature a write needs.
+/// A library item's key, as `plugins` names it: `server:` or `skill:` and its name, or, where
+/// `sets`, `skillset:` and the set's.
+fn plugin(key: &str, sets: bool) -> Result<(), Fail> {
+    let (kind, name) = key.split_once(':').ok_or(REFUSED)?;
+    plain(name)?;
+    (matches!(kind, "server" | "skill") || sets && kind == "skillset")
+        .then_some(())
+        .ok_or(REFUSED)
+}
+
+/// `routing set`'s table: the four keys the desktop sends, each its kind; Rust checks the rest.
+fn table(raw: &str) -> Result<(), Fail> {
+    let t = json_of(raw)?;
+    let ok = t.as_object().is_some_and(|o| o.len() == 4)
+        && t["jobs"].is_array()
+        && t["rules"].is_array()
+        && t["review"].is_boolean()
+        && (t["images"].is_null() || t["images"].is_object());
+    ok.then_some(()).ok_or(REFUSED)
+}
+
+/// Git's message writer: an agent and one of its models, nothing else.
+fn writer(raw: &str) -> Result<(), Fail> {
+    let w = json_of(raw)?;
+    let only = w.as_object().is_some_and(|o| o.len() == 2);
+    agent(w["backend"].as_str().ok_or(REFUSED)?)?;
+    model(w["model"].as_str().ok_or(REFUSED)?)?;
+    only.then_some(()).ok_or(REFUSED)
+}
+
+/// `settings`, `awake`, `accounts`, `switching`, `setup`, `agents`, `plugins`, `routing`,
+/// `profile` and `models --all` as Settings › General, Configuration, Providers, Plugins,
+/// Routing and Git send them. Returns the signature a write needs.
 pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
     switched_on(cx)?;
     let a = |i: usize| args.get(i).map(String::as_str).ok_or(REFUSED);
@@ -234,6 +268,32 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
             }
             write()
         }
+        // Plugins: the library, a file of one, a sign-in's end, read; on or off, signing in or out,
+        // and removing one, each signed. Not Browse or Add, nor the Mac's Finder.
+        ("plugins", 1) => Ok(None),
+        ("plugins", 3) if matches!(a(1)?, "show" | "wait") => plugin(a(2)?, true).map(|_| None),
+        ("plugins", 3) if matches!(a(1)?, "signin" | "signout" | "remove") => {
+            plugin(a(2)?, false).and_then(|_| write())
+        }
+        ("plugins", 4) if a(1)? == "set" => {
+            plugin(a(2)?, true)?;
+            let on = json_of(a(3)?)?;
+            let only = on.as_object().is_some_and(|o| o.len() == 1) && on["on"].is_boolean();
+            only.then(write).ok_or(REFUSED)?
+        }
+        ("routing", 1) | ("models", 2) => Ok(None),
+        ("routing", 2) if a(1)? == "results" => Ok(None),
+        ("routing", 3) if a(1)? == "set" => table(a(2)?).and_then(|_| write()),
+        ("routing", 4) if a(1)? == "offer" && matches!(a(3)?, "use" | "later" | "never") => {
+            let id = a(2)?;
+            words(id)?;
+            (id.len() <= 400 && !id.chars().any(char::is_control))
+                .then(write)
+                .ok_or(REFUSED)?
+        }
+        // The profile as Git's page reads it, and its message writer set.
+        ("profile", 1) => Ok(None),
+        ("profile", 3) if a(1)? == "--git-writer" => writer(a(2)?).and_then(|_| write()),
         _ => Err(REFUSED),
     }
 }

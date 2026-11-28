@@ -1,10 +1,12 @@
 // Settings › General and Configuration, as the desktop's settings/general.tsx and configuration.tsx draw them, cut to
-// what means something away from the Mac: Follow-up behaviour, the notifications Brigadier sends, Keep awake and the
+// what means something away from the Mac (and Git's message writer): Follow-up behaviour, the notifications Brigadier sends, Keep awake and the
 // lid; the default level, workers at once and the agents' own memory. Not here: Chat layout (the Mac's window), macOS's
 // own notification settings, the tour, and the version.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { FULL_ACCESS_WORDS, LEVEL_WORDS } from "../../../app/shared/session/composer";
-import { CONFIGURATION_LINE, CONFIGURATION_WORDS, FOLLOW_UPS, GENERAL_WORDS, KEEP_AWAKE, type LidState, lidHint, NOTIFY_FINISHED, type Settings, WORKER_COUNTS } from "../../../app/shared/settings";
+import { asGroups, type ModelGroup } from "../../../app/shared/session/model";
+import { refusal } from "../powers/powers";
+import { CONFIGURATION_LINE, CONFIGURATION_WORDS, FOLLOW_UPS, GENERAL_WORDS, GIT_ROWS, KEEP_AWAKE, type LidState, lidHint, NOTIFY_FINISHED, type Settings, WORKER_COUNTS } from "../../../app/shared/settings";
 import { forMac } from "../compose/state";
 import { Choice, Page, Row, Section, Toggle, useChanges } from "./parts";
 import { change, kept, settings } from "./state";
@@ -92,6 +94,42 @@ export function Configuration() {
       <Section title={W.memory.section}>
         <Row label={W.memory.label} line={W.memory.description} error={failed.memory}>
           <Toggle label={W.memory.label} on={now.memory} onChange={(on) => set("memory", W.memory.label, String(on), onOff(on))} />
+        </Row>
+      </Section>
+      {sheet}
+    </Page>
+  );
+}
+
+/** Git: the model that writes a pull request's and a commit's words left empty, from every agent's models [D1224]. */
+export function Git() {
+  const { run } = forMac();
+  const [writer, setWriter] = useState<{ backend: string; model: string } | null | undefined>(undefined);
+  const [groups, setGroups] = useState<ModelGroup[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const { ask, failed, sheet } = useChanges();
+  useEffect(() => {
+    void run(["profile"]).then((reply) => (reply.ok ? setWriter(reply.git_writer ?? null) : setError(refusal(reply))));
+    void run(["models"]).then((reply) => reply.ok && setGroups(asGroups(reply.groups)));
+  }, []);
+  const models = (groups ?? []).filter((group) => !group.unavailable).flatMap((group) => group.models.map((model) => ({ value: `${group.provider}/${model.id}`, label: `${model.name} · ${group.short ?? group.label}` })));
+  const value = writer ? `${writer.backend}/${writer.model}` : "";
+  return (
+    <Page title="Git" line={error ?? undefined}>
+      <Section title="Writing">
+        <Row label={GIT_ROWS.writer.label} line={GIT_ROWS.writer.description} error={failed.writer}>
+          {writer !== undefined && groups ? (
+            <Choice
+              label={GIT_ROWS.writer.label}
+              value={value}
+              options={models.some((each) => each.value === value) ? models : [{ value, label: writer?.model ?? "No models yet" }, ...models]}
+              onChange={(key) => {
+                const at = key.indexOf("/");
+                const next = { backend: key.slice(0, at), model: key.slice(at + 1) };
+                ask("writer", change(GIT_ROWS.writer.label, models.find((each) => each.value === key)?.label ?? key, ["profile", "--git-writer", JSON.stringify(next)]), (reply) => setWriter(reply.git_writer ?? next));
+              }}
+            />
+          ) : null}
         </Row>
       </Section>
       {sheet}

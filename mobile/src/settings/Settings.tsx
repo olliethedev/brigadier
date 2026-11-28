@@ -11,18 +11,23 @@ import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
 import { refusal } from "../powers/powers";
 import { color, space, text } from "../theme";
-import { Configuration, General } from "./General";
+import { Configuration, General, Git } from "./General";
+import { Plugins } from "./Plugins";
+import { Routing } from "./Routing";
 import { Page, Row, Section } from "./parts";
 import { Agent, forget, Providers } from "./Providers";
 import { kept } from "./state";
 
-type At = { page: "home" | "general" | "configuration" | "providers" } | { page: "agent"; name: string };
+type At = { page: "home" | "general" | "configuration" | "providers" | "plugins" | "routing" | "git" } | { page: "agent"; name: string };
 export type Go = (at: At) => void;
 
 const PAGES = [
   { page: "general", label: "General" },
   { page: "configuration", label: "Configuration" },
   { page: "providers", label: "Providers" },
+  { page: "plugins", label: "Plugins" },
+  { page: "routing", label: "Routing" },
+  { page: "git", label: "Git" },
 ] as const;
 
 export function Settings({ onClose }: { onClose: () => void }) {
@@ -49,6 +54,9 @@ export function Settings({ onClose }: { onClose: () => void }) {
         {at.page === "configuration" ? <Configuration /> : null}
         {at.page === "providers" ? <Providers go={go} /> : null}
         {at.page === "agent" ? <Agent name={at.name} /> : null}
+        {at.page === "plugins" ? <Plugins /> : null}
+        {at.page === "routing" ? <Routing /> : null}
+        {at.page === "git" ? <Git /> : null}
       </SafeAreaView>
     </Modal>
   );

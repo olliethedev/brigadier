@@ -20,42 +20,9 @@ import { DetailsPage, type Device } from "./plugins-details";
 import { AgentTile, PluginMark } from "./plugins-marks";
 import { type Shown, ViewDialog } from "./plugins-view";
 import type { App } from "./plugins-app";
+import { type Item, type Kind, PLUGINS_LINE, type Scope } from "../../../shared/plugins";
 
-/** Where an item is on: every project, or only these (by id). */
-export type Scope = { all: true } | { projects: string[] };
-export type Kind = "server" | "skill";
-/** A remote server's standing; null for a skill or a local server. */
-export type Status = "signed_in" | "needs_sign_in" | "cant_reach" | "off";
-/** One item of the library, as Rust's `plugins` says it [D2043]. `note` is a quiet line: a skill an agent keeps its own copy of (D415), a server each agent signs in to itself (wave4 D2045). */
-export type Item = {
-  key: string;
-  kind: Kind;
-  name: string;
-  description: string;
-  /** A server's address or command, a skill's folder. */
-  detail: string;
-  on: boolean;
-  scope: Scope;
-  status: Status | null;
-  sign_in: "brigadier" | "cli" | null;
-  /** Whether Brigadier holds its sign-in; null where it signs none in. */
-  signed_in: boolean | null;
-  /** The agents that get it, by label. */
-  agents: string[];
-  note: string | null;
-  /** The catalog entry it is or came with [D572]; `with` only on a skill that came with a service. */
-  catalog?: string | null;
-  with?: string | null;
-  /** From a project's own file (`.mcp.json`): switching it on asks first [D418]. */
-  repo?: boolean;
-  /** Found on this machine [D721]: where ("In Claude Code's settings"), and the skillset of its source [D720]. */
-  from?: string | null;
-  /** Project ids where it was found; "" means at home, independent of where it is switched on. */
-  found?: string[] | null;
-  /** A skill's folders of the user's own, which Remove leaves. */
-  folders?: string[];
-  set?: string | null;
-};
+export type { Item, Kind, Scope, Status } from "../../../shared/plugins";
 /** One of Browse's catalog, shipped with Brigadier [D566, D569]: a service (its server, and the skills that come with it) or a skill from a GitHub repo; `installed` the library's key for it. */
 export type Entry = {
   kind: Kind;
@@ -104,29 +71,7 @@ export type Tab = "browse" | Kind;
 export const TAB_LABEL: Record<Tab, string> = { browse: "Browse", server: "MCP servers", skill: "Skills" };
 const TABS: Tab[] = ["browse", "server", "skill"];
 // How library items reach sessions [D429, D432]: only where on; each agent loads skills and MCP tools by name first.
-const DESCRIPTION = "Connect your tools to every agent, in all your projects or just some.";
-
-/** The page's rows, for Settings search; the page draws these words. */
-export const PLUGINS_ROWS = {
-  browse: { label: "Browse", description: "MCP servers and skills to install, by category" },
-  server: { label: "MCP servers", description: "Servers every agent can use, in every project or only some" },
-  skill: { label: "Skills", description: "Skills every agent can use, in every project or only some" },
-} as const;
-
-export const STATUS: Record<Status, { label: string; variant: "success" | "warning" | "destructive" | "secondary" }> = {
-  signed_in: { label: "Signed in", variant: "success" },
-  needs_sign_in: { label: "Needs sign-in", variant: "warning" },
-  cant_reach: { label: "Can't reach", variant: "destructive" },
-  off: { label: "Off", variant: "secondary" },
-};
-
-/** Where an item is on, as its tag: "Global", a project's name, "3 projects"; null when it's in none. */
-export function chipOf(value: Plugins, item: Item): string | null {
-  if ("all" in item.scope) return "Global";
-  const names = item.scope.projects.map((id) => value.projects.find((project) => project.id === id)?.name ?? id);
-  if (names.length === 0) return null;
-  return names.length === 1 ? names[0]! : `${names.length} projects`;
-}
+export { PLUGINS_ROWS, STATUS, chipOf } from "../../../shared/plugins";
 
 export const matches = (query: string, ...texts: string[]) => texts.join(" ").toLowerCase().includes(query.trim().toLowerCase());
 
@@ -304,7 +249,7 @@ function PluginsPage({
     // A skillset is one card, so one in the count [D580].
     const count = (kind: Kind) => new Set(shown?.items.filter((each) => each.kind === kind).map((each) => each.with ?? each.set ?? each.key)).size;
     page = (
-      <SettingsPage title="Plugins" description={DESCRIPTION} actions={controls}>
+      <SettingsPage title="Plugins" description={PLUGINS_LINE} actions={controls}>
         <div className="-mt-4 flex flex-col gap-9.5">
           {!query.trim() && (
             <Segmented

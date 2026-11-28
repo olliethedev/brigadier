@@ -8,6 +8,7 @@ import { SettingsCard } from "../components/settings-card";
 import { Plus, X } from "../icons";
 import { SettingsSection } from "./parts";
 import { Note, ROUTING_ROWS, type Rule } from "./routing";
+import { ruleTitle as sharedTitle } from "../../../shared/routing";
 
 const NOTHING: ModelChoice = { provider: "", model: "", effort: null };
 
@@ -15,11 +16,7 @@ const NOTHING: ModelChoice = { provider: "", model: "", effort: null };
 const effortsOf = (groups: readonly ModelGroup[]) => [...new Set(groups.flatMap((group) => group.models.flatMap((model) => model.efforts)))];
 
 /** "Never use Opus 5.5", "Never go above High effort", "… on Claude". */
-export function ruleTitle(rule: Rule, groups: readonly ModelGroup[]): string {
-  if (rule.never === "model") return `Never use ${named(groups, rule.agent, rule.model)}`;
-  const group = groups.find((each) => each.provider === rule.agent);
-  return `Never go above ${effortLabel(rule.effort)} effort${group ? ` on ${group.short ?? group.label}` : ""}`;
-}
+export const ruleTitle = (rule: Rule, groups: readonly ModelGroup[]) => sharedTitle(rule, groups, (agent, model) => named(groups, agent, model));
 
 /**
  * Rules, the old app's card: each rule a row with × to remove it. Add rule opens a menu: "Never use a model…" (the

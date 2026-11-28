@@ -8,11 +8,10 @@ import { useDaemon } from "../daemon";
 import { errorText, run, setProfile, useAgents, useProfile } from "../onboarding/api";
 import { asGroups } from "../session/model";
 import { SettingsPage, SettingsSection } from "./parts";
+import { GIT_ROWS } from "../../../shared/settings";
 
 /** The Git page's rows, for the page and for Settings search. */
-export const GIT_ROWS = {
-  writer: { label: "Write with", description: "The model that writes a pull request’s title and message, and its commit’s, when you leave them empty" },
-} as const;
+export { GIT_ROWS } from "../../../shared/settings";
 
 /** Git, the old app's page with its one row [D1224, D2004]. */
 export function GitPage() {
