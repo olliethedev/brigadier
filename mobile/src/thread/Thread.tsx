@@ -143,6 +143,8 @@ export function Rows({ session, onOlder = older }: { session: Session; onOlder?:
             } else list.current?.scrollToOffset({ offset: h - fromEnd.current, animated: false });
           }
         },
+        // A touch ends that second: a row the reader opens grows below them, which the list's own shift keeps right.
+        onTouchStart: () => (top.current.at = 0),
         onScrollBeginDrag: () => setScrolled(true),
         onStartReached: scrolled ? () => void onOlder() : undefined,
         onStartReachedThreshold: 0.5,
