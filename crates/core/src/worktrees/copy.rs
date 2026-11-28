@@ -14,8 +14,9 @@ pub(super) fn include(repo: &Path, to: &Path, picks: &[String]) -> io::Result<()
         let (src, dst) = (repo.join(rel), to.join(rel));
         let parent = dst.parent().unwrap_or(to);
         let existing = parent.ancestors().find(|p| p.exists()).unwrap_or(to);
-        if !fs::canonicalize(existing)?.starts_with(fs::canonicalize(to)?)
-            || !fs::canonicalize(src.parent().unwrap_or(repo))?.starts_with(fs::canonicalize(repo)?)
+        if !brigadier_frames::canonical(existing)?.starts_with(brigadier_frames::canonical(to)?)
+            || !brigadier_frames::canonical(src.parent().unwrap_or(repo))?
+                .starts_with(brigadier_frames::canonical(repo)?)
         {
             return err(format!("{rel} leaves the worktree or repository"));
         }

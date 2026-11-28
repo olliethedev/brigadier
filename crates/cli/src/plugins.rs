@@ -236,7 +236,7 @@ fn add(data: &Path, mut v: Value) -> io::Result<String> {
     }
     if skill {
         // A linked skill's own folder, so the copy outlives the link.
-        let from = std::fs::canonicalize(str(&v["folder"]))
+        let from = brigadier_frames::canonical(str(&v["folder"]))
             .map_err(|_| refuse("That folder has no SKILL.md."))?;
         let text = std::fs::read_to_string(from.join("SKILL.md"))
             .map_err(|_| refuse("That folder has no SKILL.md."))?;

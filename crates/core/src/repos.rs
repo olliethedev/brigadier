@@ -122,8 +122,8 @@ fn used_ms(repo: &Path) -> u64 {
 /// folders beside those, and a bounded look through the usual code folders, so a Mac with no CLI
 /// history still lists some. Each comes with its project's id once it is one.
 pub fn find(data: &Path) -> io::Result<Vec<Value>> {
-    let home = fs::canonicalize(home_path("")).unwrap_or_else(|_| home_path(""));
-    let data_dir = fs::canonicalize(data).unwrap_or_else(|_| data.to_path_buf());
+    let home = brigadier_frames::canonical(home_path("")).unwrap_or_else(|_| home_path(""));
+    let data_dir = brigadier_frames::canonical(data).unwrap_or_else(|_| data.to_path_buf());
     let usable = |p: &Path| !p.starts_with(&data_dir) && !protected(&home, p);
     let history: Vec<PathBuf> = thread::scope(|s| {
         let all = adapters::all().map(|a| s.spawn(move || a.projects()));
@@ -150,7 +150,7 @@ pub fn find(data: &Path) -> io::Result<Vec<Value>> {
             break;
         }
         // `~/code` and `~/Code` are one folder on a case-insensitive disk.
-        let Ok(dir) = fs::canonicalize(&dir) else {
+        let Ok(dir) = brigadier_frames::canonical(&dir) else {
             continue;
         };
         if !usable(&dir) || !seen.insert(dir.clone()) {
@@ -182,7 +182,7 @@ pub fn find(data: &Path) -> io::Result<Vec<Value>> {
     let mut unique = HashSet::new();
     let mut repos: Vec<(u64, PathBuf)> = found
         .into_iter()
-        .filter_map(|p| fs::canonicalize(&p).ok())
+        .filter_map(|p| brigadier_frames::canonical(&p).ok())
         .filter(|p| usable(p) && unique.insert(p.clone()))
         .map(|p| (used_ms(&p), p))
         .collect();
@@ -227,7 +227,7 @@ pub fn inspect(data: &Path, path: &str) -> io::Result<Value> {
         let repos = crate::folder::repos(&dir);
         return Ok(match plain.and_then(|()| projects::plain(data, &dir)) {
             Ok(()) if !repos.is_empty() => {
-                let folder = fs::canonicalize(&dir)?.display().to_string();
+                let folder = brigadier_frames::canonical(&dir)?.display().to_string();
                 let added = projects::list(data)?
                     .into_iter()
                     .find(|p| p.folder == folder);

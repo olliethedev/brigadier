@@ -203,7 +203,7 @@ pub(super) fn inside(rules: &Value, dir: &str, writes: &[String], ask: &Value) -
         .flat_map(|d| {
             [
                 PathBuf::from(d),
-                std::fs::canonicalize(d).unwrap_or_default(),
+                brigadier_frames::canonical(d).unwrap_or_default(),
             ]
         })
         .collect();
@@ -284,7 +284,7 @@ fn named_inside(roots: &[PathBuf], word: &str) -> bool {
         }
     }
     // As the shell sees it (macOS's /tmp is /private/tmp), a new file by its folder.
-    let real = |p: &Path| std::fs::canonicalize(p).ok();
+    let real = |p: &Path| brigadier_frames::canonical(p).ok();
     let out = real(&out)
         .or_else(|| Some(real(out.parent()?)?.join(out.file_name()?)))
         .unwrap_or(out);

@@ -265,7 +265,7 @@ pub(super) fn past_app(w: &Words, s: &Sess) -> bool {
 /// An app given by its path, as the path leads: a link or a renamed copy of a blocked app is
 /// still that app [D903].
 pub(super) fn blocked_path(path: &Path) -> Result<(), Value> {
-    let real = path.canonicalize().unwrap_or(path.into());
+    let real = brigadier_frames::canonical(path).unwrap_or(path.into());
     if !real
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("app"))
@@ -316,7 +316,7 @@ pub(super) fn app_of(pid: i64) -> Result<PathBuf, Value> {
         .filter(|p| *p > 0)
         .and_then(procs::exe);
     let exe = exe.ok_or_else(|| refuse("That app isn't running any more: read it again."))?;
-    let exe = exe.canonicalize().unwrap_or(exe);
+    let exe = brigadier_frames::canonical(&exe).unwrap_or(exe);
     let app = exe.ancestors().find(|p| is_app(p)).map(Path::to_path_buf);
     Ok(app.unwrap_or(exe))
 }

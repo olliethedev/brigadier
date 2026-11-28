@@ -69,7 +69,12 @@ fn err<T>(message: String) -> io::Result<T> {
 
 fn read(data: &Path) -> io::Result<Option<Vec<Project>>> {
     match fs::read(data.join("projects.json")) {
-        Ok(bytes) => Ok(Some(serde_json::from_slice::<Records>(&bytes)?.projects)),
+        Ok(bytes) => {
+            let mut list = serde_json::from_slice::<Records>(&bytes)?.projects;
+            // Windows folders added before `canonical` dropped their `\\?\` match again.
+            (list.iter_mut()).for_each(|p| p.folder = brigadier_frames::plain(&p.folder));
+            Ok(Some(list))
+        }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
@@ -220,12 +225,12 @@ pub fn root(dir: &Path) -> Option<PathBuf> {
         .first()
         .and_then(|f| f.strip_prefix("worktree "))
         .filter(|_| !first.contains(&"bare"));
-    fs::canonicalize(main.unwrap_or(&top)).ok()
+    brigadier_frames::canonical(main.unwrap_or(&top)).ok()
 }
 
 /// Refuses a folder no project may be in: Brigadier's own data folder or one inside it.
 fn own(data: &Path, dir: &Path) -> io::Result<()> {
-    if fs::canonicalize(data).is_ok_and(|d| dir.starts_with(d)) {
+    if brigadier_frames::canonical(data).is_ok_and(|d| dir.starts_with(d)) {
         return err("That folder belongs to Brigadier itself.".into());
     }
     Ok(())
@@ -234,9 +239,9 @@ fn own(data: &Path, dir: &Path) -> io::Result<()> {
 /// The guards for a folder that isn't a repository yet, as the old app had them: Brigadier's own
 /// folder, and the home folder or one above it. For making or cloning one there (1g).
 pub fn plain(data: &Path, dir: &Path) -> io::Result<()> {
-    let dir = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let dir = brigadier_frames::canonical(dir).unwrap_or_else(|_| dir.to_path_buf());
     own(data, &dir)?;
-    let home = fs::canonicalize(home_path("")).unwrap_or_else(|_| home_path(""));
+    let home = brigadier_frames::canonical(home_path("")).unwrap_or_else(|_| home_path(""));
     if home.starts_with(&dir) {
         return err("Brigadier won't make a repository of your home folder or a folder above it. Choose a folder inside it.".into());
     }
@@ -264,7 +269,7 @@ fn repo(data: &Path, path: &str) -> io::Result<PathBuf> {
     let Some(folder) = root(Path::new(path)) else {
         plain(data, Path::new(path))?;
         // A folder holding repositories is added as it is, one project [D494].
-        let folder = fs::canonicalize(path)?;
+        let folder = brigadier_frames::canonical(path)?;
         if crate::folder::repos(&folder).is_empty() {
             return err(format!("{path} is not in a git repository"));
         }

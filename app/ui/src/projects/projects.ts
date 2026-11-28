@@ -17,7 +17,7 @@ function hold(id: string, project?: Shown): void {
   overlay.set(next);
 }
 
-const baseName = (path: string) => path.split("/").filter(Boolean).at(-1) ?? path;
+const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 
 /** The projects, oldest first, with this window's unanswered changes on top; undefined until the first list. */
 export function useProjects(): Shown[] | undefined {

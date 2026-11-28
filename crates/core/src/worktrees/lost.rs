@@ -83,9 +83,11 @@ pub fn rebuilt(dir: &Path, picks: &[String]) -> io::Result<Vec<PathBuf>> {
         let copied = copy::selected(Path::new(&owned.repo), picks)?;
         found.retain(|rel| !copied.iter().any(|c| Path::new(c).starts_with(rel)));
     }
-    let top = fs::canonicalize(path)?;
+    let top = brigadier_frames::canonical(path)?;
     Ok((found.into_iter().map(|rel| path.join(rel)))
-        .filter(|p| !p.is_symlink() && fs::canonicalize(p).is_ok_and(|p| p.starts_with(&top)))
+        .filter(|p| {
+            !p.is_symlink() && brigadier_frames::canonical(p).is_ok_and(|p| p.starts_with(&top))
+        })
         .collect())
 }
 
@@ -291,14 +293,16 @@ fn one(
         if !delete {
             return vec![];
         }
-        (roots.iter().filter_map(|r| fs::canonicalize(r).ok()))
-            .flat_map(|root| inner::repos(&root, skip))
-            .map(|repo| {
-                let rel = repo.strip_prefix(&cwd).or(repo.strip_prefix(&dir));
-                let rel = rel.unwrap_or(&repo).display().to_string();
-                (repo, rel)
-            })
-            .collect()
+        (roots
+            .iter()
+            .filter_map(|r| brigadier_frames::canonical(r).ok()))
+        .flat_map(|root| inner::repos(&root, skip))
+        .map(|repo| {
+            let rel = repo.strip_prefix(&cwd).or(repo.strip_prefix(&dir));
+            let rel = rel.unwrap_or(&repo).display().to_string();
+            (repo, rel)
+        })
+        .collect()
     };
     let users = share::in_folder(data, Path::new(&spec.cwd), None);
     let mut held = None;

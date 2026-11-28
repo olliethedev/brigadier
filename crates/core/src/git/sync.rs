@@ -4,7 +4,6 @@ use super::{Checkout, Target, checkout, read};
 use crate::adapters::setup;
 use crate::{ids, projects, session_dir, worktrees};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -20,7 +19,7 @@ fn common(checkout: &Checkout) -> Option<PathBuf> {
         &AtomicBool::new(false),
     )
     .ok()?;
-    fs::canonicalize(String::from_utf8_lossy(&out).trim()).ok()
+    brigadier_frames::canonical(String::from_utf8_lossy(&out).trim()).ok()
 }
 
 pub fn fetched_at(checkout: &Checkout, remote: &str) -> Option<u64> {
@@ -121,7 +120,7 @@ pub fn fetch_published(data: &Path, stop: &AtomicBool) {
             stop,
         )
         .ok()
-        .and_then(|out| fs::canonicalize(String::from_utf8_lossy(&out).trim()).ok());
+        .and_then(|out| brigadier_frames::canonical(String::from_utf8_lossy(&out).trim()).ok());
         let Some(common) = common.filter(|_| remote != ".") else {
             continue;
         };

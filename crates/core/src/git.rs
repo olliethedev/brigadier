@@ -108,7 +108,7 @@ pub fn files_of(data: &Path, target: &Target) -> io::Result<Checkout> {
 }
 
 fn plain_in(folder: &Path) -> io::Result<Checkout> {
-    let root = fs::canonicalize(folder)?;
+    let root = brigadier_frames::canonical(folder)?;
     if root.ancestors().any(|a| a.join(".git").exists()) {
         return err(format!("{} isn't a git checkout", root.display()));
     }
@@ -138,13 +138,13 @@ pub fn at(data: &Path, folder: &Path) -> io::Result<Checkout> {
     let text = String::from_utf8(out).map_err(io::Error::other)?;
     match text.lines().collect::<Vec<_>>()[..] {
         [root, git_dir] => {
-            let root = fs::canonicalize(root)?;
-            let sessions = fs::canonicalize(data.join("sessions")).ok();
+            let root = brigadier_frames::canonical(root)?;
+            let sessions = brigadier_frames::canonical(data.join("sessions")).ok();
             Ok(Checkout {
                 // A session's own, or a folder chat's claimed copy in it [D494].
                 worktree: sessions.is_some_and(|s| root.starts_with(s)),
                 root,
-                git_dir: fs::canonicalize(git_dir)?,
+                git_dir: brigadier_frames::canonical(git_dir)?,
             })
         }
         _ => err(format!("{} isn't a git checkout", folder.display())),
@@ -240,7 +240,7 @@ pub fn inside(checkout: &Checkout, rel: &str) -> io::Result<PathBuf> {
     let existing = (full.ancestors())
         .find(|p| fs::symlink_metadata(p).is_ok())
         .unwrap_or(&full);
-    let resolved = fs::canonicalize(existing).or_else(|_| refused())?;
+    let resolved = brigadier_frames::canonical(existing).or_else(|_| refused())?;
     match resolved.strip_prefix(&checkout.root) {
         Ok(under) if !under.components().any(|c| c.as_os_str() == ".git") => Ok(full),
         _ => refused(),

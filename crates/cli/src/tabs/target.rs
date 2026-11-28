@@ -1,7 +1,6 @@
 //! What a tab may show: each kind's target, checked before it's kept.
 
 use brigadier_core as core;
-use std::fs;
 use std::io;
 use std::path::Path;
 
@@ -16,9 +15,11 @@ pub(crate) fn relative(data: &Path, id: &str, target: String) -> io::Result<Stri
     }
     let root = core::git::checkout(data, &core::git::Target::Session(id))?.root;
     // The checkout's root is canonical; a deleted file's folder still resolves.
-    let real = (path.parent().and_then(|dir| fs::canonicalize(dir).ok()))
-        .zip(path.file_name())
-        .map_or_else(|| path.to_path_buf(), |(dir, name)| dir.join(name));
+    let real = (path
+        .parent()
+        .and_then(|dir| brigadier_frames::canonical(dir).ok()))
+    .zip(path.file_name())
+    .map_or_else(|| path.to_path_buf(), |(dir, name)| dir.join(name));
     match real.strip_prefix(&root) {
         Ok(rel) => Ok(rel.to_string_lossy().into_owned()),
         Err(_) => Err(io::Error::other(format!(

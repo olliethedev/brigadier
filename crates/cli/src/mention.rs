@@ -176,7 +176,7 @@ pub fn paths(data: &Path, req: &Value) -> Value {
         let path = Path::new(&whole);
         let real = (path.parent().zip(path.file_name()))
             .filter(|_| whole.starts_with('/'))
-            .and_then(|(up, name)| Some(std::fs::canonicalize(up).ok()?.join(name)))
+            .and_then(|(up, name)| Some(brigadier_frames::canonical(up).ok()?.join(name)))
             .map_or_else(|| whole.clone(), |p| p.display().to_string());
         if whole.starts_with('/') && (root.is_empty() || !real.starts_with(&root)) {
             if let Ok(meta) = std::fs::metadata(&whole) {

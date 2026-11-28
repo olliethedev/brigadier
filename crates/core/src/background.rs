@@ -72,7 +72,7 @@ impl Marks {
     fn own(&mut self, dir: &Path, all: &[Proc]) {
         let at: HashMap<i32, &Proc> = all.iter().map(|p| (p.pid, p)).collect();
         let root = sessions(dir);
-        let real = fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+        let real = brigadier_frames::canonical(&root).unwrap_or_else(|_| root.clone());
         let marked = |key: &(i32, u64)| {
             let mark = Path::new(self.of.get(key)?.as_ref()?);
             let here = mark.parent().is_some_and(|d| d == root || d == real);
@@ -142,7 +142,7 @@ fn of(dir: &Path, fold: &Fold, all: &[Proc], fresh: Duration, links: &mut Links)
         return vec![];
     }
     // Only spawned for this folder: a copied log names another's [D220].
-    let here = fs::canonicalize(dir).unwrap_or_else(|_| dir.into());
+    let here = brigadier_frames::canonical(dir).unwrap_or_else(|_| dir.into());
     let own = |g: &&(i32, u64, String)| here.to_str() == Some(g.2.as_str());
     let Some(first) = fold.groups.iter().filter(own).map(|g| g.1).min() else {
         return vec![];

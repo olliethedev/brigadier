@@ -216,14 +216,14 @@ fn skills_off(
         let link = links
             .join(k["name"].as_str().unwrap_or(""))
             .join("SKILL.md");
-        let own = std::fs::canonicalize(k["path"].as_str().unwrap_or(""));
-        own.is_ok_and(|o| std::fs::canonicalize(link).is_ok_and(|l| l == o))
+        let own = brigadier_frames::canonical(k["path"].as_str().unwrap_or(""));
+        own.is_ok_and(|o| brigadier_frames::canonical(link).is_ok_and(|l| l == o))
     };
     let off: Vec<String> = (own.iter())
         .filter(|k| k["kind"] == "skill")
         .filter(|k| names.iter().any(|n| k["name"] == **n) || hidden.has(k))
         .filter(|k| hidden.has(k) || !given(k))
-        .filter_map(|k| std::fs::canonicalize(k["path"].as_str()?).ok())
+        .filter_map(|k| brigadier_frames::canonical(k["path"].as_str()?).ok())
         .map(|p| format!("{{path = {}, enabled = false}}", json!(p)))
         .collect();
     if !off.is_empty() {

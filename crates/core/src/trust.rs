@@ -93,11 +93,11 @@ fn locked<T>(data: &Path, f: impl FnOnce(&[Project]) -> T) -> io::Result<T> {
 
 /// The file a config path names: where a symlink points, made or not (the CLIs write through it).
 fn real(p: &Path) -> PathBuf {
-    if let Ok(r) = fs::canonicalize(p) {
+    if let Ok(r) = brigadier_frames::canonical(p) {
         return r;
     }
     let dir = p.parent().unwrap_or(Path::new("/"));
-    let dir = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let dir = brigadier_frames::canonical(dir).unwrap_or_else(|_| dir.to_path_buf());
     match fs::read_link(p) {
         Ok(to) => dir.join(to),
         Err(_) => dir.join(p.file_name().unwrap_or_default()),

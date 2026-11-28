@@ -79,8 +79,8 @@ export function TrustForm({ project, error, onAnswer }: { project: Project; erro
 
 /** The folder's path split at its last part: where it lives, and the folder's own name. */
 function splitFolder(path: string): { parent: string; name: string } {
-  const trimmed = path.length > 1 ? path.replace(/\/+$/, "") : path;
-  const cut = trimmed.lastIndexOf("/") + 1;
+  const trimmed = path.length > 1 ? path.replace(/[\\/]+$/, "") : path;
+  const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\")) + 1;
   return { parent: trimmed.slice(0, cut), name: trimmed.slice(cut) };
 }
 
@@ -92,12 +92,14 @@ function fitFolder(path: string, fits: (text: string) => boolean): { parent: str
   const whole = splitFolder(path);
   if (fits(whole.parent + whole.name)) return whole;
   const { parent, name } = splitFolder(shortPath(path));
-  const parts = parent.split("/").filter(Boolean);
-  const root = parent.startsWith("~") ? "~/" : "/";
-  if (root === "~/") parts.shift();
-  const shortened = [root + parts.join("/") + (parts.length > 0 ? "/" : "")];
-  for (let tail = parts.length - 2; tail >= 0; tail--) shortened.push([root + parts[0], "…", ...parts.slice(parts.length - tail)].join("/") + "/");
-  shortened.push(`${root}…/`);
+  // Windows' `C:\x\` and `\\host\share\` cut at backslashes, with no `/` put in front.
+  const sep = parent.includes("\\") ? "\\" : "/";
+  const parts = parent.split(sep).filter(Boolean);
+  const root = parent.startsWith("~") ? `~${sep}` : sep === "/" ? "/" : parent.startsWith("\\\\") ? "\\\\" : "";
+  if (parent.startsWith("~")) parts.shift();
+  const shortened = [root + parts.join(sep) + (parts.length > 0 ? sep : "")];
+  for (let tail = parts.length - 2; tail >= 0; tail--) shortened.push([root + parts[0], "…", ...parts.slice(parts.length - tail)].join(sep) + sep);
+  shortened.push(`${root}…${sep}`);
   return { parent: shortened.find((each) => fits(each + name)) ?? shortened.at(-1)!, name };
 }
 

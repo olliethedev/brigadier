@@ -41,7 +41,9 @@ pub fn handover(from: &Path, to: &Path) -> io::Result<()> {
         .path
         .as_deref()
         // The record's path is canonical; the session's folder may not be.
-        .is_some_and(|p| Path::new(p).starts_with(fs::canonicalize(made).unwrap_or(made.into())))
+        .is_some_and(|p| {
+            Path::new(p).starts_with(brigadier_frames::canonical(made).unwrap_or(made.into()))
+        })
     {
         fs::write(made.join(RETAINED), b"")?;
     }

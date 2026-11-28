@@ -331,7 +331,7 @@ impl State {
 }
 
 fn here(dir: &Path) -> String {
-    let dir = fs::canonicalize(dir).unwrap_or_else(|_| dir.into());
+    let dir = crate::canonical(dir).unwrap_or_else(|_| dir.into());
     dir.display().to_string()
 }
 

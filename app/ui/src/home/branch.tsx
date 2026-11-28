@@ -40,7 +40,7 @@ export function useRepo(project: string | undefined, on: boolean): RepoState {
   return { info: mine?.info ?? (mine ? undefined : last), error: mine?.error, loading: !mine && !last, refresh: () => setAsked((now) => now + 1) };
 }
 
-const folderName = (path: string) => path.split("/").filter(Boolean).at(-1) ?? path;
+const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 
 /**
  * The branch pill, as the old app's [D388, D392]. A new worktree's picks its base: a search (not focused on open), the

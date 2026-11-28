@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 /// A folder as the same place: canonical while it exists, as recorded while it's freed.
 pub fn key(folder: &Path) -> PathBuf {
-    fs::canonicalize(folder).unwrap_or_else(|_| folder.into())
+    brigadier_frames::canonical(folder).unwrap_or_else(|_| folder.into())
 }
 
 /// Every other session working in `folder`, archived ones too, oldest first.

@@ -8,7 +8,6 @@ use super::arg;
 use brigadier_core::folder;
 use brigadier_core::git::{self, Target, branch, last, risk};
 use serde_json::{Value, json};
-use std::fs;
 use std::io;
 use std::path::Path;
 
@@ -60,7 +59,8 @@ pub(super) fn route(data: &Path, args: &[String]) -> io::Result<Option<Value>> {
             .any(|c| branch::sharing(data, &c).iter().any(|other| other != id))
             .into();
         let f = brigadier_core::fold(&spec.dir, true)?.fold;
-        let cwd = fs::canonicalize(&spec.cwd).unwrap_or_else(|_| spec.cwd.clone().into());
+        let cwd =
+            brigadier_frames::canonical(&spec.cwd).unwrap_or_else(|_| spec.cwd.clone().into());
         risk::brief(&mut review, f.runs.last.as_ref(), &cwd, &cwd);
         return Ok(Some(json!({"ok": true, "review": review})));
     }
@@ -98,7 +98,7 @@ fn brief(
     checkout: &git::Checkout,
     review: &mut Value,
 ) {
-    let cwd = fs::canonicalize(&spec.cwd).unwrap_or_else(|_| spec.cwd.clone().into());
+    let cwd = brigadier_frames::canonical(&spec.cwd).unwrap_or_else(|_| spec.cwd.clone().into());
     risk::brief(review, f.runs.last.as_ref(), &checkout.root, &cwd);
     // Your own folder: the listed files the agent's edit steps confirm it changed, the open turn's
     // too; the rest are "Other changes", never called the user's [D1192, D1213].

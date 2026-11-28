@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 /// A folder's key: its real path where it exists (`/tmp` is `/private/tmp`), else as given less
 /// a trailing slash.
 pub fn key(cwd: &Path) -> String {
-    match fs::canonicalize(cwd) {
+    match brigadier_frames::canonical(cwd) {
         Ok(real) => real.to_string_lossy().into_owned(),
         Err(_) => {
             let s = cwd.to_string_lossy();

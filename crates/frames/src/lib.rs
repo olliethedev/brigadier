@@ -57,6 +57,29 @@ pub fn beside(name: &str) -> std::path::PathBuf {
     me.with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX))
 }
 
+/// `fs::canonicalize` without the `\\?\` Windows puts on it, so a path is stored, shown, compared
+/// and handed to a child as typed. A pass-through elsewhere, where there is no such prefix.
+pub fn canonical(path: impl AsRef<Path>) -> io::Result<std::path::PathBuf> {
+    let real = std::fs::canonicalize(path)?;
+    Ok(match real.to_str() {
+        Some(s) if cfg!(windows) => plain(s).into(),
+        _ => real,
+    })
+}
+
+/// A Windows path without its verbatim prefix: `\\?\C:\x` is `C:\x`, `\\?\UNC\host\share` is
+/// `\\host\share`; anything else as is. Also for paths stored before `canonical` stripped it.
+pub fn plain(path: &str) -> String {
+    let Some(rest) = path.strip_prefix(r"\\?\").filter(|_| cfg!(windows)) else {
+        return path.into();
+    };
+    match (rest.strip_prefix(r"UNC\"), rest.as_bytes()) {
+        (Some(unc), _) => format!(r"\\{unc}"),
+        (_, [d, b':', b'\\', ..]) if d.is_ascii_alphabetic() => rest.into(),
+        _ => path.into(),
+    }
+}
+
 /// The system's own curl: /usr/bin's, or Windows' in System32 (Windows 10 1803 on).
 pub fn curl() -> std::path::PathBuf {
     #[cfg(windows)]

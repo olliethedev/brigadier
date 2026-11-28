@@ -260,7 +260,7 @@ pub(super) fn refresh(conn: u64) {
 pub(super) fn turned(data: &Path, sessions: &[&str]) {
     let folders: Vec<PathBuf> = (sessions.iter())
         .filter_map(|id| git::folder(data, &Target::Session(id)).ok())
-        .filter_map(|folder| folder.canonicalize().ok())
+        .filter_map(|folder| brigadier_frames::canonical(folder).ok())
         .collect();
     if folders.is_empty() {
         return;

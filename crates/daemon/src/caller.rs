@@ -38,8 +38,8 @@ pub(super) enum Caller {
 /// A marker of another Brigadier's data folder is that one's, not this one's.
 fn ours(data: &Path, dir: &str) -> Option<String> {
     let dir = Path::new(dir);
-    let sessions = fs::canonicalize(data.join("sessions")).ok()?;
-    (fs::canonicalize(dir.parent()?).ok()? == sessions)
+    let sessions = brigadier_frames::canonical(data.join("sessions")).ok()?;
+    (brigadier_frames::canonical(dir.parent()?).ok()? == sessions)
         .then(|| dir.file_name()?.to_str().map(String::from))
         .flatten()
 }

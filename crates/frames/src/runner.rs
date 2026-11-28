@@ -84,7 +84,7 @@ impl Runner {
         let (mut cids, mut groups) = (HashMap::new(), vec![]);
         let mut reader = Reader::open(&path, 0, 0)?;
         let want = |k| matches!(k, log::INTENT | log::DELIVERED | log::SPAWNED);
-        let here = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.into());
+        let here = crate::canonical(dir).unwrap_or_else(|_| dir.into());
         while let Some(frame) = reader.next_with(want)? {
             let v: Value = serde_json::from_slice(&frame.data).unwrap_or(Value::Null);
             match frame.kind {

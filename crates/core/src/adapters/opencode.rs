@@ -410,7 +410,7 @@ impl Adapter for OpenCode {
         });
         // The worktree its record holds, its own or one handed on to it [D1080].
         let made = (spec.dir.join("worktree.json").exists()).then(|| {
-            std::fs::canonicalize(&spec.dir)
+            brigadier_frames::canonical(&spec.dir)
                 .unwrap_or(spec.dir.clone())
                 .join("worktree")
         });

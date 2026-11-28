@@ -82,7 +82,7 @@ fn own_host(dir: &Path, pid: i32) -> bool {
     procs::args(pid)
         .and_then(|a| a.0.get(1).cloned())
         .is_some_and(|a| {
-            let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.into());
+            let real = |p: &Path| crate::canonical(p).unwrap_or_else(|_| p.into());
             real(Path::new(&a)) == real(dir)
         })
 }

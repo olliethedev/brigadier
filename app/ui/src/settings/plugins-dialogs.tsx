@@ -98,7 +98,7 @@ export function AddDialog({
   const local = form.kind === "server" && !form.remote;
   const ready = form.kind === "skill" ? Boolean(form.folder) : Boolean(form.name.trim() && (form.remote ? form.url.trim() : form.command.trim()));
   const choose = () => pickFolder().then((folder) => folder && edit({ folder }), (cause: unknown) => setError(errorText(cause)));
-  const shownName = form.kind === "skill" ? (form.from?.skill ?? form.folder?.split("/").filter(Boolean).pop() ?? "skill") : form.name.trim();
+  const shownName = form.kind === "skill" ? (form.from?.skill ?? form.folder?.split(/[\\/]/).filter(Boolean).pop() ?? "skill") : form.name.trim();
 
   if (step === "install") {
     const draft = draftOf(form);

@@ -181,7 +181,7 @@ pub fn check(text: &str, found: &Found, cwd: &str, was: Option<&str>) -> Value {
     // case-insensitive volume a path cased unlike the record's is looked for where it was, not
     // marked; fold case if summaries do that.
     let was: Vec<PathBuf> = (was.into_iter())
-        .flat_map(|w| [w.into(), std::fs::canonicalize(w).unwrap_or_default()])
+        .flat_map(|w| [w.into(), brigadier_frames::canonical(w).unwrap_or_default()])
         .filter(|w: &PathBuf| !w.as_os_str().is_empty())
         .collect();
     let mut start = 0;
@@ -251,7 +251,7 @@ pub fn check(text: &str, found: &Found, cwd: &str, was: Option<&str>) -> Value {
                     Some(rest) => crate::adapters::home_path(rest),
                     None => Path::new(cwd).join(p),
                 };
-                let real = std::fs::canonicalize(&p).unwrap_or_default();
+                let real = brigadier_frames::canonical(&p).unwrap_or_default();
                 let inside = (was.iter())
                     .flat_map(|w| [p.strip_prefix(w), real.strip_prefix(w)])
                     .find_map(Result::ok);

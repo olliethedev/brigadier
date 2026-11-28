@@ -146,7 +146,7 @@ pub(super) fn opening(
     let path = listed.and_then(|a| a["launch_path"].as_str());
     let app = match (pid, path) {
         (Some(pid), _) => app_of(pid)?,
-        (None, Some(p)) => Path::new(p).canonicalize().unwrap_or(p.into()),
+        (None, Some(p)) => brigadier_frames::canonical(p).unwrap_or(p.into()),
         _ => {
             return Err(refuse(
                 "That app isn't in macOS's list of apps, so the user can't be asked about it: ask them to open it.",
@@ -158,7 +158,7 @@ pub(super) fn opening(
         if t.to_lowercase().starts_with("file:") {
             return Err(refuse("Give a file by its path."));
         }
-        if is_app(file) || file.canonicalize().is_ok_and(|f| is_app(&f)) {
+        if is_app(file) || brigadier_frames::canonical(file).is_ok_and(|f| is_app(&f)) {
             return Err(refuse(
                 "An app is opened by its own name: brigadier computer open <app>.",
             ));

@@ -60,11 +60,12 @@ pub fn sharing(data: &Path, checkout: &Checkout) -> Vec<String> {
                 && let Ok(spec) = crate::load(data, id)
                 && crate::folder::chat(&spec)
             {
-                return fs::canonicalize(&spec.cwd).is_ok_and(|f| checkout.root.starts_with(f));
+                return brigadier_frames::canonical(&spec.cwd)
+                    .is_ok_and(|f| checkout.root.starts_with(f));
             }
             // Found without git first: only one under this checkout's folder is asked.
             folder(data, &Target::Session(id))
-                .and_then(fs::canonicalize)
+                .and_then(brigadier_frames::canonical)
                 .is_ok_and(|f| f.starts_with(&checkout.root))
                 && super::checkout(data, &Target::Session(id))
                     .is_ok_and(|c| c.root == checkout.root)

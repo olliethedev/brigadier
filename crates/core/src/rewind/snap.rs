@@ -94,16 +94,16 @@ impl Store {
     /// None for a session with no project, or a folder that holds the session's own data.
     pub fn of(spec: &Spec) -> Option<Store> {
         spec.project.as_ref()?;
-        let cwd = fs::canonicalize(&spec.cwd).ok()?;
-        let dir = fs::canonicalize(&spec.dir).ok()?;
+        let cwd = brigadier_frames::canonical(&spec.cwd).ok()?;
+        let dir = brigadier_frames::canonical(&spec.dir).ok()?;
         let git = dir.join(STORE);
         (!dir.starts_with(&cwd)).then_some(Store { dir, git, cwd })
     }
 
     /// A folder chat's claimed repo: its own store in the claim's record folder, over its copy [D3105].
     pub fn claim(rec: &Path) -> Option<Store> {
-        let cwd = fs::canonicalize(crate::worktrees::folder(rec)?).ok()?;
-        let dir = fs::canonicalize(rec).ok()?;
+        let cwd = brigadier_frames::canonical(crate::worktrees::folder(rec)?).ok()?;
+        let dir = brigadier_frames::canonical(rec).ok()?;
         let git = dir.join(STORE);
         Some(Store { dir, git, cwd })
     }
@@ -114,7 +114,7 @@ impl Store {
         Ok(Store {
             dir,
             git,
-            cwd: fs::canonicalize(cwd)?,
+            cwd: brigadier_frames::canonical(cwd)?,
         })
     }
 

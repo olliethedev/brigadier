@@ -116,7 +116,7 @@ fn run(
 ) -> bool {
     // Restore can give the same path a new registration; never keep the removed git folder.
     let reopened = read(&checkout.root, &["rev-parse", "--absolute-git-dir"], stop)
-        .and_then(|out| std::fs::canonicalize(String::from_utf8_lossy(&out).trim()));
+        .and_then(|out| brigadier_frames::canonical(String::from_utf8_lossy(&out).trim()));
     match reopened {
         Ok(dir) => checkout.git_dir = dir,
         Err(e) => return !stop.load(Ordering::SeqCst) && send(Err(e)),
@@ -359,7 +359,10 @@ impl Filter {
 /// aren't there yet.
 pub(crate) fn resolved(path: &Path) -> PathBuf {
     for existing in path.ancestors() {
-        if let (Ok(base), Ok(rest)) = (existing.canonicalize(), path.strip_prefix(existing)) {
+        if let (Ok(base), Ok(rest)) = (
+            brigadier_frames::canonical(existing),
+            path.strip_prefix(existing),
+        ) {
             return match rest.as_os_str().is_empty() {
                 true => base,
                 false => base.join(rest),

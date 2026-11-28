@@ -148,7 +148,7 @@ fn read_history(data: &Path) -> io::Result<Value> {
     });
     // Each folder checked once (the history repeats them), and none macOS asks about.
     let home = adapters::home_path("");
-    let home = fs::canonicalize(&home).unwrap_or(home);
+    let home = brigadier_frames::canonical(&home).unwrap_or(home);
     let (mut checked, mut seen) = (BTreeSet::new(), BTreeSet::new());
     let roots: Vec<String> = found
         .iter()

@@ -60,7 +60,8 @@ impl Drop for Gateway {
 
 pub(super) fn start(data: &Path, public: &[u8]) -> io::Result<Gateway> {
     // Seatbelt matches the real path, so the program is named by it.
-    let program = fs::canonicalize(std::env::current_exe()?.with_file_name("brigadier-remote"))?;
+    let program =
+        brigadier_frames::canonical(std::env::current_exe()?.with_file_name("brigadier-remote"))?;
     let saved = data.join("remote/port");
     let last = fs::read_to_string(&saved)
         .ok()

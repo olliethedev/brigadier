@@ -185,8 +185,7 @@ pub fn branches(data: &Path, repo: &Path) -> io::Result<serde_json::Value> {
         &["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"],
     )?;
     let listed = git(repo, &["worktree", "list", "--porcelain"])?;
-    let sessions = data
-        .canonicalize()
+    let sessions = brigadier_frames::canonical(data)
         .unwrap_or_else(|_| data.into())
         .join("sessions");
     // The first entry is the repository's own folder, which is Local checkout's.
@@ -311,7 +310,7 @@ fn make(
     let to = path.display().to_string();
     let added = git(repo, &["worktree", "add", "--quiet", &to, branch]);
     owned.admin = git(path, &["rev-parse", "--path-format=absolute", "--git-dir"]).ok();
-    if let Ok(path) = fs::canonicalize(path) {
+    if let Ok(path) = brigadier_frames::canonical(path) {
         owned.path = Some(path.display().to_string());
     }
     write(&spec.dir, owned)?;

@@ -14,7 +14,7 @@ export { FILE_VERBS };
 /** A diff past this many lines isn't drawn. */
 const MAX_DIFF_LINES = 5000;
 
-export const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+export const fileName = (path: string) => path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
 
 /**
  * One changed file: "Edited blocks.ts", then its counts (+7 −2, green and red) and a red dot for a

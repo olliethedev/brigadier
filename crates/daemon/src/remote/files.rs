@@ -28,7 +28,7 @@ pub(super) fn attachment(cx: &Ctx, req: &Value) -> Value {
     );
     let offset = req["offset"].as_u64().unwrap_or(0);
     let mine = format!("{}-attachments", cx.device);
-    let Ok(data) = fs::canonicalize(cx.data) else {
+    let Ok(data) = brigadier_frames::canonical(cx.data) else {
         return json!({"ok": false, "error": "not_found"});
     };
     let folders: Vec<PathBuf> = match owner {

@@ -33,11 +33,11 @@ pub fn chat(data: &Path, id: &str) -> Option<Value> {
         .or_else(|| repos().next())?;
     // A bare number's: the repository its command says it ran in, the folder's or the chat's copy.
     let own = |input: &str| {
-        let at = fs::canonicalize(ran_in(input)?).ok()?;
+        let at = brigadier_frames::canonical(ran_in(input)?).ok()?;
         let ours = [home, Path::new(&spec.cwd)];
         (ours
             .iter()
-            .any(|h| fs::canonicalize(h).is_ok_and(|h| at.starts_with(h))))
+            .any(|h| brigadier_frames::canonical(h).is_ok_and(|h| at.starts_with(h))))
         .then_some(())?;
         git::at(data, &at).ok()?;
         let ask = |args: &[&str]| {

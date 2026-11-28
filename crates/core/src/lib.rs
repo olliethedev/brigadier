@@ -309,6 +309,7 @@ pub fn load(data: &Path, id: &str) -> io::Result<Spec> {
     })?;
     let mut spec: Spec = serde_json::from_slice(&bytes)?;
     spec.dir = dir;
+    spec.cwd = brigadier_frames::plain(&spec.cwd);
     Ok(spec)
 }
 
@@ -448,7 +449,7 @@ pub fn tail(dir: &Path, spec: &Spec, n: usize) -> io::Result<Vec<Value>> {
 /// outside them goes on. Only for when no owner holds them any more. Only groups recorded under
 /// `dir` itself: a copied log names another folder's, maybe live, and an old record names none [D220].
 pub fn sweep(f: &Fold, dir: &Path) -> usize {
-    let here = fs::canonicalize(dir).unwrap_or_else(|_| dir.into());
+    let here = brigadier_frames::canonical(dir).unwrap_or_else(|_| dir.into());
     fold::live_groups(f, &procs::all())
         .iter()
         .filter(|g| here.to_str() == Some(g.2.as_str()))

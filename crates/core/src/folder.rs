@@ -226,8 +226,8 @@ pub fn claim(spec: &Spec, name: &str) -> io::Result<String> {
     let path = own.join(name);
     // A link the agent made in its folder must never send a copy elsewhere.
     fs::create_dir_all(path.parent().unwrap_or(&own))?;
-    let parent = fs::canonicalize(path.parent().unwrap_or(&own))?;
-    if !parent.starts_with(fs::canonicalize(&own)?) || path.is_symlink() {
+    let parent = brigadier_frames::canonical(path.parent().unwrap_or(&own))?;
+    if !parent.starts_with(brigadier_frames::canonical(&own)?) || path.is_symlink() {
         return err(format!(
             "{} isn't inside this chat's folder.",
             path.display()
@@ -353,9 +353,9 @@ pub fn chat(spec: &Spec) -> bool {
 
 /// Whether `path` is in `home`, through links: the nearest folder of it that exists decides.
 fn inside(home: &Path, path: &Path) -> bool {
-    let home = fs::canonicalize(home).unwrap_or_else(|_| home.into());
+    let home = brigadier_frames::canonical(home).unwrap_or_else(|_| home.into());
     let near = path.ancestors().find(|a| a.exists());
-    near.and_then(|a| fs::canonicalize(a).ok())
+    near.and_then(|a| brigadier_frames::canonical(a).ok())
         .is_some_and(|a| a.starts_with(home))
 }
 

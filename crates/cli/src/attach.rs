@@ -95,7 +95,8 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
                 return Ok(json!({"ok": true, "file": {"gone": true}}));
             };
             // A link put in its place never reads outside the owner's folder [D2104].
-            if !fs::canonicalize(&file)?.starts_with(fs::canonicalize(&root)?) {
+            if !brigadier_frames::canonical(&file)?.starts_with(brigadier_frames::canonical(&root)?)
+            {
                 return Err(io::Error::other("This file isn't one of the message's."));
             }
             let shown = core::git::read_shown(&file, id)?;

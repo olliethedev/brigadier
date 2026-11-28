@@ -51,8 +51,8 @@ fn outside(cx: &Ctx, path: &str, own: Option<PathBuf>) -> Result<(), Fail> {
     if !powers::on(&device, "paths") {
         return Err(fresh::OFF);
     }
-    let real = std::fs::canonicalize(path).map_err(|_| REFUSED)?;
-    let data = std::fs::canonicalize(cx.data).map_err(|_| REFUSED)?;
+    let real = brigadier_frames::canonical(path).map_err(|_| REFUSED)?;
+    let data = brigadier_frames::canonical(cx.data).map_err(|_| REFUSED)?;
     if real.starts_with(&data) && !own.is_some_and(|c| real.starts_with(c)) {
         return Err(REFUSED);
     }

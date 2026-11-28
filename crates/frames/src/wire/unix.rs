@@ -34,7 +34,7 @@ fn at_path<T>(path: &Path, run: impl FnOnce(&Path) -> io::Result<T>) -> io::Resu
             .file_name()
             .ok_or_else(|| io::Error::other("A local socket needs a file name."))?;
         let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
-        let parent = fs::canonicalize(parent.unwrap_or(Path::new(".")))?;
+        let parent = crate::canonical(parent.unwrap_or(Path::new(".")))?;
         let mut template = b"/tmp/brigadier-socket-XXXXXX\0".to_vec();
         if unsafe { libc::mkdtemp(template.as_mut_ptr().cast()) }.is_null() {
             return Err(io::Error::last_os_error());

@@ -68,7 +68,7 @@ pub fn plugin_on(key: &str, folders: Option<&[PathBuf]>) -> io::Result<()> {
         v["enabledPlugins"][key] = true.into();
         std::fs::create_dir_all(f.parent().unwrap_or(Path::new(".")))?;
         // Through a link to the file the link points at, so a dotfiles link stays one.
-        let to = std::fs::canonicalize(&f).unwrap_or(f);
+        let to = brigadier_frames::canonical(&f).unwrap_or(f);
         crate::write_atomic(&to, format!("{v:#}\n").as_bytes())?;
     }
     Ok(())
