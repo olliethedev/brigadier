@@ -20,8 +20,30 @@ struct Sealed {
 
     /// The app's own Keychain group, which the extension's entitlement names too.
     static let group = (Bundle.main.object(forInfoDictionaryKey: "BrigadierKeychainGroup") as? String) ?? ""
-    private static let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "sh.brigadier.mobile",
-                                                 kSecAttrAccount: "push", kSecAttrAccessGroup: group]
+    private static func query(_ account: String) -> [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: "sh.brigadier.mobile", kSecAttrAccount: account,
+         kSecAttrAccessGroup: group]
+    }
+
+    private static func read(_ account: String) -> Data? {
+        var q = query(account)
+        q[kSecReturnData] = true
+        var out: CFTypeRef?
+        return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
+    }
+
+    /// Readable after the first unlock, so a push to a locked phone still opens. Updated in place, so a failed write
+    /// leaves the old value, never none.
+    private static func write(_ account: String, _ data: Data) throws {
+        var status = SecItemUpdate(query(account) as CFDictionary, [kSecValueData: data] as CFDictionary)
+        if status == errSecItemNotFound {
+            var q = query(account)
+            q[kSecValueData] = data
+            q[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            status = SecItemAdd(q as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+    }
 
     private struct Kept: Codable {
         let k: Data
@@ -29,13 +51,9 @@ struct Sealed {
         let w: [String: String]
     }
 
-    /// What the app kept, or nil. Readable after the first unlock, so a push to a locked phone still opens.
+    /// What the app kept, or nil.
     static func kept() -> Sealed? {
-        var q = query
-        q[kSecReturnData] = true
-        var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data,
-              let kept = try? JSONDecoder().decode(Kept.self, from: data),
+        guard let data = read("push"), let kept = try? JSONDecoder().decode(Kept.self, from: data),
               let key = try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: kept.k) else { return nil }
         return Sealed(key: key, device: kept.d, words: kept.w)
     }
@@ -43,14 +61,22 @@ struct Sealed {
     /// N as kept, made the first time; the device id and words are written anew each time.
     static func keep(device: String, words: [String: String]) throws -> Curve25519.KeyAgreement.PrivateKey {
         let key = kept()?.key ?? Curve25519.KeyAgreement.PrivateKey()
-        let data = try JSONEncoder().encode(Kept(k: key.rawRepresentation, d: device, w: words))
-        SecItemDelete(query as CFDictionary)
-        var q = query
-        q[kSecValueData] = data
-        q[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        let status = SecItemAdd(q as CFDictionary, nil)
-        guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+        try write("push", JSONEncoder().encode(Kept(k: key.rawRepresentation, d: device, w: words)))
         return key
+    }
+
+    /// Whether `n` is above the highest counter opened for `device`, which it then becomes: a push seen before,
+    /// replayed by anyone on the way, is not shown again.
+    static func newer(_ n: UInt64, device: String, seen: inout [String: UInt64]) -> Bool {
+        guard n > seen[device, default: 0] else { return false }
+        seen[device] = n
+        return true
+    }
+
+    /// `newer` against the counters kept beside N; not kept, the push counts as seen.
+    static func fresh(_ n: UInt64, device: String) -> Bool {
+        var seen = read("push-seen").flatMap { try? JSONDecoder().decode([String: UInt64].self, from: $0) } ?? [:]
+        return newer(n, device: device, seen: &seen) && (try? write("push-seen", JSONEncoder().encode(seen))) != nil
     }
 
     /// `e`, the encapsulated key (32 bytes) then the ciphertext, opened to its note. CryptoKit's HPKE starts at iOS 17.

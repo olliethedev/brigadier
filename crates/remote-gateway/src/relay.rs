@@ -12,7 +12,7 @@ use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 use tungstenite::{Message, WebSocket};
@@ -25,6 +25,12 @@ const PING: Duration = Duration::from_secs(30);
 /// How long a read waits before the queue of frames for the relay is looked at again.
 const POLL: Duration = Duration::from_millis(20);
 const DEADLINE: Duration = Duration::from_secs(10);
+/// The relay's opens limit is 10 a minute per address; a push it refuses waits out the minute,
+/// at most three times, inside the 300 s its signature holds.
+// shortcut: signed before the queue, so past about 50 queued at once the last outlive their 300 s
+// and are lost; have the daemon sign each as it goes out if that shows.
+const LIMITED: &str = r#"{"t":"pushed","code":4429}"#;
+const WAIT: Duration = Duration::from_secs(61);
 /// Frames waiting for a slow relay; past it they're dropped, and a stream missing one fails at
 /// Noise, which is the backpressure.
 const QUEUE: usize = 1024;
@@ -43,13 +49,21 @@ pub struct Relay {
     to: Mutex<Option<SyncSender<Out>>>,
     /// The current attempt's socket, shut at once when the daemon names another URL or none.
     socket: Arc<Mutex<Option<TcpStream>>>,
+    pushes: OnceLock<mpsc::Sender<Vec<u8>>>,
 }
 
 /// A frame from the daemon for the relay: a new URL, a control frame, or a phone stream's.
 pub fn from_daemon(relay: &Relay, id: u32, kind: u8, bytes: Vec<u8>, daemon: &super::Daemon) {
     if id == 0 && kind == PUSH {
-        let daemon = daemon.clone();
-        thread::spawn(move || push(&bytes, &daemon));
+        // One at a time, in order: a push held back by the limit never lands after a later one,
+        // whose higher counter would make the phone take it for a replay.
+        let to = relay.pushes.get_or_init(|| {
+            let (tx, rx) = mpsc::channel::<Vec<u8>>();
+            let daemon = daemon.clone();
+            thread::spawn(move || rx.iter().for_each(|bytes| push(&bytes, &daemon)));
+            tx
+        });
+        let _ = to.send(bytes);
     } else if id == 0 && kind == RELAY {
         // Under the lock an attempt reports its end under, so a replaced one never reports after.
         let mut slot = relay.socket.lock().unwrap();
@@ -134,12 +148,24 @@ fn run(
 
 /// One push (relay-wire rev 4): its own socket to the push sender, apart from the relay's, so it
 /// goes with the relay off; the push's text out, the sender's answer back up unread, or a
-/// `pushed` with the close code (0: no answer).
+/// `pushed` with the close code (0: no answer). Refused by the opens limit, it is sent again.
 fn push(bytes: &[u8], daemon: &super::Daemon) {
     let text = String::from_utf8_lossy(bytes);
     let Some((url, text)) = text.split_once('\n') else {
         return;
     };
+    let mut answer = once(url, text);
+    for _ in 0..3 {
+        if answer != LIMITED {
+            break;
+        }
+        thread::sleep(WAIT);
+        answer = once(url, text);
+    }
+    let _ = super::send(daemon, 0, PUSH, answer.as_bytes());
+}
+
+fn once(url: &str, text: &str) -> String {
     let answer = (|| -> Result<String, Box<dyn Error>> {
         let mut ws = connect(url, &|_| true)?.ok_or("no socket")?;
         ws.send(Message::text(text))?;
@@ -166,11 +192,10 @@ fn push(bytes: &[u8], daemon: &super::Daemon) {
         }
         Err("no answer".into())
     })();
-    let answer = answer.unwrap_or_else(|e| {
+    answer.unwrap_or_else(|e| {
         eprintln!("brigadier-remote: a push: {e}");
         r#"{"t":"pushed","code":0}"#.into()
-    });
-    let _ = super::send(daemon, 0, PUSH, answer.as_bytes());
+    })
 }
 
 /// The socket, or none when `keep` says this attempt was replaced before its handshakes.

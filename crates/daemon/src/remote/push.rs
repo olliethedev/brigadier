@@ -136,7 +136,7 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
             .chars()
             .take(TITLE)
             .collect();
-        let note = json!({"t": title, "k": kind, "s": id, "n": unix_ms()}).to_string();
+        let note = json!({"t": title, "k": kind, "s": id, "n": counter(data)}).to_string();
         for d in &all {
             let (Some(n), Some(token)) = (d["push"]["n"].as_str(), d["push"]["token"].as_str())
             else {
@@ -196,8 +196,20 @@ pub(super) fn answer(s: &mut State, bytes: &[u8]) {
     s.push.last = Some(answer);
 }
 
-fn unix_ms() -> u64 {
-    SystemTime::now()
+/// A note's counter: unix ms, or one past the last when that isn't later (two notes in one ms, a
+/// clock set back), kept in `remote/push-n` so it only grows across restarts too. The phone's
+/// extension takes a counter at or below the last it opened for a replay.
+fn counter(data: &Path) -> u64 {
+    let path = data.join("remote/push-n");
+    let last = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|n| n.parse().ok());
+    let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
+        .map_or(0, |d| d.as_millis() as u64);
+    let n = last.map_or(now, |last: u64| now.max(last + 1));
+    if let Err(e) = brigadier_core::write_atomic(&path, n.to_string().as_bytes()) {
+        eprintln!("brigadierd: push: the counter: {e}");
+    }
+    n
 }

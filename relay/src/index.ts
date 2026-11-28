@@ -61,7 +61,7 @@ export default {
 
     if (url.pathname === "/v1/push") {
       if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response(null, { status: 426 });
-      // shortcut: opens share the per-address limit of 10 a minute, so a burst past it loses its pushes; give push its own limit if that shows.
+      // The opens limit, 10 a minute per address under a key of push's own; one refused here the computer's gateway sends again after a minute, up to three times.
       if (!(await env.OPENS.limit({ key: `${url.pathname} ${from}` })).success) return refuse(LIMITED);
       const at = url.searchParams.get("at") ?? "";
       if (!/^[0-9]{1,12}$/.test(at) || Math.abs(now() - Number(at)) > SKEW) return new Response(null, { status: 401 });
