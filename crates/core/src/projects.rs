@@ -466,8 +466,11 @@ pub fn of(spec: &Spec, projects: &[Project], roots: &mut Roots) -> Option<String
 /// Whether a session's turns are held to Ask: its project is untrusted or unanswered [D166]. A
 /// session in no project isn't (proposed); records that can't be read hold it.
 pub fn held(data: &Path, spec: &Spec) -> bool {
-    let Ok(projects) = list(data) else {
-        return true;
+    // shortcut: git only with an untrusted project; reuse the index's Roots if it shows (proposed)
+    let projects = match list(data) {
+        Ok(list) if list.iter().all(|p| p.trusted == Some(true)) => return false,
+        Ok(list) => list,
+        Err(_) => return true,
     };
     let id = of(spec, &projects, &mut Roots::default());
     projects
