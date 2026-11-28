@@ -744,18 +744,22 @@ async function hang() {
   const quick = async (id, n, seam) => {
     startFake(id)
     if (seam) fs.writeFileSync(`${DATA}/sessions/${id}/place-read`, seam)
+    const its = (before) => ps().filter((p) => new RegExp(`(^|/)sleep ${n}$`).test(p.cmd) && !before.some((b) => b.pid === p.pid && b.start_us === p.start_us))
+    const before = its([])
     cli(['send', id, `${cid()} tree:${n}`])
-    const up = (await waitFor(() => sleeps(n) === 2, 10000, 50)).ok
+    const up = (await waitFor(() => its(before).length === 2, 10000, 50)).ok
+    const started = its(before)
     const out = cli(['stop', id]).out
-    const gone = (await waitFor(() => !sleeps(n), 3000)).ok
-    return { up, ok: out.ok === true, how: out.how ?? null, unplaced: out.unplaced === true, state: status([id])[id]?.state ?? null, agents: agentsOf(id).length, left: sleeps(n), gone }
+    const live = () => started.filter((p) => record(p.pid)?.start_us === p.start_us)
+    const gone = (await waitFor(() => !live().length, 3000)).ok
+    return { up, ok: out.ok === true, how: out.how ?? null, unplaced: out.unplaced === true, state: status([id])[id]?.state ?? null, agents: agentsOf(id).length, left: live().length, gone, started }
   }
   r.interrupt_amp = await quick('h8', 141)
   if (WIN) {
     r.slow_read_within = await quick('h9', 142, '250x3')
     r.slow_read_past = await quick('h10', 143, '1200x2')
     r.read_fails = await quick('h11', 144, 'fail')
-    ps().filter((p) => /(^|\/)sleep 144$/.test(p.cmd)).forEach((p) => kill(p))
+    r.read_fails.started.forEach((p) => kill(p))
   }
   const byInterrupt = (q) => q.up && q.ok && q.how === 'interrupt' && q.state === 'stopped' && q.agents === 1 && q.gone
   r.leftovers = cleanup()

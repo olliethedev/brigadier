@@ -72,9 +72,12 @@ impl Runner {
                 .sum::<usize>()
         };
         // What its tools ran that left its jobs goes back first, while their shells still run;
-        // a look that may have left one out is tried once more [D179].
+        // a look that may have left one out is tried once more, both by 4 s, so the kill's 4 s
+        // still fit in its caller's 10 (owner.rs) [D179].
         #[cfg(windows)]
-        let placed = self.placed(None) || self.placed(None);
+        let by = Some(Instant::now() + Duration::from_secs(4));
+        #[cfg(windows)]
+        let placed = self.placed(by) || self.placed(by);
         #[cfg(not(windows))]
         let placed = true;
         #[cfg(windows)]
