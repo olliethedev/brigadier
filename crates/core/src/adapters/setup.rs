@@ -129,7 +129,8 @@ pub fn find(bin: &str, folders: &[&str]) -> Option<PathBuf> {
         .map(|a| PathBuf::from(a).join("npm"));
     folders
         .iter()
-        .map(|f| home.join(f))
+        // Each part joined on its own, so Windows shows its own separator between them.
+        .map(|f| home.join(Path::new(f).iter().collect::<PathBuf>()))
         .chain(std::env::split_paths(&path))
         .chain(npm)
         .find_map(|d| exe_in(&d, bin))

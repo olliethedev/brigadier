@@ -390,8 +390,11 @@ impl Adapter for Claude {
                 vec![Event::TextDelta(s(&v, &["event", "delta", "text"]).into())]
             }
             ("system", "hook_response") => tools::cwd(&v).into_iter().collect(),
-            // A running subagent's heartbeat says nothing to show.
-            ("system", _) | ("stream_event", _) | ("tool_progress", _) => vec![],
+            // A running subagent's heartbeat, and a prompt's queued/started/completed, say nothing to show.
+            ("system", _)
+            | ("stream_event", _)
+            | ("tool_progress", _)
+            | ("command_lifecycle", _) => vec![],
             // An API error the CLI answers for, as its SDK types it [D74].
             ("assistant", _)
                 if parent.is_none() && turn::api_error(&v, String::new()).is_some() =>

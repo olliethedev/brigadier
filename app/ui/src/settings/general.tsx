@@ -10,6 +10,7 @@ import { Switch } from "../components/switch";
 import { useDaemon } from "../daemon";
 import { errorText } from "../onboarding/api";
 import { startTour } from "../onboarding/tour";
+import { keysOf } from "../shortcuts";
 import { type Settings, lidHint, lidShown, setChatLayout, setLid, setSetting, useLid, useSettings } from "./api";
 import { ChatLayoutChoice } from "./chat-layout";
 import { sendNotice } from "./notices";
@@ -160,7 +161,7 @@ function ComposerSection({ settings }: { settings: Settings }) {
   return (
     <SettingsSection title="Composer">
       <SettingsCard>
-        <SettingsRow label={GENERAL_ROWS.followUp.label} description={`${GENERAL_ROWS.followUp.description}; ⌘Enter does the other for one message`} error={save.error}>
+        <SettingsRow label={GENERAL_ROWS.followUp.label} description={`${GENERAL_ROWS.followUp.description}; ${keysOf("follow-up-other")[0]} does the other for one message`} error={save.error}>
           <Segmented label={GENERAL_ROWS.followUp.label} value={settings.follow_up} options={FOLLOW_UPS} onChange={(value) => save.run(() => setSetting("follow_up", value))} />
         </SettingsRow>
       </SettingsCard>

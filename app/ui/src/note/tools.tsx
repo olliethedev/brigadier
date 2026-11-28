@@ -25,6 +25,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { ArrowUpRight, ChevronDown, Link } from "../icons";
 import { DragDots } from "../icons/note";
 import { Chat, Code } from "../icons/thread";
+import { pressOf } from "../shortcuts";
 import { $currentBlock, applyBlock, type Block, BLOCKS, blockMatches, type BlockKind, TURN_INTO } from "./blocks";
 
 const MAC = /Mac/.test(navigator.platform);
@@ -86,11 +87,11 @@ export function SlashMenu() {
 type Toolbar = { top: number; left: number; formats: Set<TextFormatType>; link: boolean; block: BlockKind | null; text: string };
 
 const FORMATS: { format: TextFormatType; label: string; shortcut: string; glyph: ReactNode }[] = [
-  { format: "bold", label: "Bold", shortcut: "⌘B", glyph: <span className="note-glyph font-semibold">B</span> },
-  { format: "italic", label: "Italic", shortcut: "⌘I", glyph: <span className="note-glyph font-serif italic">I</span> },
-  { format: "underline", label: "Underline", shortcut: "⌘U", glyph: <span className="note-glyph underline">U</span> },
-  { format: "strikethrough", label: "Strikethrough", shortcut: "⇧⌘X", glyph: <span className="note-glyph line-through">S</span> },
-  { format: "code", label: "Code", shortcut: "⌘E", glyph: <Code /> },
+  { format: "bold", label: "Bold", shortcut: pressOf("CmdOrCtrl+B"), glyph: <span className="note-glyph font-semibold">B</span> },
+  { format: "italic", label: "Italic", shortcut: pressOf("CmdOrCtrl+I"), glyph: <span className="note-glyph font-serif italic">I</span> },
+  { format: "underline", label: "Underline", shortcut: pressOf("CmdOrCtrl+U"), glyph: <span className="note-glyph underline">U</span> },
+  { format: "strikethrough", label: "Strikethrough", shortcut: pressOf("CmdOrCtrl+Shift+X"), glyph: <span className="note-glyph line-through">S</span> },
+  { format: "code", label: "Code", shortcut: pressOf("CmdOrCtrl+E"), glyph: <Code /> },
 ];
 
 /** A link typed without a scheme opens as a web address. */

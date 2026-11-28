@@ -17,7 +17,7 @@ import { baseName } from "../files/tree";
 import { HOME_DRAFT } from "../session/draft";
 import { ArrowRight, Pin, Plus, Undo, X } from "../icons";
 import { FileIcon } from "../icons/file-types";
-import { keysOf, matches } from "../shortcuts";
+import { keysOf, matches, pressOf } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
 import { LiveMockupTabIcon, useMockup } from "../mockup/live";
 import { BlankChatTab, BUTTON, ChatTab, CLOSE, CloseAllDialog, Keycap, leave, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE, TITLE_CLOSABLE } from "./chat-tab";
@@ -207,7 +207,7 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
   const keycap = (id: string) => {
     if (!held) return undefined;
     const at = order.indexOf(id);
-    return at === order.length - 1 ? "⌘9" : at >= 0 && at < 8 ? `⌘${at + 1}` : undefined;
+    return at === order.length - 1 ? pressOf("CmdOrCtrl+9") : at >= 0 && at < 8 ? pressOf(`CmdOrCtrl+${at + 1}`) : undefined;
   };
   const list = useRef<HTMLDivElement>(null);
   // Safari's and Chrome's: a tab closed with the pointer leaves each other tab its width until the pointer leaves the

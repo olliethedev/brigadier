@@ -100,7 +100,7 @@ export function AccountRows({
     list ?? (agent.logins?.length ? agent.logins.map((login) => own(login, true)) : [own("", agent.signed_in, agent.how ?? undefined)])
   ).filter((each) => (each.id !== "" || each.check.signed_in === true) && !(signing?.fresh && each.id === signing.id && each.check.signed_in !== true));
   const anySignedIn = rows.some((each) => each.check.signed_in === true);
-  const addLabel = anySignedIn ? `Add another ${agent.label} account` : `Add a ${agent.label} account`;
+  const addLabel = anySignedIn ? `Add another ${agent.label} account` : `Add ${/^[aeiou]/i.test(agent.label) ? "an" : "a"} ${agent.label} account`;
   return (
     <>
       {accounts === undefined && agent.path === undefined ? (

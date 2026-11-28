@@ -33,6 +33,9 @@ function parse(accelerator: string): Stroke {
 // Each shortcut's chips, written for this platform once.
 const WRITTEN = new Map(SHORTCUTS.map((shortcut) => [shortcut.id, shortcut.keys.map((chip) => chip.split(" ").map((press) => write(parse(press))).join(" "))]));
 
+/** One accelerator ("CmdOrCtrl+B") as this platform writes it: "⌘B" on macOS, "Ctrl+B" elsewhere. */
+export const pressOf = (accelerator: string): string => write(parse(accelerator));
+
 /** A shortcut's keys as this platform writes them, one per chip ("⌥⌘B" on macOS, "Ctrl+Alt+B" elsewhere). */
 export const keysOf = (id: string): string[] => WRITTEN.get(id)!;
 
