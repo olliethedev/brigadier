@@ -68,14 +68,22 @@ pub fn recover(data: &Path, file: &Path) -> io::Result<()> {
             input.read_to_end(&mut now)?;
             let after = pending.after.as_bytes();
             let before = pending.before.as_bytes();
-            if now != after
+            let restore = now != after
                 && (partial(&now, after, pending.toml)
-                    || (now.len() < before.len() && before.starts_with(&now)))
-            {
+                    || (now.len() < before.len() && before.starts_with(&now)));
+            if restore {
                 let mut out = OpenOptions::new().write(true).open(file)?;
                 replace(&mut out, before)?;
             }
-            fs::remove_file(backup)?;
+            if now == after || restore {
+                fs::remove_file(backup)?;
+            } else {
+                eprintln!(
+                    "brigadier: ambiguous settings recovery for {}; keeping {}",
+                    file.display(),
+                    backup.display()
+                );
+            }
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(e),
@@ -90,6 +98,13 @@ pub fn recover(data: &Path, file: &Path) -> io::Result<()> {
             if partial(&now, &after, true) && partial(&now, &after, false) {
                 let mut out = OpenOptions::new().write(true).open(file)?;
                 replace(&mut out, &after)?;
+            } else if now != after {
+                eprintln!(
+                    "brigadier: ambiguous settings recovery for {}; keeping {}",
+                    file.display(),
+                    legacy.display()
+                );
+                return Ok(());
             }
             fs::remove_file(legacy)
         }
