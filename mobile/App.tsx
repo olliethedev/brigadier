@@ -1,9 +1,10 @@
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
 import { CONNECTION_WORDS } from "../app/shared/words";
 import { CheckCircle } from "../app/ui/src/icons";
 import Link, { type Mac } from "./modules/link";
-import { close, onClosed } from "./src/link";
+import { close, onClosed, streamNow } from "./src/link";
 import { start, stop } from "./src/mac/mac";
 import { MacScreens } from "./src/mac/MacScreens";
 import { composerSample, loadComposerSample, loadSample, loadSheets, SHEETS } from "./src/mac/sample";
@@ -72,28 +73,48 @@ export default function App() {
   const opened = useRef(false);
   // The Mac last signed in to or paired, whether a sign-in is running, whether a Mac or the list is shown, and whether
   // the network changed while one ran or nothing was shown: what a network change reaches again, once it can.
-  const now = useRef({ mac: null as Mac | null, busy: false, shown: false, again: false });
+  // `away`: the app went to the background; `woke`: it came back and hasn't yet signed in again for it.
+  const now = useRef({ mac: null as Mac | null, busy: false, shown: false, again: false, away: false, woke: false });
   now.current.shown = at.at === "mac" || at.at === "macs";
   // Each sign-in's number: only the latest one's result counts.
   const reaching = useRef(0);
 
-  async function reach(mac: Mac) {
+  /** `auto`: on the way back from the background; a failure there shows the Macs list, where Try again is. */
+  async function reach(mac: Mac, auto = false) {
     const mine = ++reaching.current;
     now.current = { ...now.current, mac, busy: true, again: false };
     setStatus({ [mac.pk]: "connecting" });
-    const r = await signIn(mac);
+    const r = await signIn(mac, () => mine === reaching.current);
     if (mine !== reaching.current) return;
     now.current.busy = false;
     // The network changed while this one ran: once more on the network there is now, direct first.
-    if (now.current.again && now.current.shown && now.current.mac) return void reach(now.current.mac);
+    if (now.current.again && now.current.shown && now.current.mac) return void reach(now.current.mac, auto);
+    // The app came back while a sign-in it didn't start ran: a failure there gets the one try of its own.
+    if (r !== "ok" && r !== "cancelled" && now.current.woke && now.current.shown) return again();
     setStatus({ [mac.pk]: r === "ok" ? "connected" : r });
-    if (r !== "ok") return;
+    if (r !== "ok") return void (auto && now.current.shown && setAt({ at: "macs" }));
     start();
     setAt({ at: "mac", mac });
   }
 
+  /**
+   * Back from the background, the stream iOS cut is signed in to again, as the device sign-in always is: resume while
+   * the Mac's sign-in lives, else Face ID. One try, its failure the Macs list's Try again; while another sign-in runs,
+   * that one's end decides (in `reach`).
+   */
+  function again() {
+    const { mac, busy, shown } = now.current;
+    if (!mac || !shown || busy) return;
+    now.current.woke = false;
+    void reach(mac, true);
+  }
+
   async function run(how: { offer: Offer } | { code: string }) {
     const mine = ++attempt.current;
+    // The stream this pairing replaces isn't one to sign in to again, and a sign-in still running no longer counts.
+    now.current = { ...now.current, shown: false, busy: false };
+    reaching.current++;
+    setStatus((s) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v === "connecting" ? "cancelled" : v])));
     // This pairing's stream is on the network there is now.
     now.current.again = false;
     setAt({ at: "finishing" });
@@ -127,13 +148,23 @@ export default function App() {
       if (mac && shown && !busy) void reach(mac);
       else now.current.again = true;
     });
+    const wake = AppState.addEventListener("change", (state) => {
+      if (state === "background") now.current.away = true;
+      if (state !== "active" || !now.current.away) return;
+      now.current = { ...now.current, away: false, woke: true };
+      if (streamNow() < 0) again();
+    });
     const unsubscribe = onClosed((paused) => {
+      // The first end since the app came back (the socket's, or a request's timer on a stream left half-open): after this
+      // handler, so a Forget or Cancel that closed it has already let the Mac go.
+      if (paused === undefined && now.current.woke) queueMicrotask(again);
       stop();
       const ended: Status = paused === undefined ? "lost" : { paused };
       setStatus((s) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v === "connected" ? ended : v])));
     });
     return () => {
       path.remove();
+      wake.remove();
       unsubscribe();
     };
   }, []);
