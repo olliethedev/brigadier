@@ -197,7 +197,7 @@ pub fn sync(data: &Path, id: &str, only: Option<(&dyn Adapter, Option<&Path>)>) 
                         let i = at.unwrap_or(entries.len() - 1);
                         write(data, id, &mut records, &mut entries, i, v)
                     }
-                    (None, Some(i)) => put_back(&entries[i]).map(|()| {
+                    (None, Some(i)) => put_back(data, &entries[i]).map(|()| {
                         entries.remove(i);
                     }),
                     (None, None) => Ok(()),
@@ -216,7 +216,7 @@ pub fn sync(data: &Path, id: &str, only: Option<(&dyn Adapter, Option<&Path>)>) 
                     i += 1;
                     continue;
                 }
-                match put_back(e) {
+                match put_back(data, e) {
                     Ok(()) => drop(entries.remove(i)),
                     Err(err) => {
                         failed.push(json!({"agent": e.agent, "error": err.to_string()}));
@@ -281,7 +281,7 @@ pub fn restore(data: &Path, id: &str) -> io::Result<()> {
         let mut records = load(data)?;
         let mut entries = records.remove(id).unwrap_or_default();
         let mut failed = vec![];
-        entries.retain(|e| match put_back(e) {
+        entries.retain(|e| match put_back(data, e) {
             Ok(()) => false,
             Err(err) => {
                 failed.push(format!("{}: {err}", e.agent));
@@ -314,13 +314,13 @@ fn write(
     let mut recorded = false;
     // Already there, as at every turn start after the first: the CLI's own lock, which it may
     // hold for seconds, isn't waited for. A file mid-write reads as not there.
-    let there = read(&e.file)
+    let there = read(data, &e.file)
         .ok()
         .flatten()
         .and_then(|t| doc::parse(Some(&t), e.toml).ok());
     let there = there.and_then(|d| doc::get(&d, &e.key).ok().flatten()) == Some(v.clone());
     if !there {
-        edit(&e, |text, doc| {
+        edit(data, &e, |text, doc| {
             let now = doc::get(doc, &e.key)?;
             if now.as_ref() == Some(&v) {
                 return Ok(None);
@@ -354,12 +354,12 @@ fn write(
 
 /// Puts back what the key held before Brigadier's first write, while the file still holds a
 /// value of Brigadier's; a value someone set since is theirs and stays.
-fn put_back(e: &Entry) -> io::Result<()> {
+fn put_back(data: &Path, e: &Entry) -> io::Result<()> {
     if e.applied.is_none() && e.pending.is_none() {
         return Ok(());
     }
     let mut gone = false;
-    edit(e, |text, doc| {
+    edit(data, e, |text, doc| {
         let Some(text) = text else {
             return Ok(None);
         };
@@ -389,6 +389,7 @@ fn put_back(e: &Entry) -> io::Result<()> {
 /// writes it beside the file and renames it in, only if the file still reads the same right
 /// before the rename. Five tries.
 fn edit(
+    data: &Path,
     e: &Entry,
     mut f: impl FnMut(Option<&str>, &doc::Doc) -> io::Result<Option<String>>,
 ) -> io::Result<()> {
@@ -398,18 +399,19 @@ fn edit(
         .map(|l| Lock::take(&e.file, l))
         .transpose()?;
     for _ in 0..5 {
-        let text = read(&e.file)?;
+        let text = read(data, &e.file)?;
         let doc = doc::parse(text.as_deref(), e.toml)?;
         let Some(new) = f(text.as_deref(), &doc)? else {
             return Ok(());
         };
         let temp = temp(&e.file, &new)?;
-        if read(&e.file)? == text {
+        if read(data, &e.file)? == text {
             // Windows shares a file with the accounts' homes by hard link (port.md), which a
             // rename would cut, leaving each account its own copy: written in place there instead.
             #[cfg(windows)]
             if crate::os::linked(&e.file) {
-                return linked::write(&e.file, &temp).inspect_err(|_| drop(fs::remove_file(&temp)));
+                return linked::write(data, &e.file, &temp, e.toml)
+                    .inspect_err(|_| drop(fs::remove_file(&temp)));
             }
             return fs::rename(&temp, &e.file).inspect_err(|_| drop(fs::remove_file(&temp)));
         }
@@ -421,9 +423,9 @@ fn edit(
     ))
 }
 
-fn read(file: &Path) -> io::Result<Option<String>> {
+fn read(_data: &Path, file: &Path) -> io::Result<Option<String>> {
     #[cfg(windows)]
-    linked::recover(file)?;
+    linked::recover(_data, file)?;
     match fs::read_to_string(file) {
         Ok(t) => Ok(Some(t)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
