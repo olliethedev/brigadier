@@ -1,7 +1,7 @@
 //! Windows: the gateway in an AppContainer of its own, "Brigadier.Gateway" [beat-competitors D132].
 //! It may open none of this user's files, pipes or keys (only what grants app containers, or it
 //! by name: its own program, below), so neither the daemon's pipe nor the data folder. It may take
-//! connections from the network and make them out (its three capabilities), but reach nothing on
+//! connections from this network and make them out (its two capabilities), but reach nothing on
 //! this computer's loopback. It runs in a job of its own that lets it start no process and ends
 //! it when this daemon goes, nested in any job the daemon is in (no breakaway).
 //!
@@ -19,9 +19,9 @@ use windows_sys::Win32::Foundation::{
     HANDLE_FLAG_INHERIT, LocalFree, SetHandleInformation, WAIT_OBJECT_0,
 };
 use windows_sys::Win32::Security::Authorization::{
-    ConvertStringSidToSidW, EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW,
-    NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT, SetEntriesInAclW, SetNamedSecurityInfoW, TRUSTEE_IS_SID,
-    TRUSTEE_IS_WELL_KNOWN_GROUP, TRUSTEE_W,
+    ConvertSidToStringSidW, ConvertStringSidToSidW, EXPLICIT_ACCESS_W, GRANT_ACCESS,
+    GetNamedSecurityInfoW, NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT, SetEntriesInAclW,
+    SetNamedSecurityInfoW, TRUSTEE_IS_SID, TRUSTEE_IS_WELL_KNOWN_GROUP, TRUSTEE_W,
 };
 use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
@@ -46,8 +46,8 @@ use windows_sys::Win32::System::Threading::{
 };
 
 const NAME: &str = "Brigadier.Gateway";
-/// internetClient, internetClientServer, privateNetworkClientServer.
-const CAPABILITIES: [&str; 3] = ["S-1-15-3-1", "S-1-15-3-2", "S-1-15-3-3"];
+/// internetClient (out to the relay), privateNetworkClientServer (phones in, on this network).
+const CAPABILITIES: [&str; 2] = ["S-1-15-3-1", "S-1-15-3-3"];
 const SE_GROUP_ENABLED: u32 = 4;
 /// The environment the gateway gets: where Windows and this user's profile are, nothing else.
 const SYSTEM_ENV: [&str; 10] = [
@@ -138,6 +138,17 @@ fn container() -> io::Result<Sid> {
         return Err(io::Error::from_raw_os_error(hr));
     }
     Ok(Sid(sid, true))
+}
+
+/// The container's package SID, as Windows Firewall's rule names it.
+pub(super) fn package() -> io::Result<String> {
+    let sid = container()?;
+    let mut s = null_mut();
+    ok(unsafe { ConvertSidToStringSidW(sid.0, &mut s) })?;
+    let len = (0..).take_while(|&i| unsafe { *s.add(i) } != 0).count();
+    let text = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(s, len) });
+    unsafe { LocalFree(s.cast()) };
+    Ok(text)
 }
 
 /// Lets the container read and run `program`, and nothing else of this user's.
@@ -311,6 +322,7 @@ pub(super) fn spawn(program: &Path, port: u16, dev: bool) -> io::Result<(Child, 
 
 /// An unnamed job, so no sweep of named jobs lists it: one process, ended with its last handle.
 fn job() -> io::Result<Handle> {
+    // Must stay unnamed: the leftover sweep can't see it; named, the gateway drill needs a Windows sweep case.
     let job = brigadier_frames::win::handle(unsafe { CreateJobObjectW(null(), null()) })
         .ok_or_else(io::Error::last_os_error)?;
     let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { zeroed() };

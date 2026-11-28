@@ -159,7 +159,7 @@ impl Remote {
         match started {
             Ok(started) => {
                 GATEWAY.store(started.pid(), Ordering::SeqCst);
-                // Read before the lock: netsh takes a moment.
+                // Read before the lock: PowerShell takes a moment.
                 #[cfg(windows)]
                 let firewall = Some(firewall::allowed());
                 #[cfg(not(windows))]
@@ -240,5 +240,15 @@ pub(super) fn cli(data: &Path, args: &[String]) -> Value {
             Err(e) => serde_json::json!({"ok": false, "error": e}),
         };
     }
-    pair::cli(data, args)
+    let answer = pair::cli(data, args);
+    // Allow connections off: the rule the page added goes too, the owner saying yes again.
+    #[cfg(windows)]
+    if args.len() == 2 && args[1] == "off" && answer["ok"] == true && firewall::allowed() {
+        let done = firewall::remove();
+        STATE.lock().unwrap().firewall = Some(firewall::allowed());
+        if let Err(e) = done {
+            return serde_json::json!({"ok": false, "error": e});
+        }
+    }
+    answer
 }
