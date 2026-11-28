@@ -4,7 +4,7 @@
 // client sees.
 //
 //   BIN=<dir with brigadier, brigadier-host, brigadier-fake, brigadier-procs, brigadierd> node drills/drill.mjs <drill> [minutes]
-//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles
+//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit
 //   killloop: BUILDS=<dir>:<dir> (; on Windows) rotates in more builds; OLD_BIN=<dir> adds hosts and the first
 //   daemon from a previous release's code.
 //
@@ -2601,9 +2601,89 @@ async function consoles() {
   if (process.env.KEEP !== '1') drop(DATA)
 }
 
+// A parent that hands its children every handle it can, as Electron's child_process does, holding a listening
+// socket they may inherit, as Chromium's DevTools one is (a Python fixture with close_fds=False, proposed). The
+// daemon, the CLI and a host, each started by it as it's normally started, must let go of that socket once the
+// parent has gone, and pass it to nothing they start, while they and their agents still run [D197].
+const HOLDER = `
+import socket, subprocess, sys
+s = socket.socket()
+s.bind(('127.0.0.1', 0))
+s.listen()
+s.set_inheritable(True)
+print(s.getsockname()[1], flush=True)
+wait = sys.argv[1] == 'wait'
+p = subprocess.Popen(sys.argv[2:], close_fds=False, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if wait else subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x200 | (0 if wait else 0x8))
+print(p.pid, flush=True)
+if wait:
+    print((p.communicate()[0].decode().strip().splitlines() or [''])[-1], flush=True)
+sys.stdin.read()
+`
+// Whether the port can be listened on again: nobody holds its socket.
+const free = (port) => new Promise((res) => { const s = net.createServer().once('error', () => res(false)).listen(port, '127.0.0.1', () => s.close(() => res(true))) })
+async function freed(port, ms = 5000) {
+  for (const t = now(); now() - t < ms; await sleep(200)) if (await free(port)) return true
+  return false
+}
+// Runs `argv` under the holder: its port, the started process's pid (and with `wait`, its last stdout line),
+// whether the holder held the socket (the control), and whether it's free once the holder has gone.
+async function underHolder(mode, argv) {
+  const h = spawn('python', ['-c', HOLDER, mode, ...argv], { env: { ...process.env, BRIGADIER_DATA: DATA }, stdio: ['pipe', 'pipe', 'inherit'] })
+  let text = ''
+  h.stdout.on('data', (d) => { text += d })
+  const lines = () => text.split('\n').map((l) => l.trim())
+  const got = (await waitFor(() => lines().length > (mode === 'wait' ? 3 : 2), 30000)).ok
+  const [port, pid, out] = [+lines()[0], +lines()[1], lines()[2]]
+  const r = { got, port, pid, held: got && !(await free(port)) }
+  if (mode === 'wait') try { r.out = JSON.parse(out) } catch { r.out = out }
+  // A detached one by its start, for the checked cleanup [D97 D100].
+  if (mode === 'spawn') r.proc = record(pid)
+  h.stdin.end()
+  // Its exit, not its pipes' close: a child that kept its stdout would hold that open.
+  if (h.exitCode === null) await new Promise((res) => h.on('exit', res))
+  r.freed = got && (await freed(port))
+  return r
+}
+async function inheritDrill() {
+  if (!WIN) return log({ summary: 'inherit', pass: true, skipped: 'Windows only' })
+  freshData('inherit')
+  const same = (p) => !!p && record(p.pid)?.start_us === p.start_us
+  const running = (id, n) => waitFor(() => agentsOf(id).length && sleeps(n), 15000)
+  // The daemon, as the app starts it.
+  const { proc: daemon, ...d } = await underHolder('spawn', [`${BIN}/brigadierd`])
+  if (daemon) daemons.push(daemon)
+  let hello = null
+  for (const t = now(); !hello && now() - t < 10000; await sleep(200)) hello = await daemonHello(1000)
+  const r = { daemon: { ...d, hello: !!hello, alive: same(daemon) } }
+  // The CLI, as a terminal or an agent's shell runs it: its output read; its host, and the host's agent, run.
+  const c = await underHolder('wait', [`${BIN}/brigadier`, 'start', 't1', '--backend', 'fake', '--cwd', TMP, ...fakeOpts()])
+  cli(['send', 't1', `${cid()} tree:71`])
+  r.cli = { ...c, ok: c.out?.ok === true, agent: (await running('t1', 71)).ok }
+  r.cli.freed_with_agent = r.cli.agent && (await freed(c.port))
+  // A host, as the CLI or the daemon starts it, on a session whose own host was ended.
+  startFake('t2')
+  const old = owner('t2')
+  r.host_killed = !!old && kill(old) && (await waitFor(() => !same(old), 5000)).ok
+  const { proc: host, ...h } = await underHolder('spawn', [`${BIN}/${OWNER_BIN}`, `${DATA}/sessions/t2`])
+  r.host = { ...h, owner: (await waitFor(() => ownerPid('t2') === h.pid, 5000)).ok }
+  cli(['send', 't2', `${cid()} tree:72`])
+  r.host.agent = (await running('t2', 72)).ok
+  r.host.alive = same(host)
+  r.host.freed_with_agent = r.host.agent && (await freed(h.port))
+  r.leftovers = cleanup()
+  log({ drill: 'inherit', ...r })
+  verdict('inherit', {
+    parent_held: r.daemon.held && r.cli.held && r.host.held,
+    daemon_ran: r.daemon.hello && r.daemon.alive, daemon_let_go: r.daemon.freed,
+    cli_answered: r.cli.ok && r.cli.agent, cli_let_go: r.cli.freed && r.cli.freed_with_agent,
+    host_ran: r.host_killed && r.host.owner && r.host.agent && r.host.alive, host_let_go: r.host.freed && r.host.freed_with_agent,
+    no_leftovers: r.leftovers.length === 0,
+  })
+}
+
 const [drill, arg] = process.argv.slice(2)
 if (!BIN) throw new Error('set BIN to a folder with the brigadier binaries')
 fs.mkdirSync(ROOT, { recursive: true })
-const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill }[drill]
-if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway')
+const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill }[drill]
+if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit')
 await run()

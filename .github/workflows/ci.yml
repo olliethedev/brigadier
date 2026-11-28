@@ -134,3 +134,12 @@ jobs:
         run: node drills/drill.mjs detach
         timeout-minutes: 5
         continue-on-error: true
+      # A parent's inheritable socket, held by none of ours once it's gone [D197]; no console windows (proposed).
+      - if: runner.os == 'Windows'
+        run: node drills/drill.mjs inherit
+        timeout-minutes: 5
+        continue-on-error: true
+      - if: runner.os == 'Windows'
+        run: node drills/drill.mjs consoles
+        timeout-minutes: 5
+        continue-on-error: true
