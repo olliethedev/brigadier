@@ -71,9 +71,12 @@ impl Runner {
                 .map(|&(g, s)| procs::group(&all, g, s).len())
                 .sum::<usize>()
         };
-        // What its tools ran that left its jobs goes back first, while their shells still run.
+        // What its tools ran that left its jobs goes back first, while their shells still run;
+        // a look that may have left one out is tried once more [D179].
         #[cfg(windows)]
-        crate::place::place(&self.dir, 0);
+        let placed = self.placed(None) || self.placed(None);
+        #[cfg(not(windows))]
+        let placed = true;
         #[cfg(windows)]
         self.polite();
         for &(g, s) in &groups {
@@ -101,6 +104,20 @@ impl Runner {
             .unwrap()
             .retain(|&(g, s)| !procs::group(&all, g, s).is_empty());
         (self.watch)(&self.groups.lock().unwrap());
-        json!({"ok": left == 0, "left": left, "ms": started.elapsed().as_millis() as u64})
+        let mut done = json!({"ok": left == 0 && placed, "left": left, "ms": started.elapsed().as_millis() as u64});
+        // Never a clean Stop while what a tool left may still run outside its jobs.
+        if !placed {
+            done["unplaced"] = true.into();
+        }
+        done
+    }
+
+    /// Puts back what this session's tools left outside its jobs, by `by`, its detached work going
+    /// to the sightings [D97 D100 D184]. False when it may have left one out.
+    #[cfg(windows)]
+    pub(super) fn placed(&self, by: Option<Instant>) -> bool {
+        let (detached, complete) = crate::place::place(&self.dir, 0, by);
+        self.forks.sighted(detached);
+        complete
     }
 }

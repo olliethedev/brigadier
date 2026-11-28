@@ -69,6 +69,18 @@ impl Forks {
         self.0.lock().unwrap().see(pid);
     }
 
+    /// Its detached work, as `place` gives it: Cygwin hides its mark, so its sightings prove it
+    /// the session's [D179].
+    #[cfg(windows)]
+    pub fn sighted(&self, detached: Vec<(i32, u64)>) {
+        let mut state = self.0.lock().unwrap();
+        for (pid, start) in detached {
+            if procs::info(pid).is_some_and(|p| p.start_us == start) {
+                state.see(pid);
+            }
+        }
+    }
+
     /// Keeps even the youngest, as its host goes.
     pub fn keep(&self) {
         let mut state = self.0.lock().unwrap();
@@ -123,18 +135,11 @@ impl Forks {
         let dir = self.0.lock().unwrap().dir.clone();
         loop {
             thread::sleep(LOOK);
-            let mut detached = vec![];
             if placed.elapsed() >= Duration::from_secs(1) {
-                detached = crate::place::place(&dir, 1_000_000);
+                self.sighted(crate::place::place(&dir, 1_000_000, None).0);
                 placed = Instant::now();
             }
             let mut state = self.0.lock().unwrap();
-            // Its detached work: Cygwin hides its mark, so its sightings prove it the session's.
-            for (pid, start) in detached {
-                if procs::info(pid).is_some_and(|p| p.start_us == start) {
-                    state.see(pid);
-                }
-            }
             let gone = state.known.keys().any(|k| !state.watch(k.0));
             if gone || state.known.len() != was {
                 due = Some(due.map_or(Instant::now(), |d| d.min(Instant::now())));

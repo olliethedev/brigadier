@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The session's file of what's been put back: `reads N`, how many times Cygwin's processes were
 /// read, then `pid start_us leader` a line, each one's Cygwin group leader standing in for the
@@ -42,12 +42,21 @@ struct Ids {
 /// and gives the session's detached ones, for its sightings: Cygwin keeps a program's environment,
 /// its mark too, to itself. Cygwin's processes are read only when one outside every job of ours,
 /// or a native one with this session's mark, is that old and not yet looked at, once per install.
-pub fn place(dir: &Path, min_us: u64) -> Vec<(i32, u64)> {
+/// False beside them when it may have left one of ours out: a read failed or ran past `by`, or a
+/// job refused one [D184]. `by` bounds the whole of it, the wait for another's look included.
+pub fn place(dir: &Path, min_us: u64, by: Option<Instant>) -> (Vec<(i32, u64)>, bool) {
     let held: HashSet<u32> = win::held_members().into_iter().collect();
     if held.is_empty() {
-        return vec![];
+        return (vec![], true);
     }
-    let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut state = loop {
+        match STATE.try_lock() {
+            Ok(s) => break s,
+            Err(std::sync::TryLockError::Poisoned(e)) => break e.into_inner(),
+            Err(_) if by.is_some_and(|b| Instant::now() >= b) => return (vec![], false),
+            Err(_) => thread::sleep(Duration::from_millis(10)),
+        }
+    };
     let state = state.get_or_insert_default();
     let all = procs::all();
     let live: HashSet<(i32, u64)> = all.iter().map(|p| (p.pid, p.start_us)).collect();
@@ -76,7 +85,7 @@ pub fn place(dir: &Path, min_us: u64) -> Vec<(i32, u64)> {
         if state.placed.len() != was {
             write(dir, state);
         }
-        return vec![];
+        return (vec![], true);
     }
     for pid in &held {
         if let Some(bin) = cygwin(*pid as i32).filter(|b| !installs.contains(b)) {
@@ -85,9 +94,14 @@ pub fn place(dir: &Path, min_us: u64) -> Vec<(i32, u64)> {
     }
     // Each Cygwin process's group leader when that one runs, and whether it carries the mark.
     let (mut leader, mut cygwin_marked, mut failed) = (HashMap::new(), HashSet::new(), false);
-    for bin in &installs {
+    let seam = Seam::get(dir);
+    for bin in installs
+        .iter()
+        .flat_map(|b| std::iter::repeat_n(b, seam.copies))
+    {
         state.reads += 1;
-        let Some(ids) = read(bin) else {
+        let left = by.map_or(READ_WAIT, |b| b.saturating_duration_since(Instant::now()));
+        let Some(ids) = read(bin, left.min(READ_WAIT), &seam) else {
             failed = true;
             continue;
         };
@@ -102,6 +116,7 @@ pub fn place(dir: &Path, min_us: u64) -> Vec<(i32, u64)> {
     }
     let start = |pid: u32| all.iter().find(|p| p.pid == pid as i32).map(|p| p.start_us);
     let mut placed = held;
+    let mut refused = HashSet::new();
     loop {
         let mut more = false;
         for (p, _) in &waiting {
@@ -118,28 +133,59 @@ pub fn place(dir: &Path, min_us: u64) -> Vec<(i32, u64)> {
             };
             let by = Some(by)
                 .filter(|b| placed.contains(b) && start(*b).is_some_and(|s| s <= p.start_us));
-            if let Some(b) = by.filter(|b| win::rejoin(*b, me, p.start_us)) {
-                placed.insert(me);
-                state.placed.push((p.pid, p.start_us, b));
-                more = true;
+            match by {
+                Some(b) if win::rejoin(b, me, p.start_us) => {
+                    placed.insert(me);
+                    state.placed.push((p.pid, p.start_us, b));
+                    more = true;
+                }
+                Some(_) if procs::same(p.pid, p.start_us).is_some() => _ = refused.insert(me),
+                _ => {}
             }
         }
         if !more {
             break;
         }
     }
-    // A read that failed decided nothing: what's still out is looked at again next time.
-    if failed {
-        (waiting.iter())
-            .filter(|(p, _)| !placed.contains(&(p.pid as u32)))
-            .for_each(|(p, _)| _ = state.done.remove(&(p.pid, p.start_us)));
-    }
+    // A read that failed decided nothing, nor did a job's refusal: what's still out of those is
+    // looked at again next time.
+    refused.retain(|m| !placed.contains(m));
+    (waiting.iter())
+        .filter(|(p, _)| {
+            failed && !placed.contains(&(p.pid as u32)) || refused.contains(&(p.pid as u32))
+        })
+        .for_each(|(p, _)| _ = state.done.remove(&(p.pid, p.start_us)));
     write(dir, state);
     let ours = |p: &Proc, marked: bool| marked || cygwin_marked.contains(&(p.pid as u32));
-    (waiting.iter())
+    let detached = (waiting.iter())
         .filter(|(p, m)| !placed.contains(&(p.pid as u32)) && ours(p, *m))
         .map(|(p, _)| (p.pid, p.start_us))
-        .collect()
+        .collect();
+    (detached, !failed && refused.is_empty())
+}
+
+/// How long one read of an install's processes may take.
+const READ_WAIT: Duration = Duration::from_secs(2);
+
+/// Drill hook, the session's `place-read` file: `fail`, or `<ms>x<n>`, each read that much slower
+/// and each install read n times, as n installs would be.
+struct Seam {
+    fail: bool,
+    delay: Duration,
+    copies: usize,
+}
+
+impl Seam {
+    fn get(dir: &Path) -> Seam {
+        let v = std::fs::read_to_string(dir.join("place-read")).unwrap_or_default();
+        let v = v.trim();
+        let (ms, n) = v.split_once('x').unwrap_or((v, "1"));
+        Seam {
+            fail: v == "fail",
+            delay: Duration::from_millis(ms.parse().unwrap_or(0)),
+            copies: n.parse().unwrap_or(1).max(1),
+        }
+    }
 }
 
 /// The folder of the Cygwin install the process runs from, if it's one's program.
@@ -191,8 +237,11 @@ pub fn leaders(dir: &Path) -> HashMap<(i32, u64), i32> {
 }
 
 /// One install's processes from its own `/proc`, by Cygwin pid: their Windows pid, process group
-/// and mark. None when it can't be read in 2 s.
-fn read(bin: &Path) -> Option<HashMap<u32, Ids>> {
+/// and mark. None when it can't be read within `wait`.
+fn read(bin: &Path, wait: Duration, seam: &Seam) -> Option<HashMap<u32, Ids>> {
+    if seam.fail || wait.is_zero() {
+        return None;
+    }
     let mut sh = Command::new(bin.join("sh.exe"));
     let marks = format!("grep -a -o -H '{MARK}[^[:cntrl:]]*' /proc/[0-9]*/environ");
     sh.args([
@@ -207,12 +256,14 @@ fn read(bin: &Path) -> Option<HashMap<u32, Ids>> {
     let mut child = sh.spawn().ok()?;
     let (tx, rx) = mpsc::channel();
     let mut out = child.stdout.take();
+    let delay = seam.delay;
     thread::spawn(move || {
+        thread::sleep(delay);
         let mut text = String::new();
         let _ = out.as_mut().map(|o| o.read_to_string(&mut text));
         let _ = tx.send(text);
     });
-    let text = rx.recv_timeout(Duration::from_secs(2));
+    let text = rx.recv_timeout(wait);
     // Our own child, by its handle.
     let _ = child.kill();
     let _ = child.wait();

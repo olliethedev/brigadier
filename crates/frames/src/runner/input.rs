@@ -6,6 +6,12 @@ use crate::log;
 use serde_json::{Value, json};
 use std::io::{self, Write};
 use std::sync::atomic::Ordering;
+#[cfg(windows)]
+use std::time::{Duration, Instant};
+
+/// How long an interrupt's placing may take: its caller waits 3 s for the whole input (owner.rs).
+#[cfg(windows)]
+const PLACE_BY: Duration = Duration::from_millis(1500);
 
 impl Runner {
     /// Logs the input durably before anything reaches the agent. Some(reply) means stop here: a
@@ -79,6 +85,12 @@ impl Runner {
     }
 
     pub(super) fn input(&self, req: &Value) -> Value {
+        // An agent's stop ends its tool's shell, and what Git's shell started outside the jobs can
+        // go back only while that shell lives: it goes first, or the caller's kill does [D179].
+        #[cfg(windows)]
+        if req["control"]["kind"] == "interrupt" && !self.placed(Some(Instant::now() + PLACE_BY)) {
+            return fail("unplaced");
+        }
         let _op = self.op.lock().unwrap();
         {
             let slot = self.child.lock().unwrap();

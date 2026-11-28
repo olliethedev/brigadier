@@ -538,6 +538,17 @@ async function detach() {
   r.other_alive = !!b && alive(b.pid)
   r.stop2 = b ? cli(['jobs', 't1', 'stop', String(b.pid), String(b.start_us)]).out : null
   r.both_gone = (await waitFor(() => !held().length, 10000)).ok
+  // A real detach and a `&` just before a Stop by interrupt, inside the host's 1 s look: the Stop
+  // ends the `&` and keeps the detach, listed as left running with its own Stop [D179 D114].
+  cli(['send', 't1', `${cid()} detach:1 tree:146`])
+  r.fresh = { up: (await waitFor(() => held().length === 1 && sleeps(146) === 2, 10000, 50)).ok }
+  r.fresh.how = cli(['stop', 't1']).out.how ?? null
+  r.fresh.amp_gone = (await waitFor(() => !sleeps(146), 3000)).ok
+  r.fresh.kept = held().length === 1
+  let fresh = []
+  for (const t = now(); !fresh.length && now() - t < 10000; await sleep(250)) fresh = (await background()).filter((j) => isHold(j))
+  r.fresh.listed = fresh.length === 1
+  r.fresh.own_stop = !!fresh[0] && cli(['jobs', 't1', 'stop', String(fresh[0].pid), String(fresh[0].start_us)]).out.ok === true && (await waitFor(() => !held().length, 10000)).ok
   // Windows: what Cygwin's process reads cost in a busy build, and none while nothing runs.
   if (WIN) {
     const reads = () => +(fs.existsSync(`${DATA}/sessions/t1/placed`) && fs.readFileSync(`${DATA}/sessions/t1/placed`, 'utf8').match(/^reads (\d+)/)?.[1] || 0)
@@ -556,6 +567,7 @@ async function detach() {
     mcp_not_listed: r.mcp.running > 0 && r.mcp.listed.length === 0, session_stop_keeps_detached: r.after_session_stop.detached === 2,
     session_stop_ends_mcp: r.after_session_stop.mcp === 0, own_stop_ends_one: r.stop?.ok === true && r.one_gone && r.other_alive,
     own_stop_ends_other: r.stop2?.ok === true && r.both_gone, ...(WIN && { idle_no_reads: r.idle_reads === 0 }),
+    interrupt_keeps_fresh_detach: r.fresh.up && r.fresh.how === 'interrupt' && r.fresh.amp_gone && r.fresh.kept && r.fresh.listed && r.fresh.own_stop,
     no_leftovers: r.leftovers.length === 0,
   })
 }
@@ -725,6 +737,27 @@ async function hang() {
   r.nested_host.same_host = after7.pid === host7.pid && after7.start_us === host7.start_us && alive(host7.pid)
   cli(['send', 'w7', `${c8} say:1`])
   r.nested_host.answered = (await waitFor(() => (ledger().recv[c8] ?? 0) > 0, 10000)).ok
+  // A Stop by interrupt just as a tool's `&` starts, inside the host's 1 s look: its agent's own
+  // stop ends the shell and stays, and what the shell started goes too [D179]. On Windows also a
+  // slow read of Git's processes within the interrupt's 1.5 s, one past it (the kill's Stop does
+  // it), and one that fails: never a clean Stop then.
+  const quick = async (id, n, seam) => {
+    startFake(id)
+    if (seam) fs.writeFileSync(`${DATA}/sessions/${id}/place-read`, seam)
+    cli(['send', id, `${cid()} tree:${n}`])
+    const up = (await waitFor(() => sleeps(n) === 2, 10000, 50)).ok
+    const out = cli(['stop', id]).out
+    const gone = (await waitFor(() => !sleeps(n), 3000)).ok
+    return { up, ok: out.ok === true, how: out.how ?? null, unplaced: out.unplaced === true, state: status([id])[id]?.state ?? null, agents: agentsOf(id).length, left: sleeps(n), gone }
+  }
+  r.interrupt_amp = await quick('h8', 141)
+  if (WIN) {
+    r.slow_read_within = await quick('h9', 142, '250x3')
+    r.slow_read_past = await quick('h10', 143, '1200x2')
+    r.read_fails = await quick('h11', 144, 'fail')
+    ps().filter((p) => /(^|\/)sleep 144$/.test(p.cmd)).forEach((p) => kill(p))
+  }
+  const byInterrupt = (q) => q.up && q.ok && q.how === 'interrupt' && q.state === 'stopped' && q.agents === 1 && q.gone
   r.leftovers = cleanup()
   if (WIN) fs.rmSync(`${path.dirname(BIN)}/current`, { force: true })
   log({ drill: 'hang', ...r })
@@ -738,6 +771,11 @@ async function hang() {
     moved_host: WIN ? r.moved_host.moved_ms !== null && r.moved_host.replaced && r.moved_host.tree > 0 && r.moved_host.tree_gone_ms !== null
       : r.moved_host.moved_ms !== null && r.moved_host.same_pid && r.moved_host.old_watchdog_gone && r.moved_host.watchdogs === 1 && r.moved_host.zombies === 0 && r.moved_host.tree_gone_ms !== null,
     nested_host: r.nested_host.delivered && r.nested_host.new_host && r.nested_host.same_host && r.nested_host.answered,
+    interrupt_ends_amp: byInterrupt(r.interrupt_amp),
+    ...(WIN && {
+      slow_read_within: byInterrupt(r.slow_read_within), slow_read_past: r.slow_read_past.up && r.slow_read_past.ok && r.slow_read_past.how !== 'interrupt' && r.slow_read_past.gone,
+      failed_read_never_clean: r.read_fails.up && !r.read_fails.ok && r.read_fails.unplaced && r.read_fails.left === 2,
+    }),
     no_leftovers: r.leftovers.length === 0,
   })
 }
