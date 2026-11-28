@@ -12,12 +12,14 @@
       { "name": "ROOM", "class_name": "Room" },
       { "name": "LOOKUP", "class_name": "Lookup" },
       { "name": "QUOTA", "class_name": "Quota" },
-      { "name": "BUDGET", "class_name": "Budget" }
+      { "name": "BUDGET", "class_name": "Budget" },
+      { "name": "LICENCES", "class_name": "Licences" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Room", "Lookup", "Quota"] },
-    { "tag": "v2", "new_sqlite_classes": ["Budget"] }
+    { "tag": "v2", "new_sqlite_classes": ["Budget"] },
+    { "tag": "v3", "new_sqlite_classes": ["Licences"] }
   ],
   // Opens per address and route, and lookups per address, checked before any room wakes.
   "ratelimits": [
@@ -37,16 +39,22 @@
         "BUDGET_USD": "10",
         "FREE_OPEN": "1",
         "PRICE_REQUESTS": "0.15",
-        "PRICE_GB_S": "12.5"
+        "PRICE_GB_S": "12.5",
+        "CREEM_URL": "https://test-api.creem.io",
+        "CREEM_PRODUCT": ""
       },
       // Push needs the owner's secrets APNS_KEY, APNS_KEY_ID and APNS_TEAM_ID (`wrangler secret put … --env hosted`);
       // a deploy without them still works, and /v1/push answers status 0 (off) until they are set.
+      // The licence needs the secrets CREEM_API_KEY and CREEM_WEBHOOK_SECRET the same way, and CREEM_PRODUCT, the one
+      // product whose keys count; until all three are set it answers "off". CREEM_URL is the payment provider's test
+      // API until payments are turned on (then https://api.creem.io). Its webhooks go to /v1/pay.
       "durable_objects": {
         "bindings": [
           { "name": "ROOM", "class_name": "Room" },
           { "name": "LOOKUP", "class_name": "Lookup" },
           { "name": "QUOTA", "class_name": "Quota" },
-          { "name": "BUDGET", "class_name": "Budget" }
+          { "name": "BUDGET", "class_name": "Budget" },
+          { "name": "LICENCES", "class_name": "Licences" }
         ]
       },
       "ratelimits": [

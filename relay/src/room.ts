@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
-import { COST_STEP, month, nextMonth, paid, prices } from "./budget";
+import { COST_STEP, month, nextMonth, prices } from "./budget";
+import { type Licence, frame as licenceFrame, paid } from "./licence";
 import { apns, configured } from "./push";
 import {
   CLOSE,
@@ -42,11 +43,14 @@ type Mac = {
   kept: number;
   cost: number;
   free: boolean;
+  licence: Licence | null;
 };
 type Phone = { mac: false; ok: boolean; stream: number; addr: string; at: number };
 type Seat = Mac | Phone;
 
 const HELLO_MS = 10_000;
+const HOUR = 3_600_000;
+const TRIES_AN_HOUR = 5;
 const PUSHES_A_DAY = 500;
 const DAY = 86_400_000;
 const MAX_TOKENS = 100;
@@ -90,7 +94,7 @@ export class Room extends DurableObject<Env> {
       const nonce = b64(crypto.getRandomValues(new Uint8Array(32)));
       const room = url.searchParams.get("room") ?? "";
       this.ctx.acceptWebSocket(server, ["mac"]);
-      server.serializeAttachment({ mac: true, ok: false, room, addr, at, nonce, month: "", used: 0, kept: 0, cost: 0, free: true } satisfies Mac);
+      server.serializeAttachment({ mac: true, ok: false, room, addr, at, nonce, month: "", used: 0, kept: 0, cost: 0, free: true, licence: null } satisfies Mac);
       server.send(JSON.stringify({ t: "challenge", nonce }));
     } else {
       const stream = this.freeStream();
@@ -168,6 +172,33 @@ export class Room extends DurableObject<Env> {
     return this.claiming;
   }
 
+  private asked = 0;
+  private claimed: string | null = null;
+  // One stub for all of this room's licence calls: calls on one stub arrive in the order made.
+  private licences = this.env.LICENCES.get(this.env.LICENCES.idFromName("all"));
+
+  /** A change to the key this room holds, from the licences (a seller's event, another computer on or off the key). */
+  async licensed(l: Licence | null) {
+    const held = await this.ctx.storage.get<Licence>("licence");
+    // The key being claimed too: a change that comes before the claim's answer is held, and the older answer refused.
+    if (l && (held?.hash === l.hash || this.claimed === l.hash)) await this.hold(l);
+  }
+
+  // The room's licence now: kept, told to the computer with its usage, and a lapse past the ceiling cuts its phones.
+  private async hold(l: Licence | null, error?: string) {
+    const held = await this.ctx.storage.get<Licence>("licence");
+    if (l && held?.hash === l.hash && l.v < held.v) return;
+    await (l ? this.ctx.storage.put("licence", l) : this.ctx.storage.delete("licence"));
+    const mac = this.mac();
+    if (!mac) return;
+    const s = { ...(seat(mac) as Mac), licence: l };
+    mac.serializeAttachment(s satisfies Mac);
+    mac.send(licenceFrame(l, error));
+    mac.send(this.usage(s));
+    const why = this.paused(s);
+    if (why) this.cut(why);
+  }
+
   private async prove(ws: WebSocket, s: Mac, msg: string | ArrayBuffer) {
     const p = parse(msg);
     if (p?.t !== "proof" || typeof p.key !== "string" || typeof p.sig !== "string") return shut(ws, MALFORMED);
@@ -186,8 +217,10 @@ export class Room extends DurableObject<Env> {
     const held = await store.get<{ month: string; used: number; cost: number }>("usage");
     const used = held?.month === month() ? held.used : 0;
     const cost = (held?.cost ?? 0) + this.price.request;
-    ws.serializeAttachment({ ...s, ok: true, nonce: "", month: month(), used, kept: used, cost, free: true } satisfies Mac);
+    const licence = (await store.get<Licence>("licence")) ?? null;
+    ws.serializeAttachment({ ...s, ok: true, nonce: "", month: month(), used, kept: used, cost, free: true, licence } satisfies Mac);
     ws.send(JSON.stringify({ t: "ready", seen }));
+    ws.send(licenceFrame(licence));
     await this.settle(ws, 0, this.price.message, true);
   }
 
@@ -254,6 +287,31 @@ export class Room extends DurableObject<Env> {
       if (!m || (await doorRoom(PASS, p.key, until as number, p.sig)) !== s.room) return this.gone(ws, MALFORMED);
       const found = { room: s.room, m, key: p.key as string, until: until as number, sig: p.sig as string };
       await lookup.set(found, Math.min(until as number, now() + MAX_LIFE));
+    } else if (p.t === "licence") {
+      // The computer's own key, sent at every `ready` and dropped with `remove`; the room keeps only its hash.
+      if (typeof p.key !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(p.key)) return this.gone(ws, MALFORMED);
+      const h = hex(await sha256(utf8(p.key)));
+      const held = (await store.get<Licence>("licence")) ?? null;
+      // A key other than the one held may be tried 5 times an hour, so no computer spends the seller's calls.
+      if (p.remove !== true && held?.hash !== h) {
+        const hour = Math.floor(Date.now() / HOUR);
+        const tried = await store.get<{ hour: number; n: number }>("tries");
+        const n = tried?.hour === hour ? tried.n : 0;
+        if (n >= TRIES_AN_HOUR) return ws.send(licenceFrame(held, "limited"));
+        await store.put("tries", { hour, n: n + 1 });
+      }
+      // The licences answer in the order asked, so only the last answer is the room's: an earlier one held back
+      // can't put back a key that was removed after it.
+      const n = ++this.asked;
+      this.claimed = p.remove === true ? null : h;
+      // A removal ends the room's licence before its place is freed, whatever is answered after it.
+      if (p.remove === true) await this.hold(null);
+      const asked = p.remove === true ? this.licences.release(p.key, h, s.room) : this.licences.claim(p.key, h, s.room);
+      // A stub that failed fails every later call: a new one is taken.
+      const r = await asked.catch(() => ((this.licences = this.env.LICENCES.get(this.env.LICENCES.idFromName("all"))), null));
+      // The computer keeps a removed key until it hears this, and sends the removal again until then.
+      if (r && p.remove === true) this.mac()?.send(JSON.stringify({ t: "released", h }));
+      if (n === this.asked) await this.hold(r?.licence ?? null, r ? r.error : "unreachable");
     }
     // Any other `t` is from a newer computer: ignored.
   }
@@ -357,14 +415,14 @@ export class Room extends DurableObject<Env> {
 
   // Why this room's phones can't pass now: its ceiling this month, or the relay's budget (or FREE_OPEN off).
   private paused(s: Mac) {
-    if (paid(s.room)) return null;
+    if (paid(s.licence)) return null;
     if (this.env.FREE_OPEN === "0" || !s.free) return "budget";
     const c = this.ceiling();
     return c && s.used >= c ? "ceiling" : null;
   }
 
   private usage(s: Mac) {
-    const ceiling = paid(s.room) ? 0 : this.ceiling();
+    const ceiling = paid(s.licence) ? 0 : this.ceiling();
     return JSON.stringify({ t: "usage", month: s.month, used: s.used, ceiling, until: nextMonth(), paused: this.paused(s) });
   }
 

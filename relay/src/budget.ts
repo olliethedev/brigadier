@@ -21,9 +21,6 @@ export const nextMonth = () => {
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) / 1000;
 };
 
-// R9's seam: whether this room has a licence. Until R9 none does, so nothing is unlimited.
-export const paid = (_room: string) => false;
-
 // The whole relay's estimated cost this month, against BUDGET_USD.
 export class Budget extends DurableObject<Env> {
   // Adds one room's new cost; the answer is whether free traffic is still open.
