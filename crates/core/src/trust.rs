@@ -20,6 +20,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 mod doc;
+#[cfg(windows)]
+mod linked;
 
 /// How a CLI keeps folder trust: `<table>.<root>.<key>` in its settings file.
 #[derive(Clone, Copy)]
@@ -407,8 +409,7 @@ fn edit(
             // rename would cut, leaving each account its own copy: written in place there instead.
             #[cfg(windows)]
             if crate::os::linked(&e.file) {
-                let _ = fs::remove_file(&temp);
-                return fs::write(&e.file, &new);
+                return linked::write(&e.file, &temp).inspect_err(|_| drop(fs::remove_file(&temp)));
             }
             return fs::rename(&temp, &e.file).inspect_err(|_| drop(fs::remove_file(&temp)));
         }
@@ -421,6 +422,8 @@ fn edit(
 }
 
 fn read(file: &Path) -> io::Result<Option<String>> {
+    #[cfg(windows)]
+    linked::recover(file)?;
     match fs::read_to_string(file) {
         Ok(t) => Ok(Some(t)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
