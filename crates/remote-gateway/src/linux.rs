@@ -3,9 +3,10 @@
 //! anything it could start. Landlock: read only the system's libraries and the resolver's files
 //! (`/usr`, `/lib*`, `/etc`, systemd-resolved's `/run/systemd/resolve`), write nothing, run nothing,
 //! bind nothing (the daemon's listener is inherited), TCP out only to 443 and DNS's 53. seccomp: no
-//! socket but IPv4 and IPv6 (so no Unix socket: not `daemon.sock`, the session bus or its keyring),
-//! no signal to any other process (I/O signals' owners included), no exec, ptrace, other
-//! processes' memory, kernel keyring, BPF or io_uring, no listen() or TCP Fast Open (both get round
+//! socket but IPv4 and IPv6 TCP and UDP (so no Unix socket: not `daemon.sock`, the session bus or
+//! its keyring), no signal to any other process (I/O signals' owners included), no exec, ptrace,
+//! other processes' memory, limits or scheduling, System V IPC or POSIX message queues, kernel
+//! keyring, BPF or io_uring, no listen() or TCP Fast Open (both get round
 //! Landlock's ports), and no change to any file's mode, owner, times or extended attributes. Weaker than macOS, accepted (D132): TCP 443 on loopback and UDP anywhere are open.
 //! Needs Landlock ABI 4 (Linux 6.7); below it the gateway doesn't start.
 
@@ -123,6 +124,7 @@ const F_SETSIG: u32 = 10;
 const F_SETOWN_EX: u32 = 15;
 const FIOSETOWN: u32 = 0x8901;
 const SIOCSPGRP: u32 = 0x8902;
+const TIOCSTI: u32 = 0x5412;
 
 #[cfg(target_arch = "x86_64")]
 const ARCH: u32 = 0xc000_003e;
@@ -131,7 +133,8 @@ const ARCH: u32 = 0xc000_00b7;
 
 fn seccomp() -> io::Result<()> {
     use libc::{
-        BPF_ABS, BPF_JEQ, BPF_JGE, BPF_JMP, BPF_JSET, BPF_K, BPF_LD, BPF_RET, BPF_W, sock_filter,
+        BPF_ABS, BPF_ALU, BPF_AND, BPF_JEQ, BPF_JGE, BPF_JMP, BPF_JSET, BPF_K, BPF_LD, BPF_RET,
+        BPF_W, sock_filter,
     };
     let ld = |at: u32| sock_filter {
         code: (BPF_LD | BPF_W | BPF_ABS) as u16,
@@ -224,9 +227,50 @@ fn seccomp() -> io::Result<()> {
         libc::SYS_utimes,
         #[cfg(target_arch = "x86_64")]
         libc::SYS_futimesat,
+        // Another process's priority, CPUs, I/O class or memory placement (the same user may).
+        libc::SYS_setpriority,
+        libc::SYS_sched_setaffinity,
+        libc::SYS_sched_setparam,
+        libc::SYS_sched_setscheduler,
+        libc::SYS_sched_setattr,
+        libc::SYS_ioprio_set,
+        libc::SYS_migrate_pages,
+        libc::SYS_move_pages,
+        libc::SYS_kcmp,
+        libc::SYS_process_madvise,
+        // System V IPC and POSIX message queues: found by key or name, not path, so Landlock
+        // leaves another app's segments and queues open.
+        libc::SYS_shmget,
+        libc::SYS_shmat,
+        libc::SYS_shmctl,
+        libc::SYS_shmdt,
+        libc::SYS_msgget,
+        libc::SYS_msgsnd,
+        libc::SYS_msgrcv,
+        libc::SYS_msgctl,
+        libc::SYS_semget,
+        libc::SYS_semop,
+        libc::SYS_semtimedop,
+        libc::SYS_semctl,
+        libc::SYS_mq_open,
+        libc::SYS_mq_unlink,
+        libc::SYS_mq_timedsend,
+        libc::SYS_mq_timedreceive,
+        libc::SYS_mq_notify,
+        libc::SYS_mq_getsetattr,
     ] {
         f.extend([jeq(call as u32, 0, 1), ret(refuse)]);
     }
+    // Resource limits only its own (pid 0 is itself): lowering the daemon's would starve it.
+    f.extend([
+        jeq(libc::SYS_prlimit64 as u32, 0, 5),
+        ld(arg0),
+        jeq(0, 2, 0),
+        jeq(me, 1, 0),
+        ret(refuse),
+        ret(allow),
+        ld(nr),
+    ]);
     // Signals only to itself: abort and a thread's own raise go through tgkill(own pid, …).
     for call in [
         libc::SYS_kill,
@@ -266,16 +310,44 @@ fn seccomp() -> io::Result<()> {
         BPF_JEQ,
         &[F_SETOWN, F_SETSIG, F_SETOWN_EX],
     );
-    when(&mut f, libc::SYS_ioctl, 1, BPF_JEQ, &[FIOSETOWN, SIOCSPGRP]);
+    // Nor type into a terminal (its stderr is the daemon's, maybe a shell's).
+    when(
+        &mut f,
+        libc::SYS_ioctl,
+        1,
+        BPF_JEQ,
+        &[FIOSETOWN, SIOCSPGRP, TIOCSTI],
+    );
     // TCP Fast Open's data connects without connect(), so Landlock's port rule never sees it.
     let fast = libc::MSG_FASTOPEN as u32;
     when(&mut f, libc::SYS_sendto, 3, BPF_JSET, &[fast]);
     when(&mut f, libc::SYS_sendmsg, 2, BPF_JSET, &[fast]);
     when(&mut f, libc::SYS_sendmmsg, 3, BPF_JSET, &[fast]);
-    f.extend([jeq(libc::SYS_socket as u32, 0, 4), ld(arg0)]);
+    // IPv4 or IPv6, and only TCP or UDP (their own protocol or 0): Landlock's ports see TCP alone,
+    // so SCTP, MPTCP or ping sockets would get round them.
+    let (stream, dgram) = (libc::SOCK_STREAM as u32, libc::SOCK_DGRAM as u32);
+    let (tcp, udp) = (libc::IPPROTO_TCP as u32, libc::IPPROTO_UDP as u32);
     f.extend([
-        jeq(libc::AF_INET as u32, 2, 0),
-        jeq(libc::AF_INET6 as u32, 1, 0),
+        jeq(libc::SYS_socket as u32, 0, 14),
+        ld(arg0),
+        jeq(libc::AF_INET as u32, 1, 0),
+        jeq(libc::AF_INET6 as u32, 0, 10),
+        ld(arg(1)),
+        // The type without SOCK_NONBLOCK and SOCK_CLOEXEC.
+        sock_filter {
+            code: (BPF_ALU | BPF_AND | BPF_K) as u16,
+            jt: 0,
+            jf: 0,
+            k: 0xf,
+        },
+        jeq(stream, 0, 3),
+        ld(arg(2)),
+        jeq(0, 6, 0),
+        jeq(tcp, 5, 4),
+        jeq(dgram, 0, 3),
+        ld(arg(2)),
+        jeq(0, 2, 0),
+        jeq(udp, 1, 0),
         ret(refuse),
     ]);
     f.push(ret(allow));
