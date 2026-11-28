@@ -17,7 +17,8 @@ pub use classify::{classify, temporary};
 pub use event::{Done, Event, Tool};
 pub use files::repeat;
 pub use files::{
-    change, counts, denied, drop_lines, encode, question, sha1, stopped, under, uuid, uuid_of,
+    change, counts, denied, drop_lines, encode, fill_random, question, sha1, stopped, under, uuid,
+    uuid_of,
 };
 pub use model::{Check, Limit, ModelInfo, Subagents, Who, family, iso_ms, mark_superseded};
 pub use rewind::{Cut, Failed, Fork, Forked, Landing, Rewound};

@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::io::{Read, Write};
+use std::io::Write;
 use std::process::Stdio;
 
 /// A pre-registered public client: GitHub offers neither CIMD nor DCR [wave4 D2045, D312].
@@ -146,7 +146,7 @@ pub fn covers(advertised: &str, server: &str) -> bool {
 
 pub fn random() -> String {
     let mut b = [0u8; 32];
-    let _ = std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b));
+    brigadier_core::adapters::fill_random(&mut b);
     base64url(&b)
 }
 

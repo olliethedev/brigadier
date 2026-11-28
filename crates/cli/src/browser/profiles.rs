@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
-use std::io::{self, Read};
+use std::io;
 use std::path::Path;
 use unicode_normalization::UnicodeNormalization;
 
@@ -273,7 +273,7 @@ fn new_id(name: &str, taken: &[Profile]) -> io::Result<String> {
     };
     loop {
         let mut random = [0u8; 3];
-        fs::File::open("/dev/urandom")?.read_exact(&mut random)?;
+        core::adapters::fill_random(&mut random);
         let suffix: String = random.iter().map(|b| format!("{b:02x}")).collect();
         let id = format!("{slug}-{suffix}");
         if !taken.iter().any(|p| p.id == id) {

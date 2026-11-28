@@ -173,6 +173,7 @@ dependencies = [
  "core-foundation",
  "crc32fast",
  "deunicode",
+ "getrandom 0.4.3",
  "libc",
  "notify",
  "rusqlite",
@@ -211,6 +212,7 @@ name = "brigadier-host"
 version = "0.1.0"
 dependencies = [
  "brigadier-frames",
+ "getrandom 0.4.3",
  "libc",
  "serde_json",
 ]

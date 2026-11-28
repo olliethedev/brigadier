@@ -123,7 +123,7 @@ pub fn start(
 
 fn random() -> String {
     let mut b = [0u8; 32];
-    let _ = fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b));
+    getrandom::fill(&mut b).expect("the system's random source");
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 

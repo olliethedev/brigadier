@@ -82,12 +82,17 @@ pub fn plugin_servers(root: &Path, manifest: &str, key: &str, var: Option<&str>)
 /// A random UUID (v4), for a conversation id the CLI lets us pick.
 pub fn uuid() -> String {
     let mut b = [0u8; 16];
-    let _ = std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut b));
+    fill_random(&mut b);
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
     let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
     dashed(&h)
+}
+
+/// `b` from the system's random source: /dev/urandom's on Unix, ProcessPrng on Windows, which has
+/// no /dev/urandom (reading it there left every id and password all zeros).
+pub fn fill_random(b: &mut [u8]) {
+    getrandom::fill(b).expect("the system's random source");
 }
 
 /// A command id as a UUID (v5's shape, from its SHA-1), for an agent that names an input only by

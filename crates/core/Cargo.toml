@@ -9,6 +9,7 @@ publish = false
 brigadier-frames = { path = "../frames" }
 crc32fast = "=1.5.4"
 deunicode = "=1.6.2"
+getrandom = "=0.4.3"
 libc.workspace = true
 notify = "=8.2.2"
 serde = { version = "=1.0.229", features = ["derive"] }
