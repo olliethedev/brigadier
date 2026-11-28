@@ -172,18 +172,25 @@ pub(super) fn mark(
     // Only a signed one, or one under this same grant, passed the table.
     let grants = word(0) == Some("terminal") || word(0) == Some("tabs") && word(2) == Some("open");
     if req["op"] == "run" && grants {
+        let term = format!("{TERM}{}", word(3).unwrap_or(""));
+        // A restart of the terminal granted in this sign-in keeps its watch: the new shell's start comes down it.
+        let again = word(2) == Some("restart")
+            && held(stream, signed)
+                .is_some_and(|g| g.term == term && g.owner == word(1).unwrap_or(""));
+        let watch = again
+            .then(|| stream.term.as_mut().and_then(|g| g.watch.take()))
+            .flatten();
         let stop = ended(stream);
         // Checked, signed and kept under one hold of the phones' state, so no second open passes.
         if word(0) == Some("tabs") {
             OPENED.lock().unwrap().insert(word(3).unwrap_or("").into());
         }
-        let term = format!("{TERM}{}", word(3).unwrap_or(""));
         stream.term = signed.map(|signed| Grant {
             term,
             owner: word(1).unwrap_or("").into(),
             signed,
             started: word(0) == Some("terminal"),
-            watch: None,
+            watch,
         });
         return (None, stop);
     }
