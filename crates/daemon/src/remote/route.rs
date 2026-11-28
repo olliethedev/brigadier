@@ -105,7 +105,9 @@ fn mine() -> Vec<Ipv4Addr> {
     let mut at = list;
     while let Some(ifa) = unsafe { at.as_ref() } {
         let addr = unsafe { ifa.ifa_addr.as_ref() };
-        if addr.is_some_and(|a| a.sa_family as i32 == libc::AF_INET) {
+        // A loopback interface can hold a private alias (WSL's 10.255.255.254 on lo) no phone reaches.
+        let lo = ifa.ifa_flags & libc::IFF_LOOPBACK as u32 != 0;
+        if !lo && addr.is_some_and(|a| a.sa_family as i32 == libc::AF_INET) {
             let v4 = unsafe { &*(ifa.ifa_addr as *const libc::sockaddr_in) };
             found.push(Ipv4Addr::from(u32::from_be(v4.sin_addr.s_addr)));
         }
