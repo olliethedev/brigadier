@@ -30,14 +30,27 @@ export function readQr(url: string): Offer | null {
   const [mac, secret, a, e] = [q.get("m"), q.get("s"), q.get("a"), Number(q.get("e"))];
   // Both keys are 32 bytes, base64url without padding.
   const key = /^[A-Za-z0-9_-]{43}$/;
-  if (q.get("v") !== "1" || !key.test(mac ?? "") || !key.test(secret ?? "") || !a || !e) return null;
-  return { mac: mac!, secret: secret!, addresses: a.split(","), expires: e, relay: readPass(q.get("r"), q.get("k"), q.get("p")) };
+  // `a` may be empty: a Mac on no network but its relay.
+  if (q.get("v") !== "1" || !key.test(mac ?? "") || !key.test(secret ?? "") || a === undefined || !e) return null;
+  return { mac: mac!, secret: secret!, addresses: a.split(",").filter(Boolean), expires: e, relay: readPass(q.get("r"), q.get("k"), q.get("p")) };
 }
 
 /** The typed code as the Mac derives from it: uppercase, `-` and spaces dropped, I/L as 1 and O as 0; null if it isn't 16 of Crockford's characters. */
 export function readCode(typed: string): string | null {
   const code = typed.toUpperCase().replace(/[-\s]/g, "").replace(/[IL]/g, "1").replace(/O/g, "0");
   return /^[0-9A-HJKMNP-TV-Z]{16}$/.test(code) ? code : null;
+}
+
+/**
+ * The Mac's way here (`hello`'s, and pushed when it changes): the addresses to try from now on, and no relay pass
+ * once the relay isn't its way (one only down for now keeps it) [beat-competitors D128].
+ */
+export async function keepRoute(pk: string, route: { away?: unknown; addresses?: unknown; relay?: unknown }) {
+  const addresses = Array.isArray(route.addresses) ? route.addresses.filter((a): a is string => typeof a === "string") : null;
+  if (addresses) await Link.addresses(pk, addresses);
+  // A relay that came back (or was chosen again) while this phone was on the Wi-Fi brings a new pass with it.
+  if (typeof route.away === "string" && route.away !== "hosted") await Link.relay(pk, null);
+  else if (route.relay && typeof route.relay === "object") await Link.relay(pk, route.relay as Pass);
 }
 
 /**
@@ -48,6 +61,7 @@ async function hello(pk: string): Promise<"ok" | Problem> {
   const r = await ask({ op: "hello", proto: PROTO, build: Link.build });
   if (r.ok) {
     if (r.relay) await Link.relay(pk, r.relay);
+    if (r.route) await keepRoute(pk, r.route);
     void register(pk);
     return "ok";
   }
@@ -157,10 +171,10 @@ export const signIn = (mac: Mac, live = () => true) => guarded((own) => signingI
 async function signingIn(own: Own, mac: Mac, live: () => boolean): Promise<"ok" | Problem | "cancelled" | { seen: number } | { paused: number }> {
   const { found, denied } = await Link.browse(1500);
   const near = found.filter((f) => f.pk === mac.pk).map((f) => `bonjour:${f.name}`);
-  // The pass as the last `hello` left it, which may be newer than the record shown.
-  const pass = (await Link.macs()).find((m) => m.pk === mac.pk)?.relay;
+  // The addresses and pass as the last `hello` or `route` left them, which may be newer than the record shown.
+  const kept = (await Link.macs()).find((m) => m.pk === mac.pk) ?? mac;
   if (!live()) return "cancelled";
-  const r = await opened(own, "device", mac.pk, [...near, ...mac.addresses, ...socket(pass)], null);
+  const r = await opened(own, "device", mac.pk, [...near, ...kept.addresses, ...socket(kept.relay)], null);
   if (r.paused !== undefined) return { paused: r.paused };
   if (r.seen !== undefined) return { seen: r.seen };
   if (r.error) return r.error === "closed" ? "cancelled" : r.error === "refused" ? "notPaired" : denied ? "localNetwork" : "unreachable";

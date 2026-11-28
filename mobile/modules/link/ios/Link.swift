@@ -35,7 +35,8 @@ final class Channel {
 
     /// Tries each target in order and returns the first whose message 2 opens: "ip:port" or "bonjour:<service name>",
     /// 3 s each, or the relay's phone socket ("ws(s)://…/v1/phone?key=…&until=…&sig=…"), shown `ticket` (hex) first.
-    /// With a relay in the list the direct ones share 1.5 s, so a Mac away from home is soon reached through it. A Mac
+    /// With a relay in the list the direct ones share 1.5 s, so a Mac away from home is soon reached through it, but a
+    /// tailnet address keeps its own 3 s, so a LAN address that never answers can't use up its turn. A Mac
     /// that closes the stream or answers with another psk is skipped; one that never answers in time is only unreachable.
     static func open(_ targets: [String], mac: [UInt8], psk: [UInt8], static key: Curve25519.KeyAgreement.PrivateKey,
                      payload: [UInt8], ticket: String) async throws -> Channel {
@@ -44,7 +45,7 @@ final class Channel {
         let started = Date(), viaRelay = targets.contains(where: isRelay)
         for target in targets {
             let relayed = isRelay(target)
-            let wait = relayed ? 8 : viaRelay ? 1.5 + started.timeIntervalSinceNow : 3
+            let wait = relayed ? 8 : viaRelay && !isTailnet(target) ? 1.5 + started.timeIntervalSinceNow : 3
             guard wait > 0, let conn = connection(target) else { continue }
             let queue = DispatchQueue(label: "sh.brigadier.link")
             // Set on `queue` before the cancel whose failure it explains: a stream nobody answered isn't a refusal.
@@ -122,6 +123,12 @@ final class Channel {
     }
 
     private static func isRelay(_ target: String) -> Bool { target.hasPrefix("ws://") || target.hasPrefix("wss://") }
+
+    /// Tailscale's 100.64/10, as "ip:port".
+    private static func isTailnet(_ target: String) -> Bool {
+        let octets = target.split(separator: ":").first?.split(separator: ".").compactMap { Int($0) } ?? []
+        return octets.count == 4 && octets[0] == 100 && (64...127).contains(octets[1])
+    }
 
     private static func connection(_ target: String) -> NWConnection? {
         guard isRelay(target) else { return endpoint(target).map { NWConnection(to: $0, using: .tcp) } }

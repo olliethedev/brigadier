@@ -45,8 +45,10 @@ declare class Link extends NativeModule<{ data: (e: { b: string; n: number }) =>
   macs(): Promise<Mac[]>;
   /** The typed code's offer at the first relay ("ws(s)://host") that holds it: the Mac's Noise key `m` and a pass. */
   find(relays: string[], code: string): Promise<(Pass & { m: string }) | null>;
-  /** Keeps `hello`'s pass with its Mac. */
-  relay(pk: string, pass: Pass): Promise<void>;
+  /** Keeps `hello`'s pass with its Mac; null drops it. */
+  relay(pk: string, pass: Pass | null): Promise<void>;
+  /** Replaces the addresses kept with its Mac. */
+  addresses(pk: string, addresses: string[]): Promise<void>;
   forget(pk: string): Promise<void>;
 }
 

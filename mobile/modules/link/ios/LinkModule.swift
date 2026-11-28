@@ -151,14 +151,10 @@ public class LinkModule: Module {
         AsyncFunction("find") { (relays: [String], code: String) in await Channel.find(relays, code: code) }
 
         // The relay pass `hello` handed out, kept with its Mac for signing in away from home; nil drops it.
-        AsyncFunction("relay") { (pk: String, relay: [String: Any]?) in
-            try Self.putMacs(try Self.macs().map { mac in
-                guard mac["pk"] as? String == pk else { return mac }
-                var kept = mac
-                kept["relay"] = relay
-                return kept
-            })
-        }
+        AsyncFunction("relay") { (pk: String, relay: [String: Any]?) in try Self.keep(pk, "relay", relay) }
+
+        // The Mac's own addresses (LAN, and its tailnet's while Tailscale is its way), as its last `route` named them.
+        AsyncFunction("addresses") { (pk: String, addresses: [String]) in try Self.keep(pk, "addresses", addresses) }
 
         AsyncFunction("forget") { (pk: String) in
             try Self.putMacs(try Self.macs().filter { $0["pk"] as? String != pk })
@@ -190,6 +186,15 @@ public class LinkModule: Module {
     private static func macs() throws -> [[String: Any]] {
         guard let data = try Keys.get("macs") else { return [] }
         return try JSONSerialization.jsonObject(with: data) as? [[String: Any]] ?? []
+    }
+
+    private static func keep(_ pk: String, _ key: String, _ value: Any?) throws {
+        try putMacs(try macs().map { mac in
+            guard mac["pk"] as? String == pk else { return mac }
+            var kept = mac
+            kept[key] = value
+            return kept
+        })
     }
 
     private static func putMacs(_ macs: [[String: Any]]) throws {

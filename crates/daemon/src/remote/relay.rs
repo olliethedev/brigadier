@@ -26,7 +26,7 @@ pub(super) struct Relay {
     /// The relay chosen and named to the gateway, if any.
     told: Option<String>,
     key: Option<SigningKey>,
-    ready: bool,
+    pub(super) ready: bool,
     /// A signed URL is with the gateway and it hasn't said `closed`; else the next try waits
     /// until `retry`, `wait` doubling from 1 s to a minute.
     trying: bool,

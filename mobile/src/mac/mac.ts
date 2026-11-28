@@ -6,6 +6,7 @@ import { closed } from "../../../app/shared/session/actions";
 import { store } from "../../../app/shared/store";
 import { applyThreadFrame, mergePage, type Session } from "../../../app/shared/thread";
 import { macNow, onPush, request } from "../link";
+import { keepRoute } from "../pair/pair";
 
 /** `mac`: the key of the Mac the rows came from, "" once its stream ended; rows of no Mac now connected are inert. */
 export const lists = store<{ rows: Row[]; projects: Project[]; ready: boolean; mac: string }>({ rows: [], projects: [], ready: false, mac: "" });
@@ -108,6 +109,7 @@ export function older(): boolean {
 export const termHandlers = new Set<(frame: Frame) => void>();
 
 function onFrame(frame: Frame) {
+  if (frame.route !== undefined) return void keepRoute(macNow(), frame.route).catch(() => {});
   if (frame.term !== undefined) return termHandlers.forEach((handler) => handler(frame));
   if (frame.thread !== undefined) return applyThread(frame);
   if (frame.re !== undefined || typeof frame.n !== "number" || n === undefined) return;

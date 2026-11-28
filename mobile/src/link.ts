@@ -39,9 +39,10 @@ const wire = client(
   },
 );
 
-/** Where the Mac's pushes go from now on; null hands them to `next` again. */
+/** Where the Mac's pushes go from now on, those that came while signing in first; null hands them to `next` again. */
 export function onPush(f: ((f: Frame) => void) | null) {
   pushes = f;
+  if (f) frames.splice(0).forEach(f);
 }
 
 function lost() {

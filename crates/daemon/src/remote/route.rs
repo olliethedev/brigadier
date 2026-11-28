@@ -90,10 +90,22 @@ pub(super) fn tailscale() -> Value {
     json!({"installed": on_path || placed || dev().is_some(), "address": address})
 }
 
-/// What a signed-in phone keeps of the way here: `hello`'s `route`, and pushed again when it changes.
+/// What a signed-in phone keeps of the way here: `hello`'s `route`, and pushed again when it changes,
+/// with a fresh relay pass while the relay carries this computer.
 pub(super) fn now(s: &State) -> Value {
+    let mut route = told(s);
+    // A relay just left is still ready until its next pass: no pass for it then.
+    let hosted = route["away"] == "hosted";
+    route["relay"] = relay::hello(s).filter(|_| hosted).unwrap_or(Value::Null);
+    route
+}
+
+/// The route as compared from pass to pass: the pass itself is new each second, its relay's
+/// readiness isn't.
+fn told(s: &State) -> Value {
     let port = s.live.as_ref().map_or(0, |l| l.0);
-    json!({"away": relay::mode(&s.data), "addresses": addresses(port, &s.data)})
+    json!({"away": relay::mode(&s.data), "addresses": addresses(port, &s.data),
+        "ready": s.relay.ready})
 }
 
 /// Each pass: a tailnet stream ends once Tailscale isn't the way, and a changed route goes to every
@@ -107,16 +119,17 @@ pub(super) fn pass(s: &mut State) {
     for id in cut {
         link::close(s, id);
     }
-    let route = now(s);
+    let route = told(s);
     if route == s.route {
         return;
     }
+    let sent = now(s);
     let told: Vec<u32> = (s.streams.iter())
         .filter(|(_, st)| st.step == Step::Device { hello: true })
         .map(|(id, _)| *id)
         .collect();
     for id in told {
-        let _ = link::reply(s, id, &json!({ "route": route }));
+        let _ = link::reply(s, id, &json!({ "route": sent }));
     }
     s.route = route;
 }
