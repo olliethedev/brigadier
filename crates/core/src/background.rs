@@ -48,7 +48,6 @@ static MARKS: Mutex<Option<Marks>> = Mutex::new(None);
 
 impl Marks {
     fn read(&mut self, dir: &Path, all: &[Proc]) {
-        let now = brigadier_frames::log::now_ms() * 1000;
         let mut was = std::mem::take(&mut self.of);
         for p in all {
             let key = (p.pid, p.start_us);
@@ -59,7 +58,7 @@ impl Marks {
                     .find_map(|v| v.strip_prefix(&name))
                     .map(brigadier_frames::plain)
             });
-            if mark.is_some() || now.saturating_sub(p.start_us) > SETTLED_US {
+            if mark.is_some() || procs::age_us(p.start_us) > SETTLED_US {
                 self.of.insert(key, mark);
             }
         }

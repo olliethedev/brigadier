@@ -361,7 +361,7 @@ fn end_commands(dir: &Path, since: u64) -> io::Result<()> {
     let left: Vec<_> = (child.map(|c| procs::descendants(&procs::all(), c.pid)))
         .into_iter()
         .flatten()
-        .filter(|p| p.start_us / 1000 >= since)
+        .filter(|p| procs::wall_us(p.start_us) / 1000 >= since)
         .map(|p| (p.pid, p.start_us))
         .collect();
     fold::end(&left, COMMAND_WAIT);

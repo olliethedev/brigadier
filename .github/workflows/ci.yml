@@ -121,6 +121,11 @@ jobs:
         run: node drills/drill.mjs hang && node drills/drill.mjs catalogue
         timeout-minutes: 15
         continue-on-error: true
+      # Steps the runner's clock +300 s and back under running work [D193].
+      - if: runner.os == 'Linux'
+        run: node drills/drill.mjs clock
+        timeout-minutes: 5
+        continue-on-error: true
       - if: runner.os == 'Windows'
         run: node drills/drill.mjs hang
         timeout-minutes: 10

@@ -1,5 +1,6 @@
 //! Process facts from the kernel. A pid is only trusted together with its start time, so a reused
-//! pid is never mistaken for our child. Start times are microseconds since 1970 on every system.
+//! pid is never mistaken for our child. Start times are microseconds since 1970 on macOS and
+//! Windows, and since boot on Linux; `age_us` and `wall_us` read them as time on each [D193].
 
 use std::path::Path;
 
@@ -29,6 +30,18 @@ pub struct Proc {
     pub start_us: u64,
     pub stopped: bool,
     pub zombie: bool,
+}
+
+/// How long ago the process that started at `start_us` began.
+#[cfg(not(target_os = "linux"))]
+pub fn age_us(start_us: u64) -> u64 {
+    (crate::log::now_ms() * 1000).saturating_sub(start_us)
+}
+
+/// When the process that started at `start_us` began, by the wall clock.
+#[cfg(not(target_os = "linux"))]
+pub fn wall_us(start_us: u64) -> u64 {
+    start_us
 }
 
 /// A program's name from its path, as `ps` shows it; on Windows without its `.exe`.

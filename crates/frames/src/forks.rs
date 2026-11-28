@@ -286,8 +286,7 @@ impl State {
         let seeds: Vec<(i32, u64)> = self.known.keys().copied().collect();
         let mine = background::grow(&self.dir, &all, &seeds, &mut self.links);
         let was = std::mem::take(&mut self.known);
-        let now = crate::log::now_ms() * 1000;
-        let old = |p: &Proc| now.saturating_sub(p.start_us) >= KEEP_US;
+        let old = |p: &Proc| procs::age_us(p.start_us) >= KEEP_US;
         let (mut fresh, mut young) = (String::new(), false);
         for p in &mine {
             let key = (p.pid, p.start_us);

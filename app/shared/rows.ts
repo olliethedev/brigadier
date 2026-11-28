@@ -118,8 +118,13 @@ export const PLAN_TITLE = "Plan";
 export const planCount = (done: number, total: number, left: number, over: boolean) => (done > PLAN_FINISHED && !over ? `${left} left` : `${done}/${total}`);
 export const planEnded = (done: number, ended: number) => [done && `${done} done`, ended > done && `${ended - done} cancelled`].filter(Boolean).join(", ");
 
-/** A process tree: its topmost process, checked by its start time (μs), its command or app's name, and the TCP ports it listens on. */
-type Tree = { pid: number; start_us: number; label: string; ports: number[] };
+/**
+ * A process tree: its topmost process, checked by its start time (μs, Rust's identity), when it began by the wall clock (ms),
+ * its command or app's name, and the TCP ports it listens on.
+ */
+type Tree = { pid: number; start_us: number; started?: number; label: string; ports: number[] };
+/** When a tree began (ms): a daemon from before `started` sent only its start, then by the wall clock. */
+export const startedAt = (tree: Tree) => tree.started ?? tree.start_us / 1000;
 /** One process tree a turn left running, and the open apps in it. */
 export type Job = Tree & { apps: Tree[] };
 /** A job's name: its one app's, else its command's. */

@@ -183,30 +183,30 @@ fn left_running(
     };
     // In the running turn, one its CLI said it sent to the background counts at once, not at its end;
     // a turn whose agent is gone is over.
-    let since = child.map_or(0, |_| fold.child.as_ref().map_or(0, |c| c.start_us / 1000));
+    let since = (child.and(fold.child.as_ref())).map_or(0, |c| procs::wall_us(c.start_us) / 1000);
+    // Set beside the log's times: when each began by the wall clock [D193].
+    let wall = |p: &procs::Proc| procs::wall_us(p.start_us);
     let running = (fold.turns.first()).map_or(0, |t| t.first_tool);
-    let now = log::now_ms();
     // Out of the agent's tree, one is left whenever it was born: an orphan's own child, long after.
     let opened = (fold.windows.first().map(|w| w.0)).or((running > 0).then_some(running));
     let out = |p: &procs::Proc| {
         !below.contains(&p.pid)
-            && opened.is_some_and(|o| p.start_us >= o.saturating_sub(SLACK_MS) * 1000)
+            && opened.is_some_and(|o| wall(p) >= o.saturating_sub(SLACK_MS) * 1000)
     };
-    let after =
-        |p: &procs::Proc| running > 0 && p.start_us >= running.saturating_sub(SLACK_MS) * 1000;
+    let after = |p: &procs::Proc| running > 0 && wall(p) >= running.saturating_sub(SLACK_MS) * 1000;
     let born = |p: &procs::Proc| {
         !p.zombie
             && Some(p.pid) != child
             && !server.contains(&p.pid)
-            && now.saturating_sub(p.start_us / 1000) >= SETTLE_MS
+            && procs::age_us(p.start_us) / 1000 >= SETTLE_MS
             && (out(p)
                 || (below.contains(&p.pid)
                     && ((fold.windows.iter()).any(|&(a, b)| {
                         // Only the live agent's own turns': its helpers start just after the last one's end.
                         a >= since
                             && (a.saturating_sub(SLACK_MS) * 1000..=(b + SLACK_MS) * 1000)
-                                .contains(&p.start_us)
-                    }) || (after(p) && said_by(fold, p.start_us).next().is_some()))))
+                                .contains(&wall(p))
+                    }) || (after(p) && said_by(fold, wall(p)).next().is_some()))))
             && !kept(p)
     };
     let found: Vec<&procs::Proc> = mine.iter().filter(|p| born(p)).collect();
@@ -221,9 +221,9 @@ fn left_running(
     let mut left = vec![];
     for p in tops {
         let under = below.contains(&p.pid);
-        let near: Vec<_> = said_by(fold, p.start_us).filter(|_| under).collect();
+        let near: Vec<_> = said_by(fold, wall(p)).filter(|_| under).collect();
         let free = near.iter().filter(|(_, t)| !taken.contains(t));
-        let task = free.min_by_key(|(ts, _)| ts.abs_diff(p.start_us / 1000));
+        let task = free.min_by_key(|(ts, _)| ts.abs_diff(wall(p) / 1000));
         if task.is_none() && !near.is_empty() {
             continue;
         }
@@ -289,9 +289,10 @@ fn label(all: &[procs::Proc], mut pid: i32) -> String {
 }
 
 /// The ids the agent's CLI gave background commands that may have started a process born at
-/// `start_us`, each by when that was said: from just before it began to a few seconds after.
-fn said_by(fold: &Fold, start_us: u64) -> impl Iterator<Item = &(u64, String)> {
-    let at = start_us / 1000;
+/// `wall_us` by the wall clock, each by when that was said: from just before it began to a few
+/// seconds after.
+fn said_by(fold: &Fold, wall_us: u64) -> impl Iterator<Item = &(u64, String)> {
+    let at = wall_us / 1000;
     (fold.tasks.iter()).filter(move |(ts, _)| ts + SLACK_MS >= at && *ts <= at + 5000)
 }
 
@@ -363,8 +364,9 @@ pub fn live(fold: &Fold, owner: Owner, dir: &Path, all: &[procs::Proc]) -> Live 
 }
 
 /// The session's background history (`background`, JSON lines) [D200]: each job's start as it's
-/// first seen, its end once it's gone, and the user's Stop. A start seen again (another reader, a
-/// restart) or a second end changes nothing when read.
+/// first seen (when it began by the wall clock in `started` [D193]), its end once it's gone, and
+/// the user's Stop. A start seen again (another reader, a restart) or a second end changes nothing
+/// when read.
 pub const HISTORY: &str = "background";
 
 /// A session row's Background [D105, D200]: what's left running, each with the TCP ports its tree
@@ -387,11 +389,12 @@ pub fn background_row(row: &mut serde_json::Value, dir: &Path, live: &Live) {
         let apps: Vec<_> = (crate::background::apps::open(&all).iter())
             .map(|(p, name)| {
                 serde_json::json!({"pid": p.pid, "start_us": p.start_us, "label": name,
-                    "ports": ports(&tree(p.pid))})
+                    "started": procs::wall_us(p.start_us) / 1000, "ports": ports(&tree(p.pid))})
             })
             .collect();
         let mut job = serde_json::json!(j);
         job["ports"] = serde_json::json!(ports(&all));
+        job["started"] = (procs::wall_us(j.start_us) / 1000).into();
         job["apps"] = apps.into();
         job
     };
@@ -410,7 +413,10 @@ fn note_jobs(dir: &Path, now: &[Job]) -> bool {
     if was.as_slice() != now {
         let at = log::now_ms();
         let lines: Vec<String> = (now.iter().filter(|j| !was.contains(j)))
-            .map(|j| serde_json::json!({"pid": j.pid, "start_us": j.start_us, "label": j.label}))
+            .map(|j| {
+                let started = procs::wall_us(j.start_us) / 1000;
+                serde_json::json!({"pid": j.pid, "start_us": j.start_us, "label": j.label, "started": started})
+            })
             .chain(
                 (was.iter().filter(|j| {
                     now.iter()
@@ -482,7 +488,9 @@ pub fn history(dir: &Path, left: &[Job]) -> Vec<serde_json::Value> {
                 _ => "unknown",
             };
             let ended = (status != "running").then(|| r["end"].clone());
-            serde_json::json!({"label": r["label"], "startedAt": r["start_us"].as_u64().map(|us| us / 1000),
+            // Lines from before `started` had a start by the wall clock on every system.
+            let started = (r["started"].as_u64()).or(r["start_us"].as_u64().map(|us| us / 1000));
+            serde_json::json!({"label": r["label"], "startedAt": started,
                 "endedAt": ended, "status": status})
         })
         .collect();

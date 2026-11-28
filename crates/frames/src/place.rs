@@ -54,11 +54,10 @@ pub fn place(dir: &Path, min_us: u64) -> Vec<(i32, u64)> {
     state.done.retain(|k| live.contains(k));
     let was = state.placed.len();
     state.placed.retain(|p| live.contains(&(p.0, p.1)));
-    let now = crate::log::now_ms() * 1000;
     let mut installs: Vec<PathBuf> = vec![];
     let mut waiting: Vec<(Proc, bool)> = vec![];
     for p in &all {
-        let young = now.saturating_sub(p.start_us) < min_us;
+        let young = procs::age_us(p.start_us) < min_us;
         if p.pgid != 0 || young || state.done.contains(&(p.pid, p.start_us)) {
             continue;
         }

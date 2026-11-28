@@ -1,5 +1,6 @@
-//! Linux's sources: `/proc`. Start times are microseconds since 1970, boot time plus the start in
-//! clock ticks, the same numbers brigadier-procs gives [D172].
+//! Linux's sources: `/proc`. A start is the kernel's own since boot, which no clock step or VM
+//! pause moves, in microseconds plus this boot's tag, the same numbers brigadier-procs gives
+//! [D172 D193].
 
 use super::Proc;
 use std::collections::BTreeSet;
@@ -7,18 +8,56 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-/// Boot time in µs and clock ticks a second.
+/// Clock ticks a second, and this boot's tag: its `boot_id` hashed into the start's unused low
+/// digits (0-9999 at 100 ticks), so a record from an earlier boot also needs the same pid, tick and
+/// tag to match: 1 in 10,000 on top of the pid and tick (proposed, D194).
 fn clock() -> Option<(u64, u64)> {
     static CLOCK: OnceLock<Option<(u64, u64)>> = OnceLock::new();
     *CLOCK.get_or_init(|| {
-        let stat = fs::read_to_string("/proc/stat").ok()?;
-        let boot: u64 = (stat.lines().find_map(|l| l.strip_prefix("btime ")))?
-            .trim()
-            .parse()
-            .ok()?;
         let tick = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
-        (tick > 0).then(|| (boot * 1_000_000, tick as u64))
+        let unit = (tick > 0).then(|| (1_000_000 / tick as u64).max(1))?;
+        let id = fs::read("/proc/sys/kernel/random/boot_id").unwrap_or_default();
+        let hash = (id.trim_ascii().iter()).fold(0xcbf29ce484222325u64, |h, b| {
+            (h ^ *b as u64).wrapping_mul(0x100000001b3)
+        });
+        Some((tick as u64, hash % unit))
     })
+}
+
+fn now_us(clock: libc::clockid_t) -> u64 {
+    let mut t = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    unsafe { libc::clock_gettime(clock, &mut t) };
+    t.tv_sec as u64 * 1_000_000 + t.tv_nsec as u64 / 1000
+}
+
+/// How long ago the process that started at `start_us` began, on the time since boot.
+pub fn age_us(start_us: u64) -> u64 {
+    let tag = clock().map_or(0, |c| c.1);
+    now_us(libc::CLOCK_BOOTTIME).saturating_sub(start_us.saturating_sub(tag))
+}
+
+/// When it began by the wall clock, to set beside the agent's event times, which were logged by
+/// the clock of their moment: its since-boot start plus the wall clock's lead over the time since
+/// boot as this process last saw it by then, so a step after it began doesn't move it. One begun
+/// after a step this process hasn't looked past yet gets the lead from before: an estimate across
+/// a step (D193).
+pub fn wall_us(start_us: u64) -> u64 {
+    use std::sync::Mutex;
+    // Each lead this process saw, by the time since boot it saw it at: one a step, from its first look.
+    static LEADS: Mutex<Vec<(u64, i64)>> = Mutex::new(Vec::new());
+    let boot = now_us(libc::CLOCK_BOOTTIME);
+    let lead = now_us(libc::CLOCK_REALTIME) as i64 - boot as i64;
+    let mut leads = LEADS.lock().unwrap_or_else(|e| e.into_inner());
+    // Read apart, the two clocks differ by microseconds; a step is a second or more.
+    if leads.last().is_none_or(|l| l.1.abs_diff(lead) > 100_000) {
+        leads.push((boot, lead));
+    }
+    let born = start_us.saturating_sub(clock().map_or(0, |c| c.1));
+    let then = (leads.iter().rev().find(|l| l.0 <= born)).or(leads.first());
+    (born as i64 + then.map_or(lead, |l| l.1)).max(0) as u64
 }
 
 /// `/proc/<pid>/stat`'s fields after the name, which may hold spaces and parentheses: state is
@@ -31,7 +70,7 @@ fn stat(pid: i32) -> Option<Vec<String>> {
 
 pub fn info(pid: i32) -> Option<Proc> {
     let f = stat(pid)?;
-    let (boot, tick) = clock()?;
+    let (tick, tag) = clock()?;
     let num = |i: usize| f.get(i)?.parse::<i64>().ok();
     let state = f.first()?.as_str();
     Some(Proc {
@@ -39,7 +78,7 @@ pub fn info(pid: i32) -> Option<Proc> {
         ppid: num(1)? as i32,
         pgid: num(2)? as i32,
         sid: num(3)? as i32,
-        start_us: boot + num(19)? as u64 * 1_000_000 / tick,
+        start_us: num(19)? as u64 * 1_000_000 / tick + tag,
         stopped: matches!(state, "T" | "t"),
         zombie: matches!(state, "Z" | "X"),
     })

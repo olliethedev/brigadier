@@ -3,7 +3,7 @@
 // its `!` commands still running, with their output; then everything that ran, on the history's timeline.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { type Job, jobName, jobPorts } from "../../../app/shared/rows";
+import { type Job, jobName, jobPorts, startedAt } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
 import { duration, hhmm, ranWords, RUN_OUTCOME } from "../../../app/shared/words";
 import { StopCircle, Terminal } from "../../../app/ui/src/icons";
@@ -54,7 +54,7 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
               icon={<Terminal className="size-icon-md text-muted-foreground" />}
               end={
                 <View style={styles.end}>
-                  <Text style={styles.ran}>{duration(tick - job.start_us / 1000)}</Text>
+                  <Text style={styles.ran}>{duration(tick - startedAt(job))}</Text>
                   <Pressable accessibilityRole="button" accessibilityLabel={`Stop ${jobName(job)}`} disabled={stopping.has(key(job))} onPress={() => stop(job)} style={styles.stop}>
                     <StopCircle className="size-icon-xs" color={stopping.has(key(job)) ? color.placeholder : color.mutedForeground} />
                   </Pressable>

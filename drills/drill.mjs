@@ -4,7 +4,7 @@
 // client sees.
 //
 //   BIN=<dir with brigadier, brigadier-host, brigadier-fake, brigadier-procs, brigadierd> node drills/drill.mjs <drill> [minutes]
-//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles
+//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles
 //   killloop: BUILDS=<dir>:<dir> (; on Windows) rotates in more builds; OLD_BIN=<dir> adds hosts and the first
 //   daemon from a previous release's code.
 //
@@ -1006,10 +1006,93 @@ async function sleepCheck() {
   r.agents_same = Object.entries(before.agents).filter(([id, pids]) => agentsOf(id).map((p) => p.pid).join() === pids.join()).length
   r.children_alive = Object.keys(before.children).filter((p) => alive(+p)).length + '/' + Object.keys(before.children).length
   r.duplicates = Object.keys(before.agents).filter((id) => agentsOf(id).length > 1).length
-  r.leftovers = cleanup()
-  // The home sleepprep made for its hosts; one it was given is the caller's.
-  if (before.home && process.env.KEEP !== '1') drop(before.home)
+  // LOOK=1 only looks, leaving the sessions running for another look; the last look cleans up.
+  if (process.env.LOOK !== '1') {
+    r.leftovers = cleanup()
+    // The home sleepprep made for its hosts; one it was given is the caller's.
+    if (before.home && process.env.KEEP !== '1') drop(before.home)
+  }
   log({ drill: 'sleepcheck', ...r })
+}
+
+// The clock steps under running work [D192 D193]: Linux, with `sudo -n` for timedatectl and date.
+// Sessions with an open tool, a left-running job and recorded children span steps of +300 s, -600 s
+// and +300 s. After each: the sessions still working on the same agents, the job's row the same, a
+// command started after the step ended by its agent's stop while the agent stays, and a checked
+// kill of a child going through where its start + 1 is refused. Cleanup comes once, at the end,
+// and NTP is put back.
+async function clockDrill() {
+  if (process.platform !== 'linux') throw new Error('clock: Linux only, it reads /proc/stat')
+  freshData('clock')
+  startDaemon()
+  const ids = ['c1', 'c2', 'c3']
+  for (const id of ids) { startFake(id); cli(['send', id, `${cid()} tree:900`]) }
+  for (const id of ['k1', 'k2', 'k3']) { startFake(id); cli(['send', id, `${cid()} tree:900`]) }
+  startFake('t1')
+  cli(['send', 't1', `${cid()} detach:1`])
+  startFake('s1')
+  cli(['send', 's1', `${cid()} say:1`])
+  const held = () => ps().filter((p) => p.cmd.includes('brigadier-fake hold') && p.cmd.includes(`${DATA}/`))
+  const background = async () => (await daemonCall({ op: 'subscribe' }, 1000))?.rows?.find((x) => x.id === 't1')?.background ?? []
+  const rows = async () => (await background()).filter((j) => held().some((p) => p.pid === j.pid)).map((j) => `${j.pid}.${j.start_us}`)
+  const r = {}
+  let jobBefore = ''
+  for (const t = now(); !jobBefore && now() - t < 15000; await sleep(250)) jobBefore = (await rows()).join()
+  r.job_found = jobBefore !== ''
+  r.job_before = jobBefore
+  await waitFor(() => ids.every((id) => status([id])[id]?.state === 'working'), 10000, 250)
+  await waitFor(() => agentsOf('s1').length === 1 && status(['s1']).s1?.state === 'idle', 10000, 250)
+  const agents = Object.fromEntries([...ids, 's1'].map((id) => [id, agentsOf(id).map((p) => p.pid).join()]))
+  const btime = () => +fs.readFileSync('/proc/stat', 'utf8').match(/^btime (\d+)/m)[1]
+  const sudo = (...a) => spawnSync('sudo', ['-n', ...a], { encoding: 'utf8' })
+  // The true time is kept on the monotonic clock, so the wall clock goes back to it whatever fails.
+  const [wall0, mono0] = [Date.now(), performance.now()]
+  const setClock = (ms) => sudo('date', '-s', `@${(ms / 1000).toFixed(3)}`).status === 0
+  const ntpWas = sudo('timedatectl', 'show', '-p', 'NTP', '--value').stdout.trim()
+  r.ntp_off = sudo('timedatectl', 'set-ntp', 'false').status === 0
+  r.steps = {}
+  try {
+    // Forward, back past where it began, and forward to it again.
+    for (const step of [300, -600, 300]) {
+      const b0 = btime()
+      const s = { stepped: setClock(Date.now() + step * 1000) }
+      s.btime_moved_s = btime() - b0
+      // Past a look of the hosts' and the daemon's.
+      await sleep(3000)
+      const st = status([...ids, 's1'])
+      s.states = Object.fromEntries(ids.map((id) => [id, st[id]?.state]))
+      s.agents_same = [...ids, 's1'].filter((id) => agentsOf(id).map((p) => p.pid).join() === agents[id]).length
+      s.job_rows = (await rows()).join()
+      s.job_row_same = s.job_rows === jobBefore && jobBefore !== ''
+      // A command started after the step: the agent's stop ends it, and the agent stays.
+      cli(['send', 's1', `${cid()} tree:30`])
+      await sleep(800)
+      const stop = cli(['stop', 's1'])
+      const after = status(['s1']).s1
+      s.stop = { how: stop.out.how, state: after?.state, helpers: after?.helpers, agent_same: agentsOf('s1').map((p) => p.pid).join() === agents.s1 }
+      // A recorded child of its own session each step, by the fake's ledger: its start + 1 is refused, its start goes through.
+      const k1 = agentsOf(`k${Object.keys(r.steps).length + 1}`).map((p) => p.pid)
+      const child = Object.entries(ledger().children).map(([pid, c]) => ({ pid: +pid, start_us: c.start_us }))
+        .find((c) => alive(c.pid) && k1.includes(record(c.pid)?.ppid))
+      s.wrong_start_refused = !!child && !kill({ ...child, start_us: child.start_us + 1 }) && alive(child.pid)
+      s.checked_kill = !!child && kill(child) && (await waitFor(() => !alive(child.pid), 5000)).ok
+      r.steps[`${Object.keys(r.steps).length + 1}:${step}`] = s
+    }
+  } finally {
+    r.clock_back = setClock(wall0 + performance.now() - mono0)
+    r.ntp_back = ntpWas !== 'yes' || sudo('timedatectl', 'set-ntp', 'true').status === 0
+  }
+  r.leftovers = cleanup()
+  log({ drill: 'clock', ...r })
+  const each = (f) => Object.values(r.steps).every(f)
+  verdict('clock', {
+    job_found: r.job_found, stepped: each((s) => s.stepped && Math.abs(s.btime_moved_s) >= 250),
+    working: each((s) => Object.values(s.states).every((v) => v === 'working')),
+    agents_same: each((s) => s.agents_same === ids.length + 1), job_row_same: each((s) => s.job_row_same),
+    stop_ends_command: each((s) => s.stop.how === 'interrupt' && s.stop.state === 'stopped' && s.stop.helpers === 0 && s.stop.agent_same),
+    wrong_start_refused: each((s) => s.wrong_start_refused), checked_kill: each((s) => s.checked_kill),
+    clock_back: r.clock_back, ntp_back: r.ntp_back, no_leftovers: r.leftovers.length === 0,
+  })
 }
 
 // Rebirth [D88, D108, D111, D116]. With the fake agent: one fresh conversation per crossing, at the
@@ -2503,6 +2586,6 @@ async function consoles() {
 const [drill, arg] = process.argv.slice(2)
 if (!BIN) throw new Error('set BIN to a folder with the brigadier binaries')
 fs.mkdirSync(ROOT, { recursive: true })
-const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill }[drill]
-if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway')
+const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill }[drill]
+if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway')
 await run()

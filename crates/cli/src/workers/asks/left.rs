@@ -34,7 +34,7 @@ struct Left {
 
 impl Left {
     fn leaves(&self, (pid, start): (i32, u64)) -> bool {
-        start / 1000 < self.kept || self.stuck.contains(&(pid, start))
+        procs::wall_us(start) / 1000 < self.kept || self.stuck.contains(&(pid, start))
     }
 }
 

@@ -14,7 +14,7 @@ import { CardSection } from "./card";
 import { openBackgroundHistory } from "./open";
 import { Line, Rows } from "./source/rows";
 import type { Job } from "./types";
-import { jobName as nameOf, jobPorts as portsOf } from "../../../shared/rows";
+import { jobName as nameOf, jobPorts as portsOf, startedAt } from "../../../shared/rows";
 
 /** A process on the card: the session it's left by, and its worker, null for the card's own session. */
 type Process = Job & { session: string; owner: Worker | null };
@@ -30,7 +30,7 @@ const rowsOf = (job: Process): Process[] =>
   left(job) || job.apps.length < 2
     ? [job]
     : [...job.apps.map((app) => ({ ...job, ...app, apps: [app] })), { ...job, apps: [], ports: job.ports.filter((port) => !job.apps.some((app) => app.ports.includes(port))) }];
-const ranFor = (job: Job, now: number) => duration(now - job.start_us / 1000);
+const ranFor = (job: Job, now: number) => duration(now - startedAt(job));
 
 /**
  * The card's Background processes [D145, D73, D105]: the servers, each with the ports
