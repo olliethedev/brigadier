@@ -126,6 +126,16 @@ jobs:
         run: node drills/drill.mjs clock
         timeout-minutes: 5
         continue-on-error: true
+      # The daemon's memory over 1 GB of fake logs, its thread saves and its commands' reads (proposed, O111).
+      - if: runner.os == 'Linux'
+        run: SCALE_GB=1 node drills/drill.mjs scale
+        timeout-minutes: 30
+        continue-on-error: true
+      # Rewinds and forks put files back byte for byte, with the daemon's kept folds [D182].
+      - if: runner.os == 'Linux'
+        run: N=40 node drills/drill.mjs rewindfiles
+        timeout-minutes: 15
+        continue-on-error: true
       - if: runner.os == 'Windows'
         run: node drills/drill.mjs hang
         timeout-minutes: 10

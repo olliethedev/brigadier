@@ -1003,6 +1003,34 @@ async function scale() {
   r.idle_owner_processes = owners.length
   r.idle_owner_rss_kb_total = owners.reduce((a, p) => a + rss(p.pid), 0)
   r.idle_rss_kb_per_live_session = Math.round(r.idle_owner_rss_kb_total / live)
+  // The daemon over the same sessions (proposed, O111). Its first start saves each one's thread
+  // [D503]: its peak till all are saved. The next start is its steady state: what it holds 30 s
+  // after its list has them all and its commands have read each one, twice.
+  const saved = () => gs.filter((g) => fs.existsSync(`${shared}/${g}/thread/state.json`)).length
+  // None saved yet, as a kept log's may be from another build.
+  for (const g of gs) fs.rmSync(`${shared}/${g}/thread`, { recursive: true, force: true })
+  const daemonRss = async (until, read = false) => {
+    startDaemon()
+    const pid = daemons.at(-1).pid, t = now()
+    let peak = 0, listed = 0
+    while (now() - t < 900000 && !until(listed)) {
+      peak = Math.max(peak, rss(pid))
+      listed = (await daemonCall({ op: 'subscribe' }, 2000))?.rows?.length ?? 0
+      await sleep(500)
+    }
+    const ms = now() - t, steady = []
+    let reads = 0
+    for (let i = 0; read && i < 2; i++) for (const g of gs) reads += (await daemonCall({ op: 'run', args: ['jobs', g, 'servers'] }, 30000))?.ok === true ? 1 : 0
+    for (let i = 0; i < 30; i++, await sleep(1000)) steady.push(rss(pid))
+    stopDaemon()
+    // Gone, its lock with it, or the next one finds it held and leaves.
+    await waitFor(() => !alive(pid), 10000)
+    return { ms, listed, reads, peak: Math.round(Math.max(peak, ...steady) / 1024), steady: Math.round(steady.at(-1) / 1024) }
+  }
+  const first = await daemonRss((listed) => listed >= n + live && saved() === n)
+  r.daemon_saving = { ms: first.ms, saved: saved(), peak_rss_mb: first.peak, rss_after_mb: first.steady }
+  const next = await daemonRss((listed) => listed >= n + live, true)
+  r.daemon_steady = { listed_ms: next.ms, listed: next.listed, reads: next.reads, peak_rss_mb: next.peak, rss_mb: next.steady }
   // Old owners: start sessions on an owner three builds back, then drive them with today's CLI.
   if (process.env.OLD_BIN) {
     const old = ['o1', 'o2']
@@ -1019,7 +1047,7 @@ async function scale() {
   // Whether it works at this size; its times are for reading, no bar is set on them here.
   verdict('scale', {
     opened: r.cold_open_tail200_ms > 0 && r.full_reread_ms > 0, index_rebuilt: r.index_rebuild_cold_out.ok === true && r.index_rebuild_warm?.ok === true,
-    commands_during_rebuild: r.latency_during_rebuild.n > 0, hosts_running: r.idle_owner_processes >= live, no_leftovers: r.leftovers.length === 0,
+    commands_during_rebuild: r.latency_during_rebuild.n > 0, hosts_running: r.idle_owner_processes >= live, daemon_listed: r.daemon_saving.saved === n && r.daemon_steady.listed >= n + live && r.daemon_steady.reads === 2 * n, no_leftovers: r.leftovers.length === 0,
   })
 }
 
