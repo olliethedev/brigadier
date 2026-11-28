@@ -172,6 +172,12 @@ fn spawn(program: &Path, last: Option<u16>) -> io::Result<(Child, Stream, Stream
                 1,
             )
         };
+        // EOPNOTSUPP: built into the kernel but left out of its boot settings.
+        if abi < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::EOPNOTSUPP) {
+            return Err(io::Error::other(
+                "Phone access needs Landlock, which isn't turned on in this computer's Linux boot settings.",
+            ));
+        }
         if abi < 4 {
             return Err(io::Error::other(
                 "Phone access needs Linux 6.7 or later on this computer.",

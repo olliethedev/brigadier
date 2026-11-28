@@ -15,6 +15,9 @@ use std::io;
 
 /// The line Connections shows where the rules can't be had.
 pub const TOO_OLD: &str = "Phone access needs Linux 6.7 or later on this computer.";
+/// Its line where Landlock is in the kernel but not in its boot settings' `lsm=`.
+pub const OFF: &str =
+    "Phone access needs Landlock, which isn't turned on in this computer's Linux boot settings.";
 
 #[repr(C)]
 struct Ruleset {
@@ -41,8 +44,8 @@ const CONNECT_TCP: u64 = 2;
 const PATH_BENEATH: i32 = 1;
 const NET_PORT: i32 = 2;
 
-/// Landlock's ABI version, or 0 without it.
-pub fn abi() -> i64 {
+/// Landlock's ABI version, or 0 without it; refused where it is built in but left off at boot.
+pub fn abi() -> io::Result<i64> {
     let v = unsafe {
         libc::syscall(
             libc::SYS_landlock_create_ruleset,
@@ -51,11 +54,14 @@ pub fn abi() -> i64 {
             1,
         )
     };
-    v.max(0)
+    if v < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::EOPNOTSUPP) {
+        return Err(io::Error::other(OFF));
+    }
+    Ok(v.max(0))
 }
 
 pub fn confine() -> io::Result<()> {
-    let abi = abi();
+    let abi = abi()?;
     if abi < 4 {
         return Err(io::Error::other(TOO_OLD));
     }
