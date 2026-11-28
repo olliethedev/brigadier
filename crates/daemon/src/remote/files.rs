@@ -74,7 +74,7 @@ pub(super) fn attachment(cx: &Ctx, req: &Value) -> Value {
 
 /// A plain file with no link anywhere from the data folder down to it, so a link put in a session's
 /// folders never leads to the Mac's own drafts.
-// shortcut: checked, then opened; a link swapped in between is followed. Open by fd walk if an agent's writes there matter.
+// shortcut: checked, then opened; a link swapped into a folder above it in between is followed. Open by fd walk if an agent's writes there matter.
 fn unlinked(data: &Path, path: &Path) -> bool {
     let Ok(below) = path.strip_prefix(data) else {
         return false;
@@ -92,8 +92,21 @@ fn piece(path: &PathBuf, offset: u64) -> std::io::Result<(u64, Vec<u8>)> {
     options.read(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NOFOLLOW);
+    // Windows: the link itself is opened, not what it leads to, and refused below.
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::custom_flags(
+        &mut options,
+        windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT,
+    );
     let mut file: File = options.open(path)?;
     let meta = file.metadata()?;
+    #[cfg(windows)]
+    if std::os::windows::fs::MetadataExt::file_attributes(&meta)
+        & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT
+        != 0
+    {
+        return Err(std::io::Error::other("not a file"));
+    }
     if !meta.is_file() {
         return Err(std::io::Error::other("not a file"));
     }
