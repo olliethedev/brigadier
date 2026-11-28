@@ -23,7 +23,10 @@ const PLACES: &[&str] = &[
 
 /// Debug builds only, as `relay::dev`: this address stands in for a tailnet one in a demo.
 fn dev() -> Option<IpAddr> {
-    let ip = std::env::var("BRIGADIER_TAILSCALE_DEV").ok()?.parse().ok()?;
+    let ip = std::env::var("BRIGADIER_TAILSCALE_DEV")
+        .ok()?
+        .parse()
+        .ok()?;
     cfg!(debug_assertions).then_some(ip)
 }
 

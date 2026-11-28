@@ -76,7 +76,10 @@ pub(super) fn fits(url: &str) -> bool {
 /// The way away from home `data/remote/relay` names: `hosted`, `tailscale`, or off; anything else,
 /// such as a user's own relay saved before it was taken out [beat-competitors D128], reads as off.
 pub(super) fn mode(data: &Path) -> &'static str {
-    match fs::read_to_string(data.join("remote/relay")).as_deref().map(str::trim) {
+    match fs::read_to_string(data.join("remote/relay"))
+        .as_deref()
+        .map(str::trim)
+    {
         Ok("hosted") => "hosted",
         Ok("tailscale") => "tailscale",
         _ => "off",
