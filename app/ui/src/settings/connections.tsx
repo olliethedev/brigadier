@@ -1,26 +1,29 @@
-import { type ComponentType, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/dialog";
 import { EmptyState } from "../components/empty-state";
 import { ErrorLine } from "../components/error-line";
-import { Segmented } from "../components/segmented";
-import { RowText, SettingsCard } from "../components/settings-card";
+import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
+import { StateDot } from "../components/state-dot";
 import { Switch } from "../components/switch";
+import { current, REACH_WORDS } from "../../../shared/away";
 import { checkWords, codeWords, CONNECTION_WORDS } from "../../../shared/words";
-import { ChatCompose, CheckCircle, Desktop, Reload, Sparkle, Sun } from "../icons";
+import { CheckCircle, Desktop, Reload } from "../icons";
 import { errorText, run } from "../onboarding/api";
 import { useSave } from "./general";
-import { AWAY_ROW, AwaySection, type Push, type Relay } from "./connections-away";
+import { AWAY_ROW, AwaySection, ROUTE_ROW, type Push, type Relay, type Tailscale } from "./connections-away";
 import { type Device, DeviceRow } from "./connections-device";
+import { MAC } from "../onboarding/parts";
 import { SettingsPage, SettingsSection } from "./parts";
 
 /** The Connections page's rows, for the page and for Settings search (the reference's words, design §1) [D45]. */
 export const CONNECTIONS_ROWS = {
-  devices: { label: "Devices that can control this Mac", description: "Add device to control this Mac remotely", section: "Control this Mac" },
-  allow: { label: "Allow connections", section: "Control this Mac" },
+  devices: { label: REACH_WORDS.phones, description: REACH_WORDS.connect, section: REACH_WORDS.phones },
+  allow: { label: "Allow connections", section: REACH_WORDS.control(MAC) },
   away: AWAY_ROW,
+  route: ROUTE_ROW,
   awake: { label: "Keep this Mac awake", description: "Prevent sleep when this computer is plugged in and remote access is enabled", section: "Other settings" },
 } as const;
 
@@ -37,10 +40,11 @@ type Status = {
   awake: boolean | null;
   relay: Relay;
   push: Push;
+  tailscale: Tailscale;
 };
 
 /** Where Add is: the card, the Allow question, the QR, the "You're connected" card. The check is the daemon's `pending`. */
-type Step = "intro" | "allow" | "qr" | "connected";
+type Step = "allow" | "qr" | "connected";
 
 const STATUS_MS = 1000;
 // A fresh offer this long before the shown one expires.
@@ -49,9 +53,23 @@ const AUTO_MS = 10_000;
 
 const remote = (...args: string[]) => run(["remote", ...args]);
 
+/** The page's glance: whether a phone can reach this computer now, and how. */
+function reach({ on, port, relay, tailscale }: Status): [tone: "ready" | "needs" | "off", line: string] {
+  if (!on) return ["off", REACH_WORDS.off(MAC)];
+  // On, but the gateway isn't listening yet (or failed to start): nothing can reach it.
+  if (port === null) return ["needs", CONNECTION_WORDS.connecting];
+  if (relay.mode === "hosted") {
+    if (relay.usage && current(relay.usage).paused !== null) return ["needs", REACH_WORDS.relayPaused];
+    if (relay.ready) return ["ready", REACH_WORDS.viaRelay];
+    return relay.closed === null ? ["ready", REACH_WORDS.relayConnecting] : ["needs", REACH_WORDS.relayDown];
+  }
+  if (relay.mode === "tailscale") return tailscale.address ? ["ready", REACH_WORDS.viaTailnet] : ["needs", tailscale.installed ? REACH_WORDS.tailscaleOff : REACH_WORDS.tailscaleMissing(MAC)];
+  return ["ready", REACH_WORDS.wifiOnly];
+}
+
 /**
- * Settings › Connections, "Control this Mac" as the design's reference has it [D45]: the devices that can control this Mac, Allow connections, and
- * Add's steps (the card, Allow, the QR, the check both screens show, You're connected). The daemon's status, read every second
+ * Settings › Connections [D45, beat-competitors D128]: whether a phone can reach this computer and how, Allow connections, the paired phones, and
+ * Connect a phone's steps (Allow, the QR, the check both screens show, You're connected). The daemon's status, read every second
  * while the page shows; it pushes nothing. Only with BRIGADIER_REMOTE=1 (pages.ts).
  */
 export function ConnectionsPage() {
@@ -103,7 +121,7 @@ export function ConnectionsPage() {
         }),
     );
   };
-  const add = () => setStep(on ? "qr" : "intro");
+  const add = () => setStep(on ? "qr" : "allow");
   const awake = status?.awake ?? null;
   const awakeRow =
     awake === null ? null : (
@@ -111,49 +129,63 @@ export function ConnectionsPage() {
         <Switch aria-label={CONNECTIONS_ROWS.awake.label} checked={awake} onCheckedChange={(next) => awakeSave.run(() => remote("awake", next ? "on" : "off").then(load))} />
       </SettingsRow>
     );
-  const empty = !on && devices.length === 0;
+  // While status can't be read the last glance would be stale: the error line says what is wrong instead.
+  const glance = status && !error ? reach(status) : null;
+  // Over Tailscale a phone that never heard this computer's tailnet address has no way in from away.
+  const tailnet = status?.relay.mode === "tailscale" && status.tailscale.address !== null;
   return (
     <SettingsPage title="Connections">
-      {/* Three tabs in the end; the other two come with their steps (design §1 row 1). */}
-      <Segmented label="Connections" value="mac" options={[{ value: "mac", label: "Control this Mac" }]} onChange={() => {}} className="-mt-5" />
-      <SettingsSection
-        title={CONNECTIONS_ROWS.devices.label}
-        setting={CONNECTIONS_ROWS.allow.label}
-        actions={
-          status &&
-          !empty && (
-            <>
-              <Button variant="ghost" size="icon" aria-label="Refresh" onClick={() => void load()}>
-                <Reload aria-hidden />
-              </Button>
-              <Button size="sm" onClick={add}>
-                {CONNECTION_WORDS.add}
-              </Button>
-            </>
-          )
-        }
-      >
+      <SettingsSection title={CONNECTIONS_ROWS.allow.section} setting={CONNECTIONS_ROWS.allow.label}>
         <ErrorLine error={error} />
-        {status && empty && (
-          <div className="flex flex-col items-center gap-3 pb-2">
-            <EmptyState variant="centered" icon={Desktop} title={CONNECTIONS_ROWS.devices.description} className="pb-0" />
-            <Button size="sm" onClick={add}>
-              {CONNECTION_WORDS.add}
-            </Button>
-          </div>
-        )}
-        {status && !empty && (
+        {status && (
           <SettingsCard>
-            <SettingsRow label={CONNECTIONS_ROWS.allow.label} error={save.error}>
+            <SettingsRow
+              label={CONNECTIONS_ROWS.allow.label}
+              description={
+                glance && (
+                  <span data-slot="remote-reach" className="flex items-center gap-2">
+                    <StateDot tone={glance[0]} />
+                    {glance[1]}
+                  </span>
+                )
+              }
+              error={save.error}
+            >
               <Switch aria-label={CONNECTIONS_ROWS.allow.label} checked={on} disabled={wanted !== null} onCheckedChange={allow} />
             </SettingsRow>
-            {devices.map((device) => (
-              <DeviceRow key={device.id} device={device} revoke={() => revoke(device.id)} load={load} />
-            ))}
+            {/* windows firewall */}
           </SettingsCard>
         )}
       </SettingsSection>
-      {status && on && <AwaySection relay={status.relay} push={status.push} load={load} offline={error !== null} />}
+      {status && (
+        <SettingsSection
+          title={CONNECTIONS_ROWS.devices.label}
+          setting={CONNECTIONS_ROWS.devices.label}
+          actions={
+            devices.length > 0 && (
+              <Button size="sm" variant="secondary" onClick={add}>
+                {REACH_WORDS.connect}
+              </Button>
+            )
+          }
+        >
+          {devices.length === 0 ? (
+            <div className="flex flex-col items-center gap-3 pb-2">
+              <EmptyState variant="centered" icon={Desktop} title={REACH_WORDS.emptyTitle(MAC)} detail={REACH_WORDS.emptyLine} className="pb-0" />
+              <Button size="sm" autoFocus onClick={add}>
+                {REACH_WORDS.connect}
+              </Button>
+            </div>
+          ) : (
+            <SettingsCard>
+              {devices.map((device) => (
+                <DeviceRow key={device.id} device={device} stale={tailnet && !device.learned} revoke={() => revoke(device.id)} load={load} />
+              ))}
+            </SettingsCard>
+          )}
+        </SettingsSection>
+      )}
+      {status && on && <AwaySection relay={status.relay} push={status.push} tailscale={status.tailscale} load={load} offline={error !== null} />}
       {awakeRow && (
         <SettingsSection title="Other settings">
           <SettingsCard>{awakeRow}</SettingsCard>
@@ -184,22 +216,6 @@ function AddDialog({ status, step, setStep, allow, load, awakeRow, error }: { st
   return (
     <Dialog open={shown !== null} onOpenChange={(open) => !open && !pending && close()}>
       <DialogContent data-dialog="remote-add" showCloseButton={shown !== "check"} frame="max-w-dialog gap-5 p-6 text-center">
-        {shown === "intro" && (
-          <>
-            <Head title="Connect a device to this Mac" line="Continue sessions from Brigadier on your phone or another device" />
-            <ul className="flex flex-col gap-4 text-start">
-              <Point icon={ChatCompose} title="Pick up where you left off" line="Continue any session or project from Brigadier on your phone" />
-              {/* "Stay in the loop" comes with notifications (step 2, design §1 row 3). */}
-              <Point icon={Sparkle} title="Start something new" line="Just send a message to start a session on your Mac" />
-            </ul>
-            <div className="flex justify-center gap-2">
-              <Button variant="secondary" onClick={close}>
-                Later
-              </Button>
-              <Button onClick={() => setStep(status.on ? "qr" : "allow")}>Get started</Button>
-            </div>
-          </>
-        )}
         {shown === "allow" && (
           <>
             <Head title="Allow devices to control this computer?" line="This lets authorized devices, such as your phone, connect to Brigadier and control this computer remotely" />
@@ -304,14 +320,5 @@ function Head({ title, line }: { title: string; line?: string }) {
       <DialogTitle className="px-6 text-lg">{title}</DialogTitle>
       {line && <DialogDescription>{line}</DialogDescription>}
     </div>
-  );
-}
-
-function Point({ icon: Icon, title, line }: { icon: ComponentType<{ className?: string }>; title: string; line: string }) {
-  return (
-    <li className="flex items-start gap-3">
-      <Icon className="mt-0.5 size-icon-md shrink-0 text-quiet-foreground" />
-      <RowText title={title} line={line} />
-    </li>
   );
 }

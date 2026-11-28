@@ -1,4 +1,5 @@
-// Away from home's words for both apps: the relay's monthly meter and its pause (relay-wire rev 3).
+// Away from home's words for both apps: the relay's monthly meter and its pause (relay-wire rev 3), and Settings › Connections's.
+import { thisMac } from "./files";
 
 /** The relay's last `usage` for this computer: bytes this month (UTC), its ceiling (0: none), when the month ends (unix s), why phones are paused. */
 export type Usage = { month: string; used: number; ceiling: number; until: number; paused: "ceiling" | "budget" | null };
@@ -37,3 +38,37 @@ export function pausedLine(until: number, name?: string) {
  * `fallback`, all Apple and the relay see and what iOS 16 shows. It names the Mac: macOS's wording, the default.
  */
 export const PUSH_WORDS = { needs: "Needs you", done: "Done", failed: "Stopped with an error", fallback: "Your Mac needs you" } as const;
+
+const here = (mac: boolean) => thisMac(mac).replace("This", "this");
+
+/**
+ * Settings › Connections's words: how a phone reaches this computer, and its phones [beat-competitors D128]. `mac`:
+ * this computer is a Mac (D131: "this computer" elsewhere).
+ */
+export const REACH_WORDS = {
+  connect: "Connect a phone",
+  control: (mac = true) => `Control ${here(mac)}`,
+  phones: "Phones",
+  emptyTitle: (mac = true) => `Control ${here(mac)} from your phone`,
+  emptyLine: "Continue sessions, start new ones and answer your agents from anywhere.",
+  off: (mac = true) => `Off. Phones can't reach ${here(mac)}.`,
+  wifiOnly: "Reachable on this Wi-Fi only",
+  viaRelay: "Reachable on this Wi-Fi and through Brigadier's relay",
+  relayConnecting: "Reachable on this Wi-Fi, connecting to Brigadier's relay",
+  relayPaused: "Reachable on this Wi-Fi only: Brigadier's relay is paused",
+  relayDown: "Reachable on this Wi-Fi only: Brigadier's relay can't be reached",
+  viaTailnet: "Reachable on this Wi-Fi and on your tailnet",
+  tailscaleMissing: (mac = true) => `Reachable on this Wi-Fi only: Tailscale isn't on ${here(mac)}`,
+  tailscaleOff: "Reachable on this Wi-Fi only: Tailscale isn't connected",
+  away: "Away from home",
+  awayLine: (mac = true) => `Reach ${here(mac)} when your phone isn't on the same Wi-Fi`,
+  route: "Route",
+  routes: { off: "Off", hosted: "Brigadier's relay", tailscale: "Tailscale" },
+  offLine: (mac = true) => `Your phone reaches ${here(mac)} only on the same Wi-Fi`,
+  tailnetAt: (address: string) => `On your tailnet as ${address}. Pair with the QR code: a typed code works only on the same Wi-Fi or through the relay.`,
+  noTailscale: (mac = true) => `Tailscale isn't on ${here(mac)}. Install it here and on your phone, and sign in to the same tailnet on both.`,
+  tailscaleSignIn: "Open Tailscale and sign in, here and on your phone, to the same tailnet.",
+  getTailscale: "Get Tailscale",
+  notLearned: (phone: string) => `Open Brigadier on ${phone} once on this Wi-Fi so it learns the way in over Tailscale.`,
+  can: (powers: readonly string[]) => (powers.length ? `Can also: ${powers.join(", ")}` : "Sessions only"),
+} as const;

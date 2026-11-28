@@ -10,6 +10,7 @@ import { Switch } from "../components/switch";
 import { ChevronRight } from "../icons";
 import { errorText, run } from "../onboarding/api";
 import { ago, clock } from "../panel/words";
+import { REACH_WORDS } from "../../../shared/away";
 import { useSave } from "./general";
 
 /** A paired device, as `remote status` lists it. `powers` is null until the daemon checks them (M3). */
@@ -21,6 +22,8 @@ export type Device = {
   paired: number;
   seen: number | null;
   powers: Record<Power, boolean> | null;
+  /** False while Tailscale is the way and this phone was never told this computer's tailnet address. */
+  learned: boolean;
 };
 
 type Power = "shell" | "level" | "overnight" | "settings" | "paths";
@@ -38,14 +41,23 @@ const LABEL = Object.fromEntries(POWERS.map((each) => [each.power, each.label]))
 
 type Entry = { at: number; power: Power; argv: string[] };
 
-/** One device: its name, what it is and when it last connected, Revoke access; opened, its powers' switches and its Activity. */
-export function DeviceRow({ device, revoke, load }: { device: Device; revoke: () => void; load: () => Promise<unknown> }) {
+/** One device: its name, what it is, when it last connected and what more it may do, Revoke access; opened, its powers' switches and its Activity. `stale`: it can't come in over Tailscale yet. */
+export function DeviceRow({ device, stale, revoke, load }: { device: Device; stale: boolean; revoke: () => void; load: () => Promise<unknown> }) {
   const [open, setOpen] = useState(false);
   return (
     <Collapsible open={open} onOpenChange={setOpen} data-slot="remote-device" className="flex flex-col">
       <div className="flex items-center gap-3 px-4 py-3">
         <CollapsibleTrigger disabled={!device.powers} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-control text-start focus-visible:focus-ring disabled:cursor-default">
-          <RowText title={device.name} line={`${device.os} ${device.model} · Last connected ${ago(device.seen ?? device.paired, Date.now())}`} />
+          <RowText
+            title={device.name}
+            line={
+              <>
+                {`${device.os} ${device.model} · Last connected ${ago(device.seen ?? device.paired, Date.now())}`}
+                {device.powers && ` · ${REACH_WORDS.can(POWERS.filter((each) => device.powers?.[each.power]).map((each) => each.label))}`}
+                {stale && <span className="block text-warning">{REACH_WORDS.notLearned(device.name)}</span>}
+              </>
+            }
+          />
           {device.powers && <ChevronRight aria-hidden className={cx("size-icon-sm shrink-0 text-quiet-foreground transition-transform", open && "rotate-90")} />}
         </CollapsibleTrigger>
         <Button variant="soft" size="sm" onClick={revoke}>

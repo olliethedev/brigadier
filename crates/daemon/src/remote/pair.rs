@@ -244,7 +244,11 @@ fn status(s: &State, data: &Path) -> Value {
     let devices: Vec<Value> = match devices::list(data) {
         Ok(all) => all
             .iter()
-            .map(|d| devices::shown(d, seen(&d["id"])))
+            .map(|d| {
+                let mut shown = devices::shown(d, seen(&d["id"]));
+                shown["learned"] = super::route::learned(s, d).into();
+                shown
+            })
             .collect(),
         Err(e) => return json!({"ok": false, "error": e.to_string()}),
     };

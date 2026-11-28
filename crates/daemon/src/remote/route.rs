@@ -5,7 +5,7 @@
 //! the way; choosing another ends its streams at once.
 
 use super::link::{self, Step};
-use super::{State, relay};
+use super::{State, devices, relay};
 use serde_json::{Value, json};
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::Path;
@@ -127,12 +127,41 @@ pub(super) fn pass(s: &mut State) {
         return;
     }
     let sent = now(s);
-    let told: Vec<u32> = (s.streams.iter())
+    let told: Vec<(u32, String)> = (s.streams.iter())
         .filter(|(_, st)| st.step == Step::Device { hello: true })
-        .map(|(id, _)| *id)
+        .map(|(id, st)| (*id, st.device.clone()))
         .collect();
-    for id in told {
-        let _ = link::reply(s, id, &json!({ "route": sent }));
+    for (id, device) in told {
+        if link::reply(s, id, &json!({ "route": sent })).is_ok() {
+            kept(s, &device, &sent);
+        }
     }
     s.route = route;
+}
+
+/// The addresses `device` was last told, in its record: the page warns about a phone that would
+/// have no way in over Tailscale because it never learned this computer's tailnet address.
+pub(super) fn kept(s: &State, device: &str, route: &Value) {
+    let Ok(mut all) = devices::list(&s.data) else {
+        return;
+    };
+    match all.iter_mut().find(|d| d["id"] == device) {
+        Some(d) if d["told"] != route["addresses"] => d["told"] = route["addresses"].clone(),
+        _ => return,
+    }
+    let _ = devices::save(&s.data, &all);
+}
+
+/// For `remote status`: false only while Tailscale is the way, this computer is on its tailnet, and
+/// `device` hasn't been told that address.
+pub(super) fn learned(s: &State, device: &Value) -> bool {
+    if relay::mode(&s.data) != "tailscale" {
+        return true;
+    }
+    let port = s.live.as_ref().map_or(0, |l| l.0);
+    let Some(address) = (tailscale()["address"].as_str()).map(|a| format!("{a}:{port}")) else {
+        return true;
+    };
+    let told = device["told"].as_array().into_iter().flatten();
+    port == 0 || told.filter_map(Value::as_str).any(|a| a == address)
 }
