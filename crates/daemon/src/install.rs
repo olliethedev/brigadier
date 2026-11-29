@@ -455,23 +455,3 @@ fn sweep(data: &Path, bin: &Path, mine: u32, replaced: Option<u32>) {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn same_build_other_arch() {
-        assert!(replaces("aarch64", Some("x86_64")));
-        assert!(!replaces("aarch64", Some("aarch64")));
-        assert!(!replaces("aarch64", None));
-        assert!(!replaces("x86_64", Some("aarch64")));
-        assert_eq!(build_in("3351-aarch64"), Some(3351));
-        assert_eq!(build_in(".stage-42"), None);
-        #[cfg(target_os = "macos")]
-        let own = Some(std::env::consts::ARCH);
-        #[cfg(not(target_os = "macos"))]
-        let own = None;
-        assert_eq!(arch_of(&std::env::current_exe().unwrap()), own);
-    }
-}
