@@ -6,7 +6,7 @@ import { pausedLine } from "../../../app/shared/away";
 import { CONNECTION_WORDS, sentAt } from "../../../app/shared/words";
 import type { Mac } from "../../modules/link";
 import { DialogButton } from "../Button";
-import { problems } from "../Notice";
+import { Legal, problems } from "../Notice";
 import type { Problem } from "../pair/pair";
 import { color, fontWeight, radius, space, text } from "../theme";
 import { allMacs, isMac } from "../pair/pair";
@@ -56,6 +56,7 @@ export function Macs({ macs, status, onConnect, onForget, onAdd }: {
           );
         })}
       </View>
+      <Legal />
     </ScrollView>
   );
 }

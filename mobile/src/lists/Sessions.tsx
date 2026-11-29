@@ -171,9 +171,12 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Row) => v
             <SettingsCog className="size-icon-md text-quiet-foreground" />
             <Text style={st.settingsText}>Settings</Text>
           </Pressable>
-          <Pressable accessibilityRole="link" accessibilityLabel="Samples" onPress={onSamples}>
-            <Text style={st.faint}>Samples</Text>
-          </Pressable>
+          {/* A developer screen of made-up rows: Debug builds only. */}
+          {__DEV__ && (
+            <Pressable accessibilityRole="link" accessibilityLabel="Samples" onPress={onSamples}>
+              <Text style={st.faint}>Samples</Text>
+            </Pressable>
+          )}
         </View>
       }
     />

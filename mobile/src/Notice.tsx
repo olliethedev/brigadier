@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { DialogButton } from "./Button";
 import { isMac, type Problem } from "./pair/pair";
 import { macWord } from "../../app/shared/files";
@@ -63,6 +63,19 @@ export function Screen({ icon, title, line, children, actions }: { icon?: ReactN
   );
 }
 
+/** The site's Privacy policy and Terms, opened in Safari (App Review 5.1.1(i) asks for the first inside the app). */
+export function Legal() {
+  return (
+    <View style={st.legal}>
+      {[["Privacy policy", "https://brigadier.sh/privacy"], ["Terms", "https://brigadier.sh/terms"]].map(([words, url]) => (
+        <Pressable key={url} accessibilityRole="link" hitSlop={space(3)} onPress={() => void Linking.openURL(url)}>
+          <Text style={st.faint}>{words}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 /** A whole-screen message with one way on. */
 export function Notice({ icon, title, body, action, onPress }: { icon?: ReactNode; title: string; body: string; action: string; onPress: () => void }) {
   return <Screen icon={icon} title={title} line={body} actions={<DialogButton title={action} onPress={onPress} />} />;
@@ -78,5 +91,8 @@ export const st = StyleSheet.create({
   line: { ...text.sm, color: color.mutedForeground, textAlign: "center" },
   // A warning over what the step shows (text-label text-warning).
   warning: { ...text.label, color: color.warning, textAlign: "center" },
+  // Faint as the chat list's Samples link, at the Enter code link's text-xs, side by side.
+  legal: { flexDirection: "row", justifyContent: "center", gap: space(4) },
+  faint: { ...text.xs, color: color.faintForeground },
   actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: space(2) },
 });
