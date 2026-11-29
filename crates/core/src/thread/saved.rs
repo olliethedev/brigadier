@@ -29,6 +29,8 @@ const DIR: &str = "thread";
 const FORMAT: u64 = 2;
 /// Where a row only in memory is.
 const MEMORY: u64 = u64::MAX;
+/// Unsaved rows that save before the log's end (proposed, O134): about 60 MB at most in memory.
+const CHUNK: usize = 16_384;
 
 /// What a saved thread must match to be read back: its format, the normaliser's, and the code that
 /// folds it (`build.rs`), so an update that changed any folds again (in the background) rather than
@@ -318,11 +320,21 @@ impl Saved {
             }
             // Per frame, so a damaged one later leaves the fold and its place agreeing.
             (self.pos, self.seq) = (reader.pos, reader.seq);
+            // A long log (a first save) is saved as it folds, so its rows never all sit in memory
+            // at once [O134]; a turn still open holds its own rows till it ends.
+            if save && self.thread.items.dirty.len() >= CHUNK && self.saves() {
+                self.save(dir)?;
+                self.thread.items.unload();
+            }
         }
-        if save && self.thread.closed > self.saved && !self.rewound && self.norm.clean() {
+        if save && self.saves() {
             self.save(dir)?;
         }
         Ok(())
+    }
+
+    fn saves(&self) -> bool {
+        self.thread.closed > self.saved && !self.rewound && self.norm.clean()
     }
 
     /// Appends the rows changed since the last save, then the state that vouches for them. Never

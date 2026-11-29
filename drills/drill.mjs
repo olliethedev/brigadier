@@ -1010,16 +1010,34 @@ async function scale() {
   // The daemon over the same sessions (proposed, O111). Its first start saves each one's thread
   // [D503]: its peak till all are saved. The next start is its steady state: what it holds 30 s
   // after its list has them all and its commands have read each one, twice.
-  const saved = () => gs.filter((g) => fs.existsSync(`${shared}/${g}/thread/state.json`)).length
+  // Saved once its checkpoint reached the log's end: a long log saves before that too [O134].
+  const whole = new Set()
+  const saved = () => {
+    for (const g of gs) {
+      if (whole.has(g)) continue
+      try { if (JSON.parse(fs.readFileSync(`${shared}/${g}/thread/state.json`, 'utf8')).pos === fs.statSync(`${shared}/${g}/log`).size) whole.add(g) } catch {}
+    }
+    return whole.size
+  }
   // None saved yet, as a kept log's may be from another build.
   for (const g of gs) fs.rmSync(`${shared}/${g}/thread`, { recursive: true, force: true })
   const daemonRss = async (until, read = false) => {
     startDaemon()
     const pid = daemons.at(-1).pid, t = now()
     let peak = 0, listed = 0
+    // Commands through it meanwhile, to the idle sessions as above [D199] (proposed, O134): the list
+    // is the app's status, as status itself isn't the daemon's.
+    const lat = { send: [], list: [], results: {} }
     while (now() - t < 900000 && !until(listed)) {
       peak = Math.max(peak, rss(pid))
-      listed = (await daemonCall({ op: 'subscribe' }, 2000))?.rows?.length ?? 0
+      const t1 = now(), list = await daemonCall({ op: 'subscribe' }, 2000)
+      listed = list?.rows?.length ?? 0
+      if (listed) {
+        lat.list.push(now() - t1)
+        const t2 = now(), sent = await daemonCall({ op: 'run', args: ['send', timed[lat.send.length % timed.length], `${cid()} say:1`] }, 30000)
+        lat.send.push(now() - t2)
+        lat.results[sent?.result ?? 'none'] = (lat.results[sent?.result ?? 'none'] ?? 0) + 1
+      }
       await sleep(500)
     }
     const ms = now() - t, steady = []
@@ -1029,10 +1047,11 @@ async function scale() {
     stopDaemon()
     // Gone, its lock with it, or the next one finds it held and leaves.
     await waitFor(() => !alive(pid), 10000)
-    return { ms, listed, reads, peak: Math.round(Math.max(peak, ...steady) / 1024), steady: Math.round(steady.at(-1) / 1024) }
+    const latency = { send_p50: pct(lat.send, 0.5), send_p99: pct(lat.send, 0.99), list_p50: pct(lat.list, 0.5), list_p99: pct(lat.list, 0.99), n: lat.send.length, results: lat.results }
+    return { ms, listed, reads, latency, peak: Math.round(Math.max(peak, ...steady) / 1024), steady: Math.round(steady.at(-1) / 1024) }
   }
   const first = await daemonRss((listed) => listed >= n + live && saved() === n)
-  r.daemon_saving = { ms: first.ms, saved: saved(), peak_rss_mb: first.peak, rss_after_mb: first.steady }
+  r.daemon_saving = { ms: first.ms, saved: saved(), peak_rss_mb: first.peak, rss_after_mb: first.steady, latency: first.latency }
   const next = await daemonRss((listed) => listed >= n + live, true)
   r.daemon_steady = { listed_ms: next.ms, listed: next.listed, reads: next.reads, peak_rss_mb: next.peak, rss_mb: next.steady }
   // Old owners: start sessions on an owner three builds back, then drive them with today's CLI.
