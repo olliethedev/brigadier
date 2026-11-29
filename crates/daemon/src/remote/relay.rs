@@ -20,7 +20,6 @@ const HOSTED: &str = "wss://relay.brigadier.sh";
 /// A phone's pass from `hello` lasts this long, renewed at every sign-in.
 const PASS_LIFE: u64 = 90 * 24 * 3600;
 const MAX_WAIT: Duration = Duration::from_secs(60);
-const DAY: Duration = Duration::from_secs(24 * 3600);
 
 #[derive(Default)]
 pub(super) struct Relay {
@@ -44,17 +43,6 @@ pub(super) struct Relay {
     /// The relay's last `usage` frame for this room: this month's bytes, its ceiling, and whether
     /// phones are paused. Kept across reconnects; a new relay choice drops it.
     usage: Option<Value>,
-    /// The relay's last `licence` frame for this room: its state and computers used of 3, kept as
-    /// `usage` is. The key itself is only in `remote/licence`, never shown.
-    licence: Option<Value>,
-    /// When the key last went to the room, which checks it at most once a day.
-    licence_sent: Option<Instant>,
-    /// The hash of a key the room says it has let go, from its `released`.
-    removed: Option<String>,
-    /// A key the room refused for good, by hash, and the claim it answers: dropped here unless a
-    /// later claim (numbered from the clock, so none repeats after a restart) went out since.
-    refused: Option<(String, u64)>,
-    attempt: u64,
     /// Kept across reconnects, so a removal made while away still goes out.
     sent: Lists,
 }
@@ -107,9 +95,8 @@ pub(super) fn chosen(data: &Path) -> Option<String> {
 /// `remote relay off | hosted | tailscale`: Tailscale needs no relay, so it is off for the relay.
 pub(super) fn set(data: &Path, args: &[String]) -> Value {
     let path = data.join("remote/relay");
-    // Without the relay its key goes too, unless push still signs with it [beat-competitors D107] or
-    // a licence holds its room, whose place on the key would otherwise stay taken.
-    let unkeyed = || match super::push::on(data) || licensed(data) {
+    // Without the relay its key goes too, unless push still signs with it [beat-competitors D107].
+    let unkeyed = || match super::push::on(data) {
         false => remove(&data.join("remote/relay-key")),
         true => Ok(()),
     };
@@ -191,7 +178,7 @@ pub(super) fn pass(s: &mut State, data: &Path) {
         }
         let r = &mut s.relay;
         (r.told, r.ready, r.trying, r.retry, r.closed) = (want, false, false, None, None);
-        (r.usage, r.licence) = (None, None);
+        r.usage = None;
         r.wait = Duration::from_secs(1);
     }
     let due = s.relay.retry.is_none_or(|t| Instant::now() >= t);
@@ -250,21 +237,6 @@ pub(super) fn pass(s: &mut State, data: &Path) {
     }
     let sent = std::mem::take(&mut s.relay.sent);
     let fresh = std::mem::take(&mut s.relay.fresh);
-    // A removal is kept until the room says it let that key go; a key goes when the room refused
-    // its latest claim.
-    let refused = (s.relay.refused.take()).filter(|r| r.1 == s.relay.attempt);
-    for (gone, file) in [(s.relay.removed.take(), OFF), (refused.map(|r| r.0), ON)] {
-        if gone.is_some_and(|g| read_key(data, file).is_some_and(|k| hash(k.as_bytes()) == g)) {
-            let _ = remove(&data.join(file));
-        }
-    }
-    // At every `ready` and daily: a removal not yet taken goes again, the room's state lapses a
-    // week after its last check, and a place freed on the key is taken again.
-    let due = s.relay.licence_sent.is_none_or(|t| t.elapsed() >= DAY);
-    if fresh || due {
-        s.relay.licence_sent = Some(Instant::now());
-        send_licence(s, data);
-    }
     if fresh || want.tokens != sent.tokens {
         control(s, &json!({"t": "tokens", "set": want.tokens}));
     }
@@ -341,11 +313,6 @@ pub(super) fn from_relay(s: &mut State, bytes: &[u8]) {
             r.seen = frame["seen"].as_u64().unwrap_or(0);
         }
         Some("usage") => s.relay.usage = Some(frame),
-        Some("licence") => s.relay.licence = Some(frame),
-        Some("released") => s.relay.removed = frame["h"].as_str().map(String::from),
-        Some("refused") => {
-            s.relay.refused = (frame["h"].as_str().map(String::from)).zip(frame["a"].as_u64())
-        }
         // A replaced attempt's end, crossing the newer URL on its way: not this one's.
         Some("closed") if frame["n"].as_u64() != Some(s.relay.named) => {}
         Some("closed") => {
@@ -409,11 +376,10 @@ pub(super) fn hello(s: &State) -> Option<Value> {
 /// The gateway went: whatever it was told goes with it, but not what the relay still holds.
 pub(super) fn reset(s: &mut State) {
     let sent = std::mem::take(&mut s.relay.sent);
-    let (usage, licence) = (s.relay.usage.take(), s.relay.licence.take());
+    let usage = s.relay.usage.take();
     s.relay = Relay {
         sent,
         usage,
-        licence,
         ..Relay::default()
     };
 }
@@ -422,79 +388,5 @@ pub(super) fn reset(s: &mut State) {
 pub(super) fn shown(s: &State, data: &Path) -> Value {
     let room = s.relay.key.as_ref().map(|k| devices::hex(&room(k)));
     json!({"mode": mode(data), "url": s.relay.told, "ready": s.relay.ready, "room": room,
-        "seen": s.relay.seen, "closed": s.relay.closed, "usage": s.relay.usage, "licence": s.relay.licence})
-}
-
-const ON: &str = "remote/licence";
-/// A key taken off this computer whose release the room hasn't confirmed yet.
-const OFF: &str = "remote/licence-off";
-
-fn read_key(data: &Path, file: &str) -> Option<String> {
-    let key = fs::read_to_string(data.join(file)).ok()?;
-    Some(key.trim().to_string()).filter(|k| !k.is_empty())
-}
-
-/// Whether a licence holds this computer's room, so its relay key stays.
-pub(super) fn licensed(data: &Path) -> bool {
-    data.join(ON).exists() || data.join(OFF).exists()
-}
-
-fn send_licence(s: &mut State, data: &Path) {
-    if let Some(key) = read_key(data, OFF) {
-        control(s, &json!({"t": "licence", "key": key, "remove": true}));
-    }
-    if let Some(key) = read_key(data, ON) {
-        let ms = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis());
-        s.relay.attempt = (s.relay.attempt + 1).max(ms as u64);
-        control(
-            s,
-            &json!({"t": "licence", "key": key, "a": s.relay.attempt}),
-        );
-    }
-}
-
-/// `remote licence set <key> | remove`: entered on this computer only and sent over its own relay
-/// socket [beat-competitors D90]; a phone can't reach any `remote` command (`allow`).
-pub(super) fn licence(s: &mut State, data: &Path, args: &[String]) -> Value {
-    if !s.relay.ready {
-        return json!({"ok": false, "error": "Connect to Brigadier's relay first"});
-    }
-    // One key given back at a time: the room's `released` names the one it took.
-    if data.join(OFF).exists() {
-        return json!({"ok": false, "error": "The last licence key is still being given back. Try again in a moment."});
-    }
-    let held = read_key(data, ON);
-    // The key held here before is given back first, and kept until the room says so.
-    let give_back =
-        |old: Option<String>, new: Option<&str>| match old.filter(|o| Some(o.as_str()) != new) {
-            Some(old) => devices::write_private(&data.join(OFF), old.as_bytes()),
-            None => Ok(()),
-        };
-    let done = match (
-        args.get(2).map(String::as_str),
-        args.get(3).map(|k| k.trim()),
-    ) {
-        (Some("set"), Some(key)) if args.len() == 4 => {
-            let fits = (1..=128).contains(&key.len())
-                && key
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-            if !fits {
-                return json!({"ok": false, "error": "That isn't a licence key"});
-            }
-            give_back(held, Some(key))
-                .and_then(|()| devices::write_private(&data.join(ON), key.as_bytes()))
-        }
-        (Some("remove"), None) if args.len() == 3 => {
-            give_back(held, None).and_then(|()| remove(&data.join(ON)))
-        }
-        _ => return json!({"ok": false, "error": "usage: remote licence set <key>|remove"}),
-    };
-    send_licence(s, data);
-    match done {
-        Ok(()) => json!({"ok": true}),
-        Err(e) => json!({"ok": false, "error": e.to_string()}),
-    }
+        "seen": s.relay.seen, "closed": s.relay.closed, "usage": s.relay.usage})
 }

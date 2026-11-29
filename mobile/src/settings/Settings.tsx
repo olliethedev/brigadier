@@ -2,8 +2,7 @@
 // (settings/pages.ts) that mean something away from the Mac, each a native page over the last, Back to it, Done to
 // leave; and each project's settings. With Settings and accounts off for this iPhone (Settings › Connections, on the
 // Mac only) none is read. Not here: Connections itself (pairing and the powers stay the Mac's), Keyboard shortcuts (no
-// keyboard), Import Browser Data (other browsers on the Mac), and Archived (the sessions list's own dock). The
-// licence's row goes here when it is built (R9).
+// keyboard), Import Browser Data (other browsers on the Mac), and Archived (the sessions list's own dock).
 import { useEffect, useState } from "react";
 import { Modal, Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";

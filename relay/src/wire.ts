@@ -1,5 +1,4 @@
 import type { Budget } from "./budget";
-import type { Licences } from "./licence";
 import type { Lookup } from "./lookup";
 import type { Quota } from "./quota";
 import type { Room } from "./room";
@@ -9,7 +8,6 @@ export interface Env {
   LOOKUP: DurableObjectNamespace<Lookup>;
   QUOTA: DurableObjectNamespace<Quota>;
   BUDGET: DurableObjectNamespace<Budget>;
-  LICENCES: DurableObjectNamespace<Licences>;
   OPENS: RateLimit;
   LOOKUPS: RateLimit;
   // The rooms admitted, comma-separated, "*" for all (none when unset). Bytes a free room may carry a month (none
@@ -26,12 +24,6 @@ export interface Env {
   APNS_KEY_ID?: string;
   APNS_TEAM_ID?: string;
   APNS_URL?: string;
-  // The licence (R9), read by pay.ts alone: the seller's API key and webhook secret as secrets, hosted only; its API's
-  // address (its test one when unset) and the one product whose keys count (the licence is off without it).
-  CREEM_API_KEY?: string;
-  CREEM_WEBHOOK_SECRET?: string;
-  CREEM_URL?: string;
-  CREEM_PRODUCT?: string;
 }
 
 export const MALFORMED = 4400;

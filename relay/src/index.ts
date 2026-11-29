@@ -1,15 +1,11 @@
 import { type Env, LIMITED, MALFORMED, NOT_ADMITTED, OPEN_PROOF, PASS, PUSH, REFUSED, doorRoom, now, parse, sha256, source, utf8 } from "./wire";
 
-import { event } from "./pay";
-
 export { Budget } from "./budget";
-export { Licences } from "./licence";
 export { Lookup } from "./lookup";
 export { Quota } from "./quota";
 export { Room } from "./room";
 
 const SKEW = 300;
-const MAX_EVENT = 65_536;
 
 // A socket closed at once with a code the client can read, without waking any room.
 function refuse(code: number) {
@@ -17,22 +13,6 @@ function refuse(code: number) {
   server.accept();
   server.close(code, "");
   return new Response(null, { status: 101, webSocket: client });
-}
-
-// A body as text, read no further than `max` bytes: null past it.
-async function capped(req: Request, max: number) {
-  const parts: Uint8Array[] = [];
-  let n = 0;
-  for (const reader = req.body?.getReader(); reader; ) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    n += value.length;
-    if (n > max) return reader.cancel().then(() => null);
-    parts.push(value);
-  }
-  const all = new Uint8Array(n);
-  parts.reduce((at, p) => (all.set(p, at), at + p.length), 0);
-  return new TextDecoder().decode(all);
 }
 
 // The room an open is signed for, checked without touching any Durable Object, so a stranger never wakes one.
@@ -77,15 +57,6 @@ export default {
       if (!(await env.LOOKUPS.limit({ key: from })).success) return new Response(null, { status: 429 });
       const entry = await env.LOOKUP.get(env.LOOKUP.idFromName(lookup[1])).find();
       return entry ? Response.json(entry) : new Response(null, { status: 404 });
-    }
-
-    // The seller's webhooks, checked before any Durable Object wakes.
-    if (url.pathname === "/v1/pay" && req.method === "POST") {
-      const body = await capped(req, MAX_EVENT);
-      const e = body === null ? null : await event(env, body, req.headers);
-      if (!e) return new Response(null, { status: 401 });
-      await env.LICENCES.get(env.LICENCES.idFromName("all")).event(e);
-      return new Response(null, { status: 200 });
     }
 
     if (url.pathname === "/v1/push") {

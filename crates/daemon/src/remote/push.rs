@@ -35,16 +35,15 @@ pub(super) fn on(data: &Path) -> bool {
     data.join("remote/push").exists()
 }
 
-/// `remote push on|off`. Off with the relay off too takes the relay key: nothing of it is left,
-/// unless a licence holds its room.
+/// `remote push on|off`. Off with the relay off too takes the relay key: nothing of it is left.
 pub(super) fn set(data: &Path, args: &[String]) -> Value {
     let path = data.join("remote/push");
     let done = match args.get(2).map(String::as_str) {
         Some("on") if args.len() == 3 => brigadier_core::write_atomic(&path, b"on"),
         Some("off") if args.len() == 3 => {
             relay::remove(&path).and_then(|()| match relay::chosen(data) {
-                None if !relay::licensed(data) => relay::remove(&data.join("remote/relay-key")),
-                _ => Ok(()),
+                None => relay::remove(&data.join("remote/relay-key")),
+                Some(_) => Ok(()),
             })
         }
         _ => return json!({"ok": false, "error": "usage: remote push on|off"}),
