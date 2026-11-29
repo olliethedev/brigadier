@@ -93,10 +93,11 @@ export const send = (frame: object) => wire.send(frame);
 
 /**
  * Sends a request; `onReply` gets its reply, or `{ok: false, error: "closed"}` if the stream ends first or no reply
- * comes in 30 s. Returns its id, which the Mac's pushes for it carry (a thread's `watch`). Throws when not connected.
+ * comes in `ms` (then the stream is taken as dead and closed). Returns its id, which the Mac's pushes for it carry (a
+ * thread's `watch`). Throws when not connected.
  */
-export function request(req: object, onReply: (f: Frame) => void): number {
-  const timer = setTimeout(close, 30_000);
+export function request(req: object, onReply: (f: Frame) => void, ms = 30_000): number {
+  const timer = setTimeout(close, ms);
   try {
     return wire.ask(req, (reply) => {
       clearTimeout(timer);
