@@ -10,7 +10,8 @@
 # Apple Team ID (a Developer ID) keeps the keychain's Always Allow across builds: the keychain ties code
 # without a team to each build's cdhash, so a self-signed certificate asks again every build [D492, D493].
 # PREPACKAGED=<folder> builds the Windows installer from an already built, signed app folder (release.yml).
-# A Developer ID build is notarized when APPLE_API_KEY (the .p8 file's path), APPLE_API_KEY_ID and APPLE_API_ISSUER are set.
+# A Developer ID build is notarized when APPLE_API_KEY (the .p8 file's path; release.yml writes the
+# APPLE_API_KEY secret's contents to a file and passes that path instead), APPLE_API_KEY_ID and APPLE_API_ISSUER are set.
 set -eu
 cd "$(git rev-parse --show-toplevel)"
 export PATH="$HOME/.cargo/bin:$PATH"
