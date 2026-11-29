@@ -102,13 +102,14 @@ export class Licences extends DurableObject<Env> {
     if (!e.subscription) return;
     const store = this.ctx.storage;
     const at = `s:${e.subscription}`;
+    // Hashed first: hashing lets other events in, so between the read and the write below only storage calls wait.
+    const added = await Promise.all(e.keys.map(hashOf));
     const sub = (await store.get<Sub>(at)) ?? { state: null, at: 0, keys: [] };
     if (e.state) {
       // At the same time, the event that takes the licence away wins.
       if (e.at < sub.at || (e.at === sub.at && sub.state === "expired")) return;
       Object.assign(sub, { state: e.state, at: e.at });
     }
-    const added = await Promise.all(e.keys.map(hashOf));
     sub.keys = [...new Set([...sub.keys, ...added])];
     await store.put(at, sub);
     for (const hash of sub.keys) {
