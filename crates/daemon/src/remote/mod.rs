@@ -2,9 +2,8 @@
 //! same Wi-Fi or Tailscale through `brigadier-remote`, a sandboxed gateway that holds the network
 //! and no keys (`gateway`), and the daemon announces it on Bonjour (`bonjour`) while Allow
 //! connections is on (`data/remote/on`). The daemon ends each phone's Noise channel (`link`),
-//! pairs phones (`pair`) and keeps them (`devices`). Hidden behind `BRIGADIER_REMOTE=1` until the
-//! owner has seen it [beat-competitors D62]: without it the gateway never starts and `remote`
-//! isn't routed.
+//! pairs phones (`pair`) and keeps them (`devices`). On for every install [beat-competitors D159];
+//! Allow connections stays off until the user turns it on.
 
 mod allow;
 mod bonjour;
@@ -96,11 +95,7 @@ pub(super) fn host(host: Host) {
     let _ = HOST.set(host);
 }
 
-pub(super) fn enabled() -> bool {
-    std::env::var_os("BRIGADIER_REMOTE").is_some_and(|v| v == "1")
-}
-
-/// The gateway, kept by the daemon's pass: running while the switch and Allow connections are on.
+/// The gateway, kept by the daemon's pass: running while Allow connections is on.
 #[derive(Default)]
 pub(super) struct Remote {
     gateway: Option<gateway::Gateway>,
@@ -113,10 +108,8 @@ impl Remote {
         #[cfg(windows)]
         bonjour::reap();
         // Before the gateway is looked at, so notices that came while it was down are no news later.
-        if enabled() {
-            push::pass(&mut STATE.lock().unwrap(), data, rows);
-        }
-        let want = enabled() && data.join("remote/on").exists();
+        push::pass(&mut STATE.lock().unwrap(), data, rows);
+        let want = data.join("remote/on").exists();
         if let Some(running) = &mut self.gateway
             && (!want || !running.alive())
         {
@@ -180,7 +173,7 @@ impl Remote {
 /// The phone's Keep this Mac awake (remote design §4.6): held while it is asked for, Allow
 /// connections is on and the Mac is plugged in. The Mac's own `awake` setting is never changed.
 pub(super) fn awake(data: &Path) -> bool {
-    enabled() && data.join("remote/on").exists() && pair::awake_asked(data) && power::plugged_in()
+    data.join("remote/on").exists() && pair::awake_asked(data) && power::plugged_in()
 }
 
 /// Whether `pid` is the gateway or runs below it: its sandbox already keeps it off `daemon.sock`,

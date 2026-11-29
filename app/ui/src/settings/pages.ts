@@ -54,10 +54,8 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
   ...(window.brigadier?.platform === "darwin"
     ? [{ id: "computerUse", label: "Computer use", icon: Cursor, group: "Agents", component: ComputerUsePage, rows: Object.values(COMPUTER_USE_ROWS) } as const]
     : []),
-  // Phones controlling this Mac, while remote access is being built: only with BRIGADIER_REMOTE=1 (preload.ts).
-  ...((window.brigadier as { remote?: boolean } | undefined)?.remote
-    ? [{ id: "connections", label: "Connections", icon: Plug, group: "Agents", component: ConnectionsPage, rows: Object.values(CONNECTIONS_ROWS) } as const]
-    : []),
+  // Phones controlling this Mac.
+  { id: "connections", label: "Connections", icon: Plug, group: "Agents", component: ConnectionsPage, rows: Object.values(CONNECTIONS_ROWS) },
   { id: "browser", label: "Browser", icon: Globe, group: "Browser & Data", component: BrowserPage, rows: Object.values(BROWSER_ROWS) },
   // Importing reads other browsers' profiles, each system's own way (crates/browser-data).
   { id: "browserImport", label: "Import Browser Data", icon: Download, group: "Browser & Data", component: BrowserImportPage, rows: Object.values(BROWSER_IMPORT_ROWS) },

@@ -2652,7 +2652,6 @@ function listening(port, pid) {
 async function gatewayDrill() {
   if (process.platform === 'darwin') return log({ summary: 'gateway', pass: true, skipped: 'macOS has its own checks' })
   freshData('gateway')
-  process.env.BRIGADIER_REMOTE = '1'
   startDaemon()
   const r = {}
   const of = (name) => ps().filter((p) => p.prog === `${BIN}/${name}`)

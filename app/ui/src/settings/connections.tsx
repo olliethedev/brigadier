@@ -87,7 +87,7 @@ function reach({ on, port, addresses, relay, tailscale, unable, firewall }: Stat
 /**
  * Settings › Connections [D45, beat-competitors D128]: whether a phone can reach this computer and how, Allow connections, the paired phones, and
  * Connect a phone's steps (Allow, the QR, the check both screens show, You're connected). The daemon's status, read every second
- * while the page shows; it pushes nothing. Only with BRIGADIER_REMOTE=1 (pages.ts).
+ * while the page shows; it pushes nothing.
  */
 export function ConnectionsPage() {
   const [status, setStatus] = useState<Status | null>(null);

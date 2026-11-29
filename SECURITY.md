@@ -27,7 +27,7 @@ with a few rules of Brigadier's on top, and the CLI enforces them. A git worktre
 doesn't contain a process. The daemon tells the app from a session's agent by the process that calls
 it, and gives an agent's connection only the commands meant for agents.
 
-Remote access (in development, off unless `BRIGADIER_REMOTE=1`): a separate `brigadier-remote` process
+Remote access (Allow connections, off until you turn it on): a separate `brigadier-remote` process
 holds the network under a macOS sandbox that lets it only accept connections from private, link-local
 and Tailscale addresses; it can't read Brigadier's data, reach the daemon's socket or the Keychain,
 connect anywhere or start programs, and holds no keys.

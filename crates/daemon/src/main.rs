@@ -37,7 +37,7 @@
 //! While it runs it keeps the Mac awake as `brigadier awake` says: off, while a session works, or
 //! always (`awake`) [D30, D36], and with the lid closed too when set (`lid`) [D333].
 //!
-//! With `BRIGADIER_REMOTE=1` and Allow connections on, it runs the phone gateway (`remote`).
+//! With Allow connections on, it runs the phone gateway (`remote`).
 
 use brigadier::index::Index;
 use brigadier_core::{awake_mode, data_dir};
