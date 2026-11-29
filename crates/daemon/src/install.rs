@@ -13,12 +13,15 @@
 //! files, while an idle one sees `current/brigadier-host` change and re-execs onto the new build
 //! [D60, D82]. Folders appear whole (staged, then renamed) and `current` moves by one rename, so an
 //! install cut off at any point leaves the previous build running.
+//!
+//! The same build for Apple silicon replaces Intel's, which its dmg put there and Rosetta runs:
+//! beside it as `bin/<build>-aarch64`, so the folder in use is never written [D223].
 
 use brigadier_core::{ids, session_dir};
 use brigadier_frames::{lock_held, take_lock, wire};
 use serde_json::Value;
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, Read};
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -59,7 +62,8 @@ pub fn install_and_exec(data: &Path) -> io::Result<()> {
         let _lock = wait_lock(&bin.join("install.lock"))?;
         let current = build_of(&bin.join("current"));
         // Never replace a newer build: an older app copy runs the newer daemon instead [D82].
-        if current.is_none_or(|c| c < mine) {
+        let intel = current == Some(mine) && swaps(arch_of(&bin.join("current/brigadierd")));
+        if current.is_none_or(|c| c < mine) || intel {
             let here = std::env::current_exe()?;
             put(&bin, here.parent().unwrap_or(Path::new(".")), mine)?;
             sweep(data, &bin, mine, current);
@@ -94,9 +98,7 @@ fn start_job(data: &Path, bin: &Path) -> io::Result<bool> {
     if lock_held(&lock) {
         // The job can't be loaded twice, so an older daemon is stopped here rather than by the new one.
         match crate::answering(data)? {
-            Some((pid, build)) if build.is_none_or(|b| b < wire::build() as u64) => {
-                older = Some(pid)
-            }
+            Some((pid, build)) if outdated(pid, build) => older = Some(pid),
             _ => return Ok(true),
         }
     }
@@ -212,7 +214,7 @@ fn start_unit(data: &Path, bin: &Path) -> io::Result<bool> {
     let lock = data.join("daemon.lock");
     if lock_held(&lock) {
         match crate::answering(data)? {
-            Some((pid, build)) if build.is_none_or(|b| b < wire::build() as u64) => {
+            Some((pid, build)) if outdated(pid, build) => {
                 crate::stop(data, pid);
                 if lock_held(&lock) {
                     return Ok(true);
@@ -274,8 +276,47 @@ fn start_unit(data: &Path, bin: &Path) -> io::Result<bool> {
 /// The build `current` points at, if its folder holds a daemon.
 #[cfg(unix)]
 fn build_of(current: &Path) -> Option<u32> {
-    let build = fs::read_link(current).ok()?.to_str()?.parse().ok()?;
+    let build = build_in(fs::read_link(current).ok()?.to_str()?)?;
     current.join("brigadierd").exists().then_some(build)
+}
+
+/// The build a folder in `bin` holds: `3351`, or `3351-aarch64` beside Intel's.
+fn build_in(name: &str) -> Option<u32> {
+    name.split('-').next()?.parse().ok()
+}
+
+/// The arch a thin Mach-O file is for, as Rust names it; None for anything else, a universal or
+/// unreadable file or another system's, which counts as this build's own: no swap.
+pub(crate) fn arch_of(exe: &Path) -> Option<&'static str> {
+    let mut head = [0u8; 8];
+    File::open(exe).ok()?.read_exact(&mut head).ok()?;
+    if head[..4] != [0xcf, 0xfa, 0xed, 0xfe] {
+        return None;
+    }
+    match u32::from_le_bytes([head[4], head[5], head[6], head[7]]) {
+        0x0100_0007 => Some("x86_64"),
+        0x0100_000c => Some("aarch64"),
+        _ => None,
+    }
+}
+
+/// Whether this daemon replaces the daemon `pid` of `build`: an older build, one from before build
+/// numbers, or this build for Intel where this one is Apple silicon's [D223].
+pub(crate) fn outdated(pid: i32, build: Option<u64>) -> bool {
+    let mine = wire::build() as u64;
+    let exe = brigadier_frames::procs::exe(pid);
+    build.is_none_or(|b| b < mine)
+        || (build == Some(mine) && swaps(exe.as_deref().and_then(arch_of)))
+}
+
+/// Whether this build replaces the same build for `other`: only Apple silicon over Intel, never
+/// back, so two app copies don't take turns [D223].
+pub(crate) fn swaps(other: Option<&str>) -> bool {
+    replaces(std::env::consts::ARCH, other)
+}
+
+fn replaces(mine: &str, other: Option<&str>) -> bool {
+    mine == "aarch64" && other == Some("x86_64")
 }
 
 /// On Windows `current` is a file naming the build: symlinks need Developer Mode.
@@ -305,7 +346,10 @@ fn wait_lock(path: &Path) -> io::Result<File> {
 fn stage_launcher(bin: &Path) -> io::Result<Option<PathBuf>> {
     let from = bin.join("current/Brigadier.app");
     let plist = fs::read(from.join("Contents/Info.plist"))?;
-    if fs::read(bin.join("Brigadier.app/Contents/Info.plist")).is_ok_and(|old| old == plist) {
+    let arch = |app: &Path| arch_of(&app.join("Contents/MacOS/Brigadier"));
+    if fs::read(bin.join("Brigadier.app/Contents/Info.plist")).is_ok_and(|old| old == plist)
+        && arch(&bin.join("Brigadier.app")) == arch(&from)
+    {
         return Ok(None);
     }
     let stage = bin.join(format!(".stage-app-{}", process::id()));
@@ -361,7 +405,11 @@ fn put(bin: &Path, here: &Path, build: u32) -> io::Result<()> {
             let _ = fs::remove_dir_all(&path).or_else(|_| fs::remove_file(&path));
         }
     }
-    let dest = bin.join(build.to_string());
+    let mut name = build.to_string();
+    if swaps(arch_of(&bin.join(&name).join("brigadierd"))) {
+        name = format!("{build}-{}", std::env::consts::ARCH);
+    }
+    let dest = bin.join(&name);
     // A folder only ever appears whole, so one that exists is complete.
     if !dest.exists() {
         let stage = bin.join(format!(".stage-{}", process::id()));
@@ -379,9 +427,9 @@ fn put(bin: &Path, here: &Path, build: u32) -> io::Result<()> {
     }
     let link = bin.join(format!(".current-{}", process::id()));
     #[cfg(unix)]
-    std::os::unix::fs::symlink(build.to_string(), &link)?;
+    std::os::unix::fs::symlink(&name, &link)?;
     #[cfg(windows)]
-    fs::write(&link, build.to_string())?;
+    fs::write(&link, &name)?;
     fs::rename(&link, bin.join("current"))
 }
 
@@ -400,11 +448,30 @@ fn sweep(data: &Path, bin: &Path, mine: u32, replaced: Option<u32>) {
         .collect();
     for entry in fs::read_dir(bin).into_iter().flatten().flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name
-            .parse::<u32>()
-            .is_ok_and(|b| b != mine && Some(b) != replaced && !live.contains(&(b as u64)))
+        if build_in(&name)
+            .is_some_and(|b| b != mine && Some(b) != replaced && !live.contains(&(b as u64)))
         {
             let _ = fs::remove_dir_all(entry.path());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn same_build_other_arch() {
+        assert!(replaces("aarch64", Some("x86_64")));
+        assert!(!replaces("aarch64", Some("aarch64")));
+        assert!(!replaces("aarch64", None));
+        assert!(!replaces("x86_64", Some("aarch64")));
+        assert_eq!(build_in("3351-aarch64"), Some(3351));
+        assert_eq!(build_in(".stage-42"), None);
+        #[cfg(target_os = "macos")]
+        let own = Some(std::env::consts::ARCH);
+        #[cfg(not(target_os = "macos"))]
+        let own = None;
+        assert_eq!(arch_of(&std::env::current_exe().unwrap()), own);
     }
 }

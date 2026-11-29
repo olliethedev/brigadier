@@ -317,12 +317,13 @@ fn main() -> io::Result<()> {
 /// An app update starts its daemon while the old one still runs. Stops the running one if its build
 /// number is lower, and says whether it did. A daemon from before build numbers (no `build` in its
 /// hello or refusal) counts as older. A refusal alone is never a reason, and a daemon that doesn't
-/// answer or is the same build or newer stays, so two app copies never replace each other's.
+/// answer or is the same build (Intel's aside) or newer stays, so two app copies never replace
+/// each other's.
 fn replace_older(data: &Path, awake: &mut awake::Awake) -> io::Result<bool> {
     let Some((pid, build)) = answering(data)? else {
         return Ok(false);
     };
-    if build.is_some_and(|b| b >= wire::build() as u64) {
+    if !install::outdated(pid, build) {
         return Ok(false);
     }
     // The old one may hold the Mac awake: hold first, until this one's first pass decides.
