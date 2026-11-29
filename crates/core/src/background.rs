@@ -35,6 +35,45 @@ const GRACE: Duration = Duration::from_secs(2);
 /// How often what's started as the rest is killed is looked for and killed too.
 const ROUNDS: usize = 3;
 
+/// Beside the sessions folder: `pid start mark` per settled process, its mark empty for none
+/// (proposed, D201). Only a read is skipped by it: an entry counts for that pid and start alone.
+const SAVED: &str = "process-marks";
+
+/// What's saved; anything unreadable is a miss.
+fn load(path: &Path) -> HashMap<(i32, u64), Option<String>> {
+    let text = fs::read_to_string(path).unwrap_or_default();
+    (text.lines())
+        .filter_map(|l| {
+            let mut f = l.splitn(3, ' ');
+            let key = (f.next()?.parse().ok()?, f.next()?.parse().ok()?);
+            let mark = f.next()?;
+            Some((key, (!mark.is_empty()).then(|| mark.to_string())))
+        })
+        .collect()
+}
+
+/// Through a temp file of this writer's own, as the daemon and a CLI can save at once.
+fn save(path: &Path, of: &HashMap<(i32, u64), Option<String>>) {
+    use std::fmt::Write;
+    let mut text = String::new();
+    for ((pid, start), mark) in of {
+        let mark = mark.as_deref().unwrap_or("");
+        if !mark.contains(['\n', '\r']) {
+            let _ = writeln!(text, "{pid} {start} {mark}");
+        }
+    }
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    let tmp = path.with_extension(format!("{}-{nonce}.tmp", std::process::id()));
+    if fs::write(&tmp, text)
+        .and_then(|()| fs::rename(&tmp, path))
+        .is_err()
+    {
+        let _ = fs::remove_file(&tmp);
+    }
+}
+
 /// The session folder each process was started for, where it shows its environment, and the
 /// session of one data folder that owns it.
 #[derive(Default)]
@@ -48,19 +87,33 @@ static MARKS: Mutex<Option<Marks>> = Mutex::new(None);
 
 impl Marks {
     fn read(&mut self, dir: &Path, all: &[Proc]) {
+        let saved = sessions(dir).with_file_name(SAVED);
         let mut was = std::mem::take(&mut self.of);
+        // A fresh process starts from what another saved, not by reading every process [D201].
+        if was.is_empty() {
+            was = load(&saved);
+        }
+        let mut read = false;
         for p in all {
             let key = (p.pid, p.start_us);
-            let mark = was.remove(&key).unwrap_or_else(|| {
-                let env = procs::args(p.pid).map(|a| a.1).unwrap_or_default();
-                let name = format!("{}=", crate::agent::SESSION);
-                env.iter()
-                    .find_map(|v| v.strip_prefix(&name))
-                    .map(brigadier_frames::plain)
-            });
+            let (mark, fresh) = match was.remove(&key) {
+                Some(mark) => (mark, false),
+                None => {
+                    let env = procs::args(p.pid).map(|a| a.1).unwrap_or_default();
+                    let name = format!("{}=", crate::agent::SESSION);
+                    let mark = (env.iter())
+                        .find_map(|v| v.strip_prefix(&name))
+                        .map(brigadier_frames::plain);
+                    (mark, true)
+                }
+            };
             if mark.is_some() || procs::age_us(p.start_us) > SETTLED_US {
                 self.of.insert(key, mark);
+                read |= fresh;
             }
+        }
+        if read {
+            save(&saved, &self.of);
         }
         self.own(dir, all);
         self.at = Some((Instant::now(), sessions(dir)));
