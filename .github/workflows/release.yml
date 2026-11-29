@@ -281,6 +281,11 @@ jobs:
           path: dist
           pattern: "{mac,windows,linux}"
           merge-multiple: true
+      # Version-free copies, so brigadier.sh can link /releases/latest/download/<name> without an API call [D214].
+      - name: Latest names
+        run: |
+          cd dist
+          for f in *.dmg *.exe *.AppImage *.deb *.rpm; do cp "$f" "$(echo "$f" | sed "s/[-_]$VERSION//")"; done
       - name: Checksums
         run: |
           cd dist
