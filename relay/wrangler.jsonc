@@ -7,6 +7,9 @@
   "compatibility_date": "2026-11-20",
   // Nothing about who connects is logged.
   "observability": { "enabled": false },
+  // Any deploy without --env hosted, and `wrangler dev`, is closed: no room is admitted until one is passed
+  // (`wrangler dev --var ROOMS:<room id>`), and a free room keeps the hosted ceiling.
+  "vars": { "ROOMS": "", "CEILING": "150000000" },
   "durable_objects": {
     "bindings": [
       { "name": "ROOM", "class_name": "Room" },

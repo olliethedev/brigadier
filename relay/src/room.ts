@@ -428,7 +428,7 @@ export class Room extends DurableObject<Env> {
     return JSON.stringify({ t: "usage", month: s.month, used: s.used, ceiling, until: nextMonth(), paused: this.paused(s) });
   }
 
-  // 0: no ceiling (a deploy that isn't the hosted one, such as `wrangler dev`).
+  // 0: no ceiling (CEILING unset or "0").
   private ceiling() {
     return Number(this.env.CEILING) || 0;
   }

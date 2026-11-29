@@ -12,10 +12,9 @@ export interface Env {
   LICENCES: DurableObjectNamespace<Licences>;
   OPENS: RateLimit;
   LOOKUPS: RateLimit;
-  HOSTED?: string;
+  // The rooms admitted, comma-separated (none when unset). Bytes a free room may carry a month (none when unset); the
+  // relay's monthly budget in dollars (none when unset); "0" stops all free traffic at once.
   ROOMS?: string;
-  // Hosted only. Bytes a free room may carry a month (none when unset); the relay's monthly budget in dollars (none
-  // when unset); "0" stops all free traffic at once.
   CEILING?: string;
   BUDGET_USD?: string;
   FREE_OPEN?: string;
