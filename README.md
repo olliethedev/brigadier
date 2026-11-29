@@ -78,12 +78,22 @@ don't overwrite each other.
 
 ## Install
 
-Ready-made builds come with the next release. The earlier 0.1.0-alpha on the Releases page is an
-older app. Until then, build it from source.
+Download 0.2.0 from the [latest release](https://github.com/syncra-studio/brigadier/releases/latest):
+
+- **Mac**, macOS 14 or later, signed and notarized: [Apple silicon](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier-arm64.dmg) or
+  [Intel](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier-x64.dmg). Or `brew install --cask syncra-studio/tap/brigadier`.
+- **Windows**, x64: [Brigadier-Setup.exe](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier-Setup.exe). It isn't code-signed yet: if
+  SmartScreen stops it, choose **More info**, then **Run anyway**.
+- **Linux**, x64: [AppImage](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier.AppImage), [.deb](https://github.com/syncra-studio/brigadier/releases/latest/download/brigadier_amd64.deb) or
+  [.rpm](https://github.com/syncra-studio/brigadier/releases/latest/download/brigadier.x86_64.rpm).
+
+Computer use is Mac-only for now. To check a download, see [Verify a download](#verify-a-download).
+
+### Build from source
 
 You need:
 
-- a Mac with Apple silicon (Windows and Linux aren't supported yet);
+- a Mac with Apple silicon;
 - Apple's command line tools: `xcode-select --install`;
 - [rustup](https://rustup.rs), [Node.js](https://nodejs.org) and [pnpm](https://pnpm.io), at the
   versions pinned in `rust-toolchain.toml`, `.node-version` and `package.json`;
