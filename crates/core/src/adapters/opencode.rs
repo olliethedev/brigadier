@@ -221,11 +221,6 @@ impl Adapter for OpenCode {
         true
     }
 
-    /// A message sent to its session mid-turn joins the turn that runs, so only a steer goes then.
-    fn queues(&self) -> bool {
-        false
-    }
-
     fn helper(&self, args: &[String]) -> Result<(), String> {
         server::run(args)
     }

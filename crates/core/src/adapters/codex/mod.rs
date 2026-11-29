@@ -201,11 +201,6 @@ impl Adapter for Codex {
         true
     }
 
-    /// A message sent mid-turn would need its own queue: only a steer goes then (until 1p).
-    fn queues(&self) -> bool {
-        false
-    }
-
     fn helper(&self, args: &[String]) -> Result<(), String> {
         server::run(args)
     }

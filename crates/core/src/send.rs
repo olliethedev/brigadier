@@ -206,7 +206,7 @@ pub fn send(
     // An agent that doesn't queue takes a message mid-turn only as a steer.
     // Nothing goes into a summary turn: busy, it waits in the queue for the fresh one [rev 3 §2.2].
     let summarizing = f.turns.first().is_some_and(|t| t.origin == "summary");
-    if running && !summarizing && !a.per_turn() && (a.queues() || f.turns.is_empty()) {
+    if running && !summarizing && !a.per_turn() && f.turns.is_empty() {
         let mut bytes = String::new();
         if !f.turns.is_empty() {
             // A working child keeps its setup: the change waits for the next turn start.

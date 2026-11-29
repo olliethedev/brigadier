@@ -110,11 +110,6 @@ impl Adapter for Fake {
         false
     }
 
-    /// A message mid-turn is refused like the real CLIs', so drills drive Brigadier's own queue [D209].
-    fn queues(&self) -> bool {
-        false
-    }
-
     /// It names each message and steer it takes, by its id, as a CLI's ack [D66].
     fn acks(&self) -> bool {
         true

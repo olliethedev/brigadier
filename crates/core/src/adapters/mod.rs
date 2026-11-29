@@ -217,11 +217,6 @@ pub trait Adapter: Sync {
     fn confirm_ms(&self) -> u64 {
         10_000
     }
-    /// True when a message sent while a turn runs waits in the agent for the next turn; false
-    /// refuses it until then (a steer still joins the turn).
-    fn queues(&self) -> bool {
-        true
-    }
     /// A process the agent's launch runs through Brigadier's own binary (`brigadier helper <name>
     /// …`): for a CLI reached over a server, it holds the server and speaks lines on stdin/stdout.
     fn helper(&self, _args: &[String]) -> Result<(), String> {

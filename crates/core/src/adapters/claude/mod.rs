@@ -162,12 +162,6 @@ impl Adapter for Claude {
         false
     }
 
-    /// A message written to it mid-turn joins the turn that runs (its steer is that same message),
-    /// so only a steer goes then; taken as the next turn's too, it ran twice [D324].
-    fn queues(&self) -> bool {
-        false
-    }
-
     /// The turn that takes a message or a steer echoes its UUID; an answer or a stop is taken as
     /// written [D66], and so are an answer's images, which go just before it: no turn runs to
     /// echo them till the answer that lets it go on.
