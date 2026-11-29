@@ -13,6 +13,7 @@
 
 <p align="center">
   <a href="https://brigadier.sh">Website</a> ·
+  <a href="https://brigadier.sh/docs">Docs</a> ·
   <a href="#install">Install</a> ·
   <a href="#verify-a-download">Verify a download</a> ·
   <a href="#contributing">Contributing</a> ·
