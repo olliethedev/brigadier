@@ -265,6 +265,10 @@ function swapTo(dir) {
     fs.copyFileSync(`${dir}/${b}${EXE}`, `${BIN}/.${b}.new`)
     if (WIN) fs.renameSync(`${BIN}/${b}${EXE}`, `${BIN}/.${b}.${cid('old')}${EXE}`)
     fs.renameSync(`${BIN}/.${b}.new`, `${BIN}/${b}${EXE}`)
+    // Run once, as an installer's first launch would: a never-run copy's first start can stall 2-3 s
+    // on Windows before its process exists (likely Defender) [D202]. Its hosts move only on `current`
+    // below; elsewhere they move on the rename, so a run here would race their timestamp.
+    if (WIN) spawnSync(`${BIN}/${b}${EXE}`, b === OWNER_BIN ? [] : ['--version'], { env: { ...process.env, BRIGADIER_DATA: DATA }, stdio: 'ignore', timeout: 30000 })
   }
   // And names the new build where an installed host reads it: bin/current, beside its build's folder.
   if (WIN) fs.writeFileSync(`${path.dirname(BIN)}/current`, cid('build'))
