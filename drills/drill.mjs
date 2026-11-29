@@ -992,8 +992,8 @@ async function scale() {
   // The first start includes any owner start-up over the 100 big sessions (B folds them all).
   r.first_start_ms = Math.round(cli(['start', ids[0], '--backend', 'fake', '--cwd', TMP, ...fakeOpts()]).ms)
   for (const id of ids.slice(1)) startFake(id)
-  // Half stay mid-turn as busy neighbours; the timed sends go to the idle half, which answers at once:
-  // a message sent into a turn waits its agent's confirm window (10 s on the fake), not Brigadier [D199].
+  // Half stay mid-turn as busy neighbours; the timed sends go to the idle half, so each is a delivered
+  // turn [D199]: one sent into a turn is queued, as on the real CLIs [D209].
   const busy = ids.slice(0, live / 2), timed = ids.slice(live / 2)
   for (const id of busy) cli(['send', id, `${cid()} tree:600`])
   const t0 = now()
