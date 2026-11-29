@@ -3,6 +3,11 @@
 ; own prompt; nobody without the rule is prompted, and a cancel leaves the uninstall finished and the rule named.
 !macro customUnInstall
   ${ifNot} ${isUpdated}
+    ; Stops the background service, which runs from the data folder's bin, outside $INSTDIR, so the app check
+    ; never reaches it; the app is closed by then. As an update does to the old daemon, a forced end [D233].
+    ; shortcut: every brigadierd.exe of this user, dev builds too, as with brew's uninstall.
+    nsExec::Exec '"$SYSDIR\cmd.exe" /C taskkill /F /IM brigadierd.exe /FI "USERNAME eq %USERNAME%"'
+    Pop $0
     nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall show rule name="Brigadier phone gateway"'
     Pop $0
     ${if} $0 == 0
