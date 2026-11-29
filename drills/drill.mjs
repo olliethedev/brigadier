@@ -40,9 +40,21 @@ let DATA = ''
 const ROLLOUTS = process.env.CODEX_HOME ?? ''
 const HOME_MADE = isolate(ROOT)
 
+// Ms this run has waited on CLIs the system couldn't start, up to 30 s (O135, proposed).
+let notStarted = 0
 function cli(args, env = {}, timeout = 30000) {
   const t = performance.now()
-  const r = spawnSync(`${BIN}/brigadier`, args, { env: { ...process.env, BRIGADIER_DATA: DATA, ...env }, encoding: 'utf8', timeout, maxBuffer: 1 << 30 })
+  const run = () => spawnSync(`${BIN}/brigadier`, args, { env: { ...process.env, BRIGADIER_DATA: DATA, ...env }, encoding: 'utf8', timeout, maxBuffer: 1 << 30 })
+  let r = run()
+  // STATUS_DLL_INIT_FAILED (c0000142): a DLL's init failed before main, so nothing ran and a retry can't
+  // double anything. CI runners have stopped starting any process for a while at the end of a killloop
+  // (O135 D205, proposed).
+  while (r.status >>> 0 === 3221225794 && notStarted < 30000) {
+    log({ cli_not_started: args.slice(0, 2), status: 'c0000142' })
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000)
+    notStarted += 1000
+    r = run()
+  }
   const ms = performance.now() - t
   const lines = (r.stdout ?? '').trim().split('\n').filter(Boolean)
   const parsed = lines.map((l) => { try { return JSON.parse(l) } catch { return { raw: l } } })
@@ -82,6 +94,17 @@ const kill = (p, sig = 'SIGKILL') => {
   return ok
 }
 const record = (pid) => ps().find((p) => p.pid === pid)
+// A host gone from its pid: none alive there, or one that started at another time, since Windows reuses
+// pids quickly. A start missing on either side proves nothing, so the wait goes on [D97 D100, O135 D205].
+const unsure = new Set()
+function hostGone(h) {
+  if (!alive(h?.pid)) return true
+  const start = record(h.pid)?.start_us
+  if (h.start_us > 0 && start > 0) return start !== h.start_us
+  if (!unsure.has(h.pid)) log({ host_identity_unknown: h.pid, recorded: h.start_us ?? null, now: start ?? null })
+  unsure.add(h.pid)
+  return false
+}
 // Every process running `sleep n`, whatever group or job it is in: what left them shows here.
 const sleeps = (n) => ps().filter((p) => new RegExp(`(^|/)sleep ${n}$`).test(p.cmd)).length
 const ownerPid = (id) => cli(['owner', id]).out.pid
@@ -422,7 +445,7 @@ async function killloop(minutes) {
     ev.daemon = { old: leave ? 'left running' : 'killed', before: [helloBefore?.pid, helloBefore?.build ?? 'legacy'], after: [helloAfter?.pid, helloAfter?.build ?? 'legacy'], replaced: leave && helloBefore?.pid !== helloAfter?.pid }
     // Idle hosts re-exec onto the new binary: same pid, owner.json rewritten. Windows has no exec:
     // there an idle host on an old build exits, and its next turn starts one on the new build.
-    const moved = await waitFor(() => idles.every((id) => WIN ? !alive(idleBefore[id].pid) : ownerJson(id).mtime > killedAt), 10000, 100)
+    const moved = await waitFor(() => idles.every((id) => WIN ? hostGone(idleBefore[id]) : ownerJson(id).mtime > killedAt), 10000, 100)
     ev.idle_moved_ms = moved.ok ? now() - killedAt : null
     ev.idle_same_pid = idles.filter((id) => ownerJson(id).pid === idleBefore[id].pid).length
     ev.idle_turns = idles.map(idleTurn)
@@ -704,7 +727,7 @@ async function hang() {
   fs.renameSync(`${BIN}/.${OWNER_BIN}.new`, `${BIN}/${OWNER_BIN}${EXE}`)
   if (WIN) fs.writeFileSync(`${path.dirname(BIN)}/current`, cid('build'))
   const t6 = now()
-  const moved6 = await waitFor(() => WIN ? !alive(h6.pid) : ownerJson('h6').mtime > t6, 10000, 50)
+  const moved6 = await waitFor(() => WIN ? hostGone(h6) : ownerJson('h6').mtime > t6, 10000, 50)
   await sleep(300)
   const kids6 = ps().filter((p) => p.ppid === h6?.pid)
   r.moved_host = {
