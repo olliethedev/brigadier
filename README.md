@@ -14,6 +14,7 @@
 <p align="center">
   <a href="https://brigadier.sh">Website</a> ·
   <a href="#install">Install</a> ·
+  <a href="#verify-a-download">Verify a download</a> ·
   <a href="#contributing">Contributing</a> ·
   <a href="SECURITY.md">Security</a>
 </p>
@@ -99,6 +100,23 @@ pnpm start
 `pnpm package` makes `out/Brigadier-darwin-arm64/Brigadier.app`, signed ad hoc. Computer use works
 only in that build. Brigadier keeps its data in `~/Library/Application Support/Brigadier`; set
 `BRIGADIER_DATA` to use another folder.
+
+## Verify a download
+
+Each release's `SHA256SUMS` is signed with our key, fingerprint
+`E993E09A5EB47BB3CF28D103E88F38642B4E2693`.
+
+```sh
+gpg --import release-key.asc
+gpg --show-keys release-key.asc   # check the fingerprint matches the one above
+gpg --verify SHA256SUMS.asc SHA256SUMS
+```
+
+Then check your download's checksum is in `SHA256SUMS`:
+
+- macOS: `shasum -a 256 -c SHA256SUMS --ignore-missing`
+- Linux: `sha256sum -c SHA256SUMS --ignore-missing`
+- Windows (PowerShell): `Get-FileHash <file> -Algorithm SHA256`, compare against `SHA256SUMS`
 
 ## Supported agents
 
