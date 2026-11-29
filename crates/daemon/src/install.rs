@@ -32,7 +32,17 @@ use std::time::{Duration, Instant};
 #[cfg(target_os = "macos")]
 const LAUNCHER: &str = "Brigadier.app/Contents/MacOS/Brigadier";
 
+/// Off in the daemon's environment, its launchd job's or exec'd (proposed, O134): macOS otherwise
+/// keeps every big block freed dirty, 2.4 GB after the first thread saves of 4 GB of logs, and
+/// pressure relief doesn't free it. A macOS that ignores it only keeps that memory.
+#[cfg(target_os = "macos")]
+pub const LARGE_CACHE: &str = "MallocLargeCache";
+
 pub fn install_and_exec(data: &Path) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        std::env::set_var(LARGE_CACHE, "0")
+    };
     let bin = data.join("bin");
     fs::create_dir_all(&bin)?;
     let mine = wire::build();

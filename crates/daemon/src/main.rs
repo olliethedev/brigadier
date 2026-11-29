@@ -102,6 +102,11 @@ fn main() -> io::Result<()> {
     for key in [brigadier_core::agent::SESSION, brigadier_core::agent::GRANT] {
         unsafe { std::env::remove_var(key) };
     }
+    // The install's, read once as this started; not for what it starts [O134].
+    #[cfg(target_os = "macos")]
+    unsafe {
+        std::env::remove_var(install::LARGE_CACHE)
+    };
     // The git it runs itself takes Windows' long paths too.
     #[cfg(windows)]
     brigadier_frames::win::private_handles();
@@ -217,6 +222,12 @@ fn main() -> io::Result<()> {
             };
             for id in queue {
                 store.catch_up(&data, &id);
+                // glibc keeps what a catch-up freed (a first save's whole thread) otherwise
+                // (proposed, O134).
+                #[cfg(all(target_os = "linux", target_env = "gnu"))]
+                unsafe {
+                    libc::malloc_trim(0)
+                };
             }
         });
     }

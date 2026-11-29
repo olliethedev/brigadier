@@ -156,7 +156,8 @@ const UNITS = process.platform === 'linux' && process.env.BRIGADIER_SYSTEMD !== 
 const unitEnv = [] // per unit start: the daemon got this drill's HOME and data folder
 const systemctl = (...a) => spawnSync('systemctl', ['--user', ...a], { encoding: 'utf8' }).stdout.trim()
 function startDaemon(bin = BIN) {
-  const env = { ...process.env, BRIGADIER_DATA: DATA }
+  // macOS's as the install's launchd job has it (proposed, O134).
+  const env = { ...process.env, BRIGADIER_DATA: DATA, ...(process.platform === 'darwin' && { MallocLargeCache: '0' }) }
   if (!UNITS) {
     const d = spawn(`${bin}/brigadierd`, [], { env, detached: true, stdio: 'ignore' })
     d.unref()
