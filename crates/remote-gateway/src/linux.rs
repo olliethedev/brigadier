@@ -1,8 +1,9 @@
 //! The gateway's confinement on Linux, the counterpart of macOS's `sandbox.sb` [beat-competitors
 //! D131 D132]: applied by the gateway to itself before it reads a byte, irrevocable, and passed to
 //! anything it could start. Landlock: read only the system's libraries and the resolver's files
-//! (`/usr`, `/lib*`, `/etc`, systemd-resolved's `/run/systemd/resolve`), write nothing, run nothing,
-//! bind nothing (the daemon's listener is inherited), TCP out only to 443 and DNS's 53. seccomp: no
+//! (`/usr`, `/lib*`, `/etc`, systemd-resolved's `/run/systemd/resolve`, the folder `/etc/resolv.conf`
+//! resolves to), write nothing, run nothing, bind nothing (the daemon's listener is inherited), TCP
+//! out only to 443 and DNS's 53. seccomp: no
 //! socket but IPv4 and IPv6 TCP and UDP (so no Unix socket: not `daemon.sock`, the session bus or
 //! its keyring), no signal to any other process (I/O signals' owners included), no exec, ptrace,
 //! other processes' memory, limits or scheduling, System V IPC or POSIX message queues, kernel
@@ -12,6 +13,8 @@
 
 use std::ffi::CString;
 use std::io;
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
 
 /// The line Connections shows where the rules can't be had.
 pub const TOO_OLD: &str = "Phone access needs Linux 6.7 or later on this computer.";
@@ -89,8 +92,18 @@ pub fn confine() -> io::Result<()> {
     let size = std::mem::size_of::<Ruleset>();
     let ruleset =
         check(unsafe { libc::syscall(libc::SYS_landlock_create_ruleset, &attr, size, 0) })? as i32;
-    for dir in ["/usr", "/lib", "/lib64", "/etc", "/run/systemd/resolve"] {
-        let path = CString::new(dir).unwrap();
+    // Where /etc/resolv.conf links out of these (NetworkManager's, resolvconf's, netconfig's), its
+    // target's folder too: the file is replaced by rename, so a rule on it alone would go stale.
+    let resolver = std::fs::canonicalize("/etc/resolv.conf").ok();
+    let resolver = resolver
+        .as_deref()
+        .and_then(Path::parent)
+        .filter(|d| *d != Path::new("/"));
+    let dirs = ["/usr", "/lib", "/lib64", "/etc", "/run/systemd/resolve"].map(Path::new);
+    for dir in dirs.into_iter().chain(resolver) {
+        let Ok(path) = CString::new(dir.as_os_str().as_bytes()) else {
+            continue;
+        };
         let fd = unsafe { libc::open(path.as_ptr(), libc::O_PATH | libc::O_CLOEXEC) };
         if fd < 0 {
             continue;

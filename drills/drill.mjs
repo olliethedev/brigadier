@@ -2616,6 +2616,8 @@ async function gatewayDrill() {
   r.status = { port: st.port, unable: st.unable }
   r.daemon = daemon && look(daemon.pid)
   r.gateway = gw && look(gw.pid)
+  // Where the resolver's file is, whose folder the Linux gateway may read.
+  if (!WIN) r.resolver = fs.existsSync('/etc/resolv.conf') && fs.realpathSync('/etc/resolv.conf')
   r.listening = !!gw && !!st.port && listening(st.port, gw.pid)
   // Windows: its two channels' names are on its command line; one instance each, already its own, so
   // anyone else's open of either is refused as busy (231; any other error proves nothing).
