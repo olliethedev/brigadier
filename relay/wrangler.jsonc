@@ -36,10 +36,13 @@
     // FREE_OPEN "0" stops all free traffic, open streams included. PRICE_*: Cloudflare's dollars a million requests
     // and a million GB-s, for the budget's estimate.
     "hosted": {
+      // routes flips workers_dev's default to off, so it's set back on to keep the test address live (D158).
+      "routes": [{ "pattern": "relay.brigadier.sh", "custom_domain": true }],
+      "workers_dev": true,
       "vars": {
         "HOSTED": "1",
         // "*" admits every room: the relay opened to everyone (R12).
-        "ROOMS": "",
+        "ROOMS": "*",
         "CEILING": "150000000",
         "BUDGET_USD": "10",
         "FREE_OPEN": "1",
