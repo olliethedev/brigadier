@@ -37,6 +37,7 @@
     "hosted": {
       "vars": {
         "HOSTED": "1",
+        // "*" admits every room: the relay opened to everyone (R12).
         "ROOMS": "",
         "CEILING": "150000000",
         "BUDGET_USD": "10",

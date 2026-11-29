@@ -46,7 +46,7 @@ async function door(q: URLSearchParams, mac: boolean) {
   return given === null || given === room ? room : null;
 }
 
-const admitted = (env: Env, room: string) => (env.ROOMS ?? "").split(",").some((r) => r.trim() === room);
+const admitted = (env: Env, room: string) => (env.ROOMS ?? "").split(",").some((r) => r.trim() === room || r.trim() === "*");
 
 // A push socket's one text (rev 4): `{"t":"push","token","e"}`, signed with the open by the room's key over its
 // SHA-256, so the room wakes only for its own computer. Answered `{"t":"pushed","status"}`, then closed.
