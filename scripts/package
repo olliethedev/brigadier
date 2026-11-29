@@ -10,7 +10,7 @@
 # Apple Team ID (a Developer ID) keeps the keychain's Always Allow across builds: the keychain ties code
 # without a team to each build's cdhash, so a self-signed certificate asks again every build [D492, D493].
 # PREPACKAGED=<folder> builds the Windows installer from an already built, signed app folder (release.yml).
-# A Developer ID build is notarized when APPLE_API_KEY (the .p8 file's path; release.yml writes the
+# A Developer ID build, its app and its dmgs, is notarized and stapled when APPLE_API_KEY (the .p8 file's path; release.yml writes the
 # APPLE_API_KEY secret's contents to a file and passes that path instead), APPLE_API_KEY_ID and APPLE_API_ISSUER are set.
 set -eu
 cd "$(git rev-parse --show-toplevel)"
@@ -107,7 +107,16 @@ import { createRequire } from "node:module";
 import path from "node:path";
 // electron-builder's own osx-sign, reached through it: the custom sign below keeps our per-file options.
 const builderRequire = createRequire(createRequire(import.meta.url).resolve("electron-builder"));
-const { signAsync } = createRequire(builderRequire.resolve("app-builder-lib"))("@electron/osx-sign");
+const libRequire = createRequire(builderRequire.resolve("app-builder-lib"));
+const { signAsync } = libRequire("@electron/osx-sign");
+// electron-builder notarizes only the app in the dmg: the dmg is notarized and stapled too, after it's signed and
+// before it's hashed for its blockmap and latest-mac.yml, as electron-builder's pkg target does [D235].
+const { DmgTarget } = libRequire("dmg-builder");
+const signDmg = DmgTarget.prototype.signDmg;
+DmgTarget.prototype.signDmg = async function (file) {
+  await signDmg.call(this, file);
+  await this.packager.helper.notarizeIfProvided(file);
+};
 const { OS, ARCHS, CUA_RUST } = process.env;
 const identity = process.env.BRIGADIER_SIGN_IDENTITY || "-";
 // osx-sign 2's defaults for an Electron app, as @electron/packager signed with; electron-builder's osx-sign 1 drops photos.
@@ -214,6 +223,8 @@ await build({
         CFBundleDocumentTypes: [{ CFBundleTypeName: "Folder", CFBundleTypeRole: "Viewer", LSHandlerRank: "Alternate", LSItemContentTypes: ["public.folder"] }],
       },
     },
+    // A Developer ID build signs its dmgs too [D235].
+    dmg: { sign: hardenedRuntime },
     // Not Brigadier.exe: the installer's fallback stops the running app with `taskkill /IM <exe>`, which also matches
     // the brigadier.exe CLI an agent may be running, since Windows ignores case [D2003].
     win: { target: "nsis", icon: "app/main/icons/icon.ico", executableName: "Brigadier App" },
