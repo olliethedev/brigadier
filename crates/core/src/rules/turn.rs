@@ -359,11 +359,13 @@ pub fn turn_end(spec: &Spec, f: &Fold, items: &[Value], night: bool, seen: &Valu
             )
             && matches!(i["control"]["by"].as_str(), None | Some("user"))
     });
-    // Its own subagents still running wake it too.
+    // Its own subagents and its CLI's background tasks still running wake it too; `jobs` leaves
+    // the tasks out, as a hand-off ends them.
     if night
         || open.is_empty()
         || stopped
         || !f.agents.is_empty()
+        || f.pending.wakes()
         || !open::jobs(spec, f).is_empty()
     {
         return None;
