@@ -11,6 +11,8 @@ use serde_json::Value;
 
 /// The most background jobs listed one by one; the rest are counted.
 const JOBS: usize = 5;
+/// The most files of the user's newest words listed; the rest are counted.
+const FILES: usize = 20;
 
 /// A result not yet given to the lead, whatever its log holds.
 const UNSENT: [&str; 6] = ["written", "held", "quiet", "sent", "uncertain", "dropped"];
@@ -46,10 +48,13 @@ pub(super) fn newest(spec: &Spec, p: &Past) -> Option<Newest> {
             .collect();
         files.extend(crate::rules::paths(text).into_iter().map(String::from));
         let named = !files.is_empty();
-        let files = if named {
-            files.join(", ")
-        } else {
-            "none".into()
+        // Said twice, in State and Next: a message naming hundreds is pointed at, not copied.
+        let more = files.len().saturating_sub(FILES);
+        files.truncate(FILES);
+        let files = match (named, more) {
+            (false, _) => "none".into(),
+            (true, 0) => files.join(", "),
+            (true, n) => format!("{}, and {n} more in #{at}", files.join(", ")),
         };
         (
             format!(
