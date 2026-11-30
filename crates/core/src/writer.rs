@@ -65,10 +65,12 @@ pub fn parse_choice(value: Value) -> std::io::Result<Option<Choice>> {
     Ok(Some(choice))
 }
 
-/// Why the writer wrote nothing; `offline` when the failure reads as no network.
+/// Why the writer wrote nothing; `offline` when the failure reads as no network, `sign_in` when its
+/// agent said it isn't signed in.
 #[derive(Debug)]
 pub struct Failure {
     pub offline: bool,
+    pub sign_in: bool,
     pub why: String,
 }
 
@@ -77,7 +79,11 @@ fn fail(why: impl Into<String>) -> Failure {
     let offline = OFFLINE
         .iter()
         .any(|w| why.to_lowercase().contains(&w.to_lowercase()));
-    Failure { offline, why }
+    Failure {
+        offline,
+        sign_in: false,
+        why,
+    }
 }
 
 /// The user's own messages in the session at `dir`, newest first, each cut short.
@@ -333,7 +339,7 @@ pub fn write(
     drop(tx);
     let deadline = Instant::now() + Duration::from_secs(secs);
     let (mut id, mut named, mut said, mut text) = (None::<String>, vec![], vec![], String::new());
-    let mut ended = 0;
+    let (mut ended, mut sign_in) = (0, false);
     let outcome: Result<(), String> = loop {
         let left = deadline.saturating_duration_since(Instant::now());
         let line = match rx.recv_timeout(left) {
@@ -356,7 +362,9 @@ pub fn write(
             }
         };
         let events = a.parse(&line);
-        if events.iter().all(|e| matches!(e, Event::Unknown(_))) && said.len() < 20 {
+        // A line it parses to nothing (an event it has no use for) is no words of its own.
+        let unknown = events.iter().all(|e| matches!(e, Event::Unknown(_)));
+        if !events.is_empty() && unknown && said.len() < 20 {
             said.push(line);
         }
         let mut done = None;
@@ -384,10 +392,13 @@ pub fn write(
                 Event::ToolStart(_) if run.opts.contains_key("no_tools") => {
                     done = Some(Err("it used a tool".into()))
                 }
-                Event::Limited(why, _)
-                | Event::SignIn(why)
-                | Event::Unresumable(why)
-                | Event::Failed(_, why) => said.push(why),
+                Event::SignIn(why) => {
+                    sign_in = true;
+                    said.push(why)
+                }
+                Event::Limited(why, _) | Event::Unresumable(why) | Event::Failed(_, why) => {
+                    said.push(why)
+                }
                 Event::OutOfCredits => said.push("no credits left".into()),
                 _ => {}
             }
@@ -403,7 +414,10 @@ pub fn write(
     if let Some(id) = &id {
         let _ = remove(a, run, id, &named);
     }
-    outcome.map_err(fail)?;
+    outcome.map_err(|why| Failure {
+        sign_in,
+        ..fail(why)
+    })?;
     let message = clean(&text);
     if message.is_empty() {
         return Err(fail(format!("{} replied nothing", a.label())));

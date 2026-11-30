@@ -1,6 +1,8 @@
 //! `agents test <agent>` [D617, D618]: one tiny prompt on a throwaway conversation, through the
 //! adapter's own launch and parse as the message writer runs it, stopped at 30 s. Whether it
 //! answered is the reply's `passed`; failing to run the check at all is the command's error.
+//! One still thinking at 30 s passes: a slow model isn't a broken account (OpenCode's free ones
+//! take 40 s to start), and only a sign-in failure says to sign in again.
 
 use brigadier_core::adapters::{self, Adapter};
 use brigadier_core::{Spec, writer};
@@ -52,13 +54,23 @@ pub(super) fn test(data: &Path, a: &dyn Adapter) -> io::Result<Value> {
     if clean() {
         let _ = fs::remove_dir_all(&dir);
     }
+    let late = format!("{} didn't answer in", a.label());
     Ok(match outcome {
         Ok(_) => json!({"ok": true, "passed": true}),
+        Err(failure) if failure.why.starts_with(&late) && !failure.sign_in => {
+            json!({"ok": true, "passed": true})
+        }
         Err(failure) => {
             // Its last line, the CLI's own words, without the terminal's escapes.
             let reason = adapters::setup::reason(failure.why.as_bytes()).unwrap_or(failure.why);
-            let login =
-                (a.sign_in()).map(|(_, words)| format!("{} {}", a.bin().0, words.join(" ")));
+            let signed_out = failure.sign_in
+                || matches!(
+                    adapters::classify(&reason),
+                    Some(adapters::Event::SignIn(_))
+                );
+            let login = (a.sign_in())
+                .filter(|_| signed_out)
+                .map(|(_, words)| format!("{} {}", a.bin().0, words.join(" ")));
             json!({"ok": true, "passed": false, "reason": reason, "login": login})
         }
     })
