@@ -35,7 +35,8 @@ pub fn spec(cmd: &str) -> Option<Spec> {
 Every session's past, yours and archived ones too: the messages, tool calls and errors holding every
 word, newest first, each with its local time under a reference like s-abc#123 that `brigadier read s-abc#123` opens.
 With none and two words or more, the closest by any of them, best first, under a line saying so.
---in keeps one session, --from one sender (user, agent, worker, peer, tool, error), --file the steps
+--in keeps one session, --from one sender (user, agent, worker, peer, tool, error, brigadier: its own
+lines, as a worker's start and end), --file the steps
 that touched a file (words may then be left out). A newer message may revise an older one: read on.",
             &["--in", "--from", "--file"],
             &[],
@@ -327,7 +328,15 @@ fn search(
     if words.trim().is_empty() && file.is_none() {
         return json!({"ok": false, "error": "`brigadier search` needs words, in quotes, or --file."});
     }
-    let senders = ["user", "agent", "worker", "peer", "tool", "error"];
+    let senders = [
+        "user",
+        "agent",
+        "worker",
+        "peer",
+        "tool",
+        "error",
+        "brigadier",
+    ];
     if from.as_deref().is_some_and(|f| !senders.contains(&f)) {
         return json!({"ok": false, "error": format!("--from takes one of {}.", senders.join(", "))});
     }
@@ -369,6 +378,8 @@ pub(crate) fn sender(e: &core::archive::Entry) -> String {
         "summary" => format!("summary written by {}", e.who),
         "answer" => format!("answer given by {}, not the user", e.who),
         "decided" => "decided by Overnight, not the user".into(),
+        "brigadier" if e.who.is_empty() => "Brigadier".into(),
+        "brigadier" => format!("Brigadier on {}", e.who),
         f => f.into(),
     }
 }

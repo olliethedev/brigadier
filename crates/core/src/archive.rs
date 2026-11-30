@@ -12,7 +12,7 @@ const CAP: usize = 1000;
 pub struct Entry {
     /// `123` (its log frame) or `i45` (its inherited copy's line).
     pub at: String,
-    /// user, agent, worker, peer, tool or error.
+    /// user, agent, worker, peer, tool, error, or brigadier: its own line (`noted`).
     pub from: &'static str,
     /// The worker, the session or the tool it names; `!` for a command the user ran.
     pub who: String,
@@ -103,6 +103,56 @@ pub fn entry(item: &Value, at: String) -> Option<Entry> {
         out: String::new(),
         answer: item["control"].is_object(),
     })
+}
+
+/// Brigadier's own lines that `search` and `read` find besides the entries, never a hand-off's:
+/// what it told the agent ("[Brigadier: The user pressed Start night …]"), a worker's start, and a
+/// result its parent's wait or next message took, which has no input of its own.
+pub fn noted(item: &Value, at: &str) -> Option<Entry> {
+    let s = |k: &str| item[k].as_str().unwrap_or("");
+    let (who, text) = match (s("kind"), s("event"), s("phase")) {
+        ("input", ..) if s("origin") == "system" && item["control"].is_null() => {
+            (String::new(), s("text").to_string())
+        }
+        ("note", "worker", "started") => {
+            let on = Some(s("on")).filter(|o| !o.is_empty());
+            let on = on.map_or(String::new(), |o| format!(" on {o}"));
+            (s("id").to_string(), format!("started: {}{on}", s("title")))
+        }
+        // `finished:<wid>[:merged=<into>][:open|:wakes]`
+        ("note", "worker", "result") => {
+            let mut said = s("result").split(':');
+            let (how, wid) = (said.next()?, said.next()?);
+            if how == "asks" {
+                return None;
+            }
+            let merge = said.find_map(|p| p.split_once('='));
+            let merge = merge.map_or(String::new(), |(m, into)| format!(", {m} into {into}"));
+            let took = if item["took"] == true {
+                "; your wait took its result"
+            } else {
+                ""
+            };
+            (wid.to_string(), format!("{how}{merge}{took}"))
+        }
+        _ => return None,
+    };
+    (!text.trim().is_empty()).then(|| Entry {
+        at: at.to_string(),
+        from: "brigadier",
+        who,
+        text,
+        files: vec![],
+        ts: item["ts"].as_u64().unwrap_or(0),
+        sent: vec![],
+        out: String::new(),
+        answer: false,
+    })
+}
+
+/// What `search` and `read` find under a reference: an entry, else Brigadier's own line.
+pub fn found(item: &Value, at: String) -> Option<Entry> {
+    noted(item, &at).or_else(|| entry(item, at))
 }
 
 /// An own log item's reference: its frame.
@@ -255,23 +305,23 @@ pub fn summary(item: &Value, on: &mut bool) -> bool {
     was
 }
 
-/// A fork's inherited copy as entries, by line; none for any other session.
+/// A fork's inherited copy as entries and Brigadier's own lines, by line; none for any other session.
 pub fn inherited(dir: &Path) -> Vec<Entry> {
     let text = std::fs::read_to_string(dir.join("inherited.jsonl")).unwrap_or_default();
     let mut on = false;
     (text.lines().enumerate())
         .filter_map(|(n, l)| Some((n, serde_json::from_str::<Value>(l).ok()?)))
         .filter(|(_, item)| !summary(item, &mut on))
-        .filter_map(|(n, item)| entry(&item, format!("i{n}")))
+        .filter_map(|(n, item)| found(&item, format!("i{n}")))
         .collect()
 }
 
-/// The whole archive, oldest first: the inherited copy, then what still stands of its own log.
+/// The whole archive with Brigadier's own lines, oldest first: the inherited copy, then what still stands of its own log.
 pub fn read(dir: &Path) -> io::Result<Vec<Entry>> {
     let (mut all, mut on) = (vec![], false);
     each(dir, |item, at| {
         if !summary(item, &mut on) {
-            all.extend(entry(item, at));
+            all.extend(found(item, at));
         }
     })?;
     Ok(all)

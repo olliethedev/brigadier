@@ -198,6 +198,7 @@ fn raw(data: &Path, me: &str, id: &str, at: &str) -> Value {
             "failed" => s("message").to_string(),
             _ if item["event"] == "summary" => s("text").to_string(),
             _ if let Some(d) = core::archive::decision(item) => d,
+            _ if let Some(e) = core::archive::noted(item, at) => e.text,
             // Only the kinds a read shows: no other record leaves its log, as a launch's argv may
             // hold an MCP server's credentials: no command prints a secret [D2026].
             _ => continue,

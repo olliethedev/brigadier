@@ -172,9 +172,6 @@ pub fn start(
     if let Some(rv) = &review {
         super::review::marked(data, rv, &r.wid);
     }
-    let note = json!({"event": "worker", "phase": "started", "id": r.wid, "title": r.title});
-    let _ = owner::call(data, me, json!({"op": "note", "data": note}));
-    begin(data, me, &r.wid);
     let (backend, model, effort) = (&r.backend, &r.model, &r.effort);
     let mut ran = r.pick.clone();
     (ran["agent"], ran["model"]) = (json!(backend), json!(model));
@@ -184,6 +181,9 @@ pub fn start(
         let ran = [Some(backend.as_str()), model.as_deref(), effort.as_deref()];
         ran.into_iter().flatten().collect::<Vec<_>>().join(" · ")
     });
+    let note = json!({"event": "worker", "phase": "started", "id": r.wid, "title": r.title, "on": receipt});
+    let _ = owner::call(data, me, json!({"op": "note", "data": note}));
+    begin(data, me, &r.wid);
     let into = r.project.is_none().then(|| edits(data, &r.root)).flatten();
     let place = match (&base, &into) {
         (Some(b), _) => format!("in its own worktree off {b}"),

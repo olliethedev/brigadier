@@ -55,7 +55,7 @@ pub(super) fn fold_into(
     let folded = core::fold_from(dir, Folded::clone(&e.done), |item| {
         rewound |= item["kind"] == "note" && item["event"] == "rewound";
         let skip = core::archive::summary(item, &mut summary);
-        let entry = core::archive::entry(item, core::archive::at(item));
+        let entry = core::archive::found(item, core::archive::at(item));
         if let Some(entry) = entry.filter(|_| !skip && stored.is_ok()) {
             if entry.from == "user" && title.is_empty() {
                 title = crate::title::from(&entry.text);
