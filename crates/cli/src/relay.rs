@@ -330,7 +330,7 @@ fn search(
     if from.as_deref().is_some_and(|f| !senders.contains(&f)) {
         return json!({"ok": false, "error": format!("--from takes one of {}.", senders.join(", "))});
     }
-    let hits = match crate::index::find(
+    let (hits, closest) = match crate::index::find(
         data,
         words,
         within.as_deref(),
@@ -354,26 +354,8 @@ fn search(
                 "line": h["snippet"], "files": h["files"]})
         })
         .collect();
-    let text: String = match list.is_empty() {
-        true => "Nothing holds every word in one message. Try fewer words.\n".into(),
-        false => (list.iter())
-            .map(|h| {
-                let s = |k: &str| h[k].as_str().unwrap_or("").to_string();
-                let line = match (s("line"), s("files")) {
-                    (l, f) if l.is_empty() => f,
-                    (l, _) => l,
-                };
-                let age = crate::agent::ago(h["ts"].as_u64().unwrap_or(0));
-                format!(
-                    "{} · {} · {age} · {}\n  {line}\n",
-                    s("ref"),
-                    s("from"),
-                    s("title")
-                )
-            })
-            .collect(),
-    };
-    json!({"ok": true, "found": list, "text": text})
+    let text = crate::index::listed(&list, closest);
+    json!({"ok": true, "found": list, "closest": closest, "text": text})
 }
 
 /// An archive entry's sender as `read` names it.
