@@ -34,7 +34,7 @@ const ARCHIVED: &str = "archived";
 const WITH: &str = "archived-with";
 
 /// What says a worktree's setup ran: without them it runs again before the next turn [D263].
-const SETUP: [&str; 3] = ["setup.started", "setup.exit", "setup.log"];
+const SETUP: [&str; 6] = crate::worktrees::SCRIPT_FILES;
 
 fn intent(dir: &Path) -> Option<Value> {
     serde_json::from_slice(&fs::read(dir.join(INTENT)).ok()?).ok()
@@ -181,7 +181,12 @@ fn finish_archive(spec: &Spec) -> io::Result<()> {
             worktrees::checkpoint(rec)
         })
     };
+    // Before any work is kept: a process the user runs in it keeps the folder, and all of it.
+    let going: Vec<&Path> = (holder.iter().map(PathBuf::as_path))
+        .chain((claims.iter().map(|(_, rec)| rec.as_path())).filter(|rec| ours(rec)))
+        .collect();
     let freed = crate::background::end_left(dir)
+        .and_then(|()| worktrees::busy::in_use(dir, &going, "archive"))
         .and_then(|()| kept())
         .and_then(|()| holder.as_deref().map_or(Ok(()), worktrees::free))
         .and_then(|()| {
@@ -282,6 +287,13 @@ pub fn busy(f: &Fold, live: &Live) -> bool {
     }
 }
 
+/// Why deleting the session now would remove a worktree from under a process it didn't start.
+pub fn delete_blocked(spec: &Spec) -> io::Result<()> {
+    let going = hand::going(spec);
+    let going: Vec<&Path> = going.iter().map(PathBuf::as_path).collect();
+    worktrees::busy::in_use(&spec.dir, &going, "delete")
+}
+
 /// Removes the session folder and every recorded path outside it, the branches too that `chosen`
 /// says, or that all landed. Anything left keeps the folder and its record, so the daemon's next
 /// start tries again with the same choice; the reply says what stayed.
@@ -307,6 +319,11 @@ pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
     if crate::rewind::pending(dir) {
         return json!({"ok": false, "swept": 0, "removed": [],
             "left": ["A rewind of this session hasn't finished."], "kept_branches": []});
+    }
+    // Before anything is recorded or handed on: the session stays as it was.
+    if let Err(e) = delete_blocked(spec) {
+        return json!({"ok": false, "swept": 0, "removed": [], "left": [e.to_string()],
+            "kept_branches": []});
     }
     let mut cut = intent(dir)
         .filter(|i| i["op"] == "delete")

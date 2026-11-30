@@ -1,10 +1,12 @@
 //! Land's part of a session's record [D1028, D1049]: its last landing into the base, which goes
 //! wherever the record goes [D1082], and whether the branch still holds work that never landed.
 
-use super::{git, has_branch, live, read, write};
+use super::{GIT_SECS, command, git, has_branch, live, read, setup, write};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 /// A landing into the base [D1028, D1049]: the session's HEAD it landed and the commit that
 /// landed it, so a squashed branch counts as landed while that commit is in the base and the
@@ -175,7 +177,8 @@ fn base_ref(repo: &Path, base: &str) -> Option<String> {
         .or_else(|| oid(base).then(|| base.into()))
 }
 
-/// The ref `at` (a branch's, or a freed one's) is in `base`, by ancestry or a landing that still holds.
+/// The ref `at` (a branch's, or a freed one's) is in `base`, by ancestry, a landing that still
+/// holds, or the base holding all its changes.
 pub(super) fn in_base(repo: &Path, base: &str, at: &str, landing: Option<&Landing>) -> bool {
     let Some(base) = base_ref(repo, base) else {
         return false;
@@ -184,4 +187,54 @@ pub(super) fn in_base(repo: &Path, base: &str, at: &str, landing: Option<&Landin
         || landing.is_some_and(|l| {
             git(repo, &["rev-parse", at]).is_ok_and(|tip| landed(repo, &base, &tip, l))
         })
+        || holds(repo, &base, at)
+}
+
+/// Whether `base` already holds all of `at`'s changes, however they got there (a squash, rebase or
+/// cherry-picks done outside Brigadier): merging it in changes nothing. Equal patches alone aren't
+/// enough: a clean merge that still changes the base brings back work it lacks (one it reverted,
+/// or a merge commit's own). A conflict, or anything git can't answer, counts as not held
+/// [D181, D1049]. An answer is kept by both commits and the repository's shallow boundary.
+fn holds(repo: &Path, base: &str, at: &str) -> bool {
+    type Key = (String, String, String);
+    static KEPT: Mutex<Option<HashMap<Key, bool>>> = Mutex::new(None);
+    let (b, t) = (format!("{base}^{{commit}}"), format!("{at}^{{commit}}"));
+    let tree = format!("{base}^{{tree}}");
+    let Ok(ids) = git(repo, &["rev-parse", "--git-common-dir", &b, &t, &tree]) else {
+        return false;
+    };
+    let [common, b, t, tree] = ids.lines().collect::<Vec<_>>()[..] else {
+        return false;
+    };
+    // A fetch that deepens or shallows history moves the merge base under the same commits.
+    let shallow = std::fs::read_to_string(repo.join(common).join("shallow")).unwrap_or_default();
+    let key = (b.to_string(), t.to_string(), shallow);
+    let kept = || KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(&held) = kept().as_ref().and_then(|k| k.get(&key)) {
+        return held;
+    }
+    // One git couldn't answer is asked again next time.
+    let Some(held) = same_tree(repo, b, t, tree) else {
+        return false;
+    };
+    let mut kept = kept();
+    let kept = kept.get_or_insert_with(HashMap::new);
+    if kept.len() >= 1024 {
+        kept.clear();
+    }
+    kept.insert(key, held);
+    held
+}
+
+/// Whether merging `tip` into `base` leaves the base's own tree; a conflict is no. None when git
+/// can't answer.
+fn same_tree(repo: &Path, base: &str, tip: &str, tree: &str) -> Option<bool> {
+    let mut merge = command(repo);
+    merge.args(["merge-tree", "--write-tree", base, tip]);
+    let out = setup::run(&mut merge, GIT_SECS).ok()?;
+    match out.status.code() {
+        Some(0) => Some(String::from_utf8_lossy(&out.stdout).lines().next() == Some(tree)),
+        Some(1) => Some(false),
+        _ => None,
+    }
 }

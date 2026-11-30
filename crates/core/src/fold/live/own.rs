@@ -76,3 +76,34 @@ pub(super) fn runs(argv: &[String], line: &[String]) -> bool {
     let title = std::iter::once("npm exec").chain(args[at..].iter().map(String::as_str));
     direct || (base(program) == "npx" && argv[..] == [title.collect::<Vec<_>>().join(" ")])
 }
+
+/// What runs under the agent `child` but its CLI and Brigadier's own MCP server: its other MCP
+/// servers, a helper of its CLI's, a tool. Its stop ends them all, and what they held in memory.
+/// Brigadier's own is the very line its agent was given, the program beside this one by its path
+/// (the fake agent's stand-in too); where pipes can't be told apart, only the CLI itself is its.
+pub fn beside(all: &[procs::Proc], child: i32) -> usize {
+    let cli = server(all, child);
+    let cli = cli
+        .into_iter()
+        .filter(|&pid| procs::STDIO_KNOWN || all.iter().any(|p| p.pid == pid && p.ppid == child));
+    let at = |name: &str| brigadier_frames::beside(name);
+    let own = |p: &procs::Proc| {
+        let argv = procs::args(p.pid).map(|a| a.0).unwrap_or_default();
+        match &argv[..] {
+            [exe, word] => Path::new(exe) == at("brigadier") && word == "mcp-server",
+            [exe, b, word] => {
+                Path::new(exe) == at("brigadier-fake") && b == "brigadier" && word == "mcp-server"
+            }
+            _ => false,
+        }
+    };
+    let below = procs::descendants(all, child);
+    let mut skip: BTreeSet<i32> = cli.collect();
+    for p in below.iter().filter(|p| own(p)) {
+        skip.insert(p.pid);
+        skip.extend(procs::descendants(all, p.pid).iter().map(|d| d.pid));
+    }
+    (below.iter())
+        .filter(|p| !p.zombie && !skip.contains(&p.pid))
+        .count()
+}

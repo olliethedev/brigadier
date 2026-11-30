@@ -3,7 +3,7 @@
 //! [D166, D202, D211]. `worktree.json` records each owned piece for rollback and delete [D35, D181].
 
 use crate::adapters::setup;
-pub use crate::worktree_setup::{Startup, setup_state, wrap};
+pub use crate::worktree_setup::{SCRIPT_FILES, Startup, setup_state, wrap};
 use crate::{Spec, ids, projects, session_dir, write_atomic};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
@@ -11,6 +11,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+pub mod adopt;
 mod branch;
 mod copy;
 use branch::has_branch;
@@ -26,13 +27,13 @@ mod kept;
 mod made;
 use kept::keeps;
 pub use kept::kept;
+pub mod busy;
 pub(crate) mod landing;
 pub mod lost;
 mod missing;
 mod modes;
 use missing::{drop_aside, live, registration, set_aside};
 pub mod names;
-use copy::include;
 pub use hand::{RETAINED, folder, handover};
 pub use landing::{
     Landing, Lands, external_landing, landed, lands, merged, own_unlanded, unlanded,
@@ -320,7 +321,7 @@ fn make(
     if owned.admin.is_none() {
         return err("Git did not report the worktree's registration.".into());
     }
-    include(repo, path, picks)
+    copy::include(repo, path, picks)
 }
 
 /// Removes the worktree and its registration, by their recorded paths only.
@@ -363,14 +364,14 @@ pub fn free(dir: &Path) -> io::Result<()> {
     let Some(owned) = read(dir)? else {
         return Ok(());
     };
-    // One a free cut short set aside, before a restore made the worktree again.
-    drop_aside(dir, &owned)?;
     if let Some(path) = live(&owned) {
         checkpoint::commit(&owned, path)?;
         modes::keep(dir, path)?;
-        // Whole, in one step: a free cut short then never checkpoints a folder half removed.
-        set_aside(dir, &owned, path)?;
     }
+    // Checked last, counting one that came in meanwhile; then what a free cut short set aside.
+    busy::in_use(dir, &[dir], "try").and_then(|()| drop_aside(dir, &owned))?;
+    // Whole, in one step: a free cut short then never checkpoints a folder half removed.
+    live(&owned).map_or(Ok(()), |path| set_aside(dir, &owned, path))?;
     unregister(&owned)?;
     drop_aside(dir, &owned)
 }
@@ -464,7 +465,7 @@ pub fn restore(dir: &Path, picks: &[String]) -> io::Result<()> {
     )
     .ok();
     let made = write(dir, &owned)
-        .and_then(|()| include(&repo, Path::new(&path), picks))
+        .and_then(|()| copy::include(&repo, Path::new(&path), picks))
         .and_then(|()| modes::put(dir, Path::new(&path)));
     if let Err(e) = made {
         let step = crate::worktree_setup::finish(dir, Some(e.to_string()));
