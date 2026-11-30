@@ -15,6 +15,7 @@ mod open;
 mod pointers;
 mod records;
 mod room;
+pub use open::{Standing, workers};
 pub use room::remember;
 mod skills;
 mod text;
