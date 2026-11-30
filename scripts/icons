@@ -16,7 +16,7 @@ const SMALL_MAX = 48;
 
 // Runs in the page: the master scaled to `size`, and for small sizes its mark painted over and drawn on whole pixels.
 function draw(master, size, small) {
-  // The mark's place on the master, as measured: a 256-unit grid 326 px wide round (256, 246) of 512, on a #181818 tile,
+  // The mark's place on the master, as measured: a 256-unit grid 326 px wide round (256, 246) of 512, on a #000 tile,
   // in #f2f5ff.
   const BOX = 326 / 512;
   const CX = 256 / 512;
@@ -39,7 +39,7 @@ function draw(master, size, small) {
         const mark = Math.round((size * SMALL_BOX) / 2) * 2;
         const left = Math.round(size * CX - mark / 2);
         const top = Math.round(size * CY - mark / 2);
-        g.fillStyle = "#181818";
+        g.fillStyle = "#000";
         g.fillRect(Math.floor(size * (CX - BOX / 2)) - 1, Math.floor(size * (CY - BOX / 2)) - 1, Math.ceil(size * BOX) + 2, Math.ceil(size * BOX) + 2);
         g.fillStyle = "#f2f5ff";
         // SmallCut in mark.tsx, on `mark` pixels: every stripe and gap a whole pixel, the middle one two, round a core.
