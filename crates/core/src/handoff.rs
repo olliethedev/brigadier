@@ -342,7 +342,7 @@ pub fn build(
         format!("`brigadier read {id}#{} --to {}`", a.at, b.at)
     });
     // Kept in the small hand-off too: its 2,000 bytes are the only record of what still runs.
-    let open = open::items(spec, &p.entries);
+    let open = open::items(spec, f, &p.entries, p.end);
     if !open.is_empty() {
         out += &format!("\n## Open\n{open}");
     }

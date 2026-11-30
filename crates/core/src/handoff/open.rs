@@ -1,8 +1,10 @@
-//! What a hand-off lists as open: workers not yet reported back, the user's `!` commands still running.
+//! What a hand-off lists as open: workers not yet reported back, the user's `!` commands and the
+//! session's background jobs still running.
 
-use super::{OPEN, fill, head};
-use crate::Spec;
+use super::{OPEN, fill, head, text::clock};
 use crate::archive::Entry;
+use crate::{Spec, fold};
+use brigadier_frames::procs;
 use serde_json::Value;
 use std::path::Path;
 
@@ -78,7 +80,11 @@ pub fn workers(dir: &Path, entries: &[Entry]) -> Vec<(String, String, Standing)>
         .collect()
 }
 
-pub(super) fn items(spec: &Spec, entries: &[Entry]) -> String {
+/// The most background jobs listed one by one; the rest are counted.
+const JOBS: usize = 5;
+
+/// `end`: the newest record's time, against which a job's start reads as another day's.
+pub(super) fn items(spec: &Spec, f: &fold::Fold, entries: &[Entry], end: u64) -> String {
     // Open items: workers started and not yet reported back.
     let open = workers(&spec.dir, entries).into_iter().filter_map(|(wid, title, s)| match s {
         Standing::Working => Some(format!(
@@ -98,6 +104,48 @@ pub(super) fn items(spec: &Spec, entries: &[Entry]) -> String {
         let (line, cmd) = (head(mark.strip_prefix('!')?, 300), c.file_name());
         Some(format!("- `{line}`, which the user ran with `!`, is still running; you'll hear when it ends (`brigadier terminal read {}`)\n", cmd.to_string_lossy()))
     });
-    let open = open.chain(commands);
+    // And what its turns started in the background and left running [A-3].
+    // A child still running is replaced, which ends its process groups (Runner::stop "handoff"):
+    // only what left them, as a daemon does, outlives the hand-off.
+    let all = procs::all();
+    let alive = (f.child.as_ref())
+        .is_some_and(|c| !c.exited && procs::same_in(&all, c.pid, c.start_us).is_some());
+    let ends: Vec<i32> = (fold::live_groups(f, &all).iter())
+        .filter(|_| alive)
+        .map(|g| g.0)
+        .collect();
+    let ending = |p: &procs::Proc| ends.contains(&p.pgid);
+    // (label, pid, start) of each job that outlives it, and in a job whose root ends, the topmost
+    // of what it started in a group of its own.
+    let mut left: Vec<(String, i32, u64)> = vec![];
+    for j in fold::live(f, fold::Owner::Alive, &spec.dir, &all).left {
+        let root = (all.iter()).find(|p| (p.pid, p.start_us) == (j.pid, j.start_us));
+        if !root.is_some_and(ending) {
+            left.push((j.label, j.pid, j.start_us));
+            continue;
+        }
+        let tree = procs::descendants(&all, j.pid);
+        let gone: Vec<i32> = (tree.iter()).filter(|p| ending(p)).map(|p| p.pid).collect();
+        for p in tree
+            .iter()
+            .filter(|p| !ending(p) && (p.ppid == j.pid || gone.contains(&p.ppid)))
+        {
+            let argv = procs::args(p.pid)
+                .map(|a| a.0.join(" "))
+                .unwrap_or_default();
+            left.push((argv, p.pid, p.start_us));
+        }
+    }
+    let jobs = left.iter().take(JOBS).map(|(label, pid, start)| {
+        let (label, at) = (head(label.lines().next().unwrap_or(""), 200), procs::wall_us(*start) / 1000);
+        format!("- `{label}` (pid {pid}), which this session started in the background at {}, is still running\n", clock(at, end))
+    });
+    let more = (left.len() > JOBS).then(|| {
+        format!(
+            "({} more still running in the background)\n",
+            left.len() - JOBS
+        )
+    });
+    let open = open.chain(commands).chain(jobs).chain(more);
     fill(open, OPEN, "`brigadier sessions` lists them")
 }
