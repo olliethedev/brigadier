@@ -253,6 +253,15 @@ pub(super) fn pick(data: &Path, wid: &str, note: &str) -> io::Result<Value> {
             .unwrap_or("");
         return no("failed", &format!("Couldn't send the pick: {why}"));
     }
+    // The lead hears of it quietly, with its next input: else it tells the user it waits on a pick.
+    if to == wid {
+        let title = m["title"].as_str().unwrap_or("");
+        let text = format!(
+            "The user picked variant {letter} ({name}) of the mockup {title}; worker {wid} builds it, and its result comes to you once it's built. Nothing for you to do."
+        );
+        let key = format!("mockup-picked-{letter}-{round}");
+        let _ = workers::told_notice(data, &link.parent, wid, &key, &text);
+    }
     // Every variant knows the pick: the others take no more notes.
     for w in &all {
         let mut v = if w == wid {
