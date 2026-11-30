@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
 import { CopyButton } from "../components/copy-button";
@@ -82,10 +82,11 @@ export function useAgentSetup(list: Agent[] | undefined, online: boolean) {
  * nothing here names a provider. Continue needs one agent with a model to pick.
  */
 /**
- * Each agent that answered its test prompt, as it stood then: kept for the rest of onboarding, so Back then Continue
- * doesn't ask it again; a new install, sign-in or account asks again [D626].
+ * Each agent's test prompt and its answer, by how it stood when asked: kept for the rest of onboarding, so Back then
+ * Continue doesn't ask it again; a new install, sign-in or account asks again [D626].
  */
-const passed = new Map<string, string>();
+type Answer = { passed: boolean; reason?: unknown; login?: unknown };
+const asked = new Map<string, { standing: string; answer: Promise<Answer> }>();
 const standing = (agent: Agent) => JSON.stringify([agent.path, agent.version, agent.signed_in, agent.how, agent.plan, agent.logins]);
 
 export function AgentsStep({ onBack, onContinue }: { onBack: () => void; onContinue: () => void }) {
@@ -95,8 +96,10 @@ export function AgentsStep({ onBack, onContinue }: { onBack: () => void; onConti
   const [order, setOrder] = useState<string[] | null>(null);
   const online = Boolean(daemon);
   const { starting, failed, begin, close } = useAgentSetup(list, online);
-  // Continue's test prompt [D617]: out now, answered, and each that didn't answer, which stays until it's signed in again.
+  // The test prompt [D617]: out now, Continue waiting on it, and each that didn't answer, which stays until it's
+  // signed in again or retried.
   const [testing, setTesting] = useState<ReadonlySet<string>>(new Set());
+  const [waiting, setWaiting] = useState(false);
   const [untested, setUntested] = useState<Record<string, TestFailure>>({});
   // An install started here goes on to its sign-in by itself once it has ended and closed [D616].
   const [thenSignIn, setThenSignIn] = useState<ReadonlySet<string>>(new Set());
@@ -119,7 +122,15 @@ export function AgentsStep({ onBack, onContinue }: { onBack: () => void; onConti
   const allChecked = list !== undefined && agents.every((agent) => stateOf(agent) !== "checking");
   if (allChecked && order === null) setOrder(agents.toSorted((a, b) => RANK[stateOf(a)] - RANK[stateOf(b)]).map((agent) => agent.name));
   const sorted = order ? agents.toSorted((a, b) => order.indexOf(a.name) - order.indexOf(b.name)) : agents;
-  const ready = agents.filter((agent) => agent.models?.length && !untested[agent.name]);
+  // Counted as its card reads: one signing in, installing or failed isn't Connected.
+  const running = agents.filter((agent) => starting[agent.name] || agent.setup?.running);
+  // A run still going when the step is left (Back) is cancelled, never left behind on a step not shown.
+  const left = useRef<string[]>([]);
+  left.current = running.map((agent) => agent.name);
+  // One still starting is closed once its start has answered, as a close before then finds nothing.
+  const closeOnce = (name: string) => (startingRuns.get()[name] ? setTimeout(closeOnce, 200, name) : void close(name));
+  useEffect(() => () => left.current.forEach(closeOnce), []);
+  const ready = agents.filter((agent) => agent.models?.length && !untested[agent.name] && !failed[agent.name] && !running.includes(agent));
 
   useEffect(() => {
     for (const agent of agents) {
@@ -130,35 +141,54 @@ export function AgentsStep({ onBack, onContinue }: { onBack: () => void; onConti
     }
   }, [list, thenSignIn]);
 
-  const act = (agent: Agent, action: "install" | "sign-in") => {
+  const forget = (agent: Agent) => {
     setUntested(({ [agent.name]: _, ...rest }) => rest);
-    passed.delete(agent.name);
+    asked.delete(agent.name);
+  };
+
+  const act = (agent: Agent, action: "install" | "sign-in") => {
+    forget(agent);
     if (action === "install") setThenSignIn((names) => new Set(names).add(agent.name));
     void begin(agent, action);
   };
 
-  // Every ready agent not yet answered is asked at once; all answered goes on, else their cards say why, and Continue
-  // again goes on with those that did.
+  // Its test prompt, once for how it stands now; one that didn't answer says why on its card, this step drawn again too.
+  const ask = (agent: Agent) => {
+    const now = standing(agent);
+    const was = asked.get(agent.name);
+    if (was?.standing !== now) {
+      // After any test of it still out: both use its one test folder.
+      const answer: Promise<Answer> = (was?.answer ?? Promise.resolve())
+        .then(() => run(["agents", "test", agent.name]))
+        .then(
+        (reply) => reply as Answer,
+        (cause) => ({ passed: false, reason: errorText(cause), login: null }),
+      );
+      asked.set(agent.name, { standing: now, answer });
+    }
+    const { answer } = asked.get(agent.name)!;
+    setTesting((names) => new Set(names).add(agent.name));
+    void answer.then((reply) => {
+      setTesting((names) => new Set([...names].filter((name) => name !== agent.name)));
+      if (!reply.passed && asked.get(agent.name)?.answer === answer)
+        setUntested((all) => ({ ...all, [agent.name]: { label: agent.label, reason: String(reply.reason ?? ""), login: (reply.login as string | null) ?? null } }));
+    });
+    return answer;
+  };
+
+  // Each agent is asked as soon as it reads Connected, so Continue seldom waits on it; never during its sign-in.
+  const readyKey = ready.map((agent) => `${agent.name}:${standing(agent)}`).join(" ");
+  useEffect(() => {
+    if (online) for (const agent of ready) void ask(agent);
+    // readyKey names exactly what ready holds.
+  }, [readyKey, online]);
+
+  // All answered goes on, else their cards say why, and Continue again goes on with those that did.
   const testThenContinue = async () => {
-    const asked = ready.filter((agent) => passed.get(agent.name) !== standing(agent));
-    if (!asked.length) return onContinue();
-    setTesting(new Set(asked.map((agent) => agent.name)));
-    const answers = await Promise.all(
-      asked.map((agent) =>
-        run(["agents", "test", agent.name]).then(
-          (reply) => ({ agent, reply }),
-          (cause) => ({ agent, reply: { passed: false, reason: errorText(cause), login: null } }),
-        ),
-      ),
-    );
-    setTesting(new Set());
-    const failures = answers.filter(({ reply }) => !reply.passed);
-    for (const { agent, reply } of answers) if (reply.passed) passed.set(agent.name, standing(agent));
-    setUntested((all) => ({
-      ...all,
-      ...Object.fromEntries(failures.map(({ agent, reply }) => [agent.name, { label: agent.label, reason: String(reply.reason ?? ""), login: (reply.login as string | null) ?? null }])),
-    }));
-    if (!failures.length) onContinue();
+    setWaiting(true);
+    const answers = await Promise.all(ready.map(ask));
+    setWaiting(false);
+    if (answers.every((reply) => reply.passed)) onContinue();
   };
 
   const description =
@@ -171,7 +201,7 @@ export function AgentsStep({ onBack, onContinue }: { onBack: () => void; onConti
   return (
     <div className="onboarding-step flex min-h-0 flex-1 flex-col">
       <StepHeader title="Connect your agents" description={description} />
-      <div className="mt-12 min-h-0 flex-1 overflow-y-auto px-6 pb-6">
+      <div className="scroll-gutter-both mt-12 min-h-0 flex-1 overflow-y-auto px-6 pb-6">
         <div className="mx-auto flex w-full max-w-onboarding flex-col gap-3">
           {!online && <p className="text-sm text-muted-foreground">Daemon not reachable · reconnecting…</p>}
           {error && (
@@ -193,11 +223,12 @@ export function AgentsStep({ onBack, onContinue }: { onBack: () => void; onConti
                   online={online}
                   starting={Boolean(agent && starting[agent.name])}
                   retrying={Boolean(agent && checking.has(agent.name))}
-                  failed={failed[agent.name] ?? untested[agent.name]?.reason}
-                  testing={testing.has(agent.name)}
+                  failed={failed[agent.name] ?? (untested[agent.name] && "Didn't answer its test prompt")}
+                  testing={waiting && testing.has(agent.name)}
                   onAction={(action) => act(agent, action)}
                   onCancel={() => agent && void close(agent.name)}
                   onRetry={() => agent && void checkOne(agent.name)}
+                  onRetest={untested[agent.name] && !untested[agent.name].login ? () => forget(agent) : undefined}
                 />
               ))}
             </ul>
@@ -208,8 +239,8 @@ export function AgentsStep({ onBack, onContinue }: { onBack: () => void; onConti
       </div>
       <StepFooter
         onBack={onBack}
-        count={testing.size ? "Sending a test prompt…" : list && `${ready.length} of ${agents.length} connected`}
-        primary={{ label: "Continue", onClick: () => void testThenContinue(), busy: testing.size > 0, disabled: ready.length === 0 }}
+        count={waiting ? "Sending a test prompt…" : list && `${ready.length} of ${agents.length} connected`}
+        primary={{ label: "Continue", onClick: () => void testThenContinue(), busy: waiting, disabled: ready.length === 0 || running.length > 0 }}
       />
     </div>
   );
@@ -222,7 +253,7 @@ export const CARD_BUTTON = cx(PILL, "gap-1.75 border border-border bg-background
  * An agent's card, our shape [D616]: its mark at the top, then its name (with its docs) over how it
  * stands, and the one thing it needs next. Installed, it takes its own surface, by the name its adapter gives.
  */
-export function AgentCard({ agent, online, starting, retrying, failed, testing = false, onAction, onCancel, onRetry }: {
+export function AgentCard({ agent, online, starting, retrying, failed, testing = false, onAction, onCancel, onRetry, onRetest }: {
   agent: Agent | undefined;
   online: boolean;
   starting: boolean;
@@ -233,6 +264,8 @@ export function AgentCard({ agent, online, starting, retrying, failed, testing =
   onAction: (action: "install" | "sign-in") => void;
   onCancel: () => void;
   onRetry: () => void;
+  /** Its test prompt failed other than by its sign-in: Retry asks it again. */
+  onRetest?: () => void;
 }) {
   const state = stateOf(agent);
   const setup = agent?.setup;
@@ -334,8 +367,8 @@ export function AgentCard({ agent, online, starting, retrying, failed, testing =
               </span>
             </span>
           </Button>
-        ) : state === "error" ? (
-          <Button variant={null} size={null} className={CARD_BUTTON} disabled={!online || retrying} onClick={onRetry}>
+        ) : state === "error" || onRetest ? (
+          <Button variant={null} size={null} className={CARD_BUTTON} disabled={!online || retrying} onClick={onRetest ?? onRetry}>
             {retrying && <Spinner className="size-icon-md animate-spin" />}
             Retry
           </Button>
@@ -367,7 +400,7 @@ function TestFailed({ failures }: { failures: TestFailure[] }) {
           <Warning className="mt-0.5 size-icon-md shrink-0 text-destructive" />
           <div className="flex min-w-0 flex-col gap-2">
             <p className="font-medium">{failure.label} didn't answer its test prompt</p>
-            <p className="font-mono text-xs break-words text-muted-foreground">{failure.reason}</p>
+            <p className="text-xs break-words text-muted-foreground">{failure.reason}</p>
             {failure.login && (
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 Sign in again on its card, or run this in a terminal:
