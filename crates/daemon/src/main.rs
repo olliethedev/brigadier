@@ -325,6 +325,7 @@ fn replace_older(data: &Path, awake: &mut awake::Awake) -> io::Result<bool> {
         return Ok(false);
     };
     if !install::outdated(pid, build) {
+        install::stays(data, pid, build);
         return Ok(false);
     }
     // The old one may hold the Mac awake: hold first, until this one's first pass decides.
