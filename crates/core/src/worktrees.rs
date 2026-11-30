@@ -20,7 +20,7 @@ mod branches;
 mod checkpoint;
 mod freed;
 pub use branches::{drop_branches, put_branches};
-pub use freed::shed;
+pub use freed::{free, free_anyway, shed};
 mod hand;
 pub mod inner;
 mod kept;
@@ -355,25 +355,6 @@ fn undo(owned: &Owned) -> io::Result<()> {
         git(repo, &["branch", "-D", branch])?;
     }
     Ok(())
-}
-
-/// Frees the session's worktree [D180]: its changes are committed to its branch as a checkpoint
-/// first, and if that fails nothing is removed and the error says why. Then the worktree and its
-/// registration go; the branch and this record stay, for a restore or a delete. Under `lock`.
-pub fn free(dir: &Path) -> io::Result<()> {
-    let Some(owned) = read(dir)? else {
-        return Ok(());
-    };
-    if let Some(path) = live(&owned) {
-        checkpoint::commit(&owned, path)?;
-        modes::keep(dir, path)?;
-    }
-    // Checked last, counting one that came in meanwhile; then what a free cut short set aside.
-    busy::in_use(dir, &[dir], &[], "try").and_then(|()| drop_aside(dir, &owned))?;
-    // Whole, in one step: a free cut short then never checkpoints a folder half removed.
-    live(&owned).map_or(Ok(()), |path| set_aside(dir, &owned, path))?;
-    unregister(&owned)?;
-    drop_aside(dir, &owned)
 }
 
 /// What a free does first: the worktree's changes committed to its branch, or why they couldn't be.

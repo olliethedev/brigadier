@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect } from "react";
+import { useEffect } from "react";
 
 import { ConfirmForm } from "../components/confirm-dialog";
 import { Dialog, DialogContent } from "../components/dialog";
@@ -8,11 +8,10 @@ import { RowAction } from "../components/row-action";
 import { named } from "../components/thread/rewind";
 import { toastManager } from "../components/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { useDaemon } from "../daemon";
 import { Archive } from "../icons";
 import { errorText, run, store } from "../onboarding/api";
 import { keysOf, matches } from "../shortcuts";
-import { ARCHIVE_LOSES, archiveAsk, archivedOf, closed, deleting as underWay, type Lost, lostLead, lostText, unchecked, workingLine } from "../../../shared/session/actions";
+import { archiveAsk, archivedOf, closed, deleting as underWay, type Lost, lostLead, lostText, unchecked } from "../../../shared/session/actions";
 import { archive, restore } from "../sidebar/actions";
 import type { SessionRow } from "../sidebar/words";
 
@@ -127,48 +126,24 @@ function archiveNow(rows: SessionRow[], focus: Element | null, named: string[]) 
   });
 }
 
-const titleOf = (row: SessionRow | undefined) => `“${row?.title || "New session"}”`;
-
-/** What one folder loses for good, in archive's and delete's confirm, or why it couldn't be listed. */
-export function LostLine({ lost, whose, more = "" }: { lost: Lost; whose: string; more?: string }) {
+/** What one folder loses for good, in delete's and Remove project's confirm, or why it couldn't be listed. */
+export function LostLine({ lost, whose }: { lost: Lost; whose: string }) {
   if (lost.error !== undefined) return <ErrorLine error={whose + lostText(lost)} />;
   return (
     <p className="text-xs break-words text-muted-foreground">
       {whose}
-      {lostLead(lost, more)}: <span className="text-foreground">{named(lost.repos ?? lost.files ?? [])}</span>.
+      {lostLead(lost)}: <span className="text-foreground">{named(lost.repos ?? lost.files ?? [])}</span>.
     </p>
   );
 }
 
-/** The lines under a confirm's question, scrolling when there are many. */
-export const ConfirmLines = ({ children }: { children: ReactNode }) => <div className="-m-1 flex max-h-confirm-lines flex-col gap-4 overflow-y-auto p-1 empty:hidden">{children}</div>;
-
-/** Archive's confirm, from Rust's check (proposed words) [D179, D1197]. */
+/** Archive's confirm, from Rust's check: one line, as delete-from-archive's [D47]. */
 export function ArchiveForm({ rows, check, error, onConfirm, onCancel }: { rows: SessionRow[]; check?: ArchiveCheck; error?: string; onConfirm: () => void; onCancel: () => void }) {
-  const one = rows.length === 1;
-  // A worker's loss is named from the rows Rust sends.
-  const all = useDaemon().rows as SessionRow[] | undefined;
-  const byId = (id: string) => rows.find((row) => row.id === id) ?? all?.find((row) => row.id === id);
-  const whose = (ids: string[]) => (one && ids.every((id) => id === rows[0]!.id) ? "" : `${ids.map((id) => titleOf(byId(id))).join(", ")}: `);
-  const words = archiveAsk(rows);
+  const loses = (check?.lost.length ?? 0) > 0;
+  const words = archiveAsk(rows, check?.running.length, loses);
   return (
-    <ConfirmForm
-      title={words.title}
-      description={words.description}
-      confirm={words.confirm}
-      destructive={!!check?.lost.some((each) => each.files)}
-      onConfirm={onConfirm}
-      onCancel={onCancel}
-    >
-      <ConfirmLines>
-        {(check?.running ?? []).map((id) => (
-          <p key={id} className="text-xs text-muted-foreground">
-            {workingLine(one ? undefined : titleOf(byId(id)))}
-          </p>
-        ))}
-        {(check?.lost ?? []).map((each, at) => <LostLine key={at} lost={each} whose={whose(each.ids)} more={ARCHIVE_LOSES} />)}
-        <ErrorLine error={error && unchecked(error)} />
-      </ConfirmLines>
+    <ConfirmForm title={words.title} description={words.description} confirm={words.confirm} destructive={loses} onConfirm={onConfirm} onCancel={onCancel}>
+      <ErrorLine error={error && unchecked(error)} />
     </ConfirmForm>
   );
 }

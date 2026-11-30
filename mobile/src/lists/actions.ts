@@ -3,7 +3,7 @@
 // archived row's Restore and Delete. Delete removes a worktree, so it is signed with Face ID (remote/rows.rs).
 import { ActionSheetIOS, Alert } from "react-native";
 import type { Row } from "../../../app/shared/rows";
-import { ARCHIVE_LOSES, archiveAsk, closed, deleteFailed, type Lost, lostText, sessionActions, unchecked, workingLine } from "../../../app/shared/session/actions";
+import { archiveAsk, closed, deleteFailed, type Lost, sessionActions, unchecked } from "../../../app/shared/session/actions";
 import { failure } from "../../../app/shared/session/run";
 import { store } from "../../../app/shared/store";
 import { forMac } from "../compose/state";
@@ -87,11 +87,10 @@ async function archive(row: Row, mac: string) {
   const running: string[] = check.running ?? [];
   const lost: Lost[] = check.lost ?? [];
   if (check.ok && running.length + lost.length === 0) return go(check.named ?? []);
-  const words = archiveAsk([row]);
-  const lines = check.ok ? [...running.map(() => workingLine()), ...lost.map((each) => lostText(each, ARCHIVE_LOSES))] : [unchecked(failure(check))];
-  Alert.alert(words.title, [words.description, ...lines].join("\n\n"), [
+  const words = archiveAsk([row], running.length, lost.length > 0);
+  Alert.alert(words.title, check.ok ? words.description : `${words.description}\n\n${unchecked(failure(check))}`, [
     { text: "Cancel", style: "cancel" },
-    { text: words.confirm, style: lost.some((each) => each.files) ? "destructive" : "default", onPress: () => go(check.named ?? []) },
+    { text: words.confirm, style: lost.length > 0 ? "destructive" : "default", onPress: () => go(check.named ?? []) },
   ]);
 }
 

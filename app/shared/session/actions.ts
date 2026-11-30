@@ -104,28 +104,30 @@ export const deleting = (row: Pick<Row, "lifecycle">) => row.lifecycle?.op === "
 const titleOf = (row: { title: string }) => `“${row.title || "New session"}”`;
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
-/** Archive's confirm, from Rust's check (proposed words) [D179, D1197]. */
-export const archiveAsk = (rows: { title: string }[]) =>
-  rows.length === 1
-    ? { title: "Archive session?", description: `This archives ${titleOf(rows[0]!)}. Restore brings it back.`, confirm: "Archive" }
-    : { title: `Archive ${rows.length} sessions?`, description: "Restore brings each one back.", confirm: "Archive" };
+/**
+ * Archive's confirm, from Rust's check [D179, D1197]: one line, as delete's [D47]. `running`: the working agents it
+ * stops; `loses`: whether ignored files go for good. A process the user runs in the worktree doesn't stop it.
+ */
+export function archiveAsk(rows: { title: string }[], running = 0, loses = false) {
+  const one = rows.length === 1 ? rows[0]! : null;
+  const stop = running > 0 ? ` ${one ? "Its agent stops." : `${plural(running, "working agent stops", "working agents stop")}.`}` : "";
+  const after = loses ? ` ${one ? "Its" : "Their"} ignored files are deleted for good.` : ` Restore brings ${one ? "it" : "each one"} back.`;
+  return { title: one ? "Archive session?" : `Archive ${rows.length} sessions?`, description: `${one ? `This archives ${titleOf(one)}.` : ""}${stop}${after}`.trim(), confirm: "Archive" };
+}
 export const unchecked = (error: string) => `Couldn't check what archiving loses: ${error}`;
-/** A working agent archive stops; `title` the session's when several are archived. */
-export const workingLine = (title?: string) => (title === undefined ? "Its agent is working and will be stopped." : `${title} is working; its agent will be stopped.`);
 /** Names in a line: five, then how many more. */
 /** Names in a line, the first five and "and N more". */
 export { listed };
 /** Per folder an archive or delete frees, what it loses for good; `repos`, a delete's repositories in it. */
 export type Lost = { ids: string[]; files?: string[]; repos?: string[]; error?: string };
 /** What one folder loses for good, before the names that follow it: a delete's repositories, else its ignored files. */
-export const lostLead = (lost: Pick<Lost, "repos">, more = "") =>
+export const lostLead = (lost: Pick<Lost, "repos">) =>
   lost.repos
     ? `${lost.repos.length === 1 ? "The repository in it is" : `The ${lost.repos.length} repositories in it are`} deleted for good, even if a branch is kept`
-    : `Its ignored files are deleted for good${more}`;
+    : "Its ignored files are deleted for good";
 /** Its whole line, or why it couldn't be listed. */
-export const lostText = (lost: Lost, more = "") =>
-  lost.error !== undefined ? `Couldn't list its ignored files: ${lost.error}` : `${lostLead(lost, more)}: ${listed(lost.repos ?? lost.files ?? [])}.`;
-export const ARCHIVE_LOSES = ", and restore won't bring them back";
+export const lostText = (lost: Lost) =>
+  lost.error !== undefined ? `Couldn't list its ignored files: ${lost.error}` : `${lostLead(lost)}: ${listed(lost.repos ?? lost.files ?? [])}.`;
 
 /**
  * Delete's confirm, for one session or several [D35]: one line. Delete keeps a branch with work that never landed

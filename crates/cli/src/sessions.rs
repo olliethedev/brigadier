@@ -204,10 +204,8 @@ fn archive(
     freed::name(data, id, named)?;
     crate::agent::new::settle(data, id)?;
     // Before its stop: one refused leaves its agent and terminals as they were.
-    let hosts = crate::tabs::terminal::hosts(data, id);
     crate::rewind::settled(data, spec)
         .and_then(|()| core::git::recover::settled(data, id))
-        .and_then(|()| session::archive_blocked(spec, Guard::Named, &hosts))
         .and_then(|()| session::archive(spec, with, Guard::Named, || stop(data, id, "archive")))?;
     // Its finished workers go too; one at work keeps its own, and goes when it finishes.
     let stayed = freed::archive(data, id, true);

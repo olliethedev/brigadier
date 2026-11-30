@@ -165,7 +165,7 @@ fn finish_archive(spec: &Spec) -> io::Result<()> {
     // None: an archive cut short by an older build.
     let guard = intent(dir).and_then(|i| serde_json::from_value(i["guard"].clone()).ok());
     let may = guarded(spec, guard.unwrap_or(Guard::Named));
-    let (holder, going) = going(spec, &others, &may);
+    let holder = going(spec, &others, &may);
     let data = data_of(spec);
     let mut went = false;
     let claims = crate::folder::claims(dir);
@@ -177,12 +177,10 @@ fn finish_archive(spec: &Spec) -> io::Result<()> {
             worktrees::checkpoint(rec)
         })
     };
-    // Before any work is kept: a process the user runs in it keeps the folder, and all of it.
-    let going: Vec<&Path> = going.iter().map(PathBuf::as_path).collect();
+    // A process the session didn't start keeps running where the folder was: the user confirmed it [D47].
     let freed = crate::background::end_left(dir)
-        .and_then(|()| worktrees::busy::in_use(dir, &going, &[], "archive"))
         .and_then(|()| kept())
-        .and_then(|()| holder.as_deref().map_or(Ok(()), worktrees::free))
+        .and_then(|()| holder.as_deref().map_or(Ok(()), worktrees::free_anyway))
         .and_then(|()| {
             claims.iter().try_for_each(|(_, rec)| {
                 let _one = worktrees::lock(rec)?;
@@ -190,7 +188,7 @@ fn finish_archive(spec: &Spec) -> io::Result<()> {
                     return Ok(());
                 }
                 let was = worktrees::present(rec);
-                let freed = worktrees::free(rec);
+                let freed = worktrees::free_anyway(rec);
                 went |= was && !worktrees::present(rec);
                 freed
             })
@@ -281,37 +279,12 @@ pub fn busy(f: &Fold, live: &Live) -> bool {
     }
 }
 
-/// The worktree an archive now frees, its holder's, and with it each claim of its own: another still
-/// working there keeps the folder; the last user archived frees it [D1080]. A folder chat's claims
-/// go too, each as a worktree does, its work kept on its branch [D3105]; one another session works
-/// in ("Existing worktree"), archived too, stays: that session's restore couldn't bring it back.
-fn going(
-    spec: &Spec,
-    others: &[Spec],
-    may: &dyn Fn(&Path) -> bool,
-) -> (Option<PathBuf>, Vec<PathBuf>) {
-    let holder = (!others.iter().any(|o| !o.dir.join(ARCHIVED).exists()))
+/// The worktree an archive now frees, its holder's: another still working there keeps the folder;
+/// the last user archived frees it [D1080].
+fn going(spec: &Spec, others: &[Spec], may: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
+    (!others.iter().any(|o| !o.dir.join(ARCHIVED).exists()))
         .then(|| holder(spec, others))
-        .filter(|rec| may(rec));
-    let data = data_of(spec);
-    let claims = (crate::folder::claims(&spec.dir)
-        .into_iter()
-        .map(|(_, rec)| rec))
-    .filter(|rec| !shared_claim(&data, spec, rec) && may(rec));
-    let going = holder.iter().cloned().chain(claims).collect();
-    (holder, going)
-}
-
-/// Why archiving the session now would remove a worktree from under a process it didn't start:
-/// asked before its stop, so a refusal leaves its agent and `hosts` (`in_use`) running.
-pub fn archive_blocked(spec: &Spec, guard: Guard, hosts: &[PathBuf]) -> io::Result<()> {
-    let (_, going) = going(
-        spec,
-        &share::others(&data_of(spec), spec),
-        &guarded(spec, guard),
-    );
-    let going: Vec<&Path> = going.iter().map(PathBuf::as_path).collect();
-    worktrees::busy::in_use(&spec.dir, &going, hosts, "archive")
+        .filter(|rec| may(rec))
 }
 
 /// Why deleting the session now would remove a worktree from under a process it didn't start.

@@ -1,13 +1,47 @@
 //! An archived session's branch goes once its base holds all of it. A ref of ours keeps its commit,
 //! whatever becomes of the base, so restore makes the same branch again; delete takes the ref.
 
-use super::{Owned, err, git, has_branch, kept, landing, live, read, write};
+use super::{
+    Owned, busy, checkpoint, drop_aside, err, git, has_branch, kept, landing, live, modes,
+};
+use super::{read, set_aside, unregister, write};
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::Path;
 
 /// Where those commits are kept: no name a new session may take.
 pub(super) const REFS: &str = "refs/brigadier/freed/";
+
+/// Frees the session's worktree [D180]: its changes are committed to its branch as a checkpoint
+/// first, and if that fails nothing is removed and the error says why. Then the worktree and its
+/// registration go; the branch and this record stay, for a restore or a delete. Under `lock`.
+pub fn free(dir: &Path) -> io::Result<()> {
+    free_as(dir, true)
+}
+
+/// Archive's free: a process the session didn't start doesn't refuse it, as the user confirmed [D47].
+pub fn free_anyway(dir: &Path) -> io::Result<()> {
+    free_as(dir, false)
+}
+
+fn free_as(dir: &Path, checked: bool) -> io::Result<()> {
+    let Some(owned) = read(dir)? else {
+        return Ok(());
+    };
+    if let Some(path) = live(&owned) {
+        checkpoint::commit(&owned, path)?;
+        modes::keep(dir, path)?;
+    }
+    // Checked last, counting one that came in meanwhile; then what a free cut short set aside.
+    if checked {
+        busy::in_use(dir, &[dir], &[], "try")?;
+    }
+    drop_aside(dir, &owned)?;
+    // Whole, in one step: a free cut short then never checkpoints a folder half removed.
+    live(&owned).map_or(Ok(()), |path| set_aside(dir, &owned, path))?;
+    unregister(&owned)?;
+    drop_aside(dir, &owned)
+}
 
 #[derive(Serialize, Deserialize, Clone)]
 pub(super) struct Freed {

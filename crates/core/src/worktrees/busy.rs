@@ -1,4 +1,4 @@
-//! Who else works in a worktree a session's archive or delete would remove: the user's own shell or
+//! Who else works in a worktree a session's delete or a free would remove: the user's own shell or
 //! dev server, which the folder going breaks [D180].
 
 use std::io;
