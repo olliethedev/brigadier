@@ -11,13 +11,14 @@ use std::io;
 
 pub mod check;
 pub mod estimate;
-mod open;
+pub(crate) mod open;
 mod pointers;
 mod records;
 mod room;
-pub use open::{Standing, workers};
+pub use open::{Standing, settled, workers};
 pub use room::remember;
 mod skills;
+mod state;
 mod text;
 use text::{fill, git, head, tail};
 
@@ -53,6 +54,8 @@ struct Past {
     plan: Option<(String, u64)>,
     /// The newest record's time.
     end: u64,
+    /// Each answer's time, by its reference.
+    answered: std::collections::HashMap<String, u64>,
 }
 
 /// `tails`: a step's output also shows its end, not only its size and reference [D485].
@@ -126,6 +129,7 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
                 if let Some(text) = archive::answer(item) {
                     let by = c["by"].as_str().unwrap_or("").to_string();
                     given.insert(cid("cid"), (at.clone(), text, by, item["ack"] == true));
+                    p.answered.insert(at.clone(), ts);
                     records::took(&mut p.turns, &mut waiting, running, &at);
                 }
             }
@@ -284,6 +288,8 @@ pub fn build(
         );
     }
 
+    out += &state::section(spec, f, &p);
+
     // The old conversation's own summary first, checked; the records after it win [rev 3 §2.5].
     // The small hand-off keeps its heading and reference only [§2.6].
     let summary = p.summary.as_ref().map(|(at, note, ago)| {
@@ -341,12 +347,6 @@ pub fn build(
     let steps = (p.entries.get(at).zip(p.entries.last())).map_or(String::new(), |(a, b)| {
         format!("`brigadier read {id}#{} --to {}`", a.at, b.at)
     });
-    // Kept in the small hand-off too: its 2,000 bytes are the only record of what still runs.
-    let open = open::items(spec, f, &p.entries, p.end);
-    if !open.is_empty() {
-        out += &format!("\n## Open\n{open}");
-    }
-
     // The work's state: branch, uncommitted files, last commits, files this conversation touched.
     let cwd = spec.cwd.as_str();
     let mut work = String::new();
@@ -469,7 +469,7 @@ pub fn build(
         out += "\n## Stopped\nYour lead stopped a turn of yours since the user's last message. A stop isn't a refusal: a step it cut may read as refused or failed above, but it was stopped while it ran, after any approval it had, and may have run in part or in full.\n";
     }
     out += &pointers::section(id, &p);
-    out += &format!("\n## Next\n{step}\n");
+    out += &format!("\n## Next\n{}{step}\n", state::next(spec, &p));
     let room = room::room(spec, f, to, model, pending);
     let less = |n: usize| n.saturating_sub(estimate::tokens(&out));
     let (conv, fits) = records::conversation(id, &p, Some((less(room), less(room / 2))));

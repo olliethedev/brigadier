@@ -1,7 +1,7 @@
-//! What a hand-off lists as open: workers not yet reported back, the user's `!` commands and the
-//! session's background jobs still running.
+//! The session's own workers and where each stands, and what it left running: the user's `!`
+//! commands and its background jobs. The state block reads them [D19].
 
-use super::{OPEN, fill, head, text::clock};
+use super::{head, text::clock};
 use crate::archive::Entry;
 use crate::{Spec, fold};
 use brigadier_frames::procs;
@@ -20,43 +20,79 @@ pub enum Standing {
     Back,
 }
 
-/// The session's own workers (`dir` its folder), each with its title and where it stands; a
-/// worker with no result record is back when `entries` hold its result.
-pub fn workers(dir: &Path, entries: &[Entry]) -> Vec<(String, String, Standing)> {
-    let records: Vec<Value> = (std::fs::read_dir(dir.join("workers")).into_iter())
+/// The session's worker records, oldest first.
+pub(crate) fn records(dir: &Path) -> Vec<Value> {
+    let mut all: Vec<Value> = (std::fs::read_dir(dir.join("workers")).into_iter())
         .flatten()
         .flatten()
         .filter_map(|w| serde_json::from_slice(&std::fs::read(w.path()).ok()?).ok())
         .collect();
-    let results: Vec<(String, Value)> = (std::fs::read_dir(dir.join("results")).into_iter())
+    all.sort_by_key(|r| r["at"].as_u64().unwrap_or(0));
+    all
+}
+
+/// Its workers' result records, by file name.
+pub(crate) fn results(dir: &Path) -> Vec<(String, Value)> {
+    (std::fs::read_dir(dir.join("results")).into_iter())
         .flatten()
         .flatten()
         .filter_map(|f| {
             let r = serde_json::from_slice(&std::fs::read(f.path()).ok()?).ok()?;
             Some((f.file_name().to_string_lossy().into_owned(), r))
         })
-        .collect();
+        .collect()
+}
+
+/// A worker's newest result and its file, not words to or from it while it runs (told, notice).
+/// Its own time: delivery rewrites a record, so its file's is no order (O50).
+pub(crate) fn newest<'a>(results: &'a [(String, Value)], wid: &str) -> Option<&'a (String, Value)> {
+    (results.iter())
+        .filter(|(name, r)| {
+            name.starts_with(&format!("{wid}."))
+                && r["how"]
+                    .as_str()
+                    .is_some_and(|h| !["told", "notice", "shell"].contains(&h))
+        })
+        .max_by_key(|(_, r)| {
+            (
+                r["at"].as_u64().unwrap_or(0),
+                r["end"].as_u64().unwrap_or(0),
+            )
+        })
+}
+
+/// How an input logged under `id` came out, by the session's fold and state; none while open.
+pub fn settled(f: &fold::Fold, id: &str, state: &str) -> Option<&'static str> {
+    let turn = f.turns.iter().find(|t| t.id == id);
+    let last = f.last.as_ref().filter(|l| l["id"] == id);
+    Some(match (turn, last) {
+        (Some(t), _) if t.delivered.is_some() => "delivered",
+        // The agent may have taken it or not: shown, never sent again by itself [D54, D82].
+        (Some(_), _) if matches!(state, "uncertain" | "undelivered") => "uncertain",
+        // The turn before it was cut off: one that carries that on is `state` a moment behind.
+        (Some(t), _) if state == "interrupted" && f.turns[0].id != t.id => "uncertain",
+        (Some(_), _) => return None,
+        (None, Some(l)) if l["delivered"] == true => "delivered",
+        (None, Some(_)) => "uncertain",
+        // shortcut: its turn ended and a later one followed, so the fold no longer holds it;
+        // it counts as delivered. Upgrade when the fold keeps each turn's delivery.
+        (None, None) => "delivered",
+    })
+}
+
+/// The session's own workers (`dir` its folder), oldest first, each with its title and where it stands; a
+/// worker with no result record is back when `entries` hold its result.
+pub fn workers(dir: &Path, entries: &[Entry]) -> Vec<(String, String, Standing)> {
+    let (records, results) = (records(dir), results(dir));
     let switch = |r: &Value| r["review"]["switch"] == true;
     (records.iter())
         .filter_map(|r| {
             let wid = r["wid"].as_str()?;
             // Its newest record, written before its delivery, says it ended, unless it's a question
-            // it asked and waits on (O50). Words to or from it while it runs (told, notice) aren't one.
+            // it asked and waits on (O50).
             // shortcut: a worker told again after a result reads as done.
-            let newest = (results.iter())
-                .filter(|(name, _)| name.starts_with(&format!("{wid}.")))
-                .filter_map(|(_, r)| {
-                    let how = r["how"].as_str()?.to_string();
-                    // Its own time: delivery rewrites a record, so its file's is no order (O50).
-                    let when = (
-                        r["at"].as_u64().unwrap_or(0),
-                        r["end"].as_u64().unwrap_or(0),
-                    );
-                    (!["told", "notice", "shell"].contains(&how.as_str())).then_some((when, how))
-                })
-                .max();
-            let back = match newest {
-                Some((_, how)) => how != "asks",
+            let back = match newest(&results, wid) {
+                Some((_, r)) => r["how"] != "asks",
                 None => entries.iter().any(|e| e.from == "worker" && e.who == wid),
             };
             // The newest: one that failed or met its limit is followed by the next one tried.
@@ -80,31 +116,22 @@ pub fn workers(dir: &Path, entries: &[Entry]) -> Vec<(String, String, Standing)>
         .collect()
 }
 
-/// The most background jobs listed one by one; the rest are counted.
-const JOBS: usize = 5;
-
-/// `end`: the newest record's time, against which a job's start reads as another day's.
-pub(super) fn items(spec: &Spec, f: &fold::Fold, entries: &[Entry], end: u64) -> String {
-    // Open items: workers started and not yet reported back.
-    let open = workers(&spec.dir, entries).into_iter().filter_map(|(wid, title, s)| match s {
-        Standing::Working => Some(format!(
-            "- worker {wid} ({title}) is still working; its result comes to you by itself\n"
-        )),
-        Standing::Reviewing(of) => Some(format!("- worker {wid} ({title}) is reviewing worker {of} for it; its findings go to {of}, not to you, and {of}'s result carries them\n")),
-        Standing::Reviewed(by) => Some(format!("- worker {wid} ({title}) finished; its review (worker {by}) and any fix come first, then its result comes to you by itself\n")),
-        Standing::Back => None,
-    });
-    // And the user's `!` commands still running, by their marks.
-    let commands = std::fs::read_dir(spec.dir.join("commands"))
+/// The user's `!` commands still running, by their marks: the line and its terminal.
+pub(super) fn commands(spec: &Spec) -> Vec<(String, String)> {
+    let marks = std::fs::read_dir(spec.dir.join("commands"))
         .into_iter()
         .flatten()
         .flatten();
-    let commands = commands.filter_map(|c| {
+    (marks.filter_map(|c| {
         let mark = std::fs::read_to_string(c.path()).ok()?;
-        let (line, cmd) = (head(mark.strip_prefix('!')?, 300), c.file_name());
-        Some(format!("- `{line}`, which the user ran with `!`, is still running; you'll hear when it ends (`brigadier terminal read {}`)\n", cmd.to_string_lossy()))
-    });
-    // And what its turns started in the background and left running [A-3].
+        let line = head(mark.strip_prefix('!')?, 300);
+        Some((line, c.file_name().to_string_lossy().into_owned()))
+    }))
+    .collect()
+}
+
+/// What its turns started in the background and left running [A-3]: (label, pid, start).
+pub(crate) fn jobs(spec: &Spec, f: &fold::Fold) -> Vec<(String, i32, u64)> {
     // A child still running is replaced, which ends its process groups (Runner::stop "handoff"):
     // only what left them, as a daemon does, outlives the hand-off.
     let all = procs::all();
@@ -136,16 +163,12 @@ pub(super) fn items(spec: &Spec, f: &fold::Fold, entries: &[Entry], end: u64) ->
             left.push((argv, p.pid, p.start_us));
         }
     }
-    let jobs = left.iter().take(JOBS).map(|(label, pid, start)| {
-        let (label, at) = (head(label.lines().next().unwrap_or(""), 200), procs::wall_us(*start) / 1000);
-        format!("- `{label}` (pid {pid}), which this session started in the background at {}, is still running\n", clock(at, end))
-    });
-    let more = (left.len() > JOBS).then(|| {
-        format!(
-            "({} more still running in the background)\n",
-            left.len() - JOBS
-        )
-    });
-    let open = open.chain(commands).chain(jobs).chain(more);
-    fill(open, OPEN, "`brigadier sessions` lists them")
+    left
+}
+
+/// One job's words: `label` (pid p), started at its clock against `end`.
+pub(super) fn job((label, pid, start): &(String, i32, u64), end: u64) -> String {
+    let label = head(label.lines().next().unwrap_or(""), 200);
+    let at = procs::wall_us(*start) / 1000;
+    format!("`{label}` (pid {pid}), started {}", clock(at, end))
 }

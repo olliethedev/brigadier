@@ -63,24 +63,8 @@ fn has_sent(data: &Path, pid: &str) -> bool {
         .any(|(_, r)| r.state == "sent" || (r.state == "taken" && !r.refused.is_empty()))
 }
 
-/// How an input logged under `id` came out, by the session's fold and state; none while open.
-pub(crate) fn settled(f: &fold::Fold, id: &str, state: &str) -> Option<&'static str> {
-    let turn = f.turns.iter().find(|t| t.id == id);
-    let last = f.last.as_ref().filter(|l| l["id"] == id);
-    Some(match (turn, last) {
-        (Some(t), _) if t.delivered.is_some() => "delivered",
-        // The agent may have taken it or not: shown, never sent again by itself [D54, D82].
-        (Some(_), _) if matches!(state, "uncertain" | "undelivered") => "uncertain",
-        // The turn before it was cut off: one that carries that on is `state` a moment behind.
-        (Some(t), _) if state == "interrupted" && f.turns[0].id != t.id => "uncertain",
-        (Some(_), _) => return None,
-        (None, Some(l)) if l["delivered"] == true => "delivered",
-        (None, Some(_)) => "uncertain",
-        // shortcut: its turn ended and a later one followed, so the fold no longer holds it;
-        // it counts as delivered. Upgrade when the fold keeps each turn's delivery.
-        (None, None) => "delivered",
-    })
-}
+/// Whether a result's carrier reached the parent, as the hand-off reads it too.
+pub(crate) use brigadier_core::handoff::settled;
 
 /// Moves a parent's results on: a sent one settles by the parent's log, then the oldest written
 /// one is sent. A parent with none left open leaves the set.

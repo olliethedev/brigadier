@@ -115,7 +115,7 @@ pub(super) fn upto(s: &str, max: usize) -> Option<&str> {
 }
 
 /// "26 Nov 14:02", local time.
-fn when(ms: u64) -> String {
+pub(super) fn when(ms: u64) -> String {
     let tm = crate::os::local_time((ms / 1000) as i64);
     let months = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
