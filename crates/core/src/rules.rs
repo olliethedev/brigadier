@@ -5,8 +5,19 @@
 use serde_json::{Value, json};
 use std::path::Path;
 
+mod turn;
+pub use turn::{Fire, items, judged, turn_end};
+
 /// The one send-back, a fact rather than an order, as hooks' added context should be.
 pub const SEND_BACK: &str = "[Brigadier: your reply ends by asking the user in prose. Brigadier shows questions only through your question tool, so ask there.]";
+
+/// Whether an input's words are one of Brigadier's turn-end send-backs [D529, D20-D22].
+pub fn sent_back(text: &str) -> bool {
+    text == SEND_BACK
+        || ["you wrote “", "your to-do has ", "you haven't opened "]
+            .iter()
+            .any(|p| text.starts_with(&format!("[Brigadier: {p}")))
+}
 
 /// Paths a message names, as the user writes them, for the hand-off and the turn-end check [D19,
 /// D22]: `~/` or a root folder's path, spaces and all, up to its first known extension (a

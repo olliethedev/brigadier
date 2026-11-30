@@ -1,6 +1,7 @@
 //! The turn-end check for an agent whose CLI has no hook that runs it [D529]: a reply that asks
 //! the user in prose goes back to its agent once, as Brigadier's own words, which the thread
-//! folds into the same block with no bubble [D510, D521].
+//! folds into the same block with no bubble [D510, D521]. Every lead's turn end also gets the
+//! record's checks [D20-D22], at most one send-back a turn.
 
 use brigadier::queue;
 use brigadier_core::{self as core, rules};
@@ -32,6 +33,18 @@ fn check(data: &Path, id: &str) -> Option<()> {
     let counts: Value =
         serde_json::from_slice(&std::fs::read(dir.join("rules.json")).unwrap_or_default())
             .unwrap_or_default();
+    // The record's checks [D20-D22], every lead's turn, hook or not; one send-back a turn: its cid.
+    let lead = core::load(data, id).ok().filter(|s| !s.naked);
+    if let Some(spec) = lead.as_ref().filter(|_| counts["ended"] != turn) {
+        let night = core::overnight::load(&dir).night();
+        let fire = rules::turn_end(spec, &f, &rules::items(spec), night, &counts);
+        let fire = fire.filter(|x| queue::send_back(data, id, turn, &x.text).unwrap_or(false));
+        let path = dir.join("rules.json");
+        let mut c: Value = serde_json::from_slice(&std::fs::read(&path).unwrap_or_default())
+            .unwrap_or_else(|_| serde_json::json!({}));
+        rules::judged(&mut c, turn, fire.as_ref());
+        let _ = std::fs::write(&path, c.to_string());
+    }
     // Judged already, here or inside the turn by its agent's own hook.
     if counts["judged"] == turn || counts["judged"]["hook"] == last["backend"] {
         return None;
@@ -43,7 +56,7 @@ fn check(data: &Path, id: &str) -> Option<()> {
     let sent = hit
         && !core::overnight::load(&dir).night()
         && !retry
-        && !core::load(data, id).is_ok_and(|s| s.naked)
+        && lead.is_some()
         && queue::send_back(data, id, turn, rules::SEND_BACK).unwrap_or(false);
     rules::count(&dir, reply, hit, sent, retry, turn.into());
     Some(())

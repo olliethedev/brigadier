@@ -263,8 +263,8 @@ impl Thread {
             self.changed_items.insert(at);
         }
         let resume = resume || reconnect;
-        // Brigadier's send-back of a reply that asked in prose goes on in its block [D529].
-        let back = t.origin == "system" && t.text == crate::rules::SEND_BACK;
+        // Brigadier's send-back of a turn's reply goes on in its block [D529, D20-D22].
+        let back = t.origin == "system" && crate::rules::sent_back(&t.text);
         let resumed = (self.ended.take())
             .filter(|o| o.at + 1 == self.turns.len())
             .filter(|o| match back {
