@@ -24,6 +24,9 @@ The night: you decide everything, and nothing asks them.
 6. brigadier overnight proven <n> --by <reviewer id> --proof "<what it ran and saw>"
    Taken only from your own finished reviewer that began at the commit your branch is at now
    and found nothing (`Findings: 0`); one that found problems: fix them, have it reviewed again.
+   Run it after every review of the part, findings or not: each counts as one of its rounds.
+   From a part's third round, a review proves it with exceptions when each finding, by its
+   number, is fixed after the review (--fixed "<n>: <commit>") or rejected (--rejected "<n>: <why>").
    What can't be done: brigadier overnight left <n> --why "<why>" [--next "<what would>"]
    Built but not reviewed isn't left: start its reviewer, also when the user wanted the work done
    by you alone.

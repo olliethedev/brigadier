@@ -53,6 +53,8 @@ pub struct Item {
     pub title: String,
     pub proof: Option<Proof>,
     pub left: Option<Left>,
+    /// The reviewers `proven` was given for it, each one review round [D23].
+    pub rounds: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]

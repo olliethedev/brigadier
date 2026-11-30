@@ -12,8 +12,19 @@ use std::path::Path;
 
 pub(crate) const HELP: &str = include_str!("help.txt");
 
-const FLAGS: [&str; 10] = [
-    "--item", "--may", "--why", "--other", "--by", "--proof", "--next", "--fact", "--url", "--json",
+const FLAGS: [&str; 12] = [
+    "--item",
+    "--may",
+    "--why",
+    "--other",
+    "--by",
+    "--proof",
+    "--fixed",
+    "--rejected",
+    "--next",
+    "--fact",
+    "--url",
+    "--json",
 ];
 
 pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
@@ -174,8 +185,48 @@ fn part<'a>(o: &'a mut Overnight, call: &Call) -> io::Result<&'a mut Item> {
 }
 
 fn proven(data: &Path, me: &str, dir: &Path, call: &Call) -> io::Result<String> {
-    let (by, text) = (call.need("--by")?, call.need("--proof")?);
-    let who = reviewer(data, me, &by)?;
+    let (by, mut text) = (call.need("--by")?, call.need("--proof")?);
+    let seen = reviewer(data, me, &by)?;
+    let same = seen.heads == workers::at(data, me);
+    // Each review of the part counts as one of its rounds, refused or not; from its third, the
+    // newest one's findings each fixed or rejected with a reason prove it with exceptions [D23].
+    let (rounds, newest) = change(dir, |o| {
+        let item = part(o, call)?;
+        if !item.rounds.contains(&by) {
+            item.rounds.push(by.clone());
+        }
+        Ok((item.rounds.len(), item.rounds.last() == Some(&by)))
+    })?;
+    let who = match seen.findings {
+        0 if same => format!("Reviewed by {} · found nothing", seen.name),
+        0 => return Err(no(OTHER)),
+        n => {
+            if rounds < ROUNDS {
+                return Err(no(&format!(
+                    "That reviewer found {}: fix them and have it reviewed again. It's this part's review round {rounds}; from its third, a review whose findings are each fixed (`--fixed \"<n>: <commit>\"`) or rejected with a reason (`--rejected \"<n>: <why>\"`) proves it with exceptions.",
+                    problems(n)
+                )));
+            }
+            if !newest {
+                return Err(no(
+                    "A newer review of this part came after that one: answer its findings instead.",
+                ));
+            }
+            let cwd = core::load(data, me)?.cwd;
+            let (fixed, rejected) = (call.all("--fixed"), call.all("--rejected"));
+            let list = answered(&cwd, &seen.heads, n, &fixed, &rejected)?;
+            if fixed.is_empty() && !same {
+                return Err(no(OTHER));
+            }
+            text = format!("{}\nExceptions:\n{list}", text.trim_end());
+            format!(
+                "Reviewed by {} · proven with exceptions after {rounds} rounds: {} fixed after its review, {} rejected",
+                seen.name,
+                fixed.len(),
+                rejected.len()
+            )
+        }
+    };
     change(dir, |o| {
         let item = part(o, call)?;
         (item.proof, item.left) = (Some(Proof { by: who, text }), None);
@@ -184,9 +235,84 @@ fn proven(data: &Path, me: &str, dir: &Path, call: &Call) -> io::Result<String> 
     })
 }
 
+/// Review rounds a part has before a review with findings, each one answered, may prove it [D23].
+const ROUNDS: usize = 3;
+const OTHER: &str =
+    "That reviewer saw another commit than your branch is at now: have what it is now reviewed.";
+
+fn problems(n: u64) -> String {
+    match n {
+        1 => "1 problem".into(),
+        n => format!("{n} problems"),
+    }
+}
+
+/// Each of a review's `n` findings answered once, by its number: fixed in a commit on the branch
+/// after what the review saw, or rejected with a reason. The exceptions, one line each.
+fn answered(
+    cwd: &str,
+    seen: &Value,
+    n: u64,
+    fixed: &[String],
+    rejected: &[String],
+) -> io::Result<String> {
+    let on = |a: &str, b: &str| workers::git(cwd, &["merge-base", "--is-ancestor", a, b]).is_some();
+    // shortcut: commits are looked for in the session's own checkout only; upgrade for a review of several repos.
+    let heads: Vec<&str> = (seen.as_object().into_iter().flatten())
+        .filter_map(|(_, h)| h.as_str())
+        .collect();
+    let mut by = std::collections::BTreeMap::new();
+    let all = (fixed.iter().map(|v| ("fixed", v))).chain(rejected.iter().map(|v| ("rejected", v)));
+    for (how, v) in all {
+        let (k, rest) = v.split_once(':').unwrap_or(("", ""));
+        let (k, rest) = (k.trim().parse::<u64>().ok(), rest.trim());
+        let Some(k) = k.filter(|k| (1..=n).contains(k) && !rest.is_empty()) else {
+            return Err(no(&format!(
+                "--{how} takes \"<n>: …\", n a finding's number, 1 to {n}, in the order the reviewer gave them."
+            )));
+        };
+        let line = match how {
+            "fixed" => {
+                let sha = rest.split_whitespace().next().unwrap_or("");
+                let after = heads.iter().all(|h| on(h, "HEAD") && !on(sha, h));
+                if !on(sha, "HEAD") || !after {
+                    return Err(no(&format!(
+                        "Finding {k}'s commit {sha} isn't on your branch after what that reviewer saw."
+                    )));
+                }
+                format!("- finding {k} fixed after its review: {rest}")
+            }
+            _ => format!("- finding {k} rejected: {rest}"),
+        };
+        if by.insert(k, line).is_some() {
+            return Err(no(&format!(
+                "Finding {k} is answered twice: give each one --fixed or --rejected, once."
+            )));
+        }
+    }
+    let missing: Vec<String> = (1..=n)
+        .filter(|k| !by.contains_key(k))
+        .map(|k| k.to_string())
+        .collect();
+    if !missing.is_empty() {
+        return Err(no(&format!(
+            "Not answered: finding {}. Give each finding --fixed \"<n>: <commit>\" or --rejected \"<n>: <why>\".",
+            missing.join(", ")
+        )));
+    }
+    Ok(by.into_values().collect::<Vec<_>>().join("\n"))
+}
+
+/// What a reviewer saw: its name, its count of findings and the commits it began at.
+struct Seen {
+    name: String,
+    findings: u64,
+    heads: Value,
+}
+
 /// Who proves a part: a reviewer of this session's, on another agent and company than the author's as Rust
-/// picked it, finished, and begun at the commits the work is at now.
-fn reviewer(data: &Path, me: &str, by: &str) -> io::Result<String> {
+/// picked it, finished, with its count of findings.
+fn reviewer(data: &Path, me: &str, by: &str) -> io::Result<Seen> {
     let l = workers::link(data, by).filter(|l| !l.review.is_null() && l.review["plan"].is_null());
     let Some(l) = l.filter(|_| workers::below(data, me).iter().any(|r| r.wid == by)) else {
         return Err(no(
@@ -201,13 +327,7 @@ fn reviewer(data: &Path, me: &str, by: &str) -> io::Result<String> {
             "That reviewer hasn't finished. Its result comes to you by itself.",
         ));
     }
-    if l.review["heads"] != workers::at(data, me) {
-        return Err(no(
-            "That reviewer saw another commit than your branch is at now: have what it is now reviewed.",
-        ));
-    }
-    // Proven only by a review that found nothing (C43): its count as the switch's record of the
-    // worker it reviewed keeps it, else as its outcome note.
+    // Its count as the switch's record of the worker it reviewed keeps it, else as its outcome note.
     let of = l.review["of"].as_str().unwrap_or("");
     let said = if l.review["switch"] == true {
         (workers::link(data, of).filter(|a| a.review["by"] == by))
@@ -221,32 +341,20 @@ fn reviewer(data: &Path, me: &str, by: &str) -> io::Result<String> {
             })
             .and_then(|n| n["findings"].as_u64())
     };
-    match said {
-        Some(0) => {}
-        Some(n) => {
-            let n = if n == 1 {
-                "1 problem".into()
-            } else {
-                format!("{n} problems")
-            };
-            return Err(no(&format!(
-                "That reviewer found {n}: fix them and have it reviewed again."
-            )));
-        }
-        None => {
-            return Err(no(
-                "That reviewer didn't say how many problems it found: have it reviewed again.",
-            ));
-        }
-    }
+    let Some(findings) = said else {
+        return Err(no(
+            "That reviewer didn't say how many problems it found: have it reviewed again.",
+        ));
+    };
     let ran = |k: &str| l.ran[k].as_str().unwrap_or("").to_string();
     let name = [ran("name"), ran("model"), ran("agent")]
         .into_iter()
         .find(|n| !n.is_empty());
-    Ok(format!(
-        "Reviewed by {} · found nothing",
-        name.unwrap_or_else(|| by.into())
-    ))
+    Ok(Seen {
+        name: name.unwrap_or_else(|| by.into()),
+        findings,
+        heads: l.review["heads"].clone(),
+    })
 }
 
 fn left(dir: &Path, call: &Call) -> io::Result<String> {
