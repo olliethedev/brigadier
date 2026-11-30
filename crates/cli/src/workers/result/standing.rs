@@ -47,12 +47,12 @@ pub(crate) fn of(
         // task's: an earlier result isn't where it stands. Its turn counts only while its host
         // lives (one that died wrote its result).
         Standing::Working | Standing::Back if owes(wid) && reviewed(wid) => {
-            "waiting on its review".into()
+            "in review, not delivered".into()
         }
         Standing::Back if owes(wid) && alive(wid) => waits(wid).unwrap_or("running").into(),
         Standing::Working => waits(wid).unwrap_or("running").into(),
         Standing::Reviewing(of) => format!("reviewing {of}"),
-        Standing::Reviewed(by) => format!("waiting on its review by {by}"),
+        Standing::Reviewed(by) => format!("in review by {by}, not delivered"),
         Standing::Back => {
             // Its newest result, not words to or from it while it ran (as `workers` reads it).
             let told = |r: &Res| ["told", "notice", "shell"].contains(&r.how.as_str());
@@ -85,6 +85,20 @@ pub(crate) fn of(
             (wid, w)
         })
         .collect()
+}
+
+/// `of` for the caller, at its own state now.
+pub(crate) fn mine(data: &Path, me: &str, table: &[procs::Proc]) -> HashMap<String, String> {
+    let state = crate::status_of(data, me, table).ok();
+    of(
+        data,
+        me,
+        state
+            .as_ref()
+            .and_then(|s| s["state"].as_str())
+            .unwrap_or(""),
+        table,
+    )
 }
 
 /// "Taken" alone isn't "delivered": only a proof in the parent's log is, for one that waited and

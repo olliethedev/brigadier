@@ -23,9 +23,9 @@ const WAIT_MAX: u64 = 600;
 pub(crate) const LAST_MOST: u64 = 1000;
 const LIMIT_MOST: u64 = 100;
 
-const HELP: &str = "brigadier: your tools for the other sessions in Brigadier.
+const HELP: &str = "brigadier: your tools for your own session and workers, the other sessions in Brigadier, the user's apps and your models.
 
-  brigadier sessions          the sessions, newest first
+  brigadier sessions          yours and your workers first, with where each stands, then the other sessions
   brigadier read <id>[#n]     a session's last messages, or around one reference; --user for only the user's own words
   brigadier send <id> \"…\"    message another session; --wait for its answer
   brigadier wait [<id>]       wait until a session, else one of your workers, stops working, up to a timeout
@@ -55,7 +55,7 @@ Do small work yourself, code changes of a few files with their checks too; start
 fn spec(cmd: &str) -> Option<crate::relay::Spec> {
     Some(match cmd {
         "sessions" => (
-            "brigadier sessions [--limit N] [--json]\n\nThe sessions in Brigadier, newest first: id, title, agent and model, state, last change. Yours is marked (you), and each of your workers with where it stands. 20 by default, at most 100.",
+            "brigadier sessions [--limit N] [--json]\n\nThe sessions in Brigadier: yours first, marked (you), then each of your workers with where it stands (one in review is not delivered to you yet), then the rest, each newest first: id, title, agent and model, state, last change. 20 by default, at most 100.",
             &["--limit"],
             &[],
         ),
@@ -392,13 +392,14 @@ fn sessions(data: &Path, me: &str, limit: u64, rows: &[Value]) -> Value {
             r
         })
         .collect();
-    rows.sort_by_key(|r| std::cmp::Reverse(r["updated"].as_u64().unwrap_or(0)));
+    let all = brigadier_frames::procs::all();
+    // The caller's own workers, each with where it stands [B-2]; yours, then theirs, come first.
+    let mine = crate::workers::standing::mine(data, me, &all);
+    let rank = |r: &Value| (r["id"] != me, !mine.contains_key(str_of(r, "id")));
+    let newest = |r: &Value| std::cmp::Reverse(r["updated"].as_u64().unwrap_or(0));
+    rows.sort_by_key(|r| (rank(r), newest(r)));
     let more = rows.len().saturating_sub(limit as usize);
     rows.truncate(limit as usize);
-    let all = brigadier_frames::procs::all();
-    // The caller's own workers, each with where it stands [B-2].
-    let state = crate::status_of(data, me, &all).map(|s| str_of(&s, "state").to_string());
-    let mine = crate::workers::standing::of(data, me, &state.unwrap_or_default(), &all);
     let list: Vec<Value> = (rows.iter())
         .map(|r| {
             // A first turn can call us before the daemon's next index pass.
@@ -432,8 +433,8 @@ fn sessions(data: &Path, me: &str, limit: u64, rows: &[Value]) -> Value {
     if more > 0 {
         let n = (limit + more as u64).min(LIMIT_MOST);
         text += &match n > limit {
-            true => format!("… {more} older; brigadier sessions --limit {n}\n"),
-            false => format!("… {more} older, past the most it lists\n"),
+            true => format!("… {more} more; brigadier sessions --limit {n}\n"),
+            false => format!("… {more} more, past the most it lists\n"),
         };
     }
     json!({"ok": true, "sessions": list, "more": more, "text": text})

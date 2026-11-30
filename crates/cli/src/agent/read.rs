@@ -57,7 +57,7 @@ pub(super) fn run(
     row: &Value,
 ) -> Result<Value, Value> {
     let user = call.has("--user");
-    match (at, call.value("--to"), call.has("--raw")) {
+    let reply = match (at, call.value("--to"), call.has("--raw")) {
         (Some(at), Some(to), false) => Ok(range(data, id, row, at, to, user)),
         (Some(at), None, true) => Ok(raw(data, me, id, at)),
         (None, Some(_), _) => Err(refuse(
@@ -73,7 +73,22 @@ pub(super) fn run(
         (None, None, false) => call
             .number("--last", 10, LAST_MOST)
             .map(|n| crate::relay::read(data, id, row, at, n, user)),
-    }
+    };
+    // Your own worker's session says where it stands: a report in it may not have reached you [D26].
+    // Last, by its last message, so the cap, which cuts from the start, keeps it.
+    let all = brigadier_frames::procs::all();
+    let standing = crate::workers::standing::mine(data, me, &all).remove(id);
+    reply.map(|mut r| {
+        if let Some(w) = standing.filter(|_| r["ok"] == true) {
+            r["text"] = format!(
+                "{}\n[{id} is your worker: {w}]\n",
+                r["text"].as_str().unwrap_or("").trim_end()
+            )
+            .into();
+            r["standing"] = w.into();
+        }
+        r
+    })
 }
 
 /// Every entry from `at` to `to`, steps included (only the user's with `user`), as many as fit a
