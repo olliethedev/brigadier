@@ -42,6 +42,8 @@ struct Past {
     /// Where, the text, and who gave it: the user, or Overnight, a reviewer, a parent (O50).
     answers: Vec<Answer>,
     starts: Vec<(String, String)>,
+    /// Compactions, in the conversation list only: files touched and renewals count from `starts`.
+    compactions: Vec<(String, String)>,
     turns: Vec<records::Turn>,
     stopped: bool,
     led: bool,
@@ -69,20 +71,23 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
     let mut cutting = String::new();
     // A step's entry by its tool id, for its output's pointer once it's done.
     let mut steps = std::collections::HashMap::<String, usize>::new();
-    let mut summary = false;
+    // In a summary turn; a compaction's agent and model, from the newest input with a setup.
+    let (mut summary, mut on) = (false, String::new());
     // A fork's inherited copy first, under its `i<line>` references, then its own log.
     archive::each(dir, |item, at| {
         let fresh = &item["switch"];
-        if item["kind"] == "input" && (fresh["fresh"] == true || fresh["why"] == "picked") {
-            let on = [&item["backend"], &item["setup"]["model"]].map(|v| v.as_str().unwrap_or(""));
-            p.starts.push((
-                at.clone(),
-                format!(
-                    "after a {}, on {}",
-                    fresh["why"].as_str().unwrap_or("switch"),
-                    on.join(" ").trim()
-                ),
-            ));
+        if item["kind"] == "input" {
+            let both =
+                [&item["backend"], &item["setup"]["model"]].map(|v| v.as_str().unwrap_or(""));
+            let here = both.join(" ").trim().to_string();
+            if fresh["fresh"] == true || fresh["why"] == "picked" {
+                let why = fresh["why"].as_str().unwrap_or("switch");
+                (p.starts).push((at.clone(), format!("after a {why}, on {here}")));
+            }
+            item["setup"].is_object().then(|| on = here);
+        }
+        if item["kind"] == "compaction" && item["progress"] == "done" {
+            (p.compactions).push((at.clone(), format!("after a compaction, on {on}")));
         }
         let c = &item["control"];
         if item["kind"] == "input" && (c.is_null() || c["kind"] == "interrupt") {

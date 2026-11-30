@@ -25,6 +25,8 @@ pub(super) fn conversations(p: &Past) -> Vec<(String, String)> {
     {
         starts.insert(0, (first.into(), "the first".into()));
     }
+    starts.extend(p.compactions.iter().cloned());
+    starts.sort_by_key(|s| key(&s.0));
     starts
 }
 
