@@ -36,6 +36,7 @@ declare global {
       pickFile(title: string, at?: string): Promise<string | null>;
       /** The app menu's commands for the page: "open-folders" (with the paths picked), "add-project", "new-session". */
       onMenu(listener: (command: string, paths?: string[]) => void): () => void;
+      onDaemonWarning(pid: number | undefined, listener: (warning: boolean) => void): () => void;
       /** A scroll's news, for swiping [D3110]: it is a mouse's, its fingers lifted (momentum may follow), or it ended. */
       onScroll(listener: (news: "mouse" | "lift" | "end") => void): () => void;
       closesTab(on: boolean): void;

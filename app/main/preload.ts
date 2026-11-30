@@ -21,6 +21,13 @@ const platform = process.argv.find((arg) => arg.startsWith("--brigadier-platform
 
 contextBridge.exposeInMainWorld("brigadier", {
   platform,
+  onDaemonWarning: (pid: number | undefined, listener: (warning: boolean) => void) => {
+    let active = true;
+    const heard = (_event: unknown, warning: boolean) => listener(warning);
+    ipcRenderer.on("daemon-warning", heard);
+    void ipcRenderer.invoke("daemon-warning", pid).then((warning) => active && listener(warning));
+    return () => { active = false; ipcRenderer.off("daemon-warning", heard); };
+  },
   trafficLights: (x: number) => ipcRenderer.send("traffic-lights", x),
   pickFolder: () => ipcRenderer.invoke("pick-folder"),
   pickFolders: (options?: { at?: string; multi?: boolean }) => ipcRenderer.invoke("pick-folders", options),

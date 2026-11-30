@@ -8,7 +8,7 @@ import { SidebarProvider } from "./components/sidebar";
 import { WorkingLine } from "./components/thread/work";
 import { DrawBoundary } from "./components/thread/error-state";
 import { hhmm } from "./thread/words";
-import { Toaster } from "./components/toast";
+import { showToast, Toaster, toastManager } from "./components/toast";
 import { TooltipProvider } from "./components/tooltip";
 import { openThread, peekThread, type Row, useDaemon, useThread } from "./daemon";
 import { HomeDraft, StartingBubble, StartingLine, StartingSetup } from "./home/home";
@@ -89,6 +89,10 @@ function App() {
   const chats = reviewChats.use();
   // ⌘N and File › New Chat: the draft last open, from anywhere [D184].
   useEffect(() => window.brigadier?.onMenu((command) => command === "new-session" && newChat()), []);
+  useEffect(() => window.brigadier?.onDaemonWarning(daemon?.pid, (warning) => {
+    if (warning) showToast("Another daemon is still serving this folder; stop it to load a rebuilt daemon.", { stays: true, id: "daemon-warning" });
+    else toastManager.close("daemon-warning");
+  }), [daemon?.pid]);
   const listed = Boolean(daemon && projects && saved);
   useEffect(() => {
     if (listed) void splitNewChat(projects!, saved!);

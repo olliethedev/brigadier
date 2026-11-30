@@ -346,6 +346,8 @@ pub(crate) fn stays(data: &Path, pid: i32, build: Option<u64>) {
         "brigadierd: daemon {pid} (build {mine}, {at}) keeps serving {}; this one (build {mine}) isn't newer, so it exits",
         data.display()
     );
+    // The window shows this warning too, without holding a detached daemon's stderr open.
+    process::exit(3);
 }
 
 /// Whether this build replaces the same build for `other`: only Apple silicon over Intel, never

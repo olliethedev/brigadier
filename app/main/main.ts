@@ -1,7 +1,6 @@
 // Only supervises: opens the window, starts the daemon, wires the page to the utility process. The
 // exceptions are what only a main process can do: the native folder picker, staging the window for the
 // first launch's intro (intro.ts), macOS notices and the Dock badge (notices.ts) and the menu bar's item (tray.ts) (D19, D40, D71, D200).
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { copyFile, readdir } from "node:fs/promises";
@@ -10,6 +9,7 @@ import { pathToFileURL } from "node:url";
 
 import { installBrowserHost } from "./browser/browserHost";
 import { holdForIntro, introSeen } from "./intro";
+import { startDaemon } from "./daemon";
 import { type LocationAddon, useLocationAddon } from "./browser/browserPermissionsOs";
 import { serveNotices } from "./notices";
 import { type ScrollAddon, useScrollAddon, watchScrolls } from "./scrolls";
@@ -33,11 +33,6 @@ const dataDir = process.env.BRIGADIER_DATA ?? path.join(dataRoot, APP_NAME);
 // Windows' daemon listens on a pipe named for the data folder as given, its sha256's first 16 digits [D172].
 const pipe = `\\\\.\\pipe\\brigadier-${createHash("sha256").update(dataDir).digest("hex").slice(0, 16)}-daemon`;
 const socketPath = process.platform === "win32" ? pipe : path.join(dataDir, "daemon.sock");
-// Packaged, the bundle's daemon installs its build outside the bundle and execs it there [D40].
-const exe = process.platform === "win32" ? ".exe" : "";
-const [daemonPath, daemonArgs] = app.isPackaged
-  ? [path.join(process.resourcesPath, `bin/brigadierd${exe}`), ["--install"]]
-  : [path.join(__dirname, `../../../target/debug/brigadierd${exe}`), []];
 
 const theme = readFileSync(path.join(uiDir, "src/theme.css"), "utf8");
 const themeBackground = /--color-background:\s*([^;]+);/.exec(theme)![1];
@@ -65,8 +60,6 @@ app.setPath("userData", path.join(dataDir, "chromium"));
 if (process.platform !== "darwin" && !app.requestSingleInstanceLock()) app.exit(0);
 protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true, secure: true } }]);
 
-// The daemon decides: it exits at once if this build or a newer one already runs, and replaces an
-// older one, which may answer but refuse this app.
 // The app's addon (crates/panel), loaded once. Loading it readies the folder picker: the first open panel of a run
 // loads its frameworks, about half a second, paid off the user's click so Choose folder and Change open at once (the
 // old app's warm_folder_picker) [D389]. It also tells Settings what macOS lets notices do [D611].
@@ -84,12 +77,6 @@ function panel(): typeof addon {
   return addon;
 }
 const warmFolderPanel = () => void setTimeout(panel, 1500);
-
-function startDaemon(): void {
-  const daemon = spawn(daemonPath, daemonArgs, { detached: true, stdio: "ignore", windowsHide: true });
-  daemon.once("error", (error) => console.error("Could not start the daemon:", error));
-  daemon.unref();
-}
 
 // A plain name: a session's or an attachment's id, so a path can't climb out of its folder.
 const PLAIN = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$/;
