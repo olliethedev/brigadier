@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img src=".github/assets/screenshot.png" width="800" alt="Brigadier on made-up data: a chat mid-task showing the code it edited, with three workers running and two messages queued. Beside it, the changes, the pull request, the plan and the project's files.">
+  <img src=".github/assets/screenshot.png" width="800" alt="An illustration of Brigadier on made-up data: felt mascots in officer's caps around the desktop app, where a session has merged a worker's branch and waits on the other worker. Beside it, the Changes and Workers panels, and the iPhone app asking to run the tests.">
 </p>
 
 Brigadier runs the coding agents you already use, Claude Code, Codex and OpenCode, each one's own
