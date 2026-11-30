@@ -11,7 +11,7 @@ mod store;
 use brigadier_core::fold::{self, Owner};
 use brigadier_core::{self as core, Folded, adapters, projects};
 use brigadier_frames::{log, procs, take_lock};
-pub use find::{find, listed};
+pub use find::{find, listed, newer};
 use marks::Marks;
 use rusqlite::{Connection, params};
 pub use search::search;

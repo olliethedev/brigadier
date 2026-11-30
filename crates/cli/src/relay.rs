@@ -37,7 +37,8 @@ word, newest first, each with its local time under a reference like s-abc#123 th
 With none and two words or more, the closest by any of them, best first, under a line saying so.
 --in keeps one session, --from one sender (user, agent, worker, peer, tool, error, brigadier: its own
 lines, as a worker's start and end), --file the steps
-that touched a file (words may then be left out). A newer message may revise an older one: read on.",
+that touched a file (words may then be left out). A newer message may revise an older one: read on.
+A hit naming a worker that has a newer entry from or on it says so: newer: <worker> → <reference>.",
             &["--in", "--from", "--file"],
             &[],
         ),
@@ -340,7 +341,7 @@ fn search(
     if from.as_deref().is_some_and(|f| !senders.contains(&f)) {
         return json!({"ok": false, "error": format!("--from takes one of {}.", senders.join(", "))});
     }
-    let (hits, closest) = match crate::index::find(
+    let (mut hits, closest) = match crate::index::find(
         data,
         words,
         within.as_deref(),
@@ -350,6 +351,9 @@ fn search(
         Ok(h) => h,
         Err(e) => return json!({"ok": false, "error": e.to_string()}),
     };
+    if let Err(e) = crate::index::newer(data, &mut hits) {
+        return json!({"ok": false, "error": e.to_string()});
+    }
     let title = |id: &Value| {
         let row = rows.iter().find(|r| r["id"] == *id);
         row.and_then(|r| r["title"].as_str())
@@ -361,7 +365,7 @@ fn search(
         .map(|h| {
             let at = format!("{}#{}", h["id"].as_str().unwrap_or(""), h["at"].as_str().unwrap_or(""));
             json!({"ref": at, "session": h["id"], "title": title(&h["id"]), "from": h["from"], "ts": h["ts"],
-                "line": h["snippet"], "files": h["files"]})
+                "line": h["snippet"], "files": h["files"], "newer": h["newer"]})
         })
         .collect();
     let text = crate::index::listed(&list, closest);

@@ -57,7 +57,7 @@ fn query(
     let db = Connection::open_with_flags(data.join("index.db"), OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(db_err)?;
     let sql = format!(
-        "SELECT id, at, src, ts, snippet(text, 4, char(2), char(3), '…', 16), files FROM text
+        "SELECT id, at, src, ts, snippet(text, 4, char(2), char(3), '…', 16), files, body FROM text
                WHERE text MATCH ?1 AND (?2 IS NULL OR id = ?2) AND (?3 IS NULL OR src = ?3)
                ORDER BY {order} LIMIT ?4"
     );
@@ -70,11 +70,62 @@ fn query(
                 let snippet: String = marked.chars().filter(|c| ![OPEN, CLOSE].contains(c)).collect();
                 Ok(json!({"id": r.get::<_, String>(0)?, "at": r.get::<_, String>(1)?, "from": r.get::<_, String>(2)?,
                     "ts": r.get::<_, i64>(3)?, "snippet": snippet.split_whitespace().collect::<Vec<_>>().join(" "),
-                    "files": r.get::<_, String>(5)?}))
+                    "files": r.get::<_, String>(5)?, "body": r.get::<_, String>(6)?}))
             },
         )
         .map_err(db_err)?;
     rows.collect::<Result<_, _>>().map_err(db_err)
+}
+
+/// Each hit naming a worker (`w` and 8 hex digits) gets, under `newer`, the newest entry from or
+/// on that worker in the same session when it's newer than the hit: a later result or Brigadier's
+/// line on it, which may supersede what the hit says.
+pub fn newer(data: &Path, hits: &mut [Value]) -> io::Result<()> {
+    let db = Connection::open_with_flags(data.join("index.db"), OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(db_err)?;
+    let mut q = db
+        .prepare(
+            "SELECT at, ts FROM text WHERE text MATCH ?1 AND id = ?2
+             AND src IN ('worker', 'brigadier') AND body LIKE ?3
+             ORDER BY ts DESC, at NOT LIKE 'i%' DESC, CAST(ltrim(at, 'i') AS INTEGER) DESC LIMIT 1",
+        )
+        .map_err(db_err)?;
+    for h in hits.iter_mut() {
+        let body = h["body"].as_str().unwrap_or("").to_string();
+        let mut wids: Vec<&str> = (body.split(|c: char| !c.is_ascii_alphanumeric()))
+            .filter(|w| w.len() == 9 && w.starts_with('w'))
+            .filter(|w| {
+                w[1..]
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            })
+            .collect();
+        wids.sort();
+        wids.dedup();
+        // Frames of one millisecond go by the archive's order: a fork's inherited lines, then its own.
+        let place = |at: &str| match at.strip_prefix('i') {
+            Some(n) => (0, n.parse().unwrap_or(0u64)),
+            None => (1, at.parse().unwrap_or(0)),
+        };
+        let (id, ts) = (h["id"].clone(), h["ts"].as_i64().unwrap_or(0));
+        let at = place(h["at"].as_str().unwrap_or(""));
+        let mut newer = vec![];
+        for wid in wids {
+            let row = q.query_row(
+                params![format!("body : \"{wid}\""), id.as_str(), format!("{wid} %")],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+            );
+            match row {
+                Ok((n, t)) if (t, place(&n)) > (ts, at) => newer
+                    .push(json!({"on": wid, "ref": format!("{}#{n}", id.as_str().unwrap_or(""))})),
+                Ok(_) | Err(rusqlite::Error::QueryReturnedNoRows) => {}
+                Err(e) => return Err(db_err(e)),
+            }
+        }
+        h["newer"] = json!(newer);
+        h.as_object_mut().map(|o| o.remove("body"));
+    }
+    Ok(())
 }
 
 /// `search`'s text for the agent: each entry's reference, sender, age and title, then its line.
@@ -90,7 +141,20 @@ pub fn listed(list: &[Value], closest: bool) -> String {
         };
         let age = crate::agent::ago(h["ts"].as_u64().unwrap_or(0));
         let (at, from, title) = (s("ref"), s("from"), s("title"));
-        format!("{at} · {from} · {age} · {title}\n  {line}\n")
+        let newer: Vec<String> = (h["newer"].as_array().into_iter().flatten())
+            .map(|n| {
+                format!(
+                    "{} → {}",
+                    n["on"].as_str().unwrap_or(""),
+                    n["ref"].as_str().unwrap_or("")
+                )
+            })
+            .collect();
+        let newer = match newer.is_empty() {
+            true => String::new(),
+            false => format!("  newer: {}\n", newer.join(", ")),
+        };
+        format!("{at} · {from} · {age} · {title}\n  {line}\n{newer}")
     }) {
         // Best first: past the agent's cap the worst go (the best is cut), never the heading [H-1].
         let room = crate::agent::CAP.saturating_sub(text.len());
