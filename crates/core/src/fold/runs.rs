@@ -19,6 +19,37 @@ pub struct Run {
     pub after: BTreeSet<String>,
 }
 
+impl Run {
+    /// What it ran, how it exited, how long before `end` (ms) and what was edited after it.
+    pub fn said(&self, end: u64) -> String {
+        // The part it was taken for (a script's body may hold it); the exit is the whole command's.
+        let whole = self.command.trim();
+        let part = (whole.split(['&', ';', '|', '\n']).map(str::trim))
+            .find(|p| tests_or_builds(p))
+            .unwrap_or(whole);
+        let part = part.strip_suffix("2>").unwrap_or(part).trim_end();
+        let cmd: String = part.chars().take(200).collect();
+        // Its exit is the whole command's: `cargo test || true` exits 0 on a failing test.
+        let of = if part.len() < whole.len() {
+            ", in a longer command that"
+        } else {
+            ""
+        };
+        let exit = (self.exit).map_or(" reported no exit code".into(), |n| format!(" exited {n}"));
+        let ago = match end.saturating_sub(self.at) / 60_000 {
+            0 => "under a minute".into(),
+            m => format!("{m} min"),
+        };
+        // Only edit steps are seen: a shell command may change files unseen, as Review says too.
+        let after = match self.after.len() {
+            0 => "no edit recorded after it".into(),
+            1 => "1 file edited after it".into(),
+            n => format!("{n} files edited after it"),
+        };
+        format!("Its last test or build: `{cmd}`{of}{exit}, {ago} before its end; {after}")
+    }
+}
+
 /// Commands that test or build, matched at the start of a command in the line [D1188] (proposed).
 const COMMANDS: &[&str] = &[
     "cargo test",

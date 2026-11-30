@@ -156,6 +156,11 @@ fn measured(dir: &Path, f: &core::fold::Fold, turn: &str, ended: Option<&Value>)
             verbs.len() - looks
         );
     }
+    // Its last test or build, as the fold saw it [B-3]: none from a later turn, when a `wait` writes
+    // this one while the next runs.
+    if let Some(r) = f.runs.last.as_ref().filter(|r| r.at <= to) {
+        said += &format!(". {}", r.said(to));
+    }
     said + ".\n"
 }
 
