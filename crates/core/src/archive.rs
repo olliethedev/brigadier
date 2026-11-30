@@ -25,6 +25,8 @@ pub struct Entry {
     pub out: String,
     /// The user's answer to a question: a hand-off gives it on its own path, once delivered [D55].
     pub answer: bool,
+    /// An answer's card: each question with its options, as `read` shows it [D43].
+    pub asked: String,
 }
 
 fn capped(s: &str) -> String {
@@ -102,6 +104,7 @@ pub fn entry(item: &Value, at: String) -> Option<Entry> {
         sent: crate::message::notes::files(&item["parts"]),
         out: String::new(),
         answer: item["control"].is_object(),
+        asked: String::new(),
     })
 }
 
@@ -147,6 +150,7 @@ pub fn noted(item: &Value, at: &str) -> Option<Entry> {
         sent: vec![],
         out: String::new(),
         answer: false,
+        asked: String::new(),
     })
 }
 
@@ -241,11 +245,14 @@ pub fn answer(item: &Value) -> Option<String> {
 /// gives it, as the user's entry or the one who gave it. Nothing
 /// indexes it; only the log keeps it.
 pub fn answered(dir: &Path, at: &str) -> Option<Entry> {
-    let mut found = None;
+    let (mut found, mut cards) = (None, Cards::default());
     // A fork's inherited answers too, under their `i<line>` references.
     each(dir, |item, here| {
+        cards.saw(item);
         if here == at {
-            found = found.take().or_else(|| answer_entry(item, here));
+            found = found
+                .take()
+                .or_else(|| Some(cards.on(item, answer_entry(item, here)?)));
         }
     })
     .ok()?;
@@ -255,10 +262,11 @@ pub fn answered(dir: &Path, at: &str) -> Option<Entry> {
 /// Every answer Overnight, a reviewer or a parent gave for the user, and Overnight's decisions,
 /// which `read` leaves out of its entries, under its reference, inherited ones too.
 pub fn answers_by(dir: &Path) -> Vec<Entry> {
-    let mut all = vec![];
+    let (mut all, mut cards) = (vec![], Cards::default());
     let _ = each(dir, |item, here| {
+        cards.saw(item);
         if !item["control"]["by"].is_null() || item["event"] == "overnight" {
-            all.extend(answer_entry(item, here));
+            all.extend(answer_entry(item, here).map(|e| cards.on(item, e)));
         }
     });
     all
@@ -291,6 +299,7 @@ fn answer_entry(item: &Value, at: String) -> Option<Entry> {
         sent: vec![],
         out: String::new(),
         answer: true,
+        asked: String::new(),
     })
 }
 
@@ -308,21 +317,66 @@ pub fn summary(item: &Value, on: &mut bool) -> bool {
 /// A fork's inherited copy as entries and Brigadier's own lines, by line; none for any other session.
 pub fn inherited(dir: &Path) -> Vec<Entry> {
     let text = std::fs::read_to_string(dir.join("inherited.jsonl")).unwrap_or_default();
-    let mut on = false;
-    (text.lines().enumerate())
-        .filter_map(|(n, l)| Some((n, serde_json::from_str::<Value>(l).ok()?)))
-        .filter(|(_, item)| !summary(item, &mut on))
-        .filter_map(|(n, item)| found(&item, format!("i{n}")))
-        .collect()
+    let (mut all, mut on, mut cards) = (vec![], false, Cards::default());
+    for (n, l) in text.lines().enumerate() {
+        let Ok(item) = serde_json::from_str::<Value>(l) else {
+            continue;
+        };
+        cards.saw(&item);
+        if !summary(&item, &mut on) {
+            all.extend(found(&item, format!("i{n}")).map(|e| cards.on(&item, e)));
+        }
+    }
+    all
 }
 
 /// The whole archive with Brigadier's own lines, oldest first: the inherited copy, then what still stands of its own log.
 pub fn read(dir: &Path) -> io::Result<Vec<Entry>> {
-    let (mut all, mut on) = (vec![], false);
+    let (mut all, mut on, mut cards) = (vec![], false, Cards::default());
     each(dir, |item, at| {
+        cards.saw(item);
         if !summary(item, &mut on) {
-            all.extend(found(item, at));
+            all.extend(found(item, at).map(|e| cards.on(item, e)));
         }
     })?;
     Ok(all)
+}
+
+/// A question card's request id and its words: each question with its options, as `read` shows
+/// them above the answer.
+fn card(item: &Value) -> Option<(String, String)> {
+    let id = item["id"].as_str().filter(|_| item["kind"] == "question")?;
+    let asked: Vec<String> = (item["request"]["items"].as_array().into_iter().flatten())
+        .map(|q| {
+            let options: Vec<&str> = (q["options"].as_array().into_iter().flatten())
+                .filter_map(|o| o["label"].as_str())
+                .collect();
+            let any = if q["multiSelect"] == true {
+                ", any of them"
+            } else {
+                ""
+            };
+            let text = q["text"].as_str().unwrap_or("");
+            format!("Asked: {text} Options: {}{any}", options.join(" | "))
+        })
+        .collect();
+    // Capped as a tool's input is, so the answer under it always fits a read's page.
+    Some((id.to_string(), capped(&asked.join("\n"))))
+}
+
+/// Cards asked so far, by request id; an answer takes its card's words.
+#[derive(Default)]
+struct Cards(std::collections::HashMap<String, String>);
+
+impl Cards {
+    fn saw(&mut self, item: &Value) {
+        self.0.extend(card(item));
+    }
+    fn on(&self, item: &Value, mut e: Entry) -> Entry {
+        if e.answer {
+            let id = item["control"]["request"].as_str().unwrap_or("");
+            e.asked = self.0.get(id).cloned().unwrap_or_default();
+        }
+        e
+    }
 }

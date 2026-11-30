@@ -19,8 +19,12 @@ pub(crate) fn shown(id: &str, e: &Entry) -> String {
         0 => String::new(),
         ts => format!(" · {}", when(ts)),
     };
+    let asked = match e.asked.is_empty() {
+        true => String::new(),
+        false => format!("{}\nAnswered:\n", e.asked),
+    };
     format!(
-        "[{id}#{} {}{at}]\n{}{files}\n\n",
+        "[{id}#{} {}{at}]\n{asked}{}{files}\n\n",
         e.at,
         sender(e),
         e.text.trim_end()
@@ -98,7 +102,7 @@ fn range(data: &Path, id: &str, row: &Value, at: &str, to: &str, user: bool) -> 
     let picked: Vec<&Entry> = (all.iter().filter(within))
         .filter(|e| !user || e.from == "user")
         .collect();
-    let msg = |e: &Entry, words: &str| json!({"ref": format!("{id}#{}", e.at), "from": sender(e), "ts": e.ts, "text": words, "files": e.files});
+    let msg = |e: &Entry, words: &str| json!({"ref": format!("{id}#{}", e.at), "from": sender(e), "ts": e.ts, "asked": e.asked, "text": words, "files": e.files});
     // The JSON's bytes so far: `--json` gives it in place of the text, so it pages the same.
     let mut sent = 0;
     // Whole references only: entries sharing one frame page together, or `next` would point back.

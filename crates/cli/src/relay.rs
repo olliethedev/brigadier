@@ -463,7 +463,7 @@ pub(crate) fn read(
         text = format!("[{from} earlier{more}{older}]\n\n{text}");
     }
     let list: Vec<Value> = (shown.iter())
-        .map(|e| json!({"ref": format!("{id}#{}", e.at), "from": sender(e), "ts": e.ts, "text": e.text, "files": e.files}))
+        .map(|e| json!({"ref": format!("{id}#{}", e.at), "from": sender(e), "ts": e.ts, "asked": e.asked, "text": e.text, "files": e.files}))
         .collect();
     opened(data, id, row, text, list, from)
 }
