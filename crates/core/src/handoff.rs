@@ -47,6 +47,10 @@ struct Past {
     led: bool,
     /// The newest good summary note: its reference, the note, and the renewals since it.
     summary: Option<(String, Value, usize)>,
+    /// The last to-do list's reference and time, from the log: a cached fold may predate both.
+    plan: Option<(String, u64)>,
+    /// The newest record's time.
+    end: u64,
 }
 
 /// `tails`: a step's output also shows its end, not only its size and reference [D485].
@@ -103,6 +107,11 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
         if let Some(d) = records::decided(item, &at) {
             p.answers.push(d);
         }
+        let ts = item["ts"].as_u64().unwrap_or(0);
+        if item["kind"] == "plan" {
+            p.plan = Some((at.clone(), ts));
+        }
+        p.end = p.end.max(ts);
         if summary {
             return;
         }
@@ -288,7 +297,12 @@ pub fn build(
     span(&out, start, "- The skills the user's messages invoked: `brigadier skill --json` lists them; load any one asks for.\n".into());
 
     // The agent's own kept lines, whole: `brigadier keep` caps them [D87].
-    let kept = crate::keeps::shown(&spec.dir);
+    let kept: String = (crate::keeps::list(&spec.dir).iter())
+        .map(|l| match l.ts {
+            0 => format!("- {}\n", l.text.trim()),
+            ts => format!("- [{}] {}\n", text::clock(ts, p.end), l.text.trim()),
+        })
+        .collect();
     if !kept.is_empty() {
         out +=
             &format!("\n## Kept by you, as you wrote them (`brigadier keep` changes them)\n{kept}");
@@ -396,8 +410,9 @@ pub fn build(
                 s["text"].as_str().unwrap_or("")
             )
         });
+        let when = pointers::written(&p);
         out += &format!(
-            "\n## Your own last to-do list, as you wrote it\n{}",
+            "\n## Your own last to-do list, as you wrote it{when}\n{}",
             fill(plan, PLAN, "they're in the archive")
         );
     }

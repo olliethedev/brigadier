@@ -20,6 +20,31 @@ pub(super) fn tail(s: &str, max: usize) -> &str {
     &s[at..]
 }
 
+/// `ms` as the local clock, "21:13", with its weekday when that's another day than `end`'s.
+pub(super) fn clock(ms: u64, end: u64) -> String {
+    let (tm, then) = (
+        crate::os::local_time((ms / 1000) as i64),
+        crate::os::local_time((end / 1000) as i64),
+    );
+    let day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][tm.tm_wday as usize % 7];
+    let other = (tm.tm_year, tm.tm_yday) != (then.tm_year, then.tm_yday);
+    let day = if other {
+        format!("{day} ")
+    } else {
+        String::new()
+    };
+    format!("{day}{:02}:{:02}", tm.tm_hour, tm.tm_min)
+}
+
+/// A span of `ms` in words: "2 h 24 min", "14 min", "under a minute".
+pub(super) fn span(ms: u64) -> String {
+    match ms / 60_000 {
+        0 => "under a minute".into(),
+        m if m < 60 => format!("{m} min"),
+        m => format!("{} h {} min", m / 60, m % 60),
+    }
+}
+
 /// Lines added while they fit `max`; a last line says how many didn't.
 pub(super) fn fill(lines: impl IntoIterator<Item = String>, max: usize, more: &str) -> String {
     let (mut out, mut left) = (String::new(), 0);

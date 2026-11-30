@@ -3,24 +3,49 @@
 
 use super::Past;
 use super::records::key;
+use super::text::{clock, span};
 
 /// The conversations listed one by one; older ones share a range line.
 const CONVERSATIONS: usize = 20;
 
-pub(super) fn section(id: &str, p: &Past) -> String {
-    // Every record, the answers too: `past()` keeps them apart from the entries.
+/// Every record, the answers too, oldest first: `past()` keeps them apart from the entries.
+fn all(p: &Past) -> Vec<&str> {
     let mut all: Vec<&str> = (p.entries.iter().map(|e| e.at.as_str()))
         .chain(p.answers.iter().map(|a| a.0.as_str()))
         .collect();
     all.sort_by_key(|at| key(at));
+    all
+}
+
+/// Each conversation's start and how it began, as the section numbers them.
+pub(super) fn conversations(p: &Past) -> Vec<(String, String)> {
+    let mut starts = p.starts.clone();
+    if let Some(&first) = all(p).first()
+        && starts.first().is_none_or(|s| key(&s.0) > key(first))
+    {
+        starts.insert(0, (first.into(), "the first".into()));
+    }
+    starts
+}
+
+/// When the last to-do list was written and in which conversation: a stale list reads as stale.
+pub(super) fn written(p: &Past) -> String {
+    p.plan.as_ref().map_or(String::new(), |(at, ts)| {
+        let all = conversations(p);
+        let n = (all.iter()).filter(|s| key(&s.0) <= key(at)).count();
+        let (when, ago) = (clock(*ts, p.end), span(p.end.saturating_sub(*ts)));
+        let of = format!("conversation {} of {}", n.max(1), all.len());
+        format!(" at {when}, in {of}, {ago} before the old conversation ended")
+    })
+}
+
+pub(super) fn section(id: &str, p: &Past) -> String {
+    let all = all(p);
     let (Some(&first), Some(&end)) = (all.first(), all.last()) else {
         return String::new();
     };
     let read = |a: &str, b: &str| format!("`brigadier read {id}#{a} --to {b}`");
-    let mut starts = p.starts.clone();
-    if starts.first().is_none_or(|s| key(&s.0) > key(first)) {
-        starts.insert(0, (first.into(), "the first".into()));
-    }
+    let starts = conversations(p);
     // Each conversation runs from its start to the last entry before the next one's.
     let last_before = |at: &str, next: Option<&(String, String)>| {
         let next = next.map(|n| key(&n.0));

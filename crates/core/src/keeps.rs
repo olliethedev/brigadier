@@ -11,28 +11,31 @@ pub const LINE: usize = 100;
 pub const ALL: usize = 650;
 pub const LINES: usize = 20;
 
-/// One kept line: its immutable id and its words.
+/// One kept line: its immutable id, its words, and when they were written (ms; 0 unknown).
 pub struct Line {
     pub id: String,
     pub text: String,
+    pub ts: u64,
 }
 
 fn apply(list: &mut Vec<Line>, item: &Value) {
     if item["kind"] != "note" || item["event"] != "kept" {
         return;
     }
-    let (id, text) = (
+    let (id, text, ts) = (
         item["id"].as_str().unwrap_or(""),
         item["text"].as_str().unwrap_or(""),
+        item["ts"].as_u64().unwrap_or(0),
     );
     match item["op"].as_str() {
         Some("add") => list.push(Line {
             id: id.into(),
             text: text.into(),
+            ts,
         }),
         Some("replace") => {
             if let Some(l) = list.iter_mut().find(|l| l.id == id) {
-                l.text = text.into();
+                (l.text, l.ts) = (text.into(), ts);
             }
         }
         Some("drop") => list.retain(|l| l.id != id),
@@ -51,13 +54,6 @@ pub fn list(dir: &Path) -> Vec<Line> {
     }
     let _ = crate::rewind::read_active(dir, |item| apply(&mut list, item));
     list
-}
-
-/// The list as the hand-off shows it, a line each.
-pub fn shown(dir: &Path) -> String {
-    (list(dir).iter())
-        .map(|l| format!("- {}\n", l.text.trim()))
-        .collect()
 }
 
 /// Why `text` can't go in as a new line, or in place of line `replacing`: past a limit.
