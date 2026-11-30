@@ -60,6 +60,10 @@ fn start(
 ) -> io::Result<Value> {
     core::check_id(tab)?;
     let id = format!("{TERM}{tab}");
+    // Before its owner's lock, which a restore takes too.
+    if !owner.starts_with('@') && owner != HOME_DRAFT {
+        crate::workers::bring_back(data, owner)?;
+    }
     // Its owner's lock, then the sweep's: a tab closing, or its session archiving, can't miss it.
     let _owner = lock(data, owner)?;
     let _sweep = lock_sweep(data)?;
@@ -198,6 +202,15 @@ pub(crate) fn printed(data: &Path, owner: &str) -> Vec<String> {
         .collect()
 }
 
+/// The folders of `owner`'s terminal tabs' and `!` commands' hosts, which its archive or delete stops.
+pub(crate) fn hosts(data: &Path, owner: &str) -> Vec<PathBuf> {
+    let mut ids = terminals(data, owner);
+    ids.extend(agent::commands(data, owner));
+    ids.iter()
+        .map(|t| core::session_dir(data, &format!("{TERM}{t}")))
+        .collect()
+}
+
 /// Whether a shell of `owner`'s may run now: a terminal tab's, or a `!` command's. A host that
 /// doesn't answer may still run its shell.
 pub(crate) fn running(data: &Path, owner: &str) -> bool {
@@ -226,7 +239,7 @@ pub(crate) fn tail(dir: &Path, most: usize) -> Vec<u8> {
 }
 
 /// The terminal tabs open in an owner's tabs, by id.
-fn terminals(data: &Path, owner: &str) -> Vec<String> {
+pub(crate) fn terminals(data: &Path, owner: &str) -> Vec<String> {
     let tabs = read(&file(data, owner)).tabs.into_iter();
     tabs.filter(|t| t.kind == TERMINAL).map(|t| t.id).collect()
 }
