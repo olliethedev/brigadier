@@ -469,7 +469,7 @@ pub fn build(
         out += "\n## Stopped\nYour lead stopped a turn of yours since the user's last message. A stop isn't a refusal: a step it cut may read as refused or failed above, but it was stopped while it ran, after any approval it had, and may have run in part or in full.\n";
     }
     out += &pointers::section(id, &p);
-    out += &format!("\n## Next\n{}{step}\n", state::next(spec, &p));
+    out += &format!("\n## Next\n{}{step}\n", state::next(spec, f, &p));
     let room = room::room(spec, f, to, model, pending);
     let less = |n: usize| n.saturating_sub(estimate::tokens(&out));
     let (conv, fits) = records::conversation(id, &p, Some((less(room), less(room / 2))));

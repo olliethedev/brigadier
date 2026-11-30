@@ -83,9 +83,10 @@ pub(super) fn newest(spec: &Spec, p: &Past) -> Option<Newest> {
     }
 }
 
-/// `## Next` opens with the user's newest words, their files to open first [D19].
-pub(super) fn next(spec: &Spec, p: &Past) -> String {
-    newest(spec, p).map_or(String::new(), |(_, _, words, message, named)| {
+/// `## Next` opens with the user's newest words, their files to open first [D19], then the old
+/// to-do list to bring up to date, with the workers it names that have finished since [D61].
+pub(super) fn next(spec: &Spec, f: &Fold, p: &Past) -> String {
+    let mut out = newest(spec, p).map_or(String::new(), |(_, _, words, message, named)| {
         let message = message.map_or(String::new(), |m| format!("; their newest message is {m}"));
         let open = if named {
             " Open each file before you answer."
@@ -93,7 +94,37 @@ pub(super) fn next(spec: &Spec, p: &Past) -> String {
             ""
         };
         format!("Start from the user's newest words, {words}{message}.{open}\n")
-    })
+    });
+    let steps = (f.plan.written.as_ref().and_then(Value::as_array)).map_or(&[][..], |s| s);
+    let open: Vec<&str> = (steps.iter().filter(|s| s["status"] != "completed"))
+        .filter_map(|s| s["text"].as_str())
+        .collect();
+    if open.is_empty() {
+        return out;
+    }
+    // Finished: back with a result that isn't a question or a hold; one in review isn't done.
+    let results = open::results(&spec.dir);
+    let finished = |w: &str| open::newest(&results, w).is_some_and(|(_, r)| r["how"] != "asks");
+    let done: Vec<String> = (open::workers(&spec.dir, &p.entries).into_iter())
+        .filter(|(w, ..)| open.iter().any(|t| t.contains(w.as_str())))
+        .filter(|(w, _, s)| matches!(s, Standing::Back) && finished(w))
+        .map(|(w, ..)| w)
+        .collect();
+    let done = match done.as_slice() {
+        [] => String::new(),
+        [w] => format!(", and {w}, which it names, has finished"),
+        [rest @ .., last] => format!(
+            ", and {} and {last}, which it names, have finished",
+            rest.join(", ")
+        ),
+    };
+    out += &format!(
+        "Your to-do list is the old conversation's (written{}; {} of {} open){done}: bring it up to date before you go on.\n",
+        pointers::written(p),
+        open.len(),
+        steps.len()
+    );
+    out
 }
 
 pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
