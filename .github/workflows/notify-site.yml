@@ -1,0 +1,19 @@
+name: Rebuild landing site
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  rebuild:
+    if: ${{ !github.event.release.draft && !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Cloudflare Workers Build
+        env:
+          DEPLOY_HOOK_URL: ${{ secrets.LANDING_DEPLOY_HOOK_URL }}
+        run: |
+          test -n "$DEPLOY_HOOK_URL" || { echo "Missing LANDING_DEPLOY_HOOK_URL secret" >&2; exit 1; }
+          curl --fail --silent --show-error --max-time 30 --request POST "$DEPLOY_HOOK_URL"
