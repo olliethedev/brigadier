@@ -105,7 +105,7 @@ pub fn retune(last: &Spec, next: &Spec) -> Retune {
 /// Brigadier and shows in the thread [D2035]: none come in, and it can't list or message the
 /// others. A subagent's final result comes back without `SendMessage` [D311].
 /// A worker's launch: no MCP servers, skills or user settings, only the project's [D89], and
-/// `servers`, Slack's when its project has it on [D586].
+/// `servers`, Slack's when its project has it on [D586]. `standing` turns its Workflow tool off [D29].
 pub fn naked(argv: &mut Vec<String>, servers: Map<String, Value>) {
     let servers = json!({ "mcpServers": servers }).to_string();
     let flags = ["--strict-mcp-config", "--mcp-config", &servers];
@@ -213,7 +213,7 @@ pub fn standing(spec: &Spec) -> Vec<String> {
         "--settings".into(),
         settings.to_string(),
         "--disallowedTools".into(),
-        "ListAgents,SendMessage".into(),
+        ["ListAgents,SendMessage", ",Workflow"][..1 + spec.naked as usize].concat(),
     ];
     // A run with no tools gets none of Brigadier's either: `--tools ""` leaves MCP's [D771].
     if !spec.opts.contains_key("no_tools") {
