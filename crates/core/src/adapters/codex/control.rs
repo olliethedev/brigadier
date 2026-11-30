@@ -410,8 +410,14 @@ pub fn turn(spec: &Spec, text: &str) -> Value {
     // A folder chat's copies commit into their repos' own git folders [D494].
     let mut roots = crate::folder::git_dirs(spec);
     roots.extend(crate::background::writable(spec));
+    // Codex refuses a root with a link on its path, as TMPDIR's short name is: the real ones, and
+    // not TMPDIR, which Codex would add itself.
+    let real =
+        |r: &String| brigadier_frames::canonical(r).map_or(r.clone(), |p| p.display().to_string());
+    let roots: std::collections::BTreeSet<String> = roots.iter().map(real).collect();
     if sandbox == "workspaceWrite" {
-        turn["sandboxPolicy"]["writableRoots"] = roots.into();
+        turn["sandboxPolicy"]["writableRoots"] = json!(roots);
+        turn["sandboxPolicy"]["excludeTmpdirEnvVar"] = true.into();
     }
     if let Some(model) = &spec.model {
         turn["model"] = model.as_str().into();
