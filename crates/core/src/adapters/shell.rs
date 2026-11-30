@@ -168,7 +168,7 @@ struct Part {
 }
 
 /// A command line's programs, split at `|`, `&&`, `||`, `;`, `&` and newlines outside quotes and
-/// parentheses; a heredoc's body is left out.
+/// parentheses; comments and a heredoc's body are left out, but a shell's, its script.
 fn parts(command: &str) -> Vec<Part> {
     let mut out = vec![Part::default()];
     let mut heredoc: Option<String> = None;
@@ -180,12 +180,25 @@ fn parts(command: &str) -> Vec<Part> {
         let mut w = String::new();
         while let Some(c) = chars.next_if(|c| !c.is_whitespace() && !"|&;<>()".contains(*c)) {
             w.push(c);
+            // A quoted one (`>"status log"`) runs to its closing quote.
+            if matches!(c, '\'' | '"') {
+                for n in chars.by_ref() {
+                    w.push(n);
+                    if n == c {
+                        break;
+                    }
+                }
+            }
         }
         w
     };
     while let Some(c) = chars.next() {
         let part = out.last_mut().expect("one part at least");
         match c {
+            // A comment runs to its line's end; its `'` opens no quote.
+            '#' if part.text.is_empty() || part.text.ends_with([' ', '\t']) => {
+                while chars.next_if(|n| *n != '\n').is_some() {}
+            }
             '\'' | '"' => {
                 part.text.push(c);
                 while let Some(n) = chars.next() {
@@ -197,6 +210,8 @@ fn parts(command: &str) -> Vec<Part> {
                     }
                 }
             }
+            // A line continued (`&& \` at its end) goes on as one.
+            '\\' if chars.next_if_eq(&'\n').is_some() => {}
             '\\' => {
                 part.text.push(c);
                 part.text.extend(chars.next());
@@ -253,11 +268,18 @@ fn parts(command: &str) -> Vec<Part> {
             }
             '\n' if heredoc.is_some() => {
                 let end = heredoc.take().unwrap_or_default();
+                let mut body = String::new();
                 loop {
                     let line: String = chars.by_ref().take_while(|c| *c != '\n').collect();
                     if line.trim() == end || chars.peek().is_none() {
                         break;
                     }
+                    body.extend([&line, "\n"]);
+                }
+                // A shell's (`bash <<'EOF'`) is its script; anyone else's is data.
+                let words = words(&part.text);
+                if (words.first()).is_some_and(|w| matches!(basename(w), "sh" | "bash" | "zsh")) {
+                    out.extend(parts(&body));
                 }
                 out.push(Part::default());
             }
@@ -319,6 +341,38 @@ fn pattern(args: &[String]) -> Option<&str> {
         }
     }
     None
+}
+
+/// A command line's programs as written, each shell `-c` script's (behind `timeout 60` too) and
+/// `( … )` group's taken in turn: `rg 'a|cargo build'` is one, `sh -c 'cd x && cargo test'` two,
+/// `echo sh -c 'cargo test'` one.
+pub fn programs(command: &str) -> Vec<String> {
+    (parts(command).into_iter())
+        .flat_map(|p| {
+            let text = p.text.trim();
+            // Its program, past wrappers and their options (`timeout 60`, `env A=1`).
+            let words = words(text);
+            let program = words.iter().position(|w| {
+                !(matches!(
+                    basename(w),
+                    "timeout" | "env" | "nice" | "nohup" | "time" | "exec"
+                ) || w.starts_with(['-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'])
+                    || w.contains('='))
+            });
+            let inner = (program.and_then(|i| words.get(i..i + 3))).filter(|w| {
+                matches!(basename(&w[0]), "sh" | "bash" | "zsh") && matches!(&*w[1], "-c" | "-lc")
+            });
+            match (
+                text.strip_prefix('(').and_then(|t| t.strip_suffix(')')),
+                inner,
+            ) {
+                (Some(group), _) => programs(group),
+                (_, Some(w)) => programs(&w[2]),
+                _ if script(text).is_some() => programs(&unwrap_shell(text)),
+                _ => vec![text.to_string()],
+            }
+        })
+        .collect()
 }
 
 /// `/bin/zsh -lc 'wc -l a.py'`, `powershell.exe -NoProfile -Command "wc -l a.py"` and

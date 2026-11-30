@@ -24,10 +24,10 @@ impl Run {
     pub fn said(&self, end: u64) -> String {
         // The part it was taken for (a script's body may hold it); the exit is the whole command's.
         let whole = self.command.trim();
-        let part = (whole.split(['&', ';', '|', '\n']).map(str::trim))
+        let parts = crate::adapters::programs(whole);
+        let part = (parts.iter().map(String::as_str))
             .find(|p| tests_or_builds(p))
             .unwrap_or(whole);
-        let part = part.strip_suffix("2>").unwrap_or(part).trim_end();
         let cmd: String = part.chars().take(200).collect();
         // Its exit is the whole command's: `cargo test || true` exits 0 on a failing test.
         let of = if part.len() < whole.len() {
@@ -107,10 +107,10 @@ const COMMANDS: &[&str] = &[
     "just build",
 ];
 
-/// Whether a command line runs a test or build: any of its commands, joined by `&&`, `;` or pipes.
+/// Whether a command line runs a test or build: any of its programs, joined by `&&`, `;` or pipes
+/// outside quotes, or in a shell's `-c` script; not a search for one (`rg 'a|cargo build'`).
 pub fn tests_or_builds(line: &str) -> bool {
-    line.split(['&', ';', '|', '\n']).any(|part| {
-        let part = part.trim();
+    crate::adapters::programs(line).iter().any(|part| {
         COMMANDS.iter().any(|c| {
             part.strip_prefix(c)
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', ':']))

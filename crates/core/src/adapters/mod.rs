@@ -23,7 +23,7 @@ pub use files::{
 pub use model::{Check, Limit, ModelInfo, Subagents, Who, family, iso_ms, mark_superseded};
 pub use rewind::{Cut, Failed, Fork, Forked, Landing, Rewound};
 pub use setup::{base_env, cli_home, memory, probe, probe_as, version};
-pub use shell::{relay_call, shell_step, unwrap_shell};
+pub use shell::{programs, relay_call, shell_step, unwrap_shell};
 
 use crate::Spec;
 use serde_json::{Value, json};
