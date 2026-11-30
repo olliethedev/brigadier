@@ -55,7 +55,7 @@ Do small work yourself, code changes of a few files with their checks too; start
 fn spec(cmd: &str) -> Option<crate::relay::Spec> {
     Some(match cmd {
         "sessions" => (
-            "brigadier sessions [--limit N] [--json]\n\nThe sessions in Brigadier, newest first: id, title, agent and model, state, last change. Yours is marked (you). 20 by default, at most 100.",
+            "brigadier sessions [--limit N] [--json]\n\nThe sessions in Brigadier, newest first: id, title, agent and model, state, last change. Yours is marked (you), and each of your workers with where it stands. 20 by default, at most 100.",
             &["--limit"],
             &[],
         ),

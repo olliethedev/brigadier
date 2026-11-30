@@ -34,6 +34,7 @@ pub fn spec(cmd: &str) -> Option<Spec> {
 
 Every session's past, yours and archived ones too: the messages, tool calls and errors holding every
 word, newest first, each under a reference like s-abc#123 that `brigadier read s-abc#123` opens.
+With none and two words or more, the closest by any of them, best first, under a line saying so.
 --in keeps one session, --from one sender (user, agent, worker, peer, tool, error), --file the steps
 that touched a file (words may then be left out). A newer message may revise an older one: read on.",
             &["--in", "--from", "--file"],
