@@ -384,7 +384,8 @@ pub fn delete(dir: &Path, drop: bool) -> io::Result<Option<String>> {
     if let Some(owned) = read(dir)?.filter(|o| o.failed) {
         return undo(&owned).map(|()| None);
     }
-    free(dir)?;
+    // The user confirmed it: a process the session didn't start doesn't refuse it [D52].
+    free_anyway(dir)?;
     let Some(mut owned) = read(dir)? else {
         return Ok(None);
     };

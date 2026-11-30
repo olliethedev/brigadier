@@ -202,15 +202,6 @@ pub(crate) fn printed(data: &Path, owner: &str) -> Vec<String> {
         .collect()
 }
 
-/// The folders of `owner`'s terminal tabs' and `!` commands' hosts, which its archive or delete stops.
-pub(crate) fn hosts(data: &Path, owner: &str) -> Vec<PathBuf> {
-    let mut ids = terminals(data, owner);
-    ids.extend(agent::commands(data, owner));
-    ids.iter()
-        .map(|t| core::session_dir(data, &format!("{TERM}{t}")))
-        .collect()
-}
-
 /// Whether a shell of `owner`'s may run now: a terminal tab's, or a `!` command's. A host that
 /// doesn't answer may still run its shell.
 pub(crate) fn running(data: &Path, owner: &str) -> bool {

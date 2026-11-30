@@ -1,4 +1,4 @@
-//! Who else works in a worktree a session's delete or a free would remove: the user's own shell or
+//! Who else works in a worktree an automatic free would remove: the user's own shell or
 //! dev server, which the folder going breaks [D180].
 
 use std::io;
@@ -7,10 +7,8 @@ use std::path::{Path, PathBuf};
 /// Refuses, naming them, while a process `dir`'s session didn't start works in a worktree of `recs`'
 /// records, the caller and its own ancestors aside: removing the folder under the user's shell or
 /// dev server breaks it, and it isn't ours to end [D180]. One pass over every process; the
-/// session's own, still ending, don't count, nor those of `hosts`, the folders of what its stop
-/// ends too (its terminals and `!` commands), for a check before that stop. `verb`: what the user
-/// tries again.
-pub fn in_use(dir: &Path, recs: &[&Path], hosts: &[PathBuf], verb: &str) -> io::Result<()> {
+/// session's own, still ending, don't count.
+pub fn in_use(dir: &Path, recs: &[&Path]) -> io::Result<()> {
     // shortcut: Windows tells no process's folder cheaply (`procs::cwd`): nothing is checked there.
     if cfg!(windows) {
         return Ok(());
@@ -32,11 +30,8 @@ pub fn in_use(dir: &Path, recs: &[&Path], hosts: &[PathBuf], verb: &str) -> io::
     {
         mine.push(up.ppid);
     }
-    let own: Vec<procs::Proc> = (std::iter::once(dir).chain(hosts.iter().map(PathBuf::as_path)))
-        .flat_map(|d| {
-            crate::fold(d, true).map_or(vec![], |f| crate::background::proven(d, &f.fold, &all))
-        })
-        .collect();
+    let own =
+        crate::fold(dir, true).map_or(vec![], |f| crate::background::proven(dir, &f.fold, &all));
     let found: Vec<String> = (all.iter())
         .filter(|p| !mine.contains(&p.pid) && !own.iter().any(|o| o.pid == p.pid))
         .filter(|p| procs::cwd(p.pid).is_some_and(|c| tops.iter().any(|t| c.starts_with(t))))
@@ -52,7 +47,7 @@ pub fn in_use(dir: &Path, recs: &[&Path], hosts: &[PathBuf], verb: &str) -> io::
         _ => ("are", "them"),
     };
     Err(io::Error::other(format!(
-        "{} {is} still running in this worktree. Quit {it}, then {verb} again.",
+        "{} {is} still running in this worktree. Quit {it}, then try again.",
         found.join(", ")
     )))
 }

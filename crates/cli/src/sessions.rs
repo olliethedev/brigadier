@@ -252,13 +252,6 @@ fn delete_one(data: &Path, id: &str, drop: &Chosen, by: &str) -> io::Result<Valu
             "a note of this session waits for its chat to stop before it moves to the project; try again then",
         ));
     }
-    // Before its stop: one refused leaves its agent and terminals as they were.
-    if let Err(e) = session::delete_blocked(&spec, &crate::tabs::terminal::hosts(data, id)) {
-        return Ok(
-            json!({"ok": false, "swept": 0, "removed": [], "left": [e.to_string()],
-            "kept_branches": []}),
-        );
-    }
     stop(data, id, by)?;
     let f = core::fold(&spec.dir, false)?;
     crate::attach::sweep_home(data);

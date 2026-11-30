@@ -19,7 +19,8 @@ pub fn free(dir: &Path) -> io::Result<()> {
     free_as(dir, true)
 }
 
-/// Archive's free: a process the session didn't start doesn't refuse it, as the user confirmed [D47].
+/// Archive's and delete's free: a process the session didn't start doesn't refuse it, as the user
+/// confirmed [D47, D52].
 pub fn free_anyway(dir: &Path) -> io::Result<()> {
     free_as(dir, false)
 }
@@ -34,7 +35,7 @@ fn free_as(dir: &Path, checked: bool) -> io::Result<()> {
     }
     // Checked last, counting one that came in meanwhile; then what a free cut short set aside.
     if checked {
-        busy::in_use(dir, &[dir], &[], "try")?;
+        busy::in_use(dir, &[dir])?;
     }
     drop_aside(dir, &owned)?;
     // Whole, in one step: a free cut short then never checkpoints a folder half removed.
