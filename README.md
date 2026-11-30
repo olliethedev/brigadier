@@ -139,9 +139,8 @@ Then check your download's checksum is in `SHA256SUMS`:
 
 ## Contributing
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) and [ARCHITECTURE.md](ARCHITECTURE.md) first. `pnpm thread`
-shows the chat on made-up data. `mobile/` is the iPhone app;
-`mobile/scripts/ios` makes its Xcode project.
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to build, check and send a change;
+[ARCHITECTURE.md](ARCHITECTURE.md) says where code goes.
 
 ## Community and support
 

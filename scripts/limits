@@ -66,8 +66,10 @@ check "inline style value" \
   '(^|[^a-zA-Z0-9_-])style=|\.style([^a-zA-Z0-9_]|$)|<style|\.setProperty\(|\.cssText' \
   "${not_phone[@]}"
 
-# What every agent loads at start: AGENTS.md and the two files it imports.
-agents_bytes="$(cat AGENTS.md CONTRIBUTING.md ARCHITECTURE.md | wc -c)"
+# What every agent loads at start: AGENTS.md and the two files it imports. The rules live in the private
+# plan repo beside this checkout; where it isn't (CI), they aren't counted.
+RULES="../brigadier-plan/RULES.md"
+agents_bytes="$(cat AGENTS.md ARCHITECTURE.md $([ -f "$RULES" ] && echo "$RULES") | wc -c)"
 [ "$agents_bytes" -gt "$AGENTS_MAX_BYTES" ] && fail "AGENTS.md with its imports is $agents_bytes bytes, the limit is $AGENTS_MAX_BYTES"
 
 line_bytes="$(wc -c <"$AGENT_LINE")"

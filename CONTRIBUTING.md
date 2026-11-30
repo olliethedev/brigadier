@@ -1,29 +1,49 @@
 # Contributing
 
-## Research and decisions
+Thanks for helping with Brigadier. Bugs, proposals and pull requests are all welcome.
 
-- Research comes first and is mandatory. Find facts and work out how to build things yourself; don't ask the user.
-- Ask the user only about product and technical direction, and architecture that shapes them. Decide low-level code matters yourself.
-- Research options and how rivals do it and why; take their simple way, add only where we beat them. Recommend one plainly.
-- Never reverse engineer closed-source apps. Use only public docs and open-source code.
+## Build and run
 
-## Ponytail
+You need a Mac with Apple silicon and the tools listed under
+[Build from source](README.md#build-from-source) in the README. Then:
 
-- Use the ponytail skill for all work. Where it isn't installed, follow its core rules: the smallest complete change, reuse before writing, nothing nobody asked for.
-- Write no tests, even where ponytail asks for one.
+```sh
+pnpm install
+pnpm start      # builds the Rust crates and the app, and opens it
+pnpm thread     # the chat on made-up data, no agent needed
+```
 
-## Done
+`pnpm package` makes a signed-ad-hoc `Brigadier.app` in `out/`; computer use works only in that build.
+`mobile/` is the iPhone app; `mobile/scripts/ios` makes its Xcode project.
 
-- No tests, ever, except `drills/drill.mjs` before a release or a provider CLI change. Done means the owner has seen it running.
-- Show looks on screen before asking the owner to choose between them.
+[ARCHITECTURE.md](ARCHITECTURE.md) says where code goes and the few rules it follows.
 
-## Git
+## Before you push
 
-- No agent attribution anywhere: no co-author or generated-with lines.
+CI runs these; run them first:
 
-## No litter
+```sh
+cargo fmt --all --check
+cargo clippy --workspace -- -D warnings
+pnpm typecheck
+scripts/limits
+```
 
-- Never cut a rule to fit a limit: ask.
-- Never save to memory in this project unless the owner asks. If something is truly important, ask first.
-- Leave no plans, research, reports or stray files. Only the .md files `scripts/limits` allows.
+`scripts/limits` checks file sizes (500 lines per Rust or TypeScript file), that colours and CSS
+lengths come only from `app/ui/src/theme.css`, and your commit messages.
 
+## Sending a change
+
+1. For anything bigger than a small fix, open a [proposal](https://github.com/syncra-studio/brigadier/issues/new/choose)
+   first and agree on the problem before writing code. Bugs go in a bug report, reproduced on the latest `main`.
+2. Fork, branch from `main`, and keep each pull request to one change.
+3. Write each commit message as one plain line saying what Brigadier now does, as `git log` shows,
+   for example `Uninstall stops the daemon on Windows, deb and rpm`. No `Co-authored-by` or
+   generated-with lines: `scripts/limits` fails on them.
+4. Open the pull request against `main` and say how you checked it. For UI changes, add a screenshot.
+
+## Security, conduct and license
+
+- Report security problems privately, as [SECURITY.md](SECURITY.md) says, never in an issue.
+- Everyone here follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+- Brigadier is under the [MIT License](LICENSE); by contributing you agree your work is too.
