@@ -24,7 +24,7 @@ pub(super) fn stop(
     }
     let left = fold::live(f, fold::Owner::Alive, &spec.dir, &procs::all()).left;
     let job = (left.iter()).find(|j| (j.pid, j.start_us) == (pid, start));
-    let tell = || tell(data, &spec.id, job);
+    let tell = || tell(data, &spec.id, job, None);
     let why = match core::background::end(&spec.dir, f, Some(&[(pid, start)]), tell) {
         Some(alive) if alive.is_empty() => {
             fold::note_stop(&spec.dir, pid, start);
@@ -36,11 +36,17 @@ pub(super) fn stop(
     Err(io::Error::other(why))
 }
 
-/// Tells the live agent of those under it, through its CLI's own channel, and waits till it ends them.
-fn tell<'a>(data: &Path, id: &str, jobs: impl IntoIterator<Item = &'a fold::Job>) {
+/// Tells the live agent of those under it, through its CLI's own channel, and waits till it ends them;
+/// `origin` the stop's own, else the user's.
+fn tell<'a>(
+    data: &Path,
+    id: &str,
+    jobs: impl IntoIterator<Item = &'a fold::Job>,
+    origin: Option<&str>,
+) {
     for job in jobs.into_iter().filter(|j| j.under) {
         let msg = json!({"kind": "stop_task", "task": job.task, "command": job.label});
-        let req = json!({"cid": control::new_cid(), "control": msg});
+        let req = json!({"cid": control::new_cid(), "control": msg, "origin": origin});
         let sent = control::deliver(data, id, req, false, |_| Ok(msg.clone()));
         let until = Instant::now() + Duration::from_secs(2);
         while job.task.is_some()
@@ -79,7 +85,11 @@ pub(crate) fn end(
     let mut left = fold::live(&f, owner::state(data, id), &dir, &all).left;
     left.retain(|j| !leaves((j.pid, j.start_us)));
     let roots: Vec<_> = left.iter().map(|j| (j.pid, j.start_us)).collect();
-    core::background::end(&dir, &f, Some(&roots), || tell(data, id, &left));
+    // Only through a CLI's own channel, Brigadier's: its turns are over, and a note would start one.
+    let own = left.iter().filter(|j| j.task.is_some());
+    core::background::end(&dir, &f, Some(&roots), || {
+        tell(data, id, own, Some("system"))
+    });
     Ok((roots.into_iter())
         .filter(|r| procs::same(r.0, r.1).is_some())
         .collect())
