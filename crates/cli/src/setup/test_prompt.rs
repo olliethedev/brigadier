@@ -58,6 +58,8 @@ pub(super) fn test(data: &Path, a: &dyn Adapter) -> io::Result<Value> {
     let active = File::create(dir.join("writer.lock"))?;
     let outcome = writer::write(a, &run, &account, "Reply with OK.", &active, SECS);
     if clean() {
+        // Its agent's TMPDIR link in /tmp goes with it.
+        let _ = brigadier_core::background::drop_temp(&dir);
         let _ = fs::remove_dir_all(&dir);
     }
     Ok(match outcome {
