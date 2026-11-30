@@ -4,13 +4,19 @@
 
 use super::{Res, all, deliver::settled, link, unsent::RESUMED};
 use brigadier_core::{self as core, fold, handoff::Standing};
+use brigadier_frames::procs;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::Path;
 
 /// Each own worker's id and its standing in words, the same in JSON and text. `state`: the
-/// parent's own, as its status gives it.
-pub(crate) fn of(data: &Path, pid: &str, state: &str) -> HashMap<String, String> {
+/// parent's own, as its status gives it; `table` the process table its status reads.
+pub(crate) fn of(
+    data: &Path,
+    pid: &str,
+    state: &str,
+    table: &[procs::Proc],
+) -> HashMap<String, String> {
     let dir = core::session_dir(data, pid);
     let workers = core::handoff::workers(&dir, &[]);
     if workers.is_empty() {
@@ -23,6 +29,12 @@ pub(crate) fn of(data: &Path, pid: &str, state: &str) -> HashMap<String, String>
     let plan = |wid: &str| link(data, wid).is_some_and(|l| l.review["plan"].is_string());
     let owes = |wid: &str| crate::workers::busy::owes(data, wid);
     let alive = |wid: &str| crate::owner::state(data, wid) == fold::Owner::Alive;
+    // Its turn waits on an answer: yours (its question or prompt comes to you), or the user's.
+    let waits = |wid: &str| match crate::status_of(data, wid, table).ok()?["state"].as_str()? {
+        "asking" => Some("waiting on your answer"),
+        "waiting_answer" | "sign_in" => Some("waiting on the user"),
+        _ => None,
+    };
     let reviewed = |wid: &str| {
         link(data, wid)
             .is_some_and(|l| matches!(l.review["state"].as_str(), Some("running" | "glancing")))
@@ -37,8 +49,8 @@ pub(crate) fn of(data: &Path, pid: &str, state: &str) -> HashMap<String, String>
         Standing::Working | Standing::Back if owes(wid) && reviewed(wid) => {
             "waiting on its review".into()
         }
-        Standing::Back if owes(wid) && alive(wid) => "running".into(),
-        Standing::Working => "running".into(),
+        Standing::Back if owes(wid) && alive(wid) => waits(wid).unwrap_or("running").into(),
+        Standing::Working => waits(wid).unwrap_or("running").into(),
         Standing::Reviewing(of) => format!("reviewing {of}"),
         Standing::Reviewed(by) => format!("waiting on its review by {by}"),
         Standing::Back => {

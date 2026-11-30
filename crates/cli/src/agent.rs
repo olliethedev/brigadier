@@ -396,7 +396,7 @@ fn sessions(data: &Path, me: &str, limit: u64, rows: &[Value]) -> Value {
     let all = brigadier_frames::procs::all();
     // The caller's own workers, each with where it stands [B-2].
     let state = crate::status_of(data, me, &all).map(|s| str_of(&s, "state").to_string());
-    let mine = crate::workers::standing::of(data, me, &state.unwrap_or_default());
+    let mine = crate::workers::standing::of(data, me, &state.unwrap_or_default(), &all);
     let list: Vec<Value> = (rows.iter())
         .map(|r| {
             // A first turn can call us before the daemon's next index pass.
