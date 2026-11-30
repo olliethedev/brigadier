@@ -394,24 +394,29 @@ fn sessions(data: &Path, me: &str, limit: u64, rows: &[Value]) -> Value {
     let more = rows.len().saturating_sub(limit as usize);
     rows.truncate(limit as usize);
     let all = brigadier_frames::procs::all();
+    // The caller's own workers, each with where it stands [B-2].
+    let state = crate::status_of(data, me, &all).map(|s| str_of(&s, "state").to_string());
+    let mine = crate::workers::standing::of(data, me, &state.unwrap_or_default());
     let list: Vec<Value> = (rows.iter())
         .map(|r| {
             // A first turn can call us before the daemon's next index pass.
             let status = crate::status_of(data, str_of(r, "id"), &all).ok();
             let state = status.as_ref().map_or(&r["state"], |s| &s["state"]);
             json!({"id": r["id"], "title": r["title"], "agent": r["backend"], "model": r["model"],
-            "state": state, "updated": r["updated"], "you": r["id"] == me})
+            "state": state, "updated": r["updated"], "you": r["id"] == me, "worker": mine.get(str_of(r, "id"))})
         })
         .collect();
     let mut text: String = (list.iter())
         .map(|s| {
             let you = if s["you"] == true { " (you)" } else { "" };
+            let worker =
+                (s["worker"].as_str()).map_or(String::new(), |w| format!(" · your worker: {w}"));
             let age = s["updated"]
                 .as_u64()
                 .map(|ms| format!(" · {}", ago(ms)))
                 .unwrap_or_default();
             format!(
-                "{}{you}  {}  · {} · {}{age}\n",
+                "{}{you}  {}  · {} · {}{age}{worker}\n",
                 str_of(s, "id"),
                 s["title"]
                     .as_str()
