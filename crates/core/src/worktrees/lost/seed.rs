@@ -1,7 +1,7 @@
 //! A worktree starts from a build of its project, not from nothing: made or restored, it takes the
 //! build output of the checkout on its base (a worker's lead), then of the repository's own.
 
-use super::{REBUILT, found, git, hidden, links_into};
+use super::{REBUILT, exact, found, git, links_into};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -30,8 +30,8 @@ const LOCKS: &[&str] = &[
 
 /// Clones each rebuildable build folder `to` lacks, from the checkout on `base`, then from `repo`'s:
 /// those of `CHECKED` from any commit; a `node_modules` where the lockfiles beside it and at the top
-/// are the same; the rest (`.next`…) only on `to`'s commit with no edit. Only as a clone the disk
-/// shares (APFS, a reflink), never a copy that takes the space again. One that fails is built.
+/// are the same; the rest (`.next`…) only where both are one snapshot (`exact`). Only as a clone the
+/// disk shares (APFS, a reflink), never a copy that takes the space again. One that fails is built.
 pub fn seed(repo: &Path, base: &str, to: &Path, picks: &[String]) {
     if cfg!(windows) {
         return;
@@ -59,10 +59,12 @@ fn on(repo: &Path, base: &str) -> Option<PathBuf> {
 }
 
 fn clone_built(repo: &Path, src: &Path, to: &Path, picks: &[String]) -> io::Result<usize> {
-    let head = |p: &Path| git(p, &["rev-parse", "HEAD"]);
-    let edits = git(src, &["status", "--porcelain", "--untracked-files=no"])?;
-    let exact = head(src)? == head(to)? && edits.is_empty() && hidden(src)?.is_empty();
-    let top = brigadier_frames::canonical(src)?;
+    // Built from what both hold, sources and config (`.env.local`) alike, or not taken.
+    let exact = exact(src, to)?;
+    let (top, inside) = (
+        brigadier_frames::canonical(src)?,
+        brigadier_frames::canonical(to)?,
+    );
     let mut cloned = 0;
     for dir in found(src, repo, picks, REBUILT)? {
         let Ok(rel) = dir.strip_prefix(src) else {
@@ -76,6 +78,17 @@ fn clone_built(repo: &Path, src: &Path, to: &Path, picks: &[String]) -> io::Resu
         };
         let at = to.join(rel);
         if !fits || at.symlink_metadata().is_ok() || links_into(&dir, &[&top, src]) {
+            continue;
+        }
+        // A link on the way (a tracked `pkg` linking out) would take the clone outside the session.
+        let up = at.parent().unwrap_or(to);
+        let existing = up.ancestors().find(|p| p.symlink_metadata().is_ok());
+        let canon = brigadier_frames::canonical(existing.unwrap_or(to));
+        if !canon.is_ok_and(|c| c.starts_with(&inside)) {
+            eprintln!(
+                "seed: {} not cloned: a link takes it outside the worktree",
+                rel.display()
+            );
             continue;
         }
         if let Some(up) = at.parent() {

@@ -117,16 +117,7 @@ pub fn reuse_built(from: &Path, to: &Path, picks: &[String]) -> io::Result<usize
     let (Some(src), Some(dst)) = (live(&a), live(&b)) else {
         return Ok(0);
     };
-    let head = |p: &Path| git(p, &["rev-parse", "HEAD"]);
-    let clean = |p: &Path| -> io::Result<bool> {
-        let edits = git(p, &["status", "--porcelain", "--untracked-files=all"])?;
-        Ok(edits.is_empty() && hidden(p)?.is_empty())
-    };
-    if cfg!(windows) || head(src)? != head(dst)? || !clean(src)? || !clean(dst)? {
-        return Ok(0);
-    }
-    let config = configs(src)?;
-    if config != configs(dst)? || !config.iter().all(|rel| same(src, dst, rel)) {
+    if cfg!(windows) || !exact(src, dst)? {
         return Ok(0);
     }
     let names: Vec<&str> = (BUILT.iter().copied())
@@ -187,6 +178,21 @@ pub fn reuse_built(from: &Path, to: &Path, picks: &[String]) -> io::Result<usize
         }
     }
     Ok(copied)
+}
+
+/// Whether two checkouts hold one snapshot: one commit, no edit git sees or is told to skip, no
+/// untracked file, and every other ignored file (config such as `.env`) the same in both.
+fn exact(a: &Path, b: &Path) -> io::Result<bool> {
+    let head = |p: &Path| git(p, &["rev-parse", "HEAD"]);
+    let clean = |p: &Path| -> io::Result<bool> {
+        let edits = git(p, &["status", "--porcelain", "--untracked-files=all"])?;
+        Ok(edits.is_empty() && hidden(p)?.is_empty())
+    };
+    if head(a)? != head(b)? || !clean(a)? || !clean(b)? {
+        return Ok(false);
+    }
+    let config = configs(a)?;
+    Ok(config == configs(b)? && config.iter().all(|rel| same(a, b, rel)))
 }
 
 /// The ignored files but build output in a worktree, each by its path in it.
