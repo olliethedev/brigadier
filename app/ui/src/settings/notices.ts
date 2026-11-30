@@ -44,7 +44,7 @@ function words(row: Row, notice: Notice): { title: string; body: string } {
 /** Sends one notice and keeps what macOS did with it, which is all Electron can tell of its permission [D2024]. */
 export async function sendNotice(notice: { title: string; body: string; session?: string }): Promise<void> {
   const settings = getSettings();
-  const result = await window.brigadier?.notify({ ...notice, silent: settings ? !settings.sound : false });
+  const result = await window.brigadier?.notify({ ...notice, silent: settings ? !settings.sound : false, sound: settings?.notice_sound });
   const now = result === "blocked" ? "blocked" : result === "shown" ? "sent" : null;
   if (now && settings?.notices !== now) await setSetting("notices", now);
 }
@@ -66,20 +66,21 @@ export function useNotices(open: string | null): void {
   const settings = useSettings().value;
   const rows = all?.filter((row) => !row.noteChat);
   useEffect(() => {
-    if (!rows) return;
+    // Waits for the settings once started: a notice marked seen before they load was never sent.
+    if (!rows || (started && !settings)) return;
     for (const row of rows) {
       const notice = (row as Row & { notice?: Notice | null }).notice;
       if (!notice) continue;
       const key = `${row.id} ${notice.id}`;
       if (seen.has(key)) continue;
-      // Held while Rust's automatic switch may still carry the work on: it goes once it isn't.
-      if (notice.held && started) continue;
+      // Held while Rust's automatic switch may still carry the work on: it goes once it isn't, even if held at launch.
+      if (notice.held) continue;
       seen.add(key);
       // What was already there when the app opened was told before, or happened while it was shut.
       if (started) deliver(row, notice, open);
     }
     started = true;
-  }, [rows, open]);
+  }, [rows, open, settings]);
   // The one told is kept across launches: Rust says it only while it's true, so one the app was shut for still goes.
   useEffect(() => {
     if (!warned || !settings || localStorage.getItem("lidWarned") === String(warned.at)) return;

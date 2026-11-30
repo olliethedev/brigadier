@@ -6,7 +6,7 @@ import { NavHeader, NavList, NavRow, NavSection } from "../components/nav";
 import { ArrowLeft, MagnifyingGlassSearch, XCircleFilled } from "../icons";
 import { view } from "../daemon";
 import { prPageOf } from "../pull-requests/route";
-import { HomeMark } from "../sidebar/strip";
+import { notesPageOf } from "../notes/route";
 import { matches } from "../shortcuts";
 import { useRoutingDot } from "./routing";
 import { SETTINGS_GROUPS, SETTINGS_PAGES, type SettingsPageId, type SettingsSearchResult, searchSettings, settingsPage } from "./pages";
@@ -22,7 +22,7 @@ export const settingsPageOf = (hash: string): string | null => (hash.startsWith(
 
 // Where Esc goes back to: the last screen that wasn't Settings; Back to app's, the last that was a chat or New
 // chat, neither Settings nor Pull Requests [D296].
-const inApp = (hash: string) => !hash.startsWith("#settings") && prPageOf(hash) === null;
+const inApp = (hash: string) => !hash.startsWith("#settings") && prPageOf(hash) === null && notesPageOf(hash) === null;
 let back = window.location.hash.startsWith("#settings") ? "" : window.location.hash;
 let app = inApp(window.location.hash) ? window.location.hash : "";
 window.addEventListener("hashchange", () => {
@@ -106,7 +106,7 @@ export function SettingsNav({ current }: { current: string }) {
   return (
     <>
       {/* Its title on the app sidebar's name line, and its rows on the sessions' insets, so a swap moves nothing [D48 D227]. */}
-      <NavHeader start={<HomeMark />} title="Settings" />
+      <NavHeader title="Settings" />
       <div className="ps-2 pe-2.5 pb-2">
         <label data-slot="settings-search" className="flex h-nav-search min-w-0 items-center gap-2 rounded-capsule border border-fill-active bg-fill px-3 has-focus-visible:focus-ring">
           <MagnifyingGlassSearch aria-hidden className="size-icon-md shrink-0 text-quiet-foreground" />
@@ -181,7 +181,8 @@ export function SettingsNav({ current }: { current: string }) {
           )
         ) : (
           SETTINGS_GROUPS.map((group) => (
-            <NavSection key={group} title={group === "end" ? undefined : group}>
+            // Windows and Linux aren't a Mac.
+            <NavSection key={group} title={group === "This Mac" && window.brigadier?.platform !== "darwin" ? "This computer" : group}>
               <NavList>
                 {SETTINGS_PAGES.filter((page) => page.group === group).map((page) => {
                   const Icon = page.icon;

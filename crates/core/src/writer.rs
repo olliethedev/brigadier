@@ -101,8 +101,81 @@ pub fn asks(dir: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Writer text without co-author trailers or generated-with lines [D16].
+/// One of Settings › Git's values as saved (the CLI's `settings` owns the keys and defaults); None unset.
+pub fn git_setting(key: &str) -> Option<String> {
+    let saved = fs::read(crate::data_dir().join("settings.json")).unwrap_or_default();
+    let saved: Value = serde_json::from_slice(&saved).unwrap_or_default();
+    saved[key].as_str().map(String::from)
+}
+
+/// Leave out AI co-author lines: on unless turned off. Off, a CLI's own lines are its defaults again.
+pub fn omit_coauthors() -> bool {
+    git_setting("omit_ai_coauthors").as_deref() != Some("false")
+}
+
+/// The standing text's sentence while co-author lines are left out (`standing/commits.txt` ends on it).
+const NO_ATTRIBUTION: &str = " No trailers or attribution in commits or PRs.";
+const CONVENTIONAL_COMMITS: &str = "Follow Conventional Commits 1.0.0: a subject `type(scope): description`, where type is one of feat, fix, docs, style, refactor, perf, test, build, ci, chore or revert, the scope is optional, and the description is imperative and lowercase with no period; a `!` after the type or scope and a `BREAKING CHANGE:` footer for a breaking change; then, only when the change needs it, a blank line and a short body.";
+const CONVENTIONAL_PRS: &str = "Give the title the Conventional Commits form `type(scope): description` (feat, fix, docs, refactor, perf, test, build, ci, chore…), and the body a short summary of what changed and why, then how it was tested.";
+
+/// How `what` ("commit" or "pr") is written by the user's style; None: like the repository, as
+/// Custom with no instructions is.
+fn rules(what: &str) -> Option<String> {
+    match git_setting(&format!("{what}_style"))
+        .unwrap_or_default()
+        .as_str()
+    {
+        "conventional" if what == "commit" => Some(CONVENTIONAL_COMMITS.into()),
+        "conventional" => Some(CONVENTIONAL_PRS.into()),
+        "custom" => {
+            let text = git_setting(&format!("{what}_instructions")).unwrap_or_default();
+            let text = text.trim();
+            (!text.is_empty()).then(|| format!("Follow the user's instructions:\n{text}"))
+        }
+        _ => None,
+    }
+}
+
+/// How a commit message is written, while the user's style says.
+pub fn commit_rules() -> Option<String> {
+    rules("commit")
+}
+
+/// How a pull request's title and description are written, while the user's style says.
+pub fn pr_rules() -> Option<String> {
+    rules("pr")
+}
+
+/// The commit style every agent is given: `commits` (`standing/commits.txt`) as it is, unless
+/// Settings › Git changes it; the user's styles win over the repository's.
+pub fn style(commits: &str) -> String {
+    let commits = commits.trim();
+    let way = commits.strip_suffix(NO_ATTRIBUTION).unwrap_or(commits);
+    let no = if omit_coauthors() { NO_ATTRIBUTION } else { "" };
+    let mut text = match commit_rules() {
+        None => format!("{way}{no}"),
+        Some(r) => format!(
+            "Commit messages (the user's setting, over the repo's): {r}\n{}",
+            no.trim()
+        ),
+    };
+    if let Some(r) = pr_rules() {
+        text = format!(
+            "{}\nPull request titles and descriptions (the user's setting): {r}",
+            text.trim_end()
+        );
+    }
+    text.trim_end().to_string()
+}
+
+/// Writer text without co-author trailers that name an agent (people's stay) or generated-with
+/// lines [D16]. An agent is named by its adapter's name or label, so none is listed here.
 pub fn without_attribution(message: &str) -> String {
+    // The test agent's word ("fake") would catch people's names.
+    let agents: Vec<String> = (crate::adapters::all().iter())
+        .filter(|a| a.name() != "fake")
+        .flat_map(|a| [a.name().to_lowercase(), a.label().to_lowercase()])
+        .collect();
     message
         .lines()
         .filter(|line| {
@@ -110,7 +183,8 @@ pub fn without_attribution(message: &str) -> String {
                 .trim()
                 .trim_start_matches(['🤖', '*', '_', '[', '>', '-', ' ', '\t'])
                 .to_ascii_lowercase();
-            !line.starts_with("co-authored-by:") && !line.starts_with("generated with ")
+            let ai = agents.iter().any(|a| line.contains(a.as_str()));
+            !(line.starts_with("co-authored-by:") && ai) && !line.starts_with("generated with ")
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -122,11 +196,14 @@ fn clean(reply: &str) -> String {
     let lines: Vec<&str> = (reply.trim().lines())
         .filter(|line| !line.trim_start().starts_with("```"))
         .collect();
-    without_attribution(
-        (lines.join("\n").trim())
-            .trim_matches(|c| c == '"' || c == '`')
-            .trim(),
-    )
+    let text = (lines.join("\n").trim())
+        .trim_matches(|c| c == '"' || c == '`')
+        .trim()
+        .to_string();
+    match omit_coauthors() {
+        true => without_attribution(&text),
+        false => text,
+    }
 }
 
 /// The writer's own folder in the session's: its runs use it as theirs, so an adapter reading a

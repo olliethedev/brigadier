@@ -1,13 +1,13 @@
 import { type KeyboardEvent, type ReactElement, type ReactNode, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 
 import { Bolt, Check, ChevronDown, MagnifyingGlassSmSearch, Star, StarFilled } from "../../icons";
+import { useAccounts } from "../../accounts/api";
 import { run } from "../../onboarding/api";
 import { keysOf, matches } from "../../shortcuts";
 import { cx } from "../cx";
 import { Kbd } from "../kbd";
 import { itemBase } from "../menu";
 import { RowAction } from "../row-action";
-import { Switch } from "../switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
 import { fuzzyMatch, MatchedText } from "./menus";
 import { effortLabel, type Model, type ModelGroup, type PickerProps, ProviderMark } from "./model-picker";
@@ -30,7 +30,7 @@ function useColumns({ groups, value, onChange, close, asksSwitch = true }: Colum
   // A value no agent lists (Add model's nothing yet) browses the first agent.
   const [tab, setTab] = useState(() => (all.some((row) => stars.includes(keyOf(row))) ? FAVORITES : (groups.find((each) => each.provider === value.provider) ?? groups[0])?.provider));
   const [query, setQuery] = useState("");
-  const [older, setOlder] = useState(false);
+  const [opened, setOpened] = useState<readonly string[]>([]);
   const [switching, setSwitching] = useState<PickerProps["value"] | null>(null);
   const [cursor, setCursor] = useState<string | null>(inUseKey);
   const field = useRef<HTMLInputElement>(null);
@@ -45,6 +45,9 @@ function useColumns({ groups, value, onChange, close, asksSwitch = true }: Colum
       : all.filter((row) => row.group.provider === tab).toSorted((a, b) => Number(a.model.legacy ?? false) - Number(b.model.legacy ?? false));
   const isOld = (row: Row) => !needle && tab !== FAVORITES && old(row.model, keyOf(row) === inUseKey, stars.includes(keyOf(row)));
   const hidden = rows.filter(isOld).length;
+  // Each agent's fold opens on its own, as the old app's did.
+  const older = Boolean(tab && opened.includes(tab));
+  const setOlder = (open: boolean) => setOpened((now) => (open ? [...now, tab!] : now.filter((each) => each !== tab)));
   const shown = older ? rows : rows.filter((row) => !isOld(row));
   const found = shown.findIndex((row) => keyOf(row) === cursor);
   const at = found < 0 && needle ? 0 : found;
@@ -200,9 +203,9 @@ function Models({ picker, onSetUp }: ColumnsProps & { picker: Picker }) {
         );
       })}
       {picker.hidden > 0 && (
-        <button type="button" onClick={() => picker.setOlder(!picker.older)} className={cx(itemBase, "shrink-0 pe-2 text-start text-muted-foreground hover:bg-fill focus-visible:focus-ring")}>
+        <button type="button" aria-expanded={picker.older} onClick={() => picker.setOlder(!picker.older)} className={cx(itemBase, "shrink-0 pe-2 text-start text-muted-foreground hover:bg-fill focus-visible:focus-ring")}>
           <ChevronDown aria-hidden className={cx(picker.older && "rotate-180")} />
-          {showOlder(picker.older, picker.hidden)}
+          {showOlder(picker.hidden)}
         </button>
       )}
       {!needle && group?.unavailable && <NotSetUp group={group} onSetUp={onSetUp} />}
@@ -278,12 +281,9 @@ function Rail({ picker, groups }: ColumnsProps & { picker: Picker }) {
 
 /** The agents' rail, the search and models, and the effort levels of the row in hand. */
 function Columns({ picker, ...props }: ColumnsProps & { picker: Picker }) {
-  // As tall as its longest column, to a limit; until another agent is browsed it never shrinks, so the search stays put while typing.
-  const rows = Math.max(picker.shown.length + Number(picker.hidden > 0), props.efforts === false ? 0 : (picker.inHand?.model.efforts.length ?? 0) + 1);
-  const [most, setMost] = useState({ tab: picker.tab, rows });
-  if (picker.tab !== most.tab || rows > most.rows) setMost({ tab: picker.tab, rows });
+  // One fixed height, whatever the list: a long one scrolls, so the menu never jumps between agents or while typing.
   return (
-    <div data-rows={most.rows} className="flex max-h-96 min-h-picker-rows">
+    <div className="flex h-80">
       <Rail picker={picker} {...props} />
       <div className="flex min-w-0 flex-1 flex-col border-s border-divider">
         <Search picker={picker} className="mx-3 h-10 border-b border-divider" />
@@ -306,36 +306,44 @@ function Columns({ picker, ...props }: ColumnsProps & { picker: Picker }) {
   );
 }
 
-/** Fast as a switch, greyed for a model without a fast tier. */
-function FastSwitch({ picker, value, row, className }: ColumnsProps & { picker: Picker; row: Row; className?: string }) {
-  const { model } = row;
-  const on = Boolean(value.fast && model.fast && picker.inUse(row));
+/** Fast as one icon button, lit while on; greyed for a model without a fast tier. */
+function FastToggle({ picker, value, row }: ColumnsProps & { picker: Picker; row: Row }) {
+  const on = Boolean(value.fast && row.model.fast && picker.inUse(row));
   return (
-    <label title={model.fast ?? noFast(model.name)} className={cx("flex items-center gap-1.5 text-label", model.fast ? "cursor-pointer" : "text-placeholder", className)}>
-      <Bolt aria-hidden className={cx("size-icon-sm", on ? "text-glyph-5" : "text-placeholder")} />
-      <span className="flex-1">{MODEL_WORDS.fast}</span>
-      <Switch aria-label={MODEL_WORDS.fast} checked={on} disabled={!model.fast} onCheckedChange={(fast) => picker.pick(row, { fast }, true)} />
-    </label>
+    <button
+      type="button"
+      aria-pressed={on}
+      disabled={!row.model.fast}
+      title={row.model.fast ?? noFast(row.model.name)}
+      onClick={() => picker.pick(row, { fast: !on }, true)}
+      className="flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-capsule px-2 text-xs text-muted-foreground hover:bg-fill hover:text-foreground disabled:cursor-default disabled:text-placeholder disabled:hover:bg-transparent aria-pressed:bg-selection aria-pressed:text-foreground"
+    >
+      <Bolt aria-hidden className={cx("size-icon-xs", on && "text-glyph-5")} />
+      {MODEL_WORDS.fast}
+    </button>
   );
 }
 
 /** What each account of the agent browsed has left; in Favorites and the search, of the row in hand. */
 function Usage({ picker, className }: { picker: Picker; className: string }) {
-  // Usage moves while the list stays: each open reads it again, as the Usage popover does [D2039].
+  // Usage moves while the list stays: each open reads it again, as the Usage popover does, and again whenever the accounts
+  // the sidebar shows are read, so both say the same [D2039].
   const [usage, setUsage] = useState<Record<string, Quota[] | null>>({});
+  const accounts = useAccounts().agents;
   useEffect(() => {
     run(["models"]).then((reply) => setUsage(Object.fromEntries(reply.groups.map((each: ModelGroup) => [each.provider, each.usage ?? null]))), () => {});
-  }, []);
+  }, [accounts]);
   const group = (!picker.needle && picker.group) || picker.inHand?.group;
   if (!group) return <div className={className} />;
   const quota = group.provider in usage ? usage[group.provider] : group.usage;
-  return <div className={className}>{quota?.length ? quota.map((account) => <QuotaLeft key={account.account} account={account} />) : <p className="text-xs text-muted-foreground">{group.label} reports no limits</p>}</div>;
+  return <div className={className}>{quota?.length ? quota.map((account) => <QuotaLeft key={account.account} account={account} />) : <span className="text-xs text-muted-foreground">{group.label} reports no limits</span>}</div>;
 }
 
 /**
- * The model picker's menu [D84, D89, D91], the mockup's "In the footer" (B, round 2): the agents' rail with Favorites on
- * top, where it opens when there are any; one search over every agent's models; the effort levels of the highlighted
- * row, else of the model in use; and a footer with what each account has left and Fast. A pick, of a model or a level,
+ * The model picker's menu [D84, D89, D91], the mockup's "In the footer" (B, round 2) at one fixed height, with the
+ * "One strip" footer: the agents' rail with Favorites on top, where it opens when there are any; one search over every
+ * agent's models; the effort levels of the highlighted row, else of the model in use; and one line under them with
+ * what each account has left and Fast. A pick, of a model or a level,
  * closes it; Fast keeps it open, and is the model in use's, as the pointer crosses other rows on its way down. An agent
  * not installed or not signed in is dimmed, with Set up in place of its models. Another agent's model asks "Switch to
  * X?" first. Without `efforts`, two columns.
@@ -346,9 +354,10 @@ export function ModelColumns(props: ColumnsProps) {
   return (
     <div ref={picker.root} data-slot="model-picker" className={cx("flex max-w-available flex-col overflow-hidden rounded-surface", efforts ? "w-132" : "w-96")}>
       <Columns picker={picker} {...props} />
-      <div className="flex items-center gap-4 border-t border-divider bg-fill-faint px-3 py-2.5">
-        <Usage picker={picker} className="flex min-w-0 flex-1 flex-wrap gap-x-4 gap-y-2 *:flex-1 *:basis-38" />
-        {efforts && picker.used && <FastSwitch picker={picker} row={picker.used} {...props} className="shrink-0 gap-2 border-s border-divider ps-4" />}
+      {/* One line; accounts that don't fit wrap to a second rather than hide. */}
+      <div className="flex min-h-8 items-center gap-3 border-t border-divider bg-fill-faint py-1 ps-3 pe-1">
+        <Usage picker={picker} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4" />
+        {efforts && picker.used && <FastToggle picker={picker} row={picker.used} {...props} />}
       </div>
       <SwitchAgentDialog
         to={picker.switching && (groups.find((each) => each.provider === picker.switching?.provider)?.label ?? picker.switching.provider)}

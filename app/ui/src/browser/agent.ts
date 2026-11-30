@@ -4,6 +4,7 @@ import { newId } from "../session/store";
 import { closeTab, driveTab, selectTab, setTabUrl, type Tab, tabsOf, tabsRead } from "../shell/tab-store";
 import { agentCapture, agentDrive, agentEvents, agentLoad, agentRun, agentShown, waitFrom } from "./hands";
 import { agentPage, go } from "./layer";
+import { loaded, settled, SETTLE_MS, shownPage, wait } from "./agent-load";
 import { agentDoing } from "./overlay";
 import { browserPage, closeBrowserPage, loadStarts, openPage } from "./pages";
 import { askedOf, devToolsOpen, driverOf, isPaused, onPauseChanged, pausedFor } from "./pause";
@@ -13,9 +14,9 @@ import { isWindow, tabOf, windowOf, windowsOf } from "./windows";
 
 /**
  * Agents' browser calls (crates/cli/src/browser.rs), as the app runs them, ported from the old app's agentBrowser: a
- * call comes from the daemon, runs on a Browser tab of its session and is answered. `open` uses the agent's tab
- * already on that page, else makes a Browser tab behind the one in front, with the user's sign-ins; acting works only
- * on the calling agent's own tab. The user's own tabs may be read and shown, never worked.
+ * call comes from the daemon, runs on a Browser tab of its session and is answered. `open` uses the agent's tab on that
+ * page, else its own tab, else (or with `--new`) makes a Browser tab behind the one in front, with the user's sign-ins;
+ * acting works only on the calling agent's own tab. The user's own tabs may be read and shown, never worked.
  */
 
 type Op = Record<string, any> & { op: string };
@@ -33,7 +34,10 @@ export function installBrowserAgent(): void {
     const call = frame as Call;
     const before = ending.get(call.driver) ?? Promise.resolve();
     if (call.op.op === "end") return void ending.set(call.driver, before.then(() => Promise.race([endTurn(call, begun), wait(2000)])).catch(holdChangeFailed));
-    void before.then(() => (begun.set(call.driver, (begun.get(call.driver) ?? 0) + 1), runCall(call))).then((result) => run(["browser", "answer", call.id, JSON.stringify(result)])).catch(holdChangeFailed);
+    const ran = before.then(() => (begun.set(call.driver, (begun.get(call.driver) ?? 0) + 1), runCall(call)));
+    // Its next calls wait for the page an open goes to, so two opens at once go on in its tab one after the other.
+    if (call.op.op === "open") ending.set(call.driver, Promise.race([ran, wait(50_000)]).catch(holdChangeFailed));
+    void ran.then((result) => run(["browser", "answer", call.id, JSON.stringify(result)])).catch(holdChangeFailed);
   });
   // The user took a tab over: the agent's hold of its page goes at once, so what they do is their own. Continue gives
   // it back as it was, except that refs from before the user's turn are void.
@@ -107,10 +111,6 @@ function pausedAnswer(answer: unknown, tab: string): Result | null {
 const PAUSED_DEVTOOLS = "Paused: DevTools open. The user has this tab; nothing was done. Calls on it answer devtools_open until they close DevTools and press Continue; `events` still works. Your refs on it are void then: read it again.";
 const DEVTOOLS_OPEN = "devtools_open: DevTools is open on this tab, so nothing was done, and it stays open. `events` still works. It goes on when the user closes DevTools and presses Continue.";
 
-/** How long a page load may take before the agent hears the page as it is then. */
-const LOAD_WAIT_MS = 20_000;
-/** How long after a click or typing a page gets to start loading, if it will. */
-const SETTLE_MS = 400;
 /** The most of a page's text one read gives: under the CLI's answer cap. */
 const READ_MOST = 15_000;
 
@@ -122,8 +122,6 @@ function messageOf(error: unknown): string {
   if (typeof error === "object" && error && "message" in error) return String(error.message);
   return String(error);
 }
-
-const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const notCancelled = () => {};
 
@@ -177,22 +175,22 @@ function backgroundBounds() {
   return { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
 }
 
-async function perform({ op, owner, driver, label }: Call): Promise<Result> {
+async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<Result> {
   await tabsRead(owner);
   if (op.op === "open") {
-    // A tab an agent works on that page goes on, not another one of it, unless the user took it over.
+    // A tab an agent works on that page goes on, not another one of it, unless the user took it over; else its own tab,
+    // the one it used last, goes there, not one the user gave: one tab per agent, a second only with --new.
     const there = browserTabs(owner).find((tab) => Boolean(tab.driver) && sameAddress(tab.target, op.url) && !isPaused(tab.id));
-    const tab = there?.id ?? `t-${newId()}`;
+    const mine = browserTabs(owner).filter((tab) => tab.driver === driver && !tab.given && !isPaused(tab.id));
+    const current = there || op.new ? undefined : mine.find((tab) => tab.id === tabOf(String(op.tab))) ?? (op.named ? { id: op.tab } : mine.at(-1));
+    if (current) return perform({ op: { ...op, op: "navigate", tab: current.id }, owner, driver, label });
+    const tab = there?.id ?? `t-${newId()}`, fresh = !there || !browserPage(tab);
     driveTab(owner, tab, op.url, driver);
     agentDoing(tab, DOING.open);
     try {
-      if (!there || !browserPage(tab)) {
-        await openPage(owner, tab, op.url, backgroundBounds());
-        await agentDrive(tab, true);
-        await loaded(tab);
-      } else {
-        await agentDrive(tab, true);
-      }
+      if (fresh) await openPage(owner, tab, op.url, backgroundBounds());
+      await agentDrive(tab, true);
+      if (fresh) await loaded(tab);
       return await page(tab, owner, driver);
     } finally {
       agentDoing(tab, null);
@@ -434,31 +432,6 @@ function askOf(answer: unknown): { sensitive: string; reasons: string[]; what: s
 const errorOf = (answer: unknown): string | null => (typeof answer !== "object" || !answer ? "The page didn't answer." : "error" in answer ? String(answer.error) : null);
 
 const urlOf = (answer: unknown): string | null => (typeof answer === "object" && answer && "url" in answer ? String(answer.url) : null);
-
-/** What's loaded in a tab, or in a window its page opened. */
-const shownPage = (id: string): { url: string; title: string; loading: boolean; ready?: boolean } | undefined => {
-  const opened = windowOf(id);
-  return opened ? { ...opened, ready: true } : browserPage(id);
-};
-
-/** Waits for the tab's page to finish loading, `LOAD_WAIT_MS` at most. */
-async function loaded(tab: string): Promise<void> {
-  const deadline = Date.now() + LOAD_WAIT_MS;
-  while (Date.now() < deadline) {
-    const shown = shownPage(tab);
-    if (!shown) throw new Error("The tab closed.");
-    if (shown.ready && !shown.loading) return;
-    await wait(100);
-  }
-}
-
-/** After an action: a moment for a load to start, then the load, if one did. A window that closed leaves its tab. */
-async function settled(tab: string): Promise<string> {
-  await wait(SETTLE_MS);
-  const left = isWindow(tab) && !windowOf(tab) ? tabOf(tab) : tab;
-  await loaded(left);
-  return left;
-}
 
 /** The tab's page, read for the agent. */
 async function page(tab: string, owner: string, driver: string): Promise<Result> {

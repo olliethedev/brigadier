@@ -12,6 +12,18 @@ export function run(args: string[]): Promise<Record<string, any>> {
 }
 
 export type AppUpdate = { current: string; version: string; waiting: boolean } | null;
+/** Settings › Updates: why updates are off, or the last check's progress (app/main/update.ts). */
+export type UpdateStatus = {
+  status:
+    | { state: "off"; why: string }
+    | { state: "idle" | "checking" | "latest" }
+    | { state: "downloading"; version: string; percent: number }
+    | { state: "ready"; version: string; error?: string }
+    | { state: "error"; message: string };
+  channel: string;
+  /** The restart waits for computer use to end. */
+  waiting: boolean;
+};
 
 declare global {
   interface Window {
@@ -38,7 +50,11 @@ declare global {
       /** Asks where, then saves a copy; false when cancelled. */
       saveAttachment(at: string, name: string): Promise<boolean>;
       /** A macOS notice; what macOS did with it: shown, blocked (notifications are off for Brigadier), or failed. */
-      notify(notice: { title: string; body: string; silent: boolean; session?: string }): Promise<"shown" | "blocked" | "failed">;
+      notify(notice: { title: string; body: string; silent: boolean; sound?: string; session?: string }): Promise<"shown" | "blocked" | "failed">;
+      /** Plays one of the notice sounds once, macOS only. */
+      playNoticeSound(name: string): void;
+      /** Asks for a sound file and makes it the notices' own; false when none was picked. */
+      chooseNoticeSound(): Promise<boolean | "long">;
       /** The Dock's badge: the count, none at 0. */
       badge(count: number): void;
       /** The menu bar item's Running list: the sessions an agent works in now. */
@@ -49,6 +65,9 @@ declare global {
       appUpdate(): Promise<AppUpdate>;
       onAppUpdate(listener: (update: AppUpdate) => void): () => void;
       restartToUpdate(): void;
+      updateStatus(): Promise<UpdateStatus>;
+      onUpdateStatus(listener: (update: UpdateStatus) => void): () => void;
+      checkForUpdates(): void;
       /** A click on a notice, with its session. */
       onNoticeClick(listener: (session: string) => void): () => void;
       /** What macOS lets notices do now: not asked yet, off, allowed but on neither the desktop nor in Notification Center, or on; null where it can't be asked. */
@@ -139,8 +158,8 @@ function check(args: string[], name = "*"): Promise<void> {
  */
 export const checkAll = (cached = false) =>
   cached ? Promise.all([check(["agents", "--cached"]), check(["agents"])]).then(() => {}) : check(["agents"]);
-/** Checks one agent again: after its setup run moves, or Retry. */
-export const checkOne = (name: string) => check(["agents", name], name);
+/** Checks one agent again: after its setup run moves, or Retry. `cached`: its last check, and its setup run as it is now, at once. */
+export const checkOne = (name: string, cached = false) => check(["agents", name, ...(cached ? ["--cached"] : [])], name);
 
 /**
  * Turns an agent on or off [D2079]: shown at once, then Rust's saved word; on failure it goes back and the error
@@ -231,15 +250,18 @@ export async function pickRepo(): Promise<string | null> {
  * Changes the profile: shown at once, then the reply replaces it; on failure it goes back and
  * the error is thrown for the screen to show [D30].
  */
+let profileSaves = 0;
 export async function setProfile(args: string[], shown: Partial<Profile>): Promise<Profile> {
   const before = profile.get().value;
+  // Only the latest change's reply is shown, as replies can come back out of order.
+  const mine = ++profileSaves;
   if (before) profile.set({ value: { ...before, ...shown } });
   try {
     const reply = (await run(["profile", ...args])) as Profile;
-    profile.set({ value: reply });
+    if (mine === profileSaves) profile.set({ value: reply });
     return reply;
   } catch (cause) {
-    profile.set({ value: before });
+    if (mine === profileSaves) profile.set({ value: before });
     throw cause;
   }
 }

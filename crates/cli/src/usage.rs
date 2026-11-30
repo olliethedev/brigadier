@@ -152,6 +152,48 @@ pub(crate) fn forget(data: &Path, agent: &str, account: &str) -> io::Result<()> 
     Ok(())
 }
 
+/// Keeps an account's whole check as Providers shows it, for a read that probes nothing [D30].
+pub(crate) fn keep_check(data: &Path, agent: &str, account: &str, check: &Value) -> io::Result<()> {
+    let _lock = locked(data)?;
+    if core::gone(data, account) {
+        return Ok(());
+    }
+    let mut v = load(data);
+    v[key(agent, account)]["check"] = check.clone();
+    core::write_atomic(&data.join("usage.json"), v.to_string().as_bytes())
+}
+
+/// An account's last check kept, with who its newest check of any kind said (the agents' check
+/// reads the login too) and its limits as known now.
+pub(crate) fn last_check(data: &Path, agent: &str, account: &str) -> Value {
+    let e = &load(data)[key(agent, account)];
+    let mut c = match e["check"].is_object() {
+        true => e["check"].clone(),
+        false => json!({"installed": true}),
+    };
+    for k in ["signed_in", "email"]
+        .into_iter()
+        .filter(|k| !e[k].is_null())
+    {
+        c[k] = e[k].clone();
+    }
+    with_known(data, agent, account, c)
+}
+
+/// `c` with the account's limits known now: an unknown one draws as not read yet; signed out, none,
+/// as the model list says.
+pub(crate) fn with_known(data: &Path, agent: &str, account: &str, mut c: Value) -> Value {
+    if c["signed_in"] == false {
+        c["usage"] = Value::Null;
+        return c;
+    }
+    let known: Vec<_> = (of(data, agent, account).into_iter())
+        .filter(|w| w.used.is_some())
+        .collect();
+    c["usage"] = limits(&known);
+    c
+}
+
 /// Keeps what a check on one account read: who, and its limits where it read them.
 pub(crate) fn checked(data: &Path, agent: &str, account: &str, c: &Check) {
     let usable = c.signed_in == Some(true)

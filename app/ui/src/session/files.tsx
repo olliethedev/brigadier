@@ -1,7 +1,8 @@
 import { type DragEvent, type ReactNode, type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { type Attachment, AttachmentsContext, AttachmentTiles } from "../components/composer/attachments";
+import { type Attachment, AttachmentsContext, AttachmentTiles, heldImage } from "../components/composer/attachments";
 import type { Chip, Draft } from "../components/composer/draft";
+import { pathInstead } from "../components/composer/clipboard";
 import type { ComposerFieldHandle } from "../components/composer/field";
 import type { Mentions } from "../components/composer/menus";
 import { viewImage } from "../components/image-viewer";
@@ -115,8 +116,15 @@ export function useComposerFiles({ owner, draft = owner, run, field, backend, pr
   }, [owner]);
 
   const attach = (id: string, file: File, inText: boolean) => {
+    // A drop too big to attach goes in as its path, as a paste of one does (clipboard.ts).
+    const path = inText ? "" : pathInstead(file);
+    if (path) return insert(field, path);
     const mime = file.type || "application/octet-stream";
-    set(owner, id, { id, name: file.name || "Pasted image.png", mime, state: "uploading" });
+    const name = file.name || "Pasted image.png";
+    // An image draws from the bytes in hand at once, until its stored copy has loaded to take its place.
+    const preview = mime.startsWith("image/") ? URL.createObjectURL(file) : undefined;
+    const drop = () => preview && URL.revokeObjectURL(preview);
+    set(owner, id, { id, name, mime, state: "uploading", url: preview });
     if (!inText) change(draft, (now) => ({ ...now, tiles: [...now.tiles, id] }));
     // The message's files taken in, or on their way and attached before this one, so Rust holds it to 20 [D2022, D487]:
     // a paste's later chips and later drops aren't counted, and a wait is only ever on earlier files. The field's, or its
@@ -146,9 +154,17 @@ export function useComposerFiles({ owner, draft = owner, run, field, backend, pr
       return reply;
     })();
     storing.set(id, stored.then((reply) => {
-      if (!reply) return;
-      const name = file.name || "Pasted image.png";
-      if (reply.ok) return set(owner, id, { id, name, mime, state: "ready", url: urlOf(owner, id) });
+      if (!reply) return drop();
+      const url = urlOf(owner, id);
+      if (reply.ok && !preview) return set(owner, id, { id, name, mime, state: "ready", url });
+      if (reply.ok) {
+        set(owner, id, { id, name, mime, state: "ready", url: preview });
+        return void heldImage(url).decode().then(() => {
+          if (filesOf(owner).all.get(id)?.url === preview) set(owner, id, { id, name, mime, state: "ready", url });
+          drop();
+        }, () => {});
+      }
+      drop();
       set(owner, id, { id, name, mime, state: "failed", error: String(reply.message ?? reply.error ?? "Couldn't attach this file") });
       // A failed image or paste in the text shows as a tile too, saying why.
       if (inText) change(draft, (now) => ({ ...now, tiles: now.tiles.includes(id) ? now.tiles : [...now.tiles, id] }));
@@ -209,7 +225,7 @@ export function useComposerFiles({ owner, draft = owner, run, field, backend, pr
 
   const tilesRow = (
     <AttachmentsContext value={files.all}>
-      <AttachmentTiles ids={files.tiles} onRemove={remove} onOpen={(file) => (file.mime.startsWith("image/") ? viewImage([{ name: file.name, url: file.url! }], 0) : openAttachment(owner, file.id, file.name))} />
+      <AttachmentTiles ids={files.tiles} onRemove={remove} onOpen={(file) => (file.mime.startsWith("image/") ? viewImage([{ name: file.name, url: urlOf(owner, file.id) }], 0) : openAttachment(owner, file.id, file.name))} />
     </AttachmentsContext>
   );
   if (main) {
@@ -229,8 +245,8 @@ export function dropped(event: DragEvent, onFolder: (path: string) => void, atta
   });
 }
 
-/** A chip at the end of the text, a space each side, as the + menu adds one. */
-function insert(field: RefObject<ComposerFieldHandle | null>, chip: Chip): void {
+/** A chip (or text) at the end of the text, a space each side, as the + menu adds one. */
+function insert(field: RefObject<ComposerFieldHandle | null>, chip: Chip | string): void {
   const now = field.current;
   if (!now) return;
   const parts = now.parts();

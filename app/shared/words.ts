@@ -92,8 +92,8 @@ export const COMPACTION: Record<Exclude<Progress, "pending">, string> = {
 export type StartedStatus = "working" | "needs" | "done" | "stopped" | "failed";
 export const STARTED_STATUS: Record<StartedStatus, string> = { working: "Working", needs: "Needs you", done: "Done", stopped: "Stopped", failed: "Failed" };
 
-/** A worktree's setup step, by how it went. */
-export const SETUP_TITLES = { running: "Creating a worktree", done: "Created a worktree", failed: "Worktree setup failed" };
+/** A worktree's setup, by how it went: while it runs, the whole start, its worktree then its agent; once done, the worktree it left. */
+export const SETUP_TITLES = { running: "Starting the session", done: "Started the session", failed: "Couldn't start the session" };
 
 /** The old app's setupStepWords; Rust has already folded the states and ordered the steps. */
 export function setupStepWords(step: SetupStep): string {
@@ -416,47 +416,6 @@ export const IMAGE_WORDS = {
   limit: "Couldn't create the image: its usage limit was reached.",
   missing: "The image isn't available.",
 };
-
-/** One moment of a mockup, as its chat row tells it [D2055, D560]. */
-export type MockupMoment =
-  | { kind: "drawing"; count: number }
-  | { kind: "ready"; round: number | null; open: boolean }
-  | { kind: "waiting" }
-  | { kind: "notes"; count: number; on: string[]; round: number }
-  | { kind: "picked"; letter: string }
-  | { kind: "built"; letter: string }
-  | { kind: "stopped" };
-
-const notes = (n: number) => (n === 1 ? "1 note" : `${n} notes`);
-
-/** "A", "A and B", "A, B and C". */
-const listed = (names: string[]) => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
-
-/** "Plan card mockup", so a chat's several are told apart; "Mockup" till its title is read. */
-export const mockupName = (title?: string) => (!title ? "Mockup" : /\bmockup$/i.test(title) ? title : `${title} mockup`);
-
-/** A mockup row's two parts: its name, bright, and what's happening. */
-export function mockupWords(moment: MockupMoment, name: string): [string, string] {
-  switch (moment.kind) {
-    case "drawing":
-      return [name, moment.count === 1 ? "drawing 1 variant" : `drawing ${moment.count} variants`];
-    case "ready":
-      // Still the newest round, nothing picked: the user's move.
-      if (!moment.open) return [name, `round ${moment.round ?? 1} ready`];
-      return [moment.round ? `${name} · round ${moment.round} ready` : `${name} ready`, "pick one with Use, or leave a note"];
-    case "waiting":
-      // Its worker's turn ended before the round was all in.
-      return [name, "waiting for your notes"];
-    case "notes":
-      return [`You → ${name === "Mockup" ? "mockup" : name}`, `${notes(moment.count)} on ${listed(moment.on)} · round ${moment.round} drawing`];
-    case "picked":
-      return [name, `you picked ${moment.letter} · building for real`];
-    case "built":
-      return [name, `${moment.letter} built into the app`];
-    case "stopped":
-      return [name, "stopped"];
-  }
-}
 
 /** The sidebar's words: an untitled row, its sections, an empty project's line, a folded list's dot, a project's pencil. */
 export const SIDEBAR_WORDS = { untitled: "New session", pinned: "Pinned", projects: "Projects", chats: "Chats", archived: "Archived", noChats: "No chats", noChatsYet: "No chats yet", attention: "A session needs your attention" } as const;

@@ -249,9 +249,6 @@
   /* A question's answer square: its frame and number (the old app's foreground/20 and /70). */
   --color-marker: color-mix(in oklab, var(--color-foreground) 20%, transparent);
   --color-marker-foreground: color-mix(in oklab, var(--color-foreground) 70%, transparent);
-  /* A mockup's note pin (the old app's --marker, blue) and the stage its frames sit on, a step off the page. */
-  --color-mockup-pin: oklch(0.63 0.18 259);
-  --color-mockup-stage: color-mix(in oklab, var(--color-foreground) 3%, var(--color-background));
 
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1rem;
@@ -488,14 +485,6 @@
   --spacing-rail-marker-height: 0.625rem;
   --spacing-rail-line: 0.375rem;
   --spacing-rail-line-hover: 1.625rem;
-  /* A mockup's tab (the old app's): a note's pin and the gap from it to the note's box, the box's width and heights,
-     the zoom menu. */
-  --spacing-mockup-marker: 1.875rem;
-  --spacing-mockup-marker-gap: 0.75rem;
-  --spacing-mockup-note: 18.375rem;
-  --spacing-mockup-note-input: 2.75rem;
-  --spacing-mockup-note-edit: 7.5rem;
-  --spacing-mockup-menu: 10rem;
   --spacing-rail-line-height: 0.125rem;
   --spacing-rail-fade: 2.5rem;
   --spacing-queue-max: 30dvh;
@@ -515,8 +504,6 @@
   --radius-icon-button: 0.625rem;
   /* A project's badge, initials or logo (the board's 4) [D62]. */
   --radius-badge: 0.25rem;
-  /* A note's pin on a mockup: round but for the corner that points at its place (the old app's). */
-  --radius-mockup-pin: 50% 50% 50% 0.1875rem;
   --radius-control: 0.5rem;
   --radius-surface: 0.75rem;
   /* The image the viewer shows (the old app's rounded-lg). */
@@ -562,9 +549,6 @@
   --shadow-panel-edge: -8px 0 16px -8px rgb(0 0 0 / 18%);
   --shadow-find: 0 0 0 0.5px oklch(1 0 0 / 8.2%), 0 8px 16px -4px oklch(0 0 0 / 12%);
   --shadow-thumb: 0 1px 2px oklch(0 0 0 / 20%);
-  /* A mockup's floating note box and a pin's white ring (the old app's). */
-  --shadow-mockup-control: 0 0 0 1px oklch(1 0 0 / 6%), 0 4px 16px oklch(0 0 0 / 20%);
-  --shadow-mockup-pin: 0 0 0 1px oklch(1 0 0);
   /* The image viewer's round buttons: the old app's black 5% ring over Tailwind's shadow-md. */
   --shadow-image-viewer-button: 0 0 0 1px rgb(0 0 0 / 0.05), 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
   /* A dialog card's hairline edges (light inside, dark outside) and soft shadow (D46). */
@@ -1129,10 +1113,6 @@
 }
 
 /* Base UI's popup measures: room left on screen, the trigger's width. */
-/* The model picker's columns: `data-rows` rows and the search over them, to the limit it scrolls past. */
-@utility min-h-picker-rows {
-  min-height: min(24rem, calc(attr(data-rows type(<number>), 0) * (var(--spacing-menu-item) + 1px) + 2.5625rem));
-}
 @utility max-h-available {
   max-height: var(--available-height);
 }
@@ -1213,12 +1193,6 @@
 @utility note-y {
   translate: 0 attr(data-y px, 0px);
 }
-/* A mockup's pin, at fractions of its frame (mockup/pins.tsx), and a
-   frame's screenshot at a zoom (mockup/frame.tsx). */
-@utility mockup-at {
-  left: calc(attr(data-x type(<number>), 0) * 100%);
-  top: calc(attr(data-y type(<number>), 0) * 100%);
-}
 /* The tour's spotlight (onboarding/tour.tsx): the window dimmed as behind a dialog but round the part it lights,
    placed where it measures that part [D3109]. */
 @utility tour-spot {
@@ -1227,18 +1201,6 @@
   width: attr(data-width px, 0px);
   height: attr(data-height px, 0px);
   box-shadow: 0 0 0 100vmax var(--color-dialog-backdrop);
-}
-/* What draws over a variant's live page, on its frame's box in the window (mockup/frame.tsx). */
-@utility mockup-over {
-  left: attr(data-left px, 0px);
-  top: attr(data-top px, 0px);
-  width: attr(data-width px, 0px);
-  height: attr(data-height px, 0px);
-}
-/* A mockup tab's canvas, panned and zoomed (mockup/mockup.tsx); its live pages follow it. */
-@utility mockup-canvas {
-  transform-origin: 0 0;
-  transform: translate(attr(data-pan-x px, 0px), attr(data-pan-y px, 0px)) scale(attr(data-scale type(<number>), 1));
 }
 /* A note's part of its tab beside its side chat (note/chat.tsx), as a share of the width. */
 @utility note-share {
@@ -1683,58 +1645,60 @@
   top: calc((var(--spacing-tab-bar) - var(--spacing) * 7.5) / 2);
   inset-inline-start: var(--spacing-toggle-start);
 }
-/* A swipe's chip, the image viewer's round button: in from the window's edge as the fingers travel (data-travel,
-   1 armed), its chevron bright once a release goes; it shrinks away on going, slides back out short [D3110]. */
+/* A swipe's chip, a blue tab out of the window's edge, flat on it: longer as the fingers travel (data-travel, 1 armed),
+   held while they rest, its white arrow showing on the way and nudging ahead once armed; it fades on going, slides
+   back in short [D3110]. */
 @utility swipe-chip {
   --swipe-travel: attr(data-travel type(<number>), 0);
-  --swipe-in: calc(var(--swipe-travel) * var(--spacing) * 16 - var(--spacing) * 10);
   position: fixed;
   z-index: 50;
   top: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: calc(var(--spacing) * 10);
-  height: calc(var(--spacing) * 10);
-  border-radius: var(--radius-capsule);
-  border: 1px solid var(--color-popover-edge);
-  background: var(--color-muted);
-  box-shadow: var(--shadow-image-viewer-button);
-  color: var(--color-muted-foreground);
+  width: calc(var(--spacing) * 3 + var(--swipe-travel) * var(--spacing) * 9);
+  height: calc(var(--spacing) * 16);
+  background: var(--color-ring);
+  color: #fff;
+  box-shadow: 0 6px 14px -4px rgb(0 0 0 / 0.5);
   pointer-events: none;
-  translate: var(--swipe-in) -50%;
-  transition: color var(--duration-popup-fast) var(--ease-out), scale var(--duration-popup-fast) var(--ease-out);
+  translate: 0 -50%;
+  transition:
+    width var(--duration-popup-fast) var(--ease-out),
+    opacity var(--duration-session-tab) var(--ease-out);
   & svg {
     width: var(--spacing-icon-lg);
     height: var(--spacing-icon-lg);
+    flex-shrink: 0;
+    opacity: calc((var(--swipe-travel) - 0.3) * 1.5);
+    transition: translate var(--duration-popup-fast) var(--ease-out);
   }
   &[data-side="back"] {
     left: 0;
+    border-radius: 0 var(--radius-capsule) var(--radius-capsule) 0;
   }
   &[data-side="forward"] {
     right: 0;
-    translate: calc(var(--swipe-in) * -1) -50%;
+    border-radius: var(--radius-capsule) 0 0 var(--radius-capsule);
   }
-  &[data-armed] {
-    color: var(--color-foreground);
-    scale: 1.1;
+  &[data-armed][data-side="back"] svg {
+    translate: calc(var(--spacing) * -0.75) 0;
+  }
+  &[data-armed][data-side="forward"] svg {
+    translate: calc(var(--spacing) * 0.75) 0;
   }
   &[data-gone="went"] {
     opacity: 0;
-    scale: 0.6;
-    transition: opacity var(--duration-session-tab) var(--ease-out), scale var(--duration-session-tab) var(--ease-out);
   }
   &[data-gone="short"] {
     --swipe-travel: 0;
-    transition: translate var(--duration-session-tab) var(--ease-out);
+    transition: width var(--duration-session-tab) var(--ease-out);
   }
-  /* Still: it shows in place, fading in with the fingers' travel, and goes at once. */
+  /* Still: no easing, and it goes at once. */
   @media (prefers-reduced-motion: reduce) {
-    --swipe-in: calc(var(--spacing) * 6);
-    opacity: calc(0.4 + var(--swipe-travel) * 0.6);
     transition: none;
-    &[data-armed] {
-      scale: 1;
+    & svg {
+      transition: none;
     }
     &[data-gone] {
       display: none;
@@ -1821,9 +1785,7 @@
    as wide as its tabs, so "+" follows the last [D835 D310]. */
 @utility session-tab-list {
   position: relative;
-  /* Agents' tab group labels (.browser-tab-group), each at most its width and margins. */
-  --session-tab-groups: calc(attr(data-groups type(<number>), 0) * (7rem + 4px));
-  --session-tab-room: calc(100cqw - var(--spacing) * 10 - var(--session-tab-groups) - var(--spacing-session-tab-max));
+  --session-tab-room: calc(100cqw - var(--spacing) * 10 - var(--spacing-session-tab-max));
   /* data-count has Chat in it. */
   --session-tab-count: max(attr(data-count type(<number>), 1) - 1, 1);
   --session-tab-width: clamp(var(--spacing-session-tab-min), var(--session-tab-room) / var(--session-tab-count), var(--spacing-session-tab-max));
@@ -1976,54 +1938,99 @@
   }
 }
 
-/* An agent's tab group, as Chrome's tab group that Claude in Chrome drives in the owner's recording [D793 D794 D894], in
-   the tab strip [D74]: a small label in the group's colour, its words fading out at its end when cut; one 2px line in
-   that colour from the label's start along the foot of the group's tabs. */
-.browser-tab-group {
-  position: relative;
-  display: inline-flex;
+/* A tab group [D793 D894]: one tab in the strip as every other, only its fill in its group's colour (--group), faint
+   in back and plain in front; its tabs in a row under the bar (tab-bar.tsx). */
+/* A group's colour, by its class: tint-agent-group the session's own agent's, tint-tile-* another's. */
+@utility tint-* {
+  --group: --value(--color-*);
+}
+.tab-group-tab::after {
+  opacity: 1;
+  background-color: color-mix(in oklab, var(--group) 5%, transparent);
+}
+.tab-group-tab:hover:not([data-active])::after {
+  background-color: color-mix(in oklab, var(--group) 10%, transparent);
+}
+.tab-group-tab[data-active]::after {
+  background-color: color-mix(in oklab, var(--group) 30%, transparent);
+}
+/* Its agents waiting on the user: an amber dot at its icon's corner; red, one failed. */
+.tab-group-dot {
+  position: absolute;
+  top: -2px;
+  inset-inline-end: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--color-warning);
+  box-shadow: 0 0 0 2px var(--color-background);
+  &[data-failed] {
+    background: var(--color-destructive);
+  }
+}
+/* The group in front's row, at the main area's top: slides down from the bar (its height 0 to its own), a tint of its
+   group along it, its tabs' fills tinted too and coming in one after another. */
+.tab-group-row {
+  order: -1;
+  display: grid;
   flex: none;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--duration-session-tab) var(--ease-session-tab),
+    opacity var(--duration-session-tab) var(--ease-session-tab);
+  & > div {
+    min-height: 0;
+    overflow: hidden;
+  }
+  &[data-open] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  & .session-tab::after {
+    background-color: color-mix(in oklab, var(--group) 14%, var(--color-fill));
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+.tab-group-row-inner {
+  display: flex;
   align-items: center;
-  max-width: 7rem;
-  height: var(--spacing-control-md);
-  cursor: pointer;
-  padding-inline: 2px;
-  & > span {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    min-width: 0;
-    height: 20px;
-    padding-inline: 7px;
-    border-radius: 6px;
-    background: var(--color-agent-group);
-    color: #1f1f1f;
-    font-size: 12px;
-    font-weight: 500;
-    white-space: nowrap;
-  }
-  & [data-cut] {
-    mask-image: linear-gradient(to right, #000 calc(100% - 1.25rem), transparent);
-  }
-  /* The line starts under the label and runs on at the tabs' foot. */
-  &::after {
-    content: "";
-    position: absolute;
-    inset-inline: 2px 0;
-    bottom: 0;
-    height: 2px;
-    border-start-start-radius: 1px;
-    border-end-start-radius: 1px;
-    background: var(--color-agent-group);
-    pointer-events: none;
+  gap: calc(var(--spacing) * 2);
+  height: 44px;
+  padding-inline: calc(var(--spacing) * 3) calc(var(--spacing) * 2);
+  background: color-mix(in oklab, var(--group) 6%, transparent);
+  box-shadow:
+    inset 0 -1px 0 var(--color-border),
+    inset 0 2px 0 color-mix(in oklab, var(--group) 70%, transparent);
+  container-type: inline-size;
+  & .session-tab-list {
+    --session-tab-room: calc(100cqw - 18rem);
   }
 }
-/* Folded, the label stands alone, as Chrome's. */
-.browser-tab-group[aria-expanded="false"]::after {
-  display: none;
+.tab-group-row-name {
+  flex: none;
+  color: var(--group);
+  font-size: 12px;
+  font-weight: 600;
 }
-.session-tab[data-agent-group] {
-  background: linear-gradient(var(--color-agent-group) 0 0) bottom / 100% 2px no-repeat;
+/* Its place in the row (data-at), so each comes in after the one before. */
+.tab-group-row-tab {
+  --at: attr(data-at type(<number>), 0);
+}
+.tab-group-row-tab > .session-tab {
+  animation: tab-group-rise 240ms var(--ease-session-tab) both;
+  animation-delay: calc(var(--at) * 40ms);
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+@keyframes tab-group-rise {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
 }
 
 /* Home's mark brightening under the pointer. */
@@ -2717,6 +2724,23 @@
   font: 500 11px/15px system-ui, sans-serif;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+/* A mockup variant's agent's cursor glides to where its page last changed, and a ring shows what changed [D2066]. */
+@media (prefers-reduced-motion: no-preference) {
+  .brigadier-agent-mark .brigadier-agent-cursor {
+    transition: transform 400ms cubic-bezier(0.22, 0.8, 0.24, 1);
+  }
+}
+.brigadier-agent-ring {
+  position: absolute;
+  left: attr(data-x px, 0px);
+  top: attr(data-y px, 0px);
+  width: attr(data-width px, 0px);
+  height: attr(data-height px, 0px);
+  border: 2px solid #bc5433;
+  border-radius: 4px;
+  opacity: 0;
+  pointer-events: none;
 }
 .brigadier-agent-press {
   position: absolute;

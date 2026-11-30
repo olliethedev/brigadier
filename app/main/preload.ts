@@ -40,7 +40,10 @@ contextBridge.exposeInMainWorld("brigadier", {
   openLink: (url: string) => ipcRenderer.send("open-link", url),
   saveAttachment: (at: string, name: string): Promise<boolean> => ipcRenderer.invoke("save-attachment", at, name),
   pathForFile: (file: File) => webUtils.getPathForFile(file),
-  notify: (notice: { title: string; body: string; silent: boolean; session?: string }) => ipcRenderer.invoke("notify", notice),
+  notify: (notice: { title: string; body: string; silent: boolean; sound?: string; session?: string }) => ipcRenderer.invoke("notify", notice),
+  /** Settings' Sound row: plays one once; picks a file of the user's for notices (notices.ts). */
+  playNoticeSound: (name: string) => ipcRenderer.send("play-notice-sound", name),
+  chooseNoticeSound: (): Promise<boolean | "long"> => ipcRenderer.invoke("choose-notice-sound"),
   badge: (count: number) => ipcRenderer.send("badge", count),
   running: (sessions: { id: string; title: string }[]) => ipcRenderer.send("running", sessions),
   /** The session using the computer now, and the chat it's in, for the menu bar item [D957]. */
@@ -64,6 +67,14 @@ contextBridge.exposeInMainWorld("brigadier", {
     return () => void ipcRenderer.off("app-update", heard);
   },
   restartToUpdate: () => ipcRenderer.send("restart-to-update"),
+  /** Settings › Updates: the last check's progress, and Check now (update.ts). */
+  updateStatus: () => ipcRenderer.invoke("update-status"),
+  onUpdateStatus: (listener: (update: unknown) => void) => {
+    const heard = (_event: unknown, update: unknown) => listener(update);
+    ipcRenderer.on("update-status", heard);
+    return () => void ipcRenderer.off("update-status", heard);
+  },
+  checkForUpdates: () => ipcRenderer.send("check-for-updates"),
   notificationState: () => ipcRenderer.invoke("notification-state"),
   openNotificationSettings: () => ipcRenderer.send("open-notification-settings"),
   openPrivacySettings: (pane: "accessibility" | "screenRecording") => ipcRenderer.send("open-privacy-settings", pane),

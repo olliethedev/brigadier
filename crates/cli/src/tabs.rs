@@ -5,6 +5,8 @@
 //! newer word from an older one after a lost reply [D30, D71].
 
 mod home;
+mod list;
+pub(crate) mod mockup;
 pub(crate) mod target;
 pub(crate) mod terminal;
 
@@ -25,9 +27,9 @@ const CHAT: &str = "chat";
 /// number, or `list` for the session's PRs [D205]; the Review diff [D1014, D1032]; an attachment, `<id>/<its name>`, as the old app opened a
 /// pasted text or a text file in a tab, and now every file that isn't an image [D2098, D2104]; the
 /// card's Background history [D200]; a note, by its id [D244]; the session repository's Actions [D264]; a web page, by
-/// its address [D2002]; a mockup, by its worker [D2066]; the Workers and Subagents tabs, on
-/// one worker or subagent or on their list [D80].
-const KINDS: [&str; 12] = [
+/// its address [D2002]; the Workers and Subagents tabs, on one worker or subagent or on their
+/// list [D80].
+const KINDS: [&str; 11] = [
     "new",
     "terminal",
     "pr",
@@ -37,7 +39,6 @@ const KINDS: [&str; 12] = [
     "note",
     "actions",
     "browser",
-    "mockup",
     "workers",
     "subagents",
 ];
@@ -45,9 +46,6 @@ const TERMINAL: &str = "terminal";
 const NEW: &str = "new";
 /// A checkout file, opened by `file` only, as it needs a line and a preview too [D1002, D1032].
 const FILE: &str = "file";
-const CLOSED_KEPT: usize = 20;
-/// Kinds a session has one of: opening one again brings it to the front, on its new target [D478, D1114].
-const ONE: [&str; 5] = ["review", "background", "actions", "workers", "subagents"];
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Tab {
@@ -76,6 +74,10 @@ struct Tab {
     /// An agent works it as the user gave it: leaving or closing its page asks (agent.ts) [C41].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     given: bool,
+    /// A mockup's tab group, by its first variant's worker: its variants' tabs, each worked by its
+    /// own worker, are one group [D2066].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    group: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -151,75 +153,6 @@ fn state(tabs: &Tabs) -> Value {
     json!({"ok": true, "rev": tabs.rev, "active": tabs.active, "tabs": tabs.tabs})
 }
 
-impl Tabs {
-    fn at(&self, id: &str) -> Option<usize> {
-        self.tabs.iter().position(|tab| tab.id == id)
-    }
-
-    fn exists(&self, id: &str) -> bool {
-        id == CHAT || self.at(id).is_some()
-    }
-
-    /// The tab already showing this file or PR, or the session's one tab of its kind, so one never
-    /// gets two tabs.
-    fn same(&self, kind: &str, target: &Option<String>) -> Option<String> {
-        let one = ONE.contains(&kind);
-        if !one {
-            target.as_ref()?;
-        }
-        // An attachment is one tab by its id, whichever name it was opened by.
-        let key = |t: &Option<String>| match kind {
-            "attachment" => t
-                .as_deref()
-                .and_then(|t| t.split('/').next())
-                .map(String::from),
-            _ => t.clone(),
-        };
-        let tab = (self.tabs.iter())
-            .find(|t| t.kind == kind && (one || key(&t.target) == key(target)))?;
-        Some(tab.id.clone())
-    }
-
-    /// Takes the tab at `at` and remembers it for ⇧⌘T.
-    fn remove(&mut self, at: usize) -> Tab {
-        let tab = self.tabs.remove(at);
-        self.closed.push(Closed {
-            tab: tab.clone(),
-            index: at,
-        });
-        let over = self.closed.len().saturating_sub(CLOSED_KEPT);
-        self.closed.drain(..over);
-        tab
-    }
-
-    /// Closes `at`; the tab in front goes to its opener, else its right, else its left.
-    fn close(&mut self, at: usize) {
-        let tab = self.remove(at);
-        if self.active != tab.id {
-            return;
-        }
-        let next = if self.exists(&tab.opener) {
-            Some(tab.opener)
-        } else {
-            self.tabs
-                .get(at)
-                .or(at.checked_sub(1).and_then(|i| self.tabs.get(i)))
-                .map(|t| t.id.clone())
-        };
-        self.active = next.unwrap_or_else(|| CHAT.into());
-    }
-
-    /// Closes every tab after `keep` of them, then shows `id` if the one in front went.
-    fn close_from(&mut self, keep: usize, id: &str) {
-        for at in (keep..self.tabs.len()).rev() {
-            self.remove(at);
-        }
-        if !self.exists(&self.active) {
-            self.active = id.into();
-        }
-    }
-}
-
 /// `tabs <id> [open <tab> <kind> [<target>] | replace <tab> <kind> [<target>] | url <tab> <url> | drive <tab> <url> <driver> | user <tab> | ungroup <driver> | file <tab> <path> <line|-> <keep|preview> |
 /// keep <tab> | scope <tab> <scope> | select <tab> | close <tab> | close-others <tab> | close-right <tab> | move <tab> <to> |
 /// reopen | take <@home…> <tab>…] [--behind]`, for a session or Home; `--behind` keeps the tab in front, as a worker's `show` [D519].
@@ -292,7 +225,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 now.active = same;
             } else {
                 if !now.exists(tab) {
-                    let index = now.at(&now.active).map_or(0, |at| at + 1);
+                    let index = now.beside();
                     let opener = now.active.clone();
                     let id = tab.to_string();
                     now.tabs.insert(
@@ -351,7 +284,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                         id
                     }
                     None => {
-                        let index = now.at(&now.active).map_or(0, |at| at + 1);
+                        let index = now.beside();
                         now.tabs.insert(index, file);
                         tab.into()
                     }
@@ -411,7 +344,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 .ok_or_else(|| io::Error::other("No such browser tab"))?;
             now.tabs[at].profile = Some(profile.into());
         }
-        "drive" => now.drive(arg(args, 3)?, arg(args, 4)?, arg(args, 5)?)?,
+        "drive" => {
+            let driver = arg(args, 5)?;
+            let group = crate::relay::mockup::group(data, driver);
+            now.drive(arg(args, 3)?, arg(args, 4)?, driver, group)?
+        }
         // The user takes a tab back from the agent working it: theirs again [D775].
         "user" => {
             if let Some(at) = now
@@ -419,17 +356,17 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 .filter(|&at| now.tabs[at].kind == "browser")
             {
                 now.tabs[at].driver = None;
+                now.tabs[at].group = None;
             }
         }
-        // Its group goes: every tab `driver` works is the user's again, open where it is [D901].
+        // Its group goes: every tab `driver` works, or of the mockup group it names, is the user's
+        // again, open where it is [D901].
         "ungroup" => {
-            let driver = arg(args, 3)?;
-            for tab in now
-                .tabs
-                .iter_mut()
-                .filter(|t| t.driver.as_deref() == Some(driver))
+            let key = Some(arg(args, 3)?);
+            for tab in (now.tabs.iter_mut())
+                .filter(|t| t.driver.as_deref() == key || t.group.as_deref() == key)
             {
-                tab.driver = None;
+                (tab.driver, tab.group) = (None, None);
             }
         }
         "select" => {

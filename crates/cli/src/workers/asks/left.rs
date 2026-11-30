@@ -53,6 +53,16 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
         row["worker"]["kind"].as_str(),
         Some("done" | "doneNotMerged" | "merged" | "failed" | "stopped")
     ) && row["running"] != true;
+    // Its previews end with its task, not after its parent takes the result.
+    let previews = core::background::tmp(&core::session_dir(data, wid)).join("previews");
+    let started = |d: fs::ReadDir| {
+        d.flatten()
+            .any(|e| e.path().extension().is_some_and(|x| x == "json"))
+    };
+    if finished && fs::read_dir(&previews).is_ok_and(started) {
+        let dir = core::session_dir(data, wid);
+        std::thread::spawn(move || crate::preview::end_all(&dir));
+    }
     let mut jobs = (row["background"].as_array().into_iter().flatten())
         .filter_map(|j| Some((j["pid"].as_i64()? as i32, j["start_us"].as_u64()?)));
     if finished && !jobs.all(|j| left.leaves(j)) {
@@ -97,10 +107,13 @@ fn unbuild(data: &Path, wid: &str, items: &Value) {
         Some((i, at)) => i != items || at.is_some_and(|at| at.elapsed() >= AGAIN),
         None => true,
     };
-    if !again || BUSY.swap(true, Ordering::SeqCst) {
+    if !again {
         return;
     }
     looked.insert(wid.into(), (items.clone(), Some(Instant::now())));
+    if !parent_idle(data, wid) || BUSY.swap(true, Ordering::SeqCst) {
+        return;
+    }
     let (data, wid, items) = (data.to_path_buf(), wid.to_string(), items.clone());
     std::thread::spawn(move || {
         match unbuilt(&data, &wid) {
@@ -123,6 +136,16 @@ pub fn ready(data: &Path, wid: &str) -> bool {
     let dir = core::session_dir(data, wid);
     matches!(core::session::lifecycle(&dir), (None, Value::Null))
         && link(data, wid).is_some_and(|l| l.last["how"] == "finished" && is_over(data, wid, &l))
+}
+
+/// Whether the parent's turn that took its result is over: that turn may start a review of it,
+/// which starts from its build (`reuse_built`).
+fn parent_idle(data: &Path, wid: &str) -> bool {
+    let Some(p) = link(data, wid).map(|l| l.parent) else {
+        return true;
+    };
+    let f = core::fold(&core::session_dir(data, &p), true);
+    !f.is_ok_and(|r| !r.fold.turns.is_empty()) || owner::state(data, &p) == core::fold::Owner::Dead
 }
 
 /// Whether nothing is left to take: it's gone, or the worker has none. Free up space's too.

@@ -13,6 +13,8 @@ import { openSearch } from "../palette/palette";
 import { ArchiveAsk, clickRow, useArchiveKeys, useArchiveSplit, usePicked } from "../sessions/archive";
 import { ArchivedSection, DeleteAsk } from "../sessions/archived";
 import { openSettings } from "../settings/shell";
+import { StickyNote } from "../icons/tab";
+import { openNote } from "../notes/route";
 import { FootArchived, StripFoot } from "./foot";
 import { LabelAsk } from "./labels";
 import { HomeMark } from "./strip";
@@ -276,6 +278,12 @@ export function AppSidebar({
                   Pull Requests
                 </NavRow>
               </li>
+              <li>
+                <NavRow onClick={() => openNote()}>
+                  <StickyNote />
+                  Notes
+                </NavRow>
+              </li>
             </NavList>
             {rest === undefined ? (
               <Loading />
@@ -292,6 +300,14 @@ export function AppSidebar({
                     open={isOpen("open")}
                     onOpenChange={(open) => setOpen("open", open)}
                     steadyEnd={!isOpen("open") && attentionOf(rest, active) && <SidebarMark mark="unread" label={SIDEBAR_WORDS.attention} />}
+                    actions={
+                      <Tooltip>
+                        <TooltipTrigger render={<RowAction header aria-label="New session" onClick={onNewSession} />}>
+                          <Plus />
+                        </TooltipTrigger>
+                        <TooltipContent side="bottom">New session</TooltipContent>
+                      </Tooltip>
+                    }
                   >
                     <NavList>
                       {rest.map((each) => row(each, { badged: true }))}

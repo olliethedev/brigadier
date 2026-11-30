@@ -38,9 +38,10 @@ const HELP: &str = "brigadier: your tools for the other sessions in Brigadier.
   brigadier keep \"<line>\"     keep a goal change or a decision for good; it starts every fresh conversation
   brigadier search \"…\"        every session's past: messages, tool calls, errors holding these words
   brigadier show <file|url>   show the user a file at its line, or a web page, in your session's tabs
+  brigadier preview <name> -- <cmd>  your dev server or test app: one per worktree and name, reused while it runs
   brigadier terminal …        the user's terminal tabs and ! commands: list, read their output; open one for the user
   brigadier mcp list|tools|call  the user's MCP servers: list them, their tools, call one
-  brigadier browser …         Brigadier's browser: open a page, snapshot it, click and type, its console and requests
+  brigadier browser …         Brigadier's browser, one tab of yours: open pages in it, snapshot, click and type, close it when done
   brigadier computer …        the user's Mac apps, in the background, when files, shell and CLIs can't; never osascript
   brigadier mockup \"<what>\"   before a big UI change, never a small fix: offer the user a mockup first
   brigadier overnight …       the user's Overnight, only once they turned it on: ready, decided, proven, left, report
@@ -104,6 +105,7 @@ prompt, and a message answers the question.",
             &[],
         ),
         "keep" => (keep::HELP, &["--replace", "--drop"], &[]),
+        "preview" => (crate::preview::HELP, &[], &[]),
         "help" => (
             "brigadier help [command]\n\nLists your tools, or shows one command's help.",
             &[],

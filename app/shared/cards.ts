@@ -55,8 +55,6 @@ export type PendingQuestion = {
   items: QuestionItem[];
   /** A worker's routing hold: only its own answers, no words of the user's and no Skip [D2028, D342]. */
   held?: boolean;
-  /** A mockup's round: each answer's `letter` is its variant, `shot` its picture then. */
-  mockup?: { worker: string; round: number; title: string };
 };
 
 /** One answer: an option's label or the user's words, those with images or files as their draft; null for a skipped one. */
@@ -159,13 +157,14 @@ export function approvalWords(decision: "approved" | "denied" | "withdrawn" | nu
 }
 
 /**
- * A question's row: "Asking a question · waiting" or "Asking questions · waiting"; answered, "Asked a question" or "Asked 3
- * questions", the round's title after it; unanswered once the turn moved on, withdrawn. `parent`: a worker's, "‹parent› answered".
+ * A question's row: "Asking a question · waiting" or "Asking questions · waiting"; answered, "Asked a question ·" or "Asked 3
+ * questions ·", its answers after it; unanswered once the turn moved on, withdrawn. `parent`: a worker's, "‹parent› answered".
  */
 export function questionWords(answered: boolean, waiting: boolean, count: number, title?: string | null, parent?: string): string {
   const named = title ? ` · ${title}` : "";
   const asked = parent !== undefined ? `${parent} answered${named}` : `Asked ${count === 1 ? "a question" : `${count} questions`}${named}`;
-  if (answered) return asked;
+  // Answered, the answers follow it (`answersLine`), not the round's title.
+  if (answered) return parent !== undefined ? `${parent} answered ·` : `Asked ${count === 1 ? "a question" : `${count} questions`} ·`;
   const asking = parent !== undefined ? `Asking ${parent}` : count === 1 ? "Asking a question" : "Asking questions";
   return waiting ? `${asking} · waiting` : `${parent !== undefined ? `Asked ${parent}${named}` : asked} · ${WITHDRAWN}`;
 }
@@ -178,6 +177,13 @@ export function answerWords(item: QuestionItem | undefined, answer: string | nul
   const labels = new Set(item?.options.map((option) => option.label));
   const picks = item?.multiSelect && !labels.has(answer) ? answer.split(", ") : [answer];
   return picks.every((pick) => labels.has(pick)) ? picks.map(mark).join(", ") : answer;
+}
+
+/** An answered row's answers on one line, the row ellipsing it: each given one in turn, or "Skipped" when none was. */
+export function answersLine(items: QuestionItem[], answers: (string | null)[] | null | undefined, answer: string | null): string {
+  const given = items.length > 0 ? items.map((item, at) => (answers ? (answers[at] ?? null) : at === 0 ? answer : null)) : [answer];
+  const said = given.flatMap((each, at) => (each?.trim() ? [answerWords(items[at], each)] : []));
+  return said.length > 0 ? said.join(" · ") : "Skipped";
 }
 
 const WHY: Record<string, string> = {

@@ -56,6 +56,11 @@ const REBUILT: &[&str] = &[
 /// holding a repository, none behind a link, and none the include rules copied in, which nothing
 /// would copy again.
 pub fn rebuilt(dir: &Path, picks: &[String]) -> io::Result<Vec<PathBuf>> {
+    outputs(dir, picks, REBUILT)
+}
+
+/// `rebuilt`, of the folders with one of `names`.
+fn outputs(dir: &Path, picks: &[String], names: &[&str]) -> io::Result<Vec<PathBuf>> {
     let Some(owned) = read(dir)? else {
         return Ok(vec![]);
     };
@@ -76,7 +81,7 @@ pub fn rebuilt(dir: &Path, picks: &[String]) -> io::Result<Vec<PathBuf>> {
     let mut found: Vec<&str> = (ignored.split('\0'))
         // A link has no slash of its own at its end.
         .filter_map(|rel| rel.strip_suffix('/'))
-        .filter(|rel| rel.rsplit('/').next().is_some_and(|n| REBUILT.contains(&n)))
+        .filter(|rel| rel.rsplit('/').next().is_some_and(|n| names.contains(&n)))
         .filter(|rel| !repo_inside(&path.join(rel), &[]))
         .collect();
     if !found.is_empty() {
@@ -89,6 +94,151 @@ pub fn rebuilt(dir: &Path, picks: &[String]) -> io::Result<Vec<PathBuf>> {
             !p.is_symlink() && brigadier_frames::canonical(p).is_ok_and(|p| p.starts_with(&top))
         })
         .collect())
+}
+
+/// Copies `from`'s build output into `to`'s worktree, each folder `to` lacks, only on one exact
+/// snapshot: one commit, no edit in `from` git sees or is told to skip, and every other ignored file
+/// (config such as `.env`) the same in both. None holding a link into `from`, whose files it would
+/// write; nor a virtualenv, whose scripts name its own folder. A clone where the disk has them
+/// (APFS, btrfs), so each writes only its own copy; its sources take `from`'s times, so cargo's
+/// checks keep what was built from them. How many it copied.
+pub fn reuse_built(from: &Path, to: &Path, picks: &[String]) -> io::Result<usize> {
+    // shortcut: no copy on Windows, which has no clone through `cp`; a reviewer there builds its own.
+    let (Some(a), Some(b)) = (read(from)?, read(to)?) else {
+        return Ok(0);
+    };
+    let (Some(src), Some(dst)) = (live(&a), live(&b)) else {
+        return Ok(0);
+    };
+    let head = |p: &Path| git(p, &["rev-parse", "HEAD"]);
+    let clean = |p: &Path| -> io::Result<bool> {
+        let edits = git(p, &["status", "--porcelain", "--untracked-files=all"])?;
+        Ok(edits.is_empty() && hidden(p)?.is_empty())
+    };
+    if cfg!(windows) || head(src)? != head(dst)? || !clean(src)? || !clean(dst)? {
+        return Ok(0);
+    }
+    let config = configs(src)?;
+    if config != configs(dst)? || !config.iter().all(|rel| same(src, dst, rel)) {
+        return Ok(0);
+    }
+    let names: Vec<&str> = (BUILT.iter().copied())
+        .filter(|n| !matches!(*n, ".venv" | "venv"))
+        .collect();
+    let top = brigadier_frames::canonical(src)?;
+    let mut copied = 0;
+    for dir in outputs(from, picks, &names)? {
+        let Ok(rel) = dir.strip_prefix(src) else {
+            continue;
+        };
+        let at = dst.join(rel);
+        if at.symlink_metadata().is_ok() || links_into(&dir, &[&top, src]) {
+            continue;
+        }
+        if let Some(up) = at.parent() {
+            fs::create_dir_all(up)?;
+        }
+        let clone = if cfg!(target_os = "macos") {
+            "-cR"
+        } else {
+            "-R"
+        };
+        let mut cp = std::process::Command::new("cp");
+        cp.arg(clone);
+        if cfg!(target_os = "linux") {
+            cp.arg("--reflink=auto");
+        }
+        match cp.arg(&dir).arg(&at).status()?.success() {
+            true => copied += 1,
+            // A part copy would pass for a whole one.
+            false => fs::remove_dir_all(&at).or_else(|e| match e.kind() {
+                io::ErrorKind::NotFound => Ok(()),
+                _ => Err(e),
+            })?,
+        }
+    }
+    if copied > 0 {
+        let files = git(src, &["ls-files", "-z"])?;
+        let files: BTreeSet<&Path> = files.split('\0').map(Path::new).collect();
+        // Their folders too, which a build script may watch.
+        let dirs: BTreeSet<&Path> = (files.iter()).flat_map(|f| f.ancestors().skip(1)).collect();
+        for rel in files
+            .iter()
+            .chain(&dirs)
+            .filter(|r| !r.as_os_str().is_empty())
+        {
+            let (from, to) = (src.join(rel), dst.join(rel));
+            let meta = fs::symlink_metadata(&from).ok().filter(|m| !m.is_symlink());
+            // One it can't set is only built again.
+            if let Some(time) = meta.and_then(|m| m.modified().ok()) {
+                let file = match to.is_dir() {
+                    true => fs::File::open(&to),
+                    false => fs::File::options().write(true).open(&to),
+                };
+                let _ = file.and_then(|f| f.set_modified(time));
+            }
+        }
+    }
+    Ok(copied)
+}
+
+/// The ignored files but build output in a worktree, each by its path in it.
+fn configs(path: &Path) -> io::Result<BTreeSet<String>> {
+    let ignored = [
+        "ls-files",
+        "-z",
+        "--others",
+        "--ignored",
+        "--exclude-standard",
+    ];
+    let mut all = BTreeSet::new();
+    for rel in git(path, &[&ignored[..], &["--directory"]].concat())?.split('\0') {
+        if rel.is_empty() || built(rel.trim_end_matches('/')) {
+            continue;
+        }
+        if !rel.ends_with('/') {
+            all.insert(rel.to_string());
+            continue;
+        }
+        let inside = format!(":(literal){rel}");
+        let files = git(path, &[&ignored[..], &["--", &inside]].concat())?;
+        all.extend(
+            (files.split('\0'))
+                .filter(|r| !r.is_empty() && !built(r))
+                .map(String::from),
+        );
+    }
+    Ok(all)
+}
+
+/// Whether a link in `dir` names a place in `tops` by its full path, which a copy would still name.
+fn links_into(dir: &Path, tops: &[&Path]) -> bool {
+    let mut left = vec![dir.to_path_buf()];
+    while let Some(at) = left.pop() {
+        let Ok(entries) = fs::read_dir(&at) else {
+            return true;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            match entry.file_type() {
+                Ok(t) if t.is_symlink() => {
+                    // A relative one names the copy's own.
+                    let to = fs::read_link(&path).unwrap_or_default();
+                    let full = brigadier_frames::canonical(&to).unwrap_or(to.clone());
+                    if to.is_absolute()
+                        && tops
+                            .iter()
+                            .any(|t| to.starts_with(t) || full.starts_with(t))
+                    {
+                        return true;
+                    }
+                }
+                Ok(t) if t.is_dir() => left.push(path),
+                _ => {}
+            }
+        }
+    }
+    false
 }
 
 /// Whether `rel` is the same in both folders: a link to the same place, or a file with the same bytes.
