@@ -326,20 +326,24 @@ pub(crate) fn stays(data: &Path, pid: i32, build: Option<u64>) {
     if build != Some(mine) {
         return;
     }
-    let start = brigadier_frames::procs::info(pid).map_or(0, |p| p.start_us);
-    let at = brigadier_core::os::local_time(
-        (brigadier_frames::procs::wall_us(start) / 1_000_000) as i64,
-    );
-    let at = format!(
-        "{}-{:02}-{:02} {:02}:{:02}",
-        at.tm_year + 1900,
-        at.tm_mon + 1,
-        at.tm_mday,
-        at.tm_hour,
-        at.tm_min
-    );
+    let start = brigadier_frames::procs::info(pid).map(|p| p.start_us);
+    let at = start
+        .filter(|&s| s > 0)
+        .map_or("start unknown".into(), |s| {
+            let at = brigadier_core::os::local_time(
+                (brigadier_frames::procs::wall_us(s) / 1_000_000) as i64,
+            );
+            format!(
+                "started {}-{:02}-{:02} {:02}:{:02}",
+                at.tm_year + 1900,
+                at.tm_mon + 1,
+                at.tm_mday,
+                at.tm_hour,
+                at.tm_min
+            )
+        });
     eprintln!(
-        "brigadierd: daemon {pid} (build {mine}, started {at}) keeps serving {}; this one (build {mine}) isn't newer, so it exits",
+        "brigadierd: daemon {pid} (build {mine}, {at}) keeps serving {}; this one (build {mine}) isn't newer, so it exits",
         data.display()
     );
 }
