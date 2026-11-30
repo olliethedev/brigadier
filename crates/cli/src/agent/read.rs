@@ -15,12 +15,33 @@ pub(crate) fn shown(id: &str, e: &Entry) -> String {
         true => String::new(),
         false => format!("\n(files: {})", e.files.join(", ")),
     };
+    let at = match e.ts {
+        0 => String::new(),
+        ts => format!(" · {}", when(ts)),
+    };
     format!(
-        "[{id}#{} {}]\n{}{files}\n\n",
+        "[{id}#{} {}{at}]\n{}{files}\n\n",
         e.at,
         sender(e),
         e.text.trim_end()
     )
+}
+
+/// `ms` as the local clock, "21:13", with its date on another day than today: "29 Nov 21:13",
+/// and its year in another year.
+pub(crate) fn when(ms: u64) -> String {
+    let local = |ms: u64| core::os::local_time((ms / 1000) as i64);
+    let (tm, now) = (local(ms), local(brigadier_frames::log::now_ms()));
+    let months = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let month = months[tm.tm_mon as usize % 12];
+    let day = match (tm.tm_year == now.tm_year, tm.tm_yday == now.tm_yday) {
+        (true, true) => String::new(),
+        (true, false) => format!("{} {month} ", tm.tm_mday),
+        _ => format!("{} {month} {} ", tm.tm_mday, tm.tm_year + 1900),
+    };
+    format!("{day}{:02}:{:02}", tm.tm_hour, tm.tm_min)
 }
 
 pub(super) fn run(
@@ -77,7 +98,7 @@ fn range(data: &Path, id: &str, row: &Value, at: &str, to: &str, user: bool) -> 
     let picked: Vec<&Entry> = (all.iter().filter(within))
         .filter(|e| !user || e.from == "user")
         .collect();
-    let msg = |e: &Entry, words: &str| json!({"ref": format!("{id}#{}", e.at), "from": sender(e), "text": words, "files": e.files});
+    let msg = |e: &Entry, words: &str| json!({"ref": format!("{id}#{}", e.at), "from": sender(e), "ts": e.ts, "text": words, "files": e.files});
     // The JSON's bytes so far: `--json` gives it in place of the text, so it pages the same.
     let mut sent = 0;
     // Whole references only: entries sharing one frame page together, or `next` would point back.

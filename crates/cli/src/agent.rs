@@ -361,16 +361,18 @@ pub(crate) fn cap(text: &str) -> String {
     )
 }
 
+/// `ms` as its local time and its age: "21:13 (16h ago)", "29 Nov 19:47 (2d ago)".
 pub(crate) fn ago(ms: u64) -> String {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64);
-    match now.saturating_sub(ms) / 1000 {
+    let age = match now.saturating_sub(ms) / 1000 {
         s if s < 60 => "just now".into(),
         s if s < 3600 => format!("{}m ago", s / 60),
         s if s < 86_400 => format!("{}h ago", s / 3600),
         s => format!("{}d ago", s / 86_400),
-    }
+    };
+    format!("{} ({age})", read::when(ms))
 }
 
 fn str_of<'a>(v: &'a Value, k: &str) -> &'a str {

@@ -33,7 +33,7 @@ pub fn spec(cmd: &str) -> Option<Spec> {
             "brigadier search \"<words>\" [--in <id>] [--from F] [--file <path>] [--json]
 
 Every session's past, yours and archived ones too: the messages, tool calls and errors holding every
-word, newest first, each under a reference like s-abc#123 that `brigadier read s-abc#123` opens.
+word, newest first, each with its local time under a reference like s-abc#123 that `brigadier read s-abc#123` opens.
 With none and two words or more, the closest by any of them, best first, under a line saying so.
 --in keeps one session, --from one sender (user, agent, worker, peer, tool, error), --file the steps
 that touched a file (words may then be left out). A newer message may revise an older one: read on.",
@@ -448,7 +448,7 @@ pub(crate) fn read(
         text = format!("[{from} earlier{more}{older}]\n\n{text}");
     }
     let list: Vec<Value> = (shown.iter())
-        .map(|e| json!({"ref": format!("{id}#{}", e.at), "from": sender(e), "text": e.text, "files": e.files}))
+        .map(|e| json!({"ref": format!("{id}#{}", e.at), "from": sender(e), "ts": e.ts, "text": e.text, "files": e.files}))
         .collect();
     opened(data, id, row, text, list, from)
 }
