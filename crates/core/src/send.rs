@@ -193,7 +193,12 @@ pub fn send(
     if let Some(change) = change {
         base["switch"] = change;
     }
-    crate::rewind::before(spec, f, cid);
+    // The first snapshot can take 20 s on Windows: it runs while the launch is built, and every
+    // way out of here waits for it, so no agent gets the message before it is taken.
+    let mut snap = Snap(f.turns.is_empty().then(|| {
+        let (spec, f, cid) = (spec.clone(), f.clone(), cid.to_string());
+        thread::spawn(move || crate::rewind::before(&spec, &f, &cid))
+    }));
     let running = child.is_some() && !picking && !reborn;
     if a.acks() {
         base["ack"] = true.into();
@@ -262,6 +267,7 @@ pub fn send(
             if let Some(spawn) = child.filter(|spawn| *spawn > 0) {
                 req["spawn"] = spawn.into();
             }
+            snap.join();
             let reply = call(req).unwrap_or_else(unanswered);
             // "sent", to an agent that acks: its caller waits for the reply once it holds no lock.
             if reply["error"] != "no_child" {
@@ -324,6 +330,7 @@ pub fn send(
         req["replace"] = true.into();
         req["if_len"] = len.into();
     }
+    snap.join();
     let mut reply = crate::host::accounts::launch(&run, call, req).unwrap_or_else(unanswered);
     if picking && reply["error"] == "changed" {
         reply["message"] = "The session changed while switching. Try again.".into();
@@ -331,6 +338,23 @@ pub fn send(
     // "sent", as an input's: its caller waits for the agent's reply once it holds no lock, so a
     // Stop never waits behind a slow start [D66].
     reply
+}
+
+/// A turn's first snapshot, taken beside the launch.
+struct Snap(Option<thread::JoinHandle<()>>);
+
+impl Snap {
+    fn join(&mut self) {
+        if let Some(h) = self.0.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+impl Drop for Snap {
+    fn drop(&mut self) {
+        self.join();
+    }
 }
 
 /// A call that carried the message and got no answer: its host may still take it and log it, so

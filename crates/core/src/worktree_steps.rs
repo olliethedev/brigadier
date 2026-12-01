@@ -22,6 +22,10 @@ pub fn finish(dir: &Path, error: Option<String>) -> io::Result<()> {
     };
     setup["steps"][0]["state"] = if error.is_some() { "failed" } else { "done" }.into();
     setup["steps"][0]["error"] = error.into();
+    let since = setup["since"].as_u64();
+    setup["steps"][0]["ms"] = since
+        .map(|s| brigadier_frames::log::now_ms().saturating_sub(s))
+        .into();
     write_atomic(&dir.join(RECORD), &serde_json::to_vec(&setup)?)
 }
 
