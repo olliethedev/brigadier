@@ -118,14 +118,27 @@ pub(crate) fn deleted(data: &Path, lead: &str, wid: &str) {
             eprintln!("brigadierd: the mockup's tab in {id}: {e}");
         }
     }
-    // Its record stays the lead's, its pictures with it: it draws nothing more.
-    if let Some(mut m) = core::mockup::of_worker(&dir, wid) {
+    // Its record stays the lead's, its pictures with it: it draws nothing more, and its news counts
+    // as seen, as no tab can show it now. Apart, as the caller holds the family lock, which a Yes
+    // holding WRITING waits on.
+    let (to, w, keep) = (data.to_path_buf(), wid.to_string(), dir.clone());
+    std::thread::spawn(move || {
         let _one = WRITING.lock().unwrap();
+        let Some(mut m) = core::mockup::of_worker(&keep, &w) else {
+            return;
+        };
         m.status = Status::Stopped {
             why: "Its worker was deleted.".into(),
         };
-        let _ = core::mockup::write(&dir, &m);
-    }
+        for s in &mut m.sessions {
+            s.seen = s.seen.max(m.news);
+        }
+        if core::mockup::write(&keep, &m).is_ok() {
+            m.sessions
+                .iter()
+                .for_each(|s| super::kept::marks(&to, &s.id));
+        }
+    });
     let mine = format!("{}{wid}-", super::PICK);
     let Ok(f) = core::fold(&dir, true) else {
         return;
