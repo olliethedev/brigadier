@@ -102,9 +102,12 @@ fn state(data: &Path, id: &str) -> Value {
             out.extend_from_slice(&f.data);
         }
     }
-    if let Some(code) = device_code(&String::from_utf8_lossy(&out)) {
+    let text = String::from_utf8_lossy(&out);
+    if let Some(code) = device_code(&text) {
         state["device_code"] = code.into();
-        state["code_page"] = tools::code_page(&out).into();
+        // Its page is the link after the code: gh prints a tip with a link of its own before it.
+        let at = text.to_ascii_lowercase().find("one-time code").unwrap_or(0);
+        state["code_page"] = tools::code_page(text[at..].as_bytes()).into();
     }
     state
 }
