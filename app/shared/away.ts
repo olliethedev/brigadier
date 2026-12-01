@@ -61,7 +61,7 @@ export const REACH_WORDS = {
   connectedNow: "Connected now",
   allow: "Allow phones to connect",
   remove: "Remove phone",
-  powers: "Also allow, with Face ID each time",
+  powers: "Also allow",
   relayUse: "Relay use this month",
   notificationsLine: "When an agent needs you or finishes",
   scan: "Scan with your phone",

@@ -24,7 +24,7 @@ const SEARCH_AFTER_MS = 120;
 const ICON = "size-icon-md text-muted-foreground";
 type Read = { head: string; body: string; revision: string; title: string; chat: string | null };
 
-/** `note`: one opened from the start (Save as note); `onChat`: its chat, made with Face ID when it has none. */
+/** `note`: one opened from the start (Save as note); `onChat`: its chat, made (signed) when it has none. */
 export function Notes({ id, note: first, onChat, onClose }: { id: string; note?: string; onChat: (note: string, name: string, chat: string | null) => void; onClose: () => void }) {
   const [open, setOpen] = useState<string | null>(first ?? null);
   return (

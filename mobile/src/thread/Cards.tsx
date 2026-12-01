@@ -1,10 +1,9 @@
 // The cards waiting on the user, after the desktop's composer approval.tsx, question.tsx and decision-parts.tsx. With a `session` they are
-// answered from here: one-time answers straight through, lasting ones through the Face ID sheet; without, read only.
+// answered from here: one-time answers straight through, lasting ones signed with no prompt; without, read only.
 import { type ComponentType, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { APPROVAL_WORDS, grantTip, moreWaiting, type PendingApproval, type PendingQuestion, QUESTION_WORDS, WAITING_FOR_YOU } from "../../../app/shared/cards";
-import type { Frame } from "../../../app/shared/client";
-import { Confirm } from "../act/Confirm";
+import { APPROVAL_WORDS, moreWaiting, type PendingApproval, type PendingQuestion, QUESTION_WORDS, WAITING_FOR_YOU } from "../../../app/shared/cards";
+import { signed } from "../act/act";
 import { answering, forget, send, settle } from "../cards/answers";
 import { ask } from "../link";
 import { lists } from "../mac/mac";
@@ -133,11 +132,7 @@ function useWorkerApprovals(session: string | undefined): { workers: Approval[];
   return { workers: found.approvals, seen };
 }
 
-/** What the Face ID sheet shows whole: the thing asked about, exactly. */
-const asked = (a: PendingApproval) => a.command ?? a.paths?.join("\n") ?? (a.host ? `https://${a.host}` : undefined) ?? a.input ?? a.body ?? a.reason ?? describe(a).title;
-
 const FLAG = "It can't start with --.";
-type Sheet = { title: string; body?: string; shown: string; args: string[] };
 
 /** The card's icon by what it asks, as the desktop's describe gives it. */
 const ICONS: Partial<Record<PendingApproval["action"], ComponentType<IconProps>>> = { command: Dock, edit: PencilSquare, network: Globe, land: Commit, plan: Sparkle, message: Sparkle, browser: Globe, computer: Cursor };
@@ -148,7 +143,7 @@ type Step = { index: number; total: number; onStep: (index: number) => void };
 /**
  * An approval, as the desktop's ApprovalCard: kind (and the worker asking), the reason as the title, the exact thing
  * asked about; then the field, Deny, Allow for this session, Allow once. Words typed turn it to refusing: Deny and the
- * session grant make way, Allow becomes Send, which denies with them [D182, D192]. Lasting answers go through Face ID.
+ * session grant make way, Allow becomes Send, which denies with them [D182, D192]. Lasting answers are signed.
  */
 // The refusal typed on an approval, by its owner and id, kept outside the card: paging between cards keeps it.
 const reasons = new Map<string, string>();
@@ -158,7 +153,6 @@ function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: A
   const reasonKey = `${owner}\n${approval.id}`;
   const [typed, setReason] = useState(() => reasons.get(reasonKey) ?? "");
   const setTyped = (next: string) => (reasons.set(reasonKey, next), setReason(next));
-  const [sheet, setSheet] = useState<Sheet | null>(null);
   const [local, setLocal] = useState<string | null>(null);
   const waits = Boolean(approval.review || approval.revising);
   const reason = typed.trim();
@@ -177,18 +171,11 @@ function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: A
   };
   // Computer use lasts for the chat and a permission request for the turn: both are signed, as a session grant is.
   const lastingAllow = approval.action === "computer" || approval.action === "permission";
-  const sign = (next: Sheet) => {
+  const sign = (args: string[]) => {
     setLocal(null);
-    setSheet(next);
+    void signed(args).then((reply) => owner && settle(owner, approval, reply));
   };
-  const allow = () =>
-    lastingAllow
-      ? sign({ title: approval.action === "computer" ? "Allow in this chat?" : APPROVAL_WORDS.allowThis, body: shown.title, shown: asked(approval), args: [...base, "allow"] })
-      : once(["allow"]);
-  const done = (reply: Frame | null) => {
-    setSheet(null);
-    if (reply && owner) settle(owner, approval, reply);
-  };
+  const allow = () => (lastingAllow ? sign([...base, "allow"]) : once(["allow"]));
   const Icon = ICONS[approval.action] ?? Key;
   return (
     <View style={st.card} accessibilityLabel="Approval">
@@ -222,7 +209,7 @@ function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: A
               <>
                 {!shown.noDeny && <Action title={shown.deny ?? APPROVAL_WORDS.deny} onPress={deny} />}
                 {approval.grant && (
-                  <Action title={APPROVAL_WORDS.allowSession} onPress={() => sign({ title: "Allow for this session?", body: grantTip(approval.grant!), shown: asked(approval), args: [...base, "allowSession"] })} />
+                  <Action title={APPROVAL_WORDS.allowSession} onPress={() => sign([...base, "allowSession"])} />
                 )}
                 <Action title={shown.allow ?? APPROVAL_WORDS.allowOnce} primary onPress={allow} />
               </>
@@ -230,7 +217,6 @@ function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: A
           </View>
         </View>
       )}
-      {sheet && <Confirm {...sheet} onDone={done} />}
     </View>
   );
 }

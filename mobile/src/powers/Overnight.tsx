@@ -2,27 +2,18 @@
 // divider; on the rail in the night how far it is, with I'm back; once all it needs is answered, "Before you go" with
 // Start night, which also waits under the turn's last questions. Each act is signed (power `overnight`) and shown at
 // once once the Mac takes it, till the row has it [D30].
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Overnight, Row } from "../../../app/shared/rows";
 import { duration } from "../../../app/shared/words";
 import { type NightAct as Act, nightActs as taken, NIGHT_WORDS as N, nightProgress, nightShown, putNightAct as put } from "../../../app/shared/session/composer";
-import { Confirm } from "../act/Confirm";
+import { signed } from "../act/act";
 import { Moon } from "../../../app/ui/src/icons";
 import { Pill, PillDivider } from "../compose/Pill";
 import { newId } from "../compose/state";
 import { color, fontWeight, opacity, radius, space, spacing, text, touch } from "../theme";
-import { type Power, refusal } from "./powers";
+import { refusal } from "./powers";
 import { isMac } from "../pair/pair";
-import { macWord } from "../../../app/shared/files";
-
-/** Each act's sheet words; `night`, the user is back from one. */
-export const nightWords = (act: Act, night: boolean): { title: string; body?: string } =>
-  act === "on"
-    ? { title: "Turn Overnight on?", body: "It asks what it needs, then finishes the job while you’re away." }
-    : act === "start"
-      ? { title: "Start night?", body: `This ${macWord(isMac())} stays awake. It picks what you skip and tells you in the morning.` }
-      : { title: night ? "I’m back: end the night?" : "Turn Overnight off?" };
 
 /** What the session's overnight is, null off: the last act taken until the row has it. */
 function useOvernight(id: string, row: Row | undefined): Overnight | null {
@@ -35,34 +26,26 @@ function useOvernight(id: string, row: Row | undefined): Overnight | null {
 }
 
 /**
- * The session's overnight (null off, or for a worker), `ask` for an act's Face ID sheet, the sheet itself and its
- * refusal in the Mac's words. One per composer, so the pill, the rail and /overnight share one sheet.
+ * The session's overnight (null off, or for a worker), `ask` for an act, signed with no prompt, and its refusal in the
+ * Mac's words. One per composer, so the pill, the rail and /overnight share it.
  */
 export function useNight(id: string, row: Row | undefined) {
   const now = useOvernight(id, row?.worker ? undefined : row);
-  const [asking, setAsking] = useState<(Power & { act: Act; op: string }) | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // One act at a time, as its sheet was: a second tap before the Mac answers isn't a second act.
+  const going = useRef(false);
   const ask = (act: Act) => {
+    if (going.current) return;
+    going.current = true;
     setError(null);
     const op = newId();
-    setAsking({ ...nightWords(act, now?.state === "night"), shown: row?.title || "New session", act, op, args: ["overnight", id, act, "--op", op] });
+    void signed(["overnight", id, act, "--op", op]).then((reply) => {
+      going.current = false;
+      if (reply.ok) put(id, { op, act, at: Date.now() });
+      else setError(refusal(reply));
+    });
   };
-  // The sheet stays whatever the rail shows: turned off meanwhile (maybe from the Mac), a signature under way goes on.
-  const sheet = asking ? (
-    <Confirm
-      title={asking.title}
-      body={asking.body}
-      shown={asking.shown}
-      args={asking.args}
-      onDone={(reply) => {
-        setAsking(null);
-        if (!reply) return;
-        if (reply.ok) put(id, { op: asking.op, act: asking.act, at: Date.now() });
-        else setError(refusal(reply));
-      }}
-    />
-  ) : null;
-  return { now, ask, sheet, error };
+  return { now, ask, error };
 }
 export type Night = ReturnType<typeof useNight>;
 

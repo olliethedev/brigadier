@@ -1,10 +1,12 @@
 // The session's permission pill, as the desktop's session/level.tsx and composer/pickers.tsx: its icon and label,
 // orange on Full access; its menu from the bottom asking how the agent's actions should be approved, each level with
 // its icon and line and a check on the one in use, Ask alone where the folder isn't trusted. Each change is signed with
-// Face ID (power `level`), Full access with the desktop's confirm words.
+// no prompt (power `level`); Full access asks first, in the desktop's confirm words.
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { FULL_ACCESS_WORDS, LEVEL_MENU, LEVEL_WORDS, type LevelRow, type PermissionLevel as Level } from "../../../app/shared/session/composer";
+import type { Frame } from "../../../app/shared/client";
+import { signed } from "../act/act";
 import { Confirm } from "../act/Confirm";
 import { Check, HandRaised, ShieldExclamation, ShieldTerminal } from "../../../app/ui/src/icons";
 import { Pill } from "../compose/Pill";
@@ -14,7 +16,7 @@ import { color, space, text, opacity } from "../theme";
 import { refusal } from "./powers";
 
 /** The desktop's Full Access confirm words. */
-export const FULL_ACCESS = { title: FULL_ACCESS_WORDS.title, body: FULL_ACCESS_WORDS.body, shown: FULL_ACCESS_WORDS.reaches.join(" · ") };
+export const FULL_ACCESS = { title: FULL_ACCESS_WORDS.title, body: FULL_ACCESS_WORDS.body, shown: FULL_ACCESS_WORDS.reaches.join(" · "), confirm: FULL_ACCESS_WORDS.confirm };
 
 /** The desktop's levels (composer/pickers.tsx), each with its icon. */
 const LEVEL_ICONS = { ask: HandRaised, auto: ShieldTerminal, full: ShieldExclamation };
@@ -33,27 +35,29 @@ export function LevelPill({ id, row, connected }: { id: string; row: LevelRow | 
   const shown = LEVELS.find((each) => each.level === value)!;
   const offered = LEVELS.filter((each) => levels.includes(each.level));
   const orange = value === "full" ? color.fullAccess : color.mutedForeground;
+  const took = (asked: { op: string; level: Level }, reply: Frame) => {
+    setOpen(false);
+    if (reply.ok) setPending(asked);
+    else setError(refusal(reply));
+  };
   const pick = (level: Level) => {
     if (level === value) return setOpen(false);
     setError(null);
-    setAsking({ op: newId(), level });
+    const asked = { op: newId(), level };
+    if (level === "full") setAsking(asked);
+    else void signed(["level", id, level, "--op", asked.op]).then((reply) => took(asked, reply));
   };
-  const sheet = asking && LEVELS.find((each) => each.level === asking.level)!;
-  // The Face ID sheet goes over the levels' sheet while it's open, else on its own: one under way stays.
-  const confirm =
-    asking && sheet ? (
-      <Confirm
-        {...(asking.level === "full" ? FULL_ACCESS : { title: `Change to ${sheet.label}?`, shown: `${sheet.label}: ${sheet.detail}` })}
-        args={["level", id, asking.level, "--op", asking.op]}
-        onDone={(reply) => {
-          setAsking(null);
-          if (!reply) return;
-          setOpen(false);
-          if (reply.ok) setPending(asking);
-          else setError(refusal(reply));
-        }}
-      />
-    ) : null;
+  // Full access asks first, as on the desktop: over the levels' sheet while it's open, else on its own.
+  const confirm = asking ? (
+    <Confirm
+      {...FULL_ACCESS}
+      args={["level", id, asking.level, "--op", asking.op]}
+      onDone={(reply) => {
+        setAsking(null);
+        if (reply) took(asking, reply);
+      }}
+    />
+  ) : null;
   return (
     <>
       {/* An agent with no levels runs as its CLI always has: no pill, though a sheet already open stays. */}

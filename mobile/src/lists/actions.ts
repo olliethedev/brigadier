@@ -1,6 +1,6 @@
 // A session row's own actions, held in the list, as the desktop's row menu by projects words them (sidebar/menu.tsx,
 // sessions/archive.tsx, sessions/archived.tsx), which pins no session there [D808]: Rename, Archive and Delete; an
-// archived row's Restore and Delete. Delete removes a worktree, so it is signed with Face ID (remote/rows.rs).
+// archived row's Restore and Delete. Delete removes a worktree, so it is confirmed, then signed (remote/rows.rs).
 import { ActionSheetIOS, Alert } from "react-native";
 import type { Row } from "../../../app/shared/rows";
 import { archiveAsk, closed, deleteFailed, type Lost, sessionActions, unchecked } from "../../../app/shared/session/actions";

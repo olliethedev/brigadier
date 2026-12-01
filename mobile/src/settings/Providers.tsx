@@ -74,7 +74,7 @@ export function Providers({ go }: { go: Go }) {
       {error ? <Text style={[st.rowLine, { color: color.destructive }]}>{error}</Text> : null}
       <Section title="Fallback">
         <Row label={OVERVIEW_ROWS.switch.label} line={OVERVIEW_ROWS.switch.description} error={failed.agents}>
-          <Toggle label={OVERVIEW_ROWS.switch.label} on={switchAgents} onChange={(on) => ask("agents", on ? { title: SWITCH_ASKS.agentsTitle, body: SWITCH_ASKS.agents(others()), shown: `${OVERVIEW_ROWS.switch.label}: On`, args: ["switching", "--agents", "on"] } : change(OVERVIEW_ROWS.switch.label, "Off", ["switching", "--agents", "off"]), again)} />
+          <Toggle label={OVERVIEW_ROWS.switch.label} on={switchAgents} onChange={(on) => ask("agents", on ? { title: SWITCH_ASKS.agentsTitle, body: SWITCH_ASKS.agents(others()), shown: `${OVERVIEW_ROWS.switch.label}: On`, args: ["switching", "--agents", "on"], confirm: "Turn on" } : change(OVERVIEW_ROWS.switch.label, "Off", ["switching", "--agents", "off"]), again)} />
         </Row>
         {now && (
           <Row label={OVERVIEW_ROWS.carryOn.label} line={OVERVIEW_ROWS.carryOn.description} error={failed.carry_on}>
@@ -142,7 +142,7 @@ export function Agent({ name }: { name: string }) {
   const version = !agent.path ? "Not installed" : [versionText(agent), agent.outdated && agent.latest ? `v${agent.latest} is out` : "up to date"].filter(Boolean).join(" · ");
   const begin = (does: "install" | "sign-in" | "update", title: string) =>
     ask(`setup:${name}`, { title: `${title} on your ${macWord(isMac())}?`, body: does === "sign-in" ? `${agent.label}'s sign-in opens on your ${macWord(isMac())}; where it gives a code, it shows here.` : `${agent.label}'s own ${does === "install" ? "installer" : "updater"} runs on your ${macWord(isMac())}.`, shown: agent.label, args: setupArgs(name, does) }, again);
-  // A program the Mac will run for this agent: its whole path, typed, shown in full before Face ID.
+  // A program the Mac will run for this agent: its whole path, as typed.
   const changePath = () =>
     Alert.prompt(`Run ${agent.label} from another program`, `Its full path on your ${macWord(isMac())}.`, (path) => {
       if (path?.trim()) ask("path", { title: `Run ${agent.label} from this program?`, body: `Your ${macWord(isMac())} runs it with --version to check it is ${agent.label}, then for every ${agent.label} session.`, shown: path.trim(), args: ["settings", "agent-path", name, path.trim()] }, again);

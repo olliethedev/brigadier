@@ -52,7 +52,7 @@ export function Plugins() {
           <Pressable accessibilityRole="button" accessibilityLabel={`${item.name}, actions`} hitSlop={12} onPress={() => setMenu(item)}>
             <DotsHorizontal className="size-icon-md text-muted-foreground" />
           </Pressable>
-          <Toggle label={item.name} on={item.on} onChange={(on) => ask(item.key, { ...change(item.name, on ? "On" : "Off", ["plugins", "set", item.key, JSON.stringify({ on })]), ...(on && item.repo ? { title: `Switch on ${item.name}?`, body: `It comes from the project's own files, and runs as they say on your ${macWord(isMac())}.` } : {}) }, took)} />
+          <Toggle label={item.name} on={item.on} onChange={(on) => ask(item.key, { ...change(item.name, on ? "On" : "Off", ["plugins", "set", item.key, JSON.stringify({ on })]), ...(on && item.repo ? { title: `Switch on ${item.name}?`, body: `It comes from the project's own files, and runs as they say on your ${macWord(isMac())}.`, confirm: "Switch on" } : {}) }, took)} />
         </Row>
       );
     });
@@ -71,7 +71,7 @@ export function Plugins() {
         {menu ? <MenuItem title="View" onPress={() => pick(() => void run(["plugins", "show", menu.key]).then((reply) => reply.ok && setViewing({ name: menu.name, files: reply.files })))} /> : null}
         {menu?.sign_in === "brigadier" && !menu.signed_in ? <MenuItem title="Sign in" onPress={() => pick(() => signIn(menu))} /> : null}
         {menu?.sign_in === "brigadier" && menu.signed_in ? <MenuItem title="Sign out" onPress={() => pick(() => ask(menu.key, { title: `Sign out of ${menu.name}?`, body: "Brigadier lets go of its sign-in, at the server too where it can.", shown: menu.name, args: ["plugins", "signout", menu.key] }, took))} /> : null}
-        {menu && !(menu.kind === "server" && menu.from) ? <MenuItem title="Remove" onPress={() => pick(() => ask(menu.key, { title: `Remove ${menu.name}?`, body: removeLine(menu), shown: menu.name, args: ["plugins", "remove", menu.key] }, took))} /> : null}
+        {menu && !(menu.kind === "server" && menu.from) ? <MenuItem title="Remove" onPress={() => pick(() => ask(menu.key, { title: `Remove ${menu.name}?`, body: removeLine(menu), shown: menu.name, args: ["plugins", "remove", menu.key], confirm: "Remove" }, took))} /> : null}
       </MenuSheet>
       {viewing && (
         <Sheet title={viewing.name} description="Read only" onClose={() => setViewing(null)}>

@@ -8,13 +8,14 @@ import { macNow } from "../link";
 import { signed } from "./act";
 
 /**
- * The one sheet before every fresh signature (lasting answers, starts, the powers), the desktop's confirm dialog
- * (components/confirm-dialog.tsx): what will happen, the exact command or path whole in a code box, Cancel and Face
- * ID. `onDone` gets the Mac's reply, or null when cancelled here.
+ * The desktop's confirm dialog (components/confirm-dialog.tsx), only where the desktop asks too [phone-polish D21]: what
+ * will happen, the exact command whole in a code box, Cancel and `confirm`; then signed with no prompt. `onDone` gets
+ * the Mac's reply, or null when cancelled here.
  */
-export function Confirm({ title, body, shown, args, mac, onDone }: {
+export function Confirm({ title, body, confirm = "Confirm", shown, args, mac, onDone }: {
   title: string;
   body?: string;
+  confirm?: string;
   /** Shown whole and as is: the `!` line, the resolved path, or the answer. */
   shown: string;
   args: string[];
@@ -35,8 +36,7 @@ export function Confirm({ title, body, shown, args, mac, onDone }: {
     going.current = false;
     setBusy(false);
     // Nothing was sent: the sheet stays, so the user can try again or cancel.
-    if (reply.error === "cancelled") return setError("Face ID didn't confirm it. Nothing was sent.");
-    if (reply.error === "notSigned") return setError("This iPhone couldn't sign it. Nothing was sent.");
+    if (reply.error === "notSigned") return setError(String(reply.message));
     onDone(reply);
   }
   return (
@@ -47,7 +47,7 @@ export function Confirm({ title, body, shown, args, mac, onDone }: {
       footer={
         <>
           <DialogButton title="Cancel" variant="ghost" disabled={busy} onPress={() => onDone(null)} />
-          <DialogButton title="Confirm with Face ID" busy={busy} onPress={go} />
+          <DialogButton title={confirm} busy={busy} onPress={go} />
         </>
       }
     >

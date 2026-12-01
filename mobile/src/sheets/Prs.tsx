@@ -1,7 +1,7 @@
 // A session's pull requests, as the desktop's panel/card-prs.tsx and create-pr.tsx: the card's PRs, open ones first and
 // the merged behind Merged PRs; one opened shows its last read, then a fresh one, with Detach. Attach takes a link,
 // owner/name#n or #n. Create PR asks the base it lands into, then shows the repository, head → base, the title and
-// message whole before Face ID: it publishes to GitHub as written, so the Mac's message writer isn't asked. A chat on its
+// message whole before it's confirmed: it publishes to GitHub as written, so the Mac's message writer isn't asked. A chat on its
 // base needs a new branch first, whose own remote may be another repository: that one is made on the Mac.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Linking, StyleSheet, Text, TextInput, View } from "react-native";
@@ -159,7 +159,7 @@ export function AttachPr({ id, onClose }: { id: string; onClose: () => void }) {
 
 /**
  * Create PR: Commit and push when there are changes, Title and Message, then Create PR or Create draft PR, each the
- * Face ID sheet of exactly what is published.
+ * confirm sheet of exactly what is published.
  */
 export function CreatePr({ id, onClose, onAsk }: { id: string; onClose: () => void; onAsk: (power: Power) => void }) {
   const { run } = forMac();
@@ -181,7 +181,7 @@ export function CreatePr({ id, onClose, onAsk }: { id: string; onClose: () => vo
     const doCommit = commit && at.changed;
     const args = ["host", id, "create", ...(doCommit ? ["--commit"] : []), "--title", title.trim(), "--message", message.trim(), "--as-is", ...(draft ? ["--draft"] : []), "--base", at.base, "--head", head, "--repo", at.repo];
     const lines = [at.repo, `${head} → ${at.base}`, `${draft ? "Draft: " : ""}${title.trim()}`, ...(doCommit ? [PR_WORDS.commit] : []), ...(message.trim() ? ["", message.trim()] : [])];
-    onAsk({ title: PR_WORDS.ask, body: PR_WORDS.askBody, shown: lines.join("\n"), args });
+    onAsk({ title: PR_WORDS.ask, body: PR_WORDS.askBody, shown: lines.join("\n"), args, confirm: PR_WORDS.create });
   };
   return (
     <Sheet

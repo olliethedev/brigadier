@@ -66,7 +66,7 @@ export function useLatest(errors: (string | null)[]): string | null {
 
 /** Not a definite refusal: no answer, or one that says the worker's host may have it (`answered: false`, its I/O failing). */
 export const unsure = (reply: Record<string, any>) => lostReply(reply) || reply.answered === false;
-/** Stopped before the command ran: the Mac's Face ID gate turned it down, so what it asked wasn't done. */
+/** Stopped before the command ran: the Mac's signature gate turned it down, so what it asked wasn't done. */
 export const unsigned = (reply: Record<string, any>) => ["Needs Face ID", "Turned off for this iPhone on your Mac", "Turned off for this iPhone on your computer", "no randomness"].includes(String(reply.error));
 /** The worker a To: sends to, its name as it was picked. */
 export type To = { id: string; name: string };

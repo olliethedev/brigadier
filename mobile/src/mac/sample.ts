@@ -58,8 +58,8 @@ export function loadSample(powers = false, reply = false) {
   thread.set({ id: "s1", status: "ready", session: { id: "s1", title: "Fix the failing login test", before: null, turns: [], items, work: [], approvals: (reply ? [] : [approvals[0]]) as PendingApproval[], questions: (reply ? [] : [questions[2]]) as PendingQuestion[] } });
 }
 
-/** `-screen <one>` of P4a's: New chat, its Face ID sheet, the thread's ⋯ menu, or one of its sheets, on canned replies. */
-export const SHEETS = ["start", "start-confirm", "menu", "changes", "files", "file", "mac-files", "background", "shell-output", "plan", "fork", "rewind"];
+/** `-screen <one>` of P4a's: New chat, the thread's ⋯ menu, or one of its sheets, on canned replies. */
+export const SHEETS = ["start", "menu", "changes", "files", "file", "mac-files", "background", "shell-output", "plan", "fork", "rewind"];
 const BEFORE = "import { login } from './auth';\n\ntest('logs in', async () => {\n  const user = await login('a@b.c', 'pw');\n  expect(user).toBeTruthy();\n});\n";
 const AFTER = "import { login } from './auth';\n\ntest('logs in', async () => {\n  const user = await login('a@b.c', 'secret');\n  expect(user.id).toBe('u1');\n  expect(user.name).toBe('Ada');\n});\n";
 const FILE = { path: "src/auth/login.test.ts", from: null, status: "modified", insertions: 3, deletions: 2 };

@@ -10,12 +10,10 @@ import { pausedWords } from "../../../app/shared/session/composer";
 import { failure } from "../../../app/shared/session/run";
 import { addArgs, draftArgs, sendOp } from "../../../app/shared/session/sent";
 import type { Going } from "../../../app/shared/session/uncertain";
-import type { Frame } from "../../../app/shared/client";
 import { lists } from "../mac/mac";
 import { followUp } from "../settings/state";
-import { type Power, refusal, shellPower } from "../powers/powers";
+import { refusal, shellArgs, type Signing } from "../powers/powers";
 import { shellLine } from "../../../app/shared/shell";
-import { NEW_SESSION } from "./Menus";
 import { type ComposerRow, isNew, isWide, lostReply, type Op, type Pulled, type Sub, type To, unsigned, unsure } from "./parts";
 import { type forMac, newId, type ToLost } from "./state";
 import { isMac } from "../pair/pair";
@@ -53,13 +51,13 @@ type Scope = {
   setOps: Dispatch<SetStateAction<Op[]>>;
   setError: Dispatch<SetStateAction<string | null>>;
   setPowerError: Dispatch<SetStateAction<string | null>>;
-  setPower: Dispatch<SetStateAction<(Power & { then: (reply: Frame) => void }) | null>>;
+  sign: (signing: Signing) => void;
   setToSending: Dispatch<SetStateAction<boolean>>;
   setTo: Dispatch<SetStateAction<To | null>>;
   setStopping: Dispatch<SetStateAction<boolean>>;
 };
 
-export function sendActions({ id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, setPower, setToSending, setTo, setStopping }: Scope) {
+export function sendActions({ id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, sign, setToSending, setTo, setStopping }: Scope) {
   const { run, drafts, sends: sending, chips: waitingChips, files: fileStore } = mac;
   const act = (op: Omit<Op, "key">, args: string[], fail?: (reply: Record<string, any>) => void, then?: (reply: Record<string, any>) => void) => {
     const key = newId();
@@ -124,7 +122,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     const parts = partsNow();
     const sent = waitingChips.of(id);
     const tiles = readyNow();
-    // A `!` line runs on the Mac's shell, through the queue: shown whole and signed, the field kept till the Mac has it.
+    // A `!` line runs on the Mac's shell, through the queue: signed, the field kept till the Mac has it.
     // A worker's is a message, as on the desktop.
     const line = worker || toWorker ? null : shellLine(parts);
     if (line !== null) {
@@ -139,8 +137,8 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
       const pulled = editing.get();
       const qid = mac.shells.get(shellKey) ?? pulled?.qid ?? `c-${newId()}`;
       const typed = words$.current;
-      return setPower({
-        ...shellPower(id, line, qid, pulled?.slot),
+      return sign({
+        args: shellArgs(id, line, qid, pulled?.slot),
         then: (reply) => {
           // Kept through refusals too ("Turned off…"): only the Mac taking this id lets it go.
           if (reply.error === "closed") mac.shells.set(shellKey, qid);
@@ -245,7 +243,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
   };
   /**
    * Send as new, from a project's session (the /new chip): the message starts a new session there and the user stays.
-   * Signed with Face ID (`side`), the field kept till the Mac has it; a new session takes no files from here [allow.rs].
+   * Signed (`side`), the field kept till the Mac has it; a new session takes no files from here [allow.rs].
    */
   const submitNew = (parts: Draft["parts"], tiles: readonly string[]) => {
     const rest = parts.filter((part) => !isNew(part));
@@ -253,7 +251,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     // `side` can't take what waits above the field from here [allow.rs], and they'd wait on here too.
     if (waitingChips.of(id).length > 0) return setError("What waits above the field can't go to a new session from iPhone: send it here first");
     if (isEmpty({ parts: rest, attachmentIds: [] })) return;
-    // One string, shown on the sheet and signed as it is.
+    // One string, signed as it is.
     const message = plainText(rest).trim();
     if (message.startsWith("--")) return setError("A message can't start with --");
     const pulled = editing.get();
@@ -265,10 +263,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     const args = mac.sides.get(key) ?? sideArgs({ source: id, ...made, text: message, qid: pulled?.qid, parts: draft });
     const was = words$.current;
     setPowerError(null);
-    setPower({
-      title: "Start as a new session?",
-      body: NEW_SESSION.description,
-      shown: message,
+    sign({
       args,
       then: (reply) => {
         // Only the command's own answer settles it: one lost, or stopped at the signature, keeps its ids.
@@ -285,7 +280,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     });
   };
   /**
-   * A message naming a file or folder by its Mac path (power (e)): every such path shown whole, then signed with Face ID,
+   * A message naming a file or folder by its Mac path (power (e)): signed with no prompt,
    * through the queue as a `!` command goes (at once between turns, else in its turn); the field kept till the Mac has it.
    */
   // What waits above the field stays for the next message: its chips go only with a message's draft (`--draft`).
@@ -300,13 +295,9 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     if (editing.get() && spent(editing.get()!.qid)) editing.set(null);
     const pulled = editing.get();
     const qid = mac.shells.get(key) ?? pulled?.qid ?? newId();
-    const paths = [...new Set(parts.flatMap((part) => (isWide(part) && typeof part !== "string" && "label" in part ? [part.label] : [])))];
     const was = words$.current;
     setPowerError(null);
-    setPower({
-      title: `Send with these from your ${macWord(isMac())}?`,
-      body: "They're outside this session's project, so this iPhone names them only with Face ID.",
-      shown: paths.join("\n"),
+    sign({
       args: ["queue", id, ...addArgs(message, qid, pulled?.slot, draft)],
       then: (reply) => {
         if (reply.error === "closed") mac.shells.set(key, qid);

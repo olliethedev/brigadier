@@ -32,13 +32,13 @@ export type Device = {
 
 type Power = "shell" | "level" | "overnight" | "settings" | "paths";
 
-/** The five powers a phone may use with a fresh Face ID each time, switched per device on this Mac only, and what each risks (design §4.7) [D57]. */
+/** The powers a phone may use, each act signed by its key with no prompt, switched per device on this Mac only, and what each risks (design §4.7) [D57, phone-polish D20]. */
 const POWERS: readonly { power: Power; label: string; description: string }[] = [
-  { power: "shell", label: "Shell", description: `One Face ID runs any command on ${HERE} as you.` },
-  { power: "level", label: "Permission level", description: "One Face ID sets a session to Full access, so its agent then acts without asking." },
-  { power: "overnight", label: "Overnight", description: "One Face ID hands a session to its agent to run alone until someone turns it off." },
-  { power: "settings", label: "Settings and accounts", description: "One Face ID can change which program Brigadier runs for an agent, or which account it uses." },
-  { power: "paths", label: "Paths outside projects", description: `One Face ID can hand any file you can read on ${HERE} to an agent.` },
+  { power: "shell", label: "Shell", description: `Runs any command on ${HERE} as you.` },
+  { power: "level", label: "Permission level", description: "Can set a session to Full access, so its agent then acts without asking." },
+  { power: "overnight", label: "Overnight", description: "Can hand a session to its agent to run alone until someone turns it off." },
+  { power: "settings", label: "Settings and accounts", description: "Can change which program Brigadier runs for an agent, or which account it uses." },
+  { power: "paths", label: "Paths outside projects", description: `Can hand any file you can read on ${HERE} to an agent.` },
 ];
 
 const LABEL = Object.fromEntries(POWERS.map((each) => [each.power, each.label])) as Record<Power, string>;
@@ -76,7 +76,7 @@ export function DeviceTile({ device, off, onOpen }: { device: Device; off: boole
   );
 }
 
-/** A device opened: what it is, the powers it may also use with Face ID and their Activity, Remove. */
+/** A device opened: what it is, the powers it may also use and their Activity, Remove. */
 export function DeviceDialog({ device, onClose, revoke, load }: { device: Device | null; onClose: () => void; revoke: (id: string) => void; load: () => Promise<unknown> }) {
   return (
     <Dialog open={device !== null} onOpenChange={(open) => !open && onClose()}>
@@ -154,7 +154,7 @@ function Powers({ device, powers, load }: { device: Device; powers: Record<Power
               {new Date(entry.at).toLocaleDateString([], { month: "short", day: "numeric" })} {clock(entry.at)}
             </span>
             <span className="shrink-0 text-quiet-foreground">{LABEL[entry.power] ?? "File"}</span>
-            {/* Whole and unshortened, as the phone showed it before Face ID. */}
+            {/* Whole and unshortened, as the phone signed it. */}
             <code className="min-w-0 font-mono break-all whitespace-pre-wrap">{entry.argv.map((arg) => (/^[\w@%+=:,./!-]+$/.test(arg) ? arg : JSON.stringify(arg))).join(" ")}</code>
           </div>
         ))}

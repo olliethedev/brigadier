@@ -1,12 +1,13 @@
 // The parts the phone's Settings pages are built from, the desktop's (settings/parts.tsx SettingsPage and
 // SettingsSection, components/settings-card.tsx, settings-row.tsx, as Connections on the phone draws its Macs): a page's
 // title and line, a section's heading over its card, a row's label and line with its control at the end. A choice opens
-// the phone's menu from the bottom; every change goes through `<Confirm>` first (Face ID over the exact command).
+// the phone's menu from the bottom; a change is signed with no prompt, through `<Confirm>` first only where the desktop asks.
 import { Children, Fragment, type ReactNode, useState } from "react";
 import { ScrollView, StyleSheet, Switch, Text, useWindowDimensions, View } from "react-native";
 import type { Frame } from "../../../app/shared/client";
 import { type Limit, usageTone } from "../../../app/shared/accounts";
 import { Check } from "../../../app/ui/src/icons";
+import { signed } from "../act/act";
 import { Confirm } from "../act/Confirm";
 import { DialogButton } from "../Button";
 import type { Power } from "../powers/powers";
@@ -91,24 +92,25 @@ export function Choice<V extends string>({ label, value, options, disabled, onCh
 }
 
 /**
- * A page's changes: `ask` shows one's sheet; signed and taken, `onDone` gets the Mac's reply, else the row that asked
- * keeps why under it (`failed[key]`).
+ * A page's changes: `ask` signs one (after its sheet, if it has `confirm`); taken, `onDone` gets the Mac's reply, else
+ * the row that asked keeps why under it (`failed[key]`).
  */
 export function useChanges() {
   const [asked, setAsked] = useState<{ key: string; power: Power; onDone?: (reply: Frame) => void } | null>(null);
   const [failed, setFailed] = useState<Record<string, string>>({});
+  const took = (key: string, reply: Frame, onDone?: (reply: Frame) => void) =>
+    reply.ok ? onDone?.(reply) : setFailed((all) => ({ ...all, [key]: refusal(reply) }));
   const ask = (key: string, power: Power, onDone?: (reply: Frame) => void) => {
     setFailed(({ [key]: _, ...rest }) => rest);
-    setAsked({ key, power, onDone });
+    if (power.confirm) setAsked({ key, power, onDone });
+    else void signed(power.args).then((reply) => took(key, reply, onDone));
   };
   const sheet = asked && (
     <Confirm
       {...asked.power}
       onDone={(reply) => {
         setAsked(null);
-        if (!reply) return;
-        if (!reply.ok) return setFailed((all) => ({ ...all, [asked.key]: refusal(reply) }));
-        asked.onDone?.(reply);
+        if (reply) took(asked.key, reply, asked.onDone);
       }}
     />
   );

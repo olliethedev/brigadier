@@ -76,7 +76,7 @@ type Switch = Extract<Item, { kind: "switch" }>;
 /**
  * A usage limit, or a refused resume, and the switch past it: one divider whose state Rust changes in place [D51,
  * D132]. With Settings and accounts on for this iPhone, the desktop's switch past it (accounts/limit.tsx): to each other
- * signed-in account of the agent, or a new conversation for one it won't resume; each with Face ID first. Try again's
+ * signed-in account of the agent, or a new conversation for one it won't resume; each confirmed first, as the desktop asks. Try again's
  * automatic switch is the Mac's.
  */
 export function SwitchRow({ item: change }: { item: Switch }) {
@@ -116,7 +116,7 @@ function SwitchPast({ id, change }: { id: string; change: Switch }) {
         </Pressable>
       ))}
       {error ? <Text style={[s.row, { color: color.destructive }]}>{error}</Text> : null}
-      {ask ? <Confirm title={`${ask.to}?`} body="This chat goes on past its limit as shown." shown={ask.to.replace(/^Switch to /, "")} args={ask.args} onDone={(reply) => (setAsk(null), setError(reply && !reply.ok ? refusal(reply) : null))} /> : null}
+      {ask ? <Confirm title={`${ask.to}?`} body="This chat goes on past its limit as shown." confirm="Switch" shown={ask.to.replace(/^Switch to /, "")} args={ask.args} onDone={(reply) => (setAsk(null), setError(reply && !reply.ok ? refusal(reply) : null))} /> : null}
     </>
   );
 }

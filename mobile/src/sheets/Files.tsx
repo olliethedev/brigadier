@@ -4,22 +4,21 @@
 // what git ignores isn't listed (D115: git's listing alone), nor a folder chat's repos (one it hasn't claimed is the
 // project's own folder), which stay the Mac's.
 // And This Mac: its folders outside the project (`browse`, power (e)), a file or folder from them put in the message by
-// its path, a file attached from there, a folder started in or added as a project; each of those signed with Face ID
-// over its path as the Mac resolved it, shown whole first (crates/daemon/src/remote/paths.rs).
+// its path, a file attached from there, a folder started in or added as a project; each of those signed with no prompt
+// over its path as the Mac resolved it (crates/daemon/src/remote/paths.rs).
 import { useNavigation } from "@react-navigation/native";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import type { Frame } from "../../../app/shared/client";
-import { baseName, buildTree, dirName, type FileList, FILES_WORDS, folderIn, macWord, thisMac } from "../../../app/shared/files";
+import { baseName, buildTree, dirName, type FileList, FILES_WORDS, folderIn, thisMac } from "../../../app/shared/files";
 import { newProjectId } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
 import { ChatCompose, ChevronLeft, ChevronRight, Desktop, DotsHorizontal, Folder, FolderPlus, Paperclip } from "../../../app/ui/src/icons";
 import { FileIcon } from "../../../app/ui/src/icons/file-types";
-import { Confirm } from "../act/Confirm";
+import { signed } from "../act/act";
 import { canned, chipInto, forMac, newId } from "../compose/state";
 import { ask } from "../link";
 import { lists } from "../mac/mac";
-import { type Power, refusal } from "../powers/powers";
+import { refusal } from "../powers/powers";
 import { color, radius, space, spacing, text } from "../theme";
 import { FileBody } from "./Changes";
 import { Line, MenuItem, MenuSheet, Sheet, st as sheet } from "./Sheet";
@@ -139,14 +138,6 @@ function ProjectFiles({ id, at, onAt, onOpen, onMac }: { id: string; at: string;
 type Entry = { name: string; folder: boolean; path: string };
 type Browsed = { path: string; up: string | null; entries: Entry[]; truncated: boolean };
 const ICON = "size-icon-md text-muted-foreground";
-const OUTSIDE = "It's outside this session's project, so this iPhone does it only with Face ID.";
-export const ATTACH_WORDS = {
-  // Read as it's shown: the computer signed in to then.
-  get title() {
-    return `Attach this file from your ${macWord(isMac())}?`;
-  },
-  body: OUTSIDE,
-};
 
 /** This Mac's folder `path` (`~`: home), its folders opening in its place; a file's tap and a folder's ⋯ say what to do with it. */
 function MacFiles({ id, path, onPath, onBack, onDone }: { id: string; path: string; onPath: (path: string) => void; onBack: () => void; onDone: () => void }) {
@@ -157,7 +148,6 @@ function MacFiles({ id, path, onPath, onBack, onDone }: { id: string; path: stri
   const [read, setRead] = useState<Browsed | { error: string } | null>(null);
   const [menu, setMenu] = useState<Entry | null>(null);
   const [next, setNext] = useState<(() => void) | null>(null);
-  const [asking, setAsking] = useState<(Power & { then: (reply: Frame) => void }) | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
@@ -178,16 +168,13 @@ function MacFiles({ id, path, onPath, onBack, onDone }: { id: string; path: stri
     // Rust keeps it by a name with no folder in it, not hidden, never read as a flag.
     const name = entry.name.replace(/\//g, "_").replace(/^[.-]+/, "") || "File";
     const args = ["attach", id, "add", file, name, ...(ready.length > 0 ? ["--in", ready.join(",")] : []), "--path", entry.path];
-    setAsking({ ...ATTACH_WORDS, shown: entry.path, args, then: (reply) => (reply.ok ? (files.restore(id, [file]), onDone()) : setError(refusal(reply))) });
+    setError(null);
+    void signed(args).then((reply) => (reply.ok ? (files.restore(id, [file]), onDone()) : setError(refusal(reply))));
   };
-  const addProject = (entry: Entry) =>
-    setAsking({
-      title: "Add this folder as a project?",
-      body: `Your ${macWord(isMac())} adds it as its own Add project does. ` + OUTSIDE,
-      shown: entry.path,
-      args: ["projects", "add", entry.path, "--id", newProjectId()],
-      then: (reply) => (reply.ok ? Alert.alert(`Added ${reply.project?.name ?? entry.name}`) : setError(refusal(reply))),
-    });
+  const addProject = (entry: Entry) => {
+    setError(null);
+    void signed(["projects", "add", entry.path, "--id", newProjectId()]).then((reply) => (reply.ok ? Alert.alert(`Added ${reply.project?.name ?? entry.name}`) : setError(refusal(reply))));
+  };
   const newChat = (entry: Entry) => {
     onDone();
     // From the sessions list, as New chat opens: the thread goes, and the new one takes Start's place.
@@ -242,19 +229,6 @@ function MacFiles({ id, path, onPath, onBack, onDone }: { id: string; path: stri
             <MenuItem icon={<Paperclip className={ICON} />} title="Attach to message" onPress={() => pick(() => attach(menu))} />
           )}
         </MenuSheet>
-      ) : null}
-      {asking ? (
-        <Confirm
-          title={asking.title}
-          body={asking.body}
-          shown={asking.shown}
-          args={asking.args}
-          onDone={(reply) => {
-            setAsking(null);
-            setError(null);
-            if (reply) asking.then(reply);
-          }}
-        />
       ) : null}
     </>
   );

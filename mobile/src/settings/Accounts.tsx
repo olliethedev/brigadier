@@ -1,6 +1,6 @@
 // An agent's accounts on its page, as the desktop's accounts/account-rows.tsx: Switch accounts automatically, then the
 // computer's own login while signed in and each added account, its email masked, its plan and usage; a tap offers Use,
-// Sign in, Rename and Remove; then Add. Each change signed with Face ID first.
+// Sign in, Rename and Remove; then Add. Each change signed with no prompt; Remove asks first, as on the desktop.
 import { useState } from "react";
 import { Alert, Pressable, Text } from "react-native";
 import { type Account, type Agent, maskEmails, OVERVIEW_ROWS, OWN_LOGIN, planName, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
@@ -52,7 +52,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
     Alert.prompt("Name this account", undefined, (named) => named !== undefined && ask(account.id, change(`${name} account's name`, named.trim() || "Its own name", ["accounts", "rename", agent.name, account.id, named.trim()]), onChanged), "plain-text", account.name);
   const remove = (account: Account) =>
     void run(["accounts", "remove", account.id, "--check"]).then((reply) =>
-      ask(account.id, { title: SWITCH_ASKS.removeTitle(titleOf(account)), body: SWITCH_ASKS.remove(name, account.check.kept_apart, reply.ok ? reply.chats : null), shown: titleOf(account), args: ["accounts", "remove", account.id] }, onChanged),
+      ask(account.id, { title: SWITCH_ASKS.removeTitle(titleOf(account)), body: SWITCH_ASKS.remove(name, account.check.kept_apart, reply.ok ? reply.chats : null), shown: titleOf(account), args: ["accounts", "remove", account.id], confirm: "Remove" }, onChanged),
     );
   const now = Date.now();
   return (
@@ -60,7 +60,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
       <Section title="Accounts" aside={kept ? "Usage refreshes every few minutes" : undefined}>
         {kept ? (
           <Row label={OVERVIEW_ROWS.switchAccounts.label} line={OVERVIEW_ROWS.switchAccounts.description} error={failed.auto}>
-            <Toggle label={OVERVIEW_ROWS.switchAccounts.label} on={kept.auto} onChange={(on) => ask("auto", on ? { title: SWITCH_ASKS.autoTitle(name), body: SWITCH_ASKS.auto(name, kept.vendor), shown: `${OVERVIEW_ROWS.switchAccounts.label}: On`, args: ["switching", "--agent", agent.name, "--auto", "on"] } : change(OVERVIEW_ROWS.switchAccounts.label, "Off", ["switching", "--agent", agent.name, "--auto", "off"]), onChanged)} />
+            <Toggle label={OVERVIEW_ROWS.switchAccounts.label} on={kept.auto} onChange={(on) => ask("auto", on ? { title: SWITCH_ASKS.autoTitle(name), body: SWITCH_ASKS.auto(name, kept.vendor), shown: `${OVERVIEW_ROWS.switchAccounts.label}: On`, args: ["switching", "--agent", agent.name, "--auto", "on"], confirm: "Turn on" } : change(OVERVIEW_ROWS.switchAccounts.label, "Off", ["switching", "--agent", agent.name, "--auto", "off"]), onChanged)} />
           </Row>
         ) : null}
         {rows.map((account) => {

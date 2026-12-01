@@ -1,48 +1,36 @@
 // Fork from the latest answer, as the desktop's ⋯ menu Fork (session/fork.tsx) and its places (thread/fork-menu.tsx)
-// [D1063, D1068]: Rust's check first, unsigned; then the one place it offers (a new worktree, or the chat alone) signed
-// with Face ID, its fingerprint along, so Rust refuses if the answer changed meanwhile. Another agent is the Mac's.
+// [D1063, D1068]: Rust's check first, unsigned; then the one place it offers (a new worktree, or the chat alone), signed
+// with no prompt, its fingerprint along, so Rust refuses if the answer changed meanwhile. Another agent is the Mac's.
 import { useEffect, useState } from "react";
 import { Alert } from "react-native";
 import { failure } from "../../../app/shared/session/run";
-import { forkFiles, FORK_WORDS } from "../../../app/shared/words";
-import { Confirm } from "../act/Confirm";
+import { signed } from "../act/act";
 import { forMac } from "../compose/state";
 import { lists } from "../mac/mac";
 import { sessionId } from "../../../app/shared/session/side";
 
 /** What Rust's check offers on an answer; `worktree` null in a chat with no project, which forks its conversation only. */
-type Offer = { at: string; worktree: "snapshot" | "none" | "gone" | "sourceGone" | "repos" | null; repos?: { name: string; files: "snapshot" | "none" | "gone" | "later" }[]; fingerprint: string };
-
+type Offer = { at: string; worktree: "snapshot" | "none" | "gone" | "sourceGone" | "repos" | null; fingerprint: string };
 
 /** Forks session `id` at its latest answer, as the Mac names it; `onForked` opens the new session. */
 export function Fork({ id, onForked, onClose }: { id: string; onForked: (id: string, title: string) => void; onClose: () => void }) {
   const { run } = forMac();
-  const [offer, setOffer] = useState<Offer | null>(null);
   const [made] = useState(sessionId);
   useEffect(() => {
     // Rust's check on its latest answer, `at` naming it (a wake's own end too), unsigned like `--check` [D87].
-    void run(["fork", id, "--latest"]).then((reply) => {
-      if (reply.ok) return setOffer(reply as unknown as Offer);
-      if (reply.error === "none") Alert.alert(String(reply.message ?? "No answer to fork from yet."));
-      else Alert.alert("Couldn't check this answer", failure(reply));
+    void run(["fork", id, "--latest"]).then(async (reply) => {
+      if (!reply.ok) {
+        if (reply.error === "none") Alert.alert(String(reply.message ?? "No answer to fork from yet."));
+        else Alert.alert("Couldn't check this answer", failure(reply));
+        return onClose();
+      }
+      const offer = reply as unknown as Offer;
+      const title = `Fork of ${lists.get().rows.find((row) => row.id === id)?.title ?? ""}`;
+      const forked = await signed(["fork", id, made, "--at", offer.at, "--where", offer.worktree ? "worktree" : "chat", "--fingerprint", offer.fingerprint]);
       onClose();
+      if (!forked.ok) return Alert.alert("Couldn't fork", failure(forked));
+      onForked(String(forked.session ?? made), title);
     });
   }, []);
-  if (!offer) return null;
-  const where = offer.worktree ? "worktree" : "chat";
-  const title = `Fork of ${lists.get().rows.find((row) => row.id === id)?.title ?? ""}`;
-  return (
-    <Confirm
-      title={`${offer.worktree ? (offer.repos ? FORK_WORDS.repos : FORK_WORDS.worktree) : FORK_WORDS.chat}?`}
-      body="A new session goes on from this answer; this one stays as it is."
-      shown={offer.worktree ? forkFiles(offer) : "The conversation up to this answer"}
-      args={["fork", id, made, "--at", offer.at, "--where", where, "--fingerprint", offer.fingerprint]}
-      onDone={(reply) => {
-        // Told over the sheet, which goes with it: an alert can't show over a sheet going away.
-        if (reply && !reply.ok) return Alert.alert("Couldn't fork", failure(reply), [{ text: "OK", onPress: onClose }]);
-        onClose();
-        if (reply) onForked(String(reply.session ?? made), title);
-      }}
-    />
-  );
+  return null;
 }

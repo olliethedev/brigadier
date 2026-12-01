@@ -204,6 +204,7 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Row) => v
         mac={asked.mac}
         title={words.title}
         body={words.description}
+        confirm={words.confirm}
         shown={asked.row.folder ?? asked.row.title ?? SIDEBAR_WORDS.untitled}
         args={["delete", asked.row.id, "--branch", "keep"]}
         onDone={(reply) => {

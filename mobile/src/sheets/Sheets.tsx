@@ -7,19 +7,19 @@ import { Alert, Dimensions } from "react-native";
 import type { Frame } from "../../../app/shared/client";
 import type { Draft } from "../../../app/shared/draft";
 import { store } from "../../../app/shared/store";
-import { NOTE_WORDS } from "../../../app/shared/notes";
 import { failure } from "../../../app/shared/session/run";
 import type { Pr } from "../../../app/shared/rows";
 import { BranchAlt, Compare, Dock, EditPencil, Folder, Link, PullRequestOpen, StickyNote, Tasks } from "../../../app/ui/src/icons";
 import { TERMINAL_WORDS } from "../../../app/shared/terminal";
 import { forcePushWords } from "../../../app/shared/update";
+import { signed } from "../act/act";
 import { Confirm } from "../act/Confirm";
 import { newId } from "../compose/state";
 import { Clock } from "../../../app/ui/src/landing/icons";
 import { Fork } from "../fork/Fork";
-import { lists, thread } from "../mac/mac";
+import { thread } from "../mac/mac";
 import { macNow } from "../link";
-import { type Power, refusal, terminalPower, terminalStart } from "../powers/powers";
+import { type Power, refusal, terminalArgs, terminalStart } from "../powers/powers";
 import { type Lost, lostRewinds, Rewind } from "../rewind/Rewind";
 import { Background } from "./Background";
 import { Changes, type File, FileSheet } from "./Changes";
@@ -32,19 +32,15 @@ import { MenuItem, MenuLabel, MenuSeparator, MenuSheet } from "./Sheet";
 import { ShellOutput } from "./Shell";
 import { Sources } from "./Sources";
 import { phoneSize, TerminalScreen, Terminals } from "./Terminal";
-import { isMac } from "../pair/pair";
-import { macWord } from "../../../app/shared/files";
 
 type Open =
   | { kind: "changes"; file?: File }
   | { kind: "file"; path: string; shut?: boolean }
   | { kind: "notes"; note?: string }
-  | { kind: "note-chat"; note: string; name: string; chat: string }
   | { kind: "files"; file?: string; mac?: string }
   | { kind: "background" | "plan" }
   | { kind: "shell"; cmd: string; command: string }
   | { kind: "terminals" }
-  | { kind: "terminal-sign"; tab: string; name: string; fresh?: boolean }
   | { kind: "terminal"; tab: string; name: string; start?: string[] }
   | { kind: "rewind"; cid: string; text: string; draft?: Draft | null; lost?: Lost }
   | { kind: "fork" }
@@ -65,6 +61,7 @@ function forcePower(asked: Power, reply: Frame): Power {
     body: `${String(reply.why)} ${body}`,
     shown: `git push --force-with-lease ${remote} ${branch}\n\n${asked.shown}`,
     args: [...asked.args, "--force-remote", remote, "--force-branch", branch, "--force-lease", String(reply.lease)],
+    confirm: "Force push",
   };
 }
 
@@ -127,46 +124,40 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
     case "file":
       return <FileSheet key={open.path} id={id} path={open.path} shut={open.shut} onClose={close} />;
     case "notes":
-      // A note's chat it has opens at once; a new one starts an agent, so Face ID first.
-      return <Notes id={id} note={open.note} onClose={close} onChat={(note, name, chat) => (chat ? (close(), onOpen(chat, name)) : sheet.set({ id, kind: "note-chat", note, name, chat: newId() }))} />;
-    case "note-chat":
+      // A note's chat it has opens at once; a new one starts an agent, signed with no prompt.
       return (
-        <Confirm
-          title={`${NOTE_WORDS.chat}?`}
-          body={`A chat of its own starts on your ${macWord(isMac())} at Auto, working in this project's notes: it reads the project and can write this note.`}
-          shown={open.name}
-          args={["note", id, "chat", open.note, open.chat]}
-          onDone={(reply) => {
-            const back = () => sheet.set({ id, kind: "notes", note: open.note });
-            // Told over the sheet, which goes with it: an alert can't show over a sheet going away.
-            if (reply && !reply.ok) return Alert.alert("Couldn't start the chat", failure(reply), [{ text: "OK", onPress: back }]);
-            if (!reply) return back();
-            close();
-            onOpen(String(reply.chat), open.name);
-          }}
+        <Notes
+          id={id}
+          note={open.note}
+          onClose={close}
+          onChat={(note, name, chat) =>
+            chat
+              ? (close(), onOpen(chat, name))
+              : void signed(["note", id, "chat", note, newId()]).then((reply) => {
+                  if (!reply.ok) return Alert.alert("Couldn't start the chat", failure(reply));
+                  close();
+                  onOpen(String(reply.chat), name);
+                })
+          }
         />
       );
     case "files":
       return <Files id={id} file={open.file} mac={open.mac} onClose={close} />;
     case "terminals":
-      return <Terminals id={id} onClose={close} onOpen={(tab) => sheet.set({ id, kind: "terminal-sign", tab: tab.id, name: tab.name, fresh: tab.fresh })} />;
-    case "terminal-sign": {
-      const folder = lists.get().rows.find((row) => row.id === id)?.folder ?? "your home folder";
-      const back = () => sheet.set({ id, kind: "terminals" });
-      const size = phoneSize(Dimensions.get("window"));
-      const failed = (reply: Frame) => Alert.alert("Couldn't open the terminal", refusal(reply), [{ text: "OK", onPress: back }]);
       return (
-        <Confirm
-          {...terminalPower(id, open.tab, open.name, folder, size, open.fresh)}
-          onDone={(reply) => {
-            if (!reply) return back();
-            if (!reply.ok) return failed(reply);
-            // A new tab is granted as it is made: its shell then starts unsigned, in the terminal's sheet, which gives the grant up if left first.
-            sheet.set({ id, kind: "terminal", tab: open.tab, name: open.name, start: open.fresh ? terminalStart(id, open.tab, size) : undefined });
+        <Terminals
+          id={id}
+          onClose={close}
+          onOpen={(tab) => {
+            const size = phoneSize(Dimensions.get("window"));
+            void signed(terminalArgs(id, tab.id, size, tab.fresh)).then((reply) => {
+              if (!reply.ok) return Alert.alert("Couldn't open the terminal", refusal(reply));
+              // A new tab is granted as it is made: its shell then starts unsigned, in the terminal's sheet, which gives the grant up if left first.
+              sheet.set({ id, kind: "terminal", tab: tab.id, name: tab.name, start: tab.fresh ? terminalStart(id, tab.id, size) : undefined });
+            });
           }}
         />
       );
-    }
     case "terminal":
       return <TerminalScreen key={open.tab} id={id} tab={open.tab} name={open.name} start={open.start} onClose={close} onClosed={() => sheet.set({ id, kind: "terminals" })} />;
     case "background":

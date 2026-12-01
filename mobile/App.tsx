@@ -10,11 +10,6 @@ import { MacScreens } from "./src/mac/MacScreens";
 import { composerSample, loadComposerSample, loadSample, loadSheets, SHEETS } from "./src/mac/sample";
 import { Confirm } from "./src/act/Confirm";
 import { FULL_ACCESS } from "./src/powers/Level";
-import { nightWords } from "./src/powers/Overnight";
-import { shellPower } from "./src/powers/powers";
-import { VIEW_WORDS } from "./src/powers/View";
-import { ATTACH_WORDS } from "./src/sheets/Files";
-import { Lock } from "./src/Lock";
 import { Macs, type Status } from "./src/macs/Macs";
 import { Notice, PROBLEMS } from "./src/Notice";
 import { Code } from "./src/pair/Code";
@@ -30,18 +25,13 @@ type At =
   | { at: "mac"; mac: Mac }
   | { at: "notice"; problem: Problem; retry?: () => void };
 
-// `-screen <name>` opens one screen with sample data and no network, for simulator screenshots (no Face ID there).
+// `-screen <name>` opens one screen with sample data and no network, for simulator screenshots.
 // `samples:<file>` is the Samples screen with that one sample file, for side-by-side pictures.
 const sample = Link.screen?.startsWith("samples:") ? "samples" : Link.screen;
 const SAMPLE_MAC: Mac = { pk: "sample", name: "MacBook Pro", device: "", addresses: [] };
-/** `-screen power-…`: each power's Face ID sheet over the sample thread (`-screen powers`), with sample args; `start-confirm`, a new chat's over New chat. */
+/** `-screen power-full`: Full access's confirm over the sample thread (`-screen powers`), with sample args. */
 const POWER_SHEETS: Record<string, { title: string; body?: string; shown: string; args: string[] }> = {
-  "power-shell": shellPower("s1", 'npm test -- --watch=false && rm -rf "build/tmp"', "c-1"),
   "power-full": { ...FULL_ACCESS, args: ["level", "s1", "full", "--op", "o1"] },
-  "power-overnight": { ...nightWords("start", false), shown: "Fix the failing login test", args: ["overnight", "s1", "start", "--op", "o1"] },
-  "start-confirm": { title: "Start this chat on your Mac?", body: "In brigadier, on Opus 4.5, High.", shown: "Add a dark mode switch to Settings, and remember the choice", args: [] },
-  "power-path": { ...ATTACH_WORDS, shown: "/Users/ada/Downloads/Q3 report.pdf", args: ["attach", "s1", "add", "f1", "Q3 report.pdf", "--path", "/Users/ada/Downloads/Q3 report.pdf"] },
-  "power-view": { ...VIEW_WORDS, shown: "/private/tmp/screenshots/login-page.png", args: ["attach", "s1", "view", "/private/tmp/screenshots/login-page.png"] },
 };
 const powers = sample === "powers" || (sample !== null && sample in POWER_SHEETS);
 function sampleAt(): At {
@@ -57,12 +47,11 @@ function sampleAt(): At {
     return { at: "mac", mac: SAMPLE_MAC };
   }
   if (sample?.startsWith("notice-")) return { at: "notice", problem: sample.slice(7) as Problem };
-  if (sample === "scan" || sample === "code" || sample === "macs" || sample === "act") return { at: sample === "act" ? "macs" : sample };
+  if (sample === "scan" || sample === "code" || sample === "macs") return { at: sample };
   return { at: "connect" };
 }
 
 export default function App() {
-  const [unlocked, setUnlocked] = useState(sample !== null && sample !== "lock");
   const [macs, setMacs] = useState<Mac[] | null>(sample ? [SAMPLE_MAC] : null);
   const [status, setStatus] = useState<Record<string, Status>>(sample ? { sample: "connected" } : {});
   const [at, setAt] = useState<At>(sample ? sampleAt() : { at: "connect" });
@@ -78,7 +67,7 @@ export default function App() {
   now.current.shown = at.at === "mac" || at.at === "macs";
   // Each sign-in's number: only the latest one's result counts.
   const reaching = useRef(0);
-  // A brigadier.sh/p link the Camera app (or any app) opened, kept until the app is unlocked and its Macs are read;
+  // A brigadier.sh/p link the Camera app (or any app) opened, kept until its Macs are read;
   // undefined until the link the app was opened with (if any) is known, so the sign-in on opening waits for it.
   const [link, setLink] = useState<string | null | undefined>(sample ? null : undefined);
 
@@ -102,7 +91,7 @@ export default function App() {
 
   /**
    * Back from the background, the stream iOS cut is signed in to again, as the device sign-in always is: resume while
-   * the Mac's sign-in lives, else Face ID. One try, its failure the Macs list's Try again; while another sign-in runs,
+   * the Mac's sign-in lives, else a fresh signature. One try, its failure the Macs list's Try again; while another sign-in runs,
    * that one's end decides (in `reach`).
    */
   function again() {
@@ -187,12 +176,12 @@ export default function App() {
   // the pairing on screen (its 6 digits, its Cancel) is never replaced or run over; one not to brigadier.sh/p (the
   // app's own scheme, which any app may open) is no QR and changes nothing.
   useEffect(() => {
-    if (!link || !unlocked || !macs) return;
+    if (!link || !macs) return;
     setLink(null);
     if (at.at === "finishing" || !link.startsWith("https://brigadier.sh/p")) return;
     opened.current = true;
     scanned(link);
-  }, [link, unlocked, macs]);
+  }, [link, macs]);
 
   // A network change kept while pairing or signing in: acted on once a Mac or the list shows.
   useEffect(() => {
@@ -200,14 +189,13 @@ export default function App() {
     if (mac && shown && again && !busy) void reach(mac);
   }, [at.at]);
 
-  // Once unlocked, sign in to the first Mac (one stream at a time in this step).
+  // Once its Macs are read, sign in to the first Mac (one stream at a time in this step).
   useEffect(() => {
-    if (sample || !unlocked || !macs || link === undefined || opened.current) return;
+    if (sample || !macs || link === undefined || opened.current) return;
     opened.current = true;
     if (macs.length) void reach(macs[0]);
-  }, [unlocked, macs, link]);
+  }, [macs, link]);
 
-  if (!unlocked) return <Lock onUnlock={() => setUnlocked(true)} />;
   return (
     <>
       <StatusBar style="light" />
@@ -272,15 +260,6 @@ export default function App() {
       )}
       {at.at === "mac" && <MacScreens name={at.mac.name} onMacs={() => setAt({ at: "macs" })} open={sample === "thread" || sample === "samples" ? sample : sample === "markdown" ? "thread" : sample?.startsWith("start") ? "start" : powers || composerSample || SHEETS.includes(sample!) ? "thread" : undefined} />}
       {sample && POWER_SHEETS[sample] && <Confirm {...POWER_SHEETS[sample]} onDone={() => {}} />}
-      {sample === "act" && (
-        <Confirm
-          title="Run this on your Mac?"
-          body="It runs in the session's checkout with your Mac's permissions."
-          shown={'npm test -- --watch=false && rm -rf "build/tmp"'}
-          args={[]}
-          onDone={() => {}}
-        />
-      )}
     </>
   );
 }

@@ -33,7 +33,7 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
   const [pending, setPending] = useState<{ op: string; choice: ModelChoice } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(opened);
-  // Another agent's model, waiting on its Face ID sheet.
+  // Another agent's model, waiting on its confirm, as the desktop asks.
   const [switching, setSwitching] = useState<{ op: string; choice: ModelChoice } | null>(null);
   useEffect(() => {
     if (connected) void run(["models", "--session", id]).then((reply) => reply.ok && setGroups((now) => now ?? asGroups(reply.groups)));
@@ -92,14 +92,14 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
   );
 }
 
-/** "Switch to X?" as the desktop asks it, the agent and model named whole, signed with Face ID. */
+/** "Switch to X?" as the desktop asks it, the agent and model named whole, then signed. */
 function SwitchAsk({ id, to, groups, onDone }: { id: string; to: { op: string; choice: ModelChoice }; groups: ModelGroup[] | null; onDone: (reply: Record<string, any> | null) => void }) {
   const group = groups?.find((each) => each.provider === to.choice.provider);
   const name = group?.label ?? to.choice.provider;
   const model = group?.models.find((each) => each.id === to.choice.model)?.name ?? to.choice.model;
   const ask = switchAsk(name);
   const effort = to.choice.effort ? `, ${effortLabel(to.choice.effort)}` : "";
-  return <Confirm title={ask.title} body={ask.description} shown={`${name} · ${model}${to.choice.fast ? ", Fast" : ""}${effort}`} args={setArgs(id, to.choice, to.op)} onDone={onDone} />;
+  return <Confirm title={ask.title} body={ask.description} confirm={ask.confirm} shown={`${name} · ${model}${to.choice.fast ? ", Fast" : ""}${effort}`} args={setArgs(id, to.choice, to.op)} onDone={onDone} />;
 }
 
 function SwitchAfter({ id, name, now, onError }: { id: string; name: string; now: boolean; onError: (error: string) => void }) {

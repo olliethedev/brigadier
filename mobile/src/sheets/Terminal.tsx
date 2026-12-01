@@ -1,5 +1,5 @@
 // The session's terminal tabs, as the desktop's terminal/terminal.tsx shows one, on power (a) (D57,
-// crates/daemon/src/remote/terminal.rs): its list and New terminal, then one Face ID to type into a tab, which lasts
+// crates/daemon/src/remote/terminal.rs): its list and New terminal, then one signature to type into a tab, which lasts
 // until the phone leaves it. The Mac streams the shell's raw bytes; the desktop's own emulator (xterm, headless here)
 // draws them into the screen shown as monospace lines, with a key row for what a phone keyboard lacks.
 import { type ComponentRef, useEffect, useRef, useState } from "react";

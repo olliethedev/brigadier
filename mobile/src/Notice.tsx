@@ -26,7 +26,7 @@ export const problems = (mac = isMac()): Record<Problem, { title: string; body: 
     wrongCode: { title: "That code didn't match", body: `Check the 16 characters your ${M} shows and try again.` },
     notPaired: {
       title: `Your ${M} doesn't know this iPhone any more`,
-      body: `Its access may have been revoked, or Face ID changed on this iPhone. Forget this ${M} and pair again.`,
+      body: `Its access may have been revoked. Forget this ${M} and pair again.`,
     },
     localNetwork: {
       title: "Brigadier can't use the local network",

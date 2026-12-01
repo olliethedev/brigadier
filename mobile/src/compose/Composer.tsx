@@ -3,7 +3,7 @@
 // the tiles, the field and the footer (+, the level pill, Overnight, To ‹worker›, then status, the model and Send). Send,
 // or while a turn runs Queue or Steer as the Mac is set (held, Send does the other, where the agent can steer); Stop and Resume; messages on their way with Try
 // again and Discard, nothing sent again by itself; this phone's own draft kept on the Mac; `/`, `@` and +; `!` commands,
-// Run in background, the level pill, Overnight and /new, each signed with Face ID [D57].
+// Run in background, the level pill, Overnight and /new, each signed with no prompt [D57, phone-polish D20].
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
@@ -14,19 +14,17 @@ import { type Draft, EMPTY_DRAFT, isEmpty, plainText } from "../../../app/shared
 import { inThread, JUDGED_HOLD_MS, judgedGone, liveOps, queueShown } from "../../../app/shared/session/queued";
 import { turnState } from "../../../app/shared/session/turn";
 import { sends } from "../../../app/shared/session/sent";
-import type { Frame } from "../../../app/shared/client";
 import { COMPACTION } from "../../../app/shared/words";
 import { COMPOSER_WORDS as W, messageTo, NIGHT_WORDS, nightPlaceholder, sendTo, stuckWords } from "../../../app/shared/session/composer";
-import { Confirm } from "../act/Confirm";
+import { signed } from "../act/act";
 import { streamNow } from "../link";
 import { lists, thread } from "../mac/mac";
 import { followUp, loadFollowUp } from "../settings/state";
 import { color, spacing, opacity, touch } from "../theme";
 import { LevelPill } from "../powers/Level";
 import { NightReady, OvernightPill, OvernightStrip, StartNight, useNight } from "../powers/Overnight";
-import { backgroundPower, type Power, refusal } from "../powers/powers";
+import { backgroundArgs, refusal, type Signing } from "../powers/powers";
 import { isEscaped, shellLine } from "../../../app/shared/shell";
-import { ImageSigns } from "../powers/View";
 import { composerSample } from "../mac/sample";
 import { ArrowUp, PlayTriangle, Plus, Stop } from "../../../app/ui/src/icons";
 import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
@@ -111,8 +109,16 @@ export function Composer({ id }: { id: string }) {
   const [ops, setOps] = useState<Op[]>([]);
   const [error, setError] = useState<string | null>(() => drafts.givenError(id));
   const [stopping, setStopping] = useState(false);
-  /** The Face ID sheet for a `!` command or Run in background, and what its reply does. */
-  const [power, setPower] = useState<(Power & { then: (reply: Frame) => void }) | null>(null);
+  // One power at a time, as its sheet was: a second tap before the Mac answers isn't a second command.
+  const signing = useRef(false);
+  const sign = ({ args, then }: Signing) => {
+    if (signing.current) return;
+    signing.current = true;
+    void signed(args).then((reply) => {
+      signing.current = false;
+      then(reply);
+    });
+  };
   /** A power's refusal, shown on its own line: the queue's errors don't hide it. */
   const [powerError, setPowerError] = useState<string | null>(null);
   /** An image tile opened whole. */
@@ -226,7 +232,7 @@ export function Composer({ id }: { id: string }) {
     if (tiles.some((each) => each.state === "ready" && each.mime.startsWith("image/")) && !mac.models.takesImages(((toRow as typeof row) ?? row)?.backend, ((toRow as typeof row) ?? row)?.model)) return W.noImages;
     return undefined;
   };
-  const { act, steerQueued, edit, submit, toAgain, toEdit, toDiscard, stop, resume, move } = sendActions({ id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, setPower, setToSending, setTo, setStopping });
+  const { act, steerQueued, edit, submit, toAgain, toEdit, toDiscard, stop, resume, move } = sendActions({ id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, sign, setToSending, setTo, setStopping });
   const resuming = live.some((op) => op.kind === "resume");
   const stuck = row?.queue?.items.find((each) => each.error);
 
@@ -360,7 +366,7 @@ export function Composer({ id }: { id: string }) {
         canEdit={empty}
         error={(stuck ? stuckWords(String(stuck.error), Boolean(stuck.to)) : null) ?? (items.length > 0 ? error : null)}
         onResume={worker ? undefined : resume}
-        onBackground={(command) => setPower({ ...backgroundPower(id, command.id, command.line), then: (reply) => setPowerError(reply.ok ? null : refusal(reply)) })}
+        onBackground={(command) => sign({ args: backgroundArgs(id, command.id), then: (reply) => setPowerError(reply.ok ? null : refusal(reply)) })}
         onSteer={steerQueued}
         onRemove={(qid) => (lost(qid) ? sending.discard(run, id, lost(qid)!) : act({ kind: "remove", qid }, ["remove", qid]))}
         onEdit={edit}
@@ -479,20 +485,6 @@ export function Composer({ id }: { id: string }) {
         </View>
         {/* Why Send waits: the desktop's tip for it, which a phone can't hover. */}
         {(held ?? waits ?? gone) && (!blank || held || gone) ? <Text style={st.waits}>{held ?? waits ?? gone}</Text> : null}
-        <ImageSigns />
-        {night.sheet}
-        {power ? (
-          <Confirm
-            title={power.title}
-            body={power.body}
-            shown={power.shown}
-            args={power.args}
-            onDone={(reply) => {
-              setPower(null);
-              if (reply) power.then(reply);
-            }}
-          />
-        ) : null}
         {viewing ? <Viewer owner={id} file={viewing} onClose={() => setViewing(null)} /> : null}
       </SafeAreaView>
     </KeyboardAvoidingView>

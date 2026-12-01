@@ -20,7 +20,7 @@
       ],
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSFaceIDUsageDescription": "Face ID keeps Brigadier locked and confirms what you ask your Mac to do.",
+        "NSFaceIDUsageDescription": "Face ID confirms it's you when you pair this iPhone with a computer.",
         "NSLocalNetworkUsageDescription": "Brigadier finds and connects to your Mac on this Wi-Fi.",
         "NSBonjourServices": [
           "_brigadier._tcp"

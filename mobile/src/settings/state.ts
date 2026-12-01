@@ -1,6 +1,6 @@
 // The Mac's Settings and accounts on the phone, power (d) (D57, crates/daemon/src/remote/settings.rs): reads go as they
-// are while the Mac has the power on for this iPhone; every change is signed with Face ID over the exact command, shown
-// first. And the one setting the composer needs with the power off too: Queue or Steer.
+// are while the Mac has the power on for this iPhone; every change is signed by this iPhone's key over the exact command,
+// with no prompt. And the one setting the composer needs with the power off too: Queue or Steer.
 import type { FollowUp } from "../../../app/shared/draft";
 import type { Runner } from "../../../app/shared/session/run";
 import type { Settings } from "../../../app/shared/settings";

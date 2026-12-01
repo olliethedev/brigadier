@@ -1,5 +1,5 @@
 // New chat in a project, as the desktop's home/start.ts starts one [D30, D161, C65]: this iPhone's own Home draft of
-// the project (`@home:<project>`, kept by Rust), the project's last model, and the start signed with Face ID. The Mac
+// the project (`@home:<project>`, kept by Rust), the project's last model, and the start signed with no prompt. The Mac
 // picks the worktree and the project's level. Refused, Rust gives the words back into this draft; nothing is sent again
 // by itself. Or a chat with no project in a Mac folder (`--cwd`, from Files' This Mac; D388): Home's own draft, the
 // folder shown whole and signed as the Mac resolved it (power (e)), no branch.
@@ -14,7 +14,7 @@ import { failure } from "../../../app/shared/session/run";
 import { flagOf, type Going, loggedWhy, startOutcome, UNCONFIRMED } from "../../../app/shared/session/uncertain";
 import { HOME_DRAFT } from "../../../app/shared/session/draft";
 import { sessionId } from "../../../app/shared/session/side";
-import { Confirm } from "../act/Confirm";
+import { signed } from "../act/act";
 import { streamNow } from "../link";
 import { ArrowUp, Bolt, Branch } from "../../../app/ui/src/icons";
 import { BrigadierMark } from "../../../app/ui/src/onboarding/mark";
@@ -76,7 +76,12 @@ export function Start({ project, folder, name, onStarted }: { project?: string; 
   // A start refused while New chat was closed says why once it opens.
   const [error, setError] = useState<string | null>(() => drafts.givenError(key));
   // The start being signed, as it goes; `fresh`: from the field just now, so a cancel puts its words back there.
+  /** The start being signed and sent, till its reply lands. */
   const [asking, setAsking] = useState<{ entry: Going; fresh: boolean } | null>(null);
+  const go = (asked: { entry: Going; fresh: boolean }) => {
+    setAsking(asked);
+    void signed(asked.entry.op).then((reply) => land(asked, reply));
+  };
   // Starts on their way or unsettled, kept per Mac under this draft's key as the desktop keeps them (uncertain.ts),
   // Rust's book's ones coming in with the draft's read: each with Try again (the same command, the same ids) and
   // Discard, the field free meanwhile [C65].
@@ -161,18 +166,15 @@ export function Start({ project, folder, name, onStarted }: { project?: string; 
     const entry = uncertain.keepGoing(key, { cid, kind: "start", op, draft, rev, at: Date.now() });
     put("", NO_FILES);
     drafts.keepDraft(run, key, EMPTY_DRAFT);
-    setAsking({ entry, fresh: true });
+    go({ entry, fresh: true });
   };
   const textOf = (op: readonly string[]) => flagOf(op, "--text") ?? "";
-  // The folder a kept start goes to, from its own command: Home's draft holds every folder's.
-  const cwdOf = (op: readonly string[]) => flagOf(op, "--cwd");
-  const modelOf = (op: readonly string[]) => shown({ provider: flagOf(op, "--backend") ?? "", model: flagOf(op, "--model") ?? "", effort: flagOf(op, "--effort") ?? null, fast: op.includes("--fast") });
   const titleOf = (op: readonly string[]) => textOf(op).split("\n")[0]!.slice(0, 80);
   /** The start's reply, read by its outcome as the desktop's `land`, never by the session merely existing. */
   const land = ({ entry, fresh }: { entry: Going; fresh: boolean }, reply: Record<string, any> | null) => {
     setAsking(null);
     const { cid, op } = entry;
-    // Not sent (Face ID cancelled), or refused before it ran (no Face ID, not from the phone, turned off).
+    // Not sent (not signed), or refused before it ran (not from the phone, turned off).
     const ran = reply && (reply.ok || reply.given_back || reply.went || reply.result !== undefined || "logged" in reply || reply.unsettled || reply.session || reply.left || reply.error === "closed");
     if (!ran) {
       if (reply) setError(failure(reply));
@@ -247,7 +249,7 @@ export function Start({ project, folder, name, onStarted }: { project?: string; 
             {/* None held here is on its way: one kept with no answer (a relaunch mid-way) couldn't be confirmed. */}
             <Text style={cs.error}>{entry.stuck ?? UNCONFIRMED}</Text>
             <View style={cs.actions}>
-              {!entry.left && <Link title="Try again" disabled={busy.has(entry.cid) || !connected || !!asking} onPress={() => setAsking({ entry: { ...entry, op: phoneOp(entry) }, fresh: false })} />}
+              {!entry.left && <Link title="Try again" disabled={busy.has(entry.cid) || !connected || !!asking} onPress={() => go({ entry: { ...entry, op: phoneOp(entry) }, fresh: false })} />}
               <Link title="Discard" disabled={busy.has(entry.cid) || !connected || !!asking} onPress={() => discard(entry)} />
             </View>
           </View>
@@ -296,15 +298,6 @@ export function Start({ project, folder, name, onStarted }: { project?: string; 
         {/* Why Start waits: the desktop's tip for its Send, which a phone can't hover. */}
         {waits && (!blank || !connected) ? <Text style={cs.waits}>{waits}</Text> : null}
       </SafeAreaView>
-      {asking && (
-        <Confirm
-          title={`Start this chat on your ${macWord(isMac())}?`}
-          body={cwdOf(asking.entry.op) ? `In this folder on your ${macWord(isMac())}, on ${modelOf(asking.entry.op)}. It's outside a project, so this iPhone starts it only with Face ID.` : `In ${name}, on ${modelOf(asking.entry.op)}.`}
-          shown={cwdOf(asking.entry.op) ? `${cwdOf(asking.entry.op)}\n\n${textOf(asking.entry.op)}` : textOf(asking.entry.op)}
-          args={asking.entry.op}
-          onDone={(reply) => land(asking, reply)}
-        />
-      )}
     </KeyboardAvoidingView>
   );
 }

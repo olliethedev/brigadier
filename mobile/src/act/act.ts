@@ -1,5 +1,5 @@
-// Fresh signatures (D51, crates/daemon/src/remote/fresh.rs): a lasting answer, a start and each power is signed with
-// Face ID over the exact command, once, with a nonce the Mac gave this stream.
+// Fresh signatures (D51, crates/daemon/src/remote/fresh.rs): a lasting answer, a start and each power is signed by this
+// iPhone's key over the exact command, once, with a nonce the Mac gave this stream, and no prompt [phone-polish D20].
 import Link from "../../modules/link";
 import type { Frame } from "../../../app/shared/client";
 import { ask, streamNow } from "../link";
@@ -10,8 +10,7 @@ export function names(args: string[]): [string, string, string] {
 }
 
 /**
- * Runs `given` with a fresh signature; it never throws. Errors of its own: "cancelled" (Face ID didn't confirm),
- * "notSigned" (U couldn't sign), "closed" (the stream ended or changed: nothing more is sent).
+ * Runs `given` with a fresh signature; it never throws. Errors of its own: "notSigned" (U couldn't sign), "closed" (the stream ended or changed: nothing more is sent).
  */
 export async function signed(given: string[]): Promise<Frame> {
   // A copy: what is named, signed and sent can't change underneath.
@@ -27,8 +26,8 @@ export async function signed(given: string[]): Promise<Frame> {
     try {
       // The argv signed is the one sent: the client's frame holds `args` as this same JSON.
       sig = await Link.act(challenge.nonce, session, request, action, JSON.stringify(args));
-    } catch (e: any) {
-      return { ok: false, error: e?.code === "cancelled" ? "cancelled" : "notSigned" };
+    } catch {
+      return { ok: false, error: "notSigned", message: "This iPhone couldn't sign it. Nothing was sent." };
     }
     // The signature covers that stream's handshake: on any other it is void, and the command isn't for it.
     if (streamNow() !== at) return lost;
