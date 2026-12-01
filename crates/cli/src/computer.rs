@@ -5,15 +5,24 @@
 //! runs the pinned Cua Driver over its own pipes and connects out to this daemon, which sends it
 //! each call: no other process can reach the driver. Everything else lives here: the
 //! one-at-a-time lock [D907], the block list [D903] and the pause [D910].
+//!
+//! On Windows the helper is a plain exe the daemon starts itself, pinned by each file's sha256
+//! (fetch_windows.rs, start_windows.rs), and there are no grants: it's ready once the driver can
+//! reach UI Automation.
 
 mod fetch;
+#[cfg(windows)]
+mod fetch_windows;
 mod start;
+#[cfg(windows)]
+mod start_windows;
 mod status;
 mod verbs;
 
 pub use fetch::started;
 pub(crate) use start::start_guard;
 use start::{launch, relaunch};
+pub(crate) use status::grants;
 
 pub(crate) use verbs::asks::{answered, ours};
 pub use verbs::{ANY, idle, turn_ended};
@@ -52,6 +61,12 @@ struct Link {
     ready: bool,
     /// Why this helper runs with no agent cursor, when it said so [D956].
     no_cursor: Option<String>,
+    /// When the helper started, so a pid Windows reused is never ended in its place.
+    #[cfg(windows)]
+    start: u64,
+    /// The driver reached UI Automation, as its `check_permissions` said once for this helper.
+    #[cfg(windows)]
+    uia: Option<bool>,
 }
 
 #[derive(Default)]
@@ -86,11 +101,16 @@ pub(crate) enum Fail {
 pub fn helper(data: &Path, conn: u64, out: Sender<String>, pid: i32) {
     {
         let _start = start_guard();
+        // Connected now, so this pid is still the helper's.
+        #[cfg(windows)]
+        let start = brigadier_frames::procs::info(pid).map_or(0, |p| p.start_us);
         if !on(data) {
             #[cfg(unix)]
             unsafe {
                 libc::kill(pid, libc::SIGTERM)
             };
+            #[cfg(windows)]
+            brigadier_frames::procs::kill_checked(pid, start);
             return;
         }
         let mut link = lock(&HUB.link);
@@ -99,13 +119,21 @@ pub fn helper(data: &Path, conn: u64, out: Sender<String>, pid: i32) {
             unsafe {
                 libc::kill(link.pid, libc::SIGTERM)
             };
+            #[cfg(windows)]
+            brigadier_frames::procs::kill_checked(link.pid, link.start);
         }
         *link = Link {
             conn,
             out: Some(out),
             pid,
+            #[cfg(windows)]
+            start,
             ..Link::default()
         };
+        #[cfg(windows)]
+        {
+            *lock(&HUB.grants) = None;
+        }
     }
     std::thread::spawn(|| {
         let hello = json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "brigadier", "version": env!("CARGO_PKG_VERSION")}});
@@ -144,6 +172,10 @@ pub fn leave(data: &Path, conn: u64) {
     let mut link = lock(&HUB.link);
     if link.conn == conn && link.out.is_some() {
         *link = Link::default();
+        #[cfg(windows)]
+        {
+            *lock(&HUB.grants) = None;
+        }
         HUB.changed.notify_all();
         drop(link);
         // One that dies as it starts waits for the next call, so a crash can't loop.
@@ -311,8 +343,14 @@ fn stop_helper() {
         unsafe {
             libc::kill(link.pid, libc::SIGTERM)
         };
+        #[cfg(windows)]
+        brigadier_frames::procs::kill_checked(link.pid, link.start);
     }
     *link = Link::default();
+    #[cfg(windows)]
+    {
+        *lock(&HUB.grants) = None;
+    }
     HUB.changed.notify_all();
 }
 
@@ -367,26 +405,6 @@ pub fn holds(id: &str) -> bool {
     verbs::holder().as_deref() == Some(id)
 }
 
-/// The grants as the driver says now: Accessibility, Screen Recording. A missing one starts the
-/// helper afresh now and then, as macOS answers each process once.
-pub(crate) fn grants(data: &Path) -> Result<(bool, bool), Fail> {
-    let found = tool(data, "check_permissions", json!({}), &|| false)?.map_err(Fail::NotSent)?;
-    let both = (
-        found["accessibility"] == true,
-        found["screen_recording"] == true,
-    );
-    *lock(&HUB.grants) = Some(both);
-    let launched = *lock(&HUB.launched);
-    let stale = launched.is_none_or(|at| at.elapsed() > RECHECK);
-    // A restart drops the driver's reads, so never under a session or a test that holds the computer.
-    if !(both.0 && both.1) && stale && verbs::holder().is_none() && !verbs::testing() {
-        // Behind, so the read (and status behind it) never waits on the signature check.
-        let data = data.to_path_buf();
-        std::thread::spawn(move || relaunch(&data, launched));
-    }
-    Ok(both)
-}
-
 /// An agent's `brigadier computer …`. A chat's lead hands it to a worker [D931]: refused here,
 /// as the words alone didn't hold [D941]; its help stays open.
 pub fn agent(
@@ -418,6 +436,10 @@ pub fn turned_off(data: &Path) {
 
 /// The app's `computer test <pid> <window>`, with the daemon's rows: who holds the computer [D907].
 pub fn test(data: &Path, args: &[String], rows: &dyn Fn() -> Vec<Value>) -> io::Result<Value> {
+    // Windows shows no capture alert to bring forward.
+    if cfg!(windows) {
+        return Err(io::Error::other(NO_GRANTS));
+    }
     status::test(data, args, rows)
 }
 
@@ -441,6 +463,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             }
             Ok(json!({"ok": true}))
         }
+        "grant" if cfg!(windows) => Err(io::Error::other(NO_GRANTS)),
         "grant" => {
             let ask = match arg(2) {
                 a @ ("accessibility" | "screenRecording") => a,
@@ -456,8 +479,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             launch(data, ask)?;
             Ok(json!({"ok": true}))
         }
+        _ if cfg!(windows) => Err(io::Error::other("usage: brigadier computer status|on|off")),
         _ => Err(io::Error::other(
             "usage: brigadier computer status|on|off|grant accessibility|screenRecording|test <pid> <window>",
         )),
     }
 }
+
+/// `grant` and `test` on Windows, which asks for no grants.
+const NO_GRANTS: &str = "Windows asks for no permissions for computer use.";
