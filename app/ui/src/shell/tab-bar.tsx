@@ -162,7 +162,7 @@ function SubTabBar({ sub }: { sub: SubTabs }) {
   return (
     <header data-slot="sub-tabs" className="flex h-tab-bar shrink-0 items-center border-b border-divider bg-background ps-2 pe-2">
       <div className="@container flex min-w-0 flex-1 items-center self-stretch">
-        <div role="tablist" aria-label={sub.label} tabIndex={-1} data-count={ids.length} className="session-tab-list flex h-8 min-w-0 items-center" onKeyDown={keysAlong(ids, sub.active, sub.onSelect, sub.onClose, () => sub.active)}>
+        <div role="tablist" aria-label={sub.label} tabIndex={-1} data-count={ids.length} className="session-tab-list flex h-8 min-w-0 items-center" onKeyDown={keysAlong(ids, sub.active, sub.onSelect, (id) => sub.tabs.find((tab) => tab.id === id)?.closable && sub.onClose(id), () => sub.active)}>
           {first && face(first, live[0])}
           <div className="tab-scroll scroll-edge-fade-x hide-scrollbar flex min-w-0 items-center self-stretch overflow-x-auto empty:hidden">
             {rest.map((tab, at) => face(tab, rest.slice(at + 1).find((each) => !presence.closing.has(each.id))))}
