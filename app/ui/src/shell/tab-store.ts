@@ -437,6 +437,17 @@ export function moveTab(owner: string, id: string, to: number): void {
   });
 }
 
+/** `driver`'s whole group to `to` among the other tabs, as its chip dragged; inside another group, past it (tabs/group.rs). */
+export function moveGroup(owner: string, driver: string, to: number): void {
+  act(owner, {
+    args: ["move-group", driver, String(to)],
+    change: (now) => {
+      const rest = now.tabs.filter((tab) => groupOf(tab) !== driver);
+      return { ...now, tabs: rest.toSpliced(to, 0, ...now.tabs.filter((tab) => groupOf(tab) === driver)) };
+    },
+  });
+}
+
 /** Which tab comes back is Rust's to know, so it shows when Rust answers. */
 export function reopenTab(owner: string): void {
   act(owner, { args: ["reopen"], change: (now) => now, once: true });

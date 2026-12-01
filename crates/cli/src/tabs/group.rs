@@ -44,6 +44,17 @@ impl Tabs {
         }
     }
 
+    /// `driver`'s whole group moves to `to` among the other tabs, as a browser's chip dragged;
+    /// let go inside another group, `regroup` puts it past that one.
+    pub(super) fn move_group(&mut self, driver: &str, to: usize) {
+        let (mine, mut rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.tabs)
+            .into_iter()
+            .partition(|t| t.driver.as_deref() == Some(driver));
+        let to = to.min(rest.len());
+        rest.splice(to..to, mine);
+        self.tabs = rest;
+    }
+
     /// After every change: each group in one piece, a group per agent with tabs here and none
     /// without, each new one in the first colour free, and the front tab's group unfolded, as a
     /// browser unfolds the group of a tab brought to the front.
