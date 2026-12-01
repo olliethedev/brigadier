@@ -34,8 +34,8 @@ pub struct Create<'a> {
     /// The push runs the repository's own hooks: its project is trusted on record [D166, D211].
     pub hooks: bool,
     /// Force push, replacing the remote's copy only while it's this commit: a `rebased` reply's
-    /// lease, confirmed.
-    pub lease: Option<&'a str>,
+    /// remote, branch and lease, confirmed.
+    pub lease: Option<(&'a str, &'a str, &'a str)>,
 }
 
 impl Pr {
@@ -52,6 +52,14 @@ impl Pr {
         let on = c.branch.unwrap_or(&self.branch);
         let head = c.head.unwrap_or(on);
         let base = c.base.map(String::from).unwrap_or_else(|| self.landing());
+        // A shared folder may have switched branch since the confirm: only the one it named goes.
+        if let Some((remote, name, _)) = c.lease
+            && (name != on || head != on || crate::git::push::remote(&self.checkout, on)? != remote)
+        {
+            return err(format!(
+                "This chat isn't on {name} pushing to {remote} anymore, so nothing was pushed."
+            ));
+        }
         // Never a commit or a push onto the base itself: the PR needs a branch of its own first.
         if head.is_empty() || head == base {
             return err("Name a new branch for this pull request.");
@@ -78,7 +86,14 @@ impl Pr {
         let pushed = match head == on {
             true => {
                 let remote = crate::git::push::remote(&self.checkout, on)?;
-                match branch::push(&self.checkout, &remote, on, c.hooks, c.lease, &stop)? {
+                match branch::push(
+                    &self.checkout,
+                    &remote,
+                    on,
+                    c.hooks,
+                    c.lease.map(|l| l.2),
+                    &stop,
+                )? {
                     branch::Pushed::Rebased(lease) => {
                         let why = format!(
                             "{on} on {remote} has commits this branch doesn't, as after a rebase."

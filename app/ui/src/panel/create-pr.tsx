@@ -48,10 +48,10 @@ function CreatePrDialog({ ask, open, onOpenChange }: { ask: CreateAsk; open: boo
   const needsBranch = !branch || base === null || branch === base;
   // Only a field that shows is sent.
   const newName = needsBranch ? name.trim() : "";
-  const create = (draft: boolean, lease?: string) => {
+  const create = (draft: boolean, lease?: { remote: string; branch: string; lease: string }) => {
     setBusy(draft ? "draft" : "ready");
     setError(null);
-    const args = ["host", owner, "create", ...(newName ? ["--branch", newName] : []), ...(commit && changed ? ["--commit"] : []), "--title", title, "--message", message, ...((note || lease) && title.trim() ? ["--as-is"] : []), ...(draft ? ["--draft"] : []), ...(base ? ["--base", base] : []), ...(lease ? ["--force-lease", lease] : [])];
+    const args = ["host", owner, "create", ...(newName ? ["--branch", newName] : []), ...(commit && changed ? ["--commit"] : []), "--title", title, "--message", message, ...((note || lease) && title.trim() ? ["--as-is"] : []), ...(draft ? ["--draft"] : []), ...(base ? ["--base", base] : []), ...(lease ? ["--force-remote", lease.remote, "--force-branch", lease.branch, "--force-lease", lease.lease] : [])];
     run(args)
       .then((reply) => {
         setConfirming(false);
@@ -83,7 +83,7 @@ function CreatePrDialog({ ask, open, onOpenChange }: { ask: CreateAsk; open: boo
             confirm={busy ? "Force pushing…" : "Force push"}
             destructive
             busy={Boolean(busy)}
-            onConfirm={() => create(rebased.draft, rebased.lease)}
+            onConfirm={() => create(rebased.draft, rebased)}
             onCancel={() => setConfirming(false)}
           />
         ) : (
