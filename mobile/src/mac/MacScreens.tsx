@@ -28,7 +28,6 @@ const theme = { ...DarkTheme, colors: { ...DarkTheme.colors, background: "#000",
 /** A signed-in Mac: its sessions, a session's thread, a new chat, and the samples screen. */
 /** `open`: a screen to start on (simulator screenshots only). */
 export function MacScreens({ name, onMacs, open }: { name: string; onMacs: () => void; open?: "thread" | "samples" | "start" }) {
-  const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
   // The computer in front, which a session opened from All may have changed [phone-polish D25].
   const named = useSyncExternalStore(lists.subscribe, () => computers.get()[macNow()]?.name || name);
   return (
@@ -132,7 +131,7 @@ const SHEETS = [
  * Rewind's messages under it. It's set again whenever what Rewind lists changes.
  */
 function useThreadMenu(id: string, setOptions: (options: NativeStackNavigationOptions) => void) {
-  const key = () => JSON.stringify(rewindsOf(id).map((each) => each.title));
+  const key = () => JSON.stringify(rewindsOf(id).map((each) => [each.key, each.title]));
   const rewinds = useSyncExternalStore(thread.subscribe, key);
   const lost = useSyncExternalStore(lostRewinds.subscribe, key);
   useLayoutEffect(() => {

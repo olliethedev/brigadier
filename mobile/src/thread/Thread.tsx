@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, FlatList, Keyboard, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, StyleSheet, Text, View } from "react-native";
+import { useHeaderHeight } from "@react-navigation/elements";
+import { ActivityIndicator, FlatList, Keyboard, KeyboardAvoidingView, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, StyleSheet, Text, View } from "react-native";
 import { SymbolView } from "expo-symbols";
 import { Glass } from "../Glass";
 import type { Session } from "../../../app/shared/thread";
@@ -23,6 +24,7 @@ export function Thread({ navigation }: NativeStackScreenProps<Screens, "thread">
   const open = useSyncExternalStore(thread.subscribe, thread.get);
   useSeen(open?.status === "missing" ? undefined : open?.id);
   const [inset, setInset] = useState(0);
+  const header = useHeaderHeight();
   if (!open || (!open.session && open.status === "loading")) return <Centered><ActivityIndicator color={color.foreground} /></Centered>;
   const problem = open.status === "missing" ? `This session is no longer on your ${macWord(isMac())}.` : open.status === "error" ? "Couldn't open this session." : null;
   if (!open.session) return <Centered><Text style={styles.muted}>{problem}</Text></Centered>;
@@ -31,11 +33,12 @@ export function Thread({ navigation }: NativeStackScreenProps<Screens, "thread">
       {/* Its rows as last seen stay under the reason they're no longer live. */}
       {problem && <Text style={[styles.muted, styles.banner]}>{problem}</Text>}
       <Rows session={open.session} inset={inset} />
-      {/* The composer floats over the thread's end, glass, the rows scrolling under it. */}
+      {/* The composer floats over the thread's end, glass, the rows scrolling under it. The keyboard lifts this
+          wrapper, not the composer: a keyboard is measured against a frame in the page, and the composer's is in here. */}
       {open.status !== "missing" && (
-        <View style={styles.float} pointerEvents="box-none" onLayout={(e) => setInset(e.nativeEvent.layout.height)}>
+        <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={header} style={styles.float} pointerEvents="box-none" onLayout={(e) => setInset(e.nativeEvent.layout.height)}>
           <Composer key={open.id} id={open.id} />
-        </View>
+        </KeyboardAvoidingView>
       )}
       <Sheets
         id={open.id}

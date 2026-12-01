@@ -206,6 +206,8 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Listed) =
           <Text style={[st.empty, item.indent && st.indent, !item.indent && { color: color.quietForeground }]}>{item.words}</Text>
         )
       }
+      // Rows of a lost stream stay but are inert: say why, under the title.
+      ListHeaderComponent={!ready && rows.length ? <Text style={st.offline}>{CONNECTION_WORDS.connecting}</Text> : undefined}
       ListEmptyComponent={<Text style={st.empty}>{needle ? `No sessions match “${needle}”` : CONNECTION_WORDS.connecting}</Text>}
       // Room for the floating New chat.
       ListFooterComponent={<View style={{ height: 96 }} />}
@@ -335,6 +337,7 @@ const st = StyleSheet.create({
   badge: { width: spacing.iconMd, height: spacing.iconMd, borderRadius: radius.badge, overflow: "hidden", alignItems: "center", justifyContent: "center" },
   // Over the room the row leaves it, 5 in, as RowAction's 22 square there.
   badgeAt: { position: "absolute", top: 0, bottom: 0, left: space(1.25), width: space(5.5), alignItems: "center", justifyContent: "center" },
+  offline: { fontSize: 13, color: color.mutedForeground, textAlign: "center", paddingVertical: space(2) },
   empty: { ...text.sm, color: color.faintForeground, minHeight: spacing.navRow, paddingHorizontal: space(2), lineHeight: spacing.navRow },
   footer: { padding: space(5), alignItems: "center", gap: space(4) },
   settings: { flexDirection: "row", alignItems: "center", gap: space(2), minHeight: 44 },

@@ -7,9 +7,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
-import { KeyboardAvoidingView, Pressable, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useHeaderHeight } from "@react-navigation/elements";
 import { type Draft, EMPTY_DRAFT, isEmpty, plainText } from "../../../app/shared/draft";
 import { inThread, JUDGED_HOLD_MS, judgedGone, liveOps, queueShown } from "../../../app/shared/session/queued";
 import { turnState } from "../../../app/shared/session/turn";
@@ -45,7 +44,6 @@ import { macWord } from "../../../app/shared/files";
 
 export function Composer({ id }: { id: string }) {
   const mac = forMac();
-  const header = useHeaderHeight();
   const { run, unsaved, drafts, sends: sending, uncertain, chips: waitingChips, edits, files: fileStore } = mac;
   const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((each) => each.id === id)) as ComposerRow | undefined;
   const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? streamNow() : -1));
@@ -382,7 +380,7 @@ export function Composer({ id }: { id: string }) {
   const shownError = useLatest([powerError, night.error, items.length === 0 ? error : null]);
   const placeholder = shell ? W.shellPlaceholder : toWorker ? messageTo(toWorker.name) : (nightPlaceholder(night.now, busy, asked) ?? W.placeholder);
   return (
-    <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={header}>
+    <View>
       <SafeAreaView edges={{ bottom: "maximum" }} style={st.column}>
         {shownSends.map((each) => <OnItsWay key={each.cid} entry={each} id={id} />)}
         {toLost.map((lost) => (
@@ -478,6 +476,6 @@ export function Composer({ id }: { id: string }) {
         {(held ?? waits ?? gone) && (!blank || held || gone) ? <Text style={st.waits}>{held ?? waits ?? gone}</Text> : null}
         {viewing ? <Viewer owner={id} file={viewing} onClose={() => setViewing(null)} /> : null}
       </SafeAreaView>
-    </KeyboardAvoidingView>
+    </View>
   );
 }

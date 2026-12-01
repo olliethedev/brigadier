@@ -6,20 +6,30 @@ import { BottomSheet, Group, Host, RNHostView } from "@expo/ui/swift-ui";
 import { presentationDetents, presentationDragIndicator } from "@expo/ui/swift-ui/modifiers";
 import { BlurView } from "expo-blur";
 import { SymbolView } from "expo-symbols";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { color, opacity, radius, space, spacing, text, touch } from "../theme";
 
 /**
  * iOS's own sheet (SwiftUI's, glass on iOS 26): a grabber, half or full height, dragged down to close. Closing waits
- * for its slide down before `onClose`, so what opens next isn't run over. `fit`: as tall as what it holds.
+ * for its slide down before `onClose`, so what opens next isn't run over. `fit`: as tall as what it holds. `open`
+ * false slides it down. An owner that keeps it (a confirm busy signing ignores onClose) gets it shown again.
  */
-function Native({ onClose, fit, children }: { onClose: () => void; fit?: boolean; children: ReactNode }) {
-  const [shown, setShown] = useState(true);
+function Native({ open = true, onClose, fit, children }: { open?: boolean; onClose: () => void; fit?: boolean; children: ReactNode }) {
+  const [shown, setShown] = useState(open);
+  const kept = useRef({ open, live: true });
+  kept.current.open = open;
+  useEffect(() => setShown(open), [open]);
+  useEffect(() => () => void (kept.current.live = false), []);
+  const dismissed = () => {
+    onClose();
+    // Still here a moment later: the owner refused to close.
+    setTimeout(() => kept.current.live && kept.current.open && setShown(true), 300);
+  };
   return (
     <Host style={st.host} pointerEvents="none">
-      <BottomSheet isPresented={shown} onIsPresentedChange={setShown} onDismiss={onClose} fitToContents={fit}>
+      <BottomSheet isPresented={shown} onIsPresentedChange={setShown} onDismiss={dismissed} fitToContents={fit}>
         <Group modifiers={[...(fit ? [] : [presentationDetents(["medium", "large"])]), presentationDragIndicator("visible")]}>
           <RNHostView matchContents={fit ? { vertical: true } : false}>
             <View style={fit ? undefined : { flex: 1 }}>{children}</View>
@@ -54,15 +64,17 @@ export function Sheet({ title, description, footer, onClose, children }: { title
  */
 export function MenuSheet({ visible = true, onClose, onDismiss, children }: { visible?: boolean; onClose: () => void; onDismiss?: () => void; children: ReactNode }) {
   const [gone, setGone] = useState(!visible);
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   useEffect(() => {
     if (visible) setGone(false);
   }, [visible]);
   if (gone) return null;
   return (
-    <Native fit onClose={() => (setGone(true), visible ? onClose() : onDismiss?.())}>
-      {/* Sized to its rows, the sheet gives no width: the screen's, so long rows wrap. */}
-      <SafeAreaView edges={["bottom"]} style={[st.menuIn, { width }]}>{visible ? children : null}</SafeAreaView>
+    <Native fit open={visible} onClose={() => (setGone(true), visible ? onClose() : onDismiss?.())}>
+      {/* Sized to its rows, the sheet gives no width: the screen's, so long rows wrap; past 0.8 of the screen they scroll. */}
+      <SafeAreaView edges={["bottom"]} style={{ width }}>
+        <ScrollView style={{ maxHeight: height * 0.8 }} contentContainerStyle={st.menuIn} bounces={false}>{children}</ScrollView>
+      </SafeAreaView>
     </Native>
   );
 }
