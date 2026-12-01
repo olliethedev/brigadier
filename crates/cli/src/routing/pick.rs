@@ -306,16 +306,17 @@ pub(crate) fn resolve(
 
 /// A worker at its limit moves within its own job [D2037, D2041, D375]: another account on the same
 /// model where automatic switching is on for its agent [D51], else the job's next entry the user
-/// allows with an account that has room; none, and it holds for the user's call [D2028].
+/// allows with an account that has room; none, and it holds for the user's call [D2028]: the hold
+/// to ask (`Err`), none with no link. Writes nothing, so the caller asks under its fence.
 pub(crate) fn next(
     data: &Path,
     wid: &str,
     spec: &Spec,
     f: &Fold,
     cur: &str,
-) -> io::Result<Option<(crate::switching::To, Value)>> {
+) -> io::Result<Result<(crate::switching::To, Value), Option<Value>>> {
     let Some(l) = workers::link(data, wid) else {
-        return Ok(None);
+        return Ok(Err(None));
     };
     let parent = core::load(data, &l.parent)?;
     let pf = core::fold(&parent.dir, true)?.fold;
@@ -414,7 +415,7 @@ pub(crate) fn next(
                     ran["images"] = true.into();
                 }
                 ran["fell_back"] = why.ok().flatten().into();
-                return Ok(Some(((adapter, account, Some(id.into()), effort), ran)));
+                return Ok(Ok(((adapter, account, Some(id.into()), effort), ran)));
             }
             Err(r) => {
                 if !same && out.last().is_none_or(|x| x != id) {
@@ -433,7 +434,5 @@ pub(crate) fn next(
     let resets = soonest.or(f.resets);
     let hold = json!({"job": job, "why": why, "out": jobs::and(&out), "resets": resets,
             "use": super::hold::other(data, &groups, &t, job.as_deref(), &parent, &pf)});
-    drop(_one);
-    ask(data, wid, &hold)?;
-    Ok(None)
+    Ok(Err(Some(hold)))
 }

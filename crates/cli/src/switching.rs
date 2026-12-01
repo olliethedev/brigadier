@@ -9,9 +9,10 @@ use crate::accounts::{STORE, accounts_of, agent, agents, check, listed, load, sa
 use crate::owner;
 use brigadier_core::adapters::Adapter;
 use brigadier_core::switch::{self, Target};
-use brigadier_core::{self as core, fold};
+use brigadier_core::{self as core, Spec, fold};
 use brigadier_frames::log;
 use serde_json::{Value, json};
+use std::fs::File;
 use std::io;
 use std::path::Path;
 
@@ -222,8 +223,16 @@ fn attempt(
             );
         }
         match crate::routing::next(data, id, &spec, &f, &skip)? {
-            Some((t, r)) => (target, ran, kind) = (Some(t), r, "job"),
-            None => {
+            Ok((t, r)) => (target, ran, kind) = (Some(t), r, "job"),
+            Err(hold) => {
+                // Asked under the fence, so a message sent meanwhile is never held behind it.
+                let _fence = match fenced(data, &spec, id, &ping)? {
+                    Ok(fence) => fence,
+                    Err(changed) => return Ok(changed),
+                };
+                if let Some(hold) = hold {
+                    crate::routing::ask(data, id, &hold)?;
+                }
                 return Ok(
                     json!({"ok": false, "error": "held", "message": "Its job is out; the user decides."}),
                 );
@@ -331,18 +340,14 @@ fn attempt(
         moved: moved.as_deref(),
         ms,
     };
-    // Fenced only now, so a send never waits on the checks above; a log moved since is a new look.
-    let _fence = core::session::fence(data, &spec)?;
+    let (_fence, again) = match fenced(data, &spec, id, &ping)? {
+        Ok(fenced) => fenced,
+        Err(changed) => return Ok(changed),
+    };
     // Its limited turn's end, as a send's `before` takes it: this launch is no send, and the
     // daemon's own pass may come only after it, when the next turn has begun.
     core::rewind::ends(&spec, &core::fold(&spec.dir, true)?.fold);
-    let again = owner::call(data, id, json!({"op": "ping"}))?;
     target.ms["fence"] = lap().into();
-    if again["len"] != ping["len"] {
-        return Ok(
-            json!({"ok": false, "error": "changed", "message": "The session changed while switching. Try again."}),
-        );
-    }
     let told = crate::routing::told(data, &spec);
     let mut reply = switch::switch(&told, &f, &again, &call, &target, auto, &still);
     // The turn it carries on reports in place of the one cut, by the log [D2041].
@@ -354,6 +359,26 @@ fn attempt(
     }
     reply["to"] = to_label.into();
     Ok(reply)
+}
+
+type Fence = (File, Option<File>);
+
+/// The session's fence and its host's answer under it, taken only once the checks are done, so a
+/// send never waits on them; a log moved since `ping` is a new look (`Err`, the reply).
+fn fenced(
+    data: &Path,
+    spec: &Spec,
+    id: &str,
+    ping: &Value,
+) -> io::Result<Result<(Fence, Value), Value>> {
+    let fence = core::session::fence(data, spec)?;
+    let again = owner::call(data, id, json!({"op": "ping"}))?;
+    if again["len"] != ping["len"] {
+        return Ok(Err(
+            json!({"ok": false, "error": "changed", "message": "The session changed while switching. Try again."}),
+        ));
+    }
+    Ok(Ok((fence, again)))
 }
 
 /// Whether an account has room for a model by routing's rule [D343]: no limit lately, no window
