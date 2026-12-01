@@ -26,6 +26,17 @@ pub fn switched(spec: &Spec, f: &Fold, cid: &str) {
     }
 }
 
+/// Each store's packs rolled together once there are many, in the background: for the daemon's
+/// pass after a turn ends, the one process that outlives the repack it starts.
+pub fn tidy(spec: &Spec) {
+    for store in Store::of(spec)
+        .into_iter()
+        .chain(super::repos::stores(spec))
+    {
+        store.tidy();
+    }
+}
+
 impl Store {
     fn record(&self, cid: &str) -> io::Result<PathBuf> {
         check_id(cid)?;

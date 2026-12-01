@@ -284,7 +284,6 @@ impl Store {
         let tree = String::from_utf8_lossy(&self.run(&index, &["write-tree"])?)
             .trim()
             .to_string();
-        self.tidy();
         let head = self
             .source(&["rev-parse", "-q", "--verify", "HEAD"])
             .ok()
@@ -301,7 +300,8 @@ impl Store {
     /// Rolls the packs and loose objects into a few, each at least twice the next, in the
     /// background: no capture waits on it. By pack alone, as no ref holds what the records name;
     /// git writes the new pack before it drops those it replaces, so a capture beside it loses none.
-    fn tidy(&self) {
+    /// Only from a process that outlives it, which holds the lock till git is done.
+    pub(super) fn tidy(&self) {
         let packs = fs::read_dir(self.git.join("objects/pack"))
             .into_iter()
             .flatten();

@@ -97,6 +97,7 @@ pub fn ends(data: &Path, rows: &BTreeMap<String, Value>, seen: &mut HashMap<Stri
                 owner::state(&data, &id) == Owner::Dead,
             ) {
                 core::rewind::ends(&spec, &f.fold);
+                core::rewind::records::tidy(&spec);
             }
         });
     }
