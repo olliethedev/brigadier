@@ -50,7 +50,8 @@ impl Drop for Handle {
 }
 
 pub fn handle(h: HANDLE) -> Option<Handle> {
-    (!h.is_null() && h != INVALID_HANDLE_VALUE).then_some(Handle(h))
+    // Built only when valid: a dropped bad one's CloseHandle would overwrite the call's last error.
+    (!h.is_null() && h != INVALID_HANDLE_VALUE).then(|| Handle(h))
 }
 
 /// NUL-ended UTF-16, for every W call.
