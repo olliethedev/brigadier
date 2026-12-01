@@ -202,7 +202,13 @@ impl Thread {
                 self.worker_ended(ts);
                 // An ended worker's result wakes no one, so a block it alone held folds now [D314, D330].
                 self.settle_held(false);
-                self.team_row(json!({"kind": "team_step", "type": "stopped", "byUser": item["by"] == "user", "workers": ids}));
+                // A mockup's worker ended is its "Mockup ended" or "Mockup stopped" row, not a second one.
+                let mockup = |id: &Value| {
+                    (self.items.iter()).any(|r| r["kind"] == "mockup" && r["worker"] == *id)
+                };
+                if ended.is_empty() || !ended.iter().all(mockup) {
+                    self.team_row(json!({"kind": "team_step", "type": "stopped", "byUser": item["by"] == "user", "workers": ids}));
+                }
             }
             // The user's Stop ended the block: the workers that run on hold it no longer.
             Some("still") => {
