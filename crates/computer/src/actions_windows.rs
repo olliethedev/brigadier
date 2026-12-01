@@ -7,7 +7,7 @@ use std::sync::atomic::{
     AtomicBool, AtomicU32,
     Ordering::{Acquire, Relaxed, Release},
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{mem, ptr, thread};
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
@@ -29,8 +29,11 @@ static ACTION: Mutex<()> = Mutex::new(());
 static WATCH_PID: AtomicU32 = AtomicU32::new(0);
 static WATCH_FROM: AtomicU32 = AtomicU32::new(0);
 static ACTIVATED: AtomicBool = AtomicBool::new(false);
-/// A begun action's target, the front before it, and the input epoch then.
-static ARMED: Mutex<Option<(u32, Front, u64)>> = Mutex::new(None);
+/// A begun action's target, the front before it, the input epoch then, and when it began.
+static ARMED: Mutex<Option<(u32, Front, u64, Instant)>> = Mutex::new(None);
+/// Longer than the daemon gives a begun action: one whose end never comes holds no later one.
+const HELD: Duration = Duration::from_secs(60);
+const ONE: &str = "A Windows action is still in progress.";
 /// The process in front and its window.
 type Front = (Option<u32>, usize);
 
@@ -79,16 +82,19 @@ pub(super) fn input_state() -> Result<Value, String> {
 }
 
 pub(super) fn act(p: &Value) -> Result<Value, String> {
-    let _one = ACTION
-        .try_lock()
-        .map_err(|_| "A Windows action is still in progress.")?;
+    let _one = ACTION.try_lock().map_err(|_| ONE)?;
     if BLIND.load(Relaxed) {
         return Err(MONITOR.into());
     }
     if p["kind"] == "end" {
-        let (pid, before, epoch) = (ARMED.lock().unwrap().take()).ok_or("No action was begun.")?;
+        let (pid, before, epoch, _) =
+            (ARMED.lock().unwrap().take()).ok_or("No action was begun.")?;
         let foreground = settle(pid, before, epoch, true);
         return Ok(json!({"effect": "unverifiable", "hint": null, "foreground": foreground}));
+    }
+    // A begun action holds the watch until its end, as ACTION holds it for the rest.
+    if (ARMED.lock().unwrap().as_ref()).is_some_and(|a| a.3.elapsed() < HELD) {
+        return Err(ONE.into());
     }
     let pid = p["pid"].as_u64().and_then(|pid| u32::try_from(pid).ok());
     let window = p["window_id"].as_u64().unwrap_or_default() as HWND;
@@ -121,7 +127,7 @@ pub(super) fn act(p: &Value) -> Result<Value, String> {
     WATCH_PID.store(pid, Release);
     // The driver's UI Automation click or typing runs between this and "end", in the same watch.
     if p["kind"] == "begin" {
-        *ARMED.lock().unwrap() = Some((pid, before, epoch));
+        *ARMED.lock().unwrap() = Some((pid, before, epoch, Instant::now()));
         return Ok(json!({"effect": "armed"}));
     }
     let result = send();
