@@ -1,10 +1,10 @@
 //! The Mockup tab's sub-tabs' ops [mockup-rebuild D13, D16 flow 11, 26–28]: a variant's sub-tab
 //! seen, a variant dismissed with its ✕ (its worker stops drawing it or removes it), and End
-//! mockup from the tab's menu, which stops its worker.
+//! mockup from the tab's menu, which stops its worker. And notes on the pick, after Use.
 
-use super::tab::{none, settle_cards};
+use super::tab::{message, none, parts, settle_cards};
 use super::*;
-use brigadier_core::mockup::{Role, Shown, State};
+use brigadier_core::mockup::{Mockup, Role, Shown, State};
 
 /// `mockup <wid> seen <session> <news>` · `saw <session> <round> <letter>` · `dismiss <round>
 /// <letter>` · `end`.
@@ -118,4 +118,60 @@ fn seen(data: &Path, wid: &str, id: &str, news: u64) -> io::Result<Value> {
     }
     save(data, &mut m)?;
     Ok(json!({"ok": true}))
+}
+
+/// Notes on the pick, while it's built or after [mockup-rebuild D49, D57]: they go to its worker as
+/// fixes on the real screen, its fixture page kept matching so Point shows what's built; no new
+/// round, the pick's keeps them. Called by Send under the write lock; a failed send leaves all as it was.
+pub(super) fn fixes(
+    data: &Path,
+    wid: &str,
+    was: Mockup,
+    notes: &Value,
+    cid: Option<&str>,
+) -> io::Result<Value> {
+    let no =
+        |error: &str, message: &str| Ok(json!({"ok": false, "error": error, "message": message}));
+    let p = was.pick.clone().ok_or_else(none)?;
+    let (pins, all) = parts(notes);
+    let l = p.letter.as_str();
+    let Some(head) = message(&was, p.round, &pins, all, Some(l)) else {
+        return no("empty", "There are no notes to send.");
+    };
+    let text = format!(
+        "The user's notes on {l} as built: fix them in the real screen, and update {l}'s fixture page in `mockup-fixtures` to match, so the mockup keeps showing what's built. Report the real screen again with `brigadier mockup --real <url>` if its address changes.\n\n{head}"
+    );
+    let mut m = was.clone();
+    let on = &mut m.rounds[p.round - 1];
+    on.sent.extend(pins.iter().cloned());
+    if !all.is_empty() {
+        on.all = [on.all.as_str(), all].join("\n\n").trim().to_string();
+    }
+    (m.draft, m.doing) = (None, None);
+    save(data, &mut m)?;
+    let mut call: Vec<String> = ["send", wid, &text, "--steer"].map(String::from).into();
+    call.extend(
+        cid.map(|c| ["--cid".into(), c.into()])
+            .into_iter()
+            .flatten(),
+    );
+    let reply =
+        crate::run(data, &call).unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()}));
+    // A reply lost after the worker logged it went all the same [D54].
+    if reply["ok"] != true && reply["result"] != "logged" {
+        save(data, &mut was.clone())?;
+        let why = (reply["message"].as_str().or(reply["error"].as_str())).unwrap_or("");
+        let error = if reply["result"] == "refused" {
+            "refused"
+        } else {
+            "failed"
+        };
+        return no(error, &format!("Couldn't send the notes: {why}"));
+    }
+    if let Some(link) = workers::link(data, wid) {
+        let count = pins.len() + usize::from(!all.is_empty());
+        let note = json!({"event": "mockup", "phase": "notes", "id": wid, "count": count, "on": [l], "round": p.round});
+        let _ = owner::call(data, &link.parent, json!({"op": "note", "data": note}));
+    }
+    Ok(json!({"ok": true, "round": p.round}))
 }

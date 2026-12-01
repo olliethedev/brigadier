@@ -381,11 +381,12 @@ impl Mockup {
             Some(p) if working && !stopped => Status::Building {
                 pick: p.letter.clone(),
             },
-            Some(_) if self.real.is_some() => Status::Built {
-                real: self.real.clone(),
-            },
+            // Stopped after its build too: notes can't reach it [flow 38].
             _ if stopped => Status::Stopped {
                 why: "The user stopped its worker.".into(),
+            },
+            Some(_) if self.real.is_some() => Status::Built {
+                real: self.real.clone(),
             },
             // Just picked, its worker's turn not yet begun, it builds; it's over once it built.
             Some(p)

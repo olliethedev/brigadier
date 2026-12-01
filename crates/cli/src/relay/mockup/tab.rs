@@ -162,7 +162,7 @@ pub(super) fn none() -> io::Error {
 
 /// The notes as the one message they go as, the old app's by variant: each numbered as its pin, at
 /// its point, then the typed note: for all variants, or for `only` the one in view. None with no notes.
-fn message(
+pub(super) fn message(
     m: &Mockup,
     round: usize,
     pins: &[Value],
@@ -209,7 +209,7 @@ fn only(notes: &Value) -> Option<&str> {
 }
 
 /// A send's or a Use's notes: the pinned ones and the typed one.
-fn parts(notes: &Value) -> (Vec<Value>, &str) {
+pub(super) fn parts(notes: &Value) -> (Vec<Value>, &str) {
     let pins = notes["pins"].as_array().cloned().unwrap_or_default();
     (pins, notes["all"].as_str().unwrap_or("").trim())
 }
@@ -237,12 +237,6 @@ fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
             "This mockup's worker was stopped. Notes can't be sent.",
         );
     }
-    if let Some(p) = &was.pick {
-        return no(
-            "picked",
-            &format!("{} is picked: the mockup takes no more notes.", p.letter),
-        );
-    }
     // A retry keeps its id: a send its worker took, whose reply was lost, counts as sent, not twice.
     let cid = notes["cid"].as_str();
     let took = || {
@@ -253,6 +247,9 @@ fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
     };
     if took() {
         return Ok(json!({"ok": true, "round": was.rounds.len().max(1)}));
+    }
+    if was.pick.is_some() {
+        return super::subtab::fixes(data, wid, was, notes, cid);
     }
     // Ask for one: a variant the round lacks after its worker's turn ended, drawn into that round.
     // It goes alone: the unsent notes stay the user's draft.
