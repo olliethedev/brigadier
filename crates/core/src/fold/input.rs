@@ -233,6 +233,8 @@ impl Fold {
             took: item["took"] == true,
             ..Default::default()
         });
+        // A picked mockup's worker builds it: this turn's block is held by it [mockup-rebuild D43].
+        self.workers.extend(self.mockups.building.drain(..));
     }
 
     /// Whether `turn` is one the user started here, or carries one on, back through the switches.

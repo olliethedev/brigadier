@@ -485,6 +485,15 @@ pub(super) fn pick(data: &Path, wid: &str, letter: &str, notes: &Value) -> io::R
     (m.draft, m.doing) = (None, None);
     save(data, &mut m)?;
     settle_cards(data, wid, rounds, &format!("Use {letter}"));
+    if to == wid {
+        let note = json!({"event": "mockup", "phase": "picked", "id": wid, "letter": letter});
+        let _ = owner::call(data, &link.parent, json!({"op": "note", "data": note}));
+        let text = format!(
+            "[mockup] The user picked {letter} of the mockup {}: its mockup worker builds it into the app now, and its result comes to you. Don't build it or message the worker: end your turn with one line saying {letter} is being built into the app.",
+            m.title
+        );
+        crate::control::tell(data, &link.parent, &crate::control::new_cid(), &text, true);
+    }
     let message = (to != wid)
         .then(|| format!("{letter} went to the lead to build, as its worker was stopped."));
     Ok(json!({"ok": true, "message": message}))

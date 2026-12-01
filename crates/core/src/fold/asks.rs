@@ -17,6 +17,10 @@ pub struct Mockups {
     /// When the user last answered a pick card, after which the turn's end before it isn't told [C78].
     #[serde(default)]
     pub picked: u64,
+    /// Mockup workers the user picked a variant of: the lead's next turn, its wake, is held by
+    /// each as by a worker it started, till its result [mockup-rebuild D43].
+    #[serde(default)]
+    pub building: Vec<String>,
 }
 
 /// Brigadier's own approval cards, a browser action's and an app's [D518, D31], raised with
@@ -106,6 +110,9 @@ impl Fold {
             Some("started") if !self.mockups.opened.contains(&id) => {
                 self.workers.remove(&id);
                 self.mockups.opened.push(id)
+            }
+            Some("picked") if !self.mockups.building.contains(&id) => {
+                self.mockups.building.push(id)
             }
             _ => {}
         }
