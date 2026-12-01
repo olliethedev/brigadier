@@ -85,14 +85,15 @@ export const st = StyleSheet.create({
   fill: { flex: 1, backgroundColor: color.background },
   page: { flexGrow: 1, justifyContent: "center", gap: space(5), padding: space(6), backgroundColor: color.background },
   icon: { alignSelf: "center" },
-  // Head: the DialogTitle's px-6 text-lg leading-none medium, its DialogDescription text-sm muted, 8 apart.
+  // Head as iOS's own setup screens [D4]: a 28 pt bold title over 17 pt grey words, 8 apart.
   head: { gap: space(2) },
-  title: { ...text.lg, lineHeight: text.lg.fontSize, fontWeight: fontWeight.medium, color: color.foreground, paddingHorizontal: space(6), textAlign: "center" },
-  line: { ...text.sm, color: color.mutedForeground, textAlign: "center" },
+  title: { fontSize: 28, lineHeight: 34, fontWeight: fontWeight.bold, color: color.foreground, textAlign: "center" },
+  line: { fontSize: 17, lineHeight: 22, color: color.mutedForeground, textAlign: "center" },
   // A warning over what the step shows (text-label text-warning).
   warning: { ...text.label, color: color.warning, textAlign: "center" },
   // Faint as the chat list's Samples link, at the Enter code link's text-xs, side by side.
   legal: { flexDirection: "row", justifyContent: "center", gap: space(4) },
   faint: { ...text.xs, color: color.faintForeground },
-  actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: space(2) },
+  // Full-width capsules stacked, the main one (given last) on top, as iOS's setup screens have them.
+  actions: { flexDirection: "column-reverse", alignSelf: "stretch", gap: space(3) },
 });

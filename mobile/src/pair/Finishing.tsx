@@ -10,7 +10,7 @@ export function Finishing({ check, onCancel }: { check?: string; onCancel: () =>
     <Screen
       title="Finishing secure setup…"
       line={check ? "Check that your Mac shows the same 6 digits, then click Allow there." : undefined}
-      actions={<DialogButton title="Cancel" variant="secondary" onPress={onCancel} />}
+      actions={<DialogButton title="Cancel" variant="secondary" size="lg" onPress={onCancel} />}
     >
       {check ? (
         <Text style={styles.digits} accessibilityLabel={check.split("").join(" ")}>
