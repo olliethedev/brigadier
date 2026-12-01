@@ -321,6 +321,8 @@ export function MockupView({
         {mockup.rounds.length > 1 && (
           <Segmented
             label="Rounds"
+            // Its width kept, as Point · Try's, so many rounds never draw over them: the title and status cut short first.
+            className="shrink-0"
             value={String(shownRound)}
             options={mockup.rounds.map((_, i) => ({ value: String(i), label: `Round ${i + 1}` }))}
             onChange={(value) => (Number(value) === ready ? showNewest() : (setPinned(Number(value)), setHeld(false)))}
@@ -339,7 +341,7 @@ export function MockupView({
         )}
         {front && (
           <>
-            <Segmented label="Point or try" value={mode} options={MODES} onChange={setMode} />
+            <Segmented label="Point or try" value={mode} options={MODES} onChange={setMode} className="shrink-0" />
             <ZoomMenu zoom={zoom} onChange={zoomTo} />
             {useThis && picking && !confirm && !stopped(mockup) && send !== "sending" && (
               <Button variant="ghost" size="xs" onClick={() => actions.send(shownRound + 1, { from: front.letter, only })}>
