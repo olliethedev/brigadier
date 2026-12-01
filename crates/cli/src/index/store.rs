@@ -55,11 +55,15 @@ pub(super) fn fold_into(
     let folded = core::fold_from(dir, Folded::clone(&e.done), |item| {
         rewound |= item["kind"] == "note" && item["event"] == "rewound";
         let skip = core::archive::summary(item, &mut summary);
-        let entry = core::archive::found(item, core::archive::at(item));
-        if let Some(entry) = entry.filter(|_| !skip && stored.is_ok()) {
-            if entry.from == "user" && title.is_empty() {
-                title = crate::title::from(&entry.text);
-            }
+        let entry = core::archive::found(item, core::archive::at(item)).filter(|_| !skip);
+        // A first message of no words is no entry, but still titles by what it carries.
+        let bare = entry.is_none() && !skip && item["kind"] == "input" && item["origin"] == "user";
+        if title.is_empty() && (bare || entry.as_ref().is_some_and(|e| e.from == "user")) {
+            let text = entry.as_ref().map_or("", |e| e.text.as_str());
+            let sent = [core::message::sent(dir)];
+            title = crate::title::of(text, &item["parts"], &sent);
+        }
+        if let Some(entry) = entry.filter(|_| stored.is_ok()) {
             stored = insert(&mut q, id, row(entry));
         }
     });

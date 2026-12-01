@@ -246,10 +246,16 @@ function land(id: string, reply: Record<string, any>): void {
   rereadTabs(key);
 }
 
+/** Rust's short title for `entry`'s row; with no words typed, from its paste, files or images. */
+function askTitle(entry: Starting): void {
+  const parts = entry.parts ? ["--parts", entry.parts, "--session", entry.id] : [];
+  ask({ op: "run", args: ["title", entry.text, ...parts] }, (reply) => reply.ok && put(entry.id, { title: reply.title }));
+}
+
 function runStart(entry: Starting): void {
   put(entry.id, { asking: true, unknown: false, error: undefined });
   // Rust's short title, back long before the worktree is made [D186]; asked again if the link took it.
-  if (!entry.title) ask({ op: "run", args: ["title", entry.text] }, (reply) => reply.ok && put(entry.id, { title: reply.title }));
+  if (!entry.title) askTitle(entry);
   const kept = entry.draft === undefined ? undefined : keptOf(entry.draft, entry.cid);
   ask({ op: "run", args: [...entry.args, ...(kept ? draftArgs(kept.draft, kept.rev ?? null) : [])] }, (reply) => land(entry.id, reply));
 }
@@ -274,7 +280,7 @@ async function restore(key: string): Promise<void> {
     const entry: Starting = { id: each.op[1], cid: each.cid, project, text: flagOf(each.op, "--text") ?? plainText(each.draft.parts), parts: flagOf(each.op, "--parts") ?? JSON.stringify(each.draft), title: "", args: each.op, sent: each.at, asking: false, draft: key, error: each.stuck ?? UNCONFIRMED, maybe: each.reached !== false, left: each.left };
     add(entry);
     // Rust's short title is the app's alone, gone with a reload: asked again [D186].
-    ask({ op: "run", args: ["title", entry.text] }, (reply) => reply.ok && put(entry.id, { title: reply.title }));
+    askTitle(entry);
     if (!each.booked) void booked(entry).then((reply) => reply && reply.error !== "disconnected" && land(entry.id, reply));
   }
 }

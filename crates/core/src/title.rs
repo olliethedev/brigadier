@@ -1,5 +1,10 @@
 //! A session's short local title from its first message, the old app's rule [D186].
 
+use crate::message;
+use serde_json::Value;
+use std::fs;
+use std::path::PathBuf;
+
 const TITLE_WORDS: usize = 5;
 const TITLE_CHARS: usize = 36;
 const MAX_NAME_CHARS: usize = 200;
@@ -45,6 +50,37 @@ pub fn from(text: &str) -> String {
         one_line(text, TITLE_CHARS)
     } else {
         title
+    }
+}
+
+/// The title of a session whose first message is `text` with its draft `parts`: its words', else,
+/// with none typed, what it carries: a paste's words, its first file's name, else its images
+/// ("Image", "3 images"). Its files are looked for in `folders` (`attachments/`, a draft's).
+pub fn of(text: &str, parts: &Value, folders: &[PathBuf]) -> String {
+    let title = from(text);
+    if !title.is_empty() {
+        return title;
+    }
+    let file = |id: &str| folders.iter().find_map(|f| message::file_in(f, id));
+    let chips = parts["parts"].as_array().map_or(&[][..], Vec::as_slice);
+    let pasted = (chips.iter().filter(|p| p["kind"] == "paste"))
+        .filter_map(|p| fs::read_to_string(file(p["attachmentId"].as_str()?)?).ok())
+        .map(|words| from(&words))
+        .find(|title| !title.is_empty());
+    let tile = (parts["attachmentIds"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .find_map(file);
+    let images = chips.iter().filter(|p| p["kind"] == "image").count();
+    match (pasted, tile, images) {
+        (Some(title), _, _) => title,
+        (_, Some(path), _) => path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into(),
+        (_, _, 0) => String::new(),
+        (_, _, 1) => "Image".into(),
+        (_, _, n) => format!("{n} images"),
     }
 }
 

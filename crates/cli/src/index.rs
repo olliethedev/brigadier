@@ -30,7 +30,8 @@ use store::{fold_into, reset};
 /// 5: every archive entry with its reference, sender, time and files, for agents' search [D103].
 /// 6: the user's answers to an agent's questions, so older ones are found too [D75].
 /// 7: Brigadier's own lines: what it told the agent, workers' starts and taken results.
-const SCHEMA: i64 = 7;
+/// 8: a first message with no words typed is titled by its paste, file or images.
+const SCHEMA: i64 = 8;
 /// Longer than the watchdog's TERM, wait, KILL, wait (2 s), so it always goes first.
 const SWEEP_AFTER_MS: u64 = 3_000;
 

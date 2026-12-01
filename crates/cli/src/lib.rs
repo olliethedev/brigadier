@@ -86,7 +86,7 @@ pub const USAGE: &str = "usage: brigadier start <id> [--backend B] (B: fake, the
        brigadier host <id> view <n|owner/name#n> [kept] | host <id> files <n|owner/name#n> [kept] | host <id> list | host <id> search <query>... [--kept] [--after <cursor>] | host <id> runs <query>... [--kept] | host <id> run <run> [kept] | host <id> job-log <job> | host <id> rerun <run> <all|failed> | host <id> sides <n|owner/name#n> <path> | host <id> project <owner/name> | host <id> base (<id>: a session or a project)
        brigadier host <id>|@ (@: the Code Review page; ref = host/owner/name#n; (in): --text T, else stdin) view|files <ref> [kept] | search <query>... [--as <login>] (@ only) | scopes (@ only) | users <ref> <text> | stack|generated <ref> | comment <ref> (in) | comment-edit <ref> <node> (in) | comment-delete <ref> <node> | react <ref> <node> <content> on|off | edit <ref> --title T | --body (in) | reply <ref> <thread> (in) | resolve|unresolve <ref> <thread> | viewed|unviewed <ref> <path> | pending <ref> <path> <line> LEFT|RIGHT [<start>] (in) | review <ref> approve|comment|changes (in) | review-discard <ref>
        brigadier host <id>|@ reviewers <ref> add|remove|rerequest <login|org/team>... | merge <ref> squash|merge|rebase --head <sha> | automerge <ref> on <method> | off | close|reopen|draft|ready <ref> | host <session> create [--branch NEW] [--commit] [--title T] [--message M] [--draft] [--base B] [--head H] | attach|detach <ref> | compare <base> <head>
-       brigadier index [--cold] | transcript <id> | thread <id> | title <text>
+       brigadier index [--cold] | transcript <id> | thread <id> | title <text> [--parts P] [--session <id>]
        brigadier awake [off|work|always|lid|lid-setup|lid-seen AT] | storage [build|worktrees|temp|history|browser|programs | free build|left ID]
        brigadier settings [KEY VALUE | chat-layout bubbles|stacked | agent NAME on|off | agent-path NAME PATH | model NAME ID on|off | star NAME ID on|off]
        brigadier models [--session S | --project P | --cwd D] [--fresh] [--all] | set <session> --agent B --model M [--effort E] [--fast] --op OP | set <session> --now --op OP
@@ -357,7 +357,17 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "archive" | "restore" | "delete" | "jobs" | "audit" => sessions::run(data, args),
         // The short title a first message gives its session, for the app's row before Rust's [D186].
         "feedback" => feedback::run(data, args),
-        "title" => Ok(json!({"ok": true, "title": title::from(arg(args, 1)?)})),
+        // A message of no typed words is titled by its files: `--session`'s, or Home's draft's.
+        "title" => {
+            let mut folders = vec![core::message::home(data)];
+            if let Some(id) = flag(args, "--session") {
+                core::check_id(id)?;
+                let dir = core::session_dir(data, id);
+                folders.extend([core::message::sent(&dir), core::message::draft(&dir)]);
+            }
+            let title = title::of(arg(args, 1)?, &parts(args)?, &folders);
+            Ok(json!({"ok": true, "title": title}))
+        }
         "level" => control::level(data, args),
         "overnight" => overnight::run(data, args),
         "answer" => control::answer(data, args),

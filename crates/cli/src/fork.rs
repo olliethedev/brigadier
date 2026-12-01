@@ -53,7 +53,8 @@ pub(crate) fn run_named(data: &Path, args: &[String], name: Option<&str>) -> io:
         let mut first = String::new();
         let _ = core::read(&s.src.dir, |item| {
             if first.is_empty() && item["kind"] == "input" && item["origin"] == "user" {
-                first = title::from(item["text"].as_str().unwrap_or(""));
+                let sent = [core::message::sent(&s.src.dir)];
+                first = title::of(item["text"].as_str().unwrap_or(""), &item["parts"], &sent);
             }
         });
         first
