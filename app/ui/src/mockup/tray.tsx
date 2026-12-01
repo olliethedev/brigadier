@@ -17,6 +17,8 @@ export type Send = "idle" | "sending" | "failed";
 
 /** "1 note", "3 notes". */
 const count = (n: number) => (n === 1 ? "1 note" : `${n} notes`);
+/** "A", "A and B", "A, B and C". */
+const listed = (names: string[]) => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
 /** One note in the tray: its pin's number, variant and words, with ✎ and ✕. */
 function NoteChip({ note, number, onChange, onRemove }: { note: MockupNote; number: number; onChange?: (text: string) => void; onRemove?: () => void }) {
@@ -95,7 +97,6 @@ export function Tray({
   onNewest,
   onEarlier,
   onReal,
-  onReview,
 }: {
   notes: Notes;
   onNotes: (notes: Notes) => void;
@@ -123,7 +124,6 @@ export function Tray({
   onNewest: () => void;
   onEarlier: () => void;
   onReal: () => void;
-  onReview: () => void;
 }) {
   const unsent = noteCount(notes);
   const keys = <Kbd variant="chip">{keysOf("mockup-send")[0]}</Kbd>;
@@ -132,9 +132,6 @@ export function Tray({
     body = (
       <div className={LINE}>
         <span className="min-w-0 flex-1 truncate text-muted-foreground">{built} is built into the app.</span>
-        <Button variant="link-blue" size="inline" onClick={onReview}>
-          Open in Review
-        </Button>
         <Button variant="soft" size="xs" onClick={onReal}>
           Open the real screen
         </Button>
@@ -143,14 +140,15 @@ export function Tray({
   } else if (wiring) {
     body = <span className="text-muted-foreground">{wiring} is picked: the mockup takes no more notes.</span>;
   } else if (confirm) {
-    const gone = confirm.others.length ? ` ${confirm.others.join(" and ")} ${confirm.others.length === 1 ? "is" : "are"} deleted.` : "";
-    const how = stopped ? `Your session wires ${confirm.letter}'s code into the app.` : `Keeps ${confirm.letter}'s code and wires it into the app.`;
+    // "Build B into the app? A and C are dismissed." [flow 30]
+    const gone = confirm.others.length ? `${listed(confirm.others)} ${confirm.others.length === 1 ? "is" : "are"} dismissed.` : "";
+    const how = stopped ? ` Your session builds it, as its worker was stopped.` : "";
     const going = unsent ? ` ${unsent === 1 ? "1 unsent note goes" : `${unsent} unsent notes go`} with it.` : "";
     body = (
       <>
         <div className={LINE}>
-          <b className="shrink-0">Build {confirm.letter} for real?</b>
-          <span className="min-w-0 truncate text-muted-foreground">{how + gone + going}</span>
+          <b className="shrink-0">Build {confirm.letter} into the app?</b>
+          <span className="min-w-0 truncate text-muted-foreground">{(gone + how + going).trim()}</span>
         </div>
         <NoteList notes={notes} onNotes={onNotes} />
         <div className={LINE}>

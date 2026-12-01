@@ -13,7 +13,6 @@ import { showPage } from "../browser/hole";
 import { type BrowserBounds, placePage } from "../browser/layer";
 import { closeBrowserPage, openPage, useBrowserPage, zoomPage } from "../browser/pages";
 import { daemonRun, failure } from "../session/composer";
-import { openReview } from "../panel/open";
 import { CHAT, closeTab, openTab, selectTab, type Tab } from "../shell/tab-store";
 import type { Zoom } from "./frame";
 import { type MockupActions, MockupView } from "./mockup";
@@ -243,7 +242,6 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
     end: () => ending.set(worker),
     askAgain: () => selectTab(owner, CHAT),
     openReal: () => mockup?.real && openTab(owner, "browser", mockup.real),
-    openReview: () => openReview(owner),
   };
   // Ended: its tab closes at once, its worker stops; Open on its row brings its pictures back.
   const end = () => {

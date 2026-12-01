@@ -467,6 +467,8 @@ pub(super) fn pick(data: &Path, wid: &str, letter: &str, notes: &Value) -> io::R
         at,
     });
     (m.draft, m.doing) = (None, None);
+    // The others go, their code with them; their pictures stay to look back at [flow 31].
+    (m.rounds[round - 1].variants.iter_mut()).for_each(|v| v.dismissed |= v.letter != letter);
     settle_cards(&mut m, rounds, &format!("Use {letter}"));
     save(data, &mut m)?;
     if to == wid {

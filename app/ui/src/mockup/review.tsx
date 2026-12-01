@@ -1,0 +1,76 @@
+// A mockup's Review sub-tab [mockup-rebuild D23, D41, D16 flow 35]: the reviewer's own browser tab, 4.18's as it is (its
+// working mark, pointer, Take over and Continue), shown here and nowhere in the strip; above it the review's line, below it
+// each finding as its author triaged it, or why there was no review.
+import { BrowserTab } from "../browser/tab";
+import { BrowserTabIcon } from "../browser/tab-icon";
+import { cx } from "../components/cx";
+import { EmptyState } from "../components/empty-state";
+import { Check, Spinner, X } from "../icons";
+import { useTabs } from "../shell/tab-store";
+import type { Review } from "../../../shared/mockup";
+
+const findings = (n: number) => (n === 1 ? "1 finding" : `${n} findings`);
+
+/** The review's one line: Reviewing · ‹model›, its result, or why there was none. */
+export function reviewWords(review: Review): string {
+  const who = review.reviewer ?? "another company’s agent";
+  switch (review.state) {
+    case "deciding":
+      return "Deciding whether it needs a review…";
+    case "reviewing":
+      return `Reviewing · ${who}`;
+    case "fixing":
+      return `Reviewed by ${who}: ${findings(review.findings)} · being fixed`;
+    case "done":
+      return review.findings ? `Reviewed by ${who}: ${findings(review.findings)}, ${review.fixed} fixed, ${review.rejected} rejected` : `Reviewed by ${who}: no findings`;
+    case "skipped":
+      return `Not reviewed: ${review.why ?? "it wasn’t needed"}`;
+    case "off":
+      return `Review didn’t run: ${review.why ?? "no reviewer was free"}`;
+    case "unfinished":
+      return `Review didn’t finish: ${review.why ?? "its reviewer stopped"}`;
+  }
+}
+
+export const reviewRuns = (review: Review | null | undefined) => Boolean(review && ["deciding", "reviewing", "fixing"].includes(review.state));
+
+/** Its sub-tab's icon: the reviewer's tab's, its working mark, once it has one; a spinner while it runs before that. */
+export function ReviewTabIcon({ review }: { review: Review }) {
+  if (review.page?.id) return <BrowserTabIcon tabId={review.page.id} />;
+  return reviewRuns(review) ? <Spinner className="size-icon-sm shrink-0 animate-spin motion-reduce:animate-none" /> : null;
+}
+
+export function ReviewView({ owner, review, active }: { owner: string; review: Review; active: boolean }) {
+  // The reviewer's tab, as Rust's strip keeps it; a session reusing the mockup has none of its own.
+  const tab = useTabs(owner).tabs.find((each) => each.id === review.page?.id && each.kind === "browser");
+  const runs = reviewRuns(review);
+  return (
+    <div data-slot="mockup-review" className="flex min-h-0 flex-1 flex-col">
+      {tab ? (
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <BrowserTab owner={owner} tab={tab} active={active} />
+        </div>
+      ) : (
+        <EmptyState
+          variant="centered"
+          as="div"
+          title={reviewWords(review)}
+          detail={runs ? `${review.reviewer ?? "The reviewer"} hasn’t opened the screen yet. It shows here as it does.` : review.page ? "Its page is in the lead’s chat." : null}
+          className="min-h-0 flex-1 p-6"
+        />
+      )}
+      {review.items.length > 0 && (
+        <ul aria-label="Findings" className="flex max-h-40 shrink-0 flex-col gap-1 overflow-auto border-t border-divider bg-background px-3 py-2 text-sm">
+          {review.items.map((item, i) => (
+            <li key={i} className="flex min-w-0 items-baseline gap-2">
+              {item.fixed ? <Check className="size-icon-sm shrink-0 text-success" /> : <X className="size-icon-sm shrink-0 text-muted-foreground" />}
+              <span className={cx("shrink-0 text-xs", item.fixed ? "text-success" : "text-muted-foreground")}>{item.fixed ? "Fixed" : "Rejected"}</span>
+              <span className="min-w-0 truncate">{item.text}</span>
+              {item.why && <span className="min-w-0 truncate text-xs text-muted-foreground">{item.why}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

@@ -69,7 +69,8 @@ export type Mockup = {
   pick?: { round: number; letter: string; at: number } | null;
   /** The real screen it was wired into, once it is [D2069]. */
   real?: string | null;
-  review?: { state: string; reviewer: string | null; page: { url: string | null; id: string | null; driver: "agent" | "user" } | null; findings: number; fixed: number; rejected: number } | null;
+  /** The wired-in pick's review, Rust's mirror of its worker's (M6): its state, reviewer, why not, findings as triaged, and the reviewer's tab. */
+  review?: Review | null;
   server?: { url: string | null; alive: boolean } | null;
   /** When it last had news for the user (ms): a round drawn or the pick built [D560]. */
   news: number;
@@ -78,6 +79,21 @@ export type Mockup = {
   cards: { id: string; kind: "offer" | "pick"; round: number | null; session: string; answered: string | null }[];
   /** Written by the tab-group build (a variant worker's record, no rounds): nothing here reads it [D2066]. */
   older?: boolean;
+};
+
+/** `state`: deciding (rule A's quick look), reviewing, fixing (its author's fix turn), done, skipped, off or unfinished (`why`). */
+export type Review = {
+  state: "deciding" | "reviewing" | "fixing" | "done" | "skipped" | "off" | "unfinished";
+  /** The reviewer's model, as its chip names it. */
+  reviewer: string | null;
+  /** The reviewer's session: its browser tab is the Review sub-tab's. */
+  by: string | null;
+  why: string | null;
+  page: { url: string | null; id: string | null; driver: "agent" | "user" } | null;
+  findings: number;
+  fixed: number;
+  rejected: number;
+  items: { text: string; fixed: boolean; why: string | null }[];
 };
 
 /** Rust's reply as a mockup: an older build's record stopped, drawn nothing, said to be from that build. */
@@ -129,7 +145,7 @@ export function statusOf(mockup: Mockup): string | null {
     case "building":
       return mockup.doing ? `${mockup.doing.text.replace(/[.…]+$/, "")}…` : `Building ${status.pick} into the app…`;
     case "reviewing":
-      return "Reviewing…";
+      return mockup.review?.reviewer ? `Reviewing · ${mockup.review.reviewer}` : "Reviewing…";
     case "ready":
       return "Ready · pick one with Use, or leave a note";
     case "starting":

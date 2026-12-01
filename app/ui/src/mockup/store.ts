@@ -1,6 +1,6 @@
 // The mockups the open thread shows, as Rust pushed them with its snapshot and after each write [mockup-rebuild D7]:
 // the tab, its icon, the chat row and the cards all read these, never a poll.
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 
 import type { Mockup } from "../../../shared/mockup";
 
@@ -45,3 +45,13 @@ export const useGone = (wid: string): boolean => useSyncExternalStore(subscribe,
 
 /** Every mockup the open thread shows, by worker: the worker chips word theirs as the tab does. */
 export const useMockups = (): ReadonlyMap<string, Mockup> => useSyncExternalStore(subscribe, () => mockups);
+
+/** The browser tabs that are mockups' Review sub-tabs, never the strip's: their reviewers' and the pages Rust kept as theirs. */
+export function useInMockup(): (tab: { id: string; kind: string; driver?: string }) => boolean {
+  const all = useMockups();
+  return useMemo(() => {
+    const by = new Set([...all.values()].flatMap((m) => (m.review?.by ? [m.review.by] : [])));
+    const pages = new Set([...all.values()].flatMap((m) => (m.review?.page?.id ? [m.review.page.id] : [])));
+    return (tab) => tab.kind === "browser" && (pages.has(tab.id) || by.has(tab.driver ?? ""));
+  }, [all]);
+}
