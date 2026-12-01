@@ -5,7 +5,7 @@ use super::apps::menu_path;
 use super::diff::{Seen, baseline, changes};
 use super::open::own;
 use super::window::{self, roles};
-use super::{BUSY, PAUSE_WAIT, Sess, Words, call, refuse, sent};
+use super::{BUSY, Fail, PAUSE_WAIT, Sess, Words, call, cap, ours, refuse, said, sent};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::thread;
@@ -261,12 +261,25 @@ fn driven(
         wait(data, s, start, here)?;
     }
     (args["pid"], args["window_id"], args["session"]) = (s.pid.into(), s.window.into(), me.into());
-    let done = call(data, tool, args, here);
-    let end = own(data, "action", json!({"kind": "end"}), here)?;
+    // Its answer is awaited even once the turn stops, so the watch outlasts the click or typing.
+    let done = match here() {
+        true => {
+            sent();
+            super::tool(data, tool, args, &|| false)
+        }
+        false => Err(Fail::NotSent("Stopped.".into())),
+    };
+    // Unanswered, it may land after any watch: the helper and its driver go, as for a stuck capture.
+    if matches!(done, Err(Fail::Unknown)) {
+        crate::computer::stop_helper();
+        return Err(said(Fail::Unknown));
+    }
+    let end = own(data, "action", json!({"kind": "end"}), &|| true)?;
     if let Some(note) = end["foreground"].as_str() {
         return Err(refuse(&format!("{line}: {note}")));
     }
-    if done?["effect"] == "refused" {
+    let done = done.map_err(said)?.map_err(|e| refuse(&cap(&ours(&e))))?;
+    if done["effect"] == "refused" {
         return Err(refuse(&format!(
             "{line}: the app refused it in the background. Ask the user."
         )));
