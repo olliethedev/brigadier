@@ -241,7 +241,6 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
     saw: (letter, round) => void daemonRun(["mockup", worker, "saw", owner, String(round), letter]),
     end: () => ending.set(worker),
     askAgain: () => selectTab(owner, CHAT),
-    openReal: () => mockup?.real && openTab(owner, "browser", mockup.real),
   };
   // Ended: its tab closes at once, its worker stops; Open on its row brings its pictures back.
   const end = () => {

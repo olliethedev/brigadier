@@ -1,6 +1,6 @@
 // A mockup's tab [mockup-rebuild D13, D16 flow 10–15]: its sub-tab bar, the strip's own TabBar, All · A · B · C; one line
 // with the feature, what its worker does and the rounds; All as Brigadier's pictures, a variant's sub-tab as its live page
-// at full size with Point · Try, Fit, More like this and Use this; the notes tray; once picked, B · Real · Review [flow 33].
+// at full size with Point · Try, Fit, More like this and Use this; the notes tray; once picked, All · B · Review [mockup-rebuild D47–D49].
 import { type PointerEvent as ReactPointerEvent, useEffect, useEffectEvent, useState } from "react";
 
 import { ZOOM_LEAST, ZOOM_MOST } from "../browser/keys";
@@ -57,7 +57,6 @@ export type MockupActions = {
   /** End mockup, asked first. */
   end: () => void;
   askAgain: () => void;
-  openReal: () => void;
 };
 
 export function MockupView({
@@ -101,7 +100,7 @@ export function MockupView({
       setHeld(true);
     }
   }
-  // Picked, the pick's round shows: B · Real · Review.
+  // Picked, the pick's round shows: All · B · Review.
   const shownRound = Math.min(pinned ?? (mockup?.pick ? mockup.pick.round - 1 : ready), newest);
   const [view, setView] = useState("all");
   const [mode, setMode] = useState<Mode>("point");
@@ -125,16 +124,16 @@ export function MockupView({
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const [closing, setClosing] = useState<string | null>(null);
   const variants = mockup && round ? slots(mockup, round).filter((v) => !v.dismissed && !dismissed.has(`${shownRound}:${v.letter}`)) : [];
-  // The pick's round, once picked: All, the pick, Real, and Review once its review is in the record [mockup-rebuild D47].
+  // The pick's round, once picked: All, the pick, and Review once its review is in the record [mockup-rebuild D47, D48].
   const built = Boolean(mockup?.pick && shownRound === mockup.pick.round - 1);
-  const subs = built ? ["all", mockup!.pick!.letter, "real", ...(mockup!.review ? ["review"] : [])] : ["all", ...variants.map((v) => v.letter)];
-  // A sub-tab gone, or another round shown without it: All, or Real after a pick, is in front.
-  if (mockup && !subs.includes(view)) setView(built ? "real" : "all");
+  const subs = built ? ["all", mockup!.pick!.letter, ...(mockup!.review ? ["review"] : [])] : ["all", ...variants.map((v) => v.letter)];
+  // A sub-tab gone, or another round shown without it: All is in front.
+  if (mockup && !subs.includes(view)) setView("all");
   // An older round only shows, its sent notes with it; one held for unsent notes still takes them.
   const older = shownRound < ready && !held;
   const working = Boolean(mockup && !mockup.real && !mockup.pick && !older);
-  const takes = working && !confirm;
-  // Picked: only the pick shows, the others' pages gone with their code.
+  // The pick still takes notes, before and after it's built: Point is its mockup, Try the real one [mockup-rebuild D49].
+  const takes = Boolean(mockup && !older) && !confirm;
   const shown = view === "all" ? variants : variants.filter((v) => v.letter === view);
   // A note typed with one variant in view is that variant's.
   const only = !mockup?.pick && view !== "all" && variants.length > 1 ? view : undefined;
@@ -150,8 +149,8 @@ export function MockupView({
   const build = () => {
     if (!confirm) return;
     actions.use(confirm, shownRound + 1, only);
+    setView(confirm);
     setConfirm(null);
-    setView("real");
   };
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     const typing = event.target instanceof HTMLElement && event.target.closest("input, textarea, [contenteditable]");
@@ -160,7 +159,7 @@ export function MockupView({
     if (matches(event, "mockup-send")) {
       event.preventDefault();
       if (confirm) build();
-      else if (working && !stopped(mockup) && noteCount(notes) && send !== "sending") actions.send(shownRound + 1, { only });
+      else if (takes && !stopped(mockup) && noteCount(notes) && send !== "sending") actions.send(shownRound + 1, { only });
     } else if (event.key === " " && !typing && !control) {
       event.preventDefault();
       setSpace(true);
@@ -267,26 +266,17 @@ export function MockupView({
   const drawnCount = variants.filter(drawn).length;
   const hint = picking ? "Pick one with Use this, or click anything to leave a note." : !drawingNow(mockup, round) ? "Click anything to comment on it." : drawnCount ? `You can comment on ${variants.filter(drawn).map((v) => v.letter).join(", ")} now. Comments wait until you send them.` : null;
   const front = view === "all" ? undefined : shown[0];
-  // The pick's fixture page runs live while it is built; once built its code goes, and its picture stays [flow 33].
-  const pickShown = pickedVariant && (mockup.status.kind === "building" ? pickedVariant : { ...pickedVariant, url: null });
-  const columns =
-    view === "real" && pickShown
-      ? [
-          { variant: pickShown, label: `${picked} · Mockup`, why: `Round ${pickedRound}`, n: pickedRound },
-          { variant: { letter: "Real", name: "Real", url: mockup.real ?? null, state: mockup.real ? ("ready" as const) : ("waiting" as const) }, label: `${picked} · Real`, why: mockup.real?.replace(/^https?:\/\//, "") ?? "Not shown yet: its worker builds it", n: 0 },
-        ]
-      : front ? [{ variant: built && pickShown ? pickShown : front, label: front.name ? `${front.letter} · ${front.name}` : front.letter, why: front.why, n: shownRound + 1 }] : [];
+  const columns = front ? [{ variant: front, label: front.name ? `${front.letter} · ${front.name}` : front.letter, why: front.why, n: shownRound + 1 }] : [];
   // The newest round's, before a pick, take ✕; dismissing the last one asks to end the mockup instead [flow 26, 27].
   const closable = shownRound === newest && !older && !picked && !mockup.real;
   const asked = variants.find((v) => v.letter === closing);
   const lastOne = variants.length === 1;
   const useThis = front && working && mockup.status.kind !== "building" && drawn(front);
   const pickName = pickedVariant?.name ? `${picked} · ${pickedVariant.name}` : (picked ?? "");
-  // Picked: All · B · Real · Review, none with ✕ [mockup-rebuild D26, D47].
+  // Picked: All · B · Review, none with ✕; B spins while it's built [mockup-rebuild D26, D47, D48].
   const builtTabs = [
     { id: "all", name: "All", icon: <Grid className="size-icon-sm shrink-0" />, closable: false },
-    { id: picked ?? "", name: pickName, icon: null, closable: false },
-    { id: "real", name: "Real", icon: busy(mockup) && mockup.status.kind === "building" ? <MockupTabIcon busy failed={false} unread={false} /> : null, closable: false },
+    { id: picked ?? "", name: pickName, icon: mockup.status.kind === "building" ? <MockupTabIcon busy failed={false} unread={false} /> : null, closable: false },
     ...(mockup.review ? [{ id: "review", name: "Review", icon: <ReviewTabIcon review={mockup.review} />, closable: false }] : []),
   ];
   return (
@@ -332,13 +322,12 @@ export function MockupView({
           </Button>
         )}
         <span className="flex-1" />
-        {view === "real" && <ZoomMenu zoom={zoom} onChange={zoomTo} />}
         {stopped(mockup) && (
           <Button variant="outline" size="xs" onClick={actions.askAgain}>
             Ask again
           </Button>
         )}
-        {front && !picked && (
+        {front && (
           <>
             <Segmented label="Point or try" value={mode} options={MODES} onChange={setMode} />
             <ZoomMenu zoom={zoom} onChange={zoomTo} />
@@ -366,7 +355,7 @@ export function MockupView({
               <VariantColumn
                 // A new page or round starts the frame afresh, its screenshot fallback off.
                 key={`${shownRound}:${variant.letter}:${variant.url ?? variant.shot ?? ""}`}
-                bare={view !== "real"}
+                bare
                 variant={variant}
                 label={label}
                 why={why}
@@ -374,7 +363,7 @@ export function MockupView({
                 load={loads[variant.letter]}
                 zoom={zoom}
                 page={(key, url, zoom) => page(key, url, zoom, n)}
-                notes={picked ? [] : pins}
+                notes={pins}
                 pointing={takes && mode === "point"}
                 onNotes={takes && !older && send !== "sending" ? changePins : undefined}
                 use={null}
@@ -388,7 +377,8 @@ export function MockupView({
           </div>
         </div>
       )}
-      <Tray
+      {/* Review is the reviewer's real screen: notes are B's [mockup-rebuild D49]. */}
+      {view !== "review" && <Tray
         notes={notes}
         onNotes={note}
         send={send}
@@ -397,8 +387,6 @@ export function MockupView({
         confirm={confirm ? { letter: confirm, others: variants.filter((v) => v.letter !== confirm && drawn(v)).map((v) => v.letter) } : null}
         stopped={stopped(mockup) || mockup.status.kind === "ended"}
         older={older ? shownRound + 1 : null}
-        built={mockup.real ? picked : null}
-        wiring={mockup.real ? null : picked}
         answered={ready > 0 && shownRound === ready ? (mockup.rounds[ready - 1]?.sent.length ?? 0) : 0}
         only={only ?? null}
         onSend={() => actions.send(shownRound + 1, { only })}
@@ -406,8 +394,7 @@ export function MockupView({
         onCancel={() => setConfirm(null)}
         onNewest={showNewest}
         onEarlier={() => { setPinned(ready - 1); setHeld(false); }}
-        onReal={actions.openReal}
-      />
+      />}
       <ConfirmDialog
         open={Boolean(asked)}
         onOpenChange={(open) => !open && setClosing(null)}

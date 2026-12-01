@@ -1,6 +1,6 @@
 // The tray under the frames, always there [D2055]: every unsent note with its variant and a ✕ each, the
 // note for all variants (proposed, w13), Send ⌘↩ with Retry on a failure, Use's confirm, and what a stopped worker,
-// an older round or the built pick leaves to do.
+// or an older round leaves to do.
 import { type ReactNode, useState } from "react";
 
 import { Button } from "../components/button";
@@ -88,15 +88,12 @@ export function Tray({
   confirm,
   stopped,
   older,
-  built,
-  wiring,
   answered,
   onSend,
   onBuild,
   onCancel,
   onNewest,
   onEarlier,
-  onReal,
 }: {
   notes: Notes;
   onNotes: (notes: Notes) => void;
@@ -112,10 +109,6 @@ export function Tray({
   stopped: boolean;
   /** An older round shown, read-only: its number. */
   older: number | null;
-  /** The picked variant, once built into the app. */
-  built: string | null;
-  /** The picked variant before it's built in: the worker takes no more notes. */
-  wiring: string | null;
   /** How many notes the newest round took up, from the round before. */
   answered: number;
   onSend: () => void;
@@ -123,23 +116,11 @@ export function Tray({
   onCancel: () => void;
   onNewest: () => void;
   onEarlier: () => void;
-  onReal: () => void;
 }) {
   const unsent = noteCount(notes);
   const keys = <Kbd variant="chip">{keysOf("mockup-send")[0]}</Kbd>;
   let body: ReactNode;
-  if (built) {
-    body = (
-      <div className={LINE}>
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">{built} is built into the app.</span>
-        <Button variant="soft" size="xs" onClick={onReal}>
-          Open the real screen
-        </Button>
-      </div>
-    );
-  } else if (wiring) {
-    body = <span className="text-muted-foreground">{wiring} is picked: the mockup takes no more notes.</span>;
-  } else if (confirm) {
+  if (confirm) {
     // "Build B into the app? A and C are dismissed." [flow 30]
     const gone = confirm.others.length ? `${listed(confirm.others)} ${confirm.others.length === 1 ? "is" : "are"} dismissed.` : "";
     const how = stopped ? ` Your session builds it, as its worker was stopped.` : "";
