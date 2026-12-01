@@ -254,20 +254,24 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
             .join(", ")
     };
     let (passed, failed) = (of(record::Variant::drawn), of(record::Variant::over));
+    // A round made by notes draws the variants still in the bar, not the count first asked for.
+    let k = (m.rounds[round - 1].variants.iter())
+        .filter(|v| v.drawn())
+        .count();
     let n = match failed.as_str() {
-        "" if m.count == 1 => "its variant, checked by Brigadier".to_string(),
-        "" => format!("all {} variants, each checked by Brigadier", m.count),
+        "" if k == 1 => "its variant, checked by Brigadier".to_string(),
+        "" => format!("all {k} variants, each checked by Brigadier"),
         f => format!("{passed}, checked by Brigadier ({f} failed its check for good)"),
     };
     let text = format!(
-        "Your mockup worker {} ({me}) drew {n} of round {round}: the user picks one with Use, on the card in your chat or in its tab, or sends notes for another round. Nothing for you to do; the pick goes to that worker, and its result comes to you once it's built. `brigadier mockup status --json` shows it.",
+        "Your mockup worker {} ({me}) drew {n} of round {round}: the user picks one with Use, on the card in your chat or in its tab, or sends notes for another round. Yours is only what the user says in your chat: a pick, with `brigadier mockup --use <letter>`, a change to draw first (\"B, but with A's header\"), with `brigadier mockup --note \"<their words>\"`, never built by you. The pick goes to that worker, and its result comes to you once it's built. `brigadier mockup status --json` shows it.",
         l.title
     );
     let new = workers::told_notice(data, &l.parent, me, &format!("mockup-ready-{round}"), &text);
     // Each round drawn gets its row in the lead's chat [mockup-rebuild D46].
     if matches!(new, Ok(true)) {
         let note = json!({"event": "mockup", "phase": "ready", "id": me, "count": m.count, "ready": round});
-        let _ = owner::call(data, &l.parent, json!({"op": "note", "data": note}));
+        m.unsent.push(note);
     }
     let asked = m.rounds[round - 1].asked;
     let id = format!("{PICK}{me}-{round}");
