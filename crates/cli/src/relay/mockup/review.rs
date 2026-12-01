@@ -14,6 +14,14 @@ pub(crate) fn mirror(data: &Path, wid: &str, l: &workers::Link) {
         return;
     }
     let r = &l.review;
+    // An asked review's end is the record's own (`asked`): its worker's mark stays "agent".
+    let ended = |m: Mockup| {
+        m.review
+            .is_some_and(|w| matches!(w.state.as_str(), "done" | "off"))
+    };
+    if r["state"] == "agent" && state(data, wid).is_some_and(ended) {
+        return;
+    }
     let line = r["line"].as_str().unwrap_or("");
     let state = match r["state"].as_str() {
         None => "skipped",
@@ -96,6 +104,25 @@ pub(crate) fn unswitched(data: &Path, wid: &str, l: &workers::Link, how: &str) {
             ..Review::default()
         });
     }
+}
+
+/// A review the lead asked for with `--reviewing`, the switch off, ended: what it found, or why it
+/// didn't finish, on mockup worker `of`'s record, as the switch's own would be.
+pub(crate) fn asked(data: &Path, of: &str, rid: &str, findings: Option<u64>, why: Option<&str>) {
+    let mine = |r: &Review| r.by.as_deref() == Some(rid) && r.state == "reviewing";
+    if !state(data, of)
+        .and_then(|m| m.review)
+        .is_some_and(|r| mine(&r))
+    {
+        return;
+    }
+    write(data, of, |was| Review {
+        state: if why.is_some() { "off" } else { "done" }.into(),
+        why: why.map(|w| format!("{w}.")),
+        findings: findings.unwrap_or(0) as usize,
+        waits: None,
+        ..was.cloned().unwrap_or_default()
+    });
 }
 
 /// The record's review, from what it was; saved only when it changed, and only after a pick.

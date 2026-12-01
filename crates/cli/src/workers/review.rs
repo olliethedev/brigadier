@@ -359,10 +359,10 @@ fn own(data: &Path, l: &Link, wid: &str, turn: &str, findings: Option<u64>, why:
     if !super::outcomes(data, into).iter().any(same) {
         note(data, into, &r, [findings, None, None], why);
     }
+    crate::relay::mockup::asked(data, of, wid, findings, why);
 }
 
-/// A reviewer heard again finished: its review ran after all. Noted before its result is written,
-/// so a kill between them never loses it.
+/// A reviewer heard again finished: it ran after all; noted before its result, so a kill never loses it.
 pub(super) fn ran(data: &Path, l: &Link, wid: &str, turn: &str, end: u64) {
     if l.review["of"].is_string() {
         let findings = last_by(data, wid, turn, end).and_then(|t| count(&t, "findings:"));
