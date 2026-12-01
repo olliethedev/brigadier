@@ -119,7 +119,7 @@ export function statusOf(mockup: Mockup): string | null {
   const status = mockup.status;
   const picked = mockup.pick?.letter;
   // While a variant is missing, the record says which, not the worker's own line.
-  const missing = last ? last.variants.filter((v) => !drawn(v) && !over(v)).map((v) => v.letter) : [];
+  const missing = last ? last.variants.filter((v) => !drawn(v) && !over(v) && v.state !== "dropped").map((v) => v.letter) : [];
   if (mockup.older) return "From an older build";
   switch (status.kind) {
     case "built":
