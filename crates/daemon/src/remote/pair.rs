@@ -121,9 +121,9 @@ fn answer(s: &mut State, allow: bool) -> Value {
     let _ = Hkdf::<Sha256>::new(None, &h).expand(b"brigadier/device/v1", &mut out);
     let record = json!({"id": device, "name": info["name"], "model": info["model"], "os": info["os"],
         "u": info["u"], "psk": B64.encode(out), "paired": now_ms(), "seen": now_ms()});
-    let mut first = false;
+    // No list yet: no phone was ever paired here. Revoking the last one leaves an empty list.
+    let first = !s.data.join("remote/devices.json").exists();
     let saved = devices::list(&s.data).and_then(|mut all| {
-        first = all.is_empty();
         all.retain(|d| d["id"] != device);
         all.push(record);
         devices::save(&s.data, &all)
@@ -132,7 +132,7 @@ fn answer(s: &mut State, allow: bool) -> Value {
         link::close(s, id);
         return json!({"ok": false, "error": e.to_string()});
     }
-    // The first phone starts with Notifications and Keep awake on; a later one keeps what was chosen.
+    // The first phone starts with Notifications and Keep awake on; later ones keep what was chosen.
     if first {
         for file in ["remote/push", "remote-awake"] {
             if let Err(e) = brigadier_core::write_atomic(&s.data.join(file), b"on") {
