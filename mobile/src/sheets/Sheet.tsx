@@ -2,54 +2,66 @@
 // sheet: its title and line, what it shows scrolling under them, its buttons at the end, ✕ in the corner. And a menu
 // (components/menu.tsx) as a bottom sheet: the desktop's menu surface, its rows a finger tall. Both see-through over a
 // blur, as the desktop's [D109].
+import { BottomSheet, Group, Host, RNHostView } from "@expo/ui/swift-ui";
+import { presentationDetents, presentationDragIndicator } from "@expo/ui/swift-ui/modifiers";
 import { BlurView } from "expo-blur";
+import { SymbolView } from "expo-symbols";
 import { type ReactNode, useEffect, useState } from "react";
-import { AccessibilityInfo, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { X } from "../../../app/ui/src/icons";
-import { color, fontWeight, opacity, radius, shadow, space, spacing, text, touch } from "../theme";
+import { color, opacity, radius, space, spacing, text, touch } from "../theme";
+
+/**
+ * iOS's own sheet (SwiftUI's, glass on iOS 26): a grabber, half or full height, dragged down to close. Closing waits
+ * for its slide down before `onClose`, so what opens next isn't run over. `fit`: as tall as what it holds.
+ */
+function Native({ onClose, fit, children }: { onClose: () => void; fit?: boolean; children: ReactNode }) {
+  const [shown, setShown] = useState(true);
+  return (
+    <Host style={st.host} pointerEvents="none">
+      <BottomSheet isPresented={shown} onIsPresentedChange={setShown} onDismiss={onClose} fitToContents={fit}>
+        <Group modifiers={[...(fit ? [] : [presentationDetents(["medium", "large"])]), presentationDragIndicator("visible")]}>
+          <RNHostView matchContents={fit ? { vertical: true } : false}>
+            <View style={fit ? undefined : { flex: 1 }}>{children}</View>
+          </RNHostView>
+        </Group>
+      </BottomSheet>
+    </Host>
+  );
+}
 
 export function Sheet({ title, description, footer, onClose, children }: { title: string; description?: ReactNode; /** The dialog's footer: Cancel and its action. */ footer?: ReactNode; onClose: () => void; children?: ReactNode }) {
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable accessibilityLabel="Close" style={[StyleSheet.absoluteFill, st.backdrop]} onPress={onClose} />
-      <KeyboardAvoidingView behavior="padding" style={st.sheetArea} pointerEvents="box-none">
-        <SafeAreaView edges={["bottom"]} style={st.dialog}>
-          <Blur />
-          <ScrollView style={st.page} contentContainerStyle={st.card} keyboardShouldPersistTaps="handled">
-            <View style={st.header}>
-              <Text style={st.title}>{title}</Text>
-              {description ? <Text style={st.description}>{description}</Text> : null}
-            </View>
-            {children}
-            {footer ? <View style={st.footer}>{footer}</View> : null}
-          </ScrollView>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={({ pressed }) => [st.close, { opacity: pressed ? 1 : opacity.dialogClose }]}>
-            <X className="size-icon-md text-foreground" />
-          </Pressable>
-        </SafeAreaView>
-      </KeyboardAvoidingView>
-    </Modal>
+    <Native onClose={onClose}>
+      <ScrollView style={st.page} contentContainerStyle={st.card} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+        <View style={st.header}>
+          <Text style={st.title}>{title}</Text>
+          {description ? <Text style={st.description}>{description}</Text> : null}
+        </View>
+        {children}
+        {footer ? <View style={st.footer}>{footer}</View> : null}
+      </ScrollView>
+      <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={({ pressed }) => [st.close, { opacity: pressed ? opacity.dialogClose : 1 }]}>
+        <SymbolView name="xmark" size={15} weight="semibold" tintColor={color.mutedForeground} />
+      </Pressable>
+    </Native>
   );
 }
 
 /**
- * A menu from the bottom: the desktop's DropdownMenuContent over the dimmed thread; a tap outside closes it.
+ * A menu from the bottom: iOS's sheet, as tall as its rows; dragged down or a row picked closes it.
  * `onDismiss`: it has gone (`visible` false), so a sheet may open in its place.
  */
 export function MenuSheet({ visible = true, onClose, onDismiss, children }: { visible?: boolean; onClose: () => void; onDismiss?: () => void; children: ReactNode }) {
-  const { height } = useWindowDimensions();
+  const [gone, setGone] = useState(!visible);
+  useEffect(() => {
+    if (visible) setGone(false);
+  }, [visible]);
+  if (gone) return null;
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} onDismiss={onDismiss}>
-      <Pressable accessibilityLabel="Close" style={[StyleSheet.absoluteFill, st.backdrop]} onPress={onClose} />
-      <SafeAreaView edges={["bottom"]} style={st.menuArea} pointerEvents="box-none">
-        {/* A long one (the rewind list at a large text size) scrolls rather than leaving rows off screen. */}
-        <ScrollView style={[st.menu, { maxHeight: height * 0.7 }]} contentContainerStyle={st.menuIn} bounces={false}>
-          <Blur />
-          {children}
-        </ScrollView>
-      </SafeAreaView>
-    </Modal>
+    <Native fit onClose={() => (setGone(true), visible ? onClose() : onDismiss?.())}>
+      <SafeAreaView edges={["bottom"]} style={st.menuIn}>{visible ? children : null}</SafeAreaView>
+    </Native>
   );
 }
 
@@ -113,39 +125,32 @@ export function Line({ icon, end, onPress, label, children }: { icon?: ReactNode
   );
 }
 
-// The ✕ a finger's size round the desktop's 16 at end-4 top-4.
-const CLOSE_AT = space(4) - (touch - spacing.iconMd) / 2;
-
 export const st = StyleSheet.create({
   // The desktop's dialog-card from the bottom, as tall as it needs: rounded-sheet, shadow-material, bg-material over a blur.
-  sheetArea: { flex: 1, justifyContent: "flex-end", padding: space(2) },
-  dialog: { maxHeight: "92%", borderRadius: radius.sheet, backgroundColor: color.material, boxShadow: shadow.material, overflow: "hidden" },
-  page: { flexGrow: 0 },
-  card: { padding: space(5), gap: space(4) },
-  header: { gap: space(2), paddingEnd: touch },
-  title: { ...text.base, lineHeight: text.base.fontSize, fontWeight: fontWeight.medium, color: color.foreground },
-  description: { ...text.sm, color: color.mutedForeground },
+  host: { position: "absolute", width: 0, height: 0 },
+  page: { flex: 1 },
+  card: { paddingHorizontal: 20, paddingTop: 24, paddingBottom: 32, gap: 16 },
+  header: { gap: 6, paddingHorizontal: touch, alignItems: "center" },
+  title: { fontSize: 17, fontWeight: "600", color: color.foreground, textAlign: "center" },
+  description: { fontSize: 15, color: color.mutedForeground, textAlign: "center" },
   footer: { flexDirection: "row", justifyContent: "flex-end", gap: space(2) },
-  close: { position: "absolute", top: CLOSE_AT, end: CLOSE_AT, width: touch, height: touch, alignItems: "center", justifyContent: "center" },
+  close: { position: "absolute", top: 14, end: 14, width: 32, height: 32, borderRadius: 16, backgroundColor: color.fill, alignItems: "center", justifyContent: "center" },
   // What a dialog's parts show: a section's heading, its lines, a note, a red line, blue words that act.
-  heading: { ...text.sm, fontWeight: fontWeight.medium, color: color.foreground },
-  body: { ...text.sm, color: color.foreground },
-  muted: { ...text.sm, color: color.mutedForeground },
-  note: { ...text.xs, color: color.mutedForeground },
-  error: { ...text.xs, color: color.destructive },
-  link: { ...text.sm, color: color.link },
+  heading: { fontSize: 15, fontWeight: "600", color: color.foreground },
+  body: { fontSize: 15, color: color.foreground },
+  muted: { fontSize: 15, color: color.mutedForeground },
+  note: { fontSize: 13, color: color.mutedForeground },
+  error: { fontSize: 13, color: color.destructive },
+  link: { fontSize: 15, color: color.link },
   backdrop: { backgroundColor: color.dialogBackdrop },
-  menuArea: { flex: 1, justifyContent: "flex-end", padding: space(2) },
-  // bg-menu over a blur.
-  menu: { flexGrow: 0, borderRadius: radius.menu, backgroundColor: color.menu, boxShadow: shadow.overlay },
-  menuIn: { padding: space(1) },
-  item: { flexDirection: "row", alignItems: "center", gap: space(2), minHeight: touch, paddingHorizontal: space(2), borderRadius: radius.menuItem },
+  menuIn: { paddingHorizontal: 12, paddingTop: 28, paddingBottom: 8 },
+  item: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48, paddingHorizontal: 12, borderRadius: 12 },
   icon: { width: spacing.iconMd, alignItems: "center", justifyContent: "center" },
-  itemText: { ...text.label, color: color.foreground, flex: 1 },
-  hint: { ...text.xs, color: color.mutedForeground, flexShrink: 1 },
-  label: { ...text.sm, color: color.mutedForeground, paddingVertical: space(1.5), paddingHorizontal: space(2) },
-  line: { flexDirection: "row", alignItems: "center", gap: space(2), minHeight: touch, paddingHorizontal: space(2), borderRadius: radius.sm },
+  itemText: { fontSize: 17, color: color.foreground, flex: 1 },
+  hint: { fontSize: 13, color: color.mutedForeground, flexShrink: 1 },
+  label: { fontSize: 13, color: color.mutedForeground, paddingVertical: 6, paddingHorizontal: 12 },
+  line: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: touch, paddingHorizontal: 12, borderRadius: 12 },
   slot: { minWidth: space(5), alignItems: "center", justifyContent: "center" },
-  lineText: { ...text.label, color: color.foreground },
+  lineText: { fontSize: 17, color: color.foreground },
   separator: { height: 1, marginHorizontal: space(1), marginVertical: space(1), backgroundColor: color.border },
 });
