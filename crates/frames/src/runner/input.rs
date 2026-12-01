@@ -9,9 +9,12 @@ use std::sync::atomic::Ordering;
 #[cfg(windows)]
 use std::time::{Duration, Instant};
 
-/// How long an interrupt's placing may take: its caller waits 3 s for the whole input (owner.rs).
+/// How long an interrupt's placing may take, and its second look after one that may have left one
+/// out (a read Cygwin left hanging): its caller waits 3 s for the whole input (owner.rs).
 #[cfg(windows)]
 const PLACE_BY: Duration = Duration::from_millis(1500);
+#[cfg(windows)]
+const PLACE_AGAIN: Duration = Duration::from_millis(500);
 
 impl Runner {
     /// Logs the input durably before anything reaches the agent. Some(reply) means stop here: a
@@ -88,7 +91,10 @@ impl Runner {
         // An agent's stop ends its tool's shell, and what Git's shell started outside the jobs can
         // go back only while that shell lives: it goes first, or the caller's kill does [D179].
         #[cfg(windows)]
-        if req["control"]["kind"] == "interrupt" && !self.placed(Some(Instant::now() + PLACE_BY)) {
+        if req["control"]["kind"] == "interrupt" && {
+            let by = Instant::now() + PLACE_BY;
+            !(self.placed(Some(by)) || self.placed(Some(by + PLACE_AGAIN)))
+        } {
             return fail("unplaced");
         }
         let _op = self.op.lock().unwrap();

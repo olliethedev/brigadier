@@ -68,15 +68,22 @@ pub fn place(dir: &Path, min_us: u64, by: Option<Instant>) -> (Vec<(i32, u64)>, 
     state.placed.retain(|p| live.contains(&(p.0, p.1)));
     let mut installs: Vec<PathBuf> = vec![];
     let mut waiting: Vec<(Proc, bool)> = vec![];
+    // What goes back is led by a live Cygwin process in a job of ours. With none, an unmarked
+    // Cygwin one out is at most detached work: the look each second leaves it until the hosts that
+    // have one have put theirs back, or every host would read at each Git's shell's program.
+    let leaderless = min_us > 0 && !held.iter().any(|m| cygwin(*m as i32).is_some());
     for p in &all {
-        let young = procs::age_us(p.start_us) < min_us;
-        if p.pgid != 0 || young || state.done.contains(&(p.pid, p.start_us)) {
+        let age = procs::age_us(p.start_us);
+        if p.pgid != 0 || age < min_us || state.done.contains(&(p.pid, p.start_us)) {
             continue;
         }
         // What a tool's Cygwin starts leaves every job, and another host's read runs in its sealed
         // job: one in a job is no reason to read, or each host's read would set off the others'.
         let bin = cygwin(p.pid).filter(|_| !in_job(p.pid as u32));
         let marked = marked(p.pid, dir);
+        if leaderless && bin.is_some() && !marked && age < LEADERLESS_US {
+            continue;
+        }
         // Where it runs from and its mark are there from the start: one look decides it for good.
         state.done.insert((p.pid, p.start_us));
         if bin.is_some() || marked {
@@ -168,6 +175,10 @@ pub fn place(dir: &Path, min_us: u64, by: Option<Instant>) -> (Vec<(i32, u64)>, 
         .collect();
     (detached, !failed && refused.is_empty())
 }
+
+/// How old an unmarked Cygwin process out must be for a host with no Cygwin process of its own to
+/// look at it each second (proposed).
+const LEADERLESS_US: u64 = 5_000_000;
 
 /// How long one read of an install's processes may take.
 const READ_WAIT: Duration = Duration::from_secs(2);
