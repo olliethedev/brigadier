@@ -87,7 +87,7 @@ export const st = StyleSheet.create({
   icon: { alignSelf: "center" },
   // Head as iOS's own setup screens [D4]: a 28 pt bold title over 17 pt grey words, 8 apart.
   head: { gap: space(2) },
-  title: { fontSize: 28, lineHeight: 34, fontWeight: fontWeight.bold, color: color.foreground, textAlign: "center" },
+  title: { fontSize: 28, lineHeight: 34, fontWeight: "700", color: color.foreground, textAlign: "center" },
   line: { fontSize: 17, lineHeight: 22, color: color.mutedForeground, textAlign: "center" },
   // A warning over what the step shows (text-label text-warning).
   warning: { ...text.label, color: color.warning, textAlign: "center" },
