@@ -227,7 +227,7 @@ fn ask(
 enum Settled {
     /// And what became of it.
     Done(&'static str),
-    /// Nothing went yet: its turn only starts, or the drain sends it next. Tried again.
+    /// Nothing went yet: its turn only starts. Tried again.
     Again,
     /// Other work began since it was judged: judged again, against that.
     Moved,
@@ -265,8 +265,10 @@ fn settle(data: &Path, id: &str, qid: &str, verdict: Option<&Verdict>) -> std::i
             if moved {
                 return Ok(Settled::Moved);
             }
+            // Its `fits` sends it as the block's next turn: no try holds the queue's lock meanwhile.
             if held {
-                return Ok(Settled::Again);
+                item.deciding = false;
+                return Ok(Settled::Done("fits: the drain sends it next"));
             }
             let (text, parts) = (item.text.clone(), item.parts.clone());
             let spec = core::load(data, id)?;
