@@ -72,14 +72,17 @@ pub fn place(dir: &Path, min_us: u64, by: Option<Instant>) -> (Vec<(i32, u64)>, 
     // Cygwin one out is at most detached work: the look each second leaves it until the hosts that
     // have one have put theirs back, or every host would read at each Git's shell's program.
     let leaderless = min_us > 0 && !held.iter().any(|m| cygwin(*m as i32).is_some());
+    let mut hosted = None;
     for p in &all {
         let age = procs::age_us(p.start_us);
         if p.pgid != 0 || age < min_us || state.done.contains(&(p.pid, p.start_us)) {
             continue;
         }
-        // What a tool's Cygwin starts leaves every job, and another host's read runs in its sealed
-        // job: one in a job is no reason to read, or each host's read would set off the others'.
-        let bin = cygwin(p.pid).filter(|_| !in_job(p.pid as u32));
+        // What a tool's Cygwin starts leaves every host's job (an outer job that forbids leaving
+        // keeps it), and another host's read runs in that host's job: one in a host's job is no
+        // reason to read, or each host's read would set off the others'.
+        let me = p.pid as u32;
+        let bin = cygwin(p.pid).filter(|_| !hosted.get_or_insert_with(in_hosts).contains(&me));
         let marked = marked(p.pid, dir);
         if leaderless && bin.is_some() && !marked && age < LEADERLESS_US {
             continue;
@@ -213,15 +216,12 @@ fn cygwin(pid: i32) -> Option<PathBuf> {
         .then_some(bin)
 }
 
-/// Whether the process is in any job at all.
-fn in_job(pid: u32) -> bool {
-    use windows_sys::Win32::System::{
-        JobObjects::IsProcessInJob, Threading::PROCESS_QUERY_LIMITED_INFORMATION,
-    };
-    let mut r = 0;
-    win::open(pid, PROCESS_QUERY_LIMITED_INFORMATION).is_some_and(
-        |p| unsafe { IsProcessInJob(p.0, std::ptr::null_mut(), &mut r) } != 0 && r != 0,
-    )
+/// Every process in any session host's job.
+fn in_hosts() -> HashSet<u32> {
+    (win::jobs(win::HOST).into_iter())
+        .filter_map(|(h, s)| win::open_job(win::HOST, h, s))
+        .flat_map(|j| win::members(&j))
+        .collect()
 }
 
 fn same(mark: &str, dir: &Path) -> bool {
