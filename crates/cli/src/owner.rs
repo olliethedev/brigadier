@@ -2,7 +2,7 @@
 
 use brigadier_core::fold::Owner;
 use brigadier_core::{Spec, session_dir};
-use brigadier_frames::{held, lock_held, procs, wire};
+use brigadier_frames::{held, lock_held, procs, take_lock, wire};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -122,6 +122,13 @@ pub fn ping(data: &Path, id: &str) -> io::Result<Option<Value>> {
         Err(_) if !held(&session_dir(data, id).join("owner.lock"))? => Ok(None),
         ping => ping.map(Some),
     }
+}
+
+/// After a call to its host `failed`: the session's lock, proof no host owns it, held till dropped
+/// so none starts meanwhile. A host that holds it, or a lock that can't be taken, is an error.
+pub fn unowned(data: &Path, id: &str, failed: &io::Error) -> io::Result<fs::File> {
+    let refused = || io::Error::other(format!("its host runs but can't be reached: {failed}"));
+    take_lock(&session_dir(data, id).join("owner.lock"))?.ok_or_else(refused)
 }
 
 fn owner_info(data: &Path, id: &str) -> Option<Value> {

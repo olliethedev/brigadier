@@ -218,13 +218,21 @@ fn archive(
     Ok(stayed)
 }
 
+/// Nothing is ended before its host is reached or proven gone, so one that runs but can't be
+/// reached leaves all as it was. A Stop that left something running is answered too: its host
+/// exits only once nothing of its own runs, else the release fails, its terminals untouched.
 fn stop(data: &Path, id: &str, by: &str) -> io::Result<()> {
-    // Its terminals first: none writes into its folder while it is checkpointed or removed.
-    crate::tabs::terminal::stop_all(data, id);
-    let _ = owner::call(data, id, json!({"op": "stop", "by": by}));
+    let unowned = match owner::call(data, id, json!({"op": "stop", "by": by})) {
+        Ok(_) => None,
+        Err(e) => Some(owner::unowned(data, id, &e)?),
+    };
     // First: the host waits for whoever still holds its agent's output.
     core::background::end_left(&core::session_dir(data, id))?;
-    owner::release(data, id)
+    drop(unowned);
+    owner::release(data, id)?;
+    // Its terminals before its folder is checkpointed or removed: none writes into it then.
+    crate::tabs::terminal::stop_all(data, id);
+    Ok(())
 }
 
 /// One session's delete: its host stops, then core deletes it, recording its intent first. One

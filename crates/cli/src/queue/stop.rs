@@ -28,8 +28,10 @@ pub fn stop(data: &Path, id: &str, by: &str, from: Option<&str>) -> io::Result<V
                 owner::ensure(data, &core::load(data, id)?)?;
                 owner::call(data, id, json!({"op": "stop", "by": by, "from": from}))
             }
-            // No owner: nothing can be running under us, but leftovers recorded in the log still go.
+            // No owner, its lock held through the sweep: nothing can be running under us, but
+            // leftovers recorded in the log still go.
             Err(e) => {
+                let _unowned = owner::unowned(data, id, &e)?;
                 let f = core::fold(&dir, true)?;
                 Ok(json!({"ok": true, "owner": e.to_string(), "swept": core::sweep(&f.fold, &dir)}))
             }
