@@ -81,7 +81,7 @@ impl Child {
 
     /// Lets the suspended child run.
     pub fn go(&self) -> io::Result<()> {
-        win::resume(self.pid)
+        win::run_held(self.pid)
     }
 
     /// Waits for it to exit, then closes its pseudoconsole, so its output ends once drained.
@@ -114,10 +114,11 @@ impl Child {
 
 pub type Spawned = (Child, Option<Input>, Vec<(u8, File)>);
 
-/// Puts a just-started, suspended process in a group job named after it.
+/// Puts a just-started, suspended process in a group job named after it, which ends it with this
+/// process until `win::run_held` lets it run.
 fn grouped_job(pid: u32, process: &Handle) -> io::Result<()> {
     let start = win::start_us(process).ok_or_else(io::Error::last_os_error)?;
-    let job = win::new_job(GROUP, pid, start, false)?;
+    let job = win::new_job(GROUP, pid, start, true)?;
     win::assign(&job, process)?;
     win::hold(pid, start, job);
     Ok(())
@@ -333,7 +334,7 @@ pub fn grouped(command: &mut Command) -> io::Result<std::process::Child> {
     let child = command.spawn()?;
     let pid = child.id();
     let process = win::open(pid, PROCESS_ALL).ok_or_else(io::Error::last_os_error)?;
-    let started = grouped_job(pid, &process).and_then(|()| win::resume(pid));
+    let started = grouped_job(pid, &process).and_then(|()| win::run_held(pid));
     if let Err(e) = started {
         unsafe { windows_sys::Win32::System::Threading::TerminateProcess(process.0, 1) };
         return Err(e);

@@ -291,6 +291,17 @@ pub fn held_start(pid: u32) -> Option<u64> {
     held.iter().rev().find(|h| h.0 == pid).map(|h| h.1)
 }
 
+/// Lets a child in a group job this process holds run, its job no longer ending it with this
+/// process: a child whose parent dies before it runs ends, never left suspended for good.
+pub fn run_held(pid: u32) -> io::Result<()> {
+    resume(pid)?;
+    let held = HELD.lock().unwrap();
+    match held.iter().rev().find(|h| h.0 == pid) {
+        Some(h) => limit(&h.2, JOB_OBJECT_LIMIT_BREAKAWAY_OK),
+        None => Ok(()),
+    }
+}
+
 /// Every process in a group job this process holds now.
 pub fn held_members() -> Vec<u32> {
     let held = HELD.lock().unwrap();
@@ -335,7 +346,7 @@ pub fn new_job(kind: &str, pid: u32, start_us: u64, kill_on_close: bool) -> io::
     } else {
         0
     };
-    limit(job, JOB_OBJECT_LIMIT_BREAKAWAY_OK | kill)
+    limit(&job, JOB_OBJECT_LIMIT_BREAKAWAY_OK | kill).map(|()| job)
 }
 
 /// A nameless job nothing in it may leave, all in it ending with its handle: for a helper whose
@@ -343,10 +354,10 @@ pub fn new_job(kind: &str, pid: u32, start_us: u64, kill_on_close: bool) -> io::
 pub fn sealed_job() -> io::Result<Handle> {
     let job = handle(unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) })
         .ok_or_else(io::Error::last_os_error)?;
-    limit(job, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)
+    limit(&job, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE).map(|()| job)
 }
 
-fn limit(job: Handle, flags: u32) -> io::Result<Handle> {
+fn limit(job: &Handle, flags: u32) -> io::Result<()> {
     let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { zeroed() };
     info.BasicLimitInformation.LimitFlags = flags;
     let size = size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32;
@@ -354,7 +365,7 @@ fn limit(job: Handle, flags: u32) -> io::Result<Handle> {
     if unsafe { SetInformationJobObject(job.0, JobObjectExtendedLimitInformation, at, size) } == 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(job)
+    Ok(())
 }
 
 pub fn assign(job: &Handle, process: &Handle) -> io::Result<()> {
