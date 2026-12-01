@@ -86,9 +86,12 @@ fn end(data: &Path, wid: &str) -> io::Result<Value> {
     settle_cards(data, wid, rounds, "Ended");
     if let Some(l) = workers::link(data, wid) {
         let args = ["workers", &l.parent, "stop", wid].map(String::from);
-        // Ended whatever the stop says: a worker that already finished has nothing to stop.
+        // A worker that already finished has nothing to stop; one still at work is told, so End can be tried again.
         if let Err(e) = workers::run(data, &args) {
             eprintln!("brigadierd: ending mockup {wid}: {e}");
+            if workers::working(data, &l.parent).iter().any(|w| w == wid) {
+                return Err(e);
+            }
         }
     }
     Ok(json!({"ok": true}))
