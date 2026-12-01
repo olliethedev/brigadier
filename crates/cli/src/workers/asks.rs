@@ -51,6 +51,7 @@ pub(super) fn pass(data: &Path, id: &str, row: &Value) {
         user_waits(data, id, row["worker"]["kind"] == "needsYou");
         left::pass(data, id, row);
         crate::relay::mockup::pass(data, id); // its status, and a round's pick card its lead's host missed
+        crate::relay::mockup::asking(data, id, row["state"] == "asking");
     } else {
         quiet::pass(data, id, row);
     }

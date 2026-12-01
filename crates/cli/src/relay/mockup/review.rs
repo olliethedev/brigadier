@@ -41,7 +41,27 @@ pub(crate) fn mirror(data: &Path, wid: &str, l: &workers::Link) {
         rejected: n("rejected"),
         items: items(r["said"].as_str().unwrap_or("")),
         page: was.and_then(|w| w.page.clone()),
+        waits: (was.and_then(|w| w.waits.clone())).filter(|_| state == "reviewing"),
     });
+}
+
+/// The daemon's pass for worker `rid`: while it reviews a mockup's pick and asks the user, that
+/// review waits on them and says so.
+pub(crate) fn asking(data: &Path, rid: &str, asks: bool) {
+    let Some(of) = workers::link(data, rid).and_then(|l| l.review["of"].as_str().map(String::from))
+    else {
+        return;
+    };
+    let waits = asks.then(|| "Waiting on you: the reviewer asks you something in the chat".into());
+    let _one = WRITING.lock().unwrap();
+    let Some(mut m) = state(data, &of) else {
+        return;
+    };
+    let mine = |r: &&mut Review| r.by.as_deref() == Some(rid) && r.state == "reviewing";
+    if let Some(r) = m.review.as_mut().filter(mine).filter(|r| r.waits != waits) {
+        r.waits = waits;
+        let _ = save(data, &mut m);
+    }
 }
 
 /// Reviewer `by`'s model as its chip names it: the routing row's name, else the model's.

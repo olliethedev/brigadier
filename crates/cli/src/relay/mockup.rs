@@ -32,7 +32,9 @@ use kept::*;
 pub(crate) use kept::{pass, state};
 pub(crate) use offer::answered;
 use offer::*;
-pub(crate) use review::{brief_line, drove, fixtures, mirror, taken, triage_line, unswitched};
+pub(crate) use review::{
+    asking, brief_line, drove, fixtures, mirror, taken, triage_line, unswitched,
+};
 pub(crate) use tab::{deleted, halted, run as app};
 /// A round's letters: at most 6 variants a round [mockup-rebuild D16 flow 5].
 pub(crate) const LETTERS: [&str; 6] = ["A", "B", "C", "D", "E", "F"];

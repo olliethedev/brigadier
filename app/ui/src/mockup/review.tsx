@@ -18,7 +18,7 @@ export function reviewWords(review: Review): string {
     case "deciding":
       return "Deciding whether it needs a review…";
     case "reviewing":
-      return `Reviewing · ${who}`;
+      return review.waits ?? `Reviewing · ${who}`;
     case "fixing":
       return `Reviewed by ${who}: ${findings(review.findings)} · being fixed`;
     case "done":

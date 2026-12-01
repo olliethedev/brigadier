@@ -208,6 +208,10 @@ pub struct Review {
     /// Each finding as its author triaged it.
     #[serde(default)]
     pub items: Vec<Finding>,
+    /// While its reviewer waits on the user's answer, Rust's line saying so: its ask is in the
+    /// chat, not the tab [mockup-rebuild D41].
+    #[serde(default)]
+    pub waits: Option<String>,
 }
 
 impl Review {

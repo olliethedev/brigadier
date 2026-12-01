@@ -94,6 +94,8 @@ export type Review = {
   fixed: number;
   rejected: number;
   items: { text: string; fixed: boolean; why: string | null }[];
+  /** While its reviewer waits on the user's answer in the chat, Rust's line saying so. */
+  waits?: string | null;
 };
 
 /** Rust's reply as a mockup: an older build's record stopped, drawn nothing, said to be from that build. */
@@ -145,6 +147,7 @@ export function statusOf(mockup: Mockup): string | null {
     case "building":
       return mockup.doing ? `${mockup.doing.text.replace(/[.…]+$/, "")}…` : `Building ${status.pick} into the app…`;
     case "reviewing":
+      if (mockup.review?.waits) return mockup.review.waits;
       return mockup.review?.reviewer ? `Reviewing · ${mockup.review.reviewer}` : "Reviewing…";
     case "ready":
       return "Ready · pick one with Use, or leave a note";
