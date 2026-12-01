@@ -34,8 +34,8 @@ public class SiteModule: Module {
 }
 
 /// One in-memory store per session, kept while the app runs: two sessions' sites on the same port
-/// never share cookies, cache or service workers. In memory, as T3 Code found a disk store kept an
-/// old launch's proxy port on devices. Main thread only.
+/// never share cookies, cache or service workers. In memory, since a disk store kept an old
+/// launch's proxy port on devices. Main thread only.
 @available(iOS 17.0, *)
 enum Stores {
     private static var all: [String: WKWebsiteDataStore] = [:]

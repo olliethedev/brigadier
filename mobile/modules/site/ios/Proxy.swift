@@ -3,7 +3,7 @@ import Foundation
 import Network
 
 /// A SOCKS5 listener on 127.0.0.1 that the preview's web view sends its one stand-in host through
-/// (T3 Code's preview tunnel, MIT, written our way). It never connects anywhere itself: each
+/// (a preview tunnel's approach, written our way). It never connects anywhere itself: each
 /// CONNECT becomes a connection `cid` that JS carries over the phone's link to the computer
 /// (`open`, `data`, `close` events; `deliver` and `end` back), where the daemon reaches the session's
 /// port on loopback (crates/daemon/src/remote/site.rs) [D5, D9, D12, D16]. A user name and password

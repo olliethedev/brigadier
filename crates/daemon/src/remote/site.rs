@@ -1,5 +1,5 @@
 //! A session's site on the phone, live [D5, D9, D12, D16]: the phone's web view reaches one of the
-//! session's Local servers through this stream, as T3 Code's preview tunnel does. `run ["site",
+//! session's Local servers through this stream, as a preview tunnel does. `run ["site",
 //! <session>, <port>]` (power "site", on unless switched off on the computer) grants this stream that one port; under the grant alone the phone opens TCP connections to it
 //! (`tcp_open {cid}`), writes (`tcp {cid, d}`), acks what it took (`tcp_ack {cid, n}`) and closes
 //! them (`tcp_close {cid}`). The daemon connects only to loopback on the granted port and sends

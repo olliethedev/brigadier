@@ -111,7 +111,7 @@ const styles = StyleSheet.create({
   title: { flex: 1, alignItems: "center" },
   name: { ...text.sm, color: color.foreground },
   url: { ...text.xs, color: color.mutedForeground },
-  web: { flex: 1, backgroundColor: "white" },
+  web: { flex: 1, backgroundColor: color.background },
   over: { position: "absolute", top: space(6), left: space(4), right: space(4), alignItems: "center", ...text.sm, color: color.mutedForeground },
   way: { ...text.xs, color: color.mutedForeground, textAlign: "center", paddingTop: space(1) },
 });
