@@ -61,7 +61,7 @@ export function loadSample(powers = false, reply = false) {
 }
 
 /** `-screen <one>` of P4a's: New chat, the thread's ⋯ menu, or one of its sheets, on canned replies. */
-export const SHEETS = ["start", "menu", "changes", "files", "file", "mac-files", "background", "shell-output", "plan", "fork", "rewind"];
+export const SHEETS = ["start", "menu", "changes", "files", "file", "mac-files", "background", "shell-output", "plan", "fork", "rewind", "sites"];
 const BEFORE = "import { login } from './auth';\n\ntest('logs in', async () => {\n  const user = await login('a@b.c', 'pw');\n  expect(user).toBeTruthy();\n});\n";
 const AFTER = "import { login } from './auth';\n\ntest('logs in', async () => {\n  const user = await login('a@b.c', 'secret');\n  expect(user.id).toBe('u1');\n  expect(user.name).toBe('Ada');\n});\n";
 const FILE = { path: "src/auth/login.test.ts", from: null, status: "modified", insertions: 3, deletions: 2 };
@@ -83,6 +83,7 @@ const REPLIES: [string, Record<string, any>][] = [
     { name: "Q3 report.pdf", folder: false, path: "/Users/ada/Q3 report.pdf" },
   ] }],
   ["jobs s1 history", { ok: true, history: [{ label: "pnpm dev", startedAt: Date.now() - 40 * 60_000, endedAt: null, status: "running" }, { label: "pnpm test --watch", startedAt: Date.now() - 90 * 60_000, endedAt: Date.now() - 80 * 60_000, status: "stopped" }] }],
+  ["jobs s1 servers", { ok: true, servers: ["http://localhost:5173", "http://localhost:3000"] }],
   ["shell s1 output", { ok: true, running: true, output: " RUN  v2.1.4 /Users/ada/brigadier\n\n ✓ src/auth/session.test.ts (4)\n ✓ src/auth/token.test.ts (7)\n ❯ src/auth/login.test.ts (3)\n   × logs in\n\nTest Files  1 failed | 2 passed (3)" }],
   ["fork s1 --latest", { ok: true, at: "t1", worktree: "snapshot", default: "worktree", agent: "claude", fingerprint: "f1" }],
   ["rewind s1", { ok: true, restore: true, paths: ["src/auth/login.ts", "src/auth/login.test.ts"], hand: [], leftOut: [], nested: [], stale: [], commits: false }],
@@ -106,6 +107,7 @@ export function loadSheets(screen: string) {
   if (screen === "mac-files") sheet.set({ ...at, kind: "files", mac: "~" });
   if (screen === "background") sheet.set({ ...at, kind: "background" });
   if (screen === "shell-output") sheet.set({ ...at, kind: "shell", cmd: "c-sh2", command: "pnpm test" });
+  if (screen === "sites") sheet.set({ ...at, kind: "sites" });
   if (screen === "plan") sheet.set({ ...at, kind: "plan" });
   if (screen === "fork") sheet.set({ ...at, kind: "fork" });
   if (screen === "rewind") sheet.set({ ...at, kind: "rewind", cid: "c1", text: "The login test fails on CI, can you fix it?" });

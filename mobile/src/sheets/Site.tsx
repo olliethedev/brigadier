@@ -1,19 +1,21 @@
 // A session's site, live on the phone [D5, D9, D12, D16]: its Local servers as the desktop's New tab lists them, and
 // the one picked in a web view whose traffic rides the link (src/site/site.ts). No Face ID: the computer's Site
-// preview switch decides [D19, D20]. Plain for now; the phone's redesign restyles it.
+// preview switch decides [D19, D20]. In iOS's look: an inset-grouped list, then a bar of SF Symbols in glass [D4].
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { ArrowLeft, Globe, Reload, X } from "../../../app/ui/src/icons";
+import { type SFSymbol, SymbolView } from "expo-symbols";
 import Site, { HOST, type Page, SiteView, type SiteViewHandle } from "../../modules/site";
 import { forMac } from "../compose/state";
 import { send, streamNow } from "../link";
 import { lists } from "../mac/mac";
 import { refusal } from "../powers/powers";
 import { type Way, wayWords } from "../site/site";
-import { color, space, text, touch } from "../theme";
+import { Glass } from "../Glass";
+import { color, fontWeight, space, touch } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
-import { Line, Sheet, st } from "./Sheet";
+import { chevron, group, icon } from "./group";
+import { Line, Sheet } from "./Sheet";
 
 /** The session's Local servers; picking one opens it. */
 export function Sites({ id, onClose, onPick }: { id: string; onClose: () => void; onPick: (url: string) => void }) {
@@ -27,14 +29,14 @@ export function Sites({ id, onClose, onPick }: { id: string; onClose: () => void
   const shown = (servers ?? []).filter((url) => url.startsWith("http://"));
   return (
     <Sheet title="Site preview" description="The site this session runs, live: tap through it as on the computer." onClose={onClose}>
-      {!supported && <Text style={st.muted}>Needs iOS 17 or later.</Text>}
-      {supported && !servers && !error && <Text style={st.muted}>Looking for its sites…</Text>}
-      {servers && shown.length === 0 && <Text style={st.muted}>No site is running in this session now. Ask the agent to start its dev server.</Text>}
+      {!supported && <Text style={group.empty}>Needs iOS 17 or later.</Text>}
+      {supported && !servers && !error && <Text style={group.empty}>Looking for its sites…</Text>}
+      {servers && shown.length === 0 && <Text style={group.empty}>No site is running in this session now. Ask the agent to start its dev server.</Text>}
       {shown.length > 0 && (
-        <View>
+        <View style={group.card}>
           {shown.map((url) => (
-            <Line key={url} icon={<Globe className="size-icon-md text-muted-foreground" />} onPress={() => onPick(url)} label={`Open ${url}`}>
-              <Text style={st.lineText} numberOfLines={1}>{url.replace(/^http:\/\//, "")}</Text>
+            <Line key={url} icon={icon("globe")} end={chevron} onPress={() => onPick(url)} label={`Open ${url}`}>
+              <Text style={styles.server} numberOfLines={1}>{url.replace(/^http:\/\//, "")}</Text>
             </Line>
           ))}
         </View>
@@ -75,19 +77,13 @@ export function SitePreview({ id, url, onClose }: { id: string; url: string; onC
     <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
       <SafeAreaView style={styles.page} edges={["top", "bottom"]}>
         <View style={styles.bar}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={styles.button}>
-            <X className="size-icon-md text-foreground" />
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" disabled={!page?.back} onPress={() => void view.current?.back()} style={styles.button}>
-            <ArrowLeft className="size-icon-md" color={page?.back ? color.foreground : color.placeholder} />
-          </Pressable>
+          <Round name="xmark" label="Close" onPress={onClose} />
+          <Round name="chevron.backward" label="Back" disabled={!page?.back} onPress={() => void view.current?.back()} />
           <View style={styles.title}>
             <Text style={styles.name} numberOfLines={1}>{page?.title || at.host}</Text>
             <Text style={styles.url} numberOfLines={1}>{shownUrl.replace(/^http:\/\//, "")}</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Reload" disabled={!way} onPress={() => void view.current?.reload()} style={styles.button}>
-            <Reload className="size-icon-md text-foreground" />
-          </Pressable>
+          <Round name="arrow.clockwise" label="Reload" disabled={!way} onPress={() => void view.current?.reload()} />
         </View>
         <View style={styles.web}>
           {way && <SiteView ref={view} style={StyleSheet.absoluteFill} session={id} url={`http://${HOST}:${at.port || "80"}${at.pathname}${at.search}`} onPage={(e) => setPage(e.nativeEvent)} />}
@@ -104,14 +100,26 @@ export function SitePreview({ id, url, onClose }: { id: string; url: string; onC
   );
 }
 
+/** A round glass button with an SF Symbol, as Safari's bar has. */
+function Round({ name, label, disabled, onPress }: { name: SFSymbol; label: string; disabled?: boolean; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress}>
+      <Glass interactive style={styles.button}>
+        <SymbolView name={name} size={17} weight="medium" tintColor={disabled ? color.placeholder : color.foreground} />
+      </Glass>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.background },
-  bar: { flexDirection: "row", alignItems: "center", gap: space(1), paddingHorizontal: space(2), paddingBottom: space(1) },
-  button: { width: touch, height: touch, alignItems: "center", justifyContent: "center" },
+  bar: { flexDirection: "row", alignItems: "center", gap: space(2), paddingHorizontal: space(4), paddingBottom: space(2) },
+  button: { width: touch, height: touch, borderRadius: touch / 2, alignItems: "center", justifyContent: "center" },
   title: { flex: 1, alignItems: "center" },
-  name: { ...text.sm, color: color.foreground },
-  url: { ...text.xs, color: color.mutedForeground },
+  name: { fontSize: 15, fontWeight: fontWeight.semibold, color: color.foreground },
+  url: { fontSize: 12, color: color.mutedForeground },
+  server: { fontSize: 17, color: color.foreground, flexShrink: 1 },
   web: { flex: 1, backgroundColor: color.background },
-  over: { position: "absolute", top: space(6), left: space(4), right: space(4), alignItems: "center", ...text.sm, color: color.mutedForeground },
-  way: { ...text.xs, color: color.mutedForeground, textAlign: "center", paddingTop: space(1) },
+  over: { position: "absolute", top: space(6), left: space(4), right: space(4), alignItems: "center", fontSize: 15, color: color.mutedForeground },
+  way: { fontSize: 12, color: color.mutedForeground, textAlign: "center", paddingTop: space(1) },
 });

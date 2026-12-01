@@ -121,6 +121,7 @@ const SHEETS = [
   ["Notes", "note.text", "notes"],
   [TERMINAL_WORDS.name, "terminal", "terminals"],
   ["Background", "clock", "background"],
+  ["Site preview", "globe", "sites"],
   ["Plan", "checklist", "plan"],
   ["Pull requests", "arrow.triangle.pull", "prs"],
   ["Sources", "link", "sources"],
