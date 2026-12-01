@@ -469,7 +469,7 @@ impl Thread {
             o.first = Some(n);
         }
         self.asked(&row, n);
-        self.quiet_row(&mut row);
+        self.mark_row(&mut row);
         self.items.push(row);
         self.changed_items.insert(at);
         at

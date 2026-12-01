@@ -112,6 +112,8 @@ type Base = {
   turnId: string;
   /** Rust hides work that is still awaiting approval, including groups with no visible steps. */
   hidden?: boolean;
+  /** Added once its turn was over, holding nothing: it follows that turn's stamp, in time order. */
+  after?: boolean;
   /** Monotonic across the session: a snapshot is at N, events after it count on from N. */
   n?: number;
   /** A fork's copy of its source's thread, read only: no rewind, and its answers fork from the source [D1079]. */

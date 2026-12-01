@@ -29,6 +29,15 @@ impl Thread {
         }
     }
 
+    /// A new row: hidden in a quiet turn; one added once its turn was over, holding nothing, is
+    /// drawn under that turn's stamp, in time order [D45].
+    pub(super) fn mark_row(&mut self, row: &mut Value) {
+        if self.open.is_none() && self.held.is_empty() && !self.turns.is_empty() {
+            row["after"] = true.into();
+        }
+        self.quiet_row(row);
+    }
+
     pub(super) fn kept_row(&mut self, row: Value) -> usize {
         self.kept_as(row, None)
     }
