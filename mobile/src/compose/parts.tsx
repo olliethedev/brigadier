@@ -276,7 +276,6 @@ export const st = StyleSheet.create({
   fade: { position: "absolute", left: 0, right: 0, top: 0, height: 16 },
   footer: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 2 },
   shellWords: { ...text.sm, color: color.link, paddingHorizontal: 8, height: spacing.controlSm, lineHeight: spacing.controlSm, flexShrink: 1 },
-  plus: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
   pillText: { ...text.sm, color: color.mutedForeground, flexShrink: 1 },
   end: { flexDirection: "row", alignItems: "center", gap: 2, marginLeft: "auto", flexShrink: 1, minWidth: 0 },
   status: { ...text.xs, color: color.mutedForeground, flexShrink: 1, paddingHorizontal: 4 },

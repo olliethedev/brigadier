@@ -70,8 +70,7 @@ export function Composer({ id }: { id: string }) {
   const words$ = useRef(words);
   const cursor = useRef(words.length);
   const [menu, setMenu] = useState<{ kind: "/" | "@"; query: string; from: number } | null>(null);
-  /** The + menu is open; `opened` counts the menus opened, each asking for the commands again. */
-  const [plus, setPlus] = useState(false);
+  /** The menus opened, each asking for the commands again. */
   const [opened, setOpened] = useState(0);
   /** The To: the worker the next message goes to alone (@ › Message directly); leaving the session takes it away. */
   // Kept apart from its row: a worker gone from the list keeps its To:, and Send waits till the user changes it.
@@ -104,7 +103,6 @@ export function Composer({ id }: { id: string }) {
     cursor.current = words$.current.length;
     setWords(words$.current);
     setMenu(null);
-    setPlus(false);
     if (save) keep(parts);
   };
 
@@ -243,7 +241,6 @@ export function Composer({ id }: { id: string }) {
     if (!next) escaped$.current = false;
     words$.current = next;
     setWords(next);
-    setPlus(false);
     const parts = partsNow();
     named$.current = parts.filter(named);
     keep(parts);
@@ -278,14 +275,12 @@ export function Composer({ id }: { id: string }) {
   };
   const runCommand = (command: Command) => {
     replace("");
-    setPlus(false);
     void run(["command", id, command.label.slice(1)]).then((reply) => !reply.ok && setError(String(reply.error ?? `Couldn't run ${command.label}`)));
   };
   /** A `/` or + pick: /overnight turns it on or off, an instant command runs, any other goes in the text as its chip. */
   const pickCommand = (command: Command, put: (chip: Named) => void) => {
     if (command.id === OVERNIGHT.id) {
       replace("");
-      setPlus(false);
       return night.ask(night.now ? "off" : "on");
     }
     if (command.instant) return runCommand(command);
@@ -300,7 +295,6 @@ export function Composer({ id }: { id: string }) {
     words$.current = now.slice(0, at) + put + now.slice(at);
     cursor.current = at + put.length;
     setWords(words$.current);
-    setPlus(false);
     keep(partsNow());
   };
 
@@ -324,11 +318,9 @@ export function Composer({ id }: { id: string }) {
   const waits = waitsFor();
   const add = (picked: Picked[]) => picked.forEach((each) => fileStore.attach(id, each, row?.backend));
   const photos = () => {
-    setPlus(false);
     void ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true, preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible }).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.fileName || `Image.${each.mimeType?.split("/")[1] ?? "jpg"}`, mime: each.mimeType, size: each.fileSize }))), () => setError("Couldn't open your photos"));
   };
   const documents = () => {
-    setPlus(false);
     void DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true }).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.name, mime: each.mimeType, size: each.size }))), () => setError("Couldn't open Files"));
   };
 
@@ -415,8 +407,6 @@ export function Composer({ id }: { id: string }) {
               setTo({ id: target.id, name: target.name ?? target.label });
             }}
           />
-        ) : plus ? (
-          <PlusMenu listed={listed} chats={chats} onPhotos={photos} onFiles={documents} onMac={() => (setPlus(false), sheet.set({ id, kind: "files", mac: "~" }))} onCommand={(command) => pickCommand(command, insert)} onChat={(chat) => insert({ kind: "mention", id: chat.id, type: "chat", label: chat.label })} />
         ) : rail.length > 0 ? (
           <Glass style={st.rail}>{rail.map((item, at) => <View key={at} style={at > 0 && st.ruled}>{item}</View>)}</Glass>
         ) : null}
@@ -438,20 +428,16 @@ export function Composer({ id }: { id: string }) {
               <Text style={st.shellWords} numberOfLines={1}>{W.shell}</Text>
             ) : (
               <>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={W.add}
-                  accessibilityState={{ expanded: plus }}
-                  onPress={() => {
-                    setMenu(null);
-                    if (!plus) setOpened((times) => times + 1);
-                    setPlus(!plus);
-                  }}
-                  hitSlop={(touch - spacing.controlSm) / 2}
-                  style={({ pressed }) => [st.plus, (pressed || plus) && { backgroundColor: color.fill }]}
-                >
-                  <SymbolView name="plus" size={18} weight="medium" tintColor={color.foreground} />
-                </Pressable>
+                <PlusMenu
+                  listed={listed}
+                  chats={chats}
+                  onOpen={() => (setMenu(null), setOpened((times) => times + 1))}
+                  onPhotos={photos}
+                  onFiles={documents}
+                  onMac={() => sheet.set({ id, kind: "files", mac: "~" })}
+                  onCommand={(command) => pickCommand(command, insert)}
+                  onChat={(chat) => insert({ kind: "mention", id: chat.id, type: "chat", label: chat.label })}
+                />
                 {!worker ? <LevelPill id={id} row={row} connected={connected} /> : null}
                 {!worker ? <OvernightPill night={night} connected={connected} /> : null}
                 {toWorker ? (

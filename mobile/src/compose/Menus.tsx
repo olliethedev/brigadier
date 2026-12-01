@@ -1,16 +1,17 @@
-// The composer's `/`, `@` and + menus, as the desktop's composer/menus.tsx, kind-icons.tsx and tools.tsx: a panel as
-// wide as the card just over it, in the rail's place, headed by kind, each row an icon, the name with the letters typed
-// in bold, and its line in grey after it.
+// The composer's `/`, `@` and + menus, as the desktop's composer/menus.tsx, kind-icons.tsx and tools.tsx: `/` and `@`
+// a glass list as wide as the card just over it, in the rail's place, headed by kind, each row an icon, the name with
+// the letters typed in bold, and its line in grey after it; + iOS's own menu on the button.
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Button, Host, Image, Menu, Section } from "@expo/ui/swift-ui";
+import { accessibilityLabel, contentShape, frame, shapes } from "@expo/ui/swift-ui/modifiers";
 import { request } from "../link";
-import { color, fontWeight, mono, opacity, radius, shadow, space, spacing, text, touch } from "../theme";
-import { Blur, MenuLabel } from "../sheets/Sheet";
-import { Desktop, FileImage, Paperclip } from "../../../app/ui/src/icons";
+import { color, fontWeight, mono, opacity, space, touch } from "../theme";
+import { Glass } from "../Glass";
 import { thisMac } from "../../../app/shared/files";
-import { CommandIcon, MentionIcon } from "./KindIcons";
+import { CommandSymbol, commandSymbol, KIND_SYMBOLS, MentionSymbol } from "./KindIcons";
 import { forMac } from "./state";
-import { KIND_HEADINGS, MENU_NOTES, NEW_SESSION_WORDS, OVERNIGHT_WORDS, TOOL_LINES } from "../../../app/shared/session/composer";
+import { COMPOSER_WORDS, KIND_HEADINGS, MENU_NOTES, NEW_SESSION_WORDS, OVERNIGHT_WORDS, TOOL_LINES } from "../../../app/shared/session/composer";
 import { store } from "../../../app/shared/store";
 import { commandMatches, type CommandKind, fuzzyMatch, listedCommand, type Mention, type MentionGroup } from "../../../app/shared/menus";
 import { isMac } from "../pair/pair";
@@ -48,12 +49,14 @@ export function MatchedText({ words, query }: { words: string; query: string }) 
   return <>{runs.map((each) => <Text key={each.from} style={each.hit && { fontWeight: fontWeight.semibold }}>{each.words}</Text>)}</>;
 }
 
-/** The panel: opaque in a hairline over the card, as wide as it; it scrolls past 10.5 rows' worth. */
+/** The panel: glass over the card, as wide as it; it scrolls past about seven rows' worth. */
 export function Panel({ children }: { children: ReactNode }) {
   return (
-    <ScrollView style={st.panel} contentContainerStyle={st.gutter} keyboardShouldPersistTaps="always">
-      {children}
-    </ScrollView>
+    <Glass style={st.panel}>
+      <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={st.gutter} keyboardShouldPersistTaps="always">
+        {children}
+      </ScrollView>
+    </Glass>
   );
 }
 export const MenuHeading = ({ children }: { children: string }) => <Text style={st.heading}>{children}</Text>;
@@ -72,7 +75,7 @@ export function MenuRow({ icon, title, detail, hint, mono: code = false, disable
     <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [st.row, pressed && { backgroundColor: color.fill }, disabled && { opacity: opacity.disabled }]}>
       {icon !== undefined ? <View style={st.icon}>{icon}</View> : null}
       <Text style={[st.title, detail ? { flexShrink: 1 } : { flex: 1 }]} numberOfLines={1}>{title}</Text>
-      {detail ? <Text style={[st.title, st.detail, { flex: 1 }]} numberOfLines={1}>{detail}</Text> : null}
+      {detail ? <Text style={[st.detail, { flex: 1 }]} numberOfLines={1}>{detail}</Text> : null}
       {hint ? <Text style={[st.hint, code && { fontFamily: mono }]} numberOfLines={1}>{hint}</Text> : null}
     </Pressable>
   );
@@ -116,7 +119,7 @@ export function Commands({ listed, extra, query, onPick }: { listed: Command[] |
       {shown.map((each, at) => (
         <View key={each.id}>
           {at === 0 || shown[at - 1].kind !== each.kind ? <MenuHeading>{KIND_HEADINGS[each.kind]}</MenuHeading> : null}
-          <MenuRow icon={<CommandIcon command={each} />} title={<MatchedText words={each.label} query={query} />} detail={each.description} onPress={() => onPick(each)} />
+          <MenuRow icon={<CommandSymbol command={each} />} title={<MatchedText words={each.label} query={query} />} detail={each.description} onPress={() => onPick(each)} />
         </View>
       ))}
       {shown.length === 0 ? <MenuNote>{listed ? MENU_NOTES.noCommands : MENU_NOTES.loading}</MenuNote> : null}
@@ -151,7 +154,7 @@ export function Mentions({ id, query, onPick, onDirect }: { id: string; query: s
             {group.items.map((item) => (
               <MenuRow
                 key={`${group.title}:${item.id}`}
-                icon={<MentionIcon item={item} />}
+                icon={<MentionSymbol item={item} />}
                 title={<MatchedText words={item.name ?? item.label} query={query} />}
                 detail={item.detail}
                 hint={item.type === "chat" ? "Chat" : item.hint}
@@ -172,47 +175,52 @@ export function Mentions({ id, query, onPick, onDirect }: { id: string; query: s
 const CHAT_ROWS = 5;
 
 /**
- * The + menu: "Add" with this phone's Photo Library and Files and This Mac's folders, then the `/` menu's tools, skills, MCP servers and
- * prompts, and up to five chats, each picked in at the end of the text.
+ * The + button and its menu, iOS's own: this phone's Photo Library and Files and This Mac's folders, then the `/` menu's
+ * tools, skills, MCP servers and prompts, and up to five chats, each a menu of its own, picked in at the end of the text.
+ * `onOpen`, a touch on it: the commands are asked again, as the menu says nothing as it opens.
  */
-export function PlusMenu({ listed, chats, onPhotos, onFiles, onMac, onCommand, onChat }: { listed: Command[] | null; chats: readonly Mention[]; onPhotos: () => void; onFiles: () => void; /** This Mac's folders (Files, power (e)). */ onMac: () => void; onCommand: (command: Command) => void; onChat: (chat: Mention) => void }) {
-  const kind = (wanted: "tool" | "skill" | "mcp" | "prompt") => {
-    const of = [...tools(), ...(listed ?? [])].filter((command) => command.kind === wanted);
-    if (of.length === 0) return null;
-    return (
-      <View key={wanted}>
-        <MenuLabel>{KIND_HEADINGS[wanted]}</MenuLabel>
-        {of.map((command) => <MenuRow key={command.id} icon={<CommandIcon command={command} />} title={command.label} detail={command.description} onPress={() => onCommand(command)} />)}
-      </View>
-    );
-  };
+export function PlusMenu({ listed, chats, onOpen, onPhotos, onFiles, onMac, onCommand, onChat }: { listed: Command[] | null; chats: readonly Mention[]; onOpen: () => void; onPhotos: () => void; onFiles: () => void; /** This Mac's folders (Files, power (e)). */ onMac: () => void; onCommand: (command: Command) => void; onChat: (chat: Mention) => void }) {
+  const kinds = (["tool", "skill", "mcp", "prompt"] as const).map((kind) => ({ kind, of: [...tools(), ...(listed ?? [])].filter((command) => command.kind === kind) })).filter((each) => each.of.length > 0);
   return (
-    <ScrollView style={[st.panel, st.menu]} contentContainerStyle={st.gutter} keyboardShouldPersistTaps="always">
-      <Blur />
-      <MenuLabel>Add</MenuLabel>
-      <MenuRow icon={<FileImage className="size-icon-md text-muted-foreground" />} title="Photo Library" onPress={onPhotos} />
-      <MenuRow icon={<Paperclip className="size-icon-md text-muted-foreground" />} title="Files" onPress={onFiles} />
-      <MenuRow icon={<Desktop className="size-icon-md text-muted-foreground" />} title={thisMac(isMac())} onPress={onMac} />
-      {(["tool", "skill", "mcp", "prompt"] as const).map(kind)}
-      {chats.length > 0 ? <MenuLabel>Chats</MenuLabel> : null}
-      {chats.slice(0, CHAT_ROWS).map((chat) => <MenuRow key={chat.id} icon={<MentionIcon item={chat} />} title={chat.label} hint="Chat" onPress={() => onChat(chat)} />)}
-    </ScrollView>
+    <View onTouchStart={onOpen} style={st.plus}>
+      <Host matchContents>
+        <Menu label={<Image systemName="plus" size={20} color={color.foreground} modifiers={[frame({ width: touch, height: touch }), contentShape(shapes.circle())]} />} modifiers={[accessibilityLabel(COMPOSER_WORDS.add)]}>
+          <Section>
+            <Button label="Photo Library" systemImage="photo.on.rectangle" onPress={onPhotos} />
+            <Button label="Files" systemImage="folder" onPress={onFiles} />
+            <Button label={thisMac(isMac())} systemImage="desktopcomputer" onPress={onMac} />
+          </Section>
+          <Section>
+            {kinds.map(({ kind, of }) => (
+              <Menu key={kind} label={KIND_HEADINGS[kind]} systemImage={KIND_SYMBOLS[kind]}>
+                {of.map((command) => <Button key={command.id} label={command.label} systemImage={commandSymbol(command)} onPress={() => onCommand(command)} />)}
+              </Menu>
+            ))}
+            {chats.length > 0 ? (
+              <Menu label="Chats" systemImage="bubble.left">
+                {chats.slice(0, CHAT_ROWS).map((chat) => <Button key={chat.id} label={chat.label} systemImage="bubble.left" onPress={() => onChat(chat)} />)}
+              </Menu>
+            ) : null}
+          </Section>
+        </Menu>
+      </Host>
+    </View>
   );
 }
 
-// The desktop's ComposerMenu (max-h-command-list, rounded-menu, a border hairline, bg-popover, p-1), its MenuHeading
-// (px-2 pt-2 pb-1) and MenuNote (min-h-menu-item px-2); the + is a DropdownMenuContent (bg-menu over a blur, shadow-overlay).
+// iOS's own list in a menu: 17 pt rows a finger tall, a 13 pt grey heading over each group, no borders, on glass.
 const st = StyleSheet.create({
   // 4 over the card: the column's gap, less 4.
-  panel: { flexGrow: 0, maxHeight: spacing.commandList, marginBottom: -space(1), borderRadius: radius.menu, borderWidth: 1, borderColor: color.border, backgroundColor: color.popover },
-  menu: { borderWidth: 0, backgroundColor: color.menu, boxShadow: shadow.overlay },
-  gutter: { padding: space(1) },
-  heading: { ...text.label, color: color.mutedForeground, paddingHorizontal: space(2), paddingTop: space(2), paddingBottom: space(1) },
-  note: { minHeight: spacing.menuItem, justifyContent: "center", paddingHorizontal: space(2) },
-  noteText: { ...text.label, color: color.mutedForeground },
-  row: { flexDirection: "row", alignItems: "center", gap: space(2), minHeight: touch, paddingHorizontal: space(2), borderRadius: radius.menuItem },
-  icon: { width: spacing.iconMd, alignItems: "center", justifyContent: "center" },
-  title: { ...text.label, color: color.foreground },
-  detail: { color: color.mutedForeground },
-  hint: { ...text.xs, color: color.mutedForeground, flexShrink: 0, marginStart: "auto" },
+  panel: { maxHeight: touch * 7.5, marginBottom: -space(1), borderRadius: 22, overflow: "hidden" },
+  gutter: { paddingVertical: space(1.5) },
+  heading: { fontSize: 13, lineHeight: 18, color: color.mutedForeground, paddingHorizontal: 16, paddingTop: space(2), paddingBottom: space(1) },
+  note: { minHeight: touch, justifyContent: "center", paddingHorizontal: 16 },
+  noteText: { fontSize: 15, color: color.mutedForeground },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: touch, paddingHorizontal: 16 },
+  icon: { width: 24, alignItems: "center", justifyContent: "center" },
+  title: { fontSize: 17, color: color.foreground },
+  detail: { fontSize: 15, color: color.mutedForeground },
+  hint: { fontSize: 13, color: color.mutedForeground, flexShrink: 0, marginStart: "auto" },
+  // A finger's reach, taking 34 across in the footer.
+  plus: { width: touch, height: touch, margin: -(touch - 34) / 2, alignItems: "center", justifyContent: "center" },
 });
