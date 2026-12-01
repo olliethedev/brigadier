@@ -5,7 +5,7 @@
 
 use super::{LETTERS, WRITING, save, state};
 use crate::{owner, workers};
-use brigadier_core::mockup::{Mockup, Pick, Role, Shown, Status};
+use brigadier_core::mockup::{Mockup, Pick, Status};
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
 use std::io;
@@ -34,30 +34,6 @@ pub(crate) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             save(data, &mut m)?;
             Ok(json!({"ok": true}))
         }
-        // Session `<session>`'s tab showed it up to `<news>`: its dot and its row's go.
-        Some("seen") => {
-            let id = args.get(3).map_or("", String::as_str);
-            let news = args.get(4).and_then(|n| n.parse().ok()).unwrap_or(0);
-            core::check_id(id)?;
-            let _one = WRITING.lock().unwrap();
-            let mut m = state(data, wid).ok_or_else(none)?;
-            let role = if m.lead == id {
-                Role::Lead
-            } else {
-                Role::Reuse
-            };
-            match m.sessions.iter_mut().find(|s| s.id == id) {
-                Some(s) if s.seen >= news => return Ok(json!({"ok": true})),
-                Some(s) => s.seen = news,
-                None => m.sessions.push(Shown {
-                    id: id.into(),
-                    role,
-                    seen: news,
-                }),
-            }
-            save(data, &mut m)?;
-            Ok(json!({"ok": true}))
-        }
         Some("send") => send(data, wid, &notes(3)?),
         Some("use") => pick(
             data,
@@ -66,7 +42,7 @@ pub(crate) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             &notes(4)?,
         ),
         Some("again" | "frame" | "recheck") => super::check::op(data, wid, args),
-        Some("dismiss" | "saw" | "end") => super::subtab::op(data, wid, args),
+        Some("seen" | "dismiss" | "saw" | "end") => super::subtab::op(data, wid, args),
         Some(other) => Err(io::Error::other(format!("unknown mockup op {other}"))),
     }
 }

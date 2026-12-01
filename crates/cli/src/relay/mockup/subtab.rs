@@ -4,13 +4,16 @@
 
 use super::tab::{none, settle_cards};
 use super::*;
-use brigadier_core::mockup::State;
+use brigadier_core::mockup::{Role, Shown, State};
 
-/// `mockup <wid> saw <session> <round> <letter>` · `dismiss <round> <letter>` · `end`.
+/// `mockup <wid> seen <session> <news>` · `saw <session> <round> <letter>` · `dismiss <round>
+/// <letter>` · `end`.
 pub(super) fn op(data: &Path, wid: &str, args: &[String]) -> io::Result<Value> {
     let arg = |i: usize| args.get(i).map_or("", String::as_str);
-    if arg(2) == "end" {
-        return end(data, wid);
+    match arg(2) {
+        "end" => return end(data, wid),
+        "seen" => return seen(data, wid, arg(3), arg(4).parse().unwrap_or(0)),
+        _ => {}
     }
     let (session, at) = if arg(2) == "saw" {
         (arg(3), 4)
@@ -88,5 +91,28 @@ fn end(data: &Path, wid: &str) -> io::Result<Value> {
             eprintln!("brigadierd: ending mockup {wid}: {e}");
         }
     }
+    Ok(json!({"ok": true}))
+}
+
+/// Session `id`'s tab showed it up to `news`: its dot and its row's go.
+fn seen(data: &Path, wid: &str, id: &str, news: u64) -> io::Result<Value> {
+    core::check_id(id)?;
+    let _one = WRITING.lock().unwrap();
+    let mut m = state(data, wid).ok_or_else(none)?;
+    let role = if m.lead == id {
+        Role::Lead
+    } else {
+        Role::Reuse
+    };
+    match m.sessions.iter_mut().find(|s| s.id == id) {
+        Some(s) if s.seen >= news => return Ok(json!({"ok": true})),
+        Some(s) => s.seen = news,
+        None => m.sessions.push(Shown {
+            id: id.into(),
+            role,
+            seen: news,
+        }),
+    }
+    save(data, &mut m)?;
     Ok(json!({"ok": true}))
 }
