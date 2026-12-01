@@ -2,7 +2,7 @@
 // goes in under the focus guard. The main process holds the debugger (main's browser/browserAgent.ts).
 import { unseenBy } from "./agent-load";
 import { guardFocus, userComposing } from "./focus-guard";
-import { agentPage, focusPage, loadPage, pageBounds, whilePainting } from "./layer";
+import { agentPage, focusPage, loadPage, pageBounds } from "./layer";
 import { dropOverlay, glideTo, pressAt, raiseShield } from "./overlay";
 import { takeBackTab } from "./give";
 import { devToolsOpen, driverOf, isPaused, userUsed } from "./pause";
@@ -123,17 +123,14 @@ async function ready(id: string, op: Answer, wait: Wait, refused?: Waiting): Pro
     if ("end" in count) return count.end;
     wait.said = count.answer;
   }
-  // A page behind its tab goes on only while it paints: what's over the control fades, and it slides.
-  return await whilePainting(id, async () => {
-    for (;;) {
-      await sleep(LOOK_MS);
-      const end = endOf(id, wait);
-      if (end) return end;
-      const answer = await tried(id, op, wait);
-      if (!isWaiting(answer)) return answer;
-      note(answer);
-    }
-  });
+  for (;;) {
+    await sleep(LOOK_MS);
+    const end = endOf(id, wait);
+    if (end) return end;
+    const answer = await tried(id, op, wait);
+    if (!isWaiting(answer)) return answer;
+    note(answer);
+  }
 }
 
 /** How often the pointer follows a control that moves from under it. */
@@ -163,13 +160,10 @@ async function act(id: string, op: Answer, wait: Wait, refused?: Waiting): Promi
     if (stop) return stop;
     const scrolled = Number((answer as { scroll?: unknown }).scroll ?? 0) * zoom;
     // A scroll is the page's own wheel under its middle, as a person's: it reaches the list there, not only the window.
-    if (op.kind === "hover") return await whilePainting(id, () => agent({ call: "hover", guest, ...at }));
-    // A page behind its tab paints only meanwhile, and its scroll moves only while it paints.
-    return await whilePainting(id, async () => {
-      const answer = await agent({ call: "scroll", guest, ...at, deltaY: scrolled });
-      await new Promise((resolve) => setTimeout(resolve, SCROLL_MS));
-      return answer;
-    });
+    if (op.kind === "hover") return await agent({ call: "hover", guest, ...at });
+    const scroll = await agent({ call: "scroll", guest, ...at, deltaY: scrolled });
+    await new Promise((resolve) => setTimeout(resolve, SCROLL_MS));
+    return scroll;
   }
   if (op.kind !== "click" && op.kind !== "type") return script(guest, op);
   const answer = await ready(id, op, wait, refused);
@@ -181,7 +175,7 @@ async function act(id: string, op: Answer, wait: Wait, refused?: Waiting): Promi
   if (stop) return stop;
 
   if (op.kind === "click") {
-    const clicked = await whilePainting(id, () => clickAt(id, op, point, wait));
+    const clicked = await clickAt(id, op, point, wait);
     // Not pressed, and it may be ready yet.
     return isWaiting(clicked) ? await act(id, op, wait, clicked) : clicked;
   }
@@ -194,7 +188,7 @@ async function act(id: string, op: Answer, wait: Wait, refused?: Waiting): Promi
   const release = guardFocus(element, () => focusPage(null));
   try {
     const typed = await script(guest, { kind: "insert", target: op.target, text: op.text, page: wait.page });
-    return typed && "error" in typed || op.submit !== true ? typed : await whilePainting(id, () => agent({ call: "enter", guest }));
+    return typed && "error" in typed || op.submit !== true ? typed : await agent({ call: "enter", guest });
   } finally {
     release();
   }
@@ -202,8 +196,7 @@ async function act(id: string, op: Answer, wait: Wait, refused?: Waiting): Promi
 
 /**
  * Clicks a control whose middle was at `from`. The real pointer goes there first, so what the page does about it is done
- * before the last look at where and what the control is, and nothing moves between that look and the press. Meanwhile
- * the page paints: one behind its tab is visibility:hidden, and input sent to it reaches nothing though the call succeeds.
+ * before the last look at where and what the control is, and nothing moves between that look and the press.
  */
 async function clickAt(id: string, op: Answer, from: Point, wait: Wait): Promise<unknown> {
   const { guest, element, zoom } = agentPage(id);
@@ -243,7 +236,7 @@ async function press(id: string, op: Answer, wait: Wait): Promise<unknown> {
   if (userComposing()) return { error: "The user is typing with an input method in Brigadier, so no key was sent, to keep their unfinished text. Try again in a moment." };
   const release = guardFocus(element, () => focusPage(null));
   try {
-    return await whilePainting(id, () => agent({ call: "key", guest, key: op.key, modifiers: op.modifiers }));
+    return await agent({ call: "key", guest, key: op.key, modifiers: op.modifiers });
   } finally {
     release();
   }
@@ -308,7 +301,7 @@ export function agentEvents(id: string, since: number, kinds: readonly string[])
 
 /** A picture of the page, as base64. */
 export async function agentCapture(id: string): Promise<{ png: string; url: string }> {
-  const shot = await whilePainting(id, () => agent({ call: "capture", guest: agentPage(id).guest })) as { png: Uint8Array; url: string };
+  const shot = await agent({ call: "capture", guest: agentPage(id).guest }) as { png: Uint8Array; url: string };
   let text = "";
   for (let at = 0; at < shot.png.length; at += 0x8000) text += String.fromCharCode(...shot.png.subarray(at, at + 0x8000));
   return { png: btoa(text), url: shot.url };

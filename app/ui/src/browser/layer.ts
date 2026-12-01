@@ -2,7 +2,9 @@
 // first child of <body>, a sibling of #root, so nothing React mounts or keys can touch it: switching
 // sessions, New Tab becoming a page and closing a panel only change where a page shows.
 //
-// A page is hidden with visibility:hidden and is never moved or removed until its tab closes, since
+// A page behind its tab is hidden with opacity 0 and inert, never visibility:hidden, which stops it drawing: it came
+// back stale, and an agent's input and pictures needed it shown under the app, where it painted over the tab in front.
+// It's never moved or removed until its tab closes, since
 // Electron destroys a <webview>'s page when its element leaves the DOM (the same finding as Orca's
 // and others'; no code comes from them). The layer lies under #root: the app cuts a hole in itself where
 // a page shows (hole.ts), so its own menus and floating controls draw over the live page in one compositor.
@@ -235,6 +237,7 @@ function place(page: Page, bounds: BrowserBounds | null): void {
   placeOverlay(page.id, bounds);
   if (bounds === null) {
     element.removeAttribute("data-shown");
+    element.inert = true;
     if (wantsKeyboard === page.id) wantsKeyboard = null;
     // A hidden page must not hold the keyboard: typing would go to it unseen.
     if (page.shown && keyboardInPage()) takeKeyboard();
@@ -246,6 +249,7 @@ function place(page: Page, bounds: BrowserBounds | null): void {
   element.dataset.width = String(bounds.width);
   element.dataset.height = String(bounds.height);
   element.toggleAttribute("data-shown", true);
+  element.inert = false;
   page.shown = true;
   if (wantsKeyboard === page.id && element.isConnected) {
     wantsKeyboard = null;
@@ -332,6 +336,7 @@ async function makePage(id: string, url: string, profileId: string, bounds: Brow
   listen(page);
   place(page, bounds);
   element.removeAttribute("data-shown");
+  element.inert = true;
   page.shown = false;
   await new Promise<void>((resolve) => {
     element.addEventListener("dom-ready", () => { page.ready = true; resolve(); }, { once: true });
@@ -364,23 +369,6 @@ export function agentPage(id: string): { guest: number; element: Webview | null;
   const page = need(id);
   if (!page.ready) throw new Error(`The page of tab ${id} isn't ready yet.`);
   return { guest: page.element.getWebContentsId(), element: page.element, generation: page.generation, zoom: page.element.getZoomFactor() };
-}
-
-/**
- * Runs `take` with the tab's page painting. A page behind its tab has no surface for capturePage (UnknownVizError). The
- * layer lies under the app, which covers it where it cuts no hole, so the page can show for this long with nothing seen.
- */
-export async function whilePainting<T>(id: string, take: () => Promise<T>): Promise<T> {
-  if (isWindow(id)) return take();
-  const { element, shown } = need(id);
-  if (shown) return take();
-  element.toggleAttribute("data-painting", true);
-  try {
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    return await take();
-  } finally {
-    element.removeAttribute("data-painting");
-  }
 }
 
 /** Where the tab's page shows now; null behind its tab. */

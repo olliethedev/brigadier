@@ -2745,22 +2745,17 @@
     height: attr(data-height px, 0px);
     border: 0;
     background: var(--color-web-page);
-    visibility: hidden;
+    /* Not visibility: a page behind its tab keeps drawing (layer.ts). */
+    opacity: 0;
     pointer-events: none;
   }
-  /* Above any page painting behind its tab at the same place, which would otherwise show through this one's hole. */
   & webview[data-shown] {
-    z-index: 1;
-    visibility: visible;
+    opacity: 1;
     pointer-events: auto;
   }
   /* A drag or an open menu of the app: no click falls into a page. */
   &[data-locked] webview {
     pointer-events: none;
-  }
-  /* Behind its tab, painting for an agent's input or picture: the app over it covers it (layer.ts's whilePainting). */
-  & webview[data-painting] {
-    visibility: visible;
   }
 }
 /* An agent's tab: its shield and named cursor (browser/overlay.ts), with the old agentOverlay's fixed colours, since
