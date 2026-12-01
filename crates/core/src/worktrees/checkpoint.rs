@@ -3,7 +3,7 @@
 
 use super::{Owned, branch, err, git, inner};
 use brigadier_frames::procs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 use std::{fs, io, thread};
 
@@ -21,23 +21,33 @@ pub(super) fn secs(args: &[&str]) -> u64 {
 
 /// Waits out the git a daemon killed mid-checkpoint left at work in `dir`'s worktree, so the
 /// archive it cut short goes on rather than failing on its index lock [D32]. A git alive that
-/// started before the lock with `-C` into this worktree (ours, see `command`) may hold it; with
-/// none, the lock is a killed one's, and goes. One held past `ADD_SECS` is left to fail the checkpoint.
+/// started before the lock in this worktree, by `-C` (ours, see `command`) or its folder (the
+/// user's, another agent's), may hold it; with none, the lock is a killed one's, and goes. One
+/// held past `ADD_SECS` is left to fail the checkpoint.
 pub fn index_settled(dir: &Path) {
     let Some((lock, path)) = (super::read(dir).ok().flatten())
         .and_then(|o| Some((Path::new(&o.admin?).join("index.lock"), o.path?)))
     else {
         return;
     };
-    let ours = |argv: Vec<String>| {
-        (argv.windows(2)).any(|w| w[0] == "-C" && Path::new(&w[1]).starts_with(&path))
+    let inside = |pid: i32, argv: Vec<String>| {
+        let mut to = (argv.windows(2).filter(|w| w[0] == "-C")).map(|w| PathBuf::from(&w[1]));
+        match (to.next_back(), procs::cwd(pid)) {
+            // Its own watcher never writes the index, and lives as long as the worktree.
+            _ if argv.iter().any(|a| a == "fsmonitor--daemon") => false,
+            (Some(to), _) if to.is_absolute() => to.starts_with(&path),
+            (to, Some(cwd)) => cwd.join(to.unwrap_or_default()).starts_with(&path),
+            // shortcut: Windows tells no process's folder (`procs::cwd`), so any git there counts;
+            // tell it once an unrelated one holds a restore up.
+            (_, None) => true,
+        }
     };
     let holds = |p: &procs::Proc, age: Duration| {
         let git =
             procs::exe(p.pid).is_some_and(|e| procs::program_name(&e.to_string_lossy()) == "git");
         // A second's slack for the clocks the two times come from.
         git && procs::age_us(p.start_us) + 1_000_000 >= age.as_micros() as u64
-            && procs::args(p.pid).is_some_and(|(argv, _)| ours(argv))
+            && procs::args(p.pid).is_some_and(|(argv, _)| inside(p.pid, argv))
     };
     for _ in 0..ADD_SECS {
         let Some(age) = (fs::metadata(&lock).and_then(|m| m.modified()).ok())
