@@ -22,6 +22,9 @@ pub(super) const STORE: &str = "rewind.git";
 /// An untracked file past this size isn't kept, and is named wherever it matters (proposed).
 const MAX_FILE: u64 = 2 << 20;
 const GIT_SECS: u64 = 60;
+/// From this many new or changed paths a capture writes one pack, not a file per object: 30k
+/// loose objects took 11 of a capture's 12 s on a Mac, and Windows scans each new file (proposed).
+const MANY: usize = 200;
 /// Paths per git call, well under the system's limit on arguments.
 pub(super) const CHUNK: usize = 200;
 
@@ -253,7 +256,13 @@ impl Store {
         write_atomic(&self.git.join("info/exclude"), exclude.as_bytes())?;
         let big: Vec<&String> = out.keys().collect();
         self.each(&index, &["update-index", "--force-remove"], &big)?;
-        self.run(&index, &["add", "-A"])?;
+        let changed = split(self.run(&index, &["diff-files", "--name-only", "-z"])?)?.len()
+            + split(self.run(&index, &["ls-files", "-o", "--exclude-standard", "-z"])?)?.len();
+        let pack: &[&str] = match changed >= MANY {
+            true => &["-c", "core.bigFileThreshold=1"],
+            false => &[],
+        };
+        done(self.store(&index, &[pack, &["add", "-A"]].concat()), "add")?;
         // A tracked file that also matches an ignore rule is still the project's.
         let tracked = split(self.source(&["ls-files", "-c", "-i", "--exclude-standard", "-z"])?)?;
         let tracked: Vec<&String> = tracked.iter().collect();
