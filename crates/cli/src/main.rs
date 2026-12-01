@@ -165,7 +165,8 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
         Some("signin" | "wait" | "cancel" | "signout")
     );
     // So does computer use's helper connection [D913].
-    // So do computer use's and the browser's cards: answered elsewhere, they'd go without a decision.
+    // So do computer use's, the browser's and mockup offers' cards: answered elsewhere, they'd go
+    // without a decision.
     // Computer use's switch too: Off lands under the daemon's start guard and ends its helper.
     let held = args.first().is_some_and(|a| a == "computer")
         || args.first().is_some_and(|a| a == "settings")
@@ -173,8 +174,11 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
                 .get(1)
                 .is_some_and(|k| k == brigadier::computer::SETTING)
         || args.first().is_some_and(|a| a == "answer")
-            && (args.get(2))
-                .is_some_and(|r| r.starts_with("computer-") || r.starts_with("browser-"));
+            && (args.get(2)).is_some_and(|r| {
+                ["computer-", "browser-", "mockup-"]
+                    .iter()
+                    .any(|p| r.starts_with(p))
+            });
     // And remote access's state: offers, devices and the gateway [beat-competitors D62].
     let remote = args.first().is_some_and(|a| a == "remote");
     if who["app"] == true
