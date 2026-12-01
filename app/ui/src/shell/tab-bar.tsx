@@ -2,7 +2,7 @@ import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
 import { RestrictToElement } from "@dnd-kit/dom/modifiers";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { type KeyboardEvent as ReactKeyboardEvent, type WheelEvent as ReactWheelEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, type WheelEvent as ReactWheelEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { bringTab, giveTabToChat, takeBackTab, ungroup } from "../browser/give";
 import { useTabGroup } from "../browser/tab-icon";
@@ -283,6 +283,12 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
     }
     return x >= edge + buffer ? open(r) : undefined;
   };
+  // The chips' room, which the tabs' even share leaves out (session-tab-list): measured, since a chip is its name's width.
+  const [chips, setChips] = useState(0);
+  useLayoutEffect(() => {
+    const each = [...(list.current?.querySelectorAll<HTMLElement>('[data-slot="tab-group-chip"]') ?? [])];
+    setChips(Math.round(each.reduce((sum, chip) => sum + chip.offsetWidth + parseFloat(getComputedStyle(chip).marginInlineStart), 0)));
+  });
   // The group whose × asks before its tabs all close.
   const [asking, setAsking] = useState<{ name: string; key: string } | null>(null);
   const countOf = (key: string) => tabs.filter((tab) => groupOf(tab) === key).length;
@@ -301,7 +307,7 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
         {/* The tabs from the start, "+" right after them [D823]: the tabs' room when crowded (session-tab-list). */}
         <div className="@container flex min-w-0 flex-1 items-center gap-2 self-stretch">
           {/* The whole strip is no-drag: a drag region gets no wheel, so the gaps between tabs wouldn't scroll. */}
-          <div ref={list} role="tablist" aria-label="Tabs" tabIndex={-1} data-count={shownOrder.length} className="session-tab-list app-no-drag flex h-8 min-w-0 items-center" onKeyDown={keysOver(shownOrder)} onWheel={onWheel}>
+          <div ref={list} role="tablist" aria-label="Tabs" tabIndex={-1} data-count={shownOrder.length} data-chips={chips || undefined} className="session-tab-list app-no-drag flex h-8 min-w-0 items-center" onKeyDown={keysOver(shownOrder)} onWheel={onWheel}>
             {/* A rule after Chat unless the front tab is either side of it, as the floating design's [D437 D840]. */}
             {chat}
             <div ref={strip} className="tab-scroll scroll-edge-fade-x hide-scrollbar flex min-w-0 items-center self-stretch overflow-x-auto empty:hidden">
