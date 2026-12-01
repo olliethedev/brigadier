@@ -45,12 +45,16 @@ export type Tab = { id: string; kind: TabKind; opener: string; target?: string; 
 export const groupOf = (tab: Tab | undefined): string | undefined => (tab?.kind === "browser" ? tab.driver : undefined);
 /** A PR named in full, the same from any project. */
 export const isRef = (target?: string) => /^[^/#]+\/[^/#]+\/[^/#]+#\d+$/.test(target ?? "");
-export type Tabs = { tabs: Tab[]; active: string };
+/** An agent's tab group, by its session's id: its colour's name and whether it's folded to its chip (tabs/group.rs). */
+export type TabGroup = { color: string; folded?: boolean };
+export type Tabs = { tabs: Tab[]; active: string; groups: Record<string, TabGroup> };
+/** Whether `tab` is in a group folded to its chip. */
+export const isFolded = (now: Tabs, tab: Tab | undefined): boolean => now.groups[groupOf(tab) ?? ""]?.folded === true;
 
 type Action = { args: string[]; change: (now: Tabs) => Tabs; once?: boolean; out?: boolean; run?: () => void; after?: () => void };
 type Slot = { rev: number | null; rust: Tabs; pending: Action[]; shown: Tabs };
 
-const NONE: Tabs = { tabs: [], active: CHAT };
+const NONE: Tabs = { tabs: [], active: CHAT, groups: {} };
 const slots = new Map<string, Slot>();
 const listeners = new Set<() => void>();
 /** Home's tabs are its draft's, each project's or Chats', as the old app's draft:<project> [D706]. */
@@ -74,8 +78,26 @@ function slotOf(owner: string): Slot {
   return slot;
 }
 
+/**
+ * As Rust's `regroup` after every change, so one shows as Rust will answer it: each group in one piece, none for an
+ * agent with no tab here, and the front tab's group unfolded. A new group's colour is Rust's pick: its chip comes with
+ * Rust's answer.
+ */
+function regroup(now: Tabs): Tabs {
+  const key = (tab: Tab) => tab.driver ?? tab.id;
+  const firsts = now.tabs.map(key);
+  const tabs = now.tabs.toSorted((a, b) => firsts.indexOf(key(a)) - firsts.indexOf(key(b)));
+  const groups = Object.fromEntries(Object.entries(now.groups).filter(([driver]) => tabs.some((tab) => tab.driver === driver)));
+  const front = tabs.find((tab) => tab.id === now.active)?.driver;
+  const unfold = Boolean(front && groups[front]?.folded);
+  if (front && unfold) groups[front] = { ...groups[front]!, folded: false };
+  // The same state as it came, when nothing changed: the bar redraws only on a change.
+  if (!unfold && tabs.every((tab, at) => tab === now.tabs[at]) && Object.keys(groups).length === Object.keys(now.groups).length) return now;
+  return { ...now, tabs, groups };
+}
+
 function draw(slot: Slot): void {
-  slot.shown = slot.pending.reduce((now, action) => action.change(now), slot.rust);
+  slot.shown = regroup(slot.pending.reduce((now, action) => action.change(now), slot.rust));
   for (const listener of listeners) listener();
 }
 
@@ -85,7 +107,7 @@ function land(slot: Slot, reply: Record<string, any>): void {
     slot.rev = reply.rev;
     // Only kinds this build draws: a daemon from another build may still keep a kind this one dropped (worker tabs).
     const tabs = (reply.tabs as Tab[]).filter((tab) => tab.kind in TAB_KINDS);
-    slot.rust = { tabs, active: tabs.some((tab) => tab.id === reply.active) ? reply.active : CHAT };
+    slot.rust = { tabs, active: tabs.some((tab) => tab.id === reply.active) ? reply.active : CHAT, groups: reply.groups ?? {} };
   }
   draw(slot);
 }
@@ -200,7 +222,7 @@ export function takeTabs(from: string, to: string, ids: readonly string[]): void
   const change = (now: Tabs) => ({ ...now, tabs: [...now.tabs, ...taken.filter((tab) => !has(now, tab.id))] });
   push(to, { args: ["take", from, ...ids], change, after: () => rereadTabs(from) });
   const tabs = left.rust.tabs.filter((tab) => !ids.includes(tab.id));
-  left.rust = { tabs, active: tabs.some((tab) => tab.id === left.rust.active) ? left.rust.active : CHAT };
+  left.rust = { ...left.rust, tabs, active: tabs.some((tab) => tab.id === left.rust.active) ? left.rust.active : CHAT };
   draw(left);
 }
 /** Chat first, then the rest. */
@@ -234,9 +256,9 @@ export function openTab(owner: string, kind: TabKind, target?: string): string {
     change: (now) => {
       const same = now.tabs.find((tab) => isSame(tab, kind, target));
       // In place, keeping its id, on its new target [D419, D424].
-      if (same) return { tabs: now.tabs.map((tab) => (tab === same ? { ...tab, target } : tab)), active: same.id };
+      if (same) return { ...now, tabs: now.tabs.map((tab) => (tab === same ? { ...tab, target } : tab)), active: same.id };
       if (has(now, id)) return { ...now, active: id };
-      return { tabs: now.tabs.toSpliced(beside(now), 0, { id, kind, opener: now.active, ...(target === undefined ? {} : { target }) }), active: id };
+      return { ...now, tabs: now.tabs.toSpliced(beside(now), 0, { id, kind, opener: now.active, ...(target === undefined ? {} : { target }) }), active: id };
     },
   });
   return id;
@@ -251,7 +273,7 @@ export function replaceTab(owner: string, id: string, kind: TabKind, target?: st
     change: (now) => {
       const same = now.tabs.find((tab) => isSame(tab, kind, kind === "browser" ? undefined : target));
       if (same) return { ...now, active: same.id };
-      return now.tabs.some((tab) => tab.id === id && (tab.kind === "new" || (tab.kind === "note" && kind === "note"))) ? { tabs: now.tabs.map((tab) => (tab.id === id ? { ...tab, kind, ...(target === undefined ? {} : { target }) } : tab)), active: id } : now;
+      return now.tabs.some((tab) => tab.id === id && (tab.kind === "new" || (tab.kind === "note" && kind === "note"))) ? { ...now, tabs: now.tabs.map((tab) => (tab.id === id ? { ...tab, kind, ...(target === undefined ? {} : { target }) } : tab)), active: id } : now;
     },
   });
 }
@@ -270,13 +292,13 @@ export function openFile(owner: string, path: string, { line, preview }: { line?
     args: ["file", id, path, line === undefined ? "-" : String(line), preview ? "preview" : "keep"],
     change: (now) => {
       const open = now.tabs.find(isOpen);
-      if (open) return { tabs: now.tabs.map((tab) => (tab === open ? { ...tab, preview: Boolean(tab.preview) && preview, line: line ?? tab.line } : tab)), active: open.id };
+      if (open) return { ...now, tabs: now.tabs.map((tab) => (tab === open ? { ...tab, preview: Boolean(tab.preview) && preview, line: line ?? tab.line } : tab)), active: open.id };
       const file: Tab = { id, kind: "file", opener: now.active, target: path, ...(line === undefined ? {} : { line }), preview };
       const at = preview ? now.tabs.findIndex((tab) => tab.preview) : -1;
       // The preview keeps its id, so the bar doesn't grow a tab and shrink back [D419, D424].
       const { id: kept, opener } = now.tabs[at] ?? file;
-      if (at >= 0) return { tabs: now.tabs.with(at, { ...file, id: kept, opener }), active: kept };
-      return { tabs: now.tabs.toSpliced(beside(now), 0, file), active: id };
+      if (at >= 0) return { ...now, tabs: now.tabs.with(at, { ...file, id: kept, opener }), active: kept };
+      return { ...now, tabs: now.tabs.toSpliced(beside(now), 0, file), active: id };
     },
   });
   if (line !== undefined) {
@@ -340,6 +362,25 @@ export function ungroupTabs(owner: string, driver: string): void {
   act(owner, { args: ["ungroup", driver], change: (now) => ({ ...now, tabs: now.tabs.map((tab) => (groupOf(tab) === driver ? { ...tab, driver: undefined } : tab)) }) });
 }
 
+/**
+ * Folds `driver`'s group to its chip, or unfolds it, as a browser's chip click does: the tab in front, if folded away,
+ * gives the front to the next one not folded, right first, then left (tabs/group.rs's `fold`).
+ */
+export function foldGroup(owner: string, driver: string, folded: boolean): void {
+  act(owner, {
+    args: ["fold", driver, folded ? "yes" : "no"],
+    change: (now) => {
+      const group = now.groups[driver];
+      if (!group) return now;
+      const next = { ...now, groups: { ...now.groups, [driver]: { ...group, folded } } };
+      const at = now.tabs.findIndex((tab) => tab.id === now.active);
+      if (at < 0 || !isFolded(next, now.tabs[at])) return next;
+      const open = [...now.tabs.slice(at), ...now.tabs.slice(0, at).toReversed()].find((tab) => !isFolded(next, tab));
+      return { ...next, active: open?.id ?? CHAT };
+    },
+  });
+}
+
 /** Whether any chat's or session's tabs have `id`: Home's move to the session its first message makes. */
 export const tabOpenAnywhere = (id: string): boolean => tabAnywhere(id) !== null;
 
@@ -364,15 +405,15 @@ export function closeTab(owner: string, id: string): void {
       if (at < 0) return now;
       const gone = now.tabs[at]!;
       const tabs = now.tabs.toSpliced(at, 1);
-      if (now.active !== id) return { tabs, active: now.active };
+      if (now.active !== id) return { ...now, tabs };
       const back = gone.opener === CHAT || tabs.some((tab) => tab.id === gone.opener);
-      return { tabs, active: back ? gone.opener : (tabs[at]?.id ?? tabs[at - 1]?.id ?? CHAT) };
+      return { ...now, tabs, active: back ? gone.opener : (tabs[at]?.id ?? tabs[at - 1]?.id ?? CHAT) };
     },
   });
 }
 
 export function closeOthers(owner: string, id: string): void {
-  act(owner, { args: ["close-others", id], change: (now) => (has(now, id) ? { tabs: now.tabs.filter((tab) => tab.id === id), active: id } : now) });
+  act(owner, { args: ["close-others", id], change: (now) => (has(now, id) ? { ...now, tabs: now.tabs.filter((tab) => tab.id === id), active: id } : now) });
 }
 
 export function closeRight(owner: string, id: string): void {
@@ -381,7 +422,7 @@ export function closeRight(owner: string, id: string): void {
     change: (now) => {
       if (!has(now, id)) return now;
       const tabs = now.tabs.slice(0, now.tabs.findIndex((tab) => tab.id === id) + 1);
-      return { tabs, active: has({ ...now, tabs }, now.active) ? now.active : id };
+      return { ...now, tabs, active: has({ ...now, tabs }, now.active) ? now.active : id };
     },
   });
 }
@@ -401,9 +442,10 @@ export function reopenTab(owner: string): void {
   act(owner, { args: ["reopen"], change: (now) => now, once: true });
 }
 
+/** ⌃Tab and its reverse pass over tabs folded away, as a browser's do. */
 export function stepTab(owner: string, step: 1 | -1): void {
   const now = tabsOf(owner);
-  const order = tabOrder(now);
+  const order = tabOrder(now).filter((id) => id === now.active || !isFolded(now, now.tabs.find((tab) => tab.id === id)));
   selectTab(owner, order[(order.indexOf(now.active) + step + order.length) % order.length]!);
 }
 

@@ -16,7 +16,7 @@ import { FileIcon } from "../icons/file-types";
 import { LiveMockupTabIcon, useMockup } from "../mockup/live";
 import { BUTTON, CLOSE, Keycap, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE, TITLE_CLOSABLE } from "./chat-tab";
 import { useNoteTitle } from "./note-tab";
-import { justOpened, keepTab, selectTab, type Tab, TAB_KINDS } from "./tab-store";
+import { justOpened, keepTab, selectTab, type Tab, type TabGroup, TAB_KINDS } from "./tab-store";
 
 /** A file tab is named by its file, a PR tab by its number; a Review, Workers or Subagents tab keeps its kind's name, whatever it shows. */
 const pathName = (tab: Tab) => (tab.target === undefined || ["review", "workers", "subagents"].includes(tab.kind) ? TAB_KINDS[tab.kind].name : tab.kind === "pr" ? (tab.target === "list" ? "Pull requests" : tab.target.includes("#") ? tab.target.slice(tab.target.indexOf("/") + 1).replace("#", " #") : `#${tab.target}`) : baseName(tab.target));
@@ -30,9 +30,13 @@ function TabIcon({ owner, tab }: { owner: string; tab: Tab }) {
   return <Icon className="size-icon-md shrink-0" />;
 }
 
-/** A tab it opened: the kind's icon, its name and ×. Its button is the drag handle, as a button inside a sortable won't start one otherwise; Alt+←/→ moves it from the keyboard. */
-export function OtherTab({ owner, tab, index, onStep, selected, separator, closing, entering, order, keycap, onClose }: { owner: string; tab: Tab; index: number; onStep: (forward: boolean) => void; selected: boolean; separator: boolean; closing: boolean; entering: boolean; order: string[]; keycap: string | undefined; onClose: () => void }) {
-  const { ref, handleRef } = useSortable({ id: tab.id, index, disabled: closing });
+/**
+ * A tab it opened: the kind's icon, its name and ×. Its button is the drag handle, as a button inside a sortable won't start one otherwise; Alt+←/→ moves it from the keyboard.
+ * In an agent's `group`, its colour's line under it; folded, it shrinks away (tab-bar.tsx's GroupChip).
+ */
+export function OtherTab({ owner, tab, index, onStep, selected, separator, closing, entering, order, keycap, onClose, group }: { owner: string; tab: Tab; index: number; onStep: (forward: boolean) => void; selected: boolean; separator: boolean; closing: boolean; entering: boolean; order: string[]; keycap: string | undefined; onClose: () => void; group?: TabGroup | undefined }) {
+  const folded = Boolean(group?.folded);
+  const { ref, handleRef } = useSortable({ id: tab.id, index, disabled: closing || folded });
   // It grows in once: a node moved in the DOM (a drag, a drop) would otherwise replay it [D432].
   const [fresh, setFresh] = useState(() => justOpened(tab.id) || entering);
   const note = useNoteTitle(tab.kind === "note" ? (tab.target ?? "") : "");
@@ -53,8 +57,10 @@ export function OtherTab({ owner, tab, index, onStep, selected, separator, closi
             onTransitionEnd={(event) => event.target === event.currentTarget && setFresh(false)}
             data-separator={separator || undefined}
             data-closing={closing || undefined}
-            aria-hidden={closing || undefined}
-            inert={closing}
+            data-group-color={group?.color}
+            data-folded={folded || undefined}
+            aria-hidden={closing || folded || undefined}
+            inert={closing || folded}
             data-active={selected || undefined}
             className={cx(TAB, LOOK(selected))}
           />

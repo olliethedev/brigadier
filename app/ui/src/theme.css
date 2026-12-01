@@ -61,8 +61,21 @@
   /* Accent text, and the accent for a switch that's on. */
   --color-link: #83c3ff;
   --color-toggle-on: #339cff;
-  /* An agent's tab group, the orange of Claude in Chrome's group in the owner's recording (#fda86c) [D894]. */
-  --color-agent-group: #fda86c;
+  /* Agents' tab groups, each its own, vivid as the system's own dark colours, in the order a new group takes them
+     (tabs/group.rs); brown and grey only past eleven [mockup-rebuild D12]. */
+  --color-group-orange: #ff9f0a;
+  --color-group-blue: #0a84ff;
+  --color-group-green: #30d158;
+  --color-group-pink: #ff375f;
+  --color-group-purple: #bf5af2;
+  --color-group-yellow: #ffd60a;
+  --color-group-teal: #40c8e0;
+  --color-group-red: #ff453a;
+  --color-group-indigo: #5e5ce6;
+  --color-group-mint: #63e6e2;
+  --color-group-cyan: #64d2ff;
+  --color-group-brown: #ac8e68;
+  --color-group-grey: #98989d;
   --color-primary-hover: color-mix(in oklab, var(--color-primary) 90%, transparent);
   /* Danger red, a destructive button's fill. */
   --color-destructive-fill: #e02e2a;
@@ -2098,34 +2111,85 @@
   }
 }
 
-/* A tab group [D793 D894]: one tab in the strip as every other, only its fill in its group's colour (--group), faint
-   in back and plain in front; its tabs in a row under the bar (tab-bar.tsx). */
-/* A group's colour, by its class: tint-agent-group the session's own agent's, tint-tile-* another's. */
-@utility tint-* {
-  --group: --value(--color-*);
+/* An agent's tab group, a browser's [mockup-rebuild D12]: a chip in its colour left of its tabs, its name in the ink
+   that stands out most on it, and a 2 line in its colour under the chip and its tabs. Folded, its tabs shrink to
+   nothing over the tabs' 200ms, then hide, and the line goes with them; only the chip stays. */
+[data-group-color] {
+  --group-ink: var(--color-tile-ink);
+  --group-line: linear-gradient(var(--group), var(--group)) left bottom / 100% 2px no-repeat;
 }
-.tab-group-tab::after {
-  opacity: 1;
-  background-color: color-mix(in oklab, var(--group) 5%, transparent);
+[data-group-color="orange"] { --group: var(--color-group-orange); }
+[data-group-color="blue"] { --group: var(--color-group-blue); }
+[data-group-color="green"] { --group: var(--color-group-green); }
+[data-group-color="pink"] { --group: var(--color-group-pink); }
+[data-group-color="purple"] { --group: var(--color-group-purple); }
+[data-group-color="yellow"] { --group: var(--color-group-yellow); }
+[data-group-color="teal"] { --group: var(--color-group-teal); }
+[data-group-color="red"] { --group: var(--color-group-red); }
+[data-group-color="indigo"] { --group: var(--color-group-indigo); --group-ink: var(--color-chat-title); }
+[data-group-color="mint"] { --group: var(--color-group-mint); }
+[data-group-color="cyan"] { --group: var(--color-group-cyan); }
+[data-group-color="brown"] { --group: var(--color-group-brown); }
+[data-group-color="grey"] { --group: var(--color-group-grey); }
+/* 20 tall, 6 round, 6 in, as a browser's group header; its line from its start. */
+.tab-group-chip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: stretch;
+  margin-inline-start: calc(var(--spacing) * 1.5);
+  padding-inline-end: calc(var(--spacing) * 1);
+  background: var(--group-line);
+  transition: background-size var(--duration-session-tab) var(--ease-session-tab);
+  &[data-folded] {
+    background-size: 0 2px;
+  }
+  & > button {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 1);
+    height: 20px;
+    max-width: var(--spacing-session-tab-max);
+    padding-inline: 6px;
+    border-radius: 6px;
+    background: var(--group);
+    color: var(--group-ink);
+    font-size: var(--text-xs);
+    line-height: 20px;
+    font-weight: var(--font-weight-medium);
+    cursor: pointer;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
 }
-.tab-group-tab:hover:not([data-active])::after {
-  background-color: color-mix(in oklab, var(--group) 10%, transparent);
-}
-.tab-group-tab[data-active]::after {
-  background-color: color-mix(in oklab, var(--group) 30%, transparent);
-}
-/* Its agents waiting on the user: an amber dot at its icon's corner; red, one failed. */
-.tab-group-dot {
-  position: absolute;
-  top: -2px;
-  inset-inline-end: -3px;
-  width: 7px;
-  height: 7px;
+/* Its agents waiting on the user: an amber dot; red, one failed; ringed in its ink, so it shows on any colour. */
+.tab-group-chip-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
   border-radius: 999px;
   background: var(--color-warning);
-  box-shadow: 0 0 0 2px var(--color-background);
+  box-shadow: 0 0 0 1.5px var(--group-ink);
   &[data-failed] {
     background: var(--color-destructive);
+  }
+}
+.session-tab[data-group-color] {
+  background: var(--group-line);
+}
+.session-tab[data-folded] {
+  flex-basis: 0;
+  overflow: hidden;
+  visibility: hidden;
+  transition:
+    flex-basis var(--duration-session-tab) var(--ease-session-tab),
+    visibility 0s linear var(--duration-session-tab);
+  &::before {
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
   }
 }
 /* The group in front's row, at the main area's top: slides down from the bar (its height 0 to its own), a tint of its
