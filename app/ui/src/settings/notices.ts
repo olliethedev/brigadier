@@ -88,7 +88,8 @@ export function useNotices(open: string | null): void {
     if (!settings.notify_needs_you) return;
     sendNotice({ title: "Plug in, or Brigadier sleeps at 10%", body: `The battery is at ${warned.percent}%. At 10%, the computer sleeps with the lid closed.` }).catch((error: unknown) => console.error(error));
   }, [warned, settings]);
-  const count = rows?.filter((row) => !row.archived && (row.mark === "needs" || row.mark === "amber")).length ?? 0;
+  // Workers aren't in the sidebar, so one that failed could never be cleared: their asks and ends reach the lead.
+  const count = rows?.filter((row) => !row.archived && !row.worker && (row.mark === "needs" || row.mark === "amber")).length ?? 0;
   useEffect(() => window.brigadier?.badge(count), [count]);
   // The menu bar item's Running list, as the old app's: sessions an agent works in now, not workers or archived ones.
   const running = JSON.stringify(rows?.filter((row) => row.works && !row.archived && !row.worker).map((row) => ({ id: row.id, title: titleOf(row) })) ?? []);
