@@ -270,6 +270,9 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
     const right = tabsIn(moved.slice(at + 1))[0];
     const [l, r, mine] = [groupOf(left), groupOf(right), groupOf(dragged)];
     const open = (key: string | undefined) => (key && !now.groups[key]?.folded ? key : undefined);
+    // Right after a chip is its group's first place, so a group's only tab let go where it was stays the agent's.
+    const prior = moved[at - 1];
+    if (typeof prior === "string") return open(prior);
     if (l === r) return open(l);
     const width = rectOf(dragged.id)?.offsetWidth ?? 0;
     const buffer = width / 4;
@@ -284,9 +287,10 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
     return x >= edge + buffer ? open(r) : undefined;
   };
   // The chips' room, which the tabs' even share leaves out (session-tab-list): measured, since a chip is its name's width.
+  // A carried chip is out of the row, dnd-kit's placeholder holding its place, so only the placeholder counts.
   const [chips, setChips] = useState(0);
   useLayoutEffect(() => {
-    const each = [...(list.current?.querySelectorAll<HTMLElement>('[data-slot="tab-group-chip"]') ?? [])];
+    const each = [...(list.current?.querySelectorAll<HTMLElement>('[data-slot="tab-group-chip"]:not([data-dnd-dragging])') ?? [])];
     setChips(Math.round(each.reduce((sum, chip) => sum + chip.offsetWidth + parseFloat(getComputedStyle(chip).marginInlineStart), 0)));
   });
   // The group whose × asks before its tabs all close.

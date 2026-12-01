@@ -5,8 +5,8 @@ import { ArrowRight, Plus, Undo } from "../icons";
 import { HOME_DRAFT } from "../session/draft";
 import { type Tab, useTabs } from "./tab-store";
 
-/** Tabs and chips slide to new places as Chrome's: 200ms, its EASE_OUT, 1-(1-t)² (--ease-session-tab; tween.cc). */
-export const SLIDE = { duration: 200, easing: "cubic-bezier(0.3333, 0.6667, 0.6667, 1)" };
+/** Tabs and chips slide to new places as Chrome's, by a drag or a key: 200ms, its EASE_OUT, 1-(1-t)² (--ease-session-tab; tween.cc). */
+export const SLIDE = { duration: 200, easing: "cubic-bezier(0.3333, 0.6667, 0.6667, 1)", idle: true };
 
 /**
  * A browser tab's menu items for agents' groups [mockup-rebuild D12 D17]: Add tab to group, listing the live groups
