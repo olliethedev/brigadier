@@ -167,7 +167,8 @@ pub fn switch(
     let launch = a.launch(&run, resume, Some(agent));
     let env: serde_json::Map<String, Value> =
         launch.env.into_iter().map(|(k, v)| (k, v.into())).collect();
-    let mut req = json!({"op": "spawn", "cid": format!("sw-{}", last["ts"]), "origin": origin, "text": text,
+    let cid = format!("sw-{}", last["ts"]);
+    let mut req = json!({"op": "spawn", "cid": cid, "origin": origin, "text": text,
         "backend": to.backend, "retry_of": last["cid"], "switch": switch, "setup": setup, "review": spec.review, "argv": launch.argv, "env": env,
         "cwd": spec.cwd, "keep_stdin": launch.keep_stdin, "input": launch.input,
         "cli_version": cli_version(spec, a), "replace": true, "if_len": len});
@@ -176,6 +177,7 @@ pub fn switch(
     if let Some(parts) = replay.map(|m| m.parts).filter(|p| !p.is_null()) {
         req["parts"] = parts;
     }
+    crate::rewind::records::switched(spec, f, &cid);
     if !still() {
         return json!({"ok": false, "error": "off", "message": "Automatic switching was turned off."});
     }

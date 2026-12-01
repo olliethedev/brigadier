@@ -4,10 +4,27 @@
 use super::GRACE_MS;
 use super::snap::{Record, Store};
 use crate::fold::Fold;
-use crate::{check_id, write_atomic};
+use crate::{Spec, check_id, write_atomic};
 use std::fs;
 use std::io;
 use std::path::PathBuf;
+
+/// The start of `cid`, the turn a switch carries on with, as a send's `before` takes one: a rewind
+/// across a turn with no record can't put its files back. Under the switch's fence, with the log
+/// as `f` read it, no turn of `cid` has begun, so one a refused try left is taken anew.
+pub fn switched(spec: &Spec, f: &Fold, cid: &str) {
+    if !f.turns.is_empty() {
+        return;
+    }
+    for store in Store::of(spec)
+        .into_iter()
+        .chain(super::repos::stores(spec))
+    {
+        if let Ok(before) = store.capture() {
+            let _ = store.save(cid, &Record { before, end: None });
+        }
+    }
+}
 
 impl Store {
     fn record(&self, cid: &str) -> io::Result<PathBuf> {
