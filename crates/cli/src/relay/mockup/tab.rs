@@ -132,11 +132,12 @@ pub(crate) fn deleted(data: &Path, lead: &str, wid: &str) {
 }
 
 /// The lead's cards on this mockup's rounds, up to `rounds`, stop asking, answered by `how`.
-pub(super) fn settle_cards(data: &Path, wid: &str, rounds: usize, how: &str) {
-    let lead = workers::link(data, wid).map(|l| l.parent);
-    for (round, lead) in (1..=rounds).filter_map(|n| Some((n, lead.as_ref()?))) {
+/// Kept on the record till its lead's host takes them, sent with the save that follows.
+pub(super) fn settle_cards(m: &mut Mockup, rounds: usize, how: &str) {
+    let wid = m.worker.clone().unwrap_or_default();
+    for round in 1..=rounds {
         let card = format!("{}{wid}-{round}", super::PICK);
-        let _ = super::settle(data, lead, &card, how);
+        (m.unsent).push(json!({"event": "mockup", "phase": "answered", "id": card, "choice": how}));
     }
 }
 
@@ -144,8 +145,13 @@ pub(super) fn settle_cards(data: &Path, wid: &str, rounds: usize, how: &str) {
 /// hold up no later decision; its tab still offers Use, which then goes to the lead.
 pub(crate) fn halted(data: &Path, wid: &str) {
     // A picked one's cards already say what was used.
-    if let Some(m) = state(data, wid).filter(|m| m.pick.is_none()) {
-        settle_cards(data, wid, m.rounds.len(), "Stopped");
+    {
+        let _one = WRITING.lock().unwrap();
+        if let Some(mut m) = state(data, wid).filter(|m| m.pick.is_none()) {
+            let rounds = m.rounds.len();
+            settle_cards(&mut m, rounds, "Stopped");
+            let _ = save(data, &mut m);
+        }
     }
     super::pass(data, wid);
 }
@@ -337,7 +343,8 @@ fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
         };
         return no(error, &format!("Couldn't send the notes: {why}"));
     }
-    settle_cards(data, wid, last, "Left notes");
+    settle_cards(&mut m, last, "Left notes");
+    save(data, &mut m)?;
     // The lead's chat records it: "You → mockup · 3 notes on A and B · round 2 drawing".
     if let Some(l) = workers::link(data, wid) {
         let drawn = was.count;
@@ -460,8 +467,8 @@ pub(super) fn pick(data: &Path, wid: &str, letter: &str, notes: &Value) -> io::R
         at,
     });
     (m.draft, m.doing) = (None, None);
+    settle_cards(&mut m, rounds, &format!("Use {letter}"));
     save(data, &mut m)?;
-    settle_cards(data, wid, rounds, &format!("Use {letter}"));
     if to == wid {
         let note = json!({"event": "mockup", "phase": "picked", "id": wid, "letter": letter});
         let _ = owner::call(data, &link.parent, json!({"op": "note", "data": note}));

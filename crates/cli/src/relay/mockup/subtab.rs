@@ -76,14 +76,14 @@ pub(super) fn op(data: &Path, wid: &str, args: &[String]) -> io::Result<Value> {
 /// End mockup: it reads ended everywhere, its cards stop asking and its worker stops; its pictures
 /// stay, so it can be looked back at.
 fn end(data: &Path, wid: &str) -> io::Result<Value> {
-    let rounds = {
+    {
         let _one = WRITING.lock().unwrap();
         let mut m = state(data, wid).ok_or_else(none)?;
         m.status = Status::Ended;
+        let rounds = m.rounds.len();
+        settle_cards(&mut m, rounds, "Ended");
         save(data, &mut m)?;
-        m.rounds.len()
-    };
-    settle_cards(data, wid, rounds, "Ended");
+    }
     if let Some(l) = workers::link(data, wid) {
         let args = ["workers", &l.parent, "stop", wid].map(String::from);
         // A worker that already finished has nothing to stop; one still at work is told, so End can be tried again.
