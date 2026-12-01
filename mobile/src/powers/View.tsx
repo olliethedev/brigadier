@@ -10,7 +10,7 @@ import { macNow } from "../link";
 import { thread } from "../mac/mac";
 import { forgetImage, ThreadImage } from "../thread/Image";
 import { ViewImage } from "../thread/Markdown";
-import { color, text } from "../theme";
+import { color } from "../theme";
 import { refusal } from "./powers";
 import { absolute } from "../../../app/shared/files";
 import { store } from "../../../app/shared/store";
@@ -74,6 +74,6 @@ export function ReplyImages({ keep, children }: { keep: string; children: ReactN
 const st = StyleSheet.create({
   viewed: { gap: 4 },
   image: { width: "100%", aspectRatio: 4 / 3, borderRadius: 10 },
-  name: { fontSize: 12, color: color.mutedForeground },
-  error: { ...text.sm, color: color.destructive },
+  name: { fontSize: 13, color: color.mutedForeground },
+  error: { fontSize: 15, color: color.destructive },
 });

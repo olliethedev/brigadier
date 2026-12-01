@@ -2,14 +2,14 @@
 // in sending order (its glyph, its words, Steer, Delete and ⋯ with Edit, and Move up and Move down in place of the
 // drag), the list scrolling past 30% of the screen; over them, each `!` command they wait for, with Run in background.
 import { useState } from "react";
-import { ActionSheetIOS, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { ActionSheetIOS, ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { SymbolView } from "expo-symbols";
+import type { SFSymbol } from "sf-symbols-typescript";
 import type { Draft } from "../../../app/shared/draft";
 import { preview, type QueuedMessage } from "../../../app/shared/session/queued";
 import { attached, QUEUE_WORDS } from "../../../app/shared/session/composer";
-import { color, spacing, radius, text, opacity, mono } from "../theme";
-import { ArrowCurvedRight, DotsHorizontal, Play, QueueGlyph, Spinner, Trash } from "../../../app/ui/src/icons";
-import { Terminal } from "../../../app/ui/src/icons/thread";
-import { FadeIn, Shimmer, Spin } from "./motion";
+import { color, radius, opacity, mono, touch } from "../theme";
+import { FadeIn, Shimmer } from "./motion";
 
 
 /** A message with files, or a file or folder mention (a Mac path the phone may not send): not pulled back to edit here. */
@@ -62,7 +62,7 @@ export function QueueCard({ items, running, paused, resuming, steer, canEdit, er
         <View style={st.line}>
           <View style={st.dot} />
           <Text style={st.muted} numberOfLines={1}>{QUEUE_WORDS.paused}</Text>
-          {onResume ? <Small title="Resume" icon={Play} disabled={resuming} onPress={onResume} /> : null}
+          {onResume ? <Small title="Resume" icon="play.fill" disabled={resuming} onPress={onResume} /> : null}
         </View>
       ) : null}
       {running.map((command) => (
@@ -106,8 +106,8 @@ export function QueueCard({ items, running, paused, resuming, steer, canEdit, er
           return (
             <FadeIn key={item.id}>
               <View style={st.row} accessibilityState={{ busy: deciding }}>
-                <View style={st.glyph}>{deciding ? <Spin><Spinner className="size-icon-sm text-queue-glyph" /></Spin> : item.shell ? <Terminal aria-label="Shell command" className="size-icon-sm text-queue-glyph" /> : <QueueGlyph className="size-icon-sm text-queue-glyph" />}</View>
-                <Text style={[st.words, item.shell && { fontFamily: mono, fontSize: 13 }]} numberOfLines={1}>
+                <View style={st.glyph}>{deciding ? <ActivityIndicator size="small" color={color.queueGlyph} /> : item.shell ? <SymbolView name="terminal" size={15} tintColor={color.queueGlyph} accessibilityLabel="Shell command" /> : <SymbolView name="text.line.first.and.arrowtriangle.forward" size={15} tintColor={color.queueGlyph} />}</View>
+                <Text style={[st.words, item.shell && { fontFamily: mono, fontSize: 15 }]} numberOfLines={1}>
                   {words ? (
                     <>
                       {words}
@@ -129,12 +129,12 @@ export function QueueCard({ items, running, paused, resuming, steer, canEdit, er
                 ) : null}
                 {lost ? <Small title={QUEUE_WORDS.addAgain} onPress={() => onAddAgain(item.id)} /> : null}
                 {/* One for a worker steers into that worker's turn, while it has one. */}
-                {(steer || item.to) && !item.to?.ended && !item.shell && !lost ? <Small title="Steer" icon={ArrowCurvedRight} accessibilityLabel="Steer: submit without interrupting the model" disabled={local} onPress={() => onSteer(item.id)} /> : null}
+                {(steer || item.to) && !item.to?.ended && !item.shell && !lost ? <Small title="Steer" icon="arrow.turn.down.right" accessibilityLabel="Steer: submit without interrupting the model" disabled={local} onPress={() => onSteer(item.id)} /> : null}
                 <Icon accessibilityLabel={item.shell ? QUEUE_WORDS.deleteCommand : QUEUE_WORDS.deleteMessage} disabled={local || (item.state === "delivered" && !item.refused)} onPress={() => onRemove(item.id)}>
-                  <Trash className="size-icon-sm text-muted-foreground" />
+                  <SymbolView name="trash" size={17} tintColor={color.mutedForeground} />
                 </Icon>
                 <Icon accessibilityLabel={QUEUE_WORDS.actions} onPress={more}>
-                  <DotsHorizontal className="size-icon-sm text-muted-foreground" />
+                  <SymbolView name="ellipsis" size={17} tintColor={color.mutedForeground} />
                 </Icon>
               </View>
             </FadeIn>
@@ -147,16 +147,16 @@ export function QueueCard({ items, running, paused, resuming, steer, canEdit, er
 }
 
 /** A ghost button with words, its icon first where it has one. */
-function Small({ title, icon: Icon, accessibilityLabel, disabled, onPress }: { title: string; icon?: typeof Play; accessibilityLabel?: string; disabled?: boolean; onPress: () => void }) {
+function Small({ title, icon, accessibilityLabel, disabled, onPress }: { title: string; icon?: SFSymbol; accessibilityLabel?: string; disabled?: boolean; onPress: () => void }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? title} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} hitSlop={10} style={({ pressed }) => [st.small, pressed && { backgroundColor: color.fill }, disabled && { opacity: opacity.disabled }]}>
-      {Icon ? <Icon className="size-icon-sm text-muted-foreground" /> : null}
+      {icon ? <SymbolView name={icon} size={15} tintColor={color.mutedForeground} /> : null}
       <Text style={st.smallText}>{title}</Text>
     </Pressable>
   );
 }
 
-/** A ghost icon button, 28 across with a finger's reach. */
+/** A ghost icon button, 34 across with a finger's reach. */
 function Icon({ accessibilityLabel, disabled, onPress, children }: { accessibilityLabel: string; disabled?: boolean; onPress: () => void; children: React.ReactNode }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} hitSlop={8} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }, disabled && { opacity: opacity.disabled }]}>
@@ -165,17 +165,18 @@ function Icon({ accessibilityLabel, disabled, onPress, children }: { accessibili
   );
 }
 
+// iOS sizes: 15 pt words, 13 pt notes; rows and buttons a finger's reach.
 const st = StyleSheet.create({
-  line: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: spacing.controlMd, paddingHorizontal: 12 },
-  row: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: spacing.controlMd, paddingLeft: 6, paddingRight: 4, borderRadius: radius.control },
-  glyph: { width: spacing.controlXs, height: spacing.controlXs, alignItems: "center", justifyContent: "center" },
+  line: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: touch, paddingHorizontal: 12 },
+  row: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: touch, paddingLeft: 8, paddingRight: 4, borderRadius: radius.control },
+  glyph: { width: 24, height: 24, alignItems: "center", justifyContent: "center" },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: color.warning },
-  words: { ...text.sm, color: color.foreground, flex: 1 },
-  muted: { ...text.sm, color: color.mutedForeground, flex: 1 },
+  words: { fontSize: 15, color: color.foreground, flex: 1 },
+  muted: { fontSize: 15, color: color.mutedForeground, flex: 1 },
   faded: { color: color.mutedForeground },
-  note: { ...text.xs, color: color.mutedForeground, flexShrink: 1, maxWidth: 140 },
-  small: { flexDirection: "row", alignItems: "center", gap: 4, height: spacing.controlXs, paddingHorizontal: 8, borderRadius: radius.control },
-  smallText: { ...text.label, color: color.mutedForeground },
-  icon: { width: spacing.controlSm, height: spacing.controlSm, alignItems: "center", justifyContent: "center", borderRadius: radius.iconButton },
-  error: { ...text.xs, color: color.destructive, paddingHorizontal: 12, paddingBottom: 4 },
+  note: { fontSize: 13, color: color.mutedForeground, flexShrink: 1, maxWidth: 140 },
+  small: { flexDirection: "row", alignItems: "center", gap: 4, height: 30, paddingHorizontal: 8, borderRadius: 15 },
+  smallText: { fontSize: 15, color: color.mutedForeground },
+  icon: { width: 34, height: 34, alignItems: "center", justifyContent: "center", borderRadius: 17 },
+  error: { fontSize: 13, color: color.destructive, paddingHorizontal: 12, paddingBottom: 4 },
 });

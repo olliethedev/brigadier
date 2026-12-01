@@ -30,6 +30,7 @@ import { ArrowUp, PlayTriangle, Plus, Stop } from "../../../app/ui/src/icons";
 import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { Shimmer } from "./motion";
 import { SymbolView } from "expo-symbols";
+import * as Haptics from "expo-haptics";
 import { Glass } from "../Glass";
 import { type Command, Commands, Mentions, NEW_SESSION, OVERNIGHT, PlusMenu, useCommands } from "./Menus";
 import { ModelPill } from "./Model";
@@ -327,11 +328,13 @@ export function Composer({ id }: { id: string }) {
   // Nothing to send: no words, no files, and nothing waiting above the field.
   const blank = empty && panel.length === 0;
   const state = canStop && blank && !shell ? "stop" : !running && blank && resumable && !worker && !shell ? "resume" : "send";
-  const press = () => (state === "stop" ? stop() : state === "resume" ? resume() : submit(false));
+  /** The light tap Send, Queue and Steer give as they go. */
+  const tap = () => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  const press = () => (state === "stop" ? stop() : state === "resume" ? resume() : (tap(), submit(false)));
   // Held, Send steers, into the running turn or a To: worker's; always set, so the release after a long press isn't
   // also a tap (a steer turns the button into Stop meanwhile).
   const steers = state === "send" && !shell && (toWorker !== null || (running && canSteer));
-  const hold = () => (steers ? submit(true) : press());
+  const hold = () => (steers ? (tap(), submit(true)) : press());
   const verb = running && !blank ? (follow === "steer" ? W.steer : W.queue) : W.send;
   // Why Send waits, in the desktop's words: offline it says so, as it does.
   const held = connected ? undefined : W.reconnecting;
@@ -361,7 +364,7 @@ export function Composer({ id }: { id: string }) {
         error={(stuck ? stuckWords(String(stuck.error), Boolean(stuck.to)) : null) ?? (items.length > 0 ? error : null)}
         onResume={worker ? undefined : resume}
         onBackground={(command) => sign({ args: backgroundArgs(id, command.id), then: (reply) => setPowerError(reply.ok ? null : refusal(reply)) })}
-        onSteer={steerQueued}
+        onSteer={(qid) => (tap(), steerQueued(qid))}
         onRemove={(qid) => (lost(qid) ? sending.discard(run, id, lost(qid)!) : act({ kind: "remove", qid }, ["remove", qid]))}
         onEdit={edit}
         onAddAgain={(qid) => void sending.again(run, id, lost(qid)!)}

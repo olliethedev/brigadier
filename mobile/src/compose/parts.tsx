@@ -1,6 +1,7 @@
 // The composer's types and helpers, its field, tiles and messages on their way, and its styles.
 import { useEffect, useRef, useState } from "react";
-import { Animated, Modal, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Animated, Modal, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { SymbolView } from "expo-symbols";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { agentChipWords, COMMENT_WORDS, type Chip as PanelChip, commentAt } from "../../../app/shared/chips";
 import { type Chip, type Draft, plainText } from "../../../app/shared/draft";
@@ -8,10 +9,7 @@ import { absolute } from "../../../app/shared/files";
 import type { Going } from "../../../app/shared/session/uncertain";
 import { baseName, COMPOSER_WORDS, failedWords, kindOf } from "../../../app/shared/session/composer";
 import { color, spacing, radius, text, shadow, opacity, mono, night, touch } from "../theme";
-import { Comment, FileDocument, FileImage, Paperclip, Spinner, Warning, X } from "../../../app/ui/src/icons";
-import { Terminal } from "../../../app/ui/src/icons/thread";
-import { Sparkles, XCircle } from "../../../app/ui/src/landing/icons";
-import { Spin, usePulse } from "./motion";
+import { usePulse } from "./motion";
 import { chipTone, NEW_SESSION } from "./Menus";
 import { ThreadImage } from "../thread/Image";
 import { type Attachment, forMac } from "./state";
@@ -87,7 +85,7 @@ export function Field({ words, chips, shell, placeholder, night, onChange, onCur
     <View>
       {shell ? (
         <View style={st.terminal} pointerEvents="none">
-          <Terminal className="size-icon-md text-link" />
+          <SymbolView name="terminal" size={17} tintColor={color.link} />
         </View>
       ) : null}
       <TextInput
@@ -120,7 +118,7 @@ export function segments(words: string, chips: readonly Named[]): [string, Named
  */
 export const Remove = ({ label, onPress, image }: { label: string; onPress: () => void; image: boolean }) => (
   <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={image ? { top: 6, right: 6, left: 4, bottom: 4 } : 14} style={st.remove}>
-    <X className="size-icon-xs text-background" />
+    <SymbolView name="xmark" size={9} weight="bold" tintColor={color.background} />
   </Pressable>
 );
 
@@ -161,7 +159,7 @@ export function Tile({ owner, file, onOpen, onRemove }: { owner: string; file: A
         <View pointerEvents="none" style={st.ring} />
         {file.state === "uploading" ? (
           <View pointerEvents="none" style={[StyleSheet.absoluteFill, st.centred]}>
-            <Spin><Spinner aria-label="Uploading" className="size-icon-md" /></Spin>
+            <ActivityIndicator accessibilityLabel="Uploading" color={color.foreground} />
           </View>
         ) : null}
         {remove}
@@ -169,8 +167,8 @@ export function Tile({ owner, file, onOpen, onRemove }: { owner: string; file: A
     );
   }
   const failed = file.state === "failed";
-  const Kind = file.mime.startsWith("image/") ? FileImage : file.mime.startsWith("text/") || file.mime === "application/pdf" ? FileDocument : Paperclip;
-  const icon = failed ? <Warning aria-label="Upload failed" className="size-icon-md text-destructive" /> : file.state === "uploading" ? <Spin><Spinner aria-label="Uploading" className="size-icon-md" /></Spin> : <Kind className="size-icon-md" />;
+  const kind = file.mime.startsWith("image/") ? "photo" : file.mime.startsWith("text/") || file.mime === "application/pdf" ? "doc.text" : "paperclip";
+  const icon = failed ? <SymbolView name="exclamationmark.triangle" size={20} tintColor={color.destructive} accessibilityLabel="Upload failed" /> : file.state === "uploading" ? <ActivityIndicator accessibilityLabel="Uploading" color={color.foreground} /> : <SymbolView name={kind} size={20} tintColor={color.foreground} />;
   return (
     <Card icon={icon} title={name} detail={failed ? (file.error ?? COMPOSER_WORDS.couldntAttach) : file.state === "uploading" ? COMPOSER_WORDS.attaching : kindOf(file.name, file.mime)} invalid={failed}>
       {remove}
@@ -196,14 +194,14 @@ export function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => 
       </>
     );
     return (
-      <Card icon={<Comment className="size-icon-md" />} title={chip.comment.text} detail={detail} label={`${at} ${chip.comment.excerpt}`}>
+      <Card icon={<SymbolView name="text.bubble" size={20} tintColor={color.foreground} />} title={chip.comment.text} detail={detail} label={`${at} ${chip.comment.excerpt}`}>
         <Remove label={COMMENT_WORDS.remove} onPress={onRemove} image={false} />
       </Card>
     );
   }
   const words = agentChipWords(chip.chip);
   return (
-    <Card icon={chip.chip.kind === "resolve" ? <Sparkles className="size-icon-md" /> : <XCircle className="size-icon-md text-destructive" />} {...words}>
+    <Card icon={chip.chip.kind === "resolve" ? <SymbolView name="sparkles" size={20} tintColor={color.foreground} /> : <SymbolView name="xmark.circle" size={20} tintColor={color.destructive} />} {...words}>
       <Remove label={`Remove ${words.title}`} onPress={onRemove} image={false} />
     </Card>
   );
@@ -270,7 +268,7 @@ export const st = StyleSheet.create({
   card: { gap: 4, padding: 8, borderRadius: 26 },
   night: night.card,
   shell: { boxShadow: `${shadow.composer}, 0 0 0 1px ${color.link}` },
-  input: { ...text.base, color: color.foreground, minHeight: spacing.composer, paddingHorizontal: 8, paddingTop: 10, paddingBottom: 10 },
+  input: { fontSize: 17, lineHeight: 22, color: color.foreground, minHeight: spacing.composer, paddingHorizontal: 8, paddingTop: 10, paddingBottom: 10 },
   mono: { fontFamily: mono, paddingLeft: 36 },
   terminal: { position: "absolute", left: 8, top: 14, zIndex: 1 },
   fade: { position: "absolute", left: 0, right: 0, top: 0, height: 16 },
@@ -289,8 +287,8 @@ export const st = StyleSheet.create({
   centred: { alignItems: "center", justifyContent: "center" },
   fileCard: { width: spacing.attachmentCard, maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: 8, padding: 6, paddingRight: 28, borderRadius: radius.surface, borderWidth: 1, borderColor: color.border },
   iconBox: { width: spacing.controlLg, height: spacing.controlLg, borderRadius: radius.iconButton, backgroundColor: color.background, alignItems: "center", justifyContent: "center" },
-  cardTitle: { ...text.sm, color: color.foreground },
-  cardDetail: { ...text.xs, color: color.mutedForeground },
+  cardTitle: { fontSize: 15, color: color.foreground },
+  cardDetail: { fontSize: 13, color: color.mutedForeground },
   remove: { position: "absolute", top: 6, right: 6, width: spacing.iconMd, height: spacing.iconMd, borderRadius: spacing.iconMd / 2, backgroundColor: color.foreground, alignItems: "center", justifyContent: "center", zIndex: 1 },
   viewer: { flex: 1, backgroundColor: color.imageViewer },
   done: { alignSelf: "flex-end", padding: 16 },
