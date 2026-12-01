@@ -2,6 +2,7 @@
 // [D384, D481]: Rust's preview first, then the chat back to just before the message, its files kept or the agent's changes undone, and the
 // message back in the composer; after an undo, Redo file changes puts them back.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { SymbolView } from "expo-symbols";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Draft } from "../../../app/shared/draft";
 import { REWIND_CANT } from "../../../app/shared/words";
@@ -11,8 +12,9 @@ import { forMac, newId } from "../compose/state";
 import { store } from "../../../app/shared/store";
 import { macNow } from "../link";
 import { lists, thread } from "../mac/mac";
-import { color, radius, space, spacing, touch } from "../theme";
+import { color, space, touch } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
+import { group } from "../sheets/group";
 import { Sheet, st } from "../sheets/Sheet";
 
 /**
@@ -87,7 +89,7 @@ export function Rewind({ id, cid, text, draft, lost: was, onClose }: { id: strin
       setDone({ words: W.puttingBack, redo: false });
       void run(["rewind", id, cid, "--op", op, "--undo"]).then((reply) => setDone({ words: redoneWords(reply), redo: false }));
     };
-    return <Sheet title={done.words} onClose={onClose} footer={done.redo ? <DialogButton title={W.redo} variant="ghost" onPress={redo} /> : undefined} />;
+    return <Sheet title={done.words} onClose={onClose} footer={done.redo ? <DialogButton title={W.redo} variant="secondary" size="lg" onPress={redo} /> : undefined} />;
   }
   const { paths = [], hand = [], leftOut = [], nested = [], stale = [] } = preview ?? {};
   const chosen = lost ?? restore;
@@ -103,15 +105,15 @@ export function Rewind({ id, cid, text, draft, lost: was, onClose }: { id: strin
       onClose={onClose}
       footer={
         <>
-          <DialogButton title="Cancel" variant="ghost" disabled={busy} onPress={onClose} />
-          {lost !== null ? <DialogButton title="Try again" busy={busy} onPress={() => go(lost)} /> : <DialogButton title={W.confirm} busy={busy || (!preview && !error)} disabled={!preview || preview.error !== undefined} onPress={() => go(restore)} />}
+          <DialogButton title="Cancel" variant="secondary" size="lg" disabled={busy} onPress={onClose} />
+          {lost !== null ? <DialogButton title="Try again" size="lg" busy={busy} onPress={() => go(lost)} /> : <DialogButton title={W.confirm} size="lg" busy={busy || (!preview && !error)} disabled={!preview || preview.error !== undefined} onPress={() => go(restore)} />}
         </>
       }
     >
       {/* A try whose answer was lost shows its choice, fixed: Try again sends just that. */}
       {lost !== null && !can && <Note>{lost ? W.restore : W.keep}, as chosen before.</Note>}
       {can && (
-        <View accessibilityRole="radiogroup" style={{ gap: space(3) }}>
+        <View accessibilityRole="radiogroup" style={group.card}>
           <Choice on={!chosen} label={W.keep} onPress={() => lost === null && setRestore(false)}>
             <Note>{W.keepNote}</Note>
           </Choice>
@@ -135,25 +137,23 @@ export function Rewind({ id, cid, text, draft, lost: was, onClose }: { id: strin
   );
 }
 
-const Note = ({ children }: { children: React.ReactNode }) => <Text style={st.note}>{children}</Text>;
+const Note = ({ children }: { children: React.ReactNode }) => <Text style={group.detail}>{children}</Text>;
 
-/** A choice, the desktop's Radio before its label and notes: a ring that fills with the switch's blue round a dot. */
+/** A choice, the desktop's Radio as an iOS list's row: its label and notes, a blue checkmark at its end when chosen. */
 function Choice({ on, label, onPress, children }: { on: boolean; label: string; onPress: () => void; children: React.ReactNode }) {
   return (
-    <Pressable accessibilityRole="radio" accessibilityState={{ checked: on }} onPress={onPress} style={styles.choice}>
-      <View style={[styles.radio, on && styles.checked]}>{on ? <View style={styles.dot} /> : null}</View>
+    <Pressable accessibilityRole="radio" accessibilityState={{ checked: on }} onPress={onPress} style={({ pressed }) => [styles.choice, pressed && { backgroundColor: color.summaryRowHover }]}>
       <View style={{ flex: 1, gap: space(0.5) }}>
-        <Text style={st.body}>{label}</Text>
+        <Text style={st.lineText}>{label}</Text>
         {children}
       </View>
+      <View style={styles.check}>{on ? <SymbolView name="checkmark" size={17} weight="semibold" tintColor={color.link} /> : null}</View>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  choice: { flexDirection: "row", gap: space(2), minHeight: touch },
-  // mt-0.5 against the label's first line.
-  radio: { width: spacing.iconMd, height: spacing.iconMd, marginTop: space(0.5), borderRadius: radius.capsule, borderWidth: 1, borderColor: color.input, alignItems: "center", justifyContent: "center" },
-  checked: { borderColor: color.toggleOn, backgroundColor: color.toggleOn },
-  dot: { width: space(1.5), height: space(1.5), borderRadius: radius.capsule, backgroundColor: color.foreground },
+  choice: { flexDirection: "row", alignItems: "flex-start", gap: 12, minHeight: touch, paddingHorizontal: 16, paddingVertical: 11 },
+  // On the label's first line.
+  check: { width: 20, height: 22, alignItems: "center", justifyContent: "center" },
 });

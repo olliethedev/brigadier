@@ -5,23 +5,23 @@
 // emoji picker, no Keep both, no History of earlier chats, no new chat over the one it has.
 import { File } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
+import { SymbolView } from "expo-symbols";
 import { useEffect, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { decoded, headOf, type Listed, nameFor, NOTE_IMAGE, NOTE_KINDS, NOTE_WORDS, type Picture, pictureOf, splitHead, UNTITLED_NOTE, written } from "../../../app/shared/notes";
 import { ago } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
-import { Chat, ChevronLeft, DotsHorizontal, EditPencil, FileImage, Pin, Plus, StickyNote, Trash, Unpin } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { forMac, newId } from "../compose/state";
 import { keepImage, ThreadImage } from "../thread/Image";
 import { Markdown } from "../thread/Markdown";
 import { AnswerRefs } from "../thread/Refs";
-import { color, fontWeight, radius, space, spacing, text } from "../theme";
+import { color, fontWeight, opacity, radius, space, text, touch } from "../theme";
+import { group, icon } from "./group";
 import { Line, MenuItem, MenuSheet, Sheet, st as sheet } from "./Sheet";
 
 /** Waits this long after typing before the search is asked, as the desktop's. */
 const SEARCH_AFTER_MS = 120;
-const ICON = "size-icon-md text-muted-foreground";
 type Read = { head: string; body: string; revision: string; title: string; chat: string | null };
 
 /** `note`: one opened from the start (Save as note); `onChat`: its chat, made (signed) when it has none. */
@@ -56,42 +56,42 @@ function NoteList({ id, onOpen }: { id: string; onOpen: (note: string) => void }
   return (
     <>
       <View style={st.bar}>
-        <TextInput style={st.search} value={query} onChangeText={setQuery} placeholder={NOTE_WORDS.search} accessibilityLabel={NOTE_WORDS.search} placeholderTextColor={color.placeholder} clearButtonMode="while-editing" />
+        <TextInput style={[group.field, st.grow]} value={query} onChangeText={setQuery} placeholder={NOTE_WORDS.search} accessibilityLabel={NOTE_WORDS.search} placeholderTextColor={color.placeholder} clearButtonMode="while-editing" />
         <Pressable accessibilityRole="button" accessibilityLabel={NOTE_WORDS.new} onPress={() => onOpen(newId())} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
-          <Plus className={ICON} />
+          <SymbolView name="plus" size={20} tintColor={color.link} />
         </Pressable>
       </View>
-      {notes && !notes.length ? <Text style={st.empty}>{query ? NOTE_WORDS.noMatch : NOTE_WORDS.none}</Text> : null}
-      {(notes ?? []).map((row) => {
+      {notes && !notes.length ? <Text style={group.empty}>{query ? NOTE_WORDS.noMatch : NOTE_WORDS.none}</Text> : null}
+      {notes?.length ? <View style={group.card}>{notes.map((row) => {
         const { emoji } = splitHead(row.head);
         return (
           <Line
             key={row.id}
             label={`${row.title || UNTITLED_NOTE}${row.pinned ? ", pinned" : ""}`}
             onPress={() => onOpen(row.id)}
-            icon={emoji ? <Text style={sheet.body}>{emoji}</Text> : <StickyNote className="size-icon-sm text-muted-foreground" />}
+            icon={emoji ? <Text style={sheet.lineText}>{emoji}</Text> : icon("note.text")}
             end={
               <Pressable accessibilityRole="button" accessibilityLabel="More" onPress={() => (setNext(null), setMenu(row))} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
-                <DotsHorizontal className="size-icon-sm text-muted-foreground" />
+                {icon("ellipsis")}
               </Pressable>
             }
           >
             <View style={st.line}>
               <Text style={[sheet.lineText, st.grow]} numberOfLines={1}>{row.title || UNTITLED_NOTE}</Text>
-              {row.pinned ? <Pin className="size-icon-sm text-muted-foreground" /> : null}
+              {row.pinned ? <SymbolView name="pin.fill" size={13} tintColor={color.mutedForeground} /> : null}
             </View>
             {/* The time leads the line under the name, as the desktop's list. */}
-            <Text style={sheet.note} numberOfLines={1}>{ago(row.at, Date.now())}  {row.preview}</Text>
-            {row.match ? <Text style={sheet.note} numberOfLines={1}>{row.match}</Text> : null}
+            <Text style={group.detail} numberOfLines={1}>{ago(row.at, Date.now())}  {row.preview}</Text>
+            {row.match ? <Text style={group.detail} numberOfLines={1}>{row.match}</Text> : null}
           </Line>
         );
-      })}
+      })}</View> : null}
       {menu ? (
         // A pick acts once the menu has gone: iOS shows one at a time.
         <MenuSheet visible={next === null} onClose={() => setMenu(null)} onDismiss={() => (next?.(), setMenu(null))}>
-          <MenuItem icon={<EditPencil className={ICON} />} title="Rename" onPress={() => pick(() => rename(menu))} />
-          <MenuItem icon={menu.pinned ? <Unpin className={ICON} /> : <Pin className={ICON} />} title={menu.pinned ? "Unpin" : "Pin"} onPress={() => pick(() => act(["pin", menu.id, menu.pinned ? "off" : "on"]))} />
-          <MenuItem icon={<Trash className={ICON} />} title="Delete" onPress={() => pick(() => remove(menu))} />
+          <MenuItem icon={icon("pencil")} title="Rename" onPress={() => pick(() => rename(menu))} />
+          <MenuItem icon={icon(menu.pinned ? "pin.slash" : "pin")} title={menu.pinned ? "Unpin" : "Pin"} onPress={() => pick(() => act(["pin", menu.id, menu.pinned ? "off" : "on"]))} />
+          <MenuItem icon={icon("trash")} title="Delete" onPress={() => pick(() => remove(menu))} />
         </MenuSheet>
       ) : null}
     </>
@@ -117,7 +117,7 @@ function NotePage({ id, note, onBack, onChat }: { id: string; note: string; onBa
     return () => void (live = false);
   }, [id, note]);
   if (!read) return null;
-  if ("error" in read) return <Text accessibilityRole="alert" style={[sheet.error, st.pad]}>{read.error}</Text>;
+  if ("error" in read) return <Text accessibilityRole="alert" style={sheet.error}>{read.error}</Text>;
   const { emoji, title } = splitHead(read.head);
   const name = read.title || UNTITLED_NOTE;
   // Kept on `base`; refused when the note changed since, with what it holds now.
@@ -143,16 +143,16 @@ function NotePage({ id, note, onBack, onChat }: { id: string; note: string; onBa
   return (
     <>
       <View style={st.bar}>
-        <Pressable accessibilityRole="button" onPress={onBack} style={({ pressed }) => [st.trigger, pressed && { backgroundColor: color.fill }]}>
-          <ChevronLeft className="size-icon-xs text-muted-foreground" />
-          <Text style={st.triggerText}>All notes</Text>
+        <Pressable accessibilityRole="button" onPress={onBack} style={({ pressed }) => [group.back, pressed && { opacity: opacity.dialogClose }]}>
+          <SymbolView name="chevron.left" size={17} weight="semibold" tintColor={color.link} />
+          <Text style={group.backText}>All notes</Text>
         </Pressable>
         <View style={st.grow} />
         {edit ? null : (
           <>
-            <DialogButton title="Edit" variant="ghost" size="sm" onPress={() => setEdit({ title, body: read.body })} />
+            <DialogButton title="Edit" variant="link-blue" size="lg" onPress={() => setEdit({ title, body: read.body })} />
             <Pressable accessibilityRole="button" accessibilityLabel={NOTE_WORDS.chat} onPress={() => onChat(note, name, read.chat)} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
-              <Chat className={ICON} />
+              <SymbolView name="bubble.left" size={20} tintColor={color.link} />
             </Pressable>
           </>
         )}
@@ -161,24 +161,24 @@ function NotePage({ id, note, onBack, onChat }: { id: string; note: string; onBa
         <View accessibilityRole="alert" style={st.banner}>
           <Text style={sheet.body}>{NOTE_WORDS.conflict}</Text>
           <View style={st.buttons}>
-            <DialogButton title={NOTE_WORDS.mine} variant="ghost" size="sm" disabled={busy} onPress={() => void save(conflict.revision)} />
-            <DialogButton title={NOTE_WORDS.theirs} variant="ghost" size="sm" disabled={busy} onPress={() => theirs(conflict)} />
+            <DialogButton title={NOTE_WORDS.mine} variant="secondary" size="lg" disabled={busy} onPress={() => void save(conflict.revision)} />
+            <DialogButton title={NOTE_WORDS.theirs} variant="secondary" size="lg" disabled={busy} onPress={() => theirs(conflict)} />
           </View>
         </View>
       ) : null}
-      {error ? <Text accessibilityRole="alert" style={[sheet.error, st.pad]}>{error}</Text> : null}
+      {error ? <Text accessibilityRole="alert" style={sheet.error}>{error}</Text> : null}
       {edit ? (
         <View style={st.page}>
           {emoji ? <Text style={st.emoji}>{emoji}</Text> : null}
-          <TextInput style={st.title} editable={!busy} value={edit.title} onChangeText={(next) => setEdit({ ...edit, title: next })} placeholder={read.title || UNTITLED_NOTE} accessibilityLabel="Note name" placeholderTextColor={color.placeholder} />
-          <TextInput style={st.body} multiline editable={!busy} autoFocus={!read.body} value={edit.body} onChangeText={(next) => setEdit({ ...edit, body: next })} accessibilityLabel={name} placeholderTextColor={color.placeholder} />
+          <TextInput style={[group.field, st.name]} editable={!busy} value={edit.title} onChangeText={(next) => setEdit({ ...edit, title: next })} placeholder={read.title || UNTITLED_NOTE} accessibilityLabel="Note name" placeholderTextColor={color.placeholder} />
+          <TextInput style={[group.field, st.body]} multiline editable={!busy} autoFocus={!read.body} value={edit.body} onChangeText={(next) => setEdit({ ...edit, body: next })} accessibilityLabel={name} placeholderTextColor={color.placeholder} />
           <View style={st.buttons}>
             <Pressable accessibilityRole="button" accessibilityLabel="Add an image" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void image()} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
-              <FileImage className={ICON} />
+              <SymbolView name="photo" size={20} tintColor={color.link} />
             </Pressable>
             <View style={st.grow} />
-            <DialogButton title="Cancel" variant="ghost" size="sm" disabled={busy} onPress={() => (setEdit(null), setConflict(null), setError(null))} />
-            <DialogButton title="Done" size="sm" busy={busy} onPress={() => void save(read.revision)} />
+            <DialogButton title="Cancel" variant="secondary" size="lg" disabled={busy} onPress={() => (setEdit(null), setConflict(null), setError(null))} />
+            <DialogButton title="Done" size="lg" busy={busy} onPress={() => void save(read.revision)} />
           </View>
         </View>
       ) : (
@@ -239,21 +239,17 @@ async function addImage(run: ReturnType<typeof forMac>["run"], id: string, note:
 }
 
 const st = StyleSheet.create({
-  tab: { marginHorizontal: -space(5), backgroundColor: color.background, minHeight: space(60) },
-  bar: { flexDirection: "row", alignItems: "center", minHeight: spacing.panelHeader, gap: space(1), paddingHorizontal: space(2), borderBottomWidth: 1, borderBottomColor: color.border },
-  search: { ...text.sm, flex: 1, minHeight: spacing.controlSm, borderRadius: radius.control, backgroundColor: color.fill, paddingHorizontal: space(2.5), color: color.foreground },
-  icon: { width: spacing.controlSm, height: spacing.controlSm, alignItems: "center", justifyContent: "center", borderRadius: radius.control },
-  trigger: { flexDirection: "row", alignItems: "center", height: spacing.controlXs, gap: space(1), paddingHorizontal: space(1.5), borderRadius: radius.control },
-  triggerText: { ...text.sm, color: color.mutedForeground },
-  empty: { ...text.sm, color: color.quietForeground, paddingVertical: space(8), textAlign: "center" },
+  tab: { gap: 16, minHeight: space(60) },
+  bar: { flexDirection: "row", alignItems: "center", gap: space(2) },
+  icon: { width: touch, height: touch, alignItems: "center", justifyContent: "center", borderRadius: radius.capsule },
   line: { flexDirection: "row", alignItems: "center", gap: space(1) },
   grow: { flex: 1 },
-  pad: { padding: space(4) },
-  page: { padding: space(4), gap: space(3) },
+  page: { gap: space(3) },
   emoji: { fontSize: space(8), lineHeight: space(10) },
   title: { ...text.base, fontSize: space(6), lineHeight: space(8), fontWeight: fontWeight.semibold, color: color.foreground },
-  body: { ...text.sm, minHeight: space(40), borderRadius: radius.control, backgroundColor: color.fill, paddingHorizontal: space(2.5), paddingVertical: space(2), color: color.foreground, textAlignVertical: "top" },
-  image: { width: "100%", height: space(50), borderRadius: radius.surface },
-  banner: { margin: space(2), gap: space(2), padding: space(3), borderRadius: radius.alert, backgroundColor: color.warningWash },
-  buttons: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: space(1) },
+  name: { fontWeight: fontWeight.semibold },
+  body: { minHeight: space(40), textAlignVertical: "top" },
+  image: { width: "100%", height: space(50), borderRadius: 12 },
+  banner: { gap: space(2), padding: space(4), borderRadius: 12, backgroundColor: color.warningWash },
+  buttons: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: space(2) },
 });

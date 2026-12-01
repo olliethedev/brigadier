@@ -4,28 +4,31 @@
 // message whole before it's confirmed: it publishes to GitHub as written, so the Mac's message writer isn't asked. A chat on its
 // base needs a new branch first, whose own remote may be another repository: that one is made on the Mac.
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { SymbolView } from "expo-symbols";
 import { Linking, StyleSheet, Text, TextInput, View } from "react-native";
 import { pastedRef, PR_WORDS, STATE_WORDS } from "../../../app/shared/prs";
 import { ago, type Pr } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
-import { ChevronDown, PR_LOOK } from "../../../app/ui/src/icons";
+import { PR_LOOK } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
 import { lists } from "../mac/mac";
 import type { Power } from "../powers/powers";
 import { Toggle } from "../settings/parts";
-import { color, radius, space, text } from "../theme";
+import { color, colorOf, space } from "../theme";
 import { Markdown } from "../thread/Markdown";
 import { ErrorLine } from "../thread/rows/parts";
+import { group } from "./group";
 import { Line, Sheet, st } from "./Sheet";
 import { isMac } from "../pair/pair";
 
 const stateOf = (pr: Pick<Pr, "state" | "draft">) => (pr.state === "open" && pr.draft ? "draft" : pr.state);
 
 function PrLine({ pr, onPress }: { pr: Pr; onPress: () => void }) {
-  const { Icon, tint } = PR_LOOK[stateOf(pr)];
+  // The desktop's tint for its state, on iOS's own branch arrows.
+  const tint = colorOf(PR_LOOK[stateOf(pr)].tint.replace("text-", ""));
   return (
-    <Line icon={<Icon className={`size-icon-sm ${tint}`} />} onPress={onPress} end={<Text style={st.muted}>{STATE_WORDS[stateOf(pr)]}</Text>}>
+    <Line icon={<SymbolView name={pr.state === "merged" ? "arrow.triangle.merge" : "arrow.triangle.pull"} size={17} tintColor={tint} />} onPress={onPress} end={<Text style={st.muted}>{STATE_WORDS[stateOf(pr)]}</Text>}>
       <Text style={st.lineText} numberOfLines={2}>
         PR #{pr.number} <Text style={{ color: color.mutedForeground }}>{pr.title}</Text>
       </Text>
@@ -46,24 +49,24 @@ export function Prs({ id, onClose, onOpen, onAttach, onCreate }: { id: string; o
       description={prs.length === 0 ? PR_WORDS.none : undefined}
       onClose={onClose}
       footer={
-        <>
-          <DialogButton title={PR_WORDS.attach} variant="ghost" onPress={onAttach} />
-          <DialogButton title={PR_WORDS.create} onPress={onCreate} />
-        </>
+        <View style={css.wrap}>
+          <DialogButton title={PR_WORDS.attach} variant="secondary" size="lg" onPress={onAttach} />
+          <DialogButton title={PR_WORDS.create} size="lg" onPress={onCreate} />
+        </View>
       }
     >
-      <View>
+      {prs.length > 0 && <View style={group.card}>
         {prs.filter((pr) => pr.state !== "merged").map(line)}
         {done.length > 0 && (
           <>
             {merged && done.map(line)}
-            <Line icon={<View style={{ transform: [{ rotate: merged ? "180deg" : "-90deg" }] }}><ChevronDown className="size-icon-sm text-muted-foreground" /></View>} onPress={() => setMerged(!merged)}>
+            <Line icon={<SymbolView name={merged ? "chevron.up" : "chevron.right"} size={13} weight="semibold" tintColor={color.mutedForeground} />} onPress={() => setMerged(!merged)}>
               <Text style={st.muted}>{merged ? PR_WORDS.hideMerged : PR_WORDS.merged}</Text>
             </Line>
           </>
         )}
-        {kept?.error ? <ErrorLine error={["Couldn't check", kept.okAt && ago(kept.okAt, Date.now()), kept.error.split("\n")[0]].filter(Boolean).join(" · ")} xs /> : null}
-      </View>
+      </View>}
+      {kept?.error ? <ErrorLine error={["Couldn't check", kept.okAt && ago(kept.okAt, Date.now()), kept.error.split("\n")[0]].filter(Boolean).join(" · ")} xs /> : null}
     </Sheet>
   );
 }
@@ -102,10 +105,10 @@ export function PrView({ id, pr, onClose }: { id: string; pr: Pr; onClose: () =>
       description={said}
       onClose={onClose}
       footer={
-        <>
-          {ref ? <DialogButton title={PR_WORDS.detach} variant="ghost" busy={busy} onPress={detach} /> : null}
-          {pr.url ? <DialogButton title="Open on GitHub" variant="secondary" onPress={() => void Linking.openURL(pr.url!)} /> : null}
-        </>
+        <View style={css.wrap}>
+          {ref ? <DialogButton title={PR_WORDS.detach} variant="secondary-destructive" size="lg" busy={busy} onPress={detach} /> : null}
+          {pr.url ? <DialogButton title="Open on GitHub" size="lg" onPress={() => void Linking.openURL(pr.url!)} /> : null}
+        </View>
       }
     >
       <ErrorLine error={error} xs />
@@ -146,12 +149,12 @@ export function AttachPr({ id, onClose }: { id: string; onClose: () => void }) {
       onClose={onClose}
       footer={
         <>
-          <DialogButton title="Cancel" variant="ghost" disabled={busy} onPress={onClose} />
-          <DialogButton title="Attach" busy={busy} disabled={!words.trim()} onPress={() => void go()} />
+          <DialogButton title="Cancel" variant="secondary" size="lg" disabled={busy} onPress={onClose} />
+          <DialogButton title="Attach" size="lg" busy={busy} disabled={!words.trim()} onPress={() => void go()} />
         </>
       }
     >
-      <TextInput style={css.field} autoFocus autoCapitalize="none" autoCorrect={false} editable={!busy} value={words} onChangeText={setWords} placeholder="Existing pull request" accessibilityLabel="Existing pull request" placeholderTextColor={color.placeholder} />
+      <TextInput style={group.field} autoFocus autoCapitalize="none" autoCorrect={false} editable={!busy} value={words} onChangeText={setWords} placeholder="Existing pull request" accessibilityLabel="Existing pull request" placeholderTextColor={color.placeholder} />
       <ErrorLine error={error} xs />
     </Sheet>
   );
@@ -190,22 +193,23 @@ export function CreatePr({ id, onClose, onAsk }: { id: string; onClose: () => vo
       onClose={onClose}
       footer={
         <>
-          <DialogButton title={PR_WORDS.createDraft} variant="ghost" disabled={blocked} onPress={() => ask(true)} />
-          <DialogButton title={PR_WORDS.create} disabled={blocked} onPress={() => ask(false)} />
+          <DialogButton title={PR_WORDS.createDraft} variant="secondary" size="lg" disabled={blocked} onPress={() => ask(true)} />
+          <DialogButton title={PR_WORDS.create} size="lg" disabled={blocked} onPress={() => ask(false)} />
         </>
       }
     >
       {at?.changed ? <Toggle label={PR_WORDS.commit} on={commit} onChange={setCommit} /> : null}
-      <TextInput style={css.field} value={title} onChangeText={setTitle} placeholder={PR_WORDS.titleField} accessibilityLabel={PR_WORDS.titleField} placeholderTextColor={color.placeholder} />
-      <TextInput style={[css.field, css.message]} multiline value={message} onChangeText={setMessage} placeholder={PR_WORDS.messageHint} accessibilityLabel={PR_WORDS.message} placeholderTextColor={color.placeholder} />
+      <TextInput style={group.field} value={title} onChangeText={setTitle} placeholder={PR_WORDS.titleField} accessibilityLabel={PR_WORDS.titleField} placeholderTextColor={color.placeholder} />
+      <TextInput style={[group.field, css.message]} multiline value={message} onChangeText={setMessage} placeholder={PR_WORDS.messageHint} accessibilityLabel={PR_WORDS.message} placeholderTextColor={color.placeholder} />
       <Text style={css.mono} numberOfLines={1}>{`${at?.repo ? `${at.repo} · ` : ""}${head} → ${at?.base ?? "-"}`}</Text>
     </Sheet>
   );
 }
 
 const css = StyleSheet.create({
-  field: { ...text.sm, borderRadius: radius.control, backgroundColor: color.fill, paddingHorizontal: space(2.5), paddingVertical: space(2), color: color.foreground },
-  message: { minHeight: space(24), textAlignVertical: "top" },
-  mono: { ...text.xs, color: color.mutedForeground },
+  // Two capsules too wide for one line take two.
+  wrap: { flex: 1, flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: space(2) },
+  message: { minHeight: space(30), textAlignVertical: "top" },
+  mono: { fontSize: 13, color: color.mutedForeground },
   comment: { gap: space(1) },
 });
