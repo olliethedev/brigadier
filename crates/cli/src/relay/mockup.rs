@@ -175,7 +175,7 @@ fn report(data: &Path, me: &str, value: &dyn Fn(&str) -> Option<String>) -> io::
         m.news = brigadier_frames::log::now_ms();
         save(data, &mut m)?;
         return Ok(
-            json!({"ok": true, "text": "The real screen shows beside the mockup in the user's tab."}),
+            json!({"ok": true, "text": "Saved: the user's Try shows the real screen, and the reviewer opens it."}),
         );
     }
     if value("--round") != Some(rounds.to_string()) {

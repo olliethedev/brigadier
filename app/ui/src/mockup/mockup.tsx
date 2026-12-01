@@ -293,7 +293,9 @@ export function MockupView({
   // With Try on, clicks reach the page: a note needs Point [flow 15, 22].
   const trying = Boolean(front) && mode === "try";
   const hint = trying ? (picking ? "Pick one with Use this, or switch to Point to leave a note." : "Switch to Point to leave a note.") : picking ? "Pick one with Use this, or click anything to leave a note." : !drawingNow(mockup, round) ? "Click anything to comment on it." : drawnCount ? `You can comment on ${variants.filter(drawn).map((v) => v.letter).join(", ")} now. Comments wait until you send them.` : null;
-  const columns = front ? [{ variant: front, label: front.name ? `${front.letter} · ${front.name}` : front.letter, why: front.why, n: shownRound + 1 }] : [];
+  // Once B is built, Try is the real screen; Point stays on B's page for notes [mockup-rebuild D63].
+  const real = trying && built && front?.letter === picked && mockup.status.kind !== "building" ? mockup.real : null;
+  const columns = front ? [{ variant: real ? { ...front, url: real } : front, label: front.name ? `${front.letter} · ${front.name}` : front.letter, why: front.why, n: shownRound + 1 }] : [];
   // The newest round's, before a pick, take ✕; dismissing the last one asks to end the mockup instead [flow 26, 27].
   const closable = shownRound === newest && !older && !picked && !mockup.real;
   const asked = variants.find((v) => v.letter === closing);
@@ -392,7 +394,7 @@ export function MockupView({
                 drawing={variant.state === "drawing"}
                 load={loads[variant.letter]}
                 zoom={zoom}
-                page={(key, url, zoom) => page(key, url, zoom, n)}
+                page={(key, url, zoom) => page(key, url, zoom, real ? 0 : n)}
                 notes={pins}
                 pointing={takes && mode === "point"}
                 onNotes={takes && !older && send !== "sending" ? changePins : undefined}
