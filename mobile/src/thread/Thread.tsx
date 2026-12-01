@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, FlatList, Keyboard, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, FlatList, Keyboard, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, StyleSheet, Text, View } from "react-native";
+import { SymbolView } from "expo-symbols";
+import { Glass } from "../Glass";
 import type { Session } from "../../../app/shared/thread";
 import { datedMessages } from "../../../app/shared/words";
 import { lists, older, openThread, thread } from "../mac/mac";
@@ -99,6 +101,8 @@ export function Rows({ session, onOlder = older, inset = 0 }: { session: Session
   const view = useRef(0);
   // Not before the reader scrolls: the flat list opens at its top for a moment, before it is at its end.
   const [scrolled, setScrolled] = useState(false);
+  // Read far enough from the newest row for the jump back to it to show.
+  const [away, setAway] = useState(false);
   // A list remade for the setting opens at its end, not where the other one was.
   useLayoutEffect(() => {
     atEnd.current = true;
@@ -131,6 +135,7 @@ export function Rows({ session, onOlder = older, inset = 0 }: { session: Session
         onScroll: ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
           fromEnd.current = e.contentSize.height - e.contentOffset.y;
           atEnd.current = fromEnd.current - e.layoutMeasurement.height < 40;
+          setAway(fromEnd.current - e.layoutMeasurement.height > AWAY);
         },
         // The list taller or shorter (the composer growing, the keyboard going) keeps the newest row in sight.
         onLayout: (e: LayoutChangeEvent) => {
@@ -161,6 +166,7 @@ export function Rows({ session, onOlder = older, inset = 0 }: { session: Session
       }
     : {
         inverted: true,
+        onScroll: ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => setAway(e.contentOffset.y > AWAY),
         contentContainerStyle: [styles.content, { paddingTop: space(8) + inset }],
         // Rows coming in keep the one being read in place; near the newest, it follows them.
         maintainVisibleContentPosition: { minIndexForVisible: 0, autoscrollToTopThreshold: 40 },
@@ -170,19 +176,34 @@ export function Rows({ session, onOlder = older, inset = 0 }: { session: Session
         ListHeaderComponent: cards,
         ListFooterComponent: loading,
       };
+  const newest = () => list.current?.scrollToOffset({ offset: flat ? Math.max(0, height.current - view.current) : 0, animated: true });
   return (
-    <FlatList
-      // Remade when the setting changes: an offset of one list is the other end of the other.
-      key={flat ? "flat" : "inverted"}
-      ref={list}
-      style={styles.page}
-      data={data}
-      keyExtractor={(line) => line.id}
-      renderItem={({ item }) => <Row line={item} onToggle={toggle} dated={dated.has(item.id)} />}
-      {...shape}
-    />
+    <View style={styles.page}>
+      <FlatList
+        // Remade when the setting changes: an offset of one list is the other end of the other.
+        key={flat ? "flat" : "inverted"}
+        ref={list}
+        style={styles.page}
+        data={data}
+        keyExtractor={(line) => line.id}
+        renderItem={({ item }) => <Row line={item} onToggle={toggle} dated={dated.has(item.id)} />}
+        {...shape}
+      />
+      {away && (
+        <View style={[styles.jump, { bottom: inset + space(2) }]} pointerEvents="box-none">
+          <Pressable accessibilityRole="button" accessibilityLabel="Jump to the newest" onPress={newest}>
+            <Glass interactive style={styles.round}>
+              <SymbolView name="arrow.down" size={17} weight="semibold" tintColor={color.foreground} />
+            </Glass>
+          </Pressable>
+        </View>
+      )}
+    </View>
   );
 }
+
+/** How far from the newest row, in points, the jump back to it shows. */
+const AWAY = 200;
 
 /** The worktree's setup row under its input (app/shared/lines.ts); before its input is in (a start still setting up, or one that failed doing it), the newest row. */
 const setupRow = (rows: Line[], session: Session): Line[] =>
@@ -195,6 +216,8 @@ function Centered({ children }: { children: React.ReactNode }) {
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: "#000" },
   float: { position: "absolute", left: 0, right: 0, bottom: 0 },
+  jump: { position: "absolute", left: 0, right: 0, alignItems: "center" },
+  round: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   // The desktop's COLUMN, px-4, and the thread's pb-8 under the newest row: the list is inverted, so its top here.
   // Each row's gap is above it (Row.tsx).
   content: { paddingHorizontal: space(4), paddingTop: space(8) },
