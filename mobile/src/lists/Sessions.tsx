@@ -2,14 +2,18 @@
 // components/nav.tsx): Pinned projects, Projects by name, each folding its chats under it, then Chats, the sessions in
 // no project; rows by the user's last send, newest first, each with its one trailing mark [D30 D31 D63 D173]; and
 // Archived docked below the list (sessions/archived.tsx) [D198].
-import { useEffect, useReducer, useState, useSyncExternalStore } from "react";
-import { Alert, Pressable, ScrollView, SectionList, StyleSheet, Text, TextInput, View } from "react-native";
+import { useEffect, useLayoutEffect, useReducer, useState, useSyncExternalStore } from "react";
+import { Alert, Pressable, ScrollView, SectionList, StyleSheet, Text, View } from "react-native";
+import { useNavigation } from "@react-navigation/native";
+import { Button as UIButton, Host, Menu } from "@expo/ui/swift-ui";
+import { buttonStyle, controlSize } from "@expo/ui/swift-ui/modifiers";
+import { SymbolView } from "expo-symbols";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { attentionOf, hueOf, type Hit, type Project, projectInitials, type Row, statusWords } from "../../../app/shared/rows";
 import { archivedOf, closed, deleteAsk, deleteFailed, deleting as underWay, laidOver } from "../../../app/shared/session/actions";
 import { store } from "../../../app/shared/store";
 import { CONNECTION_WORDS, newSessionIn, SIDEBAR_WORDS } from "../../../app/shared/words";
-import { Chat, ChevronDown, ComposeEditSquare, MagnifyingGlassSearch, SettingsCog, SidebarSpinner } from "../../../app/ui/src/icons";
+import { Chat, ChevronDown, SidebarSpinner } from "../../../app/ui/src/icons";
 import { Settings } from "../settings/Settings";
 import { Confirm } from "../act/Confirm";
 import { Spin } from "../compose/motion";
@@ -56,7 +60,7 @@ function SidebarMark({ mark, label }: { mark: Row["mark"]; label: string }) {
   return null;
 }
 
-type Line = { kind: "project"; project: ListedProject; open: boolean; dot: boolean } | { kind: "row"; row: Listed; indent: boolean; snippet?: string } | { kind: "empty"; words: string; indent: boolean; of: string };
+type Line = { kind: "project"; project: ListedProject; open: boolean; dot: boolean } | { kind: "row"; row: Listed; indent: boolean; snippet?: string; badged?: boolean } | { kind: "empty"; words: string; indent: boolean; of: string };
 type Section = { key: string; title: string; open: boolean; data: Line[] };
 
 const byLastSend = (a: Row, b: Row) => b.sent - a.sent || b.id.localeCompare(a.id);
@@ -91,7 +95,7 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Listed) =
   // What's folded, by the desktop's keys: "pinned", "projects", "none" and `project:<id>`.
   const [folded, setFolded] = useState<string[]>([]);
   const isOpen = (key: string) => !folded.includes(key);
-  const toggle = (key: string) => setFolded(isOpen(key) ? [...folded, key] : folded.filter((each) => each !== key));
+  const toggle = (key: string) => (key === "archived" ? setDockOpen(!dockOpen) : setFolded(isOpen(key) ? [...folded, key] : folded.filter((each) => each !== key)));
   // The dock's fold, folded at first as the desktop's.
   const [dockOpen, setDockOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -108,6 +112,27 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Listed) =
     }, 200);
     return () => clearTimeout(asking);
   }, [needle, searching]);
+
+  const navigation = useNavigation();
+  // The bar's ⋯: what the list's foot held, as an iOS menu; the search, iOS's own bar under the large title.
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerSearchBarOptions: { placeholder: "Search sessions", autoCapitalize: "none", hideWhenScrolling: false, onChangeText: (e: { nativeEvent: { text: string } }) => setQuery(e.nativeEvent.text) },
+      unstable_headerRightItems: () => [
+        {
+          type: "menu",
+          label: "More",
+          icon: { type: "sfSymbol", name: "ellipsis" },
+          menu: {
+            items: [
+              { type: "action", label: "Settings", icon: { type: "sfSymbol", name: "gearshape" }, onPress: () => setSettingsOpen(true) },
+              ...(__DEV__ ? [{ type: "action" as const, label: "Samples", icon: { type: "sfSymbol" as const, name: "square.grid.2x2" as const }, onPress: onSamples }] : []),
+            ],
+          },
+        },
+      ],
+    });
+  }, [navigation]);
 
   const live = rows.filter(shown).sort(byLastSend);
   const archived = archivedOf(rows.filter((row) => !row.noteChat && !row.worker && !underWay(row)));
@@ -141,6 +166,8 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Listed) =
           ...(pinned.length ? [section("pinned", SIDEBAR_WORDS.pinned, projectLines(pinned))] : []),
           ...(unpinned.length ? [section("projects", SIDEBAR_WORDS.projects, projectLines(unpinned))] : []),
           section("none", SIDEBAR_WORDS.chats, homeless.length ? homeless.map((row): Line => ({ kind: "row", row, indent: false })) : [{ kind: "empty", words: SIDEBAR_WORDS.noChatsYet, indent: false, of: "none" }]),
+          // The desktop's Archived dock as the list's last section, folded at first: iOS keeps its search bar down there.
+          ...(archived.length ? [{ key: "archived", title: `${SIDEBAR_WORDS.archived} · ${archived.length}`, open: dockOpen, data: dockOpen ? archived.map((row): Line => ({ kind: "row", row: row.lifecycle?.left ? { ...row, mark: "amber" } : row, indent: false, badged: true })) : [] }] : []),
         ];
   return (
     <>
@@ -160,66 +187,39 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Listed) =
         </Pressable>
       )}
       ListHeaderComponent={
-        <View style={st.searchBox}>
-          {/* shortcut: plain words for All and each computer; the redesign draws them as its capsule tabs. */}
-          {pcs.length > 1 && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.tabs}>
-              {[{ pk: "all", name: "All" }, ...pcs].map((each) => (
-                <Pressable key={each.pk} accessibilityRole="tab" accessibilityState={{ selected: pc === each.pk }} onPress={() => setPc(each.pk)} hitSlop={8}>
-                  <Text style={[st.faint, pc === each.pk && { color: color.foreground }]}>{each.name}</Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-          )}
-          <View style={st.search}>
-            <MagnifyingGlassSearch className="size-icon-md text-quiet-foreground" />
-            <TextInput value={query} onChangeText={setQuery} placeholder="Search sessions" placeholderTextColor={color.faintForeground} accessibilityLabel="Search sessions" autoCorrect={false} autoCapitalize="none" clearButtonMode="while-editing" style={st.searchText} />
-          </View>
-        </View>
+        // shortcut: plain words for All and each computer; the redesign draws them as its capsule tabs.
+        pcs.length > 1 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.tabs}>
+            {[{ pk: "all", name: "All" }, ...pcs].map((each) => (
+              <Pressable key={each.pk} accessibilityRole="tab" accessibilityState={{ selected: pc === each.pk }} onPress={() => setPc(each.pk)} hitSlop={8}>
+                <Text style={[st.faint, pc === each.pk && { color: color.foreground }]}>{each.name}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        ) : undefined
       }
       renderItem={({ item }) =>
         item.kind === "project" ? (
           <ProjectRow project={item.project} open={item.open} dot={item.dot} onToggle={() => toggle(`project:${item.project.mac}:${item.project.id}`)} onNew={() => onNew(item.project)} />
         ) : item.kind === "row" ? (
-          <SessionRow row={item.row} indent={item.indent} mac={macOf(item.row)} snippet={item.snippet} onOpen={onOpen} />
+          <SessionRow row={item.row} indent={item.indent} badged={item.badged} project={item.row.project ? projectOf.get(`${item.row.mac}:${item.row.project}`) : undefined} mac={macOf(item.row)} snippet={item.snippet} onOpen={onOpen} />
         ) : (
           <Text style={[st.empty, item.indent && st.indent, !item.indent && { color: color.quietForeground }]}>{item.words}</Text>
         )
       }
       ListEmptyComponent={<Text style={st.empty}>{needle ? `No sessions match “${needle}”` : CONNECTION_WORDS.connecting}</Text>}
-      ListFooterComponent={
-        <View style={st.footer}>
-          {/* The desktop's sidebar ends in Settings too. */}
-          <Pressable accessibilityRole="button" accessibilityLabel="Settings" onPress={() => setSettingsOpen(true)} style={st.settings}>
-            <SettingsCog className="size-icon-md text-quiet-foreground" />
-            <Text style={st.settingsText}>Settings</Text>
-          </Pressable>
-          {/* A developer screen of made-up rows: Debug builds only. */}
-          {__DEV__ && (
-            <Pressable accessibilityRole="link" accessibilityLabel="Samples" onPress={onSamples}>
-              <Text style={st.faint}>Samples</Text>
-            </Pressable>
-          )}
-        </View>
-      }
+      // Room for the floating New chat.
+      ListFooterComponent={<View style={{ height: 96 }} />}
     />
     {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
-    {/* The desktop's ArchivedSection: by the desktop's Settings › Archived arrow, which a phone has no Settings for. */}
-    {/* A search already lists archived rows, so the dock steps aside. */}
-    {archived.length > 0 && !needle && (
-      <SafeAreaView edges={["bottom"]} style={st.dock}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`${SIDEBAR_WORDS.archived}, ${archived.length}`} accessibilityState={{ expanded: dockOpen }} onPress={() => setDockOpen(!dockOpen)} style={[st.head, st.dockHead]}>
-          <Text style={st.sectionTitle} numberOfLines={1}>{SIDEBAR_WORDS.archived}</Text>
-          <View style={!dockOpen && { transform: [{ rotate: "-90deg" }] }}><ChevronDown className="size-icon-sm text-faint-foreground" /></View>
-          <Text style={st.count}>{archived.length}</Text>
-        </Pressable>
-        {dockOpen && (
-          <ScrollView contentContainerStyle={st.dockList}>
-            {archived.map((row) => (
-              <SessionRow key={`${row.mac}:${row.id}`} row={row.lifecycle?.left ? { ...row, mark: "amber" } : row} badged project={row.project ? projectOf.get(`${row.mac}:${row.project}`) : undefined} indent={false} mac={macOf(row)} onOpen={onOpen} />
-            ))}
-          </ScrollView>
-        )}
+    {/* New chat floats over the list, as iOS's own apps put their main action; its menu lists the projects. */}
+    {byName.length > 0 && !needle && (
+      <SafeAreaView edges={["bottom"]} pointerEvents="box-none" style={st.float}>
+        <Host matchContents>
+          <Menu label="New chat" systemImage="square.and.pencil" modifiers={[buttonStyle("glass"), controlSize("large")]}>
+            {byName.map((project) => <UIButton key={`${project.mac}:${project.id}`} label={project.name} onPress={() => onNew(project)} />)}
+          </Menu>
+        </Host>
       </SafeAreaView>
     )}
     {asked && words && asked.mac === macNow() && (
@@ -254,7 +254,7 @@ function ProjectRow({ project, open, dot, onToggle, onNew }: { project: Project;
       {/* On the desktop it shows on hover; a phone has none, so it stays: beside the fold, so VoiceOver reaches it. */}
       <View style={st.projectAction}>
         <Pressable accessibilityRole="button" accessibilityLabel={newSessionIn(project.name)} onPress={onNew} hitSlop={(touch - space(5)) / 2} style={({ pressed }) => [st.action, pressed && st.pressed]}>
-          <ComposeEditSquare className="size-icon-sm text-muted-foreground" />
+          <SymbolView name="square.and.pencil" size={18} tintColor={color.mutedForeground} />
         </Pressable>
       </View>
       <View pointerEvents="none" style={st.badgeAt}>
@@ -279,7 +279,7 @@ function SessionRow({ row, badged, project, indent, snippet, mac, onOpen }: { ro
       {badged && <ProjectBadge project={project} />}
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={[st.chatTitle, row.archived ? { color: color.markerForeground } : null]} numberOfLines={1}>{title}</Text>
-        {snippet ? <Text style={st.snippet} numberOfLines={1}>{snippet}</Text> : null}
+        {snippet || words ? <Text style={st.snippet} numberOfLines={1}>{snippet ?? words}</Text> : null}
       </View>
       <View style={!closed(row) && { marginRight: space(0.5) }}>
         <SidebarMark mark={row.mark} label={words ?? ""} />
@@ -289,25 +289,26 @@ function SessionRow({ row, badged, project, indent, snippet, mac, onOpen }: { ro
 }
 
 const st = StyleSheet.create({
-  page: { flex: 1, backgroundColor: color.background },
+  page: { flex: 1, backgroundColor: "#000" },
   list: { paddingHorizontal: space(2), paddingBottom: space(2) },
+  float: { position: "absolute", right: 16, bottom: 64 },
   // The desktop's sidebar search field (pull-requests/nav.tsx, settings/shell.tsx).
   searchBox: { paddingTop: space(2) },
   search: { flexDirection: "row", alignItems: "center", gap: space(2), height: spacing.navSearch, paddingHorizontal: space(3), borderRadius: radius.capsule, borderWidth: 1, borderColor: color.fillActive, backgroundColor: color.fill },
   searchText: { ...text.sm, color: color.foreground, flex: 1, padding: 0 },
   // NavSection's title row, a section's gap (gap-4) over it.
   head: { flexDirection: "row", alignItems: "center", gap: space(1), minHeight: spacing.sectionTitle, marginTop: space(4), marginBottom: space(1), paddingLeft: space(2), paddingRight: space(1.5) },
-  sectionTitle: { ...text.sm, fontWeight: fontWeight.medium, color: color.faintForeground, flexShrink: 1 },
+  sectionTitle: { fontSize: 15, fontWeight: "600", color: color.mutedForeground, flexShrink: 1 },
   // NavRow: r10, ps-2 pe-1.5, gap-2; as tall as a finger needs, where the desktop's is 30.
-  row: { flexDirection: "row", alignItems: "center", gap: space(2), minHeight: touch, borderRadius: radius.row, paddingLeft: space(2), paddingRight: space(1.5) },
+  row: { flexDirection: "row", alignItems: "center", gap: space(3), minHeight: 52, borderRadius: 14, paddingLeft: space(2), paddingRight: space(1.5) },
   indent: { paddingLeft: space(8) },
   // The project row leaves its New session room at its end; the button sits over it, a sibling.
   projectRow: { paddingRight: space(1.5) + space(5.25) + space(2) },
   projectAction: { position: "absolute", top: 0, bottom: 0, right: space(1.5), justifyContent: "center" },
   pressed: { backgroundColor: color.fill },
-  title: { ...text.sm, color: color.foreground, flex: 1 },
-  chatTitle: { ...text.sm, color: color.foreground },
-  snippet: { ...text.xs, color: color.mutedForeground },
+  title: { fontSize: 17, fontWeight: "600", color: color.foreground, flex: 1 },
+  chatTitle: { fontSize: 17, color: color.foreground },
+  snippet: { fontSize: 13, color: color.mutedForeground, marginTop: 2 },
   slot: { width: space(5.25), height: space(5), alignItems: "center", justifyContent: "center" },
   dot: { width: space(1.5), height: space(1.5), borderRadius: radius.capsule, backgroundColor: color.link },
   // RowAction: 21×20, its 14 glyph.
@@ -320,7 +321,7 @@ const st = StyleSheet.create({
   settings: { flexDirection: "row", alignItems: "center", gap: space(2), minHeight: 44 },
   settingsText: { ...text.label, color: color.quietForeground },
   // The dock: px-2 pt-1 pb-2, at most 2/5 of the list's height; its title row has no section gap over it; rows 4 apart.
-  dock: { maxHeight: "40%", backgroundColor: color.background, paddingHorizontal: space(2), paddingTop: space(1), paddingBottom: space(2) },
+  dock: { maxHeight: "40%", backgroundColor: "#000", paddingHorizontal: space(2), paddingTop: space(1), paddingBottom: space(2) },
   dockHead: { marginTop: 0 },
   dockList: { gap: space(1) },
   // ArchivedActions' count: text-xs, faint, tabular, me-1.

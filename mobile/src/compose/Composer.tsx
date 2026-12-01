@@ -29,6 +29,8 @@ import { composerSample } from "../mac/sample";
 import { ArrowUp, PlayTriangle, Plus, Stop } from "../../../app/ui/src/icons";
 import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { Shimmer } from "./motion";
+import { SymbolView } from "expo-symbols";
+import { Glass } from "../Glass";
 import { type Command, Commands, Mentions, NEW_SESSION, OVERNIGHT, PlusMenu, useCommands } from "./Menus";
 import { ModelPill } from "./Model";
 import { Pill, PillDivider } from "./Pill";
@@ -416,9 +418,9 @@ export function Composer({ id }: { id: string }) {
         ) : plus ? (
           <PlusMenu listed={listed} chats={chats} onPhotos={photos} onFiles={documents} onMac={() => (setPlus(false), sheet.set({ id, kind: "files", mac: "~" }))} onCommand={(command) => pickCommand(command, insert)} onChat={(chat) => insert({ kind: "mention", id: chat.id, type: "chat", label: chat.label })} />
         ) : rail.length > 0 ? (
-          <View style={st.rail}>{rail.map((item, at) => <View key={at} style={at > 0 && st.ruled}>{item}</View>)}</View>
+          <Glass style={st.rail}>{rail.map((item, at) => <View key={at} style={at > 0 && st.ruled}>{item}</View>)}</Glass>
         ) : null}
-        <View style={[st.card, look]}>
+        <Glass style={[st.card, look]}>
           {look === st.night ? <NightSky /> : null}
           {files.tiles.length > 0 ? (
             <View style={st.tiles}>
@@ -448,7 +450,7 @@ export function Composer({ id }: { id: string }) {
                   hitSlop={(touch - spacing.controlSm) / 2}
                   style={({ pressed }) => [st.plus, (pressed || plus) && { backgroundColor: color.fill }]}
                 >
-                  <Plus className="size-icon-md text-primary" />
+                  <SymbolView name="plus" size={18} weight="medium" tintColor={color.foreground} />
                 </Pressable>
                 {!worker ? <LevelPill id={id} row={row} connected={connected} /> : null}
                 {!worker ? <OvernightPill night={night} connected={connected} /> : null}
@@ -478,11 +480,11 @@ export function Composer({ id }: { id: string }) {
                 hitSlop={(touch - spacing.controlSm) / 2}
                 style={({ pressed }) => [runs ? st.run : st.send, off ? { opacity: opacity.disabled } : pressed && { opacity: 0.8 }]}
               >
-                {state === "stop" ? <Stop className="size-icon-sm text-primary-fg" /> : state === "resume" ? <PlayTriangle className="size-icon-md text-primary-fg" /> : runs ? <Text style={st.runText}>{W.run}</Text> : <ArrowUp className="size-icon-md text-primary-fg" />}
+                {state === "stop" ? <SymbolView name="stop.fill" size={14} tintColor={color.primaryFg} /> : state === "resume" ? <SymbolView name="play.fill" size={14} tintColor={color.primaryFg} /> : runs ? <Text style={st.runText}>{W.run}</Text> : <SymbolView name="arrow.up" size={17} weight="bold" tintColor={color.primaryFg} />}
               </Pressable>
             </View>
           </View>
-        </View>
+        </Glass>
         {/* Why Send waits: the desktop's tip for it, which a phone can't hover. */}
         {(held ?? waits ?? gone) && (!blank || held || gone) ? <Text style={st.waits}>{held ?? waits ?? gone}</Text> : null}
         {viewing ? <Viewer owner={id} file={viewing} onClose={() => setViewing(null)} /> : null}

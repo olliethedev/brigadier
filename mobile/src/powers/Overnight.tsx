@@ -54,10 +54,9 @@ export function OvernightPill({ night, connected }: { night: Night; connected: b
   const on = night.now !== null;
   return (
     <>
-      <PillDivider />
       <Pill label={N.pill} selected={on} disabled={!connected} onPress={() => night.ask(on ? "off" : "on")} style={on && { backgroundColor: color.pickedRow }}>
         <Moon className="size-icon-md" color={on ? color.tileViolet : color.mutedForeground} />
-        <Text style={[st.pillText, on && { color: color.tileViolet }]} numberOfLines={1}>{N.pill}</Text>
+        {on ? <Text style={[st.pillText, { color: color.tileViolet }]} numberOfLines={1}>{N.pill}</Text> : null}
       </Pill>
     </>
   );

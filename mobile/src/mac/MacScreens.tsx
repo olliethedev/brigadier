@@ -13,6 +13,7 @@ import { Start } from "../start/Start";
 import { StateDot } from "../StateDot";
 import { color, radius, space, text, touch } from "../theme";
 import { Thread } from "../thread/Thread";
+import { Glass } from "../Glass";
 import { allMacs } from "../pair/pair";
 import { focus, macNow } from "../link";
 import { closeThread, computers, lists, openThread } from "./mac";
@@ -20,7 +21,7 @@ import { closeThread, computers, lists, openThread } from "./mac";
 export type Screens = { sessions: undefined; thread: { id: string; title: string }; samples: undefined; start: { project?: string; folder?: string; name: string } };
 const Stack = createNativeStackNavigator<Screens>();
 
-const theme = { ...DarkTheme, colors: { ...DarkTheme.colors, background: color.background, card: color.background, text: color.foreground, border: color.border, primary: color.primary } };
+const theme = { ...DarkTheme, colors: { ...DarkTheme.colors, background: "#000", card: "#000", text: color.foreground, border: color.border, primary: color.primary } };
 
 /** A signed-in Mac: its sessions, a session's thread, a new chat, and the samples screen. */
 /** `open`: a screen to start on (simulator screenshots only). */
@@ -35,18 +36,11 @@ export function MacScreens({ name, onMacs, open }: { name: string; onMacs: () =>
           name="sessions"
           options={{
             title: named,
-            // The dot says whether this Mac is connected now, as the Mac list does.
-            headerTitle: () => (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: space(2) }}>
-                <StateDot tone={ready ? "ready" : "off"} />
-                <Text style={{ ...text.lg, fontWeight: "600", color: color.foreground }}>{named}</Text>
-              </View>
-            ),
-            headerLeft: () => (
-              <Pressable accessibilityRole="button" accessibilityLabel={allMacs() ? "Your Macs" : "Your computers"} onPress={onMacs} hitSlop={12}>
-                <Text style={{ ...text.base, color: color.foreground }}>{allMacs() ? "Macs" : "Computers"}</Text>
-              </Pressable>
-            ),
+            // iOS's large title over the list, its bar glass on iOS 26 (transparent, the list scrolling under it).
+            headerLargeTitleEnabled: true,
+            headerTransparent: true,
+            headerLargeTitleShadowVisible: false,
+            unstable_headerLeftItems: () => [{ type: "button", label: allMacs() ? "Your Macs" : "Your computers", icon: { type: "sfSymbol", name: "laptopcomputer" }, onPress: onMacs }],
           }}
         >
           {({ navigation }) => (
@@ -63,7 +57,7 @@ export function MacScreens({ name, onMacs, open }: { name: string; onMacs: () =>
             />
           )}
         </Stack.Screen>
-        <Stack.Screen name="thread" component={Thread} initialParams={open === "thread" ? { id: "s1", title: "Fix the failing login test" } : undefined} options={({ route }) => ({ title: route.params?.title ?? "", headerTitle: () => (route.params?.id ? <ChatTitle id={route.params.id} title={route.params.title} /> : null) })} listeners={{ beforeRemove: closeThread }} />
+        <Stack.Screen name="thread" component={Thread} initialParams={open === "thread" ? { id: "s1", title: "Fix the failing login test" } : undefined} options={({ route }) => ({ title: route.params?.title ?? "", headerTitle: () => (route.params?.id ? <ChatTitle id={route.params.id} title={route.params.title} /> : null), unstable_headerRightItems: () => (route.params?.id ? [{ type: "button", label: CHAT_TAB_WORDS.actions, icon: { type: "sfSymbol", name: "ellipsis" }, onPress: () => sessionMenu(route.params.id) }] : []) })} listeners={{ beforeRemove: closeThread }} />
         <Stack.Screen name="start" options={{ title: "New chat" }} initialParams={open === "start" ? { project: "p1", name: "brigadier" } : undefined}>
           {({ navigation, route }) => (
             <Start
@@ -104,17 +98,15 @@ function ChatTitle({ id, title }: { id: string; title: string }) {
   ) : (
     <ProjectBadge project={projects.find((each) => each.id === row?.project)} />
   );
+  const project = projects.find((each) => each.id === row?.project);
+  const under = archived ? "Archived" : [project?.name, working ? "Working…" : row?.mark === "amber" ? words : null].filter(Boolean).join(" · ");
   return (
-    // Room for the back button on either side, as iOS centres a title.
-    <View style={{ flexDirection: "row", alignItems: "center", gap: space(4), maxWidth: width - 2 * (touch + space(4)) }}>
-      {icon}
-      <Text accessibilityRole="header" accessibilityLabel={archived ? `${named} (Archived)` : [named, words].filter(Boolean).join(" · ")} style={{ ...text.label, color: color.chatTitle, flexShrink: 1 }} numberOfLines={1}>
+    // A glass capsule between the bar's round buttons: the title, and under it its project and what it's doing.
+    <Glass style={{ maxWidth: width - 2 * (touch + space(6)), borderRadius: 999, paddingHorizontal: 16, paddingVertical: 5, alignItems: "center" }}>
+      <Text accessibilityRole="header" accessibilityLabel={archived ? `${named} (Archived)` : [named, words].filter(Boolean).join(" · ")} style={{ fontSize: 15, fontWeight: "600", color: color.foreground }} numberOfLines={1}>
         {named}
       </Text>
-      {/* Shown for an archived chat too: the phone's sheets are its only way to them (the desktop's tab hides its actions). */}
-      <Pressable accessibilityRole="button" accessibilityLabel={CHAT_TAB_WORDS.actions} onPress={() => sessionMenu(id)} hitSlop={(touch - space(7)) / 2} style={({ pressed }) => ({ width: space(7), height: space(7), marginLeft: space(1.75) - space(4), borderRadius: radius.iconButton, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? color.fill : undefined })}>
-          {working ? <Spin><SidebarWorking className="size-icon-md text-marker-foreground" /></Spin> : <DotsHorizontal className="size-icon-md text-chat-title" />}
-      </Pressable>
-    </View>
+      {under ? <Text style={{ fontSize: 12, color: color.mutedForeground }} numberOfLines={1}>{under}</Text> : null}
+    </Glass>
   );
 }

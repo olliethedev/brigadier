@@ -20,6 +20,7 @@ import { macWord } from "../../../app/shared/files";
 export function Thread({ navigation }: NativeStackScreenProps<Screens, "thread">) {
   const open = useSyncExternalStore(thread.subscribe, thread.get);
   useSeen(open?.status === "missing" ? undefined : open?.id);
+  const [inset, setInset] = useState(0);
   if (!open || (!open.session && open.status === "loading")) return <Centered><ActivityIndicator color={color.foreground} /></Centered>;
   const problem = open.status === "missing" ? `This session is no longer on your ${macWord(isMac())}.` : open.status === "error" ? "Couldn't open this session." : null;
   if (!open.session) return <Centered><Text style={styles.muted}>{problem}</Text></Centered>;
@@ -27,8 +28,13 @@ export function Thread({ navigation }: NativeStackScreenProps<Screens, "thread">
     <View style={styles.page}>
       {/* Its rows as last seen stay under the reason they're no longer live. */}
       {problem && <Text style={[styles.muted, styles.banner]}>{problem}</Text>}
-      <Rows session={open.session} />
-      {open.status !== "missing" && <Composer key={open.id} id={open.id} />}
+      <Rows session={open.session} inset={inset} />
+      {/* The composer floats over the thread's end, glass, the rows scrolling under it. */}
+      {open.status !== "missing" && (
+        <View style={styles.float} pointerEvents="box-none" onLayout={(e) => setInset(e.nativeEvent.layout.height)}>
+          <Composer key={open.id} id={open.id} />
+        </View>
+      )}
       <Sheets
         id={open.id}
         onOpen={(id, title) => {
@@ -75,7 +81,7 @@ function seen(id: string, finished: number) {
 }
 
 /** Rows of a session, newest at the bottom; scrolling up past the first loads the page before it. */
-export function Rows({ session, onOlder = older }: { session: Session; onOlder?: () => void }) {
+export function Rows({ session, onOlder = older, inset = 0 }: { session: Session; onOlder?: () => void; inset?: number }) {
   const make = useMemo(lineMaker, []);
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const turns = useMemo(() => new Map(session.turns.map((t) => [t.id, t])), [session.turns]);
@@ -120,7 +126,7 @@ export function Rows({ session, onOlder = older }: { session: Session; onOlder?:
   const shape = flat
     ? {
         // Oldest first, opening at the end and following new rows while the reader is there; a page put on top keeps the row being read in place.
-        contentContainerStyle: [styles.content, styles.flat],
+        contentContainerStyle: [styles.content, styles.flat, { paddingBottom: space(8) + inset }],
         maintainVisibleContentPosition: { minIndexForVisible: 0 },
         onScroll: ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
           fromEnd.current = e.contentSize.height - e.contentOffset.y;
@@ -155,7 +161,7 @@ export function Rows({ session, onOlder = older }: { session: Session; onOlder?:
       }
     : {
         inverted: true,
-        contentContainerStyle: styles.content,
+        contentContainerStyle: [styles.content, { paddingTop: space(8) + inset }],
         // Rows coming in keep the one being read in place; near the newest, it follows them.
         maintainVisibleContentPosition: { minIndexForVisible: 0, autoscrollToTopThreshold: 40 },
         onEndReached: () => void onOlder(),
@@ -187,7 +193,8 @@ function Centered({ children }: { children: React.ReactNode }) {
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: color.background },
+  page: { flex: 1, backgroundColor: "#000" },
+  float: { position: "absolute", left: 0, right: 0, bottom: 0 },
   // The desktop's COLUMN, px-4, and the thread's pb-8 under the newest row: the list is inverted, so its top here.
   // Each row's gap is above it (Row.tsx).
   content: { paddingHorizontal: space(4), paddingTop: space(8) },

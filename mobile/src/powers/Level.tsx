@@ -64,7 +64,8 @@ export function LevelPill({ id, row, connected }: { id: string; row: LevelRow | 
       {levels.length > 0 ? (
         <Pill label={`Permission level: ${shown.label}`} open={open} disabled={!connected} onPress={() => setOpen(true)} style={{ maxWidth: 160 }}>
           <shown.Icon className="size-icon-md" color={orange} />
-          <Text style={[st.pillText, { color: orange }]} numberOfLines={1}>{shown.label}</Text>
+          {/* Its name only once it isn't the usual one: the icon says the rest, VoiceOver reads it all. */}
+          {value === "full" ? <Text style={[st.pillText, { color: orange }]} numberOfLines={1}>{shown.label}</Text> : null}
         </Pill>
       ) : null}
       {(error ?? row?.level_refused) ? <Text style={st.error} numberOfLines={2}>{error ?? row?.level_refused}</Text> : null}

@@ -263,11 +263,11 @@ export const NightSky = () => (
 
 export const st = StyleSheet.create({
   // 12 under the card (pb-3), or the home indicator's inset where that's more.
-  column: { gap: 8, paddingHorizontal: 16, paddingBottom: 12, backgroundColor: color.background },
+  column: { gap: 8, paddingHorizontal: 12, paddingBottom: 8 },
   // The gap above the card is taken back, and the tuck under its top edge.
-  rail: { marginHorizontal: spacing.railInset, marginBottom: -spacing.railTuck - 8, paddingBottom: spacing.railTuck, borderTopLeftRadius: radius.overlay, borderTopRightRadius: radius.overlay, borderWidth: 1, borderBottomWidth: 0, borderColor: color.border, backgroundColor: color.codeSurface, overflow: "hidden" },
+  rail: { marginHorizontal: spacing.railInset, marginBottom: -spacing.railTuck - 8, paddingBottom: spacing.railTuck, borderTopLeftRadius: radius.overlay, borderTopRightRadius: radius.overlay, overflow: "hidden" },
   ruled: { borderTopWidth: 1, borderTopColor: color.border },
-  card: { gap: 4, padding: 8, borderRadius: radius.composer, backgroundColor: color.composer, boxShadow: shadow.composer },
+  card: { gap: 4, padding: 8, borderRadius: 26 },
   night: night.card,
   shell: { boxShadow: `${shadow.composer}, 0 0 0 1px ${color.link}` },
   input: { ...text.base, color: color.foreground, minHeight: spacing.composer, paddingHorizontal: 8, paddingTop: 10, paddingBottom: 10 },
@@ -276,11 +276,11 @@ export const st = StyleSheet.create({
   fade: { position: "absolute", left: 0, right: 0, top: 0, height: 16 },
   footer: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 2 },
   shellWords: { ...text.sm, color: color.link, paddingHorizontal: 8, height: spacing.controlSm, lineHeight: spacing.controlSm, flexShrink: 1 },
-  plus: { width: spacing.controlSm, height: spacing.controlSm, borderRadius: radius.iconButton, alignItems: "center", justifyContent: "center" },
+  plus: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
   pillText: { ...text.sm, color: color.mutedForeground, flexShrink: 1 },
   end: { flexDirection: "row", alignItems: "center", gap: 2, marginLeft: "auto", flexShrink: 1, minWidth: 0 },
   status: { ...text.xs, color: color.mutedForeground, flexShrink: 1, paddingHorizontal: 4 },
-  send: { width: spacing.controlSm, height: spacing.controlSm, borderRadius: spacing.controlSm / 2, backgroundColor: color.primary, alignItems: "center", justifyContent: "center" },
+  send: { width: 34, height: 34, borderRadius: 17, backgroundColor: color.primary, alignItems: "center", justifyContent: "center" },
   run: { height: spacing.controlSm, borderRadius: spacing.controlSm / 2, paddingHorizontal: 12, backgroundColor: color.primary, alignItems: "center", justifyContent: "center" },
   runText: { ...text.sm, fontWeight: "500", color: color.primaryFg },
   waits: { ...text.xs, color: color.mutedForeground, paddingHorizontal: 8, marginTop: -4 },
