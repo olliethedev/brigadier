@@ -1,7 +1,8 @@
 //! A mockup's review, after its pick is wired in [mockup-rebuild D6, D16 flow 34–36, D23]: its
 //! worker's review (`workers/review.rs`, 4.10's as it is) mirrored into the record, so every
 //! surface says it runs; the reviewer's browser tab kept as the Review sub-tab's page, never the
-//! strip's; and the fixture pages its rounds added left out of rule A's count.
+//! strip's; the fixture pages' folder in git's exclude, and any its rounds committed left out of
+//! rule A's count.
 
 use super::*;
 use brigadier_core::mockup::{Driver, Finding, Review, ReviewPage};
@@ -203,4 +204,32 @@ pub(crate) fn fixtures(data: &Path, wid: &str, at: &str, base: &str) -> Vec<Stri
         .filter(|(ct, _)| ct.trim().parse::<u64>().is_ok_and(|s| s * 1000 < pick.at))
         .flat_map(|(_, names)| names.lines().filter(|n| !n.is_empty()).map(String::from))
         .collect()
+}
+
+/// Mockup worker `wid`'s fixture folders, named `mockup-fixtures` anywhere in its worktree, put in
+/// its git exclude so no fixture is ever committed and the pick's page stays after the build
+/// [mockup-rebuild D50, flow 34]. The exclude is the repo's own, shared by its worktrees.
+pub(super) fn exclude(data: &Path, wid: &str) {
+    let Ok(s) = core::load(data, wid) else { return };
+    let args = [
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-path",
+        "info/exclude",
+    ];
+    let Some(path) = workers::git(&s.cwd, &args).map(PathBuf::from) else {
+        return;
+    };
+    let was = fs::read_to_string(&path).unwrap_or_default();
+    if was.lines().any(|l| l == "mockup-fixtures/") {
+        return;
+    }
+    let gap = if was.is_empty() || was.ends_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
+    let _ = (path.parent().map(fs::create_dir_all))
+        .unwrap_or(Ok(()))
+        .and_then(|_| fs::write(&path, format!("{was}{gap}mockup-fixtures/\n")));
 }

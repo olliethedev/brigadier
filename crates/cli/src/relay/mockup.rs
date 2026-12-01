@@ -144,6 +144,7 @@ fn report(data: &Path, me: &str, value: &dyn Fn(&str) -> Option<String>) -> io::
                 .into(),
         );
     };
+    review::exclude(data, me);
     let rounds = m.rounds.len();
     // What it does now, shown while it works: alone, or with the report it goes with.
     if let Some(line) = value("--doing").filter(|d| !d.trim().is_empty()) {
