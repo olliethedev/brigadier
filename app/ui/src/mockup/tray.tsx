@@ -1,7 +1,10 @@
 // The tray under the frames, always there [D2055]: every unsent note with its variant and a ✕ each, the
 // note for all variants (proposed, w13), Send ⌘↩ with Retry on a failure, Use's confirm, and what a stopped worker,
 // or an older round leaves to do.
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+
+import { followLayout } from "../browser/follow";
 
 import { Button } from "../components/button";
 import { Input } from "../components/input";
@@ -120,6 +123,26 @@ export function Tray({
   const unsent = noteCount(notes);
   // Folded, the notes' card leaves the page's bottom in view.
   const [folded, setFolded] = useState(false);
+  const tray = useRef<HTMLDivElement>(null);
+  // The tray's box in the window while it shows: the notes' card rises from its top edge.
+  const [edge, setEdge] = useState<DOMRect | null>(null);
+  useEffect(() => {
+    const element = tray.current;
+    if (!element) return;
+    let placed = "";
+    return followLayout(
+      () => [element],
+      () => {
+        const r = element.getBoundingClientRect();
+        const next = !element.closest("[inert]") && element.checkVisibility({ visibilityProperty: true }) && r.width > 0 ? r : null;
+        const key = JSON.stringify(next);
+        if (key !== placed) {
+          placed = key;
+          setEdge(next);
+        }
+      },
+    );
+  }, []);
   const keys = <Kbd variant="chip">{keysOf("mockup-send")[0]}</Kbd>;
   let body: ReactNode;
   if (confirm) {
@@ -165,18 +188,28 @@ export function Tray({
     const label = send === "failed" ? "Couldn’t send · Retry" : send === "sending" ? "Sending…" : unsent ? `Send ${count(unsent)}` : "Send notes";
     body = (
       <>
-        {/* Over the frame's bottom, so the page never moves under its pins [mockup-rebuild D69]. */}
-        {notes.pins.length > 0 && (
-          <div data-slot="mockup-notes" className="absolute inset-x-3 bottom-full mb-2 flex flex-col gap-1.5 rounded-xl bg-popover p-2 shadow-mockup-control">
-            <div className={LINE}>
-              <span className="flex-1 text-2xs tracking-wide text-muted-foreground uppercase">{count(unsent)} for round {round}</span>
-              <Button variant="ghost" size="icon-xs" aria-label={folded ? "Show notes" : "Fold notes"} aria-expanded={!folded} onClick={() => setFolded(!folded)}>
-                <ChevronDown className={folded ? "rotate-180" : undefined} />
-              </Button>
-            </div>
-            {!folded && <NoteList notes={notes} onNotes={send === "sending" ? undefined : onNotes} />}
-          </div>
-        )}
+        {/* Over the frame's bottom, so the page never moves under its pins [mockup-rebuild D69]; at the body's end, as a
+            served page shows through a hole in the app (browser/hole.ts), and the page stays live around it. */}
+        {notes.pins.length > 0 &&
+          edge &&
+          createPortal(
+            <div className="mockup-over pointer-events-none fixed" data-left={edge.left} data-top={edge.top} data-width={edge.width} data-height={0}>
+              <div
+                data-slot="mockup-notes"
+                data-above-page
+                className="pointer-events-auto absolute inset-x-3 bottom-full mb-2 flex flex-col gap-1.5 rounded-xl bg-popover p-2 text-sm shadow-mockup-control"
+              >
+                <div className={LINE}>
+                  <span className="flex-1 text-2xs tracking-wide text-muted-foreground uppercase">{count(unsent)} for round {round}</span>
+                  <Button variant="ghost" size="icon-xs" aria-label={folded ? "Show notes" : "Fold notes"} aria-expanded={!folded} onClick={() => setFolded(!folded)}>
+                    <ChevronDown className={folded ? "rotate-180" : undefined} />
+                  </Button>
+                </div>
+                {!folded && <NoteList notes={notes} onNotes={send === "sending" ? undefined : onNotes} />}
+              </div>
+            </div>,
+            document.body,
+          )}
         <div className={LINE}>
           {!notes.pins.length && answered > 0 && (
             <>
@@ -205,5 +238,5 @@ export function Tray({
       </>
     );
   }
-  return <div className="relative flex shrink-0 flex-col gap-1.5 border-t border-divider bg-background px-3 py-2 text-sm">{body}</div>;
+  return <div ref={tray} className="relative flex shrink-0 flex-col gap-1.5 border-t border-divider bg-background px-3 py-2 text-sm">{body}</div>;
 }
