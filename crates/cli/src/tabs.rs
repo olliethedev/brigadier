@@ -4,6 +4,7 @@
 //! `reopen`, and answers the whole state with a `rev` that only grows, so the app can tell Rust's
 //! newer word from an older one after a lost reply [D30, D71].
 
+mod group;
 mod home;
 mod list;
 pub(crate) mod target;
@@ -16,6 +17,7 @@ use crate::{HOME_DRAFT, USAGE, arg};
 use brigadier_core::{self as core, projects, session, worktrees};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -91,6 +93,9 @@ struct Tabs {
     active: String,
     tabs: Vec<Tab>,
     closed: Vec<Closed>,
+    /// Each agent's tab group here, by its session's id (group.rs) [mockup-rebuild D12].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    groups: BTreeMap<String, group::Group>,
 }
 
 fn file(data: &Path, id: &str) -> PathBuf {
@@ -157,10 +162,10 @@ fn write(path: &Path, tabs: &Tabs) -> io::Result<()> {
 }
 
 fn state(tabs: &Tabs) -> Value {
-    json!({"ok": true, "rev": tabs.rev, "active": tabs.active, "tabs": tabs.tabs})
+    json!({"ok": true, "rev": tabs.rev, "active": tabs.active, "tabs": tabs.tabs, "groups": tabs.groups})
 }
 
-/// `tabs <id> [open <tab> <kind> [<target>] | replace <tab> <kind> [<target>] | url <tab> <url> | drive <tab> <url> <driver> | user <tab> | ungroup <driver> | file <tab> <path> <line|-> <keep|preview> |
+/// `tabs <id> [open <tab> <kind> [<target>] | replace <tab> <kind> [<target>] | url <tab> <url> | drive <tab> <url> <driver> | user <tab> | ungroup <driver> | fold <driver> <yes|no> | file <tab> <path> <line|-> <keep|preview> |
 /// keep <tab> | scope <tab> <scope> | select <tab> | close <tab> | close-others <tab> | close-right <tab> | move <tab> <to> |
 /// reopen | take <@home…> <tab>…] [--behind]`, for a session or Home; `--behind` keeps the tab in front, as a worker's `show` [D519].
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
@@ -368,6 +373,14 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 tab.driver = None;
             }
         }
+        "fold" => {
+            let folded = match arg(args, 4)? {
+                "yes" => true,
+                "no" => false,
+                _ => return Err(io::Error::other(USAGE)),
+            };
+            now.fold(arg(args, 3)?, folded);
+        }
         "select" => {
             let tab = arg(args, 3)?;
             if now.exists(tab) {
@@ -408,6 +421,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         _ => return Err(io::Error::other(USAGE)),
     }
     crate::has(args, "--behind").then(|| now.active.clone_from(&was.active));
+    now.regroup(id);
     if now != was {
         now.rev = was.rev + 1;
         write(&path, &now)?;
@@ -432,6 +446,7 @@ pub(crate) fn gone(data: &Path, owner: &str, kind: &str, target: &str) -> io::Re
     if !now.exists(&now.active) {
         now.active = CHAT.into();
     }
+    now.regroup(owner);
     now.rev += 1;
     write(&path, &now)
 }

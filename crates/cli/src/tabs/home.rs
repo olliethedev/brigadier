@@ -32,7 +32,7 @@ pub fn carry(data: &Path, to: &str) -> io::Result<()> {
         rev: 1,
         active: home.active.clone(),
         tabs: std::mem::take(&mut home.tabs),
-        closed: vec![],
+        ..Tabs::default()
     };
     write(&file(data, to), &carried)?;
     home.active = CHAT.into();
