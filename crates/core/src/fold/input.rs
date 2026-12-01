@@ -53,6 +53,8 @@ impl Fold {
         let effort = item["effort"].as_str().map(String::from);
         let fast = item["fast"] == true;
         self.setup_op = item["op"].as_str().map(String::from);
+        // The user's pick at a limit is their way on, as their Stop is: no switch, and the queue goes [D51].
+        (self.limit, self.resets) = (None, None);
         if item["pick"] == true {
             self.picked = Some(Picked {
                 name: item["name"].as_str().unwrap_or(&model).into(),

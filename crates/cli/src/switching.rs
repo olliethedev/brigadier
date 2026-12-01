@@ -141,7 +141,6 @@ fn attempt(
     let spec = core::load(data, id)?;
     owner::ensure(data, &spec)?;
     crate::rewind::settled(data, &spec)?;
-    let _fence = core::session::fence(data, &spec)?;
     // The host's state first, then the fold: the host refuses if the log moved in between.
     let ping = owner::call(data, id, json!({"op": "ping"}))?;
     let f = core::fold(&spec.dir, true)?.fold;
@@ -305,8 +304,16 @@ fn attempt(
         from: &from,
         moved: moved.as_deref(),
     };
+    // Fenced only now, so a send never waits on the checks above; a log moved since is a new look.
+    let _fence = core::session::fence(data, &spec)?;
+    let again = owner::call(data, id, json!({"op": "ping"}))?;
+    if again["len"] != ping["len"] {
+        return Ok(
+            json!({"ok": false, "error": "changed", "message": "The session changed while switching. Try again."}),
+        );
+    }
     let told = crate::routing::told(data, &spec);
-    let mut reply = switch::switch(&told, &f, &ping, &call, &target, auto, &still);
+    let mut reply = switch::switch(&told, &f, &again, &call, &target, auto, &still);
     // The turn it carries on reports in place of the one cut, by the log [D2041].
     if reply["ok"] == true && worker && !ran.is_null() {
         let why = ran["fell_back"].as_str().map(String::from);
