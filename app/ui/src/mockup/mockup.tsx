@@ -272,8 +272,10 @@ export function MockupView({
   const pickedRound = mockup.pick?.round ?? shownRound + 1;
   const pickedVariant = (mockup.pick?.round ? (mockup.rounds[pickedRound - 1]?.variants ?? []) : variants).find((v) => v.letter === picked);
   const drawnCount = variants.filter(drawn).length;
-  const hint = picking ? "Pick one with Use this, or click anything to leave a note." : !drawingNow(mockup, round) ? "Click anything to comment on it." : drawnCount ? `You can comment on ${variants.filter(drawn).map((v) => v.letter).join(", ")} now. Comments wait until you send them.` : null;
   const front = view === "all" ? undefined : shown[0];
+  // With Try on, clicks reach the page: a note needs Point [flow 15, 22].
+  const trying = Boolean(front) && mode === "try";
+  const hint = trying ? (picking ? "Pick one with Use this, or switch to Point to leave a note." : "Switch to Point to leave a note.") : picking ? "Pick one with Use this, or click anything to leave a note." : !drawingNow(mockup, round) ? "Click anything to comment on it." : drawnCount ? `You can comment on ${variants.filter(drawn).map((v) => v.letter).join(", ")} now. Comments wait until you send them.` : null;
   const columns = front ? [{ variant: front, label: front.name ? `${front.letter} · ${front.name}` : front.letter, why: front.why, n: shownRound + 1 }] : [];
   // The newest round's, before a pick, take ✕; dismissing the last one asks to end the mockup instead [flow 26, 27].
   const closable = shownRound === newest && !older && !picked && !mockup.real;
