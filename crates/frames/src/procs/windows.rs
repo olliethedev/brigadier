@@ -140,6 +140,9 @@ pub fn hosts_above(pid: i32) -> Option<Vec<(i32, u64, String)>> {
     let mut found = vec![];
     for (host, start) in win::jobs(HOST).into_iter().filter(|(h, _)| *h != me) {
         let Some(job) = win::open_job(HOST, host, start) else {
+            // An elevated host's job is closed to a medium daemon: a caller whose environment
+            // can't be read either may be in it, so it can't be placed.
+            win::environ(me)?;
             continue;
         };
         if !win::members(&job).contains(&me) {
