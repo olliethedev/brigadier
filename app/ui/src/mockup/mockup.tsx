@@ -381,7 +381,7 @@ export function MockupView({
         round={ready + 2}
         hint={hint}
         confirm={confirm ? { letter: confirm, others: variants.filter((v) => v.letter !== confirm && drawn(v)).map((v) => v.letter) } : null}
-        stopped={stopped(mockup)}
+        stopped={stopped(mockup) || mockup.status.kind === "ended"}
         older={older ? shownRound + 1 : null}
         built={mockup.real ? picked : null}
         wiring={mockup.real ? null : picked}
