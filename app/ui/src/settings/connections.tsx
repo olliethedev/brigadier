@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../compon
 import { ErrorLine } from "../components/error-line";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
+import { Skeleton } from "../components/skeleton";
 import { Switch } from "../components/switch";
 import { current, REACH_WORDS } from "../../../shared/away";
 import { checkWords, codeWords, CONNECTION_WORDS } from "../../../shared/words";
@@ -57,6 +58,7 @@ const STATUS_MS = 1000;
 // A fresh offer this long before the shown one expires.
 const REFRESH_MS = 60_000;
 const AUTO_MS = 10_000;
+const FIRST_MS = 50;
 
 const remote = (...args: string[]) => run(["remote", ...args]);
 
@@ -319,6 +321,12 @@ function Offer({ status, load, error }: { status: Status; load: () => Promise<un
     const due = status.on && status.port !== null && (!offer || offer.expires - Date.now() < REFRESH_MS || status.warning === "reused");
     if (due && Date.now() - renewed.current > AUTO_MS) renew();
   });
+  // No QR yet (connections just turned on, the gateway starting): read status at once, not at the next second.
+  useEffect(() => {
+    if (offer || error || !status.on || status.unable) return;
+    const timer = window.setTimeout(() => void load(), FIRST_MS);
+    return () => clearTimeout(timer);
+  });
   return (
     <>
       <div className="flex flex-col gap-1.5">
@@ -332,7 +340,7 @@ function Offer({ status, load, error }: { status: Status; load: () => Promise<un
           // The daemon's SVG as an image, never as markup.
           <img data-slot="remote-qr" alt="Pairing QR code" className="size-48 rounded-settings" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(offer.svg)}`} />
         ) : (
-          <div className="size-48" />
+          <Skeleton className="size-48 rounded-settings" />
         )}
         <div className="flex items-center gap-1">
           {offer?.code &&

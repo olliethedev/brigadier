@@ -348,10 +348,13 @@ fn command(s: &mut State, data: &Path, args: &[String]) -> Value {
     };
     match (args.get(1).map(String::as_str), args.get(2)) {
         (Some("status"), None) => status(s, data),
-        (Some("on"), None) => done(
-            fs::create_dir_all(data.join("remote"))
-                .and_then(|()| brigadier_core::write_atomic(&data.join("remote/on"), b"on")),
-        ),
+        (Some("on"), None) => {
+            let on = fs::create_dir_all(data.join("remote"))
+                .and_then(|()| brigadier_core::write_atomic(&data.join("remote/on"), b"on"));
+            // The pass starts the gateway now, not at its next tick: Connect a phone's QR waits on it.
+            brigadier::queue::wake::now();
+            done(on)
+        }
         (Some("off"), None) => done(remove(&data.join("remote/on"))),
         (Some("awake"), Some(on)) if args.len() == 3 && on == "on" => done(
             brigadier_core::write_atomic(&data.join("remote-awake"), b"on"),
