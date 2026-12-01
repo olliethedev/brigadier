@@ -128,10 +128,10 @@ export function MockupView({
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
 
   const round = mockup?.rounds[shownRound];
-  // A dismissed one goes at once, before Rust's record says so.
+  // A dismissed one goes at once, before Rust's record says so; kept by round and letter, so a later round's B stays.
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const [closing, setClosing] = useState<string | null>(null);
-  const variants = mockup && round ? slots(mockup, round).filter((v) => !v.dismissed && !(shownRound === newest && dismissed.has(v.letter))) : [];
+  const variants = mockup && round ? slots(mockup, round).filter((v) => !v.dismissed && !dismissed.has(`${shownRound}:${v.letter}`)) : [];
   // A sub-tab gone, or another round shown without it: All is in front.
   if (view !== "all" && mockup && !variants.some((v) => v.letter === view)) setView("all");
   // An older round only shows, its sent notes with it; one held for unsent notes still takes them.
@@ -407,9 +407,10 @@ export function MockupView({
           setClosing(null);
           if (lastOne) return actions.end();
           const letter = asked.letter;
-          setDismissed((now) => new Set(now).add(letter));
+          const key = `${shownRound}:${letter}`;
+          setDismissed((now) => new Set(now).add(key));
           if (view === letter) setView("all");
-          void actions.dismiss(letter, shownRound + 1).then((ok) => ok || setDismissed((now) => new Set([...now].filter((each) => each !== letter))));
+          void actions.dismiss(letter, shownRound + 1).then((ok) => ok || setDismissed((now) => new Set([...now].filter((each) => each !== key))));
         }}
       />
     </section>
