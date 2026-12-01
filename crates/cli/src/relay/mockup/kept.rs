@@ -103,14 +103,13 @@ pub(super) fn save(data: &Path, m: &mut Mockup) -> io::Result<()> {
     Ok(())
 }
 
-/// The moments the record just reached, each a note for its row in the lead's chat: built (or
-/// over with no real screen), a variant failed for good, stopped, couldn't start, ended
-/// [mockup-rebuild D46].
+/// The moments the record just reached, each a note for its row in the lead's chat: built, a
+/// variant failed for good, stopped, couldn't start, ended [mockup-rebuild D46]. Built with no
+/// real screen isn't one: its worker's turn may end a moment before it reports the screen.
 fn moments(data: &Path, was: &Mockup, m: &Mockup) {
     let new = std::mem::discriminant(&was.status) != std::mem::discriminant(&m.status);
     let phase = match &m.status {
         Status::Built { real: Some(_) } if was.status != m.status => "built",
-        Status::Built { real: None } if new => "unbuilt",
         Status::Stopped { .. } if new => "stopped",
         Status::Failed { .. } if new => "failed",
         Status::Ended if new => "ended",

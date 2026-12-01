@@ -83,7 +83,6 @@ impl Thread {
             "notes" => format!("You sent {} on {on}", n("count", "note")),
             "picked" => format!("You picked {letter}"),
             "built" => format!("{letter} built"),
-            "unbuilt" => format!("{letter} picked · no real screen shown"),
             "lost" => format!("{letter} couldn’t be drawn"),
             "stopped" => "Mockup stopped".into(),
             "failed" => "Mockup couldn’t start".into(),
