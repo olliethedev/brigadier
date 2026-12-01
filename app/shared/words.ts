@@ -395,8 +395,9 @@ export function switchWords(change: Switch, state: Switch["state"], from: string
 
 const STARTED_MARKS: Record<string, StartedStatus> = { working: "working", needs: "needs", amber: "failed" };
 
-/** PROPOSED: a started session's status from its row: any mark but working, needs and amber reads Done, or Stopped once the user stopped it [C99]. */
-export const startedStatus = (row: Pick<Row, "mark" | "state">): StartedStatus => STARTED_MARKS[row.mark ?? ""] ?? (row.state === "stopped" ? "stopped" : "done");
+/** PROPOSED: a started session's status from its row: any mark but working, needs and amber reads Done, or Stopped once the user stopped it [C99]. Archiving stops it, so an archived one never reads Working. */
+export const startedStatus = (row: Pick<Row, "mark" | "state" | "archived">): StartedStatus =>
+  (row.archived ? null : STARTED_MARKS[row.mark ?? ""]) ?? (row.state === "stopped" ? "stopped" : "done");
 
 /** A started session's line [D204, D206]: on its way, then started, from its base where it has one. */
 export const startedWords = (starting: boolean, base?: string | null) => (starting ? "Starting a new session" : base ? `Started a new session from ${base}` : "Started a new session");
