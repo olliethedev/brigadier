@@ -34,6 +34,8 @@ export type PendingApproval = {
   reviewed?: string;
   /** A plan sent back, kept while its agent revises it: its next plan takes this card (D401). */
   revising?: boolean;
+  /** Brigadier's own browser or computer card: it waits past its turn till answered or withdrawn (D518). */
+  outlives?: boolean;
 };
 
 export type ApprovalDecision = "allow" | "allowSession" | "deny";

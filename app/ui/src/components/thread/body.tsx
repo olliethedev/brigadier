@@ -174,7 +174,7 @@ export function Body({ item, turn, step, dated = false, actions = true, older, f
           body={shown.body}
           decision={item.decision}
           action={item.request.action}
-          waiting={turn?.status === "running" || turn?.held === true}
+          waiting={turn?.status === "running" || turn?.held === true || (item.request.outlives === true && item.decision === null)}
           subject={approvalSubject(item.request)}
           toParent={item.to === "parent"}
           byReview={item.by === "review"}

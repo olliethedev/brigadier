@@ -135,7 +135,7 @@ const Asked = ({ children }: { children: ReactNode }) => <View style={{ gap: spa
 export function ApprovalRow({ item, turn }: { item: Extract<Item, { kind: "approval" }>; turn: Turn | undefined }) {
   const { request, decision } = item;
   const subject = approvalSubject(request);
-  const waiting = turn?.status === "running" || turn?.held === true;
+  const waiting = turn?.status === "running" || turn?.held === true || (request.outlives === true && decision === null);
   const verb = approvalWords(decision, request.action, waiting, parentOf(item.to), item.by === "review");
   const icon = <StepIcon icon={ACTIONS[request.action] ?? ACTIONS.other} />;
   if (decision === null || decision === "withdrawn") return <Line>{icon}<Words verb={verb} object={subject} live={waiting && decision === null} /></Line>;
