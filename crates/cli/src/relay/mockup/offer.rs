@@ -2,6 +2,7 @@
 //! mockup worker, skips it, or reuses another session's.
 
 use super::*;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(super) const YES_3: &str = "Yes, 3 variants";
 
@@ -12,7 +13,7 @@ pub(super) const REUSE: &str = "Reuse the other build";
 /// The offer's card: `mockup-<record id>`.
 pub(super) const OFFER: &str = "mockup-";
 
-/// The calls waiting on an offer's pick, by the record's id; a restart loses only the wait.
+/// The calls waiting on an offer's pick, by session and record id; a restart loses only the wait.
 pub(super) static WAITERS: LazyLock<Mutex<HashMap<String, Sender<String>>>> =
     LazyLock::new(Mutex::default);
 
@@ -28,13 +29,27 @@ pub(super) fn brief(what: &str, count: usize) -> String {
     )
 }
 
-/// A new record's id, `m-<ms>`, not yet taken in session `dir`.
+/// A new record's id, `m-<ms>`, not yet taken in session `dir` nor given to an offer before in this
+/// process, so two offers in the same millisecond, in one session or two, never share one.
 pub(super) fn new_id(dir: &Path) -> String {
-    let mut at = brigadier_frames::log::now_ms();
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    // Past `floor` and every id given before.
+    let next = |floor: u64| {
+        let was = LAST.try_update(Ordering::SeqCst, Ordering::SeqCst, |l| {
+            Some(l.max(floor) + 1)
+        });
+        was.map_or(floor + 1, |l| l.max(floor) + 1)
+    };
+    let mut at = next(brigadier_frames::log::now_ms() - 1);
     while record::path(dir, &format!("m-{at}")).exists() {
-        at += 1;
+        at = next(at);
     }
     format!("m-{at}")
+}
+
+/// The key of the call waiting on session `me`'s offer `id`.
+fn wait_key(me: &str, id: &str) -> String {
+    format!("{me}/{id}")
 }
 
 /// The card, Yes, 3 / Yes, 1 / Skip [D2067], with Reuse when another session drew it [D2055],
@@ -85,10 +100,10 @@ pub(super) fn offer(
         return refuse(&format!("The user couldn't be asked: {e}"));
     }
     let (to, answer) = mpsc::channel();
-    WAITERS.lock().unwrap().insert(id.clone(), to);
+    WAITERS.lock().unwrap().insert(wait_key(me, &id), to);
     let note = json!({"event": "mockup", "phase": "asked", "id": card, "request": request});
     if let Err(e) = owner::call(data, me, json!({"op": "note", "data": note})) {
-        WAITERS.lock().unwrap().remove(&id);
+        WAITERS.lock().unwrap().remove(&wait_key(me, &id));
         let _ = fs::remove_file(record::path(&core::session_dir(data, me), &id));
         return refuse(&format!("The user couldn't be asked: {e}"));
     }
@@ -98,7 +113,7 @@ pub(super) fn offer(
             return json!({"ok": true, "text": text});
         }
     }
-    WAITERS.lock().unwrap().remove(&id);
+    WAITERS.lock().unwrap().remove(&wait_key(me, &id));
     json!({"ok": true, "text": "No pick yet: the card stays up and the pick comes as a message. End your turn; don't build the change or ask about it until then."})
 }
 
@@ -167,7 +182,7 @@ pub(crate) fn answered(data: &Path, id: &str, request: &str, choice: &str) -> io
             start(data, &mut m)?
         }
     };
-    if let Some(waiter) = WAITERS.lock().unwrap().remove(&m.id)
+    if let Some(waiter) = WAITERS.lock().unwrap().remove(&wait_key(id, &m.id))
         && waiter.send(text.clone()).is_ok()
     {
         return Ok(json!({"ok": true}));
