@@ -1,1 +1,1 @@
-Read first: @../brigadier-plan/RULES.md, @ARCHITECTURE.md. Plan: `../brigadier-plan/PLAN.md`, then only your area file.
+Read @../brigadier-plan/RULES.md, @ARCHITECTURE.md, then `../brigadier-plan/PLAN.md` and only your area file.
