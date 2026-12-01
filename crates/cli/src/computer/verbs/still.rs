@@ -455,8 +455,11 @@ pub(super) fn open(
             result
         });
         if took_front.load(Relaxed) {
-            // Windows let the app take the front: it goes back to the window that had it.
+            // Windows let the app take the front: it goes back to the window that had it, unless the
+            // user has picked another window since.
+            let now = foreground();
             let back = front.1 != 0
+                && matches_window(&app.path, now.0, now.1)
                 && super::open::own(
                     data,
                     "restore",
