@@ -26,7 +26,7 @@ import { drop, made, make } from './made.mjs'
 const WIN = process.platform === 'win32'
 const EXE = WIN ? '.exe' : ''
 // Paths with / on Windows too, so the drill's matches read the same on every system.
-const BIN = process.env.BIN && (WIN ? path.resolve(process.env.BIN).replaceAll('\\', '/') : process.env.BIN)
+let BIN = process.env.BIN && (WIN ? path.resolve(process.env.BIN).replaceAll('\\', '/') : process.env.BIN)
 // macOS keeps /tmp: its os.tmpdir() is a long per-user folder, which would change socket paths and results.
 const TMP = process.platform === 'darwin' ? '/tmp' : fs.realpathSync.native(os.tmpdir()).replaceAll('\\', '/')
 const ROOT = process.env.DRILL_ROOT ?? `${TMP}/brigadier-drill`
@@ -109,8 +109,16 @@ function hostGone(h) {
 const sleeps = (n) => ps().filter((p) => new RegExp(`(^|/)sleep ${n}$`).test(p.cmd)).length
 const ownerPid = (id) => cli(['owner', id]).out.pid
 const owner = (id) => record(ownerPid(id))
-// Only processes of this run: its own data folder or its own binaries, never a shell or this script.
-const mine = () => ps().filter((p) => (p.cmd.includes(`${DATA}/`) || p.cmd.endsWith(DATA) || p.cmd.startsWith(`${BIN}/`)) && !/drill\.mjs/.test(p.cmd) && !/(zsh|bash|node)\b/.test(p.prog))
+// Leftovers of this run: its own data folder or its own binaries, never a shell or this script.
+const mine = (all = ps()) => all.filter((p) => (p.cmd.includes(`${DATA}/`) || p.cmd.endsWith(DATA) || p.cmd.startsWith(`${BIN}/`)) && !/drill\.mjs/.test(p.cmd) && !/(zsh|bash|node)\b/.test(p.prog))
+// The only ones it kills: its own children, those naming its data folder, and theirs, each a parent's
+// child only if started after it [D97 D100]. One only from BIN, as a live install's, is never killed.
+function startedHere(all) {
+  const by = new Map(all.map((p) => [p.pid, p]))
+  const ours = (p, n = 0) => !!p && n < 64 && (p.ppid === process.pid || p.cmd.includes(`${DATA}/`) || p.cmd.endsWith(DATA)
+    || (by.get(p.ppid)?.start_us <= p.start_us && ours(by.get(p.ppid), n + 1)))
+  return ours
+}
 const agentsOf = (id) => ps().filter((p) => p.cmd.includes('brigadier-fake agent') && p.cmd.includes(`${DATA}/sessions/${id}/fake`))
 
 // The fake agent's ledger: ground truth kept outside Brigadier.
@@ -276,8 +284,9 @@ function cleanup() {
   }
   const tools = all.filter((p) => roots.has(p.pid))
   for (let grew = true; grew;) { grew = false; for (const p of all) if (!tools.includes(p) && tools.some((t) => t.pid === p.ppid)) { tools.push(p); grew = true } }
-  const left = [...mine(), ...tools].filter((p) => p.pid !== process.pid)
-  for (const p of left) kill(p)
+  const left = [...mine(all), ...tools].filter((p) => p.pid !== process.pid)
+  const ours = startedHere(all)
+  for (const p of left) if (tools.includes(p) || ours(p)) kill(p); else log({ not_killed: p.pid, reason: 'not started by this drill' })
   if (process.env.KEEP !== '1') drop(DATA)
   return left.map((p) => p.cmd.slice(0, 120))
 }
@@ -2269,8 +2278,9 @@ async function speed() {
     await sleep(500)
     for (const arm of Object.keys(got)) {
       DATA = datas[arm]
-      left.push(...mine().map((p) => p.cmd.slice(0, 100)))
-      for (const p of mine()) kill(p)
+      const all = ps(), ours = startedHere(all)
+      left.push(...mine(all).map((p) => p.cmd.slice(0, 100)))
+      for (const p of mine(all)) if (ours(p)) kill(p)
       drop(datas[arm])
     }
     r.at[size] = Object.fromEntries(Object.entries(got).map(([arm, g]) => [arm, Object.fromEntries(Object.entries(g).map(([k, v]) => [k, Array.isArray(v) ? times(v) : v]))]))
@@ -2827,6 +2837,12 @@ async function inheritDrill() {
 const [drill, arg] = process.argv.slice(2)
 if (!BIN) throw new Error('set BIN to a folder with the brigadier binaries')
 fs.mkdirSync(ROOT, { recursive: true })
+// The drills that replace binaries do it in a copy of their own: BIN may be a live install's.
+if (['killloop', 'hang'].includes(drill)) {
+  const own = make(`${ROOT}/bin`)
+  for (const f of fs.readdirSync(BIN)) if (/^brigadier[\w-]*(\.exe)?$/.test(f)) fs.copyFileSync(`${BIN}/${f}`, `${own}/${f}`)
+  BIN = own
+}
 const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill }[drill]
 if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit')
 await run()
