@@ -42,8 +42,9 @@ struct Ids {
 
 /// Puts back what this session's tools started outside every job of ours, at least `min_us` old,
 /// and gives the session's detached ones, for its sightings: Cygwin keeps a program's environment,
-/// its mark too, to itself. Cygwin's processes are read only when one outside every job of ours,
-/// or a native one with this session's mark, is that old and not yet looked at, once per install.
+/// its mark too, to itself. Cygwin's processes are read only when one in no job, or a native one
+/// outside every job of ours with this session's mark, is that old and not yet looked at, once per
+/// install.
 /// False beside them when it may have left one of ours out: a read failed or ran past `by`, or a
 /// job refused one [D184]. `by` bounds the whole of it, the wait for another's look included.
 pub fn place(dir: &Path, min_us: u64, by: Option<Instant>) -> (Vec<(i32, u64)>, bool) {
@@ -72,10 +73,12 @@ pub fn place(dir: &Path, min_us: u64, by: Option<Instant>) -> (Vec<(i32, u64)>, 
         if p.pgid != 0 || young || state.done.contains(&(p.pid, p.start_us)) {
             continue;
         }
+        // What a tool's Cygwin starts leaves every job, and another host's read runs in its sealed
+        // job: one in a job is no reason to read, or each host's read would set off the others'.
+        let bin = cygwin(p.pid).filter(|_| !in_job(p.pid as u32));
+        let marked = marked(p.pid, dir);
         // Where it runs from and its mark are there from the start: one look decides it for good.
         state.done.insert((p.pid, p.start_us));
-        let bin = cygwin(p.pid);
-        let marked = marked(p.pid, dir);
         if bin.is_some() || marked {
             waiting.push((*p, marked));
         }
@@ -197,6 +200,17 @@ fn cygwin(pid: i32) -> Option<PathBuf> {
         .iter()
         .any(|d| bin.join(d).exists())
         .then_some(bin)
+}
+
+/// Whether the process is in any job at all.
+fn in_job(pid: u32) -> bool {
+    use windows_sys::Win32::System::{
+        JobObjects::IsProcessInJob, Threading::PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    let mut r = 0;
+    win::open(pid, PROCESS_QUERY_LIMITED_INFORMATION).is_some_and(
+        |p| unsafe { IsProcessInJob(p.0, std::ptr::null_mut(), &mut r) } != 0 && r != 0,
+    )
 }
 
 fn same(mark: &str, dir: &Path) -> bool {
