@@ -133,7 +133,8 @@ s#[t]3code##
   echo "$found"
 }
 
-found="$(git log --format='%h %B' | grep -iE '(co-authored-by|generated[- ]with)')" && {
+# Dependabot's own co-author trailer is already in main's history; no one else's is let through.
+found="$(git log --format='%h %B' | grep -ivE '^co-authored-by: dependabot\[bot\] <[0-9]+\+dependabot\[bot\]@users\.noreply\.github\.com>$' | grep -iE '(co-authored-by|generated[- ]with)')" && {
   fail "commit with an attribution line"
   echo "$found"
 }
