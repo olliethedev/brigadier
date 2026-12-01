@@ -111,7 +111,10 @@ pub(super) fn run(
     };
     // A card still up: its pick starts the mockup, so a second call never makes a second record.
     let lead = core::session_dir(data, me);
-    if let Some(up) = record::all(&lead).into_iter().find(|m| m.status == Status::Offered) {
+    if let Some(up) = record::all(&lead)
+        .into_iter()
+        .find(|m| m.status == Status::Offered)
+    {
         return refuse(&format!(
             "The user's \"Want a mockup first?\" card for {} is still up: their pick comes as a message. End your turn.",
             up.title

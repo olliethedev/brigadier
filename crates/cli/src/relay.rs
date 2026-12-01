@@ -97,8 +97,7 @@ you never build it. --of <worker> says which mockup when several wait, and which
 record: status, rounds and variants, pick, review, the sessions that show it and its cards.
 A mockup worker reports each variant: --round N --variant A…F --name \"<name>\" --why \"<line>\"
 --url <page> (or --file <one html file>, with no dev server) [--shot <png>], each step it starts with
---doing \"<a few words>\", and --real <url> once the pick is wired in. Brigadier loads each page itself
-before the user sees it.",
+--doing \"<a few words>\", and --real <url> once the pick is wired in. Brigadier loads each page itself before the user sees it.",
             &["--title", "--count", "--reuse", "--of", "--round", "--variant", "--name", "--why", "--url", "--file", "--shot", "--real", "--doing", "--use", "--note"],
             &[],
         ),
