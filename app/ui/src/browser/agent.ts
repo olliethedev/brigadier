@@ -1,13 +1,13 @@
 import { setBrowserHandler } from "../daemon";
 import { run } from "../onboarding/api";
 import { newId } from "../session/store";
-import { closeTab, driveTab, selectTab, setTabUrl, type Tab, tabsOf, tabsRead } from "../shell/tab-store";
+import { closeTab, driveTab, selectTab, setTabUrl, type Tab, tabsOf, tabsRead, userTab } from "../shell/tab-store";
 import { agentCapture, agentDrive, agentEvents, agentLoad, agentRun, agentShown, waitFrom } from "./hands";
 import { agentPage, go } from "./layer";
 import { addUnseen, closeUnseen, loaded, settled, SETTLE_MS, shownPage, unseenBy, unseenOf, wait } from "./agent-load";
 import { agentDoing } from "./overlay";
 import { browserPage, closeBrowserPage, loadStarts, openPage } from "./pages";
-import { askedOf, devToolsOpen, driverOf, isPaused, onPauseChanged, pausedFor } from "./pause";
+import { askedOf, devToolsOpen, driverOf, handBack, isPaused, onPauseChanged, pausedFor, type SignInStop } from "./pause";
 import { onProfileChanged } from "./profiles";
 import { signInCleared, signInStopOf, stopAgent, stoppedWords } from "./sign-in";
 import { isWindow, tabOf, windowOf, windowsOf } from "./windows";
@@ -60,9 +60,18 @@ export function installBrowserAgent(): void {
 async function endTurn({ owner, driver }: Call, begun: Map<string, number>): Promise<void> {
   const calls = begun.get(driver), stale = () => begun.get(driver) !== calls;
   await tabsRead(owner);
+  if (stale()) return;
   // A tab with no driver now was ungrouped as it ended, as an archive does: its hold goes too.
   const mine = browserTabs(owner).filter((tab) => tab.driver === driver || !tab.driver);
-  await Promise.all(mine.map((tab) => agentDrive(tab.id, false, false, stale).catch(holdChangeFailed)));
+  await Promise.all(mine.map((tab) => {
+    const stop = askedOf(tab.id);
+    if (owner !== driver && stop?.driver === driver) {
+      // Ending a turn can't ask permission to close a tab the user gave.
+      closeAskedTab(owner, tab.id, stop.used === true || tab.given === true);
+      return;
+    }
+    return agentDrive(tab.id, false, false, stale).catch(holdChangeFailed);
+  }));
   if (!stale()) unseenOf(driver).forEach(closeUnseen);
 }
 
@@ -70,6 +79,18 @@ async function endTurn({ owner, driver }: Call, begun: Map<string, number>): Pro
 function closeAgentTab(owner: string, tab: string): void {
   closeTab(owner, tab);
   closeBrowserPage(tab);
+}
+
+/** Ends a request for the user's help without handing the page back to the agent. */
+function closeAskedTab(owner: string, tab: string, keep: boolean): Result {
+  if (keep) {
+    userTab(owner, tab);
+    takenBack(tab);
+  } else {
+    closeAgentTab(owner, tab);
+  }
+  handBack(tab);
+  return { result: keep ? "keptByUser" : "closed", tab };
 }
 
 const PROFILE_CHANGED = "profile_changed: this tab's profile was deleted, so it moved to the user's default profile. Your refs are void and what it's signed in to may differ. Nothing was done: read it again before going on, and don't assume you are still the same user on the site.";
@@ -130,10 +151,12 @@ const notCancelled = () => {};
 /** What `call` comes to on its tab. */
 async function runCall(call: Call): Promise<Result> {
   const tab: string | null = typeof call.op.tab === "string" ? tabOf(call.op.tab) : null;
-  if (tab !== null && moved.delete(tab)) return failed(PROFILE_CHANGED);
+  const closes = call.op.op === "close";
+  if (tab !== null && moved.delete(tab) && !closes) return failed(PROFILE_CHANGED);
   let end: (result: Result) => void = notCancelled;
   const cancelled = new Promise<Result>((resolve) => { end = resolve; });
-  if (tab !== null) underWay.set(tab, (underWay.get(tab) ?? new Set()).add(end));
+  // A close that makes the tab the user's cancels the other calls on it.
+  if (tab !== null && !closes) underWay.set(tab, (underWay.get(tab) ?? new Set()).add(end));
   try {
     return await Promise.race([perform(call), cancelled]);
   } catch (error) {
@@ -226,6 +249,14 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
     selectTab(owner, tab.id);
     return { result: "shown", tab: tab.id };
   }
+  if (op.op === "close") {
+    const stop = askedOf(tab.id);
+    if (stop && tab.driver === stop.driver && (driver === stop.driver || driver === owner)) {
+      const leaves = tab.given && !stop.used ? unapproved(tab.id, op, "leave") : null;
+      return leaves ?? closeAskedTab(owner, tab.id, stop.used === true);
+    }
+    if (isPaused(tab.id) && !devToolsOpen(tab.id)) return { result: "paused", tab: tab.id };
+  }
   // Worked only by its own agent, which the user's input in the tab pauses.
   const users = tab.driver !== driver;
   if (users && !READ_ONLY.has(op.op))
@@ -239,12 +270,13 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
   if (!browserPage(tab.id)) {
     await openPage(owner, tab.id, tab.target || "about:blank", backgroundBounds());
     await loaded(tab.id);
+    if (op.op === "close" && (isPaused(tab.id) || driverOf(tab.id)?.driver !== driver)) return perform({ op, owner, driver, label });
     if (!users && isPaused(tab.id)) return { result: "paused", tab: opened ?? tab.id };
   }
   // A tab the user gave asks before its page is left or it closes, at Ask and Auto, as a script does [C41].
   const leaves = tab.given && ["navigate", "go", "close"].includes(op.op) ? unapproved(tab.id, op, "leave") : null;
   if (leaves) return leaves;
-  if (!users) {
+  if (!users && op.op !== "close") {
     agentDoing(tab.id, DOING[op.op] ?? null);
     await agentDrive(tab.id, true);
   }
@@ -483,7 +515,7 @@ async function page(tab: string, owner: string, driver: string): Promise<Result>
 async function stoppedAt(id: string, driver: string): Promise<Result | null> {
   const tab = tabOf(id);
   if (driverOf(tab)?.driver !== driver) return null;
-  let stop = askedOf(tab);
+  let stop: SignInStop | undefined = askedOf(tab);
   if (!stop && !isPaused(tab)) {
     const found = await signInStopOf(id);
     if (!found) {

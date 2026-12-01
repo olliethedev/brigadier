@@ -15,7 +15,8 @@ import { tabAnywhere } from "../shell/tab-store";
  * or what the agent asked the user to do in its tab (`brigadier browser ask`, its words in `what`).
  */
 export type SignInStop = { kind: "signIn" | "captcha" | "rejected" | "ask"; site: string; key: string; window?: boolean; what?: string };
-type Pause = { paused: Record<string, string>; devtools: Record<string, true>; asked: Record<string, SignInStop> };
+type Asked = SignInStop & { driver: string; used?: boolean };
+type Pause = { paused: Record<string, string>; devtools: Record<string, true>; asked: Record<string, Asked> };
 let state: Pause = { paused: {}, devtools: {}, asked: {} };
 const listeners = new Set<() => void>();
 const set = (change: (now: Pause) => Partial<Pause>) => {
@@ -51,11 +52,23 @@ export const devToolsOpen = (id: string): boolean => id in state.devtools;
 
 const tellFailed = (error: unknown) => console.error("telling the daemon about a paused tab failed", error);
 
-/** Tells the daemon; it answers how many calls of `driver`'s waited on the tab. */
-const tell = (session: string, tab: string, paused: boolean, driver = "") => run(["browser", session, "paused", tab, String(paused), driver]);
+const telling = new Map<string, ReturnType<typeof run>>();
+
+/** Tells the daemon in tab order, even if a close follows a pause before the daemon has answered it. */
+function tell(session: string, tab: string, paused: boolean, driver = "") {
+  const send = () => run(["browser", session, "paused", tab, String(paused), driver]);
+  const before = telling.get(tab);
+  const sent = before ? before.then(send, send) : send();
+  telling.set(tab, sent);
+  const forget = () => { if (telling.get(tab) === sent) telling.delete(tab); };
+  void sent.then(forget, forget);
+  return sent;
+}
 
 /** The user clicked, typed or scrolled in tab `id`, or used its toolbar: an agent's tab pauses. */
 export function userUsed(id: string): void {
+  const stop = state.asked[id];
+  if (stop && !stop.used) set(({ asked }) => ({ asked: { ...asked, [id]: { ...stop, used: true } } }));
   if (isPaused(id)) return;
   const owner = driverOf(id);
   if (!owner) return;
@@ -64,14 +77,14 @@ export function userUsed(id: string): void {
 }
 
 /** The page only the user goes through that tab `id`'s agent stopped at, until Continue. */
-export const askedOf = (id: string): SignInStop | undefined => state.asked[id];
+export const askedOf = (id: string): Asked | undefined => state.asked[id];
 
 /** The agent working tab `id` stopped at a page only the user goes through (sign-in.ts). */
 export function pausedFor(id: string, stop: SignInStop): void {
   if (isPaused(id)) return;
   const owner = driverOf(id);
   if (!owner) return;
-  set(({ paused, asked }) => ({ paused: { ...paused, [id]: owner.session }, asked: { ...asked, [id]: stop } }));
+  set(({ paused, asked }) => ({ paused: { ...paused, [id]: owner.session }, asked: { ...asked, [id]: { ...stop, driver: owner.driver } } }));
   tell(owner.session, id, true).catch(tellFailed);
 }
 
@@ -84,6 +97,7 @@ export function devToolsChanged(id: string, open: boolean): void {
   if (open === devToolsOpen(id)) return;
   const owner = driverOf(id);
   if (open) {
+    if (askedOf(id)) userUsed(id);
     const was = isPaused(id);
     set(({ paused, devtools }) => ({ devtools: { ...devtools, [id]: true }, paused: owner ? { ...paused, [id]: owner.session } : paused }));
     if (owner && was) tell(owner.session, id, false).catch(tellFailed);
@@ -110,7 +124,7 @@ export function pageShows(id: string, shows: boolean): void {
  * its tab (an agent's tab the user never opened) hears keys and scrolls meant for the app, which would pause its agent.
  */
 export function pageUsed(id: string): void {
-  if (showing.has(id)) userUsed(id);
+  if (showing.has(id) && askedOf(id)) userUsed(id);
 }
 
 /**

@@ -12,7 +12,7 @@ import { readFavicon } from "./favicon";
 import { pressGuestKey, ZOOM_LEAST, ZOOM_MOST } from "./keys";
 import { watchUserComposition } from "./focus-guard";
 import { agentShields, dropOverlay, installAgentOverlays, placeOverlay } from "./overlay";
-import { devToolsChanged, userUsed } from "./pause";
+import { askedOf, devToolsChanged, pageUsed, userUsed } from "./pause";
 import { type SignInSeen, signInSeen } from "./sign-in";
 import { recordDates, trustLocalCert } from "./profiles";
 import { isWindow, type WindowSeen, windowOf, windowSeen } from "./windows";
@@ -43,7 +43,7 @@ declare global {
       onBrowserDates(listener: (details: { profile: string; cookies: unknown[]; sites: unknown[] }) => void): void;
       /** A local dev site's untrusted certificate opened anyway (main's browser/localCerts.ts), for Rust to keep. */
       onLocalCert(listener: (details: { profile: string; host: string }) => void): void;
-      onAgentEvent(listener: (details: { from: number; event: "devtools-opened" | "devtools-closed" | "detached" | "used" }) => void): void;
+      onAgentEvent(listener: (details: { from: number; event: "devtools-opened" | "devtools-closed" | "detached" | "used" | "page-used" }) => void): void;
       /** An agent's verbs on a guest (main's browser/browserAgent.ts). */
       agent(call: Record<string, unknown>): Promise<unknown>;
       /** What a tab's page, or a window it opened, shows that only the user goes through (main's browser/browserSignIn.ts). */
@@ -212,7 +212,11 @@ export function installTabLayer(): void {
     if (!page) return;
     // Nothing resumes by itself: DevTools closing, a debugger ended from outside, or the user's click or key in a window
     // the page opened, leaves the tab with the user.
-    if (event === "detached" || event === "used") userUsed(page.id);
+    if (event === "page-used") pageUsed(page.id);
+    else if (event === "used") userUsed(page.id);
+    else if (event === "detached") {
+      if (!askedOf(page.id)) userUsed(page.id);
+    }
     else devToolsChanged(page.id, event === "devtools-opened");
   });
 }

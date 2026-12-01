@@ -314,6 +314,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
               autoCapitalize="off"
               autoComplete="off"
               onChange={(event) => {
+                if (signInStop) userUsed(id);
                 setTyped(event.target.value);
                 setHighlight(-1);
                 setSuggesting(true);

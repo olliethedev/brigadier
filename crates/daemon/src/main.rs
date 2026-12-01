@@ -232,7 +232,7 @@ fn main() -> io::Result<()> {
             }
         });
     }
-    let mut ends: HashMap<String, Value> = HashMap::new();
+    let mut ends = HashMap::new();
     // The limit each session was last looked at for, by its item count and the switching settings:
     // once per limit, and again when a setting or the accounts change [D51].
     let mut seen: HashMap<String, Value> = HashMap::new();
@@ -245,6 +245,7 @@ fn main() -> io::Result<()> {
             eprintln!("brigadierd: stderr log: {e}");
         }
         let all = full.is_none_or(|at| at.elapsed() >= FULL);
+        let looked = brigadier_frames::log::now_ms();
         match index.sync(all) {
             Ok((rows, gone)) => {
                 if all {
@@ -254,14 +255,29 @@ fn main() -> io::Result<()> {
                     let id = row["id"].as_str().unwrap_or("");
                     // A summary turn's end too, for its checks and queue, not as a turn of the user's.
                     let end = json!([row["finished"], row["summarized"]]);
-                    let was = ends.insert(id.into(), end.clone());
-                    if was.as_ref() != Some(&end) {
+                    let running = row["running"] == true;
+                    let archived = row["archived"].as_u64();
+                    let was = ends.insert(id.to_string(), (end.clone(), running, archived));
+                    let turn_ended = was.as_ref().map(|(end, ..)| end) != Some(&end);
+                    let finished = row["finished"].as_u64().unwrap_or(0);
+                    // A worker can stop without a new finish (its host went), or archive after
+                    // its turn. A top-level tab still waits for Done after its turn.
+                    let worker_ended = !row["worker"].is_null()
+                        && (archived.is_some()
+                            && was.as_ref().and_then(|(_, _, at)| *at) != archived
+                            || !running
+                                && (!turn_ended || finished == 0)
+                                && was.as_ref().is_some_and(|(_, ran, _)| *ran));
+                    if worker_ended {
+                        brigadier::browser::turn_ended(id, archived.unwrap_or(looked));
+                    } else if turn_ended && (was.is_some() || !running) {
+                        brigadier::browser::turn_ended(id, finished);
+                    }
+                    if turn_ended {
                         let _ = ended.send(id.into());
                         // Not on a running row's first sight: a new worker may already hold the
                         // computer or a tab [D907].
-                        if was.is_some() || row["running"] != true {
-                            let finished = row["finished"].as_u64().unwrap_or(0);
-                            brigadier::browser::turn_ended(id, finished);
+                        if was.is_some() || !running {
                             brigadier::computer::turn_ended(id, finished);
                         }
                         check::turn_ended(&data, id);

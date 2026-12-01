@@ -340,14 +340,17 @@ fn held(owner: &str, me: &str, label: &str, op: &Value, here: &dyn Fn() -> bool)
     let tab = &tab_of(on);
     let at = brigadier_frames::log::now_ms();
     lock(&HUB.owners).insert(me.to_string(), (owner.to_string(), at));
+    // The app decides whether a close can settle a request for the user's help immediately.
+    let mut close = op["op"] == "close";
     loop {
-        if !tab.is_empty() && !unpaused(tab, me, until, here) {
+        if !close && !tab.is_empty() && !unpaused(tab, me, until, here) {
             // The window it is on stays its target, as any answer's does.
             lock(&HUB.tabs).insert(me.to_string(), on.to_string());
             return json!({"result": "paused", "tab": on});
         }
         let let_go = HUB.let_go.load(Ordering::Relaxed);
         let result = call(owner, me, label, op, here);
+        close = false;
         // The user took the tab over as the call reached it: wait as for any pause.
         if result["result"] == "paused" && Instant::now() < until && here() {
             let mut set = lock(&HUB.paused);

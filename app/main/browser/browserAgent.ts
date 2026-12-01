@@ -17,7 +17,7 @@ import { openerTab } from "./guestPopups";
 
 export { watchNetwork };
 
-type AgentEvent = "devtools-opened" | "devtools-closed" | "detached" | "used";
+type AgentEvent = "devtools-opened" | "devtools-closed" | "detached" | "used" | "page-used";
 type Send = (method: string, params: object) => Promise<unknown>;
 /** A control's middle in its page, and how many elements up from what is there the control is. */
 type Look = { x: number; y: number; depth: number };
@@ -211,18 +211,20 @@ const COMPOSED = `new Promise((told) => addEventListener("compositionstart", fun
 }, true))`;
 
 /**
- * The user's click, key or composed text in a window a tab's page opened takes the tab over: no shield lies over it, as
- * one does over a tab's page. An agent's press or key is one event here, so one more than it sent is the user's.
- * shortcut: a click or composed text in a cross-site frame of the window, and text with no key or composition (the
+ * The user's input in a tab or its popup. A popup can take over its tab without going through the tab's shield.
+ * An agent's press or key is one event here, so one more than it sent is the user's.
+ * shortcut: a click or composed text in a cross-site frame, and text with no key or composition (the
  * emoji picker, a drop, the menu's Paste), may not be heard; watch the frames' own input if that matters.
  */
-export function watchUserInput(window: WebContents): void {
+function watchUserInput(window: WebContents): void {
+  const event = openerTab(window) ? "used" : "page-used";
   const used = (type?: "mouseDown" | "keyDown") => {
     if (type && sending.get(window.id) === type) sending.delete(window.id);
-    else tellHost(window, "used");
+    else tellHost(window, event);
   };
   window.on("before-mouse-event", (_event, mouse) => {
     if (mouse.type === "mouseDown") used(mouse.type);
+    if (mouse.type === "mouseWheel" && !held.has(window.id)) used();
   });
   window.on("before-input-event", (_event, input) => {
     // A modifier alone may be ⌘Tab on its way to another app.
@@ -238,6 +240,7 @@ export function watchUserInput(window: WebContents): void {
 export function watchGuest(guest: WebContents): void {
   const id = guest.id;
   watchActivity(guest);
+  watchUserInput(guest);
   watchDevTools(guest);
   watchDialogs(guest);
   guest.once("destroyed", () => {
