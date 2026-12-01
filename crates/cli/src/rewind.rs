@@ -4,7 +4,7 @@
 use crate::{arg, flag, has, owner, queue};
 use brigadier_core::fold::{self, Owner};
 use brigadier_core::{self as core, Spec, check_id};
-use brigadier_frames::{log, procs, take_lock};
+use brigadier_frames::{log, procs};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
@@ -74,7 +74,8 @@ pub fn sweep(data: &Path) {
 }
 
 /// The daemon's pass: a turn that just ended has its folder taken now, before another is let in
-/// and before the user can have touched it. Off the loop, under the same locks a send takes.
+/// and before the user can have touched it. Off the loop, under the fence alone: a turn's start
+/// waits on this capture anyway (`before`), so a Stop, which needs only the queue, never does.
 pub fn ends(data: &Path, rows: &BTreeMap<String, Value>, seen: &mut HashMap<String, u64>) {
     for (id, row) in rows {
         let at = row["finished"].as_u64().unwrap_or(0);
@@ -86,11 +87,7 @@ pub fn ends(data: &Path, rows: &BTreeMap<String, Value>, seen: &mut HashMap<Stri
         }
         let (data, id) = (data.to_path_buf(), id.clone());
         thread::spawn(move || {
-            let (dir, at) = (core::session_dir(&data, &id), log::now_ms());
-            warmed(&data, &id);
-            let Ok(Some(_queue)) = take_lock(&dir.join("queue.lock")) else {
-                return;
-            };
+            let dir = core::session_dir(&data, &id);
             let Ok(_fence) = core::worktrees::lock(&dir) else {
                 return;
             };
@@ -99,7 +96,7 @@ pub fn ends(data: &Path, rows: &BTreeMap<String, Value>, seen: &mut HashMap<Stri
                 core::fold(&dir, true),
                 owner::state(&data, &id) == Owner::Dead,
             ) {
-                core::rewind::ends(&spec, &f.fold, at);
+                core::rewind::ends(&spec, &f.fold);
             }
         });
     }
@@ -108,9 +105,9 @@ pub fn ends(data: &Path, rows: &BTreeMap<String, Value>, seen: &mut HashMap<Stri
 /// The sessions this process is warming.
 static WARMING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
-/// The folder captured under no lock before a send or a turn's end takes the queue's and the
-/// fence: its own capture is left only what changed since, so a Stop isn't held behind it. False,
-/// with nothing done, while this process warms it already.
+/// The folder captured under no lock before a send takes the queue's and the fence: its own
+/// capture is left only what changed since, so a Stop isn't held behind it. False, with nothing
+/// done, while this process warms it already.
 pub fn warm(data: &Path, id: &str) -> bool {
     if !WARMING.lock().unwrap().insert(id.into()) {
         return false;
@@ -136,11 +133,18 @@ fn warmed(data: &Path, id: &str) {
 /// too, before the agent can read it [D159].
 pub fn hold(spec: &Spec) -> io::Result<(std::fs::File, bool)> {
     let pos = core::fold(&spec.dir, true)?.pos;
+    let mut log = match log::Reader::open(&spec.dir.join("log"), pos, 0) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        log => Some(log?),
+    };
+    // From the log's end now, past what its fold hasn't taken yet: only a Stop after this counts.
+    if let Some(log) = log.as_mut() {
+        while log.frame()?.is_some() {}
+    }
     warmed(&core::data_of(spec), &spec.id);
     let held = queue::hold(&spec.dir)?;
-    let mut log = match log::Reader::open(&spec.dir.join("log"), pos, 0) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(held),
-        log => log?,
+    let Some(mut log) = log else {
+        return Ok(held);
     };
     while let Some(frame) = log.frame()? {
         let by = serde_json::from_slice::<Value>(&frame.data).unwrap_or_default()["by"].take();

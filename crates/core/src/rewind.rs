@@ -97,15 +97,15 @@ pub fn before(spec: &Spec, f: &Fold, cid: &str) {
     }
 }
 
-/// Takes the folder as the last turn ended, each store judged from when this pass began, `at`.
-pub fn ends(spec: &Spec, f: &Fold, at: u64) {
+/// Takes the folder as the last turn ended, each store judged from when this pass began.
+pub fn ends(spec: &Spec, f: &Fold) {
+    let at = now_ms();
     for store in Store::of(spec).into_iter().chain(repos::stores(spec)) {
         store.ended(f, at);
     }
 }
 
-/// The capture `before` or `ends` is about to take, kept by none: taken under no session lock,
-/// it leaves the one under them only what changed since to hash, so a Stop waits on little.
+/// `before`'s capture, kept by none, under no lock: the one under them hashes only what's new.
 pub fn warm(spec: &Spec, f: &Fold) {
     for store in
         (Store::of(spec).into_iter().chain(repos::stores(spec))).filter(|_| f.turns.is_empty())
