@@ -19,8 +19,6 @@ mod tab;
 mod which;
 pub(crate) use tab::{deleted, halted, run as app};
 
-/// How long the offer waits for the pick; a later one still counts, told to the agent as a message.
-const ANSWER_WAIT: Duration = Duration::from_secs(300);
 pub(crate) const LETTERS: [&str; 3] = ["A", "B", "C"];
 const YES_3: &str = "Yes, 3 variants";
 const YES_1: &str = "Yes, just 1";
@@ -172,7 +170,7 @@ fn offer(
         CARDS.lock().unwrap().remove(&id);
         return refuse(&format!("The user couldn't be asked: {e}"));
     }
-    let until = Instant::now() + ANSWER_WAIT;
+    let until = Instant::now() + crate::cards::WAIT;
     while here() && Instant::now() < until {
         if let Ok(text) = answer.recv_timeout(Duration::from_millis(500)) {
             return json!({"ok": true, "text": text});

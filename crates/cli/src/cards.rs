@@ -1,0 +1,17 @@
+//! Brigadier's own cards that wait on the user: a browser action's yes [D518], an app's on the Mac
+//! [D31] and a mockup offer's pick [D2055]. The call that raises one waits a while, then says it
+//! waits; the card stays up, and the answer comes to the agent as a message.
+
+use serde_json::{Value, json};
+use std::time::Duration;
+
+/// How long a call waits on its card: inside the 30 s after which a Codex `exec` hands back what it
+/// has and the 40 s and 120 s a Claude lead gave its shell, with room for the call around it. A
+/// pipe into `tail` shows nothing till the call ends, so only its end tells the agent.
+pub(crate) const WAIT: Duration = Duration::from_secs(20);
+
+/// What a call hears while its card is still up, `then` what a yes asks of it: one line, so a
+/// `tail` shows it whole.
+pub(crate) fn waiting(question: &str, then: &str) -> Value {
+    json!({"ok": true, "text": format!("Waiting for the user's yes: {question} Nothing was done. Don't repeat or stop this call; go on with other work or end your turn. Their answer comes to you as a message, even after your turn ends; {then}")})
+}

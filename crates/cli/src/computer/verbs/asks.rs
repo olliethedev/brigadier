@@ -15,8 +15,6 @@ use std::sync::{LazyLock, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// How long a call waits for the answer, as the browser's; one that comes later is a message.
-const ANSWER_WAIT: Duration = Duration::from_secs(300);
 const TICK: Duration = Duration::from_millis(500);
 
 /// A card in `session`'s thread: the app it is for, and the turns that wait on it.
@@ -235,11 +233,12 @@ fn asked(
             left(me, &|t| t == turn, Some(app));
             return Err(refuse("Stopped."));
         }
-        if !here() || start.elapsed() >= ANSWER_WAIT {
-            return Err(refuse(&format!(
-                "No answer yet: may you use {}? Nothing was done. Their answer comes as a message; on a yes, make this same call again.",
-                name(app)
-            )));
+        if !here() || start.elapsed() >= crate::cards::WAIT {
+            let question = format!("Use {} on your Mac?", name(app));
+            return Err(crate::cards::waiting(
+                &question,
+                "on a yes, make this same call again.",
+            ));
         }
         join(data, me, turn, &chat, app)?;
         thread::sleep(TICK);
