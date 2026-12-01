@@ -252,9 +252,15 @@ fn is_over(data: &Path, wid: &str, l: &Link) -> bool {
 
 /// Whether Brigadier holds mockup worker `wid`'s server: till the pick the user compares its
 /// variants, and after it, while its tab is open in a session's strip, its Mockup / Real screen.
+/// Ended, stopped or failed, nothing more is drawn or built on it: it goes [mockup-rebuild D8].
 fn holds(data: &Path, wid: &str) -> bool {
-    mockup::state(data, wid)
-        .is_some_and(|m| m.pick.is_none() || crate::tabs::mockup_open(data, wid))
+    use brigadier_core::mockup::Status;
+    mockup::state(data, wid).is_some_and(|m| {
+        !matches!(
+            m.status,
+            Status::Ended | Status::Stopped { .. } | Status::Failed { .. }
+        ) && (m.pick.is_none() || crate::tabs::mockup_open(data, wid))
+    })
 }
 
 /// Ends what a worker that's over left running.
