@@ -150,9 +150,7 @@ fn look(data: &Path, wid: &str) -> Result<(Look, Value), String> {
     if at != l.review["seen"] {
         return Ok((Look::Not("its commits moved".into()), at));
     }
-    let read: Option<Vec<_>> = (spans.iter())
-        .map(|s| needs::span(&s.repo, &s.at, &s.base, &s.head))
-        .collect();
+    let read: Option<Vec<_>> = (spans.iter()).map(|s| task::read(data, wid, s)).collect();
     let read = read.ok_or("its change couldn't be read")?;
     // Its reviewer's pick, nothing reserved, then that agent's small model: of another company.
     let parent = core::load(data, &l.parent).map_err(|e| e.to_string())?;

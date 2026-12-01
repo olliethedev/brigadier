@@ -49,24 +49,25 @@ pub(super) fn spans(data: &Path, wid: &str, since: &Value) -> Vec<Span> {
 /// Whether the switch reviews `spans` of `wid`'s `turn`, by rule A from the commits
 /// [beat-competitors D35, D46, D56]; commits git can't read are reviewed.
 pub(super) fn needs(data: &Path, wid: &str, turn: &str, spans: &[Span], f: &Fold) -> Need {
-    let read: Option<Vec<_>> = (spans.iter())
-        .map(|s| {
-            let mut read = core::git::needs::span(&s.repo, &s.at, &s.base, &s.head)?;
-            // A mockup's rounds drew fixture pages: only the real code wired in counts [mockup-rebuild D16 flow 34].
-            let fixtures = crate::relay::mockup::fixtures(data, wid, &s.at, &s.base);
-            let real = |p: &str| !fixtures.iter().any(|f| f == p);
-            read.files
-                .retain(|f| real(f["path"].as_str().unwrap_or("")));
-            (read.commits.iter_mut()).for_each(|c| c.retain(|p| real(p)));
-            read.commits.retain(|c| !c.is_empty());
-            Some(read)
-        })
-        .collect();
+    let read: Option<Vec<_>> = spans.iter().map(|s| read(data, wid, s)).collect();
     let Some(read) = read else {
         return Need::Review("its commits couldn't be read".into());
     };
     let said = last_of_turn(data, wid, turn);
     core::git::needs::needs(&read, f.runs.last.as_ref(), said.as_deref())
+}
+
+/// One span's commits as rule A and the quick look read them; None where git can't. A mockup's
+/// rounds drew fixture pages: only the real code wired in counts [mockup-rebuild D16 flow 34].
+pub(super) fn read(data: &Path, wid: &str, s: &Span) -> Option<core::git::needs::Span> {
+    let mut read = core::git::needs::span(&s.repo, &s.at, &s.base, &s.head)?;
+    let fixture = crate::relay::mockup::fixtures(data, wid);
+    let real = |p: &str| !fixture(p);
+    read.files
+        .retain(|f| real(f["path"].as_str().unwrap_or("")));
+    (read.commits.iter_mut()).for_each(|c| c.retain(|p| real(p)));
+    read.commits.retain(|c| !c.is_empty());
+    Some(read)
 }
 
 /// Where each of its worktrees is now, for `spans` after the next ask, and when (ms).

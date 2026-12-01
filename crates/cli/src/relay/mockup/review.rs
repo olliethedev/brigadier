@@ -210,27 +210,11 @@ pub(crate) fn taken(data: &Path, session: &str, tab: &str, paused: bool) {
     }
 }
 
-/// The files mockup worker `wid`'s commits added in `base..HEAD` of `at` before its pick: its
-/// rounds' fixture pages, which rule A never counts [mockup-rebuild D16 flow 34].
-pub(crate) fn fixtures(data: &Path, wid: &str, at: &str, base: &str) -> Vec<String> {
-    let Some(pick) = state(data, wid).and_then(|m| m.pick) else {
-        return vec![];
-    };
-    let range = format!("{base}..HEAD");
-    let args = [
-        "log",
-        "--no-merges",
-        "--diff-filter=A",
-        "--name-only",
-        "--format=\x01%ct",
-        &range,
-    ];
-    let log = workers::git(at, &args).unwrap_or_default();
-    (log.split('\x01'))
-        .filter_map(|c| c.split_once('\n'))
-        .filter(|(ct, _)| ct.trim().parse::<u64>().is_ok_and(|s| s * 1000 < pick.at))
-        .flat_map(|(_, names)| names.lines().filter(|n| !n.is_empty()).map(String::from))
-        .collect()
+/// Whether a path is one of mockup worker `wid`'s fixture pages, in a `mockup-fixtures` folder,
+/// which rule A never counts; code its rounds added elsewhere is real [mockup-rebuild D16 flow 34].
+pub(crate) fn fixtures(data: &Path, wid: &str) -> impl Fn(&str) -> bool {
+    let mockup = state(data, wid).is_some();
+    move |path| mockup && path.split('/').any(|s| s == "mockup-fixtures")
 }
 
 /// Mockup worker `wid`'s fixture folders, named `mockup-fixtures` anywhere in its worktree, put in
