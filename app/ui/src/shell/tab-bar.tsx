@@ -156,7 +156,8 @@ function SubTabBar({ sub }: { sub: SubTabs }) {
   const face = (tab: SubTab, next: SubTab | undefined) => {
     const selected = tab.id === sub.active;
     const closing = presence.closing.has(tab.id);
-    return <SubTabFace key={tab.id} tab={tab} selected={selected} separator={!selected && !closing && next?.id !== sub.active} closing={closing} entering={presence.entering.has(tab.id)} onSelect={() => sub.onSelect(tab.id)} onClose={() => sub.onClose(tab.id)} />;
+    // No rule after the last: there's no "+" to stand before.
+    return <SubTabFace key={tab.id} tab={tab} selected={selected} separator={Boolean(next) && !selected && !closing && next?.id !== sub.active} closing={closing} entering={presence.entering.has(tab.id)} onSelect={() => sub.onSelect(tab.id)} onClose={() => sub.onClose(tab.id)} />;
   };
   return (
     <header data-slot="sub-tabs" className="flex h-tab-bar shrink-0 items-center border-b border-divider bg-background ps-2 pe-2">

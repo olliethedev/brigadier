@@ -427,12 +427,16 @@ function AllView({ variants, onOpen }: { variants: Variant[]; onOpen: (letter: s
           <button key={v.letter} type="button" aria-label={`Open ${v.letter}`} className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1.5 rounded-control text-start focus-visible:focus-ring" onClick={() => onOpen(v.letter)}>
             <span className="flex min-w-0 flex-col text-sm">
               <b className="truncate">{v.name ? `${v.letter} · ${v.name}` : v.letter}</b>
-              <span className="truncate text-xs text-muted-foreground">{v.why ?? " "}</span>
+              <span className="truncate text-xs text-muted-foreground">{v.why ?? "\u00a0"}</span>
             </span>
             {picture && v.state !== "failed" ? (
               <img src={picture} alt={`${v.letter}, Brigadier’s picture`} draggable={false} className="block h-auto w-full rounded-control border border-border select-none" />
             ) : (
-              <span className={cx("flex aspect-video w-full items-center justify-center rounded-control border border-border bg-background text-sm text-muted-foreground", v.state === "failed" ? "text-destructive" : v.state !== "waiting" && "shimmer")}>{words}</span>
+              <span className="relative block w-full rounded-control border border-border bg-background">
+                {/* The shape of Brigadier's picture (1280 × 800), so a picture coming in takes the box's place unmoved. */}
+                <svg aria-hidden viewBox="0 0 16 10" className="block h-auto w-full" />
+                <span className={cx("absolute inset-0 flex items-center justify-center text-sm", v.state === "failed" ? "text-destructive" : "text-muted-foreground", (v.state === "drawing" || v.pending) && "shimmer")}>{words}</span>
+              </span>
             )}
           </button>
         );

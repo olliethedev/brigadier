@@ -46,7 +46,7 @@ export function TabFace({ id, name, icon, after, selected, separator, closing, f
       aria-hidden={closing || folded || undefined}
       inert={closing || folded}
       data-active={selected || undefined}
-      className={cx(TAB, LOOK(selected), dim && "text-muted-foreground")}
+      className={cx(TAB, LOOK(selected), dim && "opacity-disabled")}
     />
   );
   const face = (
