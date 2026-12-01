@@ -1,16 +1,16 @@
 // The cards waiting on the user, after the desktop's composer approval.tsx, question.tsx and decision-parts.tsx. With a `session` they are
 // answered from here: one-time answers straight through, lasting ones signed with no prompt; without, read only.
-import { type ComponentType, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { APPROVAL_WORDS, moreWaiting, type PendingApproval, type PendingQuestion, QUESTION_WORDS, WAITING_FOR_YOU } from "../../../app/shared/cards";
 import { signed } from "../act/act";
 import { answering, begin, forget, send, settle } from "../cards/answers";
 import { ask } from "../link";
 import { lists } from "../mac/mac";
-import { ChevronRight, Commit, Cursor, Dock, Globe, type IconProps, Key, Pencil, PencilSquare, Sparkle, X } from "../../../app/ui/src/icons";
 import { color, fontWeight, opacity, radius, space, spacing, text, touch } from "../theme";
 import { ThreadImage } from "./Image";
 import { CodeSpans, describe } from "./rows/asks";
+import { type Sf, SfIcon } from "./rows/parts";
 import { isMac } from "../pair/pair";
 import { macWord } from "../../../app/shared/files";
 
@@ -135,7 +135,7 @@ function useWorkerApprovals(session: string | undefined): { workers: Approval[];
 const FLAG = "It can't start with --.";
 
 /** The card's icon by what it asks, as the desktop's describe gives it. */
-const ICONS: Partial<Record<PendingApproval["action"], ComponentType<IconProps>>> = { command: Dock, edit: PencilSquare, network: Globe, land: Commit, plan: Sparkle, message: Sparkle, browser: Globe, computer: Cursor };
+const ICONS: Partial<Record<PendingApproval["action"], Sf>> = { command: "apple.terminal", edit: "square.and.pencil", network: "globe", land: "arrow.triangle.merge", plan: "checklist", message: "sparkle", browser: "globe", computer: "cursorarrow" };
 
 /** Where a card stands among those waiting: "1 of 3", with ‹ › to step between them. */
 type Step = { index: number; total: number; onStep: (index: number) => void };
@@ -179,12 +179,12 @@ function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: A
     void signed(args).then((reply) => settle(owner, approval, reply));
   };
   const allow = () => (lastingAllow ? sign([...base, "allow"]) : once(["allow"]));
-  const Icon = ICONS[approval.action] ?? Key;
+  const icon = ICONS[approval.action] ?? "key";
   return (
     <View style={st.card} accessibilityLabel="Approval">
       <View style={st.head}>
         <View style={st.kindRow}>
-          <Icon className="size-4.5 shrink-0 text-card-kind" />
+          <SfIcon name={icon} size={13} tint={color.cardKind} />
           <Text style={st.kind}>{shown.kind}</Text>
           {approval.agent ? <Text style={[st.kind, st.shrink]} numberOfLines={1}>· {approval.agent}</Text> : null}
           {step && step.total > 1 && (
@@ -207,14 +207,14 @@ function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: A
           </FreeText>
           <View style={st.buttons}>
             {reason ? (
-              <Action title={approval.action === "message" ? APPROVAL_WORDS.sendInstead : APPROVAL_WORDS.send} primary onPress={deny} />
+              <Action title={approval.action === "message" ? APPROVAL_WORDS.sendInstead : APPROVAL_WORDS.send} primary wide onPress={deny} />
             ) : (
               <>
-                {!shown.noDeny && <Action title={shown.deny ?? APPROVAL_WORDS.deny} onPress={deny} />}
+                {!shown.noDeny && <Action title={shown.deny ?? APPROVAL_WORDS.deny} wide onPress={deny} />}
                 {approval.grant && (
-                  <Action title={APPROVAL_WORDS.allowSession} onPress={() => sign([...base, "allowSession"])} />
+                  <Action title={APPROVAL_WORDS.allowSession} wide onPress={() => sign([...base, "allowSession"])} />
                 )}
-                <Action title={shown.allow ?? APPROVAL_WORDS.allowOnce} primary onPress={allow} />
+                <Action title={shown.allow ?? APPROVAL_WORDS.allowOnce} primary wide onPress={allow} />
               </>
             )}
           </View>
@@ -300,7 +300,7 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
         {items.length > 1 && <StepCounter noun="question" at={at} count={items.length} canBack={reachable(at - 1)} canForward={reachable(at + 1)} onStep={(by) => page(at + by)} />}
         {session && !question.held && (
           <Pressable accessibilityRole="button" accessibilityLabel={QUESTION_WORDS.skip} onPress={() => go(items.map((_, i) => state.answers[i] ?? null))} hitSlop={(touch - spacing.controlXs) / 2} style={st.close}>
-            <X className="size-icon-md text-toolbar-foreground" />
+            <SfIcon name="xmark" size={15} tint={color.toolbarForeground} />
           </Pressable>
         )}
       </View>
@@ -335,7 +335,6 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
             <Action
               title={!ready ? QUESTION_WORDS.skip : last ? QUESTION_WORDS.submit : QUESTION_WORDS.next}
               primary={ready}
-              medium
               onPress={() => answer(typed || (state.marked.length ? state.marked.map((m) => item.options[m]!.label).join(", ") : null))}
             />
           </FreeText>
@@ -389,7 +388,7 @@ function Marker({ chosen, children }: { chosen: boolean; children: number }) {
 function FreeText({ marker = true, style, children }: { marker?: boolean; style?: object; children: ReactNode }) {
   return (
     <View style={[st.free, style]}>
-      {marker && <View style={st.pencil}><Pencil className="size-icon-sm text-toolbar-foreground" /></View>}
+      {marker && <View style={st.pencil}><SfIcon name="pencil" tint={color.toolbarForeground} /></View>}
       {children}
     </View>
   );
@@ -399,7 +398,7 @@ function FreeText({ marker = true, style, children }: { marker?: boolean; style?
 function StepCounter({ noun, at, count, canBack, canForward, onStep }: { noun: string; at: number; count: number; canBack: boolean; canForward: boolean; onStep: (step: -1 | 1) => void }) {
   const arrow = (step: -1 | 1, can: boolean) => (
     <Pressable accessibilityRole="button" accessibilityLabel={`${step < 0 ? "Previous" : "Next"} ${noun}`} accessibilityState={{ disabled: !can }} disabled={!can} onPress={() => onStep(step)} hitSlop={space(3)} style={[st.arrow, !can && { opacity: opacity.disabled }, step < 0 && { transform: [{ rotate: "180deg" }] }]}>
-      <ChevronRight className="size-icon-xs text-muted-foreground" />
+      <SfIcon name="chevron.right" size={13} />
     </Pressable>
   );
   return (
@@ -426,14 +425,17 @@ function Problem({ error, onDismiss, style }: { error?: string | null; onDismiss
   );
 }
 
-/** A button's look on a card, the desktop's actionButton: a capsule, the primary filled, the other outlined. */
-function Action({ title, onPress, primary = false, medium = false }: { title: string; onPress: () => void; primary?: boolean; medium?: boolean }) {
+/** A button on a card, an iOS capsule: the main one white, the others grey; `wide` shares its row's width with the others. */
+function Action({ title, onPress, primary = false, wide = false }: { title: string; onPress: () => void; primary?: boolean; wide?: boolean }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} hitSlop={(touch - spacing.controlSm) / 2} style={({ pressed }) => [st.action, primary ? st.primary : st.outline, pressed && { transform: [{ scale: 0.97 }] }]}>
-      <Text style={[st.actionText, { color: primary ? color.composer : color.foreground }, medium && { fontWeight: fontWeight.medium }]}>{title}</Text>
+    <Pressable accessibilityRole="button" onPress={onPress} hitSlop={(touch - ACTION) / 2} style={({ pressed }) => [st.action, wide && st.wide, primary ? st.primary : st.outline, pressed && { opacity: 0.7 }]}>
+      <Text style={[st.actionText, { color: primary ? color.composer : color.foreground }]}>{title}</Text>
     </Pressable>
   );
 }
+
+/** An iOS capsule button's height. */
+const ACTION = 36;
 
 const OnMac = () => <Text style={st.onMac}>Answer on your {macWord(isMac())}</Text>;
 
@@ -442,46 +444,48 @@ const st = StyleSheet.create({
   // The desktop's SampleCards: gap-4 pt-8.
   listed: { gap: space(4), paddingTop: space(8) },
   // The approval in the composer's place; a question on the composer's rail.
-  slot: { borderRadius: radius.composer, backgroundColor: color.composer },
-  rail: { borderRadius: radius.overlay, borderWidth: 1, borderColor: color.border, backgroundColor: color.codeSurface, overflow: "hidden" },
+  // Each an iOS card: rounded 20 on the composer's grey, no edge.
+  slot: { borderRadius: 20, backgroundColor: color.composer },
+  rail: { borderRadius: 20, backgroundColor: color.composer, overflow: "hidden" },
   card: { flexDirection: "column" },
   head: { gap: space(2), paddingHorizontal: space(4), paddingTop: space(3.5), paddingBottom: space(2.5) },
   kindRow: { flexDirection: "row", alignItems: "center", gap: space(2) },
-  kind: { ...text.code, lineHeight: space(5), color: color.cardKind },
+  kind: { fontSize: 13, lineHeight: 18, color: color.cardKind },
   shrink: { flexShrink: 1, minWidth: 0 },
   end: { marginLeft: "auto" },
-  title: { ...text.sm, lineHeight: space(5), fontWeight: fontWeight.medium, color: color.foreground },
-  detail: { ...text.code, color: color.toolbarForeground },
+  title: { fontSize: 17, lineHeight: 22, fontWeight: fontWeight.semibold, color: color.foreground },
+  detail: { fontSize: 15, lineHeight: 20, color: color.toolbarForeground },
   question: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: space(2), paddingLeft: space(4), paddingRight: space(3), paddingTop: space(4), paddingBottom: space(2) },
   close: { width: spacing.controlXs, height: spacing.controlXs, alignItems: "center", justifyContent: "center", borderRadius: radius.control, marginTop: -space(0.5) },
   options: { gap: space(1), paddingHorizontal: space(2), paddingTop: space(1), paddingBottom: space(2) },
   optionRow: { flexDirection: "row", alignItems: "center", gap: space(2) },
-  option: { flex: 1, flexDirection: "row", alignItems: "center", gap: space(2), minHeight: space(8), borderRadius: radius.surface, paddingHorizontal: space(2), paddingVertical: space(1.5) },
+  option: { flex: 1, flexDirection: "row", alignItems: "center", gap: space(2.5), minHeight: touch, borderRadius: 12, paddingHorizontal: space(2), paddingVertical: space(1.5) },
   labelRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(1.5) },
-  label: { ...text.code, fontWeight: fontWeight.medium, color: color.foreground, flexShrink: 1 },
-  description: { ...text.code, color: color.toolbarForeground },
+  label: { fontSize: 15, lineHeight: 20, fontWeight: fontWeight.medium, color: color.foreground, flexShrink: 1 },
+  description: { fontSize: 15, lineHeight: 20, color: color.toolbarForeground },
   badge: { height: space(5), justifyContent: "center", borderRadius: radius.capsule, backgroundColor: color.muted, paddingHorizontal: space(2) },
-  badgeText: { ...text.xs, fontWeight: fontWeight.medium, color: color.foreground },
+  badgeText: { fontSize: 13, fontWeight: fontWeight.medium, color: color.foreground },
   shot: { width: space(24), height: space(16), borderRadius: radius.control, borderWidth: 1, borderColor: color.border, backgroundColor: color.muted },
   marker: { width: space(5), height: space(5), alignSelf: "flex-start", alignItems: "center", justifyContent: "center", borderRadius: radius.sm, borderWidth: 1 },
-  markerText: { ...text.xs, lineHeight: text.xs.fontSize, fontWeight: fontWeight.medium, color: color.markerForeground },
+  markerText: { fontSize: 13, lineHeight: 13, fontWeight: fontWeight.medium, color: color.markerForeground },
   dot: { width: space(1.5), height: space(1.5), borderRadius: radius.capsule, backgroundColor: color.foreground },
-  free: { flexDirection: "row", alignItems: "flex-start", gap: space(2), minHeight: space(8), borderRadius: radius.sheet, paddingHorizontal: space(2), paddingVertical: space(1.5) },
+  free: { flexDirection: "row", alignItems: "center", gap: space(2), minHeight: touch, borderRadius: radius.sheet, paddingHorizontal: space(2), paddingVertical: space(1.5) },
   pencil: { width: space(5), height: space(5), alignItems: "center", justifyContent: "center" },
-  field: { ...text.code, flex: 1, color: color.foreground, padding: 0, maxHeight: space(30) },
+  field: { fontSize: 15, lineHeight: 20, flex: 1, color: color.foreground, padding: 0, maxHeight: space(30) },
   actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2), paddingHorizontal: space(4), paddingTop: space(2), paddingBottom: space(4) },
   // The desktop's narrow card: the field on its own row above the buttons.
   reason: { marginLeft: -space(2), flexBasis: "100%" },
-  buttons: { marginLeft: "auto", flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", gap: space(2) },
-  action: { height: spacing.controlSm, flexDirection: "row", alignItems: "center", gap: space(1), borderRadius: radius.capsule, borderWidth: 1, borderColor: color.fill, paddingHorizontal: space(2) },
+  buttons: { flexBasis: "100%", flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2) },
+  action: { height: ACTION, flexDirection: "row", alignItems: "center", justifyContent: "center", borderRadius: ACTION / 2, paddingHorizontal: space(4) },
+  wide: { flexGrow: 1 },
   primary: { backgroundColor: color.foreground },
-  outline: { backgroundColor: color.actionWash },
-  actionText: { ...text.code, lineHeight: space(4.5) },
+  outline: { backgroundColor: color.fillHover },
+  actionText: { fontSize: 15, fontWeight: fontWeight.semibold },
   counter: { flexDirection: "row", alignItems: "center", gap: space(0.5), height: space(6) },
-  counterText: { ...text.xs, fontVariant: ["tabular-nums"], color: color.mutedForeground },
+  counterText: { fontSize: 13, fontVariant: ["tabular-nums"], color: color.mutedForeground },
   arrow: { padding: space(0.5), borderRadius: radius.control },
   more: { flexDirection: "row", alignItems: "flex-start" },
-  moreText: { ...text.xs, flex: 1, color: color.toolbarForeground, paddingHorizontal: space(4), paddingBottom: space(3) },
+  moreText: { fontSize: 13, flex: 1, color: color.toolbarForeground, paddingHorizontal: space(4), paddingBottom: space(3) },
   problem: { flexDirection: "row", alignItems: "center", gap: space(1.5), paddingHorizontal: space(4) },
-  onMac: { ...text.sm, color: color.mutedForeground, paddingHorizontal: space(4), paddingBottom: space(4) },
+  onMac: { fontSize: 15, color: color.mutedForeground, paddingHorizontal: space(4), paddingBottom: space(4) },
 });
