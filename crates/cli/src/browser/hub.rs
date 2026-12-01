@@ -18,7 +18,7 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Condvar, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-pub(crate) use cards::answered;
+pub(crate) use cards::{answered, ours};
 pub(crate) use text::HELP;
 
 /// How long the app may take over a call: the page loads before and after it and its wait for the

@@ -2,7 +2,13 @@
 //! [D31] and a mockup offer's pick [D2055]. The call that raises one waits a while, then says it
 //! waits; the card stays up, and the answer comes to the agent as a message.
 
+use crate::owner;
+use brigadier_core::{self as core, fold::outlives};
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::sync::Mutex;
+use std::thread;
 use std::time::Duration;
 
 /// How long a call waits on its card: inside the 30 s after which a Codex `exec` hands back what it
@@ -19,4 +25,39 @@ pub(crate) fn waiting(question: &str, then: &str) -> Value {
 /// What a call hears at once when its card is still up from before it.
 pub(crate) fn still(question: &str) -> Value {
     json!({"ok": true, "text": format!("Still waiting for the user's yes: {question} Nothing was done. Don't call again: their answer comes to you as a message.")})
+}
+
+/// A daemon's first look at each session that needs the user or works: a card the daemon before it
+/// left up has no call to let through, so it's withdrawn, and an agent mid-turn hears so.
+pub fn left_up(data: &Path, rows: &BTreeMap<String, Value>) {
+    static LOOKED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    for (id, row) in rows {
+        let first = LOOKED.lock().unwrap().insert(id.clone());
+        if first && matches!(row["mark"].as_str(), Some("needs" | "working")) {
+            let (data, id) = (data.to_path_buf(), id.clone());
+            thread::spawn(move || withdraw(&data, &id));
+        }
+    }
+}
+
+fn withdraw(data: &Path, id: &str) {
+    let Ok(f) = core::fold(&core::session_dir(data, id), true).map(|f| f.fold) else {
+        return;
+    };
+    let asked = (f.turns.first().map(|t| &t.asks).into_iter().flatten()).chain(&f.kept);
+    let ours = |c: &str| crate::browser::ours(c) || crate::computer::ours(c);
+    for (card, r) in asked.filter(|(c, _)| outlives(c) && !ours(c)) {
+        let event = card.split('-').next().unwrap_or("");
+        let item = json!({"kind": "resolved", "id": card, "decision": null});
+        let note = json!({"op": "note", "data": {"event": event, "item": item}});
+        if let Err(e) = owner::call(data, id, note) {
+            eprintln!("brigadierd: {id} keeps {card} up: {e}");
+            continue;
+        }
+        let text = format!(
+            "[decision] Brigadier restarted while your card was up (\u{201c}{}\u{201d}), so it was withdrawn and nothing was done. Make that call again if you still need it: it asks the user once more.",
+            r["reason"].as_str().unwrap_or("")
+        );
+        crate::control::tell(data, id, &format!("{card}.gone"), &text, false);
+    }
 }

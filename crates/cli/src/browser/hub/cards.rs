@@ -60,6 +60,11 @@ pub(super) fn before(key: &Option<Key>, on: &Value) -> Option<Value> {
     Some(crate::cards::still(&up.question))
 }
 
+/// Whether card `id` is this daemon's.
+pub(crate) fn ours(id: &str) -> bool {
+    lock(&CARDS).contains_key(id)
+}
+
 /// Withdraws the cards `gone` says let nothing through any more: what waits on one hears so.
 fn withdraw(gone: &dyn Fn(&Card) -> bool) {
     let cards: Vec<(String, Card)> = {

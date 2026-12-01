@@ -11,6 +11,9 @@
 //! On Windows a thread of its own holds SetThreadExecutionState's system and display requests; they
 //! go with the thread, and with the daemon however it ends [D157].
 
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::path::Path;
 #[cfg(not(windows))]
 use std::process::{Child, Command, Stdio};
 #[cfg(not(windows))]
@@ -197,4 +200,15 @@ impl Awake {
         }
         eprintln!("brigadierd: the keep-awake hold isn't listed yet; replacing anyway");
     }
+}
+
+/// Whether the setting keeps the Mac awake now: off, while a session works, or always [D30, D36];
+/// a night holds it whatever the setting.
+pub fn wanted(data: &Path, rows: &BTreeMap<String, Value>) -> bool {
+    let on = match brigadier_core::awake_mode(data) {
+        "off" => false,
+        "always" => true,
+        _ => rows.values().any(|r| r["works"] == true),
+    };
+    on || rows.values().any(|r| r["overnight"]["state"] == "night")
 }

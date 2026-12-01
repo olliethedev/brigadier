@@ -290,6 +290,7 @@ fn main() -> io::Result<()> {
         brigadier::rewind::ends(&data, &index.rows, &mut finished);
         brigadier::queue::drain(&data, &index.rows);
         brigadier::control::repeats(&data, &index.rows);
+        brigadier::cards::left_up(&data, &index.rows);
         brigadier::control::hush(&data, &index.rows);
         brigadier::control::unchecked(&data, &index.rows);
         brigadier::workers::pass(&data, &index.rows, &index.looked);
@@ -297,18 +298,8 @@ fn main() -> io::Result<()> {
         brigadier::peers::pass(&data, &index.rows);
         brigadier::signin::pass(&data);
         brigadier::overnight::pass(&data, &index.rows);
-        // Off, while a session works, or always [D30, D36]. A failed pass keeps its folded rows.
-        let on = match awake_mode(&data) {
-            "off" => false,
-            "always" => true,
-            _ => index.rows.values().any(|r| r["works"] == true),
-        };
-        // A night holds it whatever the setting.
-        let on = on
-            || index
-                .rows
-                .values()
-                .any(|r| r["overnight"]["state"] == "night");
+        // A failed pass keeps its folded rows.
+        let on = awake::wanted(&data, &index.rows);
         // The phone's Keep this Mac awake holds too, apart from the setting (remote design §4.6).
         awake.set(on || remote::awake(&data));
         remote.pass(&data, &index.rows);

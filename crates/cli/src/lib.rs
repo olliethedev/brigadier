@@ -6,7 +6,7 @@ pub mod agent;
 pub mod archived;
 mod attach;
 pub mod browser;
-mod cards;
+pub mod cards;
 mod chips;
 mod command;
 mod commands;

@@ -321,6 +321,11 @@ fn join(data: &Path, me: &str, turn: &str, chat: &str, app: &Path) -> Result<(),
     show(&id).map_err(|e| refuse(&format!("The user couldn't be asked: {e}")))
 }
 
+/// Whether card `id` is this daemon's.
+pub(crate) fn ours(id: &str) -> bool {
+    lock(&ASKS).cards.contains_key(id)
+}
+
 fn new_id() -> String {
     format!("computer-{}", &adapters::uuid()[..8])
 }
@@ -336,14 +341,6 @@ fn show(id: &str) -> io::Result<()> {
         Some(c) => (c.data.clone(), c.session.clone(), c.app.clone()),
         None => return Ok(()),
     };
-    // One a daemon before this one left up: nothing waits on it.
-    let f = core::fold(&core::session_dir(&data, &session), true)?.fold;
-    for (old, r) in f.turns.first().map(|t| &t.asks).into_iter().flatten() {
-        let ours = r["action"] == "computer" && !lock(&ASKS).cards.contains_key(old);
-        if ours {
-            let _ = note(&data, &session, json!({"kind": "resolved", "id": old}));
-        }
-    }
     let path = shown(&app.to_string_lossy());
     let request = json!({"id": id, "action": "computer", "reason": format!("Use {} on your Mac?", name(&app)),
         "body": format!("Reads, clicks and types in it for the rest of this chat.\n{path}"), "input": path});

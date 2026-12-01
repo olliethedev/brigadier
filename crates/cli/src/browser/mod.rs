@@ -15,7 +15,7 @@ use std::path::Path;
 use std::{fs, io};
 use store::Store;
 
-pub(crate) use hub::{HELP, answered};
+pub(crate) use hub::{HELP, answered, ours};
 pub use hub::{agent, gone, leave, page, row_seen, turn_ended, unless_acting};
 
 const USAGE: &str = "usage: brigadier browser <session|-> profiles list|create|rename|recolour|move|make-default|delete-mark|forget|session-pick|tab-pick|resolve ... [--json]\n       brigadier browser <session|-> imports sources|origins|read|place | certs trust|clear | dates record|since|clear [--profile ID] [--json]";

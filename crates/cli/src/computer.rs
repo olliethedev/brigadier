@@ -15,7 +15,7 @@ pub use fetch::started;
 pub(crate) use start::start_guard;
 use start::{launch, relaunch};
 
-pub(crate) use verbs::asks::answered;
+pub(crate) use verbs::asks::{answered, ours};
 pub use verbs::{ANY, idle, turn_ended};
 pub(crate) use verbs::{HELP, VERBS};
 
