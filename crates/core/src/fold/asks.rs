@@ -101,7 +101,12 @@ impl Fold {
                 }
                 self.mockups.cards.retain(|c| c.0 != id)
             }
-            Some("started") if !self.mockups.opened.contains(&id) => self.mockups.opened.push(id),
+            // Its worker lives till Use and holds no block of its lead's: the lead's turn ends
+            // on its one line, and what comes later is its own [D560, mockup-rebuild D16 flow 8].
+            Some("started") if !self.mockups.opened.contains(&id) => {
+                self.workers.remove(&id);
+                self.mockups.opened.push(id)
+            }
             _ => {}
         }
     }
