@@ -334,10 +334,11 @@ pub fn run(
     finish(&call, reply.unwrap_or_else(|e| e))
 }
 
-/// A reply as asked: JSON without its text, or its text capped.
+/// A reply as asked: JSON without its text, unless words are all it says, or its text capped.
 fn finish(call: &Call, mut reply: Value) -> Value {
+    let words = (reply.as_object()).is_some_and(|o| o.keys().all(|k| k == "ok" || k == "text"));
     if call.has("--json") {
-        if let Some(o) = reply.as_object_mut() {
+        if let Some(o) = reply.as_object_mut().filter(|_| !words) {
             o.remove("text");
         }
     } else if reply["ok"] == true {

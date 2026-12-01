@@ -87,8 +87,8 @@ line the user reads; --title, the feature's short name (\"Notes empty state\"), 
 what the pick did. On a count, a mockup worker draws that many variants from your repo's own components and the
 user compares them in its own tab; the variant they pick there is wired in by that worker, so don't
 build the change yourself. On Skip, build it. On Other…, the user's own words come back: start the
-mockup from them with --count. --count N (1 to 6): the user already named how many (\"show me 3
-options\"), so no card: it starts at once. --reuse <session>: another session already drew this
+mockup from them with --count. --count N (1 to 6) only when the user's own message names how many
+variants (\"show me 3 options\"): no card, it starts at once. \"A mockup\" names none: offer the card. --reuse <session>: another session already drew this
 change; the card offers its mockup. When the user names their pick in your chat, pass it on with
 --use A [--note \"<their changes>\"], never as a message, so its tab follows; --of <worker> says which
 mockup when several wait, and which of the session's with --reuse.
