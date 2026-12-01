@@ -93,12 +93,13 @@ export function MockupView({
   const newest = (mockup?.rounds.length ?? 1) - 1;
   // The newest round drawn: a later round draws while the one before stays up and takes notes.
   const last = mockup?.rounds[newest];
-  const ready = newest > 0 && last && (drawingNow(mockup!, last) || !last.variants.some(drawn)) ? newest - 1 : newest;
+  // The newest drawn round when the tab last looked; when the tab opens, the round its unsent notes are on.
+  const [seen, setSeen] = useState(-1);
+  // One shown stays: its worker woken again (a dismiss, a fix) doesn't send the tab back a round.
+  const ready = Math.max(seen, newest > 0 && last && (drawingNow(mockup!, last) || !last.variants.some(drawn)) ? newest - 1 : newest);
   // The round shown: null follows the newest drawn. A round drawn shows by itself unless notes wait, then "Show" [D2070].
   const [pinned, setPinned] = useState<number | null>(null);
   const [held, setHeld] = useState(false);
-  // The newest drawn round when the tab last looked; when the tab opens, the round its unsent notes are on.
-  const [seen, setSeen] = useState(-1);
   if (mockup && seen !== ready) {
     setSeen(ready);
     const from = seen >= 0 ? seen : (notes.round ?? ready + 1) - 1;
