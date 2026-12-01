@@ -5,9 +5,9 @@
 use super::{err, git, live, read};
 use crate::git::{Target, branch::sharing, checkout};
 use crate::{load, share};
-use std::fs::TryLockError;
 use std::io;
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 
 /// Updates session `id`'s base, then rebases its branch: why the rebase didn't run ("busy",
 /// "changes", "branch", "conflict"), or none when it did or wasn't needed.
@@ -29,7 +29,7 @@ pub fn update(
         return err("This session's folder is gone.".into());
     };
     let base = format!("refs/heads/{}", owned.base);
-    fast_forward(Path::new(&owned.repo), &owned.base, &base)?;
+    fast_forward(data, busy, Path::new(&owned.repo), &owned.base, &base)?;
     let here = checkout(data, &Target::Session(id))?;
     if sharing(data, &here).iter().any(|id| busy(id)) {
         return Ok(Some("busy"));
@@ -43,12 +43,9 @@ pub fn update(
     if git(path, &["merge-base", "--is-ancestor", &base, "HEAD"]).is_ok() {
         return Ok(None);
     }
-    let git_dir = git(path, &["rev-parse", "--path-format=absolute", "--git-dir"])?;
-    let folder = crate::git::folder_lock(Path::new(&git_dir))?;
-    if let Err(TryLockError::WouldBlock) = folder.try_lock() {
-        return err("A source action is running, so the branch stays as it is.".into());
-    }
-    let Err(e) = git(path, &["rebase", "--quiet", &base]) else {
+    // Waited for, not tried: the base just moved, so the card's own read of this folder holds it.
+    let _folder = crate::git::lock(&here, true, &AtomicBool::new(false))?;
+    let Err(e) = git(path, &["rebase", "--merge", "--quiet", &base]) else {
         return Ok(None);
     };
     // Stopped part way (a conflict): undone whole. Refused before it began: git's own words.
@@ -69,8 +66,15 @@ pub fn update(
 }
 
 /// `base` to its upstream, only as a fast-forward: through the worktree that has it checked out,
-/// and only while nothing there is uncommitted, else as a ref update from the head it was read at.
-fn fast_forward(repo: &Path, name: &str, base: &str) -> io::Result<()> {
+/// and only while no agent works there and nothing there is uncommitted, else as a ref update from
+/// the head it was read at.
+fn fast_forward(
+    data: &Path,
+    busy: &dyn Fn(&str) -> bool,
+    repo: &Path,
+    name: &str,
+    base: &str,
+) -> io::Result<()> {
     let up = git(
         repo,
         &[
@@ -104,6 +108,12 @@ fn fast_forward(repo: &Path, name: &str, base: &str) -> io::Result<()> {
         let why = format!("brigadier: update from {short}");
         return git(repo, &["update-ref", "-m", &why, base, &new, &old]).map(drop);
     };
+    let there = crate::git::at(data, Path::new(at))?;
+    if sharing(data, &there).iter().any(|id| busy(id)) {
+        return err(format!(
+            "An agent is working in {at}, so {name} stays as it is."
+        ));
+    }
     if !git(
         Path::new(at),
         &["status", "--porcelain", "--untracked-files=no"],
@@ -114,5 +124,15 @@ fn fast_forward(repo: &Path, name: &str, base: &str) -> io::Result<()> {
             "{name} has uncommitted changes in {at}, so it stays as it is."
         ));
     }
-    git(Path::new(at), &["merge", "--ff-only", "--quiet", &new]).map(drop)
+    git(
+        Path::new(at),
+        &[
+            "merge",
+            "--ff-only",
+            "--no-overwrite-ignore",
+            "--quiet",
+            &new,
+        ],
+    )
+    .map(drop)
 }
