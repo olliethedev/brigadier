@@ -17,6 +17,8 @@ import { useSave } from "./general";
 /** A paired device, as `remote status` lists it. `powers` is null until the daemon checks them (M3). */
 export type Device = {
   id: string;
+  /** How it is connected now (`remote status`), null with no stream signed in [D11]. */
+  via?: "wifi" | "tailscale" | "relay" | null;
   name: string;
   model: string;
   os: string;
@@ -48,8 +50,9 @@ const LIVE_MS = 60_000;
 
 export const liveNow = (device: Device, now = Date.now()) => device.seen !== null && now - device.seen < LIVE_MS;
 
-/** "Connected now" or "Last connected 2 h ago". */
-const seenWords = (device: Device) => (liveNow(device) ? REACH_WORDS.connectedNow : `Last connected ${ago(device.seen ?? device.paired, Date.now())}`);
+/** "Connected on Wi-Fi" (how, when the computer knows) or "Last connected 2 h ago". */
+const seenWords = (device: Device) =>
+  liveNow(device) ? (device.via ? REACH_WORDS.via(device.via) : REACH_WORDS.connectedNow) : `Last connected ${ago(device.seen ?? device.paired, Date.now())}`;
 
 /** One device as a tile: its name and when it last connected; it opens the device's dialog. `off`: the gateway is off. */
 export function DeviceTile({ device, off, onOpen }: { device: Device; off: boolean; onOpen: () => void }) {

@@ -13,7 +13,7 @@ import { checkWords, codeWords, CONNECTION_WORDS } from "../../../shared/words";
 import { CheckCircle, Phone, Plus, Reload } from "../icons";
 import { errorText, run } from "../onboarding/api";
 import { useSave } from "./general";
-import { type Push, type Relay, ReachRow, ROUTE_ROW, type Tailscale, UsageRow } from "./connections-away";
+import { AWAY_ROW, AwaySection, type Push, type Relay, type Tailscale } from "./connections-away";
 import { type Device, DeviceDialog, DeviceTile, liveNow } from "./connections-device";
 import { HERE, MAC } from "../onboarding/parts";
 import { SettingsPage, SettingsSection } from "./parts";
@@ -21,7 +21,7 @@ import { SettingsPage, SettingsSection } from "./parts";
 /** The Connections page's rows, for the page and for Settings search (the reference's words, design §1) [D45]. */
 export const CONNECTIONS_ROWS = {
   allow: { label: REACH_WORDS.allow, description: REACH_WORDS.emptyTitle(MAC) },
-  route: ROUTE_ROW,
+  away: AWAY_ROW,
   devices: { label: REACH_WORDS.phones, description: REACH_WORDS.connect, section: REACH_WORDS.phones },
   notifications: { label: "Notifications", description: REACH_WORDS.notificationsLine, section: "More" },
   awake: { label: `Keep ${HERE} awake`, description: "While it's plugged in, so your phone can always reach it", section: "More" },
@@ -43,6 +43,8 @@ type Status = {
   relay: Relay;
   push: Push;
   tailscale: Tailscale;
+  /** Tailscale's own switch, apart from the relay's [D11]. */
+  tailscale_on: boolean;
   /** Windows: whether Windows Firewall lets phones in to the gateway; null elsewhere, or before it first starts. */
   firewall: boolean | null;
   /** Why the gateway last failed to start, in the daemon's words. */
@@ -52,7 +54,7 @@ type Status = {
 };
 
 /** Where Connect a phone is: the QR, then "connected" with the phone's name. The check is the daemon's `pending`. */
-type Step = { at: "qr" } | { at: "connected"; phone: string };
+type Step = { at: "qr" } | { at: "connected"; phone: string; ask?: boolean };
 
 const STATUS_MS = 1000;
 // A fresh offer this long before the shown one expires.
@@ -63,7 +65,7 @@ const FIRST_MS = 50;
 const remote = (...args: string[]) => run(["remote", ...args]);
 
 /** Whether a phone can reach this computer now, and if not why (the status card's headline while on). */
-function reach({ on, port, addresses, relay, tailscale, unable, firewall }: Status): [tone: "ready" | "needs" | "off", line: string] {
+function reach({ on, port, addresses, relay, tailscale, tailscale_on, unable, firewall }: Status): [tone: "ready" | "needs" | "off", line: string] {
   if (!on) return ["off", REACH_WORDS.offTitle];
   // Off macOS (D131): why the gateway can't start there, e.g. an older Linux.
   if (port === null && unable && !MAC) return ["needs", unable];
@@ -71,17 +73,19 @@ function reach({ on, port, addresses, relay, tailscale, unable, firewall }: Stat
   if (port === null) return ["needs", CONNECTION_WORDS.connecting];
   // Windows without its firewall rule (D132): this Wi-Fi and the tailnet are kept out, the relay isn't.
   if (firewall === false) {
-    const relayUp = relay.mode === "hosted" && relay.ready && !(relay.usage && current(relay.usage).paused !== null);
+    const relayUp = relay.on && relay.ready && !(relay.usage && current(relay.usage).paused !== null);
     return relayUp ? ["ready", REACH_WORDS.relayOnly] : ["needs", REACH_WORDS.firewallBlocked];
   }
   // No address to be found at, and no relay carrying it: no phone can reach it.
-  if (addresses.length === 0 && !(relay.mode === "hosted" && relay.ready)) return ["needs", REACH_WORDS.noNetwork(MAC)];
-  if (relay.mode === "hosted") {
+  if (addresses.length === 0 && !(relay.on && relay.ready)) return ["needs", REACH_WORDS.noNetwork(MAC)];
+  // Tailscale connected is a way from anywhere even while the relay is paused or down.
+  if (tailscale_on && tailscale.address) return ["ready", REACH_WORDS.reachable(true, MAC)];
+  if (relay.on) {
     if (relay.usage && current(relay.usage).paused !== null) return ["needs", REACH_WORDS.relayPaused];
-    return relay.ready || relay.closed === null ? ["ready", REACH_WORDS.reachable("hosted", MAC)] : ["needs", REACH_WORDS.relayDown];
+    return relay.ready || relay.closed === null ? ["ready", REACH_WORDS.reachable(true, MAC)] : ["needs", REACH_WORDS.relayDown];
   }
-  if (relay.mode === "tailscale") return tailscale.address ? ["ready", REACH_WORDS.reachable("tailscale", MAC)] : ["needs", tailscale.installed ? REACH_WORDS.tailscaleOff : REACH_WORDS.tailscaleMissing(MAC)];
-  return ["ready", REACH_WORDS.reachable("off", MAC)];
+  if (tailscale_on) return ["needs", tailscale.installed ? REACH_WORDS.tailscaleOff : REACH_WORDS.tailscaleMissing(MAC)];
+  return ["ready", REACH_WORDS.reachable(false, MAC)];
 }
 
 const TILE = { ready: "bg-success-wash text-success", needs: "bg-warning-wash text-warning", off: "bg-fill-subtle text-quiet-foreground" } as const;
@@ -180,7 +184,7 @@ export function ConnectionsPage() {
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <div className="text-base font-medium">{none && (!on || tone === "ready") ? REACH_WORDS.emptyTitle(MAC) : on ? (glance?.[1] ?? REACH_WORDS.emptyTitle(MAC)) : REACH_WORDS.offTitle}</div>
                 <div className="text-label text-quiet-foreground">
-                  {none ? REACH_WORDS.emptyLine : on ? REACH_WORDS.counted(live, devices.length) : REACH_WORDS.offHint}
+                  {none ? REACH_WORDS.emptyLine : !on ? REACH_WORDS.offHint : status.relay.on || status.tailscale_on ? REACH_WORDS.awayLine : REACH_WORDS.counted(live, devices.length)}
                   {on && status.port !== null && status.announced === false && <span className="block">{REACH_WORDS.unannounced}</span>}
                 </div>
                 <ErrorLine error={save.error} />
@@ -194,29 +198,46 @@ export function ConnectionsPage() {
                 </Button>
               </SettingsRow>
             )}
-            {on && <ReachRow relay={status.relay} tailscale={status.tailscale} load={load} offline={offline} />}
+            {none && (
+              <div className="flex flex-col gap-3 border-t border-divider p-4">
+                <ol className="flex flex-col gap-3">
+                  {REACH_WORDS.steps(MAC).map((line, at) => (
+                    <li key={line} className="flex items-center gap-3 text-label">
+                      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-fill-subtle text-xs">{at + 1}</span>
+                      {line}
+                    </li>
+                  ))}
+                </ol>
+                <div className="pt-1">
+                  <Button autoFocus onClick={connect}>
+                    {REACH_WORDS.connect}
+                  </Button>
+                </div>
+              </div>
+            )}
           </SettingsCard>
         )}
       </SettingsSection>
-      {status && (
-        <SettingsSection title={none ? undefined : CONNECTIONS_ROWS.devices.label} setting={CONNECTIONS_ROWS.devices.label}>
-          <div className={cx("grid gap-3", none ? "grid-cols-1" : "grid-cols-3", !on && !none && "opacity-disabled")}>
+      {status && !none && (
+        <SettingsSection title={CONNECTIONS_ROWS.devices.label} setting={CONNECTIONS_ROWS.devices.label}>
+          <div className={cx("grid grid-cols-3 gap-3", !on && "opacity-disabled")}>
             {devices.map((device) => (
               <DeviceTile key={device.id} device={device} off={!on} onOpen={() => setOpened(device.id)} />
             ))}
             <button
               type="button"
-              autoFocus={none}
               onClick={connect}
-              className={cx(
-                "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-settings border border-dashed border-border p-4 text-label text-quiet-foreground hover:bg-fill-subtle hover:text-foreground focus-visible:focus-ring",
-                none && "py-10 text-foreground",
-              )}
+              className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-settings border border-dashed border-border p-4 text-label text-quiet-foreground hover:bg-fill-subtle hover:text-foreground focus-visible:focus-ring"
             >
               <Plus className="size-icon-md" />
               {REACH_WORDS.connect}
             </button>
           </div>
+        </SettingsSection>
+      )}
+      {status && !none && (
+        <SettingsSection title={AWAY_ROW.label} setting={AWAY_ROW.label}>
+          <AwaySection relay={status.relay} tailscale={status.tailscale} tailscaleOn={status.tailscale_on} load={load} offline={offline} off={!on} />
         </SettingsSection>
       )}
       {status && !none && (
@@ -239,7 +260,6 @@ export function ConnectionsPage() {
                   <Switch aria-label={CONNECTIONS_ROWS.awake.label} checked={status.awake} onCheckedChange={(next) => awakeSave.run(() => remote("awake", next ? "on" : "off").then(load))} />
                 </SettingsRow>
               )}
-              {on && status.relay.mode === "hosted" && status.relay.usage && !offline && <UsageRow usage={status.relay.usage} />}
             </SettingsCard>
         </SettingsSection>
       )}
@@ -272,8 +292,28 @@ function AddDialog({ status, step, setStep, load, error }: { status: Status; ste
               <Button variant="secondary" onClick={() => act.run(() => remote("deny").then(load).then(close))}>
                 Deny
               </Button>
-              <Button onClick={() => act.run(() => remote("allow").then(load).then(() => setStep({ at: "connected", phone: pending.device })))}>Allow</Button>
+              <Button onClick={() => act.run(() => remote("allow").then(load).then(() => setStep({ at: "connected", phone: pending.device, ask: !status.relay.on && !status.tailscale_on })))}>Allow</Button>
             </div>
+          </>
+        ) : step?.at === "connected" && step.ask ? (
+          <>
+            <CheckCircle aria-hidden className="mx-auto size-icon-lg text-success" />
+            <div className="flex flex-col gap-1.5">
+              <DialogTitle className="text-lg">{REACH_WORDS.isConnected(step.phone)}</DialogTitle>
+              <DialogDescription>
+                {REACH_WORDS.awayAsk} {REACH_WORDS.awayAskLine}
+              </DialogDescription>
+            </div>
+            <ErrorLine error={act.error} />
+            <div className="flex flex-col gap-2">
+              <Button onClick={() => act.run(() => remote("relay", "on").then(load).then(close))}>
+                {REACH_WORDS.awayOn}
+              </Button>
+              <Button variant="ghost" onClick={close}>
+                {REACH_WORDS.awayOff}
+              </Button>
+            </div>
+            <p className="text-xs text-quiet-foreground">{REACH_WORDS.changeLater}</p>
           </>
         ) : step?.at === "connected" ? (
           <>
@@ -331,7 +371,7 @@ function Offer({ status, load, error }: { status: Status; load: () => Promise<un
     <>
       <div className="flex flex-col gap-1.5">
         <DialogTitle className="text-lg">{REACH_WORDS.scan}</DialogTitle>
-        <DialogDescription>{REACH_WORDS.scanLine}</DialogDescription>
+        <DialogDescription>{REACH_WORDS.scanLine(MAC)}</DialogDescription>
       </div>
       {reused && <p className="text-label text-warning">This code was already used, so a new one was made. Scan the new one.</p>}
       <div className="flex flex-col items-center gap-2">

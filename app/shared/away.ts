@@ -51,8 +51,10 @@ export const REACH_WORDS = {
   phones: "Phones",
   emptyTitle: (mac = true) => `Control ${here(mac)} from your phone`,
   emptyLine: "Pick up sessions, start new ones and answer your agents from anywhere.",
-  // The status card's headline while a phone can reach it, by the way chosen.
-  reachable: (mode: "off" | "hosted" | "tailscale", mac = true) => `Your phones can reach ${here(mac)} ${mode === "hosted" ? "from anywhere" : mode === "tailscale" ? "on your tailnet" : "on this Wi-Fi"}`,
+  // The status card's headline while a phone can reach it: from anywhere once the relay or Tailscale is on [D11].
+  reachable: (anywhere: boolean, mac = true) => (anywhere ? `Your phones can reach ${here(mac)} anywhere` : `Your phones reach ${here(mac)} on the same Wi-Fi`),
+  // Before any phone: what to do, in the words both apps use [D2].
+  steps: (mac = true) => ["Get Brigadier on your iPhone.", `Join the same Wi-Fi as ${here(mac)}.`, "Click Connect a phone and scan the code."],
   offTitle: "Phones can't connect right now",
   offHint: "Turn on to let your phones in again",
   counted: (live: number, all: number) => `${live} connected now · ${all} allowed`,
@@ -63,7 +65,7 @@ export const REACH_WORDS = {
   relayUse: "Relay use this month",
   notificationsLine: "When an agent needs you or finishes",
   scan: "Scan with your phone",
-  scanLine: "Open Brigadier on your iPhone and point it at this code.",
+  scanLine: (mac = true) => `Open Brigadier on your iPhone, on the same Wi-Fi as ${here(mac)}, and point it at this code.`,
   isConnected: (phone: string) => `${phone} is connected`,
   connectedLine: "Pick up any session on it, start new ones and answer your agents.",
   off: (mac = true) => `Off. Phones can't reach ${here(mac)}.`,
@@ -76,14 +78,23 @@ export const REACH_WORDS = {
   viaTailnet: "Reachable on this Wi-Fi and on your tailnet",
   tailscaleMissing: (mac = true) => `Reachable on this Wi-Fi only: Tailscale isn't on ${here(mac)}`,
   tailscaleOff: "Reachable on this Wi-Fi only: Tailscale isn't connected",
-  route: "Reach",
-  routes: {
-    hosted: { label: "Anywhere", shown: "Anywhere", hint: "Through Brigadier's relay, encrypted end to end" },
-    tailscale: { label: "Anywhere, with Tailscale", shown: "Tailscale", hint: "Through your own tailnet" },
-    off: { label: "This Wi-Fi only", shown: "This Wi-Fi", hint: "Your phone on the same network" },
-  },
-  offLine: (mac = true) => `Your phone reaches ${here(mac)} only on the same Wi-Fi`,
-  tailnetAt: (address: string) => `On your tailnet as ${address}. Pair with the QR code: a typed code works only on the same Wi-Fi or through the relay.`,
+  // Away from home: two switches, both off the same Wi-Fi only; a phone takes Wi-Fi, then Tailscale, then the relay [D2, D11].
+  away: "Away from home",
+  awayLine: "Wi-Fi when you're home, the rest only when you're away. It switches by itself.",
+  relay: "Brigadier relay",
+  relayLine: "Free, 150 MB a month, encrypted end to end. Used only when your phone can't reach this computer directly.",
+  tailscale: "Tailscale",
+  tailscaleLine: "Your own private network, no limit. Used before the relay when your phone is on it too.",
+  tailnetAt: (address: string) => `On your tailnet as ${address}. Used before the relay when your phone is on it too.`,
+  // How a phone is connected now, on its tile and on the phone [D11].
+  routeNames: { wifi: "Wi-Fi", tailscale: "Tailscale", relay: "Brigadier relay" },
+  via: (route: "wifi" | "tailscale" | "relay") => `Connected ${route === "wifi" ? "on Wi-Fi" : route === "tailscale" ? "through Tailscale" : "through Brigadier relay"}`,
+  // After the first pairing, the relay is offered, not turned on [D18].
+  awayAsk: "Use it away from home too?",
+  awayAskLine: "At home your phone always uses Wi-Fi. Away, it goes through Brigadier's free relay (150 MB a month).",
+  awayOn: "Turn on away from home",
+  awayOff: "Only on this Wi-Fi",
+  changeLater: "You can change this any time in Settings › Connections.",
   noTailscale: (mac = true) => `Tailscale isn't on ${here(mac)}. Install it here and on your phone, and sign in to the same tailnet on both.`,
   tailscaleSignIn: "Open Tailscale and sign in, here and on your phone, to the same tailnet.",
   getTailscale: "Get Tailscale",
