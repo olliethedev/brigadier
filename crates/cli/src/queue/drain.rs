@@ -62,6 +62,10 @@ pub fn takes(dir: &Path, held: Option<u64>) -> bool {
 /// failed is no refusal: it's tried again under its id, which the log takes once.
 fn send_first(data: &Path, id: &str) -> io::Result<()> {
     let dir = core::session_dir(data, id);
+    // Warmed already by an earlier pass's, which sends after it.
+    if !crate::rewind::warm(data, id) {
+        return Ok(());
+    }
     let Some(_lock) = take_lock(&dir.join("queue.lock"))? else {
         return Ok(());
     };

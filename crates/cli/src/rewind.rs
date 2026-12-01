@@ -6,10 +6,12 @@ use brigadier_core::fold::{self, Owner};
 use brigadier_core::{self as core, Spec, check_id};
 use brigadier_frames::{log, procs, take_lock};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
 use std::path::Path;
+use std::sync::Mutex;
 use std::thread;
+use std::time::Duration;
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let (id, cid) = (arg(args, 1)?, arg(args, 2)?);
@@ -84,7 +86,8 @@ pub fn ends(data: &Path, rows: &BTreeMap<String, Value>, seen: &mut HashMap<Stri
         }
         let (data, id) = (data.to_path_buf(), id.clone());
         thread::spawn(move || {
-            let dir = core::session_dir(&data, &id);
+            let (dir, at) = (core::session_dir(&data, &id), log::now_ms());
+            warmed(&data, &id);
             let Ok(Some(_queue)) = take_lock(&dir.join("queue.lock")) else {
                 return;
             };
@@ -96,8 +99,54 @@ pub fn ends(data: &Path, rows: &BTreeMap<String, Value>, seen: &mut HashMap<Stri
                 core::fold(&dir, true),
                 owner::state(&data, &id) == Owner::Dead,
             ) {
-                core::rewind::ends(&spec, &f.fold);
+                core::rewind::ends(&spec, &f.fold, at);
             }
         });
     }
+}
+
+/// The sessions this process is warming.
+static WARMING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// The folder captured under no lock before a send or a turn's end takes the queue's and the
+/// fence: its own capture is left only what changed since, so a Stop isn't held behind it. False,
+/// with nothing done, while this process warms it already.
+pub fn warm(data: &Path, id: &str) -> bool {
+    if !WARMING.lock().unwrap().insert(id.into()) {
+        return false;
+    }
+    if let (Ok(spec), Ok(f)) = (
+        core::load(data, id),
+        core::fold(&core::session_dir(data, id), true),
+    ) {
+        core::rewind::warm(&spec, &f.fold);
+    }
+    WARMING.lock().unwrap().remove(id);
+    true
+}
+
+/// `warm`, after one already under way here.
+fn warmed(data: &Path, id: &str) {
+    while !warm(data, id) {
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// A send's hold of the queue, warmed first: a Stop logged while it warmed stops this message
+/// too, before the agent can read it [D159].
+pub fn hold(spec: &Spec) -> io::Result<(std::fs::File, bool)> {
+    let pos = core::fold(&spec.dir, true)?.pos;
+    warmed(&core::data_of(spec), &spec.id);
+    let held = queue::hold(&spec.dir)?;
+    let mut log = match log::Reader::open(&spec.dir.join("log"), pos, 0) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(held),
+        log => log?,
+    };
+    while let Some(frame) = log.frame()? {
+        let by = serde_json::from_slice::<Value>(&frame.data).unwrap_or_default()["by"].take();
+        if frame.kind == log::STOPPED && matches!(by.as_str(), Some("user" | "pause" | "lead")) {
+            return Err(io::Error::other("Stopped before the agent read it"));
+        }
+    }
+    Ok(held)
 }

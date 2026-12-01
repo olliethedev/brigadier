@@ -444,9 +444,7 @@ pub(crate) fn send(
     // Under the queue's lock, as a delivery sends: what's held for this message goes with it [D329].
     // Taken before the fence, the order every rewind and delivery takes them in [JR-FX2].
     let (_lock, _fence, mut msg) = (|| {
-        let lock = (!queued)
-            .then(|| crate::queue::hold(&spec.dir))
-            .transpose()?;
+        let lock = (!queued).then(|| rewind::hold(spec)).transpose()?;
         workers::bring_back(data, &spec.id).and_then(|()| rewind::settle_held(data, spec))?;
         let fence = core::session::fence(data, spec)?;
         let msg = core::message::compose(spec, text, parts, backend)?;
