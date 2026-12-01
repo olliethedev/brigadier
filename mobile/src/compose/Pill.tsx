@@ -24,6 +24,6 @@ export function Pill({ label, open, disabled, selected, style, onPress, children
 export const PillDivider = () => <View style={st.divider} />;
 
 const st = StyleSheet.create({
-  pill: { height: spacing.controlSm, flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 999, paddingHorizontal: 8, flexShrink: 1, minWidth: 0 },
+  pill: { height: spacing.controlSm, flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 999, paddingHorizontal: 6, flexShrink: 1, minWidth: 0 },
   divider: { marginHorizontal: 4, height: spacing.iconMd, width: 1, backgroundColor: color.input },
 });

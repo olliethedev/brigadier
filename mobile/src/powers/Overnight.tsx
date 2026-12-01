@@ -8,8 +8,8 @@ import type { Overnight, Row } from "../../../app/shared/rows";
 import { duration } from "../../../app/shared/words";
 import { type NightAct as Act, nightActs as taken, NIGHT_WORDS as N, nightProgress, nightShown, putNightAct as put } from "../../../app/shared/session/composer";
 import { signed } from "../act/act";
-import { Moon } from "../../../app/ui/src/icons";
-import { Pill, PillDivider } from "../compose/Pill";
+import { SymbolView } from "expo-symbols";
+import { Pill } from "../compose/Pill";
 import { newId } from "../compose/state";
 import { color, fontWeight, opacity, radius, space, spacing, text, touch } from "../theme";
 import { refusal } from "./powers";
@@ -55,7 +55,7 @@ export function OvernightPill({ night, connected }: { night: Night; connected: b
   return (
     <>
       <Pill label={N.pill} selected={on} disabled={!connected} onPress={() => night.ask(on ? "off" : "on")} style={on && { backgroundColor: color.pickedRow }}>
-        <Moon className="size-icon-md" color={on ? color.tileViolet : color.mutedForeground} />
+        <SymbolView name={on ? "moon.fill" : "moon"} size={17} tintColor={on ? color.tileViolet : color.mutedForeground} />
         {on ? <Text style={[st.pillText, { color: color.tileViolet }]} numberOfLines={1}>{N.pill}</Text> : null}
       </Pill>
     </>
@@ -74,12 +74,12 @@ export function OvernightStrip({ night, connected }: { night: Night; connected: 
   if (!now) return null;
   return (
     <View style={st.strip} accessibilityLabel={N.pill}>
-      <Moon className="size-icon-md text-tile-violet" />
+      <SymbolView name="moon.fill" size={17} tintColor={color.tileViolet} />
       <Text style={st.words} numberOfLines={1}>
         {now.since ? `${duration(tick - now.since)} in` : N.pill}
         <Text style={st.muted}>{nightProgress(now)}</Text>
       </Text>
-      <Pressable accessibilityRole="button" disabled={!connected} onPress={() => night.ask("off")} hitSlop={(touch - spacing.controlXs) / 2} style={({ pressed }) => [st.soft, pressed && { backgroundColor: color.fillHover }, !connected && { opacity: opacity.disabled }]}>
+      <Pressable accessibilityRole="button" disabled={!connected} onPress={() => night.ask("off")} hitSlop={(touch - 30) / 2} style={({ pressed }) => [st.soft, pressed && { backgroundColor: color.fillHover }, !connected && { opacity: opacity.disabled }]}>
         <Text style={st.softText}>{N.imBack}</Text>
       </Pressable>
     </View>
@@ -91,8 +91,8 @@ export function StartNight({ label, night, connected }: { label: string; night: 
   return (
     <View style={st.actions}>
       <Text style={st.label}>{label}</Text>
-      <Pressable accessibilityRole="button" disabled={!connected} onPress={() => night.ask("start")} hitSlop={(touch - spacing.controlSm) / 2} style={({ pressed }) => [st.primary, pressed && { backgroundColor: color.primaryHover }, !connected && { opacity: opacity.disabled }]}>
-        <Moon className="size-icon-md text-primary-fg" />
+      <Pressable accessibilityRole="button" disabled={!connected} onPress={() => night.ask("start")} hitSlop={(touch - 34) / 2} style={({ pressed }) => [st.primary, pressed && { backgroundColor: color.primaryHover }, !connected && { opacity: opacity.disabled }]}>
+        <SymbolView name="moon.fill" size={15} tintColor={color.primaryFg} />
         <Text style={st.primaryText}>{N.start}</Text>
       </Pressable>
     </View>
@@ -113,20 +113,20 @@ export function NightReady({ night, connected }: { night: Night; connected: bool
   );
 }
 
-// The strip's px-3.5 py-2 row; Start night in an ActionCardActions row (gap-2 px-4 pt-2 pb-4); I'm back the desktop's
-// Button xs soft, Start night its sm default; the ready card's words px-4 pt-4 gap-1.
+// The strip's px-3.5 py-2 row; Start night in an ActionCardActions row (gap-2 px-4 pt-2 pb-4); I'm back a soft
+// capsule, Start night a filled one; the ready card's words px-4 pt-4 gap-1. iOS sizes: 15 pt words, 13 pt labels.
 const st = StyleSheet.create({
-  pillText: { ...text.sm, color: color.mutedForeground, flexShrink: 1 },
+  pillText: { fontSize: 15, color: color.mutedForeground, flexShrink: 1 },
   strip: { flexDirection: "row", alignItems: "center", gap: space(2), paddingHorizontal: space(3.5), paddingVertical: space(2) },
-  words: { ...text.sm, color: color.foreground, flex: 1 },
+  words: { fontSize: 15, color: color.foreground, flex: 1 },
   muted: { color: color.mutedForeground },
-  label: { ...text.xs, color: color.mutedForeground, flex: 1 },
-  soft: { flexDirection: "row", alignItems: "center", gap: space(1), height: spacing.controlXs, paddingHorizontal: space(2), borderRadius: radius.capsule, backgroundColor: color.fillSubtle },
-  softText: { ...text.xs, fontWeight: fontWeight.normal, color: color.foreground },
+  label: { fontSize: 13, color: color.mutedForeground, flex: 1 },
+  soft: { flexDirection: "row", alignItems: "center", gap: space(1), height: 30, paddingHorizontal: 12, borderRadius: radius.capsule, backgroundColor: color.fillSubtle },
+  softText: { fontSize: 15, color: color.foreground },
   actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2), paddingHorizontal: space(4), paddingTop: space(2), paddingBottom: space(4) },
-  primary: { flexDirection: "row", alignItems: "center", gap: space(1), height: spacing.controlSm, paddingHorizontal: space(2.5), borderRadius: radius.capsule, backgroundColor: color.primary },
-  primaryText: { ...text.sm, fontWeight: fontWeight.medium, color: color.primaryFg },
+  primary: { flexDirection: "row", alignItems: "center", gap: 6, height: 34, paddingHorizontal: 14, borderRadius: radius.capsule, backgroundColor: color.primary },
+  primaryText: { fontSize: 15, fontWeight: "600", color: color.primaryFg },
   ready: { gap: space(1), paddingHorizontal: space(4), paddingTop: space(4) },
-  readyTitle: { ...text.sm, fontWeight: fontWeight.medium, color: color.foreground },
-  readyWords: { ...text.label, color: color.mutedForeground },
+  readyTitle: { fontSize: 15, fontWeight: "600", color: color.foreground },
+  readyWords: { fontSize: 15, color: color.mutedForeground },
 });
