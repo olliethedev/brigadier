@@ -160,8 +160,8 @@ const notes = (n: number) => (n === 1 ? "1 note" : `${n} notes`);
 /** "A", "A and B", "A, B and C". */
 const listed = (names: string[]) => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
-/** "Plan card mockup", so a chat's several are told apart; "Mockup" till its title is read. */
-export const mockupName = (title?: string) => (!title ? "Mockup" : /\bmockup$/i.test(title) ? title : `${title} mockup`);
+/** The chat row's name: "Mockup" alone, the feature's title being its tab's [mockup-rebuild D16 flow 8, 9]. */
+export const mockupName = (_title?: string) => "Mockup";
 
 /** The chat row's moment, from where the mockup is now; `ready`: the row of that round's every variant in. */
 export function momentOf(mockup: Mockup | null, count: number, ready?: number | null): MockupMoment {
@@ -185,16 +185,17 @@ export function mockupWords(moment: MockupMoment, name: string): [string, string
     case "ready":
       // Still the newest round, nothing picked: the user's move.
       if (!moment.open) return [name, `round ${moment.round ?? 1} ready`];
-      return [moment.round ? `${name} · round ${moment.round} ready` : `${name} ready`, "pick one with Use, or leave a note"];
+      return [name, `${moment.round ? `round ${moment.round} ready` : "ready"} · pick one with Use, or leave a note`];
     case "waiting":
       // Its worker's turn ended before the round was all in.
       return [name, "waiting for your notes"];
     case "notes":
-      return [`You → ${name === "Mockup" ? "mockup" : name}`, `${notes(moment.count)} on ${listed(moment.on)} · round ${moment.round} drawing`];
+      return [`You → ${name.toLowerCase()}`, `${notes(moment.count)} on ${listed(moment.on)} · round ${moment.round} drawing`];
     case "picked":
-      return [name, `you picked ${moment.letter} · ${moment.ended ? "no real screen shown" : "building for real"}`];
+      return [name, moment.ended ? `${moment.letter} picked · no real screen shown` : `building ${moment.letter} into the app`];
     case "built":
-      return [name, `${moment.letter} built into the app`];
+      // Its review's words come with the review (M6): "B built · reviewed by ‹model›: 4 findings, 3 fixed".
+      return [name, `${moment.letter} built`];
     case "stopped":
       return [name, "stopped"];
     case "older":
