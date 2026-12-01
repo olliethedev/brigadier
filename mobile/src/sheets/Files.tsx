@@ -7,20 +7,21 @@
 // its path, a file attached from there, a folder started in or added as a project; each of those signed with no prompt
 // over its path as the Mac resolved it (crates/daemon/src/remote/paths.rs).
 import { useNavigation } from "@react-navigation/native";
+import { SymbolView } from "expo-symbols";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { baseName, buildTree, dirName, type FileList, FILES_WORDS, folderIn, thisMac } from "../../../app/shared/files";
 import { newProjectId } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
-import { ChatCompose, ChevronLeft, ChevronRight, Desktop, DotsHorizontal, Folder, FolderPlus, Paperclip } from "../../../app/ui/src/icons";
 import { FileIcon } from "../../../app/ui/src/icons/file-types";
 import { signed } from "../act/act";
 import { canned, chipInto, forMac, newId } from "../compose/state";
 import { ask } from "../link";
 import { lists } from "../mac/mac";
 import { refusal } from "../powers/powers";
-import { color, radius, space, spacing, text } from "../theme";
+import { color, opacity, radius, space, spacing, text } from "../theme";
 import { FileBody } from "./Changes";
+import { chevron, group, icon } from "./group";
 import { Line, MenuItem, MenuSheet, Sheet, st as sheet } from "./Sheet";
 import { isMac } from "../pair/pair";
 
@@ -42,9 +43,7 @@ export function Files({ id, file: first, mac: folder, onClose }: { id: string; f
         ) : file ? (
           <>
             <Back title={at || "All files"} onPress={() => setFile(null)} />
-            <View style={st.pad}>
-              <FileBody id={id} path={file} />
-            </View>
+            <FileBody id={id} path={file} />
           </>
         ) : (
           <ProjectFiles id={id} at={at} onAt={setAt} onOpen={setFile} onMac={() => setMac("~")} />
@@ -54,22 +53,20 @@ export function Files({ id, file: first, mac: folder, onClose }: { id: string; f
   );
 }
 
-/** The way back, the desktop's "All files" in Changes' bar. */
+/** The way back, iOS's ‹ and where it goes, in blue. */
 export function Back({ title, onPress }: { title: string; onPress: () => void }) {
   return (
-    <View style={st.bar}>
-      <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [st.back, pressed && { backgroundColor: color.fill }]}>
-        <ChevronLeft className="size-icon-xs text-muted-foreground" />
-        <Text style={st.backText} numberOfLines={1}>{title}</Text>
-      </Pressable>
-    </View>
+    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [group.back, pressed && { opacity: opacity.dialogClose }]}>
+      <SymbolView name="chevron.left" size={17} weight="semibold" tintColor={color.link} />
+      <Text style={group.backText} numberOfLines={1}>{title}</Text>
+    </Pressable>
   );
 }
 
 /** A folder's row: its name and a chevron; `onPress` none for one that can't open. */
 export function FolderRow({ name, onPress }: { name: string; onPress?: () => void }) {
   return (
-    <Line icon={<Folder className="size-icon-sm text-muted-foreground" />} end={onPress ? <ChevronRight className="size-icon-sm text-muted-foreground" /> : undefined} onPress={onPress} label={name}>
+    <Line icon={icon("folder", color.link)} end={onPress ? chevron : undefined} onPress={onPress} label={name}>
       <Text style={sheet.lineText} numberOfLines={1}>{name}</Text>
     </Line>
   );
@@ -103,31 +100,36 @@ function ProjectFiles({ id, at, onAt, onOpen, onMac }: { id: string; at: string;
     const timer = setTimeout(() => void run(["source", id, "find", q]).then((reply) => live && setFound(reply.ok ? reply.found : [])), SEARCH_AFTER_MS);
     return () => ((live = false), clearTimeout(timer));
   }, [id, query]);
-  if (list && "error" in list) return <Text accessibilityRole="alert" style={[sheet.error, st.pad]}>{FILES_WORDS.couldntList(list.error)}</Text>;
+  if (list && "error" in list) return <Text accessibilityRole="alert" style={sheet.error}>{FILES_WORDS.couldntList(list.error)}</Text>;
   const tree = list ? buildTree(list, NO_MARKS, {}) : null;
   const folder = tree ? (at ? folderIn(tree.root, at) : tree.root) : null;
   const under = (name: string) => (at ? `${at}/${name}` : name);
   const names = folder ? [...folder.folders.keys()] : [];
   return (
     <>
-      <View style={st.bar}>
-        <TextInput style={st.search} value={query} onChangeText={setQuery} placeholder={FILES_WORDS.filter} accessibilityLabel="Filter files" placeholderTextColor={color.placeholder} clearButtonMode="while-editing" autoCapitalize="none" autoCorrect={false} />
-      </View>
+      <TextInput style={group.field} value={query} onChangeText={setQuery} placeholder={FILES_WORDS.filter} accessibilityLabel="Filter files" placeholderTextColor={color.placeholder} clearButtonMode="while-editing" autoCapitalize="none" autoCorrect={false} />
       {found ? (
-        found.length === 0 ? <Text style={st.empty}>{FILES_WORDS.noMatch}</Text> : found.map((path) => <FileRow key={path} path={path} detail={dirName(path)} onPress={() => onOpen(path)} />)
+        found.length === 0 ? <Text style={group.empty}>{FILES_WORDS.noMatch}</Text> : <View style={group.card}>{found.map((path) => <FileRow key={path} path={path} detail={dirName(path)} onPress={() => onOpen(path)} />)}</View>
       ) : !folder || !list ? null : (
         <>
           {at ? (
             <Back title={dirName(at) || "All files"} onPress={() => onAt(dirName(at))} />
           ) : (
-            <Line icon={<Desktop className="size-icon-sm text-muted-foreground" />} end={<ChevronRight className="size-icon-sm text-muted-foreground" />} onPress={onMac} label={thisMac(isMac())}>
-              <Text style={sheet.lineText}>{thisMac(isMac())}</Text>
-            </Line>
+            <View style={group.card}>
+              <Line icon={icon("desktopcomputer")} end={chevron} onPress={onMac} label={thisMac(isMac())}>
+                <Text style={sheet.lineText}>{thisMac(isMac())}</Text>
+              </Line>
+            </View>
           )}
-          {names.length + folder.files.length === 0 ? <Text style={st.empty}>{FILES_WORDS.none}</Text> : null}
-          {names.sort((a, b) => a.localeCompare(b)).map((name) => <FolderRow key={name} name={name} onPress={() => onAt(under(name))} />)}
-          {[...folder.files].sort((a, b) => baseName(a).localeCompare(baseName(b))).map((path) => <FileRow key={path} path={path} onPress={() => onOpen(path)} />)}
-          {list.truncated ? <Text style={[sheet.note, st.pad]}>{FILES_WORDS.truncated(list.files.length)}</Text> : null}
+          {names.length + folder.files.length === 0 ? (
+            <Text style={group.empty}>{FILES_WORDS.none}</Text>
+          ) : (
+            <View style={group.card}>
+              {names.sort((a, b) => a.localeCompare(b)).map((name) => <FolderRow key={name} name={name} onPress={() => onAt(under(name))} />)}
+              {[...folder.files].sort((a, b) => baseName(a).localeCompare(baseName(b))).map((path) => <FileRow key={path} path={path} onPress={() => onOpen(path)} />)}
+            </View>
+          )}
+          {list.truncated ? <Text style={sheet.note}>{FILES_WORDS.truncated(list.files.length)}</Text> : null}
         </>
       )}
     </>
@@ -186,26 +188,26 @@ function MacFiles({ id, path, onPath, onBack, onDone }: { id: string; path: stri
     return (
       <>
         <Back title="Files" onPress={onBack} />
-        <Text accessibilityRole="alert" style={[sheet.error, st.pad]}>{read.error}</Text>
+        <Text accessibilityRole="alert" style={sheet.error}>{read.error}</Text>
       </>
     );
   }
   return (
     <>
       <Back title={read.up ? baseName(read.up) || "/" : "Files"} onPress={read.up ? () => onPath(read.up!) : onBack} />
-      <Text selectable style={[sheet.note, st.where]}>{read.path}</Text>
-      {error ? <Text accessibilityRole="alert" style={[sheet.error, st.where]}>{error}</Text> : null}
-      {read.entries.length === 0 ? <Text style={st.empty}>{FILES_WORDS.none}</Text> : null}
-      {read.entries.map((entry) =>
+      <Text selectable style={group.heading}>{read.path}</Text>
+      {error ? <Text accessibilityRole="alert" style={sheet.error}>{error}</Text> : null}
+      {read.entries.length === 0 ? <Text style={group.empty}>{FILES_WORDS.none}</Text> : null}
+      {read.entries.length > 0 ? <View style={group.card}>{read.entries.map((entry) =>
         entry.folder ? (
           <Line
             key={entry.path}
-            icon={<Folder className="size-icon-sm text-muted-foreground" />}
+            icon={icon("folder", color.link)}
             onPress={() => onPath(entry.path)}
             label={entry.name}
             end={
               <Pressable accessibilityRole="button" accessibilityLabel="More" onPress={() => (setNext(null), setMenu(entry))} hitSlop={space(2)} style={({ pressed }) => [st.more, pressed && { backgroundColor: color.fill }]}>
-                <DotsHorizontal className="size-icon-sm text-muted-foreground" />
+                {icon("ellipsis")}
               </Pressable>
             }
           >
@@ -214,19 +216,19 @@ function MacFiles({ id, path, onPath, onBack, onDone }: { id: string; path: stri
         ) : (
           <FileRow key={entry.path} path={entry.path} onPress={() => (setNext(null), setMenu(entry))} />
         ),
-      )}
-      {read.truncated ? <Text style={[sheet.note, st.pad]}>Only the first {read.entries.length.toLocaleString()} are listed.</Text> : null}
+      )}</View> : null}
+      {read.truncated ? <Text style={sheet.note}>Only the first {read.entries.length.toLocaleString()} are listed.</Text> : null}
       {menu ? (
         // A pick acts once the menu has gone: iOS shows one at a time.
         <MenuSheet visible={next === null} onClose={() => setMenu(null)} onDismiss={() => (next?.(), setMenu(null))}>
-          <MenuItem icon={<ChatCompose className={ICON} />} title="Add to message" onPress={() => pick(() => mention(menu))} />
+          <MenuItem icon={icon("text.bubble")} title="Add to message" onPress={() => pick(() => mention(menu))} />
           {menu.folder ? (
             <>
-              <MenuItem icon={<ChatCompose className={ICON} />} title="New chat here" onPress={() => pick(() => newChat(menu))} />
-              <MenuItem icon={<FolderPlus className={ICON} />} title="Add as project" onPress={() => pick(() => addProject(menu))} />
+              <MenuItem icon={icon("square.and.pencil")} title="New chat here" onPress={() => pick(() => newChat(menu))} />
+              <MenuItem icon={icon("folder.badge.plus")} title="Add as project" onPress={() => pick(() => addProject(menu))} />
             </>
           ) : (
-            <MenuItem icon={<Paperclip className={ICON} />} title="Attach to message" onPress={() => pick(() => attach(menu))} />
+            <MenuItem icon={icon("paperclip")} title="Attach to message" onPress={() => pick(() => attach(menu))} />
           )}
         </MenuSheet>
       ) : null}
@@ -234,16 +236,8 @@ function MacFiles({ id, path, onPath, onBack, onDone }: { id: string; path: stri
   );
 }
 
-export const st = StyleSheet.create({
-  // The tab's own background, out to the sheet's edges, as Notes'.
-  tab: { marginHorizontal: -space(5), backgroundColor: color.background, minHeight: space(60) },
-  bar: { flexDirection: "row", alignItems: "center", minHeight: spacing.panelHeader, gap: space(1), paddingHorizontal: space(2), borderBottomWidth: 1, borderBottomColor: color.border },
-  search: { ...text.sm, flex: 1, minHeight: spacing.controlSm, borderRadius: radius.control, backgroundColor: color.fill, paddingHorizontal: space(2.5), color: color.foreground },
-  back: { flexDirection: "row", alignItems: "center", height: spacing.controlXs, gap: space(1), paddingHorizontal: space(1.5), borderRadius: radius.control, flexShrink: 1 },
-  backText: { ...text.sm, color: color.mutedForeground, flexShrink: 1 },
-  empty: { ...text.sm, color: color.quietForeground, paddingVertical: space(8), textAlign: "center" },
-  detail: { color: color.mutedForeground },
-  pad: { padding: space(4) },
-  where: { paddingHorizontal: space(4), paddingTop: space(2) },
-  more: { width: spacing.controlSm, height: spacing.controlSm, alignItems: "center", justifyContent: "center", borderRadius: radius.control },
+const st = StyleSheet.create({
+  tab: { gap: 16, minHeight: space(60) },
+  detail: { fontSize: 15, color: color.mutedForeground },
+  more: { width: spacing.controlSm, height: spacing.controlSm, alignItems: "center", justifyContent: "center", borderRadius: radius.capsule },
 });

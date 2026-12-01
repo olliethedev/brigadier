@@ -5,19 +5,20 @@
 // it back to the list; no Open in or diff options.
 // And a file a reply names or Files opens, read whole (FileSheet, FileBody), as the desktop's preview tab.
 import { Fragment, useEffect, useState, useSyncExternalStore } from "react";
-import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { SymbolView } from "expo-symbols";
+import { ActivityIndicator, Animated, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { type CommentRange, newComment } from "../../../app/shared/chips";
 import { failure } from "../../../app/shared/session/run";
 import { branchSince, couldntReadDiff, NO_TURN_WORDS, plural, REVIEW_SCOPES, REVIEW_WORDS } from "../../../app/shared/words";
-import { ChevronDown, ChevronLeft, Dot, Spinner } from "../../../app/ui/src/icons";
 import { FileIcon } from "../../../app/ui/src/icons/file-types";
-import { Spin, usePulse } from "../compose/motion";
+import { usePulse } from "../compose/motion";
 import { forMac } from "../compose/state";
 import { baseName, IMAGE_FILE, macWord } from "../../../app/shared/files";
 import { CodeBlock } from "../thread/Code";
 import { forgetImage, ThreadImage } from "../thread/Image";
-import { color, mono, radius, space, spacing, text, touch } from "../theme";
+import { color, mono, opacity, space, touch } from "../theme";
 import { CommentBox, CommentNote } from "./Comments";
+import { group } from "./group";
 import { MenuSheet, Sheet, st as sheet } from "./Sheet";
 import { Update } from "./Update";
 import { isMac } from "../pair/pair";
@@ -28,8 +29,6 @@ type Review = { files: File[]; insertions: number; deletions: number; base?: str
 type Hunk = { id: string; header: string };
 
 const SCOPES: Scope[] = ["last", "uncommitted", "branch"];
-// The scope menu's trigger, a finger's size round the desktop's h-control-xs.
-const SLOP = (touch - spacing.controlXs) / 2;
 
 /** `file`: one opened from the start (a sample screen). */
 export function Changes({ id, file: opened, onClose }: { id: string; file?: File; onClose: () => void }) {
@@ -60,24 +59,18 @@ export function Changes({ id, file: opened, onClose }: { id: string; file?: File
   }, [id, scope, reads]);
   const label = (value: Scope) => (value === "branch" ? branchSince((scope === "branch" && review?.base) || null) : REVIEW_SCOPES[value]);
   const open = file && review;
-  const brief = review && !review.none && (
-    <View style={st.brief}>
-      <Text style={st.briefText}>{plural(review.files.length, "file")} · <Counts {...review} /></Text>
-    </View>
-  );
+  const brief = review && !review.none && <Text style={group.heading}>{plural(review.files.length, "file")} · <Counts {...review} /></Text>;
   return (
     // One sheet throughout, its file's diff in place of the list: a sheet can't give way to another as it goes.
     <Sheet title="Changes" description={branch ? `On ${branch}` : undefined} onClose={onClose}>
       <Update id={id} onAsked={onClose} onUpdated={() => setReads((n) => n + 1)} />
       <View style={st.tab}>
-        <View style={st.bar}>
-          <Pressable accessibilityRole="button" accessibilityState={{ expanded: open ? undefined : picking }} hitSlop={SLOP} onPress={() => (open ? setFile(null) : setPicking(true))} style={({ pressed }) => [st.trigger, pressed && { backgroundColor: color.fill }]}>
-            {open ? <ChevronLeft className="size-icon-xs text-muted-foreground" /> : null}
-            <Text style={st.triggerText}>{open ? "All files" : label(scope)}</Text>
-            {open ? null : <ChevronDown className="size-icon-xs text-muted-foreground" />}
-          </Pressable>
-        </View>
-        {error ? <Text accessibilityRole="alert" style={[st.error, st.listError]}>{error}</Text> : null}
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: open ? undefined : picking }} onPress={() => (open ? setFile(null) : setPicking(true))} style={({ pressed }) => [group.back, pressed && { opacity: opacity.dialogClose }]}>
+          {open ? <SymbolView name="chevron.left" size={17} weight="semibold" tintColor={color.link} /> : null}
+          <Text style={group.backText}>{open ? "All files" : label(scope)}</Text>
+          {open ? null : <SymbolView name="chevron.down" size={13} weight="semibold" tintColor={color.link} />}
+        </Pressable>
+        {error ? <Text accessibilityRole="alert" style={st.error}>{error}</Text> : null}
         {open ? (
           <>
             {brief}
@@ -86,11 +79,11 @@ export function Changes({ id, file: opened, onClose }: { id: string; file?: File
         ) : !review ? (
           !error && <ListLoading />
         ) : review.none ? (
-          <Text accessibilityRole="summary" style={st.empty}>{NO_TURN_WORDS[review.none as keyof typeof NO_TURN_WORDS] ?? review.none}</Text>
+          <Text accessibilityRole="summary" style={group.empty}>{NO_TURN_WORDS[review.none as keyof typeof NO_TURN_WORDS] ?? review.none}</Text>
         ) : (
           <>
             {brief}
-            {review.files.length === 0 ? <Text style={st.none}>{REVIEW_WORDS.noChanges}</Text> : review.files.map((each) => <FileHeader key={each.path} file={each} open={false} onPress={() => setFile(each)} />)}
+            {review.files.length === 0 ? <Text style={group.empty}>{REVIEW_WORDS.noChanges}</Text> : <View style={group.card}>{review.files.map((each) => <FileHeader key={each.path} file={each} open={false} onPress={() => setFile(each)} />)}</View>}
           </>
         )}
       </View>
@@ -99,7 +92,7 @@ export function Changes({ id, file: opened, onClose }: { id: string; file?: File
           {SCOPES.map((value) => (
             <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: scope === value }} onPress={() => (setPicking(false), setScope(value))} style={({ pressed }) => [sheet.item, pressed && { backgroundColor: color.fill }]}>
               <Text style={sheet.itemText} numberOfLines={1}>{label(value)}</Text>
-              {scope === value ? <Dot className="size-icon-md text-foreground" /> : null}
+              {scope === value ? <SymbolView name="checkmark" size={17} weight="semibold" tintColor={color.link} /> : null}
             </Pressable>
           ))}
         </MenuSheet>
@@ -118,13 +111,13 @@ function Counts({ insertions, deletions }: { insertions: number; deletions: numb
   );
 }
 
-/** A file's header, as FileSection's: its icon, path and counts; the click opens or folds its diff. */
+/** A file's header, as FileSection's: its icon, path and counts; the click opens or folds its diff. A row of iOS's list. */
 function FileHeader({ file, open, onPress }: { file: File; open: boolean; onPress: () => void }) {
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={onPress} style={({ pressed }) => [st.file, pressed && { backgroundColor: color.fill }]}>
       <FileIcon name={file.path} />
       <Text style={st.path} numberOfLines={1}>{file.from ? `${file.from} → ${file.path}` : file.path}</Text>
-      {file.binary ? <Text style={st.binary}>{REVIEW_WORDS.binary}</Text> : <Counts {...file} />}
+      <Text style={group.detail}>{file.binary ? REVIEW_WORDS.binary : <Counts {...file} />}</Text>
     </Pressable>
   );
 }
@@ -153,15 +146,17 @@ function FileView({ id, scope, review, file, onBack }: { id: string; scope: Scop
   }, []);
   return (
     <>
-      <FileHeader file={file} open onPress={onBack} />
+      <View style={group.card}>
+        <FileHeader file={file} open onPress={onBack} />
+      </View>
       {file.binary ? (
         <Text style={st.muted}>{REVIEW_WORDS.binaryFile}</Text>
       ) : error ? (
         <Text accessibilityRole="alert" style={[st.muted, st.error]}>{couldntReadDiff(error)}</Text>
       ) : !contents ? (
-        <View style={[st.muted, st.row]}>
-          <Spin><Spinner className="size-icon-sm text-muted-foreground" /></Spin>
-          <Text style={st.mutedText}>{REVIEW_WORDS.loading}</Text>
+        <View style={st.row}>
+          <ActivityIndicator color={color.mutedForeground} />
+          <Text style={group.detail}>{REVIEW_WORDS.loading}</Text>
         </View>
       ) : contents.hunks.length === 0 ? (
         <Text style={st.muted}>{REVIEW_WORDS.noContentChanges}</Text>
@@ -204,7 +199,7 @@ export function FileBody({ id, path, shut }: { id: string; path: string; shut?: 
   ) : got ? (
     <Text accessibilityRole="alert" style={st.error}>{got.error}</Text>
   ) : (
-    <Spin><Spinner className="size-icon-sm text-muted-foreground" /></Spin>
+    <ActivityIndicator color={color.mutedForeground} />
   );
 }
 
@@ -261,7 +256,7 @@ function Diff({ id, path, before, after, hunks }: { id: string; path: string; be
   if (total > shown) lines.push({ gap: total - shown });
   const digits = String(Math.max(old.length, now.length)).length;
   return (
-    <ScrollView horizontal contentContainerStyle={st.diffScroll} keyboardShouldPersistTaps="handled">
+    <ScrollView horizontal style={st.surface} contentContainerStyle={st.diffScroll} keyboardShouldPersistTaps="handled">
       <View style={st.diff}>
         {lines.map((each, at) => {
           if ("gap" in each) {
@@ -295,37 +290,28 @@ function Diff({ id, path, before, after, hunks }: { id: string; path: string; be
 const COMMENT_HINT = "Comment on this line, or take it into the comment open";
 
 const st = StyleSheet.create({
-  // The tab's own background, out to the sheet's edges.
-  tab: { marginHorizontal: -space(5), backgroundColor: color.background },
-  bar: { flexDirection: "row", alignItems: "center", height: spacing.panelHeader, gap: space(1), paddingHorizontal: space(2), borderBottomWidth: 1, borderBottomColor: color.border },
-  trigger: { flexDirection: "row", alignItems: "center", height: spacing.controlXs, gap: space(1), paddingHorizontal: space(1.5), borderRadius: radius.control },
-  triggerText: { ...text.sm, color: color.mutedForeground },
-  error: { ...text.sm, lineHeight: space(5.25), color: color.destructive },
-  image: { width: "100%", aspectRatio: 4 / 3, borderRadius: radius.surface },
-  listError: { paddingHorizontal: space(4), paddingVertical: space(3) },
-  empty: { ...text.sm, color: color.quietForeground, paddingVertical: space(8), textAlign: "center" },
-  brief: { gap: space(1), paddingHorizontal: space(3), paddingVertical: space(2.5), borderBottomWidth: 1, borderBottomColor: color.divider, backgroundColor: color.fillFaint },
-  briefText: { ...text.xs, color: color.mutedForeground },
-  none: { ...text.sm, color: color.mutedForeground, padding: space(4) },
-  counts: { ...text.xs, fontFamily: mono, fontVariant: ["tabular-nums"], flexShrink: 0 },
-  // A finger's height, past the desktop's h-control-lg.
-  file: { flexDirection: "row", alignItems: "center", minHeight: touch, gap: space(2), paddingHorizontal: space(3), borderBottomWidth: 1, borderBottomColor: color.border, backgroundColor: color.background },
-  path: { ...text.sm, color: color.foreground, flexShrink: 1 },
-  binary: { ...text.xs, color: color.mutedForeground },
-  loading: { gap: space(3), padding: space(3) },
-  skeleton: { height: spacing.controlXs, width: "50%", borderRadius: radius.control, backgroundColor: color.muted },
-  muted: { ...text.sm, color: color.mutedForeground, paddingHorizontal: space(3), paddingVertical: space(2) },
+  tab: { gap: 16 },
+  error: { fontSize: 15, color: color.destructive },
+  image: { width: "100%", aspectRatio: 4 / 3, borderRadius: 12 },
+  // Its size from where it sits: the brief's 13, a row's 15.
+  counts: { fontFamily: mono, fontVariant: ["tabular-nums"], flexShrink: 0 },
+  file: { flexDirection: "row", alignItems: "center", minHeight: touch, gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
+  path: { fontSize: 17, color: color.foreground, flexShrink: 1, flexGrow: 1 },
+  loading: { gap: space(3) },
+  skeleton: { height: touch, borderRadius: 12, backgroundColor: color.fill },
+  muted: { fontSize: 15, color: color.mutedForeground },
   row: { flexDirection: "row", alignItems: "center", gap: space(2) },
-  mutedText: { ...text.sm, color: color.mutedForeground },
+  // The diff on a rounded dark card of its own.
+  surface: { borderRadius: 12, backgroundColor: color.background },
   diffScroll: { flexGrow: 1 },
   diff: { flexGrow: 1, paddingVertical: space(2) },
-  separator: { justifyContent: "center", height: space(8), marginVertical: space(2), paddingHorizontal: space(2), backgroundColor: color.fillSubtle },
-  separatorText: { ...text.xs, color: color.mutedForeground },
+  separator: { justifyContent: "center", height: space(8), marginVertical: space(2), paddingHorizontal: space(4), backgroundColor: color.fillSubtle },
+  separatorText: { fontSize: 13, color: color.mutedForeground },
   line: { flexDirection: "row" },
   indicator: { position: "absolute", left: 0, top: 0, bottom: 0, width: space(1) },
-  code: { ...text.diff, fontFamily: mono },
+  code: { fontSize: 13, lineHeight: 20, fontFamily: mono },
   number: { color: color.mutedForeground, paddingStart: space(4), paddingEnd: space(2) },
-  content: { color: color.foreground, paddingEnd: space(3) },
+  content: { color: color.foreground, paddingEnd: space(4) },
 });
 
 /** A hunk's lines kept, removed or added: the longest run its two sides share, as git cut it from the same two. */

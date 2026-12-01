@@ -1,13 +1,13 @@
 // The base behind its upstream, as the desktop's card (panel/card.tsx) [D6, D10]: "main is 3 behind origin/main" with
 // Update, "Updating main…" while it runs, then why it didn't rebase, with Ask the agent; Rust's refusal with Try again.
 import { useEffect, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { SymbolView } from "expo-symbols";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { askAgentText, askAgentWords, behindLine, type Freshness, UNREBASED, type Unrebased } from "../../../app/shared/update";
-import { Spinner, Warning } from "../../../app/ui/src/icons";
-import { Spin } from "../compose/motion";
 import { forMac } from "../compose/state";
 import { refusal } from "../powers/powers";
 import { color } from "../theme";
+import { group } from "./group";
 import { Line, st } from "./Sheet";
 
 type Updated = { base: string; why: Unrebased | null } | { base: string; error: string };
@@ -38,15 +38,15 @@ export function Update({ id, onAsked, onUpdated }: { id: string; onAsked: () => 
       <Text style={st.link}>{title}</Text>
     </Pressable>
   );
-  const warn = <Warning className="size-icon-sm text-warning" />;
+  const warn = <SymbolView name="exclamationmark.triangle" size={17} tintColor={color.warning} />;
   const why = updated && "why" in updated && updated.why ? { why: updated.why, base: updated.base } : null;
   const error = updated && "error" in updated ? updated.error : null;
   // Nothing to say: no row, so the sheet's gap isn't taken.
   if (!(fresh?.behind && fresh.upstream) && !why && !error && !unread) return null;
   return (
-    <View>
+    <View style={group.card}>
       {fresh?.behind && fresh.upstream ? (
-        <Line icon={updating ? <Spin><Spinner className="size-icon-xs text-muted-foreground" /></Spin> : null} end={updating ? null : link("Update", update)}>
+        <Line icon={updating ? <ActivityIndicator size="small" color={color.mutedForeground} /> : null} end={updating ? null : link("Update", update)}>
           <Text style={st.muted} numberOfLines={1}>{behindLine(fresh, updating)}</Text>
         </Line>
       ) : null}

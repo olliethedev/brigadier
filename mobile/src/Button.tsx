@@ -15,6 +15,8 @@ const VARIANTS = {
   destructive: { backgroundColor: color.destructiveFill, color: color.primary, pressed: color.destructiveFillHover },
   soft: { backgroundColor: color.fillSubtle, color: color.foreground, pressed: color.fillHover },
   "link-blue": { backgroundColor: undefined, color: color.link, pressed: undefined },
+  // The phone's own: iOS's grey capsule with red words, for a sheet's action that ends or removes something.
+  "secondary-destructive": { backgroundColor: color.muted, color: color.destructive, pressed: color.popover },
 };
 
 // The desktop's SIZES as minimums: capsules control-md and control-sm tall, inline words with no box; Larger Text grows them.
@@ -23,6 +25,8 @@ const SIZES = {
   sm: { minHeight: spacing.controlSm, paddingHorizontal: space(2.5), gap: space(1), borderRadius: radius.capsule },
   // h-auto: one line of its text-xs.
   inline: { minHeight: text.xs.lineHeight ?? text.xs.fontSize, gap: space(1) },
+  // The phone's own: an iOS sheet's capsule, a finger tall, its words 17 semibold.
+  lg: { minHeight: touch, paddingHorizontal: space(5), gap: space(2), borderRadius: radius.capsule },
 };
 
 /**
@@ -33,7 +37,7 @@ export function DialogButton({ title, variant = "default", size = "md", disabled
   const look = VARIANTS[variant];
   const box = SIZES[size];
   const off = disabled || busy;
-  const type = size === "inline" ? styles.xs : variant === "soft" ? styles.soft : styles.sm;
+  const type = size === "lg" ? styles.lg : size === "inline" ? styles.xs : variant === "soft" ? styles.soft : styles.sm;
   return (
     <Pressable
       accessibilityRole="button"
@@ -91,6 +95,7 @@ export function CopyButton({ text: words, copied: said, size }: { text: string; 
 const styles = StyleSheet.create({
   button: { flexDirection: "row", alignItems: "center", justifyContent: "center" },
   sm: { ...text.sm, fontWeight: fontWeight.medium },
+  lg: { fontSize: 17, fontWeight: fontWeight.semibold },
   soft: { ...text.label, fontWeight: fontWeight.normal },
   xs: { ...text.xs, fontWeight: fontWeight.medium },
 });
