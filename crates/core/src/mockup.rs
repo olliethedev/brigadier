@@ -185,10 +185,17 @@ pub struct Pick {
     pub at: u64,
 }
 
+/// The review of the wired-in pick, as its worker's review moves [mockup-rebuild D16 flow 35]:
+/// `state` deciding (rule A's quick look), reviewing, fixing (its author's fix turn), done,
+/// skipped (rule A found none needed, `why`) or off (it couldn't run or finish, `why`).
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
 pub struct Review {
     pub state: String,
+    /// The reviewer's model, as its chip names it.
     pub reviewer: Option<String>,
+    /// The reviewer's session: its browser tab is the Review sub-tab's, never the strip's.
+    pub by: Option<String>,
+    pub why: Option<String>,
     /// The reviewer's own page, its Review sub-tab's, which the user can take and give back as
     /// an agent's browser tab [mockup-rebuild D23].
     pub page: Option<ReviewPage>,
@@ -198,6 +205,24 @@ pub struct Review {
     pub fixed: usize,
     #[serde(default)]
     pub rejected: usize,
+    /// Each finding as its author triaged it.
+    #[serde(default)]
+    pub items: Vec<Finding>,
+}
+
+impl Review {
+    /// It still runs: deciding, reviewing or being fixed.
+    pub fn running(&self) -> bool {
+        matches!(self.state.as_str(), "deciding" | "reviewing" | "fixing")
+    }
+}
+
+/// One finding, fixed or rejected with its reason.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct Finding {
+    pub text: String,
+    pub fixed: bool,
+    pub why: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -351,6 +376,7 @@ impl Mockup {
                     .any(|v| v.url.is_some() || v.shot.is_some())
             });
         self.status = match &self.pick {
+            Some(_) if self.review.as_ref().is_some_and(Review::running) => Status::Reviewing,
             Some(_) if self.real.is_some() => Status::Built {
                 real: self.real.clone(),
             },

@@ -79,7 +79,9 @@ pub(crate) fn marked(data: &Path, plan: &Plan, rid: &str) {
 }
 
 fn save(data: &Path, id: &str, l: &Link) -> io::Result<()> {
-    write_json(&core::session_dir(data, id).join("worker.json"), l)
+    write_json(&core::session_dir(data, id).join("worker.json"), l)?;
+    crate::relay::mockup::mirror(data, id, l);
+    Ok(())
 }
 
 /// Held while a review moves on, across the daemon's pass and a parent's `wait`.
@@ -130,6 +132,7 @@ pub(super) fn holds(
 ) -> Option<&'static str> {
     let on = how == "finished" && routing::review_on(data);
     if l.review.is_null() && !on {
+        crate::relay::mockup::unswitched(data, wid, l, how);
         return Some(how);
     }
     let _one = lock(data).ok()?;
@@ -211,6 +214,8 @@ pub(super) fn holds(
                 line += &format!("; the fix turn {}", word(how));
             }
             (l.review["state"], l.review["line"]) = ("done".into(), line.into());
+            (l.review["fixed"], l.review["rejected"], l.review["said"]) =
+                (fixed.into(), rejected.into(), cut(said, 8 << 10).into());
             (l.review["head"], l.review["at"]) = task::heads(data, wid);
             note(
                 data,
@@ -423,9 +428,10 @@ fn act(data: &Path, l: &Link, wid: &str, turn: &str, how: &str) -> Option<String
             (None, _, None) => off(data, &mut a, of, "the reviewer ended without a message"),
             (None, _, Some(said)) => {
                 let text = format!(
-                    "{}\n\nAbove are the findings {}, a reviewer, made reviewing your work adversarially. Fix the valid ones, commit, and merge as before; for each one you reject, give the reason. Don't reply to it: your last message goes to your parent. End it with one line: `Fixed: N, rejected: M`.",
+                    "{}\n\nAbove are the findings {}, a reviewer, made reviewing your work adversarially. Fix the valid ones, commit, and merge as before; for each one you reject, give the reason. Don't reply to it: your last message goes to your parent.{} End it with one line: `Fixed: N, rejected: M`.",
                     cut(said, 15 << 10),
-                    model.as_str().unwrap_or("another model")
+                    model.as_str().unwrap_or("another model"),
+                    crate::relay::mockup::triage_line(&a)
                 );
                 // Saved first: a send a restart cuts short is found by the reviewer's record.
                 a.review["state"] = "sending".into();

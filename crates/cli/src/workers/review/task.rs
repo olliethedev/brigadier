@@ -50,7 +50,17 @@ pub(super) fn spans(data: &Path, wid: &str, since: &Value) -> Vec<Span> {
 /// [beat-competitors D35, D46, D56]; commits git can't read are reviewed.
 pub(super) fn needs(data: &Path, wid: &str, turn: &str, spans: &[Span], f: &Fold) -> Need {
     let read: Option<Vec<_>> = (spans.iter())
-        .map(|s| core::git::needs::span(&s.repo, &s.at, &s.base, &s.head))
+        .map(|s| {
+            let mut read = core::git::needs::span(&s.repo, &s.at, &s.base, &s.head)?;
+            // A mockup's rounds drew fixture pages: only the real code wired in counts [mockup-rebuild D16 flow 34].
+            let fixtures = crate::relay::mockup::fixtures(data, wid, &s.at, &s.base);
+            let real = |p: &str| !fixtures.iter().any(|f| f == p);
+            read.files
+                .retain(|f| real(f["path"].as_str().unwrap_or("")));
+            (read.commits.iter_mut()).for_each(|c| c.retain(|p| real(p)));
+            read.commits.retain(|c| !c.is_empty());
+            Some(read)
+        })
         .collect();
     let Some(read) = read else {
         return Need::Review("its commits couldn't be read".into());
@@ -236,10 +246,11 @@ pub(crate) fn plan(
         true => asked_since(data, of, &l, l.review["asked"].as_u64()),
     };
     let brief = format!(
-        "Adversarial review of {} ({of}). Its task, as it was given:\n{}{since}\n\n{}{given}\n\n{BRIEF}",
+        "Adversarial review of {} ({of}). Its task, as it was given:\n{}{since}\n\n{}{given}{}\n\n{BRIEF}",
         l.title,
         l.brief.trim_end(),
-        work.trim_end()
+        work.trim_end(),
+        crate::relay::mockup::brief_line(data, of)
     );
     let authors = match core::load(data, of) {
         Ok(spec) => authors(&spec),

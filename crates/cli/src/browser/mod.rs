@@ -30,6 +30,9 @@ pub(crate) fn hold_profile(data: &Path, id: &str) -> io::Result<fs::File> {
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     // The agents' side: the page's answer to a call, and the user's takeover and Continue (hub.rs).
     if args.get(1).is_some_and(|a| a == "answer") || args.get(2).is_some_and(|a| a == "paused") {
+        if let [_, session, _, tab, paused, ..] = args {
+            crate::relay::mockup::taken(data, session, tab, paused == "true");
+        }
         return hub::run(args);
     }
     for flag in ["--profile", "--tab", "--hue"] {

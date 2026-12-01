@@ -436,7 +436,7 @@ pub(super) fn pick(data: &Path, wid: &str, letter: &str, notes: &Value) -> io::R
         (
             wid.to_string(),
             format!(
-                "{picked}. Wire {keep}, and delete the other variants' fixture code from your branch; keep {letter}'s own fixture page working at its address, for the compare. Once the real screen works in the dev server, report its address with `brigadier mockup --real <url>`. {merge}{with}"
+                "{picked}. Wire {keep}, and delete the other variants' fixture code from your branch; keep {letter}'s own fixture page working at its address, for the compare while you build. Once the real screen works in the dev server, report its address with `brigadier mockup --real <url>`, then delete every fixture page and its code, {letter}'s too, so none reaches the app. {merge}{with}"
             ),
         )
     };

@@ -183,6 +183,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     if op == "take" {
         return home::take(data, id, arg(args, 3)?, &args[4..]);
     }
+    if op == "drive" {
+        crate::relay::mockup::drove(data, &args[3..]);
+    }
     let _one = lock(data, id)?;
     let home = is_home(id);
     if !home {
