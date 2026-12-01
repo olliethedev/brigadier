@@ -218,12 +218,20 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
         let _ = owner::call(data, &l.parent, json!({"op": "note", "data": note}));
     }
     let asked = m.rounds[round - 1].asked;
+    let id = format!("{PICK}{me}-{round}");
+    // Its card still up: drawn again over its row with the variants drawn now, one back from Ask
+    // again say, so the card offers what the tab does.
+    let redraw = asked == Some(true)
+        && !again
+        && (m.cards.iter()).any(|c| c.id == id && c.answered.is_none());
     // A round from before `asked` was kept had its card go with its notice.
-    if asked == Some(true) || (asked.is_none() && matches!(new, Ok(false))) {
+    if !redraw && (asked == Some(true) || (asked.is_none() && matches!(new, Ok(false)))) {
         m.rounds[round - 1].asked = Some(true);
         return;
     }
-    m.rounds[round - 1].asked = Some(false);
+    if !redraw {
+        m.rounds[round - 1].asked = Some(false);
+    }
     // A variant that failed for good isn't offered; each one's picture is Brigadier's.
     let options: Vec<Value> = (m.rounds[round - 1].variants.iter())
         .filter(|v| v.drawn())
@@ -248,11 +256,13 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
         round + 1
     );
     let item = json!({"text": what, "options": options, "multiSelect": false});
-    let id = format!("{PICK}{me}-{round}");
     // `mockup`: the card opens its tab, and shows each variant's picture as it is now.
     let request = json!({"id": id, "title": format!("{title} · round {round} is ready"), "items": [item], "held": true,
         "mockup": {"worker": me, "round": round, "title": title}});
-    let note = json!({"event": "mockup", "phase": "asked", "id": id, "request": request});
+    let mut note = json!({"event": "mockup", "phase": "asked", "id": id, "request": request});
+    if redraw {
+        note["replaces"] = id.clone().into();
+    }
     // The host answers a note it couldn't log with ok false, not an error.
     let post = || {
         owner::call(data, &l.parent, json!({"op": "note", "data": note}))
@@ -266,7 +276,7 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
         Err(e) => e.kind() == io::ErrorKind::NotFound,
         Ok(s) if gone(&s) => true,
         // A repeat try never starts the lead's host, so a host that won't come up isn't respawned.
-        Ok(s) if again => lock_held(&s.dir.join("owner.lock")) && post(),
+        Ok(s) if again || redraw => lock_held(&s.dir.join("owner.lock")) && post(),
         Ok(s) => owner::ensure(data, &s).is_ok() && post(),
     };
     if done {

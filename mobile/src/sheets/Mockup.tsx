@@ -35,7 +35,9 @@ export function Mockup({ worker, onClose }: { worker: string; onClose: () => voi
               <View key={variant.letter} style={css.variant}>
                 <Text style={st.heading}>{`${variant.letter}${variant.name ? ` · ${variant.name}` : ""}${picked ? " · Picked" : ""}`}</Text>
                 {variant.why ? <Text style={st.muted}>{variant.why}</Text> : null}
-                {at ? <ThreadImage owner={at[1]} attachment={at[2]} rev={shot ?? ""} label={`${variant.letter} ${variant.name}`} style={css.shot} whole /> : <Text style={st.note}>{variant.state === "failed" ? `Failed Brigadier’s check: ${variant.checked?.errors[0] ?? "it didn’t load"}` : variant.state === "ready" ? `No picture: it shows on your ${macWord(isMac())}.` : variant.pending ? "Checking…" : "Drawing…"}</Text>}
+                {at ? <ThreadImage owner={at[1]} attachment={at[2]} rev={shot ?? ""} label={`${variant.letter} ${variant.name}`} style={css.shot} whole /> : null}
+                {/* A failed check says so under its picture too, as the desktop's frame does. */}
+                {!at || variant.state === "failed" ? <Text style={st.note}>{variant.state === "failed" ? `Failed Brigadier’s check: ${variant.checked?.errors[0] ?? "it didn’t load"}` : variant.state === "ready" ? `No picture: it shows on your ${macWord(isMac())}.` : variant.pending ? "Checking…" : "Drawing…"}</Text> : null}
               </View>
             );
           })}

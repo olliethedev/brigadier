@@ -253,10 +253,10 @@ export function MockupView({
   const columns =
     mockup.real && pickedVariant
       ? [
-          ...(compare !== "real" ? [{ variant: pickedVariant, label: `${picked} · Mockup`, why: `Round ${pickedRound} fixture` }] : []),
-          ...(compare !== "mockup" ? [{ variant: { letter: "Real", name: "Real", url: mockup.real }, label: `${picked} · Real`, why: mockup.real.replace(/^https?:\/\//, "") }] : []),
+          ...(compare !== "real" ? [{ variant: pickedVariant, label: `${picked} · Mockup`, why: `Round ${pickedRound} fixture`, n: pickedRound }] : []),
+          ...(compare !== "mockup" ? [{ variant: { letter: "Real", name: "Real", url: mockup.real, state: "ready" as const }, label: `${picked} · Real`, why: mockup.real.replace(/^https?:\/\//, ""), n: 0 }] : []),
         ]
-      : shown.map((v) => ({ variant: v, label: v.name ? `${v.letter} · ${v.name}` : v.letter, why: v.why }));
+      : shown.map((v) => ({ variant: v, label: v.name ? `${v.letter} · ${v.name}` : v.letter, why: v.why, n: shownRound + 1 }));
   return (
     <section data-slot="mockup" aria-label={`Mockup: ${mockup.title}`} className="flex min-h-0 flex-1 flex-col bg-mockup-stage">
       <header className="flex h-panel-header shrink-0 items-center gap-2 border-b border-divider bg-background px-3 text-sm">
@@ -303,7 +303,7 @@ export function MockupView({
         onPointerDownCapture={startPan}
       >
         <div data-slot="mockup-canvas" className="mockup-canvas flex size-full gap-2.5 p-2.5" data-pan-x={camera.x} data-pan-y={camera.y} data-scale={camera.s}>
-        {columns.map(({ variant, label, why }) => (
+        {columns.map(({ variant, label, why, n }) => (
           <VariantColumn
             // A new page or round starts the frame afresh, its screenshot fallback off.
             key={`${shownRound}:${variant.letter}:${variant.url ?? variant.shot ?? ""}`}
@@ -313,7 +313,7 @@ export function MockupView({
             drawing={variant.state === "drawing"}
             load={loads[variant.letter]}
             zoom={zoom}
-            page={page}
+            page={(key, url, zoom) => page(key, url, zoom, n)}
             notes={mockup.real ? [] : pins}
             pointing={takes && mode === "point"}
             onNotes={takes && !older && send !== "sending" ? changePins : undefined}

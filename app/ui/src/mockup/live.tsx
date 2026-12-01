@@ -148,9 +148,8 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
       return load ? { ...rest, [key]: load } : rest;
     });
   // A variant's frame loaded or failed, into its record's `live`, apart from its check [flow 18].
-  const frameState = (key: string, url: string, load: Load | null, error?: string | null) => {
+  const frameState = (key: string, n: number, load: Load | null, error?: string | null) => {
     if (load === "loading" || !mockup) return;
-    const n = mockup.rounds.findLastIndex((r) => r.variants.some((v) => v.letter === key && v.url === url)) + 1;
     if (n) void daemonRun(["mockup", worker, "frame", String(n), key, load ?? "loaded", load ? "It didn’t load in its frame." : (error ?? "")]);
   };
   const actions: MockupActions = {
@@ -211,8 +210,8 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
       active={active}
       loads={loads}
       actions={actions}
-      page={(key, url, zoom) => (
-        <LivePage key={`${key}-${url}-${tries[key] ?? 0}`} owner={owner} tab={tab.id} url={url} zoom={zoom} active={active} onLoad={(load, error) => (loaded(key)(load), frameState(key, url, load, error))} />
+      page={(key, url, zoom, n = 0) => (
+        <LivePage key={`${key}-${url}-${tries[key] ?? 0}`} owner={owner} tab={tab.id} url={url} zoom={zoom} active={active} onLoad={(load, error) => (loaded(key)(load), frameState(key, n, load, error))} />
       )}
     />
   );

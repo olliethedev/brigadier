@@ -15,7 +15,8 @@ import { PinLayer } from "./pins";
 export type Zoom = "fit" | number;
 
 /** Draws a variant's live page at `url`, or the real screen's (`key` "real"). */
-export type PageOf = (key: string, url: string, zoom: Zoom) => ReactNode;
+/** `round`: the round the column shows, 1-based; 0 for none of the record's (the real screen). */
+export type PageOf = (key: string, url: string, zoom: Zoom, round?: number) => ReactNode;
 
 /** The center of an empty or busy frame. */
 const MIDDLE = "flex size-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground";

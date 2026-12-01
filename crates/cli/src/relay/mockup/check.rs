@@ -6,10 +6,11 @@
 use super::tab::none;
 use super::*;
 use brigadier_core::mockup::{Checked, FIXES, Live};
-use std::collections::HashSet;
+use std::collections::HashMap;
 
-/// The checks under way, `<wid>/<round>/<letter>`, so a pass doesn't start one twice.
-static CHECKING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
+/// The checks under way, `<wid>/<round>/<letter>`, so a pass doesn't start one twice; true once
+/// the variant was reported again meanwhile, so the check loads it again before it counts.
+static CHECKING: LazyLock<Mutex<HashMap<String, bool>>> = LazyLock::new(Mutex::default);
 
 /// The app's answer for `url`: whether it drew, its errors, and its picture's PNG; None when no
 /// window of the app can check it now.
@@ -29,11 +30,20 @@ fn load(url: &str) -> Option<(bool, Vec<String>, Option<Vec<u8>>)> {
 /// the words for the worker back, None when it wasn't checked (no window, or reported again since).
 pub(super) fn run(data: &Path, wid: &str, n: usize, letter: &str, url: &str) -> Option<String> {
     let key = format!("{wid}/{n}/{letter}");
-    if !CHECKING.lock().unwrap().insert(key.clone()) {
+    if let Some(again) = CHECKING.lock().unwrap().get_mut(&key) {
+        *again = true;
         return None;
     }
-    let found = load(url);
-    CHECKING.lock().unwrap().remove(&key);
+    CHECKING.lock().unwrap().insert(key.clone(), false);
+    let found = loop {
+        let found = load(url);
+        let mut checking = CHECKING.lock().unwrap();
+        if !checking.get(&key).copied().unwrap_or(false) {
+            checking.remove(&key);
+            break found;
+        }
+        checking.insert(key.clone(), false);
+    };
     let (ok, errors, png) = found?;
     let shot = png.and_then(|png| keep_png(data, wid, &format!("check-{n}"), letter, &png).ok());
     let _one = WRITING.lock().unwrap();
@@ -84,7 +94,7 @@ pub(super) fn due(data: &Path, wid: &str, m: &Mockup) {
         let (Some(url), key) = (v.url.clone(), format!("{wid}/{n}/{}", v.letter)) else {
             continue;
         };
-        if CHECKING.lock().unwrap().contains(&key) {
+        if CHECKING.lock().unwrap().contains_key(&key) {
             continue;
         }
         let (data, wid, letter) = (data.to_path_buf(), wid.to_string(), v.letter.clone());
@@ -98,7 +108,7 @@ pub(super) fn due(data: &Path, wid: &str, m: &Mockup) {
                     "mockup-check-{n}-{letter}-{}",
                     brigadier_frames::log::now_ms()
                 );
-                crate::control::tell(&data, &wid, &cid, &format!("[mockup] {text}"), true);
+                tell(&data, &wid, &cid, &format!("[mockup] {text}"));
             }
         });
     }
@@ -158,12 +168,11 @@ pub(super) fn op(data: &Path, wid: &str, args: &[String]) -> io::Result<Value> {
                 let text = format!(
                     "[mockup] Variant {letter} of round {n} logs an error in the user's frame at {url}: {e}. Fix it; the user sees the page as it is."
                 );
-                crate::control::tell(
+                tell(
                     data,
                     wid,
                     &format!("mockup-console-{n}-{letter}-{at}"),
                     &text,
-                    true,
                 );
             }
         }
@@ -205,12 +214,13 @@ fn recheck(data: &Path, wid: &str, n: usize, letter: &str, url: &str) {
             "[mockup] Variant {letter} of round {n} no longer loads for the user at {url}: {}. Get it loading again (its dev server, most likely); the user's Retry checks it again.",
             errors.join("; ")
         );
-        crate::control::tell(
-            data,
-            wid,
-            &format!("mockup-live-{n}-{letter}-{at}"),
-            &text,
-            true,
-        );
+        tell(data, wid, &format!("mockup-live-{n}-{letter}-{at}"), &text);
     }
+}
+
+/// Brigadier's own word on a check to worker `wid`: into its turn, or a turn of its own, but never
+/// waking a worker the user stopped; the record keeps the error for its next turn and the tab.
+fn tell(data: &Path, wid: &str, cid: &str, text: &str) {
+    let stopped = crate::queue::held_still(&core::session_dir(data, wid)).unwrap_or(false);
+    crate::control::tell(data, wid, cid, text, !stopped);
 }

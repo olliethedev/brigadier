@@ -90,7 +90,10 @@ impl Fold {
                 // A pick (`mockup` set) is no turn's: no call waits on it, only an offer's [C78].
                 let turn = (self.turns.first()).filter(|_| item["request"]["mockup"].is_null());
                 let turn = turn.map(|t| t.id.clone());
-                self.mockups.cards.push((id, turn.unwrap_or_default()));
+                // A pick card drawn again over its row is still the one card.
+                if !self.mockups.cards.iter().any(|c| c.0 == id) {
+                    self.mockups.cards.push((id, turn.unwrap_or_default()));
+                }
             }
             Some("answered") => {
                 if (self.mockups.cards.iter()).any(|c| c.0 == id && c.1.is_empty()) {
