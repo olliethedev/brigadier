@@ -212,6 +212,11 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
         l.title
     );
     let new = workers::told_notice(data, &l.parent, me, &format!("mockup-ready-{round}"), &text);
+    // A later round's ready gets its own row under its notes' row; round 1's is its start row [D560].
+    if round > 1 && matches!(new, Ok(true)) {
+        let note = json!({"event": "mockup", "phase": "ready", "id": me, "count": m.count, "ready": round});
+        let _ = owner::call(data, &l.parent, json!({"op": "note", "data": note}));
+    }
     let asked = m.rounds[round - 1].asked;
     // A round from before `asked` was kept had its card go with its notice.
     if asked == Some(true) || (asked.is_none() && matches!(new, Ok(false))) {

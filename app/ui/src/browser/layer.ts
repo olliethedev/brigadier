@@ -67,6 +67,7 @@ export type BrowserEvent =
   | { type: "favicon"; url: string; dataUrl: string }
   | { type: "blocked"; url: string }
   | { type: "failed"; url: string }
+  | { type: "console"; message: string }
   | { type: "escape" }
   | { type: "popup"; id: string; url: string }
   | { type: "closed" }
@@ -303,6 +304,10 @@ function listen(page: Page): void {
   on<{ errorCode: number; validatedURL: string; isMainFrame: boolean }>("did-fail-load", ({ errorCode, validatedURL, isMainFrame }) => {
     // -3 is an aborted load, which a newer navigation or the Stop button causes.
     if (isMainFrame && errorCode !== -3) emit({ type: /^https?:/.test(validatedURL) ? "failed" : "blocked", url: validatedURL });
+  });
+  // The page's own errors (level 3): a mockup's frame tells its worker [flow 18].
+  on<{ level: number; message: string; sourceId: string; line: number }>("console-message", ({ level, message, sourceId, line }) => {
+    if (level === 3) emit({ type: "console", message: `${message} (${sourceId}:${line})` });
   });
   on("close", () => emit({ type: "closed" }));
   on<{ result: { activeMatchOrdinal: number; matches: number; finalUpdate: boolean } }>("found-in-page", ({ result }) => {

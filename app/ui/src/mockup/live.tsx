@@ -72,7 +72,7 @@ function clip(a: BrowserBounds, b: BrowserBounds): BrowserBounds | null {
 }
 
 /** One frame's live page, opened while its tab is in front and placed over its box as a Browser tab's is. */
-function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; tab: string; url: string; zoom: Zoom; active: boolean; onLoad: (load: Load | null) => void }) {
+function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; tab: string; url: string; zoom: Zoom; active: boolean; onLoad: (load: Load | null, error?: string | null) => void }) {
   // Its own page each time it mounts: a frame coming in can't take the one going out's as already made.
   const [id] = useState(() => `${tab}-${crypto.randomUUID()}`);
   const box = useRef<HTMLDivElement>(null);
@@ -83,7 +83,7 @@ function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; ta
     openPage(owner, id, url, boundsOf(box.current)).catch(() => setFailed(true));
   }, [owner, id, url, active, page, failed]);
   useEffect(() => () => closeBrowserPage(id), [id]);
-  useEffect(() => onLoad(failed || page?.failed ? "failed" : !page?.ready || page.loading ? "loading" : null), [failed, page?.failed, page?.ready, page?.loading]);
+  useEffect(() => onLoad(failed || page?.failed ? "failed" : !page?.ready || page.loading ? "loading" : null, page?.error), [failed, page?.failed, page?.ready, page?.loading, page?.error]);
   useEffect(() => {
     if (page?.ready) zoomPage(id, zoom === "fit" ? 1 : zoom / 100);
   }, [id, zoom, page?.ready]);
@@ -148,10 +148,10 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
       return load ? { ...rest, [key]: load } : rest;
     });
   // A variant's frame loaded or failed, into its record's `live`, apart from its check [flow 18].
-  const frameState = (key: string, url: string, load: Load | null) => {
+  const frameState = (key: string, url: string, load: Load | null, error?: string | null) => {
     if (load === "loading" || !mockup) return;
     const n = mockup.rounds.findLastIndex((r) => r.variants.some((v) => v.letter === key && v.url === url)) + 1;
-    if (n) void daemonRun(["mockup", worker, "frame", String(n), key, load ?? "loaded", load ? "It didn’t load in its frame." : ""]);
+    if (n) void daemonRun(["mockup", worker, "frame", String(n), key, load ?? "loaded", load ? "It didn’t load in its frame." : (error ?? "")]);
   };
   const actions: MockupActions = {
     // One message to the worker, steered into its turn [D300]; a failure keeps the notes for Retry.
@@ -212,7 +212,7 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
       loads={loads}
       actions={actions}
       page={(key, url, zoom) => (
-        <LivePage key={`${key}-${url}-${tries[key] ?? 0}`} owner={owner} tab={tab.id} url={url} zoom={zoom} active={active} onLoad={(load) => (loaded(key)(load), frameState(key, url, load))} />
+        <LivePage key={`${key}-${url}-${tries[key] ?? 0}`} owner={owner} tab={tab.id} url={url} zoom={zoom} active={active} onLoad={(load, error) => (loaded(key)(load), frameState(key, url, load, error))} />
       )}
     />
   );

@@ -147,8 +147,25 @@ pub(super) fn op(data: &Path, wid: &str, args: &[String]) -> io::Result<Value> {
             {
                 return Ok(json!({"ok": true}));
             }
+            let url = v.url.clone().unwrap_or_default();
+            let told = (live.state == "loaded")
+                .then(|| live.error.clone())
+                .flatten();
             v.live = Some(live);
             save(data, &mut m)?;
+            // A page that loaded but logs an error in the user's frame: its worker hears it, once [flow 18].
+            if let Some(e) = told {
+                let text = format!(
+                    "[mockup] Variant {letter} of round {n} logs an error in the user's frame at {url}: {e}. Fix it; the user sees the page as it is."
+                );
+                crate::control::tell(
+                    data,
+                    wid,
+                    &format!("mockup-console-{n}-{letter}-{at}"),
+                    &text,
+                    true,
+                );
+            }
         }
         "recheck" => {
             let url = v.url.clone().ok_or_else(none)?;
