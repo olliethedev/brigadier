@@ -420,7 +420,8 @@ export function MockupView({
         stopped={stopped(mockup) || mockup.status.kind === "ended"}
         older={older ? shownRound + 1 : null}
         answered={ready > 0 && shownRound === ready ? (mockup.rounds[ready - 1]?.sent.length ?? 0) : 0}
-        only={only ?? null}
+        // After a pick every note is the pick's [mockup-rebuild D57].
+        only={only ?? picked}
         onSend={() => actions.send(shownRound + 1, { only })}
         onBuild={build}
         onCancel={() => setConfirm(null)}

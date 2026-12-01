@@ -292,11 +292,14 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
         m.rounds[round - 1].asked = Some(false);
     }
     // A variant that failed for good isn't offered; each one's picture is Brigadier's.
+    let open = |v: &&brigadier_core::mockup::Variant| v.drawn() && !v.dismissed;
+    let others = (m.rounds[round - 1].variants.iter()).filter(open).count() > 1;
     let options: Vec<Value> = (m.rounds[round - 1].variants.iter())
-        .filter(|v| v.drawn() && !v.dismissed)
+        .filter(open)
         .map(|v| {
             let (letter, name) = (&v.letter, &v.name);
-            json!({"label": format!("Use {letter}"), "description": format!("{letter} · {name}: built for real, the others' code deleted"),
+            let gone = if others { ", the others' code deleted" } else { "" };
+            json!({"label": format!("Use {letter}"), "description": format!("{letter} · {name}: built for real{gone}"),
                 "letter": letter, "name": name, "shot": v.picture()})
         })
         .collect();
