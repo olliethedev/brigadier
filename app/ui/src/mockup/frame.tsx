@@ -181,18 +181,18 @@ export function VariantColumn({
       </div>}
       <div data-slot="mockup-frame" className={cx("relative min-h-0 flex-1 overflow-hidden rounded-control border border-border bg-background", picked && "outline-2 outline-primary", dim && "opacity-40")}>
         {content}
-        {/* A one-file page's frame is in this page, so its pins sit on it as on a picture; a webview lies beneath the app. */}
-        {pins && (live && !variant.url?.startsWith("mockup:") ? <OverPage>{pins}</OverPage> : pins)}
+        {pins && (live ? <OverPage inStage={variant.url?.startsWith("mockup:")}>{pins}</OverPage> : pins)}
       </div>
     </div>
   );
 }
 
 /**
- * Draws `children` over a live page in the frame: the page lies beneath the app, which shows it through a hole
- * (browser/hole.ts), so they go above it at the end of the body, on the frame's box while the frame shows.
+ * Draws `children` over a live page in the frame, unscaled by the canvas, on the frame's box while the frame shows. A
+ * webview lies beneath the app, which shows it through a hole (browser/hole.ts), so they go at the end of the body; a
+ * one-file page's frame is in the app's own page (`inStage`), so they go after the canvas in its stage, above it.
  */
-function OverPage({ children }: { children: ReactNode }) {
+function OverPage({ children, inStage = false }: { children: ReactNode; inStage?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const [rect, setRect] = useState<{ frame: DOMRect; stage: DOMRect } | null>(null);
   useEffect(() => {
@@ -214,6 +214,7 @@ function OverPage({ children }: { children: ReactNode }) {
     );
     return stop;
   }, []);
+  const host = (inStage && box.current?.closest("[data-slot=mockup-stage]")) || document.body;
   return (
     <>
       <div ref={box} className="pointer-events-none absolute inset-0" />
@@ -231,7 +232,7 @@ function OverPage({ children }: { children: ReactNode }) {
               {children}
             </div>
           </div>,
-          document.body,
+          host,
         )}
     </>
   );
