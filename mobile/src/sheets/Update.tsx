@@ -12,13 +12,15 @@ import { Line, st } from "./Sheet";
 
 type Updated = { base: string; why: Unrebased | null } | { base: string; error: string };
 
-/** `onAsked`: the agent was sent the rebase, so its thread shows it. */
-export function Update({ id, onAsked }: { id: string; onAsked: () => void }) {
+/** `onAsked`: the agent was sent the rebase, so its thread shows it; `onUpdated`: Rust ran Update, so the checkout may have moved. */
+export function Update({ id, onAsked, onUpdated }: { id: string; onAsked: () => void; onUpdated: () => void }) {
   const { run, sends } = forMac();
   const [fresh, setFresh] = useState<Freshness | null>(null);
   const [updating, setUpdating] = useState(false);
   const [updated, setUpdated] = useState<Updated | null>(null);
-  const read = () => void run(["source", id, "truth"]).then((reply) => reply.ok && setFresh(reply.truth?.base ?? null));
+  // The truth's read refused or lost: said with Try again, never taken for "not behind".
+  const [unread, setUnread] = useState<string | null>(null);
+  const read = () => void run(["source", id, "truth"]).then((reply) => (reply.ok ? (setFresh(reply.truth?.base ?? null), setUnread(null)) : setUnread(refusal(reply))));
   useEffect(read, [id]);
   const update = () => {
     const base = fresh?.name ?? "";
@@ -28,6 +30,7 @@ export function Update({ id, onAsked }: { id: string; onAsked: () => void }) {
       setUpdating(false);
       setUpdated(reply.ok ? { base, why: reply.why ?? null } : { base, error: refusal(reply) });
       read();
+      if (reply.ok) onUpdated();
     });
   };
   const link = (title: string, onPress: () => void) => (
@@ -39,12 +42,17 @@ export function Update({ id, onAsked }: { id: string; onAsked: () => void }) {
   const why = updated && "why" in updated && updated.why ? { why: updated.why, base: updated.base } : null;
   const error = updated && "error" in updated ? updated.error : null;
   // Nothing to say: no row, so the sheet's gap isn't taken.
-  if (!(fresh?.behind && fresh.upstream) && !why && !error) return null;
+  if (!(fresh?.behind && fresh.upstream) && !why && !error && !unread) return null;
   return (
     <View>
       {fresh?.behind && fresh.upstream ? (
         <Line icon={updating ? <Spin><Spinner className="size-icon-xs text-muted-foreground" /></Spin> : null} end={updating ? null : link("Update", update)}>
           <Text style={st.muted} numberOfLines={1}>{behindLine(fresh, updating)}</Text>
+        </Line>
+      ) : null}
+      {unread ? (
+        <Line icon={warn} end={link("Try again", read)}>
+          <Text style={[st.muted, { color: color.warning }]}>{`Couldn't read whether the base is behind: ${unread}`}</Text>
         </Line>
       ) : null}
       {error ? (
