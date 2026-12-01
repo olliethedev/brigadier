@@ -12,6 +12,7 @@
 // #brigadier-agent-layer), with the cursor's fixed colours: it lies over any site.
 import { useSyncExternalStore } from "react";
 
+import { tabAnywhere, tabsOf } from "../shell/tab-store";
 import type { BrowserBounds } from "./layer";
 
 type Overlay = {
@@ -58,7 +59,7 @@ export function agentDoing(id: string, action: string | null): void {
   // The cursor says it, as Chrome's; before its first move it waits at the page's bottom left.
   const overlay = overlays.get(id);
   if (overlay && action) {
-    const cursor = cursorOf(overlay, action);
+    const cursor = cursorOf(id, overlay, action);
     if (!overlay.at && overlay.placed) at(cursor, (overlay.at = { x: 24, y: overlay.placed.height - 48 }));
   }
   changed();
@@ -170,7 +171,7 @@ const stillMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches
 
 const ARROW = `<svg width="20" height="22" viewBox="0 0 20 22" aria-hidden="true"><path d="M2 1.5 L2 17.5 L6.4 13.6 L9.3 20 L12.2 18.7 L9.4 12.4 L15.4 12.2 Z"/></svg>`;
 
-function cursorOf(overlay: Overlay, label: string): HTMLDivElement {
+function cursorOf(id: string, overlay: Overlay, label: string): HTMLDivElement {
   if (!overlay.cursor) {
     const cursor = document.createElement("div");
     cursor.className = "brigadier-agent-cursor";
@@ -184,6 +185,10 @@ function cursorOf(overlay: Overlay, label: string): HTMLDivElement {
     overlay.name = name;
   }
   if (overlay.name) overlay.name.textContent = label;
+  // Named in its group's colour, as its tab's cursor in the strip [mockup-rebuild D17].
+  const found = tabAnywhere(id);
+  const color = found?.tab.driver ? tabsOf(found.owner).groups[found.tab.driver]?.color : undefined;
+  if (color) overlay.cursor.dataset.groupColor = color;
   return overlay.cursor;
 }
 
@@ -196,7 +201,7 @@ const transformAt = ({ x, y }: { x: number; y: number }) => `translate(${x - 2}p
 export function glideTo(id: string, label: string, to: { x: number; y: number }): Promise<void> {
   const overlay = overlays.get(id);
   if (!overlay) return Promise.resolve();
-  const cursor = cursorOf(overlay, doings.get(id) ?? label);
+  const cursor = cursorOf(id, overlay, doings.get(id) ?? label);
   const from = overlay.at ?? { x: (overlay.placed?.width ?? 0) / 2, y: (overlay.placed?.height ?? 0) * 0.15 };
   overlay.at = to;
   at(cursor, to);
