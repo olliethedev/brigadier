@@ -7,7 +7,7 @@ import { presentationDetents, presentationDragIndicator } from "@expo/ui/swift-u
 import { BlurView } from "expo-blur";
 import { SymbolView } from "expo-symbols";
 import { type ReactNode, useEffect, useState } from "react";
-import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { color, opacity, radius, space, spacing, text, touch } from "../theme";
 
@@ -54,13 +54,15 @@ export function Sheet({ title, description, footer, onClose, children }: { title
  */
 export function MenuSheet({ visible = true, onClose, onDismiss, children }: { visible?: boolean; onClose: () => void; onDismiss?: () => void; children: ReactNode }) {
   const [gone, setGone] = useState(!visible);
+  const { width } = useWindowDimensions();
   useEffect(() => {
     if (visible) setGone(false);
   }, [visible]);
   if (gone) return null;
   return (
     <Native fit onClose={() => (setGone(true), visible ? onClose() : onDismiss?.())}>
-      <SafeAreaView edges={["bottom"]} style={st.menuIn}>{visible ? children : null}</SafeAreaView>
+      {/* Sized to its rows, the sheet gives no width: the screen's, so long rows wrap. */}
+      <SafeAreaView edges={["bottom"]} style={[st.menuIn, { width }]}>{visible ? children : null}</SafeAreaView>
     </Native>
   );
 }
