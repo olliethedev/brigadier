@@ -184,11 +184,10 @@ fn owner(data: &Path, me: &str) -> String {
     crate::workers::link(data, me).map_or(me.to_string(), |l| l.parent)
 }
 
-/// Whether session `me`'s pages get no tab: a mockup worker's, and its reviewer's (agent.ts).
+/// Whether session `me`'s pages get no tab: a mockup worker's (agent.ts). Its reviewer's do: they
+/// are its mockup's Review sub-tab, kept out of the strip [mockup-rebuild D23, D41].
 fn unseen(data: &Path, me: &str) -> bool {
-    let of = crate::workers::link(data, me).and_then(|l| l.review["of"].as_str().map(String::from));
-    (std::iter::once(me.to_string()).chain(of))
-        .any(|w| crate::relay::mockup::state(data, &w).is_some())
+    crate::relay::mockup::state(data, me).is_some()
 }
 
 /// The checked words of an agent's call: its action, the words after it, and its flags.
