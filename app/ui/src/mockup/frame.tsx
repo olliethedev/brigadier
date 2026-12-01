@@ -7,7 +7,7 @@ import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { followLayout } from "../browser/follow";
 import { ImageSquare } from "../icons";
-import { drawn, type Load, type Variant } from "../../../shared/mockup";
+import { drawn, type Load, over, pictureOf, type Variant } from "../../../shared/mockup";
 import type { MockupNote } from "./notes";
 import { PinLayer } from "./pins";
 
@@ -37,6 +37,7 @@ export function VariantColumn({
   onName,
   onOpen,
   onAsk,
+  onAgain,
   onRetry,
 }: {
   variant: Variant;
@@ -61,6 +62,8 @@ export function VariantColumn({
   onOpen?: () => void;
   /** Its worker's turn ended without it: Ask for it. */
   onAsk?: () => void;
+  /** It failed Brigadier's check for good: Ask again. */
+  onAgain?: () => void;
   onRetry: () => void;
 }) {
   const [shot, setShot] = useState(false);
@@ -70,17 +73,39 @@ export function VariantColumn({
   }, []);
   const letter = variant.letter;
   // A screenshot with no page to open shows as it did, not as a picture to click.
-  const picture = Boolean(onOpen && variant.shot && variant.url);
-  const live = Boolean(variant.url && !shot && !picture && load !== "failed");
+  const shotUrl = pictureOf(variant);
+  const picture = Boolean(onOpen && shotUrl && variant.url && drawn(variant));
+  // A checked page that stopped loading since, in its frame or Retry's check [flow 18].
+  const wontLoad = drawn(variant) && (load === "failed" || variant.live?.state === "failed");
+  const live = Boolean(variant.url && !shot && !picture && !wontLoad);
   let content: ReactNode;
-  if (picture) {
+  if (variant.state === "failed") {
+    const error = variant.checked?.errors[0];
+    content = (
+      <div role="alert" className={MIDDLE}>
+        <span className="text-destructive">{letter} failed Brigadier’s check</span>
+        {error && <span className="line-clamp-3 max-w-prose text-xs break-words">{error}</span>}
+        {over(variant) ? (
+          onAgain && (
+            <Button variant="outline" size="sm" onClick={onAgain}>
+              Ask again
+            </Button>
+          )
+        ) : (
+          <span className="shimmer">Its worker is fixing it…</span>
+        )}
+      </div>
+    );
+  } else if (picture) {
     content = (
       <button type="button" aria-label={`Open ${label} live`} className="size-full cursor-pointer bg-mockup-shot focus-visible:focus-ring" onClick={onOpen}>
-        <img src={variant.shot ?? ""} alt="" draggable={false} className="size-full object-contain object-top select-none" />
+        <img src={shotUrl ?? ""} alt="" draggable={false} className="size-full object-contain object-top select-none" />
       </button>
     );
   } else if (!drawn(variant)) {
-    content = drawing ? (
+    content = variant.pending ? (
+      <div className={MIDDLE}><span className="shimmer">Checking {letter}…</span></div>
+    ) : drawing ? (
       <div className={MIDDLE}><span className="shimmer">Drawing {letter}…</span></div>
     ) : onAsk ? (
       <div className={MIDDLE}>
@@ -92,20 +117,25 @@ export function VariantColumn({
     ) : (
       <div className={MIDDLE}>Waiting</div>
     );
-  } else if (variant.url && !shot && load === "failed") {
+  } else if (variant.url && !shot && wontLoad) {
+    // Its last picture stays under the line, so the user still sees what it was.
     content = (
-      <div role="alert" className={MIDDLE}>
-        <ImageSquare className="size-icon-lg" />
-        {letter}’s page didn’t load
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={onRetry}>
-            Retry
-          </Button>
-          {variant.shot && (
-            <Button variant="ghost" size="sm" onClick={() => setShot(true)}>
-              Show the screenshot
+      <div role="alert" className="relative size-full">
+        {shotUrl && <img src={shotUrl} alt={`${label}, its last picture`} draggable={false} className="size-full object-contain object-top opacity-40 select-none" />}
+        <div className={cx(MIDDLE, "absolute inset-0")}>
+          <ImageSquare className="size-icon-lg" />
+          {letter}’s page won’t load now
+          {variant.live?.error && <span className="line-clamp-2 max-w-prose text-xs break-words">{variant.live.error}</span>}
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={onRetry}>
+              Retry
             </Button>
-          )}
+            {shotUrl && (
+              <Button variant="ghost" size="sm" onClick={() => setShot(true)}>
+                Show its picture
+              </Button>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -119,7 +149,7 @@ export function VariantColumn({
     );
   } else {
     content = (
-      <img src={variant.shot ?? ""} alt={`${label}, its screenshot`} draggable={false} className="size-full object-contain object-top select-none" />
+      <img src={shotUrl ?? ""} alt={`${label}, its picture`} draggable={false} className="size-full object-contain object-top select-none" />
     );
   }
   const pins = drawn(variant) && <PinLayer variant={letter} notes={notes} pointing={pointing && !picture} onNotes={onNotes} />;

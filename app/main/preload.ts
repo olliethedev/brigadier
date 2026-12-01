@@ -128,6 +128,7 @@ contextBridge.exposeInMainWorld("brigadierShell", {
   onLocalCert: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:browser-local-cert", (_event, details) => listener(details)),
   onBrowserDates: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:browser-dates", (_event, details) => listener(details)),
   agent: (call: unknown) => ipcRenderer.invoke("brigadier:agent", call),
+  checkMockup: (url: string) => ipcRenderer.invoke("brigadier:mockup-check", url),
   onGuestSignIn: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-sign-in", (_event, details) => listener(details)),
   onAgentEvent: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:agent-event", (_event, details) => listener(details)),
 });

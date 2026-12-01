@@ -93,7 +93,7 @@ mockup when several wait, and which of the session's with --reuse.
 record: status, rounds and variants, pick, review, the sessions that show it and its cards.
 A mockup worker reports each variant: --round N --variant A|B|C --name \"<name>\" --why \"<line>\"
 --url <page> [--shot <png>], each step it starts with --doing \"<a few words>\", and --real <url>
-once the pick is wired in.",
+once the pick is wired in. Brigadier loads each --url itself before the user sees it.",
             &["--title", "--reuse", "--of", "--round", "--variant", "--name", "--why", "--url", "--shot", "--real", "--doing", "--use", "--note"],
             &[],
         ),

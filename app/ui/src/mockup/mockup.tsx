@@ -49,8 +49,10 @@ export type MockupActions = {
   send: (round: number, to?: { from?: string; only?: string; /** A variant the round lacks, asked for. */ draw?: string }) => void;
   /** `only`: the variant its typed note is for. */
   use: (letter: string, round: number, only?: string) => void;
-  /** Loads a frame's page again: a variant's letter, or "Real". */
-  retry: (key: string) => void;
+  /** Loads a frame's page again: a variant's letter, or "Real"; with its round, Brigadier checks it again too. */
+  retry: (key: string, round?: number) => void;
+  /** A variant that failed Brigadier's check for good, asked of its worker again. */
+  again: (letter: string, round: number) => void;
   askAgain: () => void;
   openReal: () => void;
   openReview: () => void;
@@ -321,7 +323,8 @@ export function MockupView({
             onName={view === "all" && !mockup.real && variants.length > 1 ? () => setView(variant.letter) : undefined}
             onOpen={view === "all" && !mockup.real && !picked && variants.length > 1 ? () => setView(variant.letter) : undefined}
             onAsk={working && !drawingNow(mockup, round) && !stopped(mockup) && send !== "sending" && shownRound === newest ? () => actions.send(shownRound + 1, { draw: variant.letter }) : undefined}
-            onRetry={() => actions.retry(variant.letter)}
+            onAgain={working && !stopped(mockup) && shownRound === newest ? () => actions.again(variant.letter, shownRound) : undefined}
+            onRetry={() => actions.retry(variant.letter, shownRound)}
           />
         ))}
         </div>

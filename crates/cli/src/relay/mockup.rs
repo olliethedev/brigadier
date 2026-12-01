@@ -19,6 +19,7 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+mod check;
 mod kept;
 mod offer;
 mod tab;
@@ -159,37 +160,31 @@ fn report(data: &Path, me: &str, value: &dyn Fn(&str) -> Option<String>) -> io::
     let Some(name) = value("--name").filter(|n| !n.trim().is_empty()) else {
         return no("--name gives the variant a short name the user picks it by.".into());
     };
-    let url = value("--url");
-    if let Some(u) = url.as_ref().filter(|u| !web(u)) {
+    // Brigadier loads the page itself before the user sees it: a picture alone can't be checked.
+    let Some(url) = value("--url").filter(|u| web(u)) else {
         return no(format!(
-            "--url takes the page's http(s) address in your dev server, not {u:?}."
+            "--url takes the page's http(s) address in your dev server{}: Brigadier loads it itself before the user sees it, so --shot alone isn't taken.",
+            value("--url").map_or(String::new(), |u| format!(", not {u:?}"))
         ));
-    }
+    };
     let shot = match value("--shot") {
         Some(p) => Some(keep_shot(data, me, &p, rounds, &letter)?),
         None => None,
     };
-    if url.is_none() && shot.is_none() {
-        return no("Give its page with --url, or at least its screenshot with --shot.".into());
-    }
     let round = &mut m.rounds[rounds - 1];
     let v = round
         .variants
         .iter_mut()
         .find(|v| v.letter == letter)
         .expect("checked above");
-    (v.name, v.why, v.url, v.shot) = (name.trim().into(), value("--why"), url.clone(), shot);
-    v.state = record::State::Waiting;
-    if m.all_in() {
-        m.news = brigadier_frames::log::now_ms();
-        ready(data, me, &mut m, rounds, false);
-    }
+    (v.name, v.why, v.url, v.shot) = (name.trim().into(), value("--why"), Some(url.clone()), shot);
+    (v.pending, v.checked, v.live) = (true, None, None);
     save(data, &mut m)?;
-    let held = crate::preview::unheld(data, me, url.as_deref());
-    let next = which::next(&m.rounds[rounds - 1]);
-    Ok(
-        json!({"ok": true, "text": format!("Variant {letter} shows in the user's tab.{held}{next}")}),
-    )
+    drop(_one);
+    let held = crate::preview::unheld(data, me, Some(&url));
+    let said = check::run(data, me, rounds, &letter, &url).unwrap_or_else(|| format!("Variant {letter} is in; Brigadier checks its page once its window is open, and a failure comes to you as a message."));
+    let next = state(data, me).map_or(String::new(), |m| which::next(&m.rounds[rounds - 1]));
+    Ok(json!({"ok": true, "text": format!("{said}{held}{next}")}))
 }
 
 /// Round `round` has every variant in: a card in the lead's chat asks the user to pick one, as the
@@ -291,10 +286,15 @@ fn keep_shot(data: &Path, me: &str, from: &str, round: usize, letter: &str) -> i
                 from.display()
             ))
         })?;
-    let id = format!("mockup-{round}-{letter}");
-    let to = spec.dir.join("attachments").join(&id);
+    keep_png(data, me, &round.to_string(), letter, &png)
+}
+
+/// PNG `png` kept as worker `me`'s attachment `mockup-<kind>-<letter>`; its address back.
+fn keep_png(data: &Path, me: &str, kind: &str, letter: &str, png: &[u8]) -> io::Result<String> {
+    let id = format!("mockup-{kind}-{letter}");
+    let to = core::session_dir(data, me).join("attachments").join(&id);
     fs::create_dir_all(&to)?;
-    core::write_atomic(&to.join(format!("{letter}.png")), &png)?;
+    core::write_atomic(&to.join(format!("{letter}.png")), png)?;
     // A variant reported again is another address, so no page keeps its old picture.
     let at = brigadier_frames::log::now_ms();
     Ok(format!("/attachment/{me}/{id}?v={at}"))

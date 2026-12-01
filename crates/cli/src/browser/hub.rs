@@ -249,6 +249,12 @@ fn words(args: &[String]) -> Result<Words<'_>, Value> {
     Ok(w)
 }
 
+/// A mockup variant's check in the app's main, no tab (`mockupCheck.ts`): `{ok, errors, png}`.
+pub(crate) fn check(url: &str) -> Value {
+    let op = json!({"op": "check", "url": url});
+    call("", "", "mockup", &op, &|| true)
+}
+
 /// An agent's `brigadier browser …` for session `me`; `here` is false once the caller has gone.
 pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) -> Value {
     let Some(_flying) = Flying::start(me) else {

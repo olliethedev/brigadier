@@ -161,6 +161,12 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
       const { [key]: _, ...rest } = now;
       return load ? { ...rest, [key]: load } : rest;
     });
+  // A variant's frame loaded or failed, into its record's `live`, apart from its check [flow 18].
+  const frameState = (key: string, url: string, load: Load | null) => {
+    if (load === "loading" || !mockup) return;
+    const n = mockup.rounds.findLastIndex((r) => r.variants.some((v) => v.letter === key && v.url === url)) + 1;
+    if (n) void daemonRun(["mockup", worker, "frame", String(n), key, load ?? "loaded", load ? "It didn’t load in its frame." : ""]);
+  };
   const actions: MockupActions = {
     // One message to the worker, steered into its turn [D300]; a failure keeps the notes for Retry.
     send: (shown, to) => {
@@ -197,10 +203,15 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
         if (reply.message) showToast(String(reply.message));
       });
     },
-    retry: (key) => {
+    retry: (key, round) => {
       loaded(key)(null);
       setTries((now) => ({ ...now, [key]: (now[key] ?? 0) + 1 }));
+      if (round) void daemonRun(["mockup", worker, "recheck", String(round), key]);
     },
+    again: (letter, round) =>
+      void daemonRun(["mockup", worker, "again", String(round), letter]).then((reply) => {
+        if (reply.ok !== true) showToast(failure(reply), { tone: "error" });
+      }),
     askAgain: () => selectTab(owner, CHAT),
     openReal: () => mockup?.real && openTab(owner, "browser", mockup.real),
     openReview: () => openReview(owner),
@@ -215,7 +226,7 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
       loads={loads}
       actions={actions}
       page={(key, url, zoom) => (
-        <LivePage key={`${key}-${url}-${tries[key] ?? 0}`} owner={owner} tab={tab.id} url={url} zoom={zoom} active={active} onLoad={loaded(key)} />
+        <LivePage key={`${key}-${url}-${tries[key] ?? 0}`} owner={owner} tab={tab.id} url={url} zoom={zoom} active={active} onLoad={(load) => (loaded(key)(load), frameState(key, url, load))} />
       )}
     />
   );

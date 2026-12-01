@@ -38,6 +38,10 @@ export type Variant = {
   /** Its frame now, apart from the check (M3). */
   live?: { state: string; error: string | null; at: number } | null;
   dismissed?: boolean;
+  /** Reported, Brigadier's check of it not in yet. */
+  pending?: boolean;
+  /** Its failed checks since it was asked for; past 2 fixes it stays failed (Rust's `FIXES`). */
+  tries?: number;
 };
 
 /** A round: its variants, the variant it was drawn from, and the notes sent on it, which start the next. */
@@ -86,8 +90,14 @@ export type Load = "loading" | "failed";
 /** A round's variants by letter. */
 export const slots = (_mockup: Mockup, round: Round): Variant[] => round.variants;
 
-/** Whether a variant is drawn: it has a page or a screenshot. */
-export const drawn = (variant: Variant) => Boolean(variant.url || variant.shot);
+/** Whether a variant is in: Rust's state, ready once Brigadier's check of its page passed. */
+export const drawn = (variant: Variant) => variant.state === "ready";
+
+/** Its picture: Brigadier's own, from its check, else the worker's. */
+export const pictureOf = (variant: Variant) => variant.checked?.shot ?? variant.shot ?? null;
+
+/** Failed for good: its 2 fixes are over, so the round goes on without it, with Ask again [flow 17]. */
+export const over = (variant: Variant) => variant.state === "failed" && (variant.tries ?? 0) > 2;
 
 /** Round `round` is the one its worker draws now. */
 export const drawingNow = (mockup: Mockup, round: Round | undefined) => Boolean(round && round === mockup.rounds.at(-1) && (mockup.status.kind === "drawing" || mockup.status.kind === "starting"));
@@ -107,7 +117,7 @@ export function statusOf(mockup: Mockup): string | null {
   const status = mockup.status;
   const picked = mockup.pick?.letter;
   // While a variant is missing, the record says which, not the worker's own line.
-  const missing = last ? last.variants.filter((v) => !drawn(v)).map((v) => v.letter) : [];
+  const missing = last ? last.variants.filter((v) => !drawn(v) && !over(v)).map((v) => v.letter) : [];
   if (mockup.older) return "From an older build";
   switch (status.kind) {
     case "built":

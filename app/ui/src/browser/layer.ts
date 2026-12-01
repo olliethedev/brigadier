@@ -48,6 +48,8 @@ declare global {
       onAgentEvent(listener: (details: { from: number; event: "devtools-opened" | "devtools-closed" | "detached" | "used" | "page-used" }) => void): void;
       /** An agent's verbs on a guest (main's browser/browserAgent.ts). */
       agent(call: Record<string, unknown>): Promise<unknown>;
+      /** Brigadier's check of a mockup variant's page (mockupCheck.ts). */
+      checkMockup(url: string): Promise<{ ok: boolean; errors: string[]; png: string | null }>;
       /** What a tab's page, or a window it opened, shows that only the user goes through (main's browser/browserSignIn.ts). */
       onGuestSignIn(listener: (details: { from: number } & SignInSeen) => void): void;
     };

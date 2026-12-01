@@ -99,12 +99,40 @@ pub struct Variant {
     /// The user dismissed it: its code goes, its picture stays.
     #[serde(default)]
     pub dismissed: bool,
+    /// Reported, its check not in yet.
+    #[serde(default)]
+    pub pending: bool,
+    /// Its checks that failed since it was asked for: past `FIXES` it stays failed.
+    #[serde(default)]
+    pub tries: usize,
 }
 
+/// The fixes a variant gets after a failed check before it stays failed, with "Ask again" [flow 17].
+pub const FIXES: usize = 2;
+
 impl Variant {
-    /// Reported: it has a page or a picture.
+    /// In: Brigadier's check passed (one kept from before checks counts as passed).
     pub fn drawn(&self) -> bool {
-        self.url.is_some() || self.shot.is_some()
+        !self.pending
+            && match &self.checked {
+                Some(c) => c.ok,
+                None => self.url.is_some() || self.shot.is_some(),
+            }
+    }
+
+    /// Its last check failed.
+    pub fn refused(&self) -> bool {
+        !self.pending && self.checked.as_ref().is_some_and(|c| !c.ok)
+    }
+
+    /// Failed for good: its fixes are over, so the round goes on without it [D24].
+    pub fn over(&self) -> bool {
+        self.refused() && self.tries > FIXES
+    }
+
+    /// Its picture: Brigadier's, else the worker's own.
+    pub fn picture(&self) -> Option<&str> {
+        (self.checked.as_ref().and_then(|c| c.shot.as_deref())).or(self.shot.as_deref())
     }
 }
 
@@ -132,11 +160,10 @@ pub struct Round {
 }
 
 impl Round {
-    /// Every variant is in: drawn, or failed for good (`State::Failed` is set only once its
-    /// fixes are over, M3), so the round is ready [mockup-rebuild D24].
+    /// Every variant is in: passed its check, or failed for good, so the round is ready
+    /// [mockup-rebuild D24].
     pub fn all_in(&self) -> bool {
-        !self.variants.is_empty()
-            && (self.variants.iter()).all(|v| v.drawn() || v.state == State::Failed)
+        !self.variants.is_empty() && (self.variants.iter()).all(|v| v.drawn() || v.over())
     }
 
     pub fn variant(&self, letter: &str) -> Option<&Variant> {
@@ -308,10 +335,11 @@ impl Mockup {
         let round = self.rounds.len();
         // Starting till its worker says what it does or draws one.
         let begun = self.doing.is_some()
-            || self
-                .rounds
-                .iter()
-                .any(|r| r.variants.iter().any(Variant::drawn));
+            || self.rounds.iter().any(|r| {
+                r.variants
+                    .iter()
+                    .any(|v| v.url.is_some() || v.shot.is_some())
+            });
         self.status = match &self.pick {
             Some(_) if self.real.is_some() => Status::Built {
                 real: self.real.clone(),
@@ -333,12 +361,11 @@ impl Mockup {
         if let Some(last) = self.rounds.last_mut() {
             let mut first = true;
             for v in &mut last.variants {
-                if v.state == State::Failed {
-                    continue;
-                }
                 v.state = if v.drawn() {
                     State::Ready
-                } else if drawing && first {
+                } else if v.refused() {
+                    State::Failed
+                } else if v.pending || drawing && first {
                     first = false;
                     State::Drawing
                 } else {

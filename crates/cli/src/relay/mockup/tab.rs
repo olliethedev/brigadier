@@ -65,6 +65,7 @@ pub(crate) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             args.get(3).map_or("", String::as_str),
             &notes(4)?,
         ),
+        Some("again" | "frame" | "recheck") => super::check::op(data, wid, args),
         Some(other) => Err(io::Error::other(format!("unknown mockup op {other}"))),
     }
 }
@@ -172,7 +173,7 @@ pub(crate) fn halted(data: &Path, wid: &str) {
     super::pass(data, wid);
 }
 
-fn none() -> io::Error {
+pub(super) fn none() -> io::Error {
     io::Error::other("No mockup here.")
 }
 

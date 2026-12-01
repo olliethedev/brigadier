@@ -148,6 +148,7 @@ pub(crate) fn pass(data: &Path, wid: &str) {
     if fresh || m != was {
         let _ = save(data, &mut m);
     }
+    super::check::due(data, wid, &m);
 }
 
 /// `brigadier mockup status [--of <id|worker>] --json`: the record as every surface shows it, for
