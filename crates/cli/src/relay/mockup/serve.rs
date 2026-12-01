@@ -138,6 +138,9 @@ fn up(data: &Path, wid: &str, (pm, script, setup): How) -> io::Result<(String, S
             )));
         }
         if Instant::now() >= until {
+            // Ended, so the worker's own `brigadier preview mockup` starts afresh, not this one.
+            let stop = [NAME, "--stop", "--json"].map(String::from);
+            let _ = crate::preview::hold(&dir, &stop);
             return Err(io::Error::other(format!(
                 "`{command}` didn't answer in 10 minutes"
             )));
