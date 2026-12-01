@@ -7,6 +7,7 @@ import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { Check, Spinner, X } from "../icons";
 import { useTabs } from "../shell/tab-store";
+import { useAskedTab } from "./store";
 import type { Review } from "../../../shared/mockup";
 
 const findings = (n: number) => (n === 1 ? "1 finding" : `${n} findings`);
@@ -40,11 +41,12 @@ export function ReviewTabIcon({ review }: { review: Review }) {
   return reviewRuns(review) ? <Spinner className="size-icon-sm shrink-0 animate-spin motion-reduce:animate-none" /> : null;
 }
 
-export function ReviewView({ owner, review, active }: { owner: string; review: Review; active: boolean }) {
+export function ReviewView({ owner, worker, review, active }: { owner: string; worker: string; review: Review; active: boolean }) {
   // The reviewer's tab, as Rust's strip keeps it; a session reusing the mockup has none of its own.
   // One it opened later and closed leaves its newest still open.
   const tabs = useTabs(owner).tabs.filter((each) => each.kind === "browser");
-  const tab = tabs.find((each) => each.id === review.page?.id) ?? tabs.findLast((each) => Boolean(review.by) && each.driver === review.by);
+  const asked = useAskedTab(worker);
+  const tab = tabs.find((each) => each.id === asked) ?? tabs.find((each) => each.id === review.page?.id) ?? tabs.findLast((each) => Boolean(review.by) && each.driver === review.by);
   const runs = reviewRuns(review);
   return (
     <div data-slot="mockup-review" className="flex min-h-0 flex-1 flex-col">

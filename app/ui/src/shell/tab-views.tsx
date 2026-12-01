@@ -162,9 +162,9 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
   const review = hidden ? inMockup(hidden) : null;
   useEffect(() => {
     if (!review) return;
-    showReview(review);
+    showReview(review, active ?? undefined);
     openTab(owner, "mockup", review);
-  }, [owner, review]);
+  }, [owner, review, active]);
   // Home's tabs read the picked project's repository until the first message makes its session [D279].
   const home = useHomeProject();
   const host = owner === HOME ? (home?.id ?? null) : null;

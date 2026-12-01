@@ -377,7 +377,7 @@ export function MockupView({
         )}
       </div>
       {view === "review" && mockup.review ? (
-        <ReviewView owner={owner} review={mockup.review} active={active} />
+        <ReviewView owner={owner} worker={mockup.worker ?? ""} review={mockup.review} active={active} />
       ) : view === "all" ? (
         <AllView variants={built ? (round?.variants ?? []) : variants} picked={built ? picked : null} stopped={stopped(mockup)} onOpen={(letter) => subs.includes(letter) && setView(letter)} />
       ) : (

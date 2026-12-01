@@ -58,8 +58,12 @@ export function useInMockup(): (tab: { id: string; kind: string; driver?: string
 
 /** The mockup whose Review sub-tab comes to the front next, by worker: its reviewer showed or asked on its page. */
 let review: string | null = null;
-export function showReview(wid: string | null): void {
+/** The reviewer's tab it last showed or asked on, by worker: its Review sub-tab shows that one. */
+const asked = new Map<string, string>();
+export function showReview(wid: string | null, tab?: string): void {
   review = wid;
+  if (wid && tab) asked.set(wid, tab);
   listeners.forEach((l) => l());
 }
 export const useShowReview = (wid: string): boolean => useSyncExternalStore(subscribe, () => review === wid);
+export const useAskedTab = (wid: string): string | undefined => useSyncExternalStore(subscribe, () => asked.get(wid));
