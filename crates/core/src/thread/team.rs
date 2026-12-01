@@ -84,6 +84,19 @@ impl Thread {
             "picked" => format!("You picked {letter}"),
             "built" => format!("{letter} built"),
             "lost" => format!("{letter} couldn’t be drawn"),
+            "reviewed" => {
+                let by = item["reviewer"]
+                    .as_str()
+                    .map_or(String::new(), |r| format!(" by {r}"));
+                match item["findings"].as_u64().unwrap_or(0) {
+                    0 => format!("Reviewed{by}: no findings"),
+                    _ => format!(
+                        "Reviewed{by}: {}, {} fixed",
+                        n("findings", "finding"),
+                        item["fixed"]
+                    ),
+                }
+            }
             "stopped" => "Mockup stopped".into(),
             "failed" => "Mockup couldn’t start".into(),
             "ended" => "Mockup ended".into(),

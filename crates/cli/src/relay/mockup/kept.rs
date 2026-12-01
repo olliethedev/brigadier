@@ -125,8 +125,16 @@ fn moments(data: &Path, was: &Mockup, m: &Mockup) {
             }
         }
     }
-    for (phase, letter) in notes.into_iter().filter(|n| !n.0.is_empty()) {
-        let note = json!({"event": "mockup", "phase": phase, "id": m.worker, "letter": letter});
+    let mut notes: Vec<Value> = (notes.into_iter().filter(|n| !n.0.is_empty()))
+        .map(|(phase, letter)| json!({"phase": phase, "letter": letter}))
+        .collect();
+    // Its review just done: who reviewed it and what it found, as the record says.
+    let done = |x: &Mockup| x.review.as_ref().is_some_and(|r| r.state == "done");
+    if let Some(r) = m.review.as_ref().filter(|_| done(m) && !done(was)) {
+        notes.push(json!({"phase": "reviewed", "reviewer": r.reviewer, "findings": r.findings, "fixed": r.fixed}));
+    }
+    for mut note in notes {
+        (note["event"], note["id"]) = ("mockup".into(), json!(m.worker));
         let _ = owner::call(data, &m.lead, json!({"op": "note", "data": note}));
     }
 }
