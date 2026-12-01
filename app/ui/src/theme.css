@@ -2112,10 +2112,8 @@
 }
 
 /* An agent's tab group, a browser's [mockup-rebuild D12]: a chip in its colour left of its tabs, its name in the ink
-   that stands out most on it, and a 2 line in its colour under the chip and its tabs, as the owner's recording of
-   Chrome's: from the chip's start, round, to 10 short of the last tab's end, rising round the front tab if it's the
-   group's [mockup-rebuild D22]. Folded, its tabs shrink to nothing over the tabs' 200ms, then hide, and the line goes
-   with them; only the chip stays. */
+   that stands out most on it, and a 2 line in its colour under the chip and its tabs. Folded, its tabs shrink to
+   nothing over the tabs' 200ms, then hide, and the line goes with them; only the chip stays. */
 [data-group-color] {
   --group-ink: var(--color-tile-ink);
   --group-line: linear-gradient(var(--group), var(--group)) left bottom / 100% 2px no-repeat;
@@ -2141,13 +2139,10 @@
   align-self: stretch;
   margin-inline-start: calc(var(--spacing) * 1.5);
   padding-inline-end: calc(var(--spacing) * 1);
-  /* Its round start: a 1 round cap, then the line. */
-  background:
-    radial-gradient(circle 1px at 1px calc(100% - 1px), var(--group) 1px, transparent 1px) no-repeat,
-    linear-gradient(var(--group), var(--group)) 1px 100% / 100% 2px no-repeat;
+  background: var(--group-line);
   transition: background-size var(--duration-session-tab) var(--ease-session-tab);
   &[data-folded] {
-    background-size: 0 0, 0 2px;
+    background-size: 0 2px;
   }
   & > button {
     display: flex;
@@ -2182,17 +2177,6 @@
 }
 .session-tab[data-group-color] {
   background: var(--group-line);
-  /* The front tab's outline in the group's colour, the line rising round it: Chrome's tab is open at the bottom and
-     flares out in feet, our pill is closed, so its ring sits on the line. */
-  &[data-active]::after {
-    box-shadow: inset 0 0 0 2px var(--group);
-  }
-  /* The group's last tab: the next one is in no group, or starts another with its chip. */
-  &:not(:has(+ .session-tab[data-group-color])) {
-    background:
-      radial-gradient(circle 1px at calc(100% - 11px) calc(100% - 1px), var(--group) 1px, transparent 1px) no-repeat,
-      linear-gradient(var(--group), var(--group)) left bottom / calc(100% - 11px) 2px no-repeat;
-  }
 }
 /* Chips take their room from the tabs, which shrink to fit down to their least width, then the strip scrolls, as
    Chrome's; a folded group is only its chip [mockup-rebuild D12]. */
