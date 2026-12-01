@@ -18,7 +18,7 @@
 
 use super::{Item, Queue, change, cut, read, went};
 use crate::{commit, control, workers};
-use brigadier_core::{self as core, writer};
+use brigadier_core::{self as core, fold::Fold, writer};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -208,7 +208,11 @@ fn ask(
     // A late answer is dropped with the channel: the run ends by itself.
     thread::spawn(move || {
         let reply = (|| {
-            let f = core::fold(&spec.dir, true).map_err(failed)?.fold;
+            let f = on(
+                &data,
+                &spec,
+                core::fold(&spec.dir, true).map_err(failed)?.fold,
+            )?;
             let active = writer::writing(&spec.dir).map_err(failed)?;
             active.lock_shared().map_err(failed)?;
             // A Stop while it waited for that.
@@ -222,6 +226,34 @@ fn ask(
     });
     rx.recv_timeout(until.saturating_duration_since(Instant::now()))
         .unwrap_or(Err(No::Late))
+}
+
+/// The session as the judge runs on it: on its own agent, unless its account has no room by its
+/// usage and limit records (a pick clears only the fold's limit); then on the user's pick of
+/// another agent where that has room; else none, and the message waits [D11].
+fn on(data: &Path, spec: &core::Spec, mut f: Fold) -> Result<Fold, No> {
+    let v = crate::accounts::load(data);
+    // The cheap model it runs isn't known yet: windows of one model alone don't bar it.
+    let room = |f: &Fold, b: &str, m: &str| {
+        let account = f.accounts.get(b).map_or("", String::as_str);
+        crate::routing::room(data, &v, b, account, m, 0).is_ok()
+    };
+    let b = if f.backend.is_empty() {
+        &spec.backend
+    } else {
+        &f.backend
+    };
+    if room(&f, b, "") {
+        return Ok(f);
+    }
+    match f.picked.clone().filter(|p| room(&f, &p.backend, &p.model)) {
+        Some(p) => {
+            f.models.insert(p.backend.clone(), p.model);
+            f.backend = p.backend;
+            Ok(f)
+        }
+        None => Err(No::Failed("its account is at its usage limit".into())),
+    }
 }
 
 enum Settled {
