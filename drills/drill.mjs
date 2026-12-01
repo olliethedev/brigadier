@@ -4,7 +4,7 @@
 // client sees.
 //
 //   BIN=<dir with brigadier, brigadier-host, brigadier-fake, brigadier-procs, brigadierd> node drills/drill.mjs <drill> [minutes]
-//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit
+//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks
 //   killloop: BUILDS=<dir>:<dir> (; on Windows) rotates in more builds; OLD_BIN=<dir> adds hosts and the first
 //   daemon from a previous release's code.
 //
@@ -2834,6 +2834,103 @@ async function inheritDrill() {
   })
 }
 
+// Brigadier's own approval cards [D518]: a browser eval that needs the user's yes, with the drill as the app's page.
+// The call says it waits, in one line, inside 25 s; its card outlives its turn; a late yes wakes the idle session; the
+// repeat goes through once; a no refuses the repeat at once, with no card; a daemon restart withdraws a card left up.
+async function asksDrill() {
+  freshData('asks')
+  startDaemon()
+  await sleep(1500)
+  const id = 'a0', dir = `${DATA}/sessions/${id}`, url = 'https://example.test/'
+  startFake(id)
+  await waitFor(() => statusAll()[id], 10000)
+  // The app's page on a connection of its own: a call asks for the user's yes until it carries one.
+  const frame = (o) => { const b = Buffer.from(JSON.stringify(o)); const h = Buffer.alloc(4); h.writeUInt32BE(b.length); return Buffer.concat([h, b]) }
+  const page = net.connect(daemonAddr())
+  let buf = Buffer.alloc(0), n = 10
+  page.on('error', () => {})
+  page.on('connect', () => { const v = Buffer.alloc(4); v.writeUInt32BE(4); page.write(v) })
+  page.on('data', (c) => {
+    buf = Buffer.concat([buf, c])
+    while (buf.length >= 4 && buf.length >= 4 + buf.readUInt32BE(0)) {
+      const m = JSON.parse(buf.subarray(4, 4 + buf.readUInt32BE(0)))
+      buf = buf.subarray(4 + buf.readUInt32BE(0))
+      if (m.status === 'running') page.write(frame({ id: 1, op: 'browser' }))
+      const call = m.browser
+      if (!call?.id) continue
+      const answer = call.op.approved ? { result: 'evaluated', tab: call.op.tab, url, text: 'two' }
+        : { result: 'needsApproval', tab: call.op.tab, url, generation: 1, sensitive: 'script', what: '' }
+      page.write(frame({ id: n++, op: 'run', args: ['browser', 'answer', call.id, JSON.stringify(answer)] }))
+    }
+  })
+  await sleep(500)
+  let grant = ''
+  // The session's agent's own `brigadier browser eval`, as its shell runs it: what it printed, and how long it took.
+  // Not a sync spawn, which would hold up the page above.
+  const agent = (script) => new Promise((res) => {
+    const t = now()
+    const env = { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: dir, BRIGADIER_GRANT: grant }
+    const c = spawn(`${BIN}/brigadier`, ['browser', 'eval', script, '--tab', 't-drill'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    c.stdout.on('data', (d) => { out += d })
+    c.stderr.on('data', (d) => { out += d })
+    c.on('close', () => res({ ms: now() - t, out: out.trim() }))
+  })
+  const items = () => cli(['read', id]).all
+  const cards = () => items().filter((i) => i.kind === 'approval').map((i) => i.request?.id)
+  const resolved = (card) => items().some((i) => i.kind === 'resolved' && i.id === card)
+  const mark = async () => (await daemonCall({ op: 'subscribe' }, 3000))?.rows?.find((row) => row.id === id)?.mark
+  // The cards the desktop and the phone show for the session, from its thread.
+  const shown = async () => ((await daemonCall({ op: 'peek', session: id }, 5000))?.session?.approvals ?? []).map((a) => a.id)
+  const told = (words) => items().some((i) => JSON.stringify(i).includes(words))
+  const r = {}
+  // A turn that runs, which ends while the call waits.
+  cli(['send', id, `${cid()} tool_sleep:5`])
+  await waitFor(() => BUSY.has(status([id])[id]?.state), 5000)
+  // Its agent's grant, written as it starts.
+  await waitFor(() => fs.existsSync(`${dir}/grant`), 5000)
+  grant = fs.readFileSync(`${dir}/grant`, 'utf8').trim().split(' ')[1]
+  const first = await agent('1+1')
+  const [card] = cards()
+  r.first = { ms: first.ms, out: first.out.slice(0, 120), lines: first.out.split('\n').length, card }
+  r.returned = first.ms < 25000 && first.out.split('\n').length === 1 && first.out.startsWith("Waiting for the user's yes: Run this script on example.test?")
+  r.ended = (await waitFor(() => status([id])[id]?.state === 'idle', 15000)).ok
+  r.kept = !!card && !resolved(card) && (await mark()) === 'needs' && (await shown()).includes(card)
+  // The user's late yes: the idle session gets a turn with the [decision], and the repeat goes through once.
+  cli(['answer', id, card, 'allow'])
+  r.woke = (await waitFor(() => told('[decision] The user said yes: Run this script on example.test?'), 15000)).ok
+  await waitFor(() => status([id])[id]?.state === 'idle', 15000)
+  const again = await agent('1+1')
+  r.again = again.out.slice(0, 120)
+  r.through = again.ms < 10000 && again.out.endsWith('two') && cards().length === 1
+  // The next asks again: one yes, one call. The user says no; the repeat is refused at once, with no new card.
+  const third = await agent('1+1')
+  const card2 = cards()[1]
+  r.asked_again = !!card2 && third.out.startsWith("Waiting for the user's yes")
+  cli(['answer', id, card2, 'deny'])
+  await waitFor(() => told('[decision] The user said no'), 15000)
+  const after = await agent('1+1')
+  r.after = { ms: after.ms, out: after.out.slice(0, 120) }
+  r.no_at_once = after.ms < 5000 && after.out.startsWith('The user said no: Run this script on example.test?') && cards().length === 2
+  // A card left up when the daemon goes: the next one withdraws it.
+  await waitFor(() => status([id])[id]?.state === 'idle', 15000)
+  await agent('2+2')
+  const card3 = cards()[2]
+  page.destroy()
+  stopDaemon()
+  startDaemon()
+  r.withdrawn = !!card3 && (await waitFor(() => resolved(card3), 15000)).ok
+  await sleep(1000)
+  r.withdrawn &&= (await mark()) !== 'needs' && !(await shown()).includes(card3)
+  r.leftovers = cleanup()
+  log(r)
+  verdict('asks', {
+    returned_in_25s_one_line: r.returned, turn_ended: r.ended, card_outlived_turn: r.kept, late_yes_woke_idle: r.woke,
+    repeat_went_through_once: r.through && r.asked_again, no_refused_repeat_at_once: r.no_at_once, restart_withdrew: r.withdrawn,
+    no_leftovers: r.leftovers.length === 0,
+  })
+}
+
 const [drill, arg] = process.argv.slice(2)
 if (!BIN) throw new Error('set BIN to a folder with the brigadier binaries')
 fs.mkdirSync(ROOT, { recursive: true })
@@ -2843,6 +2940,6 @@ if (['killloop', 'hang'].includes(drill)) {
   for (const f of fs.readdirSync(BIN)) if (/^brigadier[\w-]*(\.exe)?$/.test(f)) fs.copyFileSync(`${BIN}/${f}`, `${own}/${f}`)
   BIN = own
 }
-const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill }[drill]
-if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit')
+const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill }[drill]
+if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks')
 await run()

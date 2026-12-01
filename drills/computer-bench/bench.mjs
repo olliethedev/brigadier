@@ -117,7 +117,7 @@ const READS = {
   playwright: /browser_(snapshot|take_screenshot|console_messages|network_requests|tabs|wait_for)/,
 }
 // What a call says when the user's yes never came, which the bench never gives.
-const ASKED = /No answer yet:|Waiting for the user's yes|needs the user's yes|Run this script on/
+const ASKED = /No answer yet:|[Ww]aiting for the user's yes|needs the user's yes|Run this script on/
 
 const brigadier = (...args) => spawnSync(BRIGADIER, args, { encoding: 'utf8' })
 // The session's tabs, less the windows their pages opened, which go with them.
