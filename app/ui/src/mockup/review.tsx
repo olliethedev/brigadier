@@ -42,7 +42,9 @@ export function ReviewTabIcon({ review }: { review: Review }) {
 
 export function ReviewView({ owner, review, active }: { owner: string; review: Review; active: boolean }) {
   // The reviewer's tab, as Rust's strip keeps it; a session reusing the mockup has none of its own.
-  const tab = useTabs(owner).tabs.find((each) => each.id === review.page?.id && each.kind === "browser");
+  // One it opened later and closed leaves its newest still open.
+  const tabs = useTabs(owner).tabs.filter((each) => each.kind === "browser");
+  const tab = tabs.find((each) => each.id === review.page?.id) ?? tabs.findLast((each) => Boolean(review.by) && each.driver === review.by);
   const runs = reviewRuns(review);
   return (
     <div data-slot="mockup-review" className="flex min-h-0 flex-1 flex-col">
