@@ -59,6 +59,8 @@ export function ReviewView({ owner, review, active }: { owner: string; review: R
           className="min-h-0 flex-1 p-6"
         />
       )}
+      {/* Beside its page, what the review says: "Reviewing · ‹model›", then its findings [mockup-rebuild D16 flow 35]. */}
+      {tab && <p role="status" className="shrink-0 truncate border-t border-divider bg-background px-3 py-1.5 text-xs text-muted-foreground">{reviewWords(review)}</p>}
       {review.items.length > 0 && (
         <ul aria-label="Findings" className="flex max-h-40 shrink-0 flex-col gap-1 overflow-auto border-t border-divider bg-background px-3 py-2 text-sm">
           {review.items.map((item, i) => (
