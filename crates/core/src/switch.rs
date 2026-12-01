@@ -32,6 +32,8 @@ pub struct Target<'a> {
     pub from: &'a str,
     /// A worker's move to its job's next entry, in words: its divider's line [D375].
     pub moved: Option<&'a str>,
+    /// How long its steps took so far, for the log.
+    pub ms: Value,
 }
 
 /// Makes the switch, or says why not. `ping` is the host's answer taken before `f` was folded;
@@ -81,6 +83,7 @@ pub fn switch(
     let summary = last["origin"] == "summary";
     let last = (crate::summary::served(f).filter(|_| summary)).unwrap_or(last);
     let fresh = to.backend != from || why == "unresumable" || summary;
+    let began = std::time::Instant::now();
     // Written under the switch's guard, which then goes on from the note.
     let mut len = ping["len"].as_u64();
     if summary && let Ok(Some(l)) = crate::summary::settle(spec, f, call, len) {
@@ -136,6 +139,9 @@ pub fn switch(
     if fresh {
         switch["sent"] = crate::handoff::estimate::tokens(&text).into();
     }
+    let mut ms = to.ms.clone();
+    ms["handoff"] = (began.elapsed().as_millis() as u64).into();
+    let began = std::time::Instant::now();
     if let Some(m) = to.model {
         run.model = Some(m.into());
     }
@@ -165,6 +171,8 @@ pub fn switch(
         "backend": to.backend, "retry_of": last["cid"], "switch": switch, "setup": setup, "review": spec.review, "argv": launch.argv, "env": env,
         "cwd": spec.cwd, "keep_stdin": launch.keep_stdin, "input": launch.input,
         "cli_version": cli_version(spec, a), "replace": true, "if_len": len});
+    ms["launch"] = (began.elapsed().as_millis() as u64).into();
+    req["switch"]["ms"] = ms;
     if let Some(parts) = replay.map(|m| m.parts).filter(|p| !p.is_null()) {
         req["parts"] = parts;
     }

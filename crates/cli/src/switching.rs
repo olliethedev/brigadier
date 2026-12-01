@@ -145,12 +145,20 @@ fn attempt(
     to: Option<To>,
     expect: Option<&str>,
 ) -> io::Result<Value> {
+    // How long each step took (ms), for the log: from the turn's end to this attempt, then its own.
+    let mut last = std::time::Instant::now();
+    let mut lap = move || {
+        let took = last.elapsed().as_millis() as u64;
+        last = std::time::Instant::now();
+        took
+    };
     let spec = core::load(data, id)?;
     owner::ensure(data, &spec)?;
     crate::rewind::settled(data, &spec)?;
     // The host's state first, then the fold: the host refuses if the log moved in between.
     let ping = owner::call(data, id, json!({"op": "ping"}))?;
     let f = core::fold(&spec.dir, true)?.fold;
+    let mut ms = json!({"waited": log::now_ms().saturating_sub(f.finished), "read": lap()});
     let Some(why) = fold::switchable(&f) else {
         return Ok(
             json!({"ok": false, "error": "not_limited", "message": "This session isn't at a limit."}),
@@ -269,6 +277,7 @@ fn attempt(
                 .map(|(a, id, m, e)| (a, id, Some(m), e));
         }
     }
+    ms["pick"] = lap().into();
     let Some((to, account, model, effort)) = target else {
         return Ok(
             json!({"ok": false, "error": "no_target", "message": "No other account or agent has room.", "until": soonest}),
@@ -311,7 +320,7 @@ fn attempt(
             }
     };
     let call = |req| owner::call(data, id, req);
-    let target = Target {
+    let mut target = Target {
         backend: to.name(),
         account: &account,
         model: model.as_deref(),
@@ -320,10 +329,12 @@ fn attempt(
         label: &to_label,
         from: &from,
         moved: moved.as_deref(),
+        ms,
     };
     // Fenced only now, so a send never waits on the checks above; a log moved since is a new look.
     let _fence = core::session::fence(data, &spec)?;
     let again = owner::call(data, id, json!({"op": "ping"}))?;
+    target.ms["fence"] = lap().into();
     if again["len"] != ping["len"] {
         return Ok(
             json!({"ok": false, "error": "changed", "message": "The session changed while switching. Try again."}),
