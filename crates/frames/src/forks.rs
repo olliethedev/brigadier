@@ -249,9 +249,15 @@ fn reap(
 
 impl State {
     /// False: it's gone already.
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     fn watch(&self, pid: i32) -> bool {
         procs::info(pid).is_some_and(|p| !p.zombie)
+    }
+
+    /// False: it's gone already. No zombies here, and `info` reads every process and job.
+    #[cfg(windows)]
+    fn watch(&self, pid: i32) -> bool {
+        procs::alive(pid)
     }
 
     /// False: it's gone already.
