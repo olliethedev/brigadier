@@ -224,7 +224,7 @@ fn recheck(data: &Path, wid: &str, n: usize, letter: &str, url: &str) {
 
 /// Brigadier's own word on a check to worker `wid`: into its turn, or a turn of its own, but never
 /// waking a worker the user stopped; the record keeps the error for its next turn and the tab.
-fn tell(data: &Path, wid: &str, cid: &str, text: &str) {
+pub(super) fn tell(data: &Path, wid: &str, cid: &str, text: &str) {
     let stopped = crate::queue::held_still(&core::session_dir(data, wid)).unwrap_or(false);
     crate::control::tell(data, wid, cid, text, !stopped);
 }

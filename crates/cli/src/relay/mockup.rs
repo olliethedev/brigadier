@@ -22,6 +22,7 @@ use std::time::{Duration, Instant, SystemTime};
 mod check;
 mod kept;
 mod offer;
+mod subtab;
 mod tab;
 mod which;
 pub use kept::Watch;
@@ -169,6 +170,14 @@ fn report(data: &Path, me: &str, value: &dyn Fn(&str) -> Option<String>) -> io::
     let letter = value("--variant").unwrap_or_default();
     if !letters.contains(&letter) {
         return no(format!("--variant takes {}.", letters.join(", ")));
+    }
+    if m.rounds[rounds - 1]
+        .variant(&letter)
+        .is_some_and(|v| v.dismissed)
+    {
+        return no(format!(
+            "The user dismissed variant {letter}: don't draw or report it."
+        ));
     }
     let Some(name) = value("--name").filter(|n| !n.trim().is_empty()) else {
         return no("--name gives the variant a short name the user picks it by.".into());

@@ -61,6 +61,8 @@ pub enum State {
     Drawing,
     Ready,
     Failed,
+    /// The user dismissed it: its sub-tab goes, and its worker stops or removes it.
+    Dropped,
 }
 
 /// Brigadier's own check of a variant's page: it drew, with these console errors, and its picture.
@@ -99,6 +101,9 @@ pub struct Variant {
     /// The user dismissed it: its code goes, its picture stays.
     #[serde(default)]
     pub dismissed: bool,
+    /// The sessions whose tab had its sub-tab in front once it was ready: its dot goes there.
+    #[serde(default)]
+    pub seen: Vec<String>,
     /// Reported, its check not in yet.
     #[serde(default)]
     pub pending: bool,
@@ -113,7 +118,8 @@ pub const FIXES: usize = 2;
 impl Variant {
     /// In: Brigadier's check passed (one kept from before checks counts as passed).
     pub fn drawn(&self) -> bool {
-        !self.pending
+        !self.dismissed
+            && !self.pending
             && match &self.checked {
                 Some(c) => c.ok,
                 None => self.url.is_some() || self.shot.is_some(),
@@ -160,10 +166,11 @@ pub struct Round {
 }
 
 impl Round {
-    /// Every variant is in: passed its check, or failed for good, so the round is ready
+    /// Every variant is in: passed its check, failed for good or dismissed, so the round is ready
     /// [mockup-rebuild D24].
     pub fn all_in(&self) -> bool {
-        !self.variants.is_empty() && (self.variants.iter()).all(|v| v.drawn() || v.over())
+        !self.variants.is_empty()
+            && (self.variants.iter()).all(|v| v.drawn() || v.over() || v.dismissed)
     }
 
     pub fn variant(&self, letter: &str) -> Option<&Variant> {
@@ -367,7 +374,9 @@ impl Mockup {
         if let Some(last) = self.rounds.last_mut() {
             let mut first = true;
             for v in &mut last.variants {
-                v.state = if v.drawn() {
+                v.state = if v.dismissed {
+                    State::Dropped
+                } else if v.drawn() {
                     State::Ready
                 } else if v.refused() {
                     State::Failed

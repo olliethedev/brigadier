@@ -66,6 +66,7 @@ pub(crate) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             &notes(4)?,
         ),
         Some("again" | "frame" | "recheck") => super::check::op(data, wid, args),
+        Some("dismiss" | "saw" | "end") => super::subtab::op(data, wid, args),
         Some(other) => Err(io::Error::other(format!("unknown mockup op {other}"))),
     }
 }
@@ -155,7 +156,7 @@ pub(crate) fn deleted(data: &Path, lead: &str, wid: &str) {
 }
 
 /// The lead's cards on this mockup's rounds, up to `rounds`, stop asking, answered by `how`.
-fn settle_cards(data: &Path, wid: &str, rounds: usize, how: &str) {
+pub(super) fn settle_cards(data: &Path, wid: &str, rounds: usize, how: &str) {
     let lead = workers::link(data, wid).map(|l| l.parent);
     for (round, lead) in (1..=rounds).filter_map(|n| Some((n, lead.as_ref()?))) {
         let card = format!("{}{wid}-{round}", super::PICK);

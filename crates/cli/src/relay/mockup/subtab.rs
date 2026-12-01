@@ -1,0 +1,92 @@
+//! The Mockup tab's sub-tabs' ops [mockup-rebuild D13, D16 flow 11, 26–28]: a variant's sub-tab
+//! seen, a variant dismissed with its ✕ (its worker stops drawing it or removes it), and End
+//! mockup from the tab's menu, which stops its worker.
+
+use super::tab::{none, settle_cards};
+use super::*;
+use brigadier_core::mockup::State;
+
+/// `mockup <wid> saw <session> <round> <letter>` · `dismiss <round> <letter>` · `end`.
+pub(super) fn op(data: &Path, wid: &str, args: &[String]) -> io::Result<Value> {
+    let arg = |i: usize| args.get(i).map_or("", String::as_str);
+    if arg(2) == "end" {
+        return end(data, wid);
+    }
+    let (session, at) = if arg(2) == "saw" {
+        (arg(3), 4)
+    } else {
+        ("", 3)
+    };
+    let n: usize = arg(at).parse().map_err(|_| io::Error::other("round"))?;
+    let letter = arg(at + 1).to_string();
+    let _one = WRITING.lock().unwrap();
+    let mut m = state(data, wid).ok_or_else(none)?;
+    let last = m.rounds.len();
+    let v = (m.rounds.get_mut(n.wrapping_sub(1)).into_iter())
+        .flat_map(|r| r.variants.iter_mut())
+        .find(|v| v.letter == letter)
+        .ok_or_else(none)?;
+    if arg(2) == "saw" {
+        core::check_id(session)?;
+        if v.state != State::Ready || v.seen.iter().any(|s| s == session) {
+            return Ok(json!({"ok": true}));
+        }
+        v.seen.push(session.into());
+        save(data, &mut m)?;
+        return Ok(json!({"ok": true}));
+    }
+    // Only the newest round's, before a pick: an older round and a picked one stay as they were.
+    if n != last || m.pick.is_some() || v.dismissed {
+        return Ok(json!({"ok": false, "error": "invalid", "message": "Not now."}));
+    }
+    let drawn = v.drawn() || v.refused();
+    v.dismissed = true;
+    let was = m.rounds[n - 1].asked.is_some();
+    let text = if drawn {
+        format!(
+            "[mockup] The user dismissed variant {letter} of round {n}: delete its page and its code, and don't report it again."
+        )
+    } else {
+        format!(
+            "[mockup] The user stopped variant {letter} of round {n} while it was drawn: stop drawing it, delete what you made of it, and don't report it."
+        )
+    };
+    // With the others in, the round is ready without it; one ready already has its card redrawn.
+    if m.all_in() && m.rounds[n - 1].variants.iter().any(|v| v.drawn()) {
+        if !was {
+            m.news = brigadier_frames::log::now_ms();
+        }
+        ready(data, wid, &mut m, n, false);
+    }
+    save(data, &mut m)?;
+    drop(_one);
+    let at = brigadier_frames::log::now_ms();
+    check::tell(
+        data,
+        wid,
+        &format!("mockup-dismiss-{n}-{letter}-{at}"),
+        &text,
+    );
+    Ok(json!({"ok": true}))
+}
+
+/// End mockup: it reads ended everywhere, its cards stop asking and its worker stops; its pictures
+/// stay, so it can be looked back at.
+fn end(data: &Path, wid: &str) -> io::Result<Value> {
+    let rounds = {
+        let _one = WRITING.lock().unwrap();
+        let mut m = state(data, wid).ok_or_else(none)?;
+        m.status = Status::Ended;
+        save(data, &mut m)?;
+        m.rounds.len()
+    };
+    settle_cards(data, wid, rounds, "Ended");
+    if let Some(l) = workers::link(data, wid) {
+        let args = ["workers", &l.parent, "stop", wid].map(String::from);
+        // Ended whatever the stop says: a worker that already finished has nothing to stop.
+        if let Err(e) = workers::run(data, &args) {
+            eprintln!("brigadierd: ending mockup {wid}: {e}");
+        }
+    }
+    Ok(json!({"ok": true}))
+}
