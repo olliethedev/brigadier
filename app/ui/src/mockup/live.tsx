@@ -10,7 +10,7 @@ import { store } from "../onboarding/api";
 import { useThread } from "../daemon";
 import { followLayout } from "../browser/follow";
 import { showPage } from "../browser/hole";
-import { type BrowserBounds, placePage } from "../browser/layer";
+import { type BrowserBounds, go, placePage } from "../browser/layer";
 import { closeBrowserPage, openPage, useBrowserPage, zoomPage } from "../browser/pages";
 import { daemonRun, failure } from "../session/composer";
 import { CHAT, closeTab, openTab, selectTab, type Tab } from "../shell/tab-store";
@@ -99,6 +99,10 @@ function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; ta
   }, [owner, id, url, active, page, failed]);
   useEffect(() => () => closeBrowserPage(id), [id]);
   useEffect(() => onLoad(failed || page?.failed ? "failed" : !page?.ready || page.loading ? "loading" : null, page?.error), [failed, page?.failed, page?.ready, page?.loading, page?.error]);
+  // Its worker rewrites its page at the same address (a fix, a round redrawn): never a cached copy [D57].
+  useEffect(() => {
+    if (page?.ready) go(id, "force-reload");
+  }, [id, page?.ready]);
   useEffect(() => {
     if (page?.ready) zoomPage(id, zoom === "fit" ? 1 : zoom / 100);
   }, [id, zoom, page?.ready]);
@@ -176,6 +180,8 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
   }, [active, unseen, owner, worker, mockup]);
   const [loads, setLoads] = useState<Record<string, Load>>({});
   // A frame's page by letter and address, so a new address loads anew; Retry bumps its try. A round shown remounts its frames.
+  // The pick's page loads anew as a build or fix turn ends: its worker changed it at the same address [D57].
+  const built = mockup?.pick && mockup.status.kind !== "building" ? "built" : "";
   const [tries, setTries] = useState<Record<string, number>>({});
   const loaded = (key: string) => (load: Load | null) =>
     setLoads((now) => {
@@ -261,9 +267,9 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
       loads={loads}
       actions={actions}
       page={(key, url, zoom, n = 0) => url.startsWith("mockup:") ? (
-        <OneFilePage key={`${key}-${url}-${tries[key] ?? 0}`} url={url} label={`Variant ${key}`} onLoad={(load, error) => (loaded(key)(load), frameState(key, n, load, error))} />
+        <OneFilePage key={`${key}-${url}-${tries[key] ?? 0}-${built}`} url={url} label={`Variant ${key}`} onLoad={(load, error) => (loaded(key)(load), frameState(key, n, load, error))} />
       ) : (
-        <LivePage key={`${key}-${url}-${tries[key] ?? 0}`} owner={owner} tab={tab.id} url={url} zoom={zoom} active={active} onLoad={(load, error) => (loaded(key)(load), frameState(key, n, load, error))} />
+        <LivePage key={`${key}-${url}-${tries[key] ?? 0}-${built}`} owner={owner} tab={tab.id} url={url} zoom={zoom} active={active} onLoad={(load, error) => (loaded(key)(load), frameState(key, n, load, error))} />
       )}
       />
     </>
