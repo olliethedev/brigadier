@@ -97,8 +97,15 @@ pub(super) fn save(data: &Path, m: &mut Mockup) -> io::Result<()> {
     for s in &m.sessions {
         marks(data, &s.id);
     }
-    if let Some(was) = was {
-        moments(data, &was, m);
+    // A moment its lead's host didn't take stays on the record till it does, so its row isn't lost.
+    let mut notes = std::mem::take(&mut m.unsent);
+    let had = !notes.is_empty();
+    notes.extend(was.map(|was| moments(&was, m)).unwrap_or_default());
+    m.unsent = (notes.into_iter())
+        .filter(|n| owner::call(data, &m.lead, json!({"op": "note", "data": n})).is_err())
+        .collect();
+    if had || !m.unsent.is_empty() {
+        record::write(&lead, m)?;
     }
     Ok(())
 }
@@ -106,7 +113,7 @@ pub(super) fn save(data: &Path, m: &mut Mockup) -> io::Result<()> {
 /// The moments the record just reached, each a note for its row in the lead's chat: built, a
 /// variant failed for good, stopped, couldn't start, ended [mockup-rebuild D46]. Built with no
 /// real screen isn't one: its worker's turn may end a moment before it reports the screen.
-fn moments(data: &Path, was: &Mockup, m: &Mockup) {
+fn moments(was: &Mockup, m: &Mockup) -> Vec<Value> {
     let new = std::mem::discriminant(&was.status) != std::mem::discriminant(&m.status);
     let phase = match &m.status {
         Status::Built { real: Some(_) } if was.status != m.status => "built",
@@ -133,10 +140,10 @@ fn moments(data: &Path, was: &Mockup, m: &Mockup) {
     if let Some(r) = m.review.as_ref().filter(|_| done(m) && !done(was)) {
         notes.push(json!({"phase": "reviewed", "reviewer": r.reviewer, "findings": r.findings, "fixed": r.fixed}));
     }
-    for mut note in notes {
+    for note in &mut notes {
         (note["event"], note["id"]) = ("mockup".into(), json!(m.worker));
-        let _ = owner::call(data, &m.lead, json!({"op": "note", "data": note}));
     }
+    notes
 }
 
 /// The mockups session `id` shows: the ones offered in it, and the ones it opened from another
@@ -186,7 +193,7 @@ pub(crate) fn pass(data: &Path, wid: &str) {
     if due {
         ready(data, wid, &mut m, round, true);
     }
-    if fresh || m != was {
+    if fresh || m != was || !m.unsent.is_empty() {
         let _ = save(data, &mut m);
     }
     super::check::due(data, wid, &m);

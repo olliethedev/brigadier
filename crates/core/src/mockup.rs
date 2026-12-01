@@ -301,6 +301,9 @@ pub struct Mockup {
     #[serde(default)]
     pub cards: Vec<Card>,
     pub reuse: Option<Reuse>,
+    /// Moments' notes its lead's host didn't take, sent again on the daemon's pass.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unsent: Vec<Value>,
 }
 
 impl Mockup {
