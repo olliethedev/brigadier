@@ -7,7 +7,8 @@ import { exchangeWords, HOPS_STOPPED, peerExchange, peerOf, RATE_STOPPED, sessio
 import { plainText } from "../../../../app/shared/draft";
 import { changeWords, type Item, MORNING_WORDS, morningOutcome, nextWords } from "../../../../app/shared/thread";
 import { duration, FORKED_FROM, forkedAfter, forkedSource, hhmm, IMAGE_WORDS, STARTED_STATUS, startedStatus, startedWords, startError, startFailed, tooBigToCopy } from "../../../../app/shared/words";
-import { type MockupMoment, mockupName, mockupWords } from "../../../../app/shared/mockup";
+import { type MockupMoment, mockupName, mockupWords, momentOf } from "../../../../app/shared/mockup";
+import { useMockupOf } from "../../sheets/Mockup";
 import { BranchAlt, Chat, Check, Clock, ImageSquare, Moon, Shuffle, Sun, XCircleFilled } from "../../../../app/ui/src/icons";
 import { lists, thread } from "../../mac/mac";
 import { sheet } from "../../sheets/Sheets";
@@ -91,12 +92,9 @@ const openMockup = (worker: string) => {
 };
 
 export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> }) {
-  const moment: MockupMoment = item.round
-    ? { kind: "notes", count: item.count, on: item.on ?? [], round: item.round }
-    : item.ready
-      ? { kind: "ready", round: item.ready, open: false }
-      : { kind: "drawing", count: item.count };
-  const [lead, rest] = mockupWords(moment, mockupName());
+  const mockup = useMockupOf(item.worker);
+  const moment: MockupMoment = item.round ? { kind: "notes", count: item.count, on: item.on ?? [], round: item.round } : momentOf(mockup, item.count, item.ready);
+  const [lead, rest] = mockupWords(moment, mockupName(mockup?.title));
   return (
     <Line>
       <View style={s.glyphSm}><ImageSquare className="size-icon-sm shrink-0 text-row-foreground" /></View>

@@ -163,6 +163,20 @@ const listed = (names: string[]) => (names.length < 2 ? (names[0] ?? "") : `${na
 /** "Plan card mockup", so a chat's several are told apart; "Mockup" till its title is read. */
 export const mockupName = (title?: string) => (!title ? "Mockup" : /\bmockup$/i.test(title) ? title : `${title} mockup`);
 
+/** The chat row's moment, from where the mockup is now; `ready`: the row of that round's every variant in. */
+export function momentOf(mockup: Mockup | null, count: number, ready?: number | null): MockupMoment {
+  if (!mockup) return ready ? { kind: "ready", round: ready, open: false } : { kind: "drawing", count };
+  if (mockup.older) return { kind: "older" };
+  const [status, letter] = [mockup.status, mockup.pick?.letter ?? ""];
+  if (status.kind === "built") return status.real ? { kind: "built", letter } : { kind: "picked", letter, ended: true };
+  if (status.kind === "stopped" || status.kind === "failed" || status.kind === "ended") return { kind: "stopped" };
+  if (status.kind === "building" || status.kind === "reviewing") return { kind: "picked", letter, ended: false };
+  const open = mockup.rounds.length === (ready ?? mockup.rounds.length);
+  if (ready) return { kind: "ready", round: ready, open };
+  if (status.kind === "ready") return { kind: "ready", round: null, open: true };
+  return status.kind === "waitingNotes" ? { kind: "waiting" } : { kind: "drawing", count: mockup.count };
+}
+
 /** A mockup row's two parts: its name, bright, and what's happening. */
 export function mockupWords(moment: MockupMoment, name: string): [string, string] {
   switch (moment.kind) {

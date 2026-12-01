@@ -62,9 +62,10 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
                 .filter(|m| m.pick.is_none()) =>
             {
                 match m.status {
-                    core::mockup::Status::Ready { .. } => {
-                        ("needsYou", "Ready · pick one with Use".into())
-                    }
+                    core::mockup::Status::Ready { .. } => (
+                        "needsYou",
+                        "Ready · pick one with Use, or leave a note".into(),
+                    ),
                     _ => ("needsYou", "Waiting for your notes".into()),
                 }
             }

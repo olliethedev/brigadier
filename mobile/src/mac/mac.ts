@@ -181,7 +181,8 @@ function applyThread(frame: Frame) {
   if (frame.n !== threadN + 1) return watch(open.id, open.session);
   threadN = frame.n;
   // No island here: the phone holds its newest rows.
-  thread.set({ ...open, session: applyThreadFrame(open.session, frame, open.session.before ?? null, null) });
+  const session = applyThreadFrame(open.session, frame, open.session.before ?? null, null);
+  thread.set({ ...open, session: frame.mockups ? { ...session, mockups: frame.mockups as Session["mockups"] } : session });
 }
 
 /** The live rows the lists show: not closed (archived, or a delete under way or left unfinished: the Archived dock's), not a note's side chat, not a worker (those sit in their lead's thread). */

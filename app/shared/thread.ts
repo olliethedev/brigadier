@@ -1,5 +1,6 @@
 import type { PendingApproval, PendingQuestion } from "./cards";
 import type { Draft } from "./draft";
+import type { Mockup } from "./mockup";
 
 // What the thread view draws, for both apps [D58]. Rust folds provider events into these; the UI only draws them.
 
@@ -27,6 +28,8 @@ export type Session = {
   questions?: PendingQuestion[];
   /** The user messages a rewind can go back to, by command id; Rust decides [D384]. */
   rewind?: string[];
+  /** The mockups this session shows, whole, as Rust keeps them; a frame's own `mockups` replaces them [mockup-rebuild D7]. */
+  mockups?: Mockup[];
 };
 
 /** Rust owns the reached steps, their order, state and placement; the UI writes their words. */

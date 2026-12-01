@@ -13,7 +13,7 @@ import { openReview } from "../panel/open";
 import { CHAT, openTab, selectTab, type Tab } from "../shell/tab-store";
 import type { Zoom } from "./frame";
 import { type MockupActions, MockupView } from "./mockup";
-import { busy, type Load, type Mockup } from "../../../shared/mockup";
+import { busy, type Load, type Mockup, momentOf } from "../../../shared/mockup";
 import { markSeen, useGone, useMockup } from "./store";
 
 export { useMockup } from "./store";
@@ -23,20 +23,6 @@ import type { Send } from "./tray";
 
 /** Typing in the note for all variants saves once it pauses. */
 const DRAFT_MS = 400;
-
-/** The chat row's moment, from where the mockup is now; `ready`: the row of that round's every variant in. */
-function momentOf(mockup: Mockup | null, count: number, ready?: number | null): MockupMoment {
-  if (!mockup) return ready ? { kind: "ready", round: ready, open: false } : { kind: "drawing", count };
-  if (mockup.older) return { kind: "older" };
-  const [status, letter] = [mockup.status, mockup.pick?.letter ?? ""];
-  if (status.kind === "built") return status.real ? { kind: "built", letter } : { kind: "picked", letter, ended: true };
-  if (status.kind === "stopped" || status.kind === "failed" || status.kind === "ended") return { kind: "stopped" };
-  if (status.kind === "building" || status.kind === "reviewing") return { kind: "picked", letter, ended: false };
-  const open = mockup.rounds.length === (ready ?? mockup.rounds.length);
-  if (ready) return { kind: "ready", round: ready, open };
-  if (status.kind === "ready") return { kind: "ready", round: null, open: true };
-  return status.kind === "waitingNotes" ? { kind: "waiting" } : { kind: "drawing", count: mockup.count };
-}
 
 /**
  * "Plan card mockup · drawing 3 variants · Open" in the lead's chat, "Plan card mockup · round 1 ready · pick one with

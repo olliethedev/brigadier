@@ -32,6 +32,8 @@ export type { WorkerRow } from "../../../shared/rows";
 import type { WorkerRow } from "../../../shared/rows";
 import { UNKNOWN_WORKER } from "../../../shared/workers";
 import { PARENT } from "../../../shared/cards";
+import { type Mockup, statusOf } from "../../../shared/mockup";
+import { useMockups } from "../mockup/store";
 
 /**
  * The old strip's words for a call: a command reads by what the agent said it does, as its thread row [D214]; one
@@ -44,11 +46,12 @@ const nowOf = ({ step, name, input, description }: NonNullable<WorkerRow["now"]>
       ? "Running a command"
       : doingWords(step, name, input);
 
-const asWorker = (row: Row & { worker: WorkerRow }): Worker => ({
+/** `mockup`: a mockup worker's record, pushed with the open thread; its words are the tab's, Rust's row's till it's in. */
+const asWorker = (row: Row & { worker: WorkerRow }, mockup?: Mockup): Worker => ({
   id: row.id,
   name: row.title,
   kind: row.worker.kind,
-  word: row.worker.word,
+  word: (mockup && statusOf(mockup)) || row.worker.word,
   startedAt: row.worker.started,
   // When it last said anything: its last turn's end, else its row's last change (a paused one).
   lastAt: row.worker.ended ?? row.updated,
@@ -68,7 +71,8 @@ const asWorker = (row: Row & { worker: WorkerRow }): Worker => ({
 /** A session's own workers, oldest first; a worker of theirs is in its own parent's [G]. */
 export function useWorkers(parent: string): Worker[] {
   const rows = useDaemon().rows ?? [];
-  return rows.filter((row): row is Row & { worker: WorkerRow } => row.worker?.parent === parent).map(asWorker).toSorted((a, b) => a.startedAt - b.startedAt);
+  const mockups = useMockups();
+  return rows.filter((row): row is Row & { worker: WorkerRow } => row.worker?.parent === parent).map((row) => asWorker(row, mockups.get(row.id))).toSorted((a, b) => a.startedAt - b.startedAt);
 }
 
 /** The workers under a session, theirs too, oldest first, each with its row. */
@@ -79,15 +83,17 @@ export function useFamily(id: string): { worker: Worker; row: Row }[] {
   // A Set's own loop reaches the ones added as it goes: each worker's own workers in turn.
   for (const parent of under) for (const row of workers) if (row.worker.parent === parent) under.add(row.id);
   under.delete(id);
-  return workers.filter((row) => under.has(row.id)).map((row) => ({ worker: asWorker(row), row })).toSorted((a, b) => a.worker.startedAt - b.worker.startedAt);
+  const mockups = useMockups();
+  return workers.filter((row) => under.has(row.id)).map((row) => ({ worker: asWorker(row, mockups.get(row.id)), row })).toSorted((a, b) => a.worker.startedAt - b.worker.startedAt);
 }
 
 /** Workers named by id, a gone one as "a worker" that ended: how it went is gone with it. */
 function useNamed(ids: readonly string[]): Worker[] {
   const rows = useDaemon().rows ?? [];
+  const mockups = useMockups();
   return ids.map((id) => {
     const row = rows.find((each) => each.id === id);
-    return row?.worker ? asWorker(row as Row & { worker: WorkerRow }) : { id, name: UNKNOWN_WORKER, kind: "stopped", word: "Ended", startedAt: 0 };
+    return row?.worker ? asWorker(row as Row & { worker: WorkerRow }, mockups.get(id)) : { id, name: UNKNOWN_WORKER, kind: "stopped", word: "Ended", startedAt: 0 };
   });
 }
 
@@ -122,9 +128,10 @@ export function Opens({ owner, tab = "workers", children }: { owner: string; tab
  */
 export function MentionedWorker({ id, onOpen }: { id: string; onOpen?: (kind: "worker", id: string) => void }) {
   const row = (useDaemon().rows ?? []).find((each) => each.id === id);
+  const mockup = useMockups().get(id);
   return (
     <WorkersPanel.Provider value={{ open: () => onOpen?.("worker", id) }}>
-      <WorkerChip worker={row?.worker ? asWorker(row as Row & { worker: WorkerRow }) : null} />
+      <WorkerChip worker={row?.worker ? asWorker(row as Row & { worker: WorkerRow }, mockup) : null} />
     </WorkersPanel.Provider>
   );
 }

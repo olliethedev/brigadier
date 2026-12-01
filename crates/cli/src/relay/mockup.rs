@@ -194,9 +194,18 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
     let Some(l) = workers::link(data, me) else {
         return;
     };
-    let n = match m.count {
-        1 => "its variant".to_string(),
-        c => format!("all {c} variants"),
+    // What the record says of the round: those Brigadier's check passed, and any it failed for good.
+    let of = |f: fn(&record::Variant) -> bool| {
+        (m.rounds[round - 1].variants.iter().filter(|v| f(v)))
+            .map(|v| v.letter.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let (passed, failed) = (of(record::Variant::drawn), of(record::Variant::over));
+    let n = match failed.as_str() {
+        "" if m.count == 1 => "its variant, checked by Brigadier".to_string(),
+        "" => format!("all {} variants, each checked by Brigadier", m.count),
+        f => format!("{passed}, checked by Brigadier ({f} failed its check for good)"),
     };
     let text = format!(
         "Your mockup worker {} ({me}) drew {n} of round {round}: the user picks one with Use, on the card in your chat or in its tab, or sends notes for another round. Nothing for you to do; the pick goes to that worker, and its result comes to you once it's built. `brigadier mockup status --json` shows it.",
@@ -210,11 +219,13 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
         return;
     }
     m.rounds[round - 1].asked = Some(false);
+    // A variant that failed for good isn't offered; each one's picture is Brigadier's.
     let options: Vec<Value> = (m.rounds[round - 1].variants.iter())
+        .filter(|v| v.drawn())
         .map(|v| {
             let (letter, name) = (&v.letter, &v.name);
             json!({"label": format!("Use {letter}"), "description": format!("{letter} · {name}: built for real, the others' code deleted"),
-                "letter": letter, "name": name, "shot": v.shot})
+                "letter": letter, "name": name, "shot": v.picture()})
         })
         .collect();
     let title = if m.title.is_empty() {

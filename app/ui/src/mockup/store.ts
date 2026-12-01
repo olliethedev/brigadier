@@ -42,3 +42,6 @@ export const useMockup = (wid: string): Mockup | null => useSyncExternalStore(su
 
 /** The thread's mockups are in and none is worker `wid`'s: it was deleted before its record was kept. */
 export const useGone = (wid: string): boolean => useSyncExternalStore(subscribe, () => shownIn !== null && !mockups.has(wid));
+
+/** Every mockup the open thread shows, by worker: the worker chips word theirs as the tab does. */
+export const useMockups = (): ReadonlyMap<string, Mockup> => useSyncExternalStore(subscribe, () => mockups);
