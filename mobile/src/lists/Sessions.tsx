@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useReducer, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, ScrollView, SectionList, StyleSheet, Text, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
-import { Button as UIButton, Host, Menu } from "@expo/ui/swift-ui";
+import { Button as UIButton, ContextMenu, Host, Menu, RNHostView, Section as UISection } from "@expo/ui/swift-ui";
 import { buttonStyle, controlSize } from "@expo/ui/swift-ui/modifiers";
 import { SymbolView } from "expo-symbols";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -13,14 +13,14 @@ import { attentionOf, hueOf, type Hit, type Project, projectInitials, type Row, 
 import { archivedOf, closed, deleteAsk, deleteFailed, deleting as underWay, laidOver } from "../../../app/shared/session/actions";
 import { store } from "../../../app/shared/store";
 import { CONNECTION_WORDS, newSessionIn, SIDEBAR_WORDS } from "../../../app/shared/words";
-import { Chat, ChevronDown, SidebarSpinner } from "../../../app/ui/src/icons";
+import { Chat, SidebarSpinner } from "../../../app/ui/src/icons";
 import { Settings } from "../settings/Settings";
 import { Confirm } from "../act/Confirm";
 import { Spin } from "../compose/motion";
 import { linkOf, macNow } from "../link";
 import { computers, type Listed, type ListedProject, shown, useSessions } from "../mac/mac";
 import { color, fontWeight, radius, space, spacing, text, touch } from "../theme";
-import { actionsOf, deleting, rowMenu } from "./actions";
+import { actionsOf, deleting, leftWords, rowChoices, rowMenu } from "./actions";
 
 // The tiles' hues in theme.css's order, which is the desktop's TAGS (sidebar/row.tsx) [D283].
 const TILES = Object.keys(color).filter((name) => name.startsWith("tile") && name !== "tileInk").map((name) => color[name]!);
@@ -182,8 +182,7 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Listed) =
       renderSectionHeader={({ section: { key, title, open } }) => (
         <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ expanded: open }} disabled={key === "found"} onPress={() => toggle(key)} style={st.head}>
           <Text style={st.sectionTitle} numberOfLines={1}>{title}</Text>
-          {/* Open, the desktop shows its chevron on hover only. */}
-          {!open && <View style={{ transform: [{ rotate: "-90deg" }] }}><ChevronDown className="size-icon-sm text-faint-foreground" /></View>}
+          {key !== "found" && <Fold open={open} />}
         </Pressable>
       )}
       ListHeaderComponent={
@@ -249,6 +248,8 @@ function ProjectRow({ project, open, dot, onToggle, onNew }: { project: Project;
     <View>
       <Pressable accessibilityRole="button" accessibilityLabel={project.name} accessibilityState={{ expanded: open }} onPress={onToggle} style={({ pressed }) => [st.row, st.indent, st.projectRow, pressed && st.pressed]}>
         <Text style={st.title} numberOfLines={1}>{project.name}</Text>
+        <Fold open={open} />
+        <View style={{ flex: 1 }} />
         {dot && <SidebarMark mark="unread" label={SIDEBAR_WORDS.attention} />}
       </Pressable>
       {/* On the desktop it shows on hover; a phone has none, so it stays: beside the fold, so VoiceOver reaches it. */}
@@ -271,11 +272,12 @@ function ProjectRow({ project, open, dot, onToggle, onNew }: { project: Project;
  */
 function SessionRow({ row, badged, project, indent, snippet, mac, onOpen }: { row: Listed; badged?: boolean; project?: Project; indent: boolean; snippet?: string; mac?: string; onOpen: (row: Listed) => void }) {
   const onPress = mac === undefined ? undefined : () => onOpen(row);
-  const onLongPress = mac === undefined ? undefined : () => rowMenu(row, mac);
+  // VoiceOver's Actions opens them from the bottom: iOS's context menu is the RN row's host's, out of VoiceOver's reach.
+  const onActions = mac === undefined ? undefined : () => rowMenu(row, mac);
   const title = row.title || SIDEBAR_WORDS.untitled;
   const words = statusWords(row);
-  return (
-    <Pressable accessibilityRole="button" accessibilityLabel={[title, words].filter(Boolean).join(", ")} accessibilityHint={onLongPress && "Hold for its actions"} accessibilityActions={onLongPress && [{ name: "longpress", label: "Actions" }]} onAccessibilityAction={onLongPress} onPress={onPress} onLongPress={onLongPress} style={({ pressed }) => [st.row, indent && st.indent, pressed && st.pressed]}>
+  const line = (
+    <Pressable accessibilityRole="button" accessibilityLabel={[title, words].filter(Boolean).join(", ")} accessibilityHint={onActions && "Hold for its actions"} accessibilityActions={onActions && [{ name: "longpress", label: "Actions" }]} onAccessibilityAction={onActions} onPress={onPress} style={({ pressed }) => [st.row, indent && st.indent, pressed && st.pressed]}>
       {badged && <ProjectBadge project={project} />}
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={[st.chatTitle, row.archived ? { color: color.markerForeground } : null]} numberOfLines={1}>{title}</Text>
@@ -286,7 +288,24 @@ function SessionRow({ row, badged, project, indent, snippet, mac, onOpen }: { ro
       </View>
     </Pressable>
   );
+  if (mac === undefined) return line;
+  const items = rowChoices(row, mac).map((each) => <UIButton key={each.label} label={each.label} systemImage={each.icon} role={each.label === "Delete" ? "destructive" : "default"} onPress={each.run} />);
+  const left = leftWords(row);
+  // Held, iOS's own context menu lifts the row over its actions.
+  return (
+    <Host matchContents={{ vertical: true }}>
+      <ContextMenu>
+        <ContextMenu.Items>{left ? <UISection title={left}>{items}</UISection> : items}</ContextMenu.Items>
+        <ContextMenu.Trigger>
+          <RNHostView matchContents={{ vertical: true }}>{line}</RNHostView>
+        </ContextMenu.Trigger>
+      </ContextMenu>
+    </Host>
+  );
 }
+
+/** A fold's chevron: right while folded, down while open. */
+const Fold = ({ open }: { open: boolean }) => <SymbolView name={open ? "chevron.down" : "chevron.right"} size={13} weight="semibold" tintColor={color.faintForeground} />;
 
 const st = StyleSheet.create({
   page: { flex: 1, backgroundColor: "#000" },
@@ -306,7 +325,7 @@ const st = StyleSheet.create({
   projectRow: { paddingRight: space(1.5) + space(5.25) + space(2) },
   projectAction: { position: "absolute", top: 0, bottom: 0, right: space(1.5), justifyContent: "center" },
   pressed: { backgroundColor: color.fill },
-  title: { fontSize: 17, fontWeight: "600", color: color.foreground, flex: 1 },
+  title: { fontSize: 17, fontWeight: "600", color: color.foreground, flexShrink: 1 },
   chatTitle: { fontSize: 17, color: color.foreground },
   snippet: { fontSize: 13, color: color.mutedForeground, marginTop: 2 },
   slot: { width: space(5.25), height: space(5), alignItems: "center", justifyContent: "center" },

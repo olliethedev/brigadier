@@ -30,34 +30,39 @@ export const deleting = store<{ mac: string; row: Row; running: number } | null>
 // Any Mac's stream ending (a switch, a sign-out) takes the confirm with it: it is never shown or signed for another.
 onClosed(() => deleting.set(null));
 
-/** A held row's menu; `mac`, the Mac its list came from. */
-export function rowMenu(row: Row, mac: string) {
-  type Choice = [string, () => void];
+/** A held row's actions, in its menu's order, Delete last; `mac`, the Mac its list came from. */
+export function rowChoices(row: Row, mac: string) {
   const act = (f: (m: NonNullable<ReturnType<typeof onMac>>) => void) => () => {
     // A row of another connected computer puts it in front first [phone-polish D25].
     if (mac && linkOf(mac).streamNow() >= 0) focus(mac);
     const m = onMac(mac);
     if (m) f(m);
   };
-  const live: Choice[] = [
-    ["Rename", act(() => rename(row, mac))],
-    ["Archive", act(() => void archive(row, mac))],
+  return [
+    ...(closed(row) ? [] : [
+      { label: "Rename", icon: "pencil" as const, run: act(() => rename(row, mac)) },
+      { label: "Archive", icon: "archivebox" as const, run: act(() => void archive(row, mac)) },
+    ]),
+    ...(row.archived ? [{ label: "Restore", icon: "arrow.uturn.backward" as const, run: act(({ actions }) => actions.restore(row)) }] : []),
+    { label: "Delete", icon: "trash" as const, run: act(() => void askDelete(row, mac)) },
   ];
-  const choices: Choice[] = [
-    ...(closed(row) ? [] : live),
-    ...(row.archived ? [["Restore", act(({ actions }) => actions.restore(row))] as Choice] : []),
-    ["Delete", act(() => void askDelete(row, mac))],
-  ];
-  const left = row.lifecycle?.left;
+}
+
+/** What a failed delete left behind, said over a held row's actions. */
+export const leftWords = (row: Row) => (row.lifecycle?.left ? `Couldn't delete everything: ${row.lifecycle.left[0]}` : undefined);
+
+/** A held row's actions from the bottom, for VoiceOver's Actions (the row's own menu is iOS's context menu). */
+export function rowMenu(row: Row, mac: string) {
+  const choices = rowChoices(row, mac);
   ActionSheetIOS.showActionSheetWithOptions(
     {
       title: row.title || "New session",
-      message: left ? `Couldn't delete everything: ${left[0]}` : undefined,
-      options: [...choices.map(([each]) => each), "Cancel"],
+      message: leftWords(row),
+      options: [...choices.map((each) => each.label), "Cancel"],
       cancelButtonIndex: choices.length,
       destructiveButtonIndex: choices.length - 1,
     },
-    (at) => choices[at]?.[1](),
+    (at) => choices[at]?.run(),
   );
 }
 

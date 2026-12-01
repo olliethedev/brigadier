@@ -1,14 +1,16 @@
 import { DarkTheme, NavigationContainer } from "@react-navigation/native";
-import { createNativeStackNavigator } from "@react-navigation/native-stack";
-import { useSyncExternalStore } from "react";
-import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { createNativeStackNavigator, type NativeStackNavigationOptions } from "@react-navigation/native-stack";
+import { useLayoutEffect, useSyncExternalStore } from "react";
+import { Text, useWindowDimensions, View } from "react-native";
 import { statusWords } from "../../../app/shared/rows";
+import { TERMINAL_WORDS } from "../../../app/shared/terminal";
 import { CHAT_TAB_WORDS } from "../../../app/shared/words";
-import { Archive, DotsHorizontal, SidebarError, SidebarWorking } from "../../../app/ui/src/icons";
+import { Archive, SidebarError } from "../../../app/ui/src/icons";
 import { Spin } from "../compose/motion";
 import { ProjectBadge, Sessions } from "../lists/Sessions";
 import { Samples } from "../samples/Samples";
-import { sessionMenu } from "../sheets/Sheets";
+import { rewindsOf, sheet } from "../sheets/Sheets";
+import { lostRewinds } from "../rewind/Rewind";
 import { Start } from "../start/Start";
 import { StateDot } from "../StateDot";
 import { color, radius, space, text, touch } from "../theme";
@@ -16,7 +18,7 @@ import { Thread } from "../thread/Thread";
 import { Glass } from "../Glass";
 import { allMacs } from "../pair/pair";
 import { focus, macNow } from "../link";
-import { closeThread, computers, lists, openThread } from "./mac";
+import { closeThread, computers, lists, openThread, thread } from "./mac";
 
 export type Screens = { sessions: undefined; thread: { id: string; title: string }; samples: undefined; start: { project?: string; folder?: string; name: string } };
 const Stack = createNativeStackNavigator<Screens>();
@@ -57,7 +59,7 @@ export function MacScreens({ name, onMacs, open }: { name: string; onMacs: () =>
             />
           )}
         </Stack.Screen>
-        <Stack.Screen name="thread" component={Thread} initialParams={open === "thread" ? { id: "s1", title: "Fix the failing login test" } : undefined} options={({ route }) => ({ title: route.params?.title ?? "", headerTitle: () => (route.params?.id ? <ChatTitle id={route.params.id} title={route.params.title} /> : null), unstable_headerRightItems: () => (route.params?.id ? [{ type: "button", label: CHAT_TAB_WORDS.actions, icon: { type: "sfSymbol", name: "ellipsis" }, onPress: () => sessionMenu(route.params.id) }] : []) })} listeners={{ beforeRemove: closeThread }} />
+        <Stack.Screen name="thread" component={Thread} initialParams={open === "thread" ? { id: "s1", title: "Fix the failing login test" } : undefined} options={({ route, navigation }) => ({ title: route.params?.title ?? "", headerTitle: () => (route.params?.id ? <ChatTitle id={route.params.id} title={route.params.title} setOptions={navigation.setOptions} /> : null) })} listeners={{ beforeRemove: closeThread }} />
         <Stack.Screen name="start" options={{ title: "New chat" }} initialParams={open === "start" ? { project: "p1", name: "brigadier" } : undefined}>
           {({ navigation, route }) => (
             <Start
@@ -82,8 +84,9 @@ export function MacScreens({ name, onMacs, open }: { name: string; onMacs: () =>
  * bubble, the amber ring when it failed or Archive's box; its title, white; then its "…" just after it, the spinner in
  * its square while it works [D196 D200 D287]. iOS centres it, with the back button at the start.
  */
-function ChatTitle({ id, title }: { id: string; title: string }) {
+function ChatTitle({ id, title, setOptions }: { id: string; title: string; setOptions: (options: NativeStackNavigationOptions) => void }) {
   const { rows, projects } = useSyncExternalStore(lists.subscribe, lists.get);
+  useThreadMenu(id, setOptions);
   const { width } = useWindowDimensions();
   const row = rows.find((each) => each.id === id);
   const archived = Boolean(row?.archived);
@@ -109,4 +112,59 @@ function ChatTitle({ id, title }: { id: string; title: string }) {
       {under ? <Text style={{ fontSize: 12, color: color.mutedForeground }} numberOfLines={1}>{under}</Text> : null}
     </Glass>
   );
+}
+
+/** What the ⋯ menu's sheets are, in its order, each with its symbol. */
+const SHEETS = [
+  ["Changes", "plus.forwardslash.minus", "changes"],
+  ["Files", "folder", "files"],
+  ["Notes", "note.text", "notes"],
+  [TERMINAL_WORDS.name, "terminal", "terminals"],
+  ["Background", "clock", "background"],
+  ["Plan", "checklist", "plan"],
+  ["Pull requests", "arrow.triangle.pull", "prs"],
+  ["Sources", "link", "sources"],
+] as const;
+
+/**
+ * The thread's ⋯ as iOS's own menu, what the bottom one (Sheets.tsx SessionMenu) holds: the sheets, then Fork, and
+ * Rewind's messages under it. It's set again whenever what Rewind lists changes.
+ */
+function useThreadMenu(id: string, setOptions: (options: NativeStackNavigationOptions) => void) {
+  const key = () => JSON.stringify(rewindsOf(id).map((each) => each.title));
+  const rewinds = useSyncExternalStore(thread.subscribe, key);
+  const lost = useSyncExternalStore(lostRewinds.subscribe, key);
+  useLayoutEffect(() => {
+    const back = rewindsOf(id);
+    setOptions({
+      unstable_headerRightItems: () => [
+        {
+          type: "menu",
+          label: CHAT_TAB_WORDS.actions,
+          icon: { type: "sfSymbol", name: "ellipsis" },
+          menu: {
+            items: [
+              ...SHEETS.map(([label, icon, kind]) => ({ type: "action" as const, label, icon: { type: "sfSymbol" as const, name: icon }, onPress: () => sheet.set({ kind, id }) })),
+              {
+                type: "submenu",
+                label: "",
+                inline: true,
+                items: [
+                  { type: "action", label: "Fork", icon: { type: "sfSymbol", name: "arrow.triangle.branch" }, onPress: () => sheet.set({ kind: "fork", id }) },
+                  {
+                    type: "submenu",
+                    label: "Rewind",
+                    icon: { type: "sfSymbol", name: "arrow.uturn.backward" },
+                    items: back.length
+                      ? back.map((each) => ({ type: "action" as const, label: each.title, onPress: () => sheet.set({ ...each.open, id }) }))
+                      : [{ type: "action" as const, label: "No message to rewind to yet.", disabled: true, onPress: () => {} }],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    });
+  }, [id, rewinds, lost]);
 }

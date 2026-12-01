@@ -67,7 +67,7 @@ function forcePower(asked: Power, reply: Frame): Power {
   };
 }
 
-/** The thread header's ⋯ menu: the sheets, Fork and Rewind. */
+/** The ⋯ menu from the bottom: the sheets, Fork and Rewind (the `-screen menu` sample; the header's ⋯ is iOS's own menu). */
 export function sessionMenu(id: string) {
   sheet.set({ kind: "menu", id });
 }
@@ -75,26 +75,33 @@ export function sessionMenu(id: string) {
 const ICON = "size-icon-md text-muted-foreground";
 
 /**
- * The ⋯ menu as the desktop's DropdownMenu, from the bottom; Rewind lists the user's messages Rust says a rewind can go
- * back to, newest first. A pick opens its sheet once the menu has gone: iOS shows one at a time.
+ * The ⋯ menu's Rewind: the rewinds whose answer was lost first (their message may be gone already), to try again; then
+ * the user's messages Rust says a rewind can go back to, newest first.
  */
-function SessionMenu({ id, rewinds }: { id: string; rewinds: boolean }) {
-  const [next, setNext] = useState<Open | null | undefined>(undefined);
-  const go = (each: Open | null) => setNext(each);
+export function rewindsOf(id: string): { key: string; title: string; open: Open }[] {
   const session = thread.get()?.id === id ? thread.get()?.session : null;
   const can = new Set(session?.rewind ?? []);
   const messages = (session?.items ?? []).flatMap((item) => (item.kind === "message" && item.role === "user" && item.cid && can.has(item.cid) ? [{ ...item, cid: item.cid }] : [])).reverse().slice(0, 8);
   const label = (text: string, draft?: Draft | null) => (draft?.shell ? `!${draft.shell}` : text).replace(/\s+/g, " ").slice(0, 60) || "Message";
-  // A rewind whose answer was lost first: its message may be gone already.
   const lost = lostRewinds.get().filter((each) => each.mac === macNow() && each.id === id);
+  return [
+    ...lost.map((each) => ({ key: each.op, title: `Try again: ${label(each.text, each.draft)}`, open: { kind: "rewind", cid: each.cid, text: each.text, draft: each.draft, lost: each } as const })),
+    ...messages.map((item) => ({ key: item.cid, title: label(item.text, item.draft), open: { kind: "rewind", cid: item.cid, text: item.text, draft: item.draft } as const })),
+  ];
+}
+
+/** The ⋯ menu as the desktop's DropdownMenu, from the bottom. A pick opens its sheet once the menu has gone: iOS shows one at a time. */
+function SessionMenu({ id, rewinds }: { id: string; rewinds: boolean }) {
+  const [next, setNext] = useState<Open | null | undefined>(undefined);
+  const go = (each: Open | null) => setNext(each);
+  const back = rewinds ? rewindsOf(id) : [];
   return (
     <MenuSheet visible={next === undefined} onClose={() => go(null)} onDismiss={() => sheet.set(next ? { ...next, id } : null)}>
       {rewinds ? (
         <>
           <MenuLabel>Rewind to this message</MenuLabel>
-          {messages.length + lost.length === 0 ? <MenuLabel>No message to rewind to yet.</MenuLabel> : null}
-          {lost.map((each) => <MenuItem key={each.op} icon={<EditPencil className={ICON} />} title={`Try again: ${label(each.text, each.draft)}`} onPress={() => go({ kind: "rewind", cid: each.cid, text: each.text, draft: each.draft, lost: each })} />)}
-          {messages.map((item) => <MenuItem key={item.cid} icon={<EditPencil className={ICON} />} title={label(item.text, item.draft)} onPress={() => go({ kind: "rewind", cid: item.cid, text: item.text, draft: item.draft })} />)}
+          {back.length === 0 ? <MenuLabel>No message to rewind to yet.</MenuLabel> : null}
+          {back.map((each) => <MenuItem key={each.key} icon={<EditPencil className={ICON} />} title={each.title} onPress={() => go(each.open)} />)}
         </>
       ) : (
         <>
