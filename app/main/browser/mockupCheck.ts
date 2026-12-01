@@ -57,10 +57,16 @@ async function check(url: string): Promise<Checked> {
       contents.loadURL(url).catch(() => {});
     });
     if (loaded) return { ok: false, errors: [`The page didn't load: ${loaded}`, ...errors], png: null };
-    await new Promise((settled) => setTimeout(settled, SETTLE_MS));
+    // A dev server's first load may optimise its dependencies and reload: the picture waits till the page shows something.
+    const sleep = (ms: number) => new Promise((settled) => setTimeout(settled, ms));
+    const drew = () => contents.executeJavaScript("!!(document.body?.innerText.trim() || document.querySelector('img,svg,canvas,video'))").then(Boolean, () => false);
+    const until = Date.now() + LOAD_MS;
+    while (!(await drew()) && Date.now() < until) await sleep(250);
+    const blank = !(await drew());
+    await sleep(SETTLE_MS);
     const picture = await contents.capturePage();
     const png = picture.isEmpty() ? null : picture.toPNG().toString("base64");
-    if (!png) errors.push("The page drew nothing.");
+    if (blank || !png) errors.push("The page drew nothing.");
     return { ok: errors.length === 0, errors, png };
   } finally {
     heard.delete(contents.id);
