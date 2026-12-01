@@ -6,14 +6,14 @@ import { type ComponentRef, useEffect, useRef, useState } from "react";
 import { Alert, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import type { Frame } from "../../../app/shared/client";
 import { ANSI, bytesOf, TERMINAL_WORDS } from "../../../app/shared/terminal";
-import { ChevronRight, Dock } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { forMac, newId } from "../compose/state";
 import { ask, holdStream, request, send } from "../link";
 import { termHandlers } from "../mac/mac";
 import { refusal } from "../powers/powers";
-import { color, colorOf, fontWeight, mono, radius, space, spacing, text } from "../theme";
+import { color, colorOf, fontWeight, mono, space } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
+import { chevron, group, icon } from "./group";
 import { Line, Sheet, st as sheet } from "./Sheet";
 import type { IBufferCell, Terminal as Term } from "@xterm/headless";
 import { isMac } from "../pair/pair";
@@ -25,7 +25,7 @@ nav.userAgent ??= "";
 nav.platform ??= "";
 const { Terminal } = require("@xterm/headless") as typeof import("@xterm/headless");
 
-const FONT = text.xs.fontSize;
+const FONT = 13;
 const LINE = Math.round(FONT * 1.2);
 // Menlo's advance is 0.6 of its size.
 const CELL = FONT * 0.6;
@@ -53,13 +53,17 @@ export function Terminals({ id, onOpen, onClose }: { id: string; onOpen: (tab: T
   }, [id]);
   const add = () => onOpen({ id: `t-${newId()}`, name: named((tabs ?? []).length, (tabs ?? []).length + 1), fresh: true });
   return (
-    <Sheet title={TERMINAL_WORDS.name} onClose={onClose} footer={error ? undefined : <DialogButton title={TERMINAL_WORDS.new} variant="soft" disabled={!tabs} onPress={add} />}>
+    <Sheet title={TERMINAL_WORDS.name} onClose={onClose} footer={error ? undefined : <DialogButton title={TERMINAL_WORDS.new} size="lg" disabled={!tabs} onPress={add} />}>
       {tabs?.length === 0 ? <Text style={sheet.muted}>{TERMINAL_WORDS.none}</Text> : null}
-      {tabs?.map((tab) => (
-        <Line key={tab.id} icon={<Dock className="size-icon-sm text-muted-foreground" />} end={<ChevronRight className="size-icon-sm text-muted-foreground" />} onPress={() => onOpen(tab)} label={tab.name}>
-          <Text style={sheet.lineText}>{tab.name}</Text>
-        </Line>
-      ))}
+      {tabs?.length ? (
+        <View style={group.card}>
+          {tabs.map((tab) => (
+            <Line key={tab.id} icon={icon("apple.terminal")} end={chevron} onPress={() => onOpen(tab)} label={tab.name}>
+              <Text style={sheet.lineText}>{tab.name}</Text>
+            </Line>
+          ))}
+        </View>
+      ) : null}
       <ErrorLine error={error} />
     </Sheet>
   );
@@ -235,8 +239,8 @@ export function TerminalScreen({ id, tab, name, start, onClose, onClosed }: { id
       onClose={onClose}
       footer={
         <>
-          <DialogButton title={TERMINAL_WORDS.close} variant="ghost" disabled={closing} onPress={close} />
-          {state === "exited" ? <DialogButton title={TERMINAL_WORDS.restart} onPress={restart} /> : null}
+          <DialogButton title={TERMINAL_WORDS.close} variant="secondary-destructive" size="lg" disabled={closing} onPress={close} />
+          {state === "exited" ? <DialogButton title={TERMINAL_WORDS.restart} size="lg" onPress={restart} /> : null}
         </>
       }
     >
@@ -263,7 +267,7 @@ export function TerminalScreen({ id, tab, name, start, onClose, onClosed }: { id
       </View>
       <TextInput
         ref={input}
-        style={st.input}
+        style={[group.field, st.input]}
         editable={live}
         // Each change goes at once, as a key does; the field is only where the keyboard types.
         onChangeText={(words) => (input.current?.clear(), typed(words))}
@@ -285,10 +289,10 @@ export function TerminalScreen({ id, tab, name, start, onClose, onClosed }: { id
 }
 
 const st = StyleSheet.create({
-  screen: { borderRadius: radius.control, backgroundColor: color.terminalBackground, borderWidth: 1, borderColor: color.border, overflow: "hidden" },
-  lines: { padding: space(2) },
+  screen: { borderRadius: 12, backgroundColor: color.terminalBackground, overflow: "hidden" },
+  lines: { padding: space(3) },
   line: { fontFamily: mono, fontSize: FONT, lineHeight: LINE, color: color.terminalForeground },
-  over: { ...text.sm, position: "absolute", top: space(4), alignSelf: "center", color: color.mutedForeground },
+  over: { fontSize: 15, position: "absolute", top: space(4), alignSelf: "center", color: color.mutedForeground },
   keys: { flexDirection: "row", flexWrap: "wrap", gap: space(1.5) },
-  input: { ...text.sm, fontFamily: mono, minHeight: spacing.controlSm, borderRadius: radius.control, backgroundColor: color.fill, paddingHorizontal: space(2.5), color: color.foreground },
+  input: { fontFamily: mono },
 });

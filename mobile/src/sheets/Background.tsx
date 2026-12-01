@@ -2,17 +2,18 @@
 // background-history.tsx) [D105, D200]: what its turns left running, each with its ports, how long it has run and Stop;
 // its `!` commands still running, with their output; then everything that ran, on the history's timeline.
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { SymbolView } from "expo-symbols";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { type Job, jobName, jobPorts, startedAt } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
 import { duration, hhmm, ranWords, RUN_OUTCOME } from "../../../app/shared/words";
-import { StopCircle, Terminal } from "../../../app/ui/src/icons";
 import { forMac } from "../compose/state";
 import { lists, thread } from "../mac/mac";
-import { color, fontWeight, mono, radius, space, text, touch } from "../theme";
+import { color, fontWeight, mono, radius, space, touch } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
 import { useSecond } from "../thread/rows/work";
 import { ShellOutput } from "./Shell";
+import { group, icon } from "./group";
 import { Line, Sheet, st } from "./Sheet";
 
 /** One run as `jobs <id> history` gives it; `owner`: the worker that left it. */
@@ -47,16 +48,16 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
     <Sheet title="Background processes" onClose={onClose}>
       {jobs.length === 0 && shells.length === 0 && <Text style={st.muted}>Nothing runs in the background now.</Text>}
       {jobs.length + shells.length > 0 && (
-        <View>
+        <View style={group.card}>
           {jobs.map((job) => (
             <Line
               key={key(job)}
-              icon={<Terminal className="size-icon-md text-muted-foreground" />}
+              icon={icon("apple.terminal")}
               end={
                 <View style={styles.end}>
                   <Text style={styles.ran}>{duration(tick - startedAt(job))}</Text>
                   <Pressable accessibilityRole="button" accessibilityLabel={`Stop ${jobName(job)}`} disabled={stopping.has(key(job))} onPress={() => stop(job)} style={styles.stop}>
-                    <StopCircle className="size-icon-xs" color={stopping.has(key(job)) ? color.placeholder : color.mutedForeground} />
+                    <SymbolView name="stop.circle" size={20} tintColor={stopping.has(key(job)) ? color.placeholder : color.mutedForeground} />
                   </Pressable>
                 </View>
               }
@@ -68,18 +69,18 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
             </Line>
           ))}
           {shells.map((item) => (
-            <Line key={item.id} icon={<Terminal className="size-icon-md text-muted-foreground" />} onPress={() => setOutput(item)} end={<Text style={[st.link, { ...text.label }]}>Output</Text>}>
+            <Line key={item.id} icon={icon("apple.terminal")} onPress={() => setOutput(item)} end={<Text style={st.link}>Output</Text>}>
               <Text style={[st.lineText, { fontFamily: mono }]} numberOfLines={2}>{item.command}</Text>
             </Line>
           ))}
         </View>
       )}
       <ErrorLine error={error} />
-      <Text style={st.heading}>Everything that ran this session{history ? ` · ${history.length}` : ""}</Text>
+      <Text style={group.heading}>Everything that ran this session{history ? ` · ${history.length}` : ""}</Text>
       {!history && !error && <Text style={st.muted}>Loading background history…</Text>}
       {history?.length === 0 && <Text style={st.muted}>Background commands will appear here once one runs.</Text>}
       {history && history.length > 0 && (
-        <View>
+        <View style={[group.card, styles.timeline]}>
           {history.map((each, at) => {
             const live = each.status === "running";
             const last = at === history.length - 1;
@@ -104,18 +105,19 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
   );
 }
 
-// The desktop's card row end and Timeline (components/timeline.tsx).
+// The desktop's card row end and Timeline (components/timeline.tsx), at iOS's sizes on a group of its own.
 const styles = StyleSheet.create({
   end: { flexDirection: "row", alignItems: "center", gap: space(1.5) },
-  ran: { ...text.label, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
+  ran: { fontSize: 15, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
+  timeline: { padding: 16 },
   stop: { width: touch, height: touch, marginEnd: -space(2), alignItems: "center", justifyContent: "center", borderRadius: radius.sm },
   event: { flexDirection: "row", gap: space(2) },
-  time: { width: space(11), paddingTop: space(0.5), textAlign: "right", fontFamily: mono, ...text["2xs"], color: color.mutedForeground, fontVariant: ["tabular-nums"] },
+  time: { width: space(11), paddingTop: 3, textAlign: "right", fontFamily: mono, fontSize: 13, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
   rail: { width: space(3), alignItems: "center" },
-  dot: { marginTop: space(1.5), width: space(2), height: space(2), borderRadius: radius.capsule },
+  dot: { marginTop: 7, width: space(2), height: space(2), borderRadius: radius.capsule },
   now: { backgroundColor: color.foreground, boxShadow: `0 0 0 4px ${color.input}` },
   join: { width: 1, flex: 1, backgroundColor: color.scrim },
   what: { flex: 1, gap: space(0.5) },
-  title: { ...text.sm, color: color.timelineTitle },
-  detail: { ...text.xs, lineHeight: text.xs.fontSize * 1.625, color: color.mutedForeground },
+  title: { fontSize: 17, color: color.timelineTitle },
+  detail: { fontSize: 15, lineHeight: 20, color: color.mutedForeground },
 });

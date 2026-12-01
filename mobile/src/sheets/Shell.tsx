@@ -46,7 +46,7 @@ export function ShellOutput({ id, cmd, command, onClose }: { id: string; cmd: st
   };
   const ended = item?.kind === "shell" && item.progress !== "running" ? item : null;
   return (
-    <Sheet title={VERBS.run[out?.running === false ? 1 : 0]} onClose={onClose} footer={out?.running ? <DialogButton title={stopping ? "Stopping…" : "Stop"} variant="ghost" disabled={stopping} onPress={stop} /> : undefined}>
+    <Sheet title={VERBS.run[out?.running === false ? 1 : 0]} onClose={onClose} footer={out?.running ? <DialogButton title={stopping ? "Stopping…" : "Stop"} variant="secondary-destructive" size="lg" disabled={stopping} onPress={stop} /> : undefined}>
       {out ? <ShellBox keep={`${cmd}:sheet`} command={command} output={out.output} progress={out.running ? "running" : (ended?.progress ?? "done")} exitCode={ended?.exitCode ?? null} /> : !error && <ActivityIndicator color={color.mutedForeground} />}
       <ErrorLine error={error} />
     </Sheet>
