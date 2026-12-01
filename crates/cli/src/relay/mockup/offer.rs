@@ -4,9 +4,11 @@
 use super::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub(super) const YES_3: &str = "Yes, 3 variants";
+/// The card's counts: "1 variant", "2 variants", "3 variants".
+const COUNTS: [&str; 3] = ["1 variant", "2 variants", "3 variants"];
 
-pub(super) const YES_1: &str = "Yes, just 1";
+/// Opens a field for the user's own words, which go to the lead to start the mockup from.
+const OTHER: &str = "Other…";
 
 pub(super) const REUSE: &str = "Reuse the other build";
 
@@ -52,8 +54,8 @@ fn wait_key(me: &str, id: &str) -> String {
     format!("{me}/{id}")
 }
 
-/// The card, Yes, 3 / Yes, 1 / Skip [D2067], with Reuse when another session drew it [D2055],
-/// and the wait for its pick; what the pick did comes back. The record is born here, so the card
+/// The card, "Want a mockup first?" 1 variant · 2 variants · 3 variants · Other… · Skip, build it
+/// [mockup-rebuild D16 flow 2], with Reuse when another session drew it [D2055], and the wait for its pick; what the pick did comes back. The record is born here, so the card
 /// still starts the mockup after the wait or a restart.
 pub(super) fn offer(
     data: &Path,
@@ -65,17 +67,16 @@ pub(super) fn offer(
 ) -> Value {
     let id = new_id(&core::session_dir(data, me));
     let card = format!("{OFFER}{id}");
-    let mut options = vec![
-        json!({"label": YES_3, "description": "Three takes, side by side"}),
-        json!({"label": YES_1, "description": "Cheaper: one take"}),
-        json!({"label": SKIP, "description": "No mockup. The change goes straight in."}),
-    ];
+    let mut options: Vec<Value> = COUNTS.iter().map(|c| json!({"label": c})).collect();
+    // `field`: picked, it opens a field with this hint, and the words typed are the answer.
+    options.push(json!({"label": OTHER, "field": "5 variants, or 2, one like Linear's"}));
+    options.push(json!({"label": SKIP, "description": "No mockup. The change goes straight in."}));
     if let Some(r) = &reuse {
         let title = state(data, &r.worker).map_or(String::new(), |m| m.title);
         options.push(json!({"label": REUSE,
             "description": format!("Opens {}'s mockup, from your other session", if title.is_empty() { "its" } else { &title })}));
     }
-    let item = json!({"text": what, "options": options, "recommended": 0, "multiSelect": false});
+    let item = json!({"text": what, "options": options, "recommended": null, "multiSelect": false});
     // `held`: its card offers only these answers, no words of the user's and no Skip of its own.
     let request =
         json!({"id": card, "title": "Want a mockup first?", "items": [item], "held": true});
@@ -134,7 +135,12 @@ pub(crate) fn answered(data: &Path, id: &str, request: &str, choice: &str) -> io
             "message": "This offer is from an older build of Brigadier. Ask the agent again."}));
     };
     let reuse = m.reuse.clone().filter(|_| choice == REUSE);
-    if ![YES_3, YES_1, SKIP].contains(&choice) && reuse.is_none() {
+    let count = COUNTS.iter().position(|c| *c == choice).map(|i| i + 1);
+    // Other…'s words: anything typed, never Other… itself or a Reuse that isn't offered.
+    let words = (count.is_none() && reuse.is_none() && ![SKIP, OTHER, REUSE].contains(&choice))
+        .then(|| choice.trim())
+        .filter(|w| !w.is_empty());
+    if count.is_none() && reuse.is_none() && words.is_none() && choice != SKIP {
         return Ok(
             json!({"ok": false, "error": "invalid", "message": "Pick one of the card's answers."}),
         );
@@ -144,6 +150,14 @@ pub(crate) fn answered(data: &Path, id: &str, request: &str, choice: &str) -> io
         c.answered = Some(choice.into());
     }
     let text = match (choice, reuse) {
+        _ if let Some(words) = words => {
+            // The lead starts it from the words, with the count they name: the offer was only theirs.
+            let _ = fs::remove_file(record::path(&dir, &m.id));
+            format!(
+                "The user answered \"Want a mockup first?\" with their own words: \"{words}\". Start the mockup from them now: `brigadier mockup \"<the change, with what else they asked for>\" --title \"{}\" --count <the number of variants they name, at most 6>`. If they want no mockup after all, build the change.",
+                m.title
+            )
+        }
         (SKIP, _) => {
             m.status = Status::Skipped;
             save(data, &mut m)?;
@@ -177,7 +191,7 @@ pub(crate) fn answered(data: &Path, id: &str, request: &str, choice: &str) -> io
             )
         }
         _ => {
-            m.count = if choice == YES_1 { 1 } else { 3 };
+            m.count = count.unwrap_or(3);
             m.rounds = vec![m.round(1, None)];
             start(data, &mut m)?
         }
@@ -191,6 +205,26 @@ pub(crate) fn answered(data: &Path, id: &str, request: &str, choice: &str) -> io
     let text = format!("[decision] {text}");
     crate::control::tell(data, id, &format!("{request}.decision"), &text, true);
     Ok(json!({"ok": true}))
+}
+
+/// A mockup the user's own words already asked for, with its count ("show me 3 options"): no card,
+/// its worker starts now [mockup-rebuild D16 flow 4].
+pub(super) fn begin(data: &Path, me: &str, what: &str, title: String, count: usize) -> Value {
+    let _one = WRITING.lock().unwrap();
+    let mut m = Mockup {
+        id: new_id(&core::session_dir(data, me)),
+        lead: me.into(),
+        title,
+        what: what.into(),
+        count,
+        sessions: vec![shown(me, Role::Lead)],
+        ..Mockup::default()
+    };
+    m.rounds = vec![m.round(1, None)];
+    match start(data, &mut m) {
+        Ok(text) => json!({"ok": true, "text": text}),
+        Err(e) => refuse(&format!("The mockup couldn't start: {e}")),
+    }
 }
 
 /// The card shows its answer and stops waiting on the user.
@@ -229,9 +263,9 @@ pub(super) fn start(data: &Path, m: &mut Mockup) -> io::Result<String> {
     save(data, m)?;
     open(data, &m.lead, wid, count);
     let n = if count == 1 {
-        "1 variant"
+        "1 variant".to_string()
     } else {
-        "3 variants"
+        format!("{count} variants")
     };
     Ok(format!(
         "The user wants a mockup first: mockup worker {title} ({wid}) draws {n} of it from the repo's components, live in its tab. Nothing is drawn yet: end your turn with one line saying the mockup is being drawn in its tab, and don't tell the user to pick, compare or press anything; Brigadier asks them when a round is ready. Don't build the change yourself: the variant the user then chooses is wired in by that worker, and its result comes to you then. `brigadier mockup status --json` shows where it is."

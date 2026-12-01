@@ -259,6 +259,8 @@ function QuestionPage({
   const [chosen, setChosen] = useState<number | null>(null);
   const [marked, setMarked] = useState<readonly number[]>(keptMarks ?? []);
   const [typed, setTyped] = useState(initial);
+  // An answer with a `field` (a held card's Other…) picked: its field shows, and the words typed are the answer.
+  const [other, setOther] = useState<string | null>(null);
   const card = useRef<HTMLElement>(null);
   const field = useRef<ComposerFieldHandle>(null);
   const files = useComposerFiles({ ...filed, field, main: false });
@@ -274,6 +276,9 @@ function QuestionPage({
     else field.current?.focus();
   }, [pickable]);
   useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (other) field.current?.focus();
+  }, [other]);
 
   const idle = !busy && chosen === null;
   const commit = (index: number) => {
@@ -283,6 +288,12 @@ function QuestionPage({
       setMarked(next);
       setHighlight(index);
       onMarked(next);
+      return;
+    }
+    const hint = options[index]!.field;
+    if (hint) {
+      setOther(hint);
+      setHighlight(-1);
       return;
     }
     litBefore.current = highlight;
@@ -412,7 +423,7 @@ function QuestionPage({
             ))}
           </div>
         )}
-        {!held && (
+        {(!held || other) && (
           <ActionFreeText
             marker={pickable}
             highlighted={pickable && highlight === -1}
@@ -423,7 +434,7 @@ function QuestionPage({
                   ref={field}
                   size="card"
                   label={QUESTION_WORDS.answer}
-                  placeholder={pickable ? QUESTION_WORDS.differently : QUESTION_WORDS.typeHere}
+                  placeholder={other ?? (pickable ? QUESTION_WORDS.differently : QUESTION_WORDS.typeHere)}
                   initial={{ parts: initial, attachmentIds: [] }}
                   attachments={files.attachments}
                   onAttach={files.attach}
@@ -446,8 +457,9 @@ function QuestionPage({
               </div>
             }
           >
-            <button type="button" className={actionButton(ready ? "primary" : "outline", "font-medium")} disabled={busy || waits !== undefined} title={waits} onClick={submit}>
-              {!ready ? QUESTION_WORDS.skip : last ? QUESTION_WORDS.submit : QUESTION_WORDS.next}
+            {/* A held card has no Skip: its field sends only words. */}
+            <button type="button" className={actionButton(ready ? "primary" : "outline", "font-medium")} disabled={busy || waits !== undefined || (held && !ready)} title={waits} onClick={submit}>
+              {!ready && !held ? QUESTION_WORDS.skip : last ? QUESTION_WORDS.submit : QUESTION_WORDS.next}
             </button>
           </ActionFreeText>
         )}

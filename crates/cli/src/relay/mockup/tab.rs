@@ -363,7 +363,7 @@ fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
     settle_cards(data, wid, last, "Left notes");
     // The lead's chat records it: "You → mockup · 3 notes on A and B · round 2 drawing".
     if let Some(l) = workers::link(data, wid) {
-        let drawn = was.count.min(3);
+        let drawn = was.count;
         let on: Vec<&str> = (LETTERS.into_iter().enumerate())
             // New directions read as a note on the variant they start from; a typed note is on
             // the one in view, else on every variant.

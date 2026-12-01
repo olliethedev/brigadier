@@ -30,7 +30,8 @@ pub(crate) use kept::{pass, state};
 pub(crate) use offer::answered;
 use offer::*;
 pub(crate) use tab::{deleted, halted, run as app};
-pub(crate) const LETTERS: [&str; 3] = ["A", "B", "C"];
+/// A round's letters: at most 6 variants a round [mockup-rebuild D16 flow 5].
+pub(crate) const LETTERS: [&str; 6] = ["A", "B", "C", "D", "E", "F"];
 
 pub(crate) const SKIP: &str = "Skip, build it";
 
@@ -98,6 +99,13 @@ pub(super) fn run(
         Some(Ok(t)) if t.chars().count() <= TITLE_MAX => t,
         Some(_) => return refuse("--title takes two or three words."),
     };
+    // The user's message names the count: no card, it starts now.
+    if let Some(n) = value("--count") {
+        return match n.trim().parse::<usize>() {
+            Ok(n @ 1..=6) => begin(data, me, what, title, n),
+            _ => refuse("--count takes 1 to 6: at most 6 variants a round."),
+        };
+    }
     let reuse = match value("--reuse") {
         Some(s) => match which::one(data, &s, value("--of"), false) {
             Ok(w) => Some(Reuse {

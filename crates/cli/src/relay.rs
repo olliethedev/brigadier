@@ -78,23 +78,26 @@ into the folder since this chat started is on the map from its next start.",
             &[],
         ),
         "mockup" => (
-            "brigadier mockup \"<what>\" --title \"<two or three words>\" [--reuse <session>] [--json]
+            "brigadier mockup \"<what>\" --title \"<two or three words>\" [--count N] [--reuse <session>] [--json]
 
-Before a big UI change (a new screen, a redesign, a layout across screens) and never for a small fix,
-offer the user a mockup on a card: Yes, 3 variants / Yes, just 1 / Skip. <what> is the change, in a
+Before a big UI change (a new screen, a redesign, a layout across screens), before you build it or ask
+design questions about it, and never for a small fix, offer the user a mockup on a card: \"Want a
+mockup first?\" 1 variant / 2 variants / 3 variants / Other… / Skip, build it. <what> is the change, in a
 line the user reads; --title, the feature's short name (\"Notes empty state\"), names its tab, card and worker. It waits up to 5 minutes and prints
-what the pick did. On Yes, a mockup worker draws the variants from your repo's own components and the
+what the pick did. On a count, a mockup worker draws that many variants from your repo's own components and the
 user compares them in its own tab; the variant they pick there is wired in by that worker, so don't
-build the change yourself. On Skip, build it. --reuse <session>: another session already drew this
+build the change yourself. On Skip, build it. On Other…, the user's own words come back: start the
+mockup from them with --count. --count N (1 to 6): the user already named how many (\"show me 3
+options\"), so no card: it starts at once. --reuse <session>: another session already drew this
 change; the card offers its mockup. When the user names their pick in your chat, pass it on with
 --use A [--note \"<their changes>\"], never as a message, so its tab follows; --of <worker> says which
 mockup when several wait, and which of the session's with --reuse.
 `brigadier mockup status [--of <id|worker>] --json`: the mockup as the user sees it now, its one
 record: status, rounds and variants, pick, review, the sessions that show it and its cards.
-A mockup worker reports each variant: --round N --variant A|B|C --name \"<name>\" --why \"<line>\"
+A mockup worker reports each variant: --round N --variant A…F --name \"<name>\" --why \"<line>\"
 --url <page> [--shot <png>], each step it starts with --doing \"<a few words>\", and --real <url>
 once the pick is wired in. Brigadier loads each --url itself before the user sees it.",
-            &["--title", "--reuse", "--of", "--round", "--variant", "--name", "--why", "--url", "--shot", "--real", "--doing", "--use", "--note"],
+            &["--title", "--count", "--reuse", "--of", "--round", "--variant", "--name", "--why", "--url", "--shot", "--real", "--doing", "--use", "--note"],
             &[],
         ),
         "terminal" => (crate::tabs::terminal::agent::HELP, &[], &[]),
