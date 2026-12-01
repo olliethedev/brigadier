@@ -2,7 +2,11 @@
 // browser pages are [D2066], the chat row with Open, and the tab's busy icon [D2055, D560].
 import { useEffect, useRef, useState } from "react";
 
+import { ConfirmDialog } from "../components/confirm-dialog";
+import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { showToast } from "../components/toast";
+import { X } from "../icons";
+import { store } from "../onboarding/api";
 import { useThread } from "../daemon";
 import { followLayout } from "../browser/follow";
 import { showPage } from "../browser/hole";
@@ -10,7 +14,7 @@ import { type BrowserBounds, placePage } from "../browser/layer";
 import { closeBrowserPage, openPage, useBrowserPage, zoomPage } from "../browser/pages";
 import { daemonRun, failure } from "../session/composer";
 import { openReview } from "../panel/open";
-import { CHAT, openTab, selectTab, type Tab } from "../shell/tab-store";
+import { CHAT, closeTab, openTab, selectTab, type Tab } from "../shell/tab-store";
 import type { Zoom } from "./frame";
 import { type MockupActions, MockupView } from "./mockup";
 import { busy, type Load, type Mockup } from "../../../shared/mockup";
@@ -35,10 +39,28 @@ export function LiveMockupRow({ worker, text }: { worker: string | null; text: s
 /** The news session `owner` last saw in the mockup's tab. */
 const seenIn = (mockup: Mockup | null, owner: string) => mockup?.sessions.find((s) => s.id === owner)?.seen ?? 0;
 
-/** A mockup tab's icon: the spinner while busy, else a blue dot while its news is unseen in this session, as its row's [D560]. */
+/** A mockup tab's icon: the spinner while busy, a red dot while a variant failed or its worker couldn't start, else a blue
+ *  dot while its news is unseen in this session, as its row's [D560, mockup-rebuild D16 flow 12]. */
 export function LiveMockupTabIcon({ owner, worker }: { owner: string; worker: string }) {
   const mockup = useMockup(worker);
-  return <MockupTabIcon busy={busy(mockup)} unread={(mockup?.news ?? 0) > seenIn(mockup, owner)} />;
+  const failed = mockup?.status.kind === "failed" || Boolean(mockup && !mockup.pick && mockup.rounds.at(-1)?.variants.some((v) => v.state === "failed"));
+  return <MockupTabIcon busy={busy(mockup)} failed={failed} unread={(mockup?.news ?? 0) > seenIn(mockup, owner)} />;
+}
+
+/** The worker of the mockup whose End mockup asks now. */
+const ending = store<string | null>(null);
+
+/** End mockup, in its tab's menu: it asks first, as ✕ only hides the tab [mockup-rebuild D16 flow 28]. */
+export function EndMockupItem({ tab }: { tab: Tab }) {
+  return (
+    <>
+      <DropdownMenuItem onClick={() => ending.set(tab.target ?? null)}>
+        <X />
+        End mockup…
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+    </>
+  );
 }
 
 /** Saves the notes still unsaved as the mockup's draft, once. */
@@ -191,12 +213,29 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
       void daemonRun(["mockup", worker, "again", String(round), letter]).then((reply) => {
         if (reply.ok !== true) showToast(failure(reply), { tone: "error" });
       }),
+    // Dismissed at once in the tab; one Rust refused comes back.
+    dismiss: (letter, round) =>
+      daemonRun(["mockup", worker, "dismiss", String(round), letter]).then((reply) => {
+        if (reply.ok !== true) showToast(failure(reply), { tone: "error" });
+        return reply.ok === true;
+      }),
+    saw: (letter, round) => void daemonRun(["mockup", worker, "saw", owner, String(round), letter]),
+    end: () => ending.set(worker),
     askAgain: () => selectTab(owner, CHAT),
     openReal: () => mockup?.real && openTab(owner, "browser", mockup.real),
     openReview: () => openReview(owner),
   };
+  // Ended: its tab closes at once, its worker stops; Open on its row brings its pictures back.
+  const end = () => {
+    ending.set(null);
+    closeTab(owner, tab.id);
+    void daemonRun(["mockup", worker, "end"]).then((reply) => reply.ok !== true && showToast(failure(reply), { tone: "error" }));
+  };
   return (
-    <MockupView
+    <>
+      <ConfirmDialog open={ending.use() === worker} onOpenChange={(open) => !open && ending.set(null)} title="End this mockup?" description="Its worker stops drawing and the tab closes." confirm="End mockup" destructive onConfirm={end} />
+      <MockupView
+      owner={owner}
       mockup={mockup}
       notes={notes}
       onNotes={setChanged}
@@ -207,6 +246,7 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
       page={(key, url, zoom, n = 0) => (
         <LivePage key={`${key}-${url}-${tries[key] ?? 0}`} owner={owner} tab={tab.id} url={url} zoom={zoom} active={active} onLoad={(load, error) => (loaded(key)(load), frameState(key, n, load, error))} />
       )}
-    />
+      />
+    </>
   );
 }

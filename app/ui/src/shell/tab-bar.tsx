@@ -15,7 +15,7 @@ import { Plus, Spinner, X } from "../icons";
 import { keysOf, matches, pressOf } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
 import { BlankChatTab, ChatTab, CloseAllDialog, leave, noAutoscroll } from "./chat-tab";
-import { OtherTab } from "./other-tab";
+import { OtherTab, TabFace } from "./other-tab";
 import { useCommandHeld, useTabKeys } from "./tab-keys";
 import { CHAT, closeTab, foldGroup, HOME, groupOf, isFolded, moveGroup, moveTab, openTab, selectTab, type Tab, type TabGroup, tabOrder, tabsOf, useTabs, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
 import { SLIDE } from "./tab-group";
@@ -94,7 +94,7 @@ function GroupMenuItems({ owner, tabs, onClose }: { owner: string; tabs: readonl
 
 /** Keeps a removed tab only for its closing slide; one that wasn't there before grows in, as another set's tabs do
  *  when Home changes project [D836]. */
-function useTabPresence(tabs: readonly Tab[]) {
+function useTabPresence<T extends { id: string }>(tabs: readonly T[]) {
   const [state, setState] = useState({ source: tabs, tabs, closing: new Set<string>(), entering: new Set<string>() });
   if (state.source !== tabs) {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -119,10 +119,72 @@ function useTabPresence(tabs: readonly Tab[]) {
   return state;
 }
 
+/** Arrows, Home and End go along `ids`, the tabs as the bar shows them; Delete closes the focused one, but the first. */
+const keysAlong = (ids: string[], active: string, select: (id: string) => void, close: (id: string) => void, front: () => string) => (event: ReactKeyboardEvent<HTMLDivElement>) => {
+  if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+  if (!(event.target instanceof HTMLElement) || event.target.getAttribute("role") !== "tab") return;
+  const list = event.currentTarget;
+  const focus = (id: string) => requestAnimationFrame(() => list.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"] [role="tab"]`)?.focus());
+  if (matches(event.nativeEvent, "close-focused")) {
+    const id = event.target.closest<HTMLElement>("[data-tab-id]")?.dataset.tabId;
+    if (!id || id === ids[0]) return;
+    event.preventDefault();
+    close(id);
+    return focus(front());
+  }
+  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  event.preventDefault();
+  const at = ids.indexOf(event.target.closest<HTMLElement>("[data-tab-id]")?.dataset.tabId ?? active);
+  const forward = (event.key === "ArrowRight") !== (getComputedStyle(list).direction === "rtl");
+  const next = event.key === "Home" ? 0 : event.key === "End" ? ids.length - 1 : (at + (forward ? 1 : -1) + ids.length) % ids.length;
+  select(ids[next]!);
+  focus(ids[next]!);
+};
+
+/** A sub-tab: a view of one thing, never a tab of the strip's [mockup-rebuild D13]; `closable` false for its first, All. */
+export type SubTab = { id: string; name: string; icon: ReactNode; dim?: boolean; closable: boolean };
+/** The bar's sub-tabs, the one in front, and what a click and its × do; `label` names the bar to assistive tech. */
+export type SubTabs = { label: string; tabs: SubTab[]; active: string; onSelect: (id: string) => void; onClose: (id: string) => void };
+
+/** The bar as a sub-tab bar under the strip, the Mockup tab's All · A · B · C [mockup-rebuild D16 flow 10]: the strip's
+ *  tabs, rules, slides and keys over `sub`'s tabs, its first as the Chat tab's place; no "+", no drag, no toolbar. */
+function SubTabBar({ sub }: { sub: SubTabs }) {
+  const presence = useTabPresence(sub.tabs);
+  const [first, ...rest] = presence.tabs;
+  const live = rest.filter((tab) => !presence.closing.has(tab.id));
+  const ids = [first?.id ?? "", ...live.map((tab) => tab.id)];
+  const face = (tab: SubTab, next: SubTab | undefined) => {
+    const selected = tab.id === sub.active;
+    const closing = presence.closing.has(tab.id);
+    return <SubTabFace key={tab.id} tab={tab} selected={selected} separator={!selected && !closing && next?.id !== sub.active} closing={closing} entering={presence.entering.has(tab.id)} onSelect={() => sub.onSelect(tab.id)} onClose={() => sub.onClose(tab.id)} />;
+  };
+  return (
+    <header data-slot="sub-tabs" className="flex h-tab-bar shrink-0 items-center border-b border-divider bg-background ps-2 pe-2">
+      <div className="@container flex min-w-0 flex-1 items-center self-stretch">
+        <div role="tablist" aria-label={sub.label} tabIndex={-1} data-count={ids.length} className="session-tab-list flex h-8 min-w-0 items-center" onKeyDown={keysAlong(ids, sub.active, sub.onSelect, sub.onClose, () => sub.active)}>
+          {first && face(first, live[0])}
+          <div className="tab-scroll scroll-edge-fade-x hide-scrollbar flex min-w-0 items-center self-stretch overflow-x-auto empty:hidden">
+            {rest.map((tab, at) => face(tab, rest.slice(at + 1).find((each) => !presence.closing.has(each.id))))}
+          </div>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function SubTabFace({ tab, selected, separator, closing, entering, onSelect, onClose }: { tab: SubTab; selected: boolean; separator: boolean; closing: boolean; entering: boolean; onSelect: () => void; onClose: () => void }) {
+  const [fresh, setFresh] = useState(entering);
+  return <TabFace id={tab.id} name={tab.name} icon={tab.icon} selected={selected} separator={separator} closing={closing} fresh={fresh} onFresh={() => setFresh(false)} closable={tab.closable} dim={tab.dim} onSelect={onSelect} onClose={onClose} />;
+}
+
 /** The one bar atop every page but Settings and a project's [D360 D854 D179]: the Chat tab, the tabs it opened, "+", the
  *  toolbar. Click shows, drag reorders, middle-click or Delete closes; the title, rename and ⋯ live on the Chat tab. */
-/** `title`: a draft's Chat tab's, a PR's review chat's [D162]. */
-export function TabBar({ owner, row, offline, title }: { owner: string; row?: SessionRow | undefined; offline: boolean; title?: string }): ReactNode {
+/** `title`: a draft's Chat tab's, a PR's review chat's [D162]. `sub`: the same bar as a sub-tab bar of one tab's views. */
+export function TabBar(props: { owner: string; row?: SessionRow | undefined; offline: boolean; title?: string } | { sub: SubTabs }): ReactNode {
+  return "sub" in props ? <SubTabBar sub={props.sub} /> : <StripBar {...props} />;
+}
+
+function StripBar({ owner, row, offline, title }: { owner: string; row?: SessionRow | undefined; offline: boolean; title?: string }): ReactNode {
   const tabsProject = useTabsProject();
   const project = owner === HOME ? tabsProject : (row?.project ?? null);
   const now = useTabs(owner);
@@ -196,27 +258,7 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
     };
   }, [active, count]);
 
-  // Arrows, Home and End go along `ids`, the tabs of the strip as it shows them, or of the group's row.
-  const keysOver = (ids: string[]) => (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
-    if (!(event.target instanceof HTMLElement) || event.target.getAttribute("role") !== "tab") return;
-    const list = event.currentTarget;
-    const focus = (id: string) => requestAnimationFrame(() => list.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"] [role="tab"]`)?.focus());
-    if (matches(event.nativeEvent, "close-focused")) {
-      const id = event.target.closest<HTMLElement>("[data-tab-id]")?.dataset.tabId;
-      if (!id || id === CHAT) return;
-      event.preventDefault();
-      closeTab(owner, id);
-      return focus(tabsOf(owner).active);
-    }
-    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-    event.preventDefault();
-    const at = ids.indexOf(event.target.closest<HTMLElement>("[data-tab-id]")?.dataset.tabId ?? active);
-    const forward = (event.key === "ArrowRight") !== (getComputedStyle(list).direction === "rtl");
-    const next = event.key === "Home" ? 0 : event.key === "End" ? ids.length - 1 : (at + (forward ? 1 : -1) + ids.length) % ids.length;
-    selectTab(owner, ids[next]!);
-    focus(ids[next]!);
-  };
+  const keysOver = (ids: string[]) => keysAlong(ids, active, (id) => selectTab(owner, id), (id) => closeTab(owner, id), () => tabsOf(owner).active);
 
   // The wheel scrolls the strip from anywhere on the pill: the chat tab and the pill's edge move it as the tabs do,
   // and a mouse wheel's up and down move it along; a sideways swipe over the strip it already scrolls itself.

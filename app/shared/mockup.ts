@@ -22,8 +22,8 @@ export type Status =
   | { kind: "failed"; why: string }
   | { kind: "ended" };
 
-/** A variant's sub-tab state: dim, a spinner, a dot, a red dot. */
-export type VariantState = "waiting" | "drawing" | "ready" | "failed";
+/** A variant's sub-tab state: dim, a spinner, a dot, a red dot; dropped, dismissed by the user, its sub-tab gone. */
+export type VariantState = "waiting" | "drawing" | "ready" | "failed" | "dropped";
 
 /** One variant of a round, a slot from its start, named once drawn: its live fixture page and its screenshot [D2059]. */
 export type Variant = {
@@ -38,6 +38,8 @@ export type Variant = {
   /** Its frame now, apart from the check (M3). */
   live?: { state: string; error: string | null; at: number } | null;
   dismissed?: boolean;
+  /** The sessions whose tab had its sub-tab in front once it was ready: its dot goes there. */
+  seen?: string[];
   /** Reported, Brigadier's check of it not in yet. */
   pending?: boolean;
   /** Its failed checks since it was asked for; past 2 fixes it stays failed (Rust's `FIXES`). */

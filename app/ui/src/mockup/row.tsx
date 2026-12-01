@@ -22,9 +22,11 @@ export function MockupRow({ text, onOpen }: { text: string; /** None: its worker
   );
 }
 
-/** A mockup tab's icon: the spinner while busy, as a running row shows; the blue dot while its news is unseen, as a row's reply. */
-export function MockupTabIcon({ busy, unread = false }: { busy: boolean; unread?: boolean }) {
+/** A mockup tab's or sub-tab's icon: the spinner while busy, as a running row shows; a red dot on a failure; the blue dot
+ *  while its news is unseen, as a row's reply [mockup-rebuild D16 flow 11, 12]. */
+export function MockupTabIcon({ busy, unread = false, failed = false }: { busy: boolean; unread?: boolean; failed?: boolean }) {
   if (busy) return <Spinner data-slot="mockup-tab-busy" className="size-icon-sm shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" />;
+  if (failed) return <StateDot tone="failed" label="Failed" />;
   return unread ? <StateDot tone="unread" label="New in the mockup" /> : <ImageSquare className="size-icon-sm shrink-0" />;
 }
 

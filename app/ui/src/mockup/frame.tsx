@@ -22,6 +22,7 @@ export type PageOf = (key: string, url: string, zoom: Zoom, round?: number) => R
 const MIDDLE = "flex size-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground";
 
 export function VariantColumn({
+  bare = false,
   variant,
   label,
   why,
@@ -41,6 +42,8 @@ export function VariantColumn({
   onAgain,
   onRetry,
 }: {
+  /** Its sub-tab's whole page, no name row: the tab's line has its name and controls. */
+  bare?: boolean;
   variant: Variant;
   /** "A · Roomy", or "B · Real" in the compare. */
   label: string;
@@ -156,7 +159,7 @@ export function VariantColumn({
   const pins = drawn(variant) && <PinLayer variant={letter} notes={notes} pointing={pointing && !picture} onNotes={onNotes} />;
   return (
     <div data-slot="mockup-variant" className="flex min-w-0 flex-1 flex-col gap-1.5">
-      <div className="flex h-control-sm min-w-0 items-center gap-1.5 text-sm">
+      {!bare && <div className="flex h-control-sm min-w-0 items-center gap-1.5 text-sm">
         {onName ? (
           <button type="button" className="shrink-0 cursor-pointer rounded-control font-semibold whitespace-nowrap hover:text-foreground focus-visible:focus-ring" onClick={onName}>
             {label}
@@ -175,7 +178,7 @@ export function VariantColumn({
             Use {letter}
           </Button>
         )}
-      </div>
+      </div>}
       <div data-slot="mockup-frame" className={cx("relative min-h-0 flex-1 overflow-hidden rounded-control border border-border bg-background", picked && "outline-2 outline-primary", dim && "opacity-40")}>
         {content}
         {pins && (live ? <OverPage>{pins}</OverPage> : pins)}
