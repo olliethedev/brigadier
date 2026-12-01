@@ -2,7 +2,6 @@ import { useSortable } from "@dnd-kit/react/sortable";
 import { useState } from "react";
 
 import { shownAddress } from "../browser/address";
-import { giveTabToChat, takeBackTab } from "../browser/give";
 import { useBrowserPage } from "../browser/pages";
 import { TabProfileDot } from "../browser/profile-mark";
 import { BrowserTabIcon, BrowserYourTurn } from "../browser/tab-icon";
@@ -10,12 +9,12 @@ import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../componen
 import { cx } from "../components/cx";
 import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { baseName } from "../files/tree";
-import { HOME_DRAFT } from "../session/draft";
-import { ArrowRight, Pin, Undo, X } from "../icons";
+import { Pin, X } from "../icons";
 import { FileIcon } from "../icons/file-types";
 import { LiveMockupTabIcon, useMockup } from "../mockup/live";
 import { BUTTON, CLOSE, Keycap, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE, TITLE_CLOSABLE } from "./chat-tab";
 import { useNoteTitle } from "./note-tab";
+import { SLIDE, TabGroupItems } from "./tab-group";
 import { justOpened, keepTab, selectTab, type Tab, type TabGroup, TAB_KINDS } from "./tab-store";
 
 /** A file tab is named by its file, a PR tab by its number; a Review, Workers or Subagents tab keeps its kind's name, whatever it shows. */
@@ -36,7 +35,7 @@ function TabIcon({ owner, tab }: { owner: string; tab: Tab }) {
  */
 export function OtherTab({ owner, tab, index, onStep, selected, separator, closing, entering, order, keycap, onClose, group }: { owner: string; tab: Tab; index: number; onStep: (forward: boolean) => void; selected: boolean; separator: boolean; closing: boolean; entering: boolean; order: string[]; keycap: string | undefined; onClose: () => void; group?: TabGroup | undefined }) {
   const folded = Boolean(group?.folded);
-  const { ref, handleRef } = useSortable({ id: tab.id, index, disabled: closing || folded });
+  const { ref, handleRef } = useSortable({ id: tab.id, index, disabled: closing || folded, transition: SLIDE });
   // It grows in once: a node moved in the DOM (a drag, a drop) would otherwise replay it [D432].
   const [fresh, setFresh] = useState(() => justOpened(tab.id) || entering);
   const note = useNoteTitle(tab.kind === "note" ? (tab.target ?? "") : "");
@@ -109,23 +108,7 @@ export function OtherTab({ owner, tab, index, onStep, selected, separator, closi
             <DropdownMenuSeparator />
           </>
         )}
-        {tab.kind === "browser" && !owner.startsWith(HOME_DRAFT) && (
-          <>
-            {/* The session's own agent is Brigadier to the user, whichever CLI it runs [D778]. */}
-            {tab.driver ? (
-              <DropdownMenuItem onClick={() => takeBackTab(owner, tab.id)}>
-                <Undo />
-                Take back
-              </DropdownMenuItem>
-            ) : (
-              <DropdownMenuItem onClick={() => giveTabToChat(owner, tab.id)}>
-                <ArrowRight />
-                Give to Brigadier
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuSeparator />
-          </>
-        )}
+        <TabGroupItems owner={owner} tab={tab} />
         <TabMenuItems owner={owner} id={tab.id} order={order} onClose={onClose} />
       </ContextMenuContent>
     </ContextMenu>

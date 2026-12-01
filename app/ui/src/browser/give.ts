@@ -66,3 +66,17 @@ export function ungroup(owner: string, driver: string): void {
     if (isPaused(tab.id)) handBack(tab.id);
   }
 }
+
+/**
+ * The user brings browser tab `id` into `driver`'s group, from its menu or by a drag: that agent takes it, from whoever
+ * had it, as Take back then Give [mockup-rebuild D12 D17]. False when it isn't a web page, which no agent can drive.
+ */
+export function bringTab(owner: string, id: string, driver: string): boolean {
+  const tab = tabOf(owner, id);
+  const url = browserPage(id)?.url || tab?.target || "";
+  if (owner === HOME_DRAFT || !tab || !/^https?:/i.test(url)) return false;
+  if (tab.driver === driver) return true;
+  if (tab.driver) takeBackTab(owner, id);
+  driveTab(owner, id, url, driver);
+  return true;
+}

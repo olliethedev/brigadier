@@ -1,10 +1,10 @@
 import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
 import { RestrictToElement } from "@dnd-kit/dom/modifiers";
 import { DragDropProvider } from "@dnd-kit/react";
-import { isSortable } from "@dnd-kit/react/sortable";
+import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { type KeyboardEvent as ReactKeyboardEvent, type WheelEvent as ReactWheelEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
-import { giveTabToChat, ungroup } from "../browser/give";
+import { bringTab, giveTabToChat, takeBackTab, ungroup } from "../browser/give";
 import { useTabGroup } from "../browser/tab-icon";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
@@ -17,7 +17,8 @@ import type { SessionRow } from "../sidebar/words";
 import { BlankChatTab, ChatTab, CloseAllDialog, leave, noAutoscroll } from "./chat-tab";
 import { OtherTab } from "./other-tab";
 import { useCommandHeld, useTabKeys } from "./tab-keys";
-import { CHAT, closeTab, foldGroup, HOME, groupOf, isFolded, moveTab, openTab, selectTab, type Tab, type TabGroup, tabOrder, tabsOf, useTabs, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
+import { CHAT, closeTab, foldGroup, HOME, groupOf, isFolded, moveGroup, moveTab, openTab, selectTab, type Tab, type TabGroup, tabOrder, tabsOf, useTabs, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
+import { SLIDE } from "./tab-group";
 import { blocked } from "./titlebar";
 import { Toolbar } from "./toolbar";
 
@@ -30,19 +31,37 @@ export const BAR = "app-drag titlebar-clear fixed start-0 end-2 top-0 flex h-tab
 // A press is a click until it moves: a drag that started on the press would take the click.
 const SENSORS = [PointerSensor.configure({ activationConstraints: [new PointerActivationConstraints.Distance({ value: 5 })] })];
 type Ask = (group: { name: string; key: string }) => void;
+/** The strip's sortable items in order: each tab, and before each group's first, the group's chip by its key. */
+type Item = Tab | string;
+const CHIP = "group:";
 
 /**
  * An agent's tab group's chip, a browser's [mockup-rebuild D12]: its agent's name on its colour, left of its tabs, and
  * its agents' state: a spinner while one works, a dot while one waits on the user, a red one after one failed. A
- * click, Space or Enter folds the group to it or unfolds it; right-click, the group's menu [D793 D894 D901].
+ * click, Space or Enter folds the group to it or unfolds it; dragged, ⌘← or ⌘→, the whole group moves; right-click, the
+ * group's menu: Ungroup and Close group, no name or colour, as agents own them [D793 D894 D901; mockup-rebuild D17].
  */
-function GroupChip({ owner, driver, tabs, group, onAsk }: { owner: string; driver: string; tabs: readonly Tab[]; group: TabGroup; onAsk: Ask }) {
+function GroupChip({ owner, driver, tabs, group, index, onAsk, onMove }: { owner: string; driver: string; tabs: readonly Tab[]; group: TabGroup; index: number; onAsk: Ask; onMove: (forward: boolean) => void }) {
   const { name, state } = useTabGroup(tabs);
   const folded = Boolean(group.folded);
+  const { ref, handleRef } = useSortable({ id: CHIP + driver, index, transition: SLIDE });
   return (
     <ContextMenu>
-      <ContextMenuTrigger render={<span data-slot="tab-group-chip" data-group-color={group.color} data-folded={folded || undefined} className="tab-group-chip" />}>
-        <button type="button" aria-expanded={!folded} onMouseDown={noAutoscroll} onClick={() => foldGroup(owner, driver, !folded)} className="focus-visible:focus-ring">
+      <ContextMenuTrigger render={<span ref={ref} data-slot="tab-group-chip" data-group={driver} data-group-color={group.color} data-folded={folded || undefined} className="tab-group-chip" />}>
+        <button
+          ref={handleRef}
+          type="button"
+          aria-expanded={!folded}
+          onMouseDown={noAutoscroll}
+          onClick={() => foldGroup(owner, driver, !folded)}
+          onKeyDown={(event) => {
+            const right = matches(event.nativeEvent, "group-right");
+            if (!right && !matches(event.nativeEvent, "group-left")) return;
+            event.preventDefault();
+            onMove(right !== (getComputedStyle(event.currentTarget).direction === "rtl"));
+          }}
+          className="focus-visible:focus-ring"
+        >
           {state === "working" && <Spinner aria-label="Working" className="size-icon-sm shrink-0 motion-safe:animate-spin" />}
           <span className="truncate">{name}</span>
           {state && state !== "working" && <span aria-label={state === "failed" ? "Failed" : "Your turn"} data-failed={state === "failed" || undefined} className="tab-group-chip-dot" />}
@@ -222,6 +241,48 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
     if (!groupOf(tab) && over) while (groupOf(liveTabs[to + by]) === over) to += by;
     if (to >= 0 && to < liveTabs.length) moveTab(owner, tab.id, to);
   };
+  // ⌘←/→ on a chip: its group a place along, a whole group being one place, and the chip keeps the keyboard.
+  const stepGroup = (key: string, forward: boolean) => {
+    const rest = tabs.filter((tab) => groupOf(tab) !== key);
+    let to = tabs.findIndex((tab) => groupOf(tab) === key);
+    const over = groupOf(rest[forward ? to : to - 1]);
+    const by = over ? rest.filter((tab) => groupOf(tab) === over).length : 1;
+    to += forward ? by : -by;
+    if (to < 0 || to > rest.length) return;
+    moveGroup(owner, key, to);
+    requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-group="${CSS.escape(key)}"] > button`)?.focus());
+  };
+  // The group whose chip is dragged: folded while it's carried, as Chrome's, open again where it lands (tab_strip.cc).
+  const [carried, setCarried] = useState<string | null>(null);
+  // Where in the dragged tab the pointer took it.
+  const grab = useRef(0);
+  const items: Item[] = presence.tabs.flatMap((tab, at) => {
+    const key = groupOf(tab);
+    return key && now.groups[key] && groupOf(presence.tabs[at - 1]) !== key ? [key, tab] : [tab];
+  });
+  const tabsIn = (list: Item[]) => list.filter((each): each is Tab => typeof each !== "string" && live(each));
+  const rectOf = (id: string) => list.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"]`);
+  // The group a tab dropped at `at` of `moved` is in, as Chrome's (dragging_tabs_session.cc): between two of one group's
+  // tabs, that group; at a group's edge, the one its left edge leans toward by a quarter of its width, its own group
+  // holding it a quarter more so the edge doesn't flicker; none centred, nor at the strip's end. Never a folded one.
+  const groupFor = (moved: Item[], at: number, dragged: Tab, x: number) => {
+    const left = tabsIn(moved.slice(0, at)).at(-1);
+    const right = tabsIn(moved.slice(at + 1))[0];
+    const [l, r, mine] = [groupOf(left), groupOf(right), groupOf(dragged)];
+    const open = (key: string | undefined) => (key && !now.groups[key]?.folded ? key : undefined);
+    if (l === r) return open(l);
+    const width = rectOf(dragged.id)?.offsetWidth ?? 0;
+    const buffer = width / 4;
+    const area = strip.current!.getBoundingClientRect();
+    let edge = left ? (rectOf(left.id)?.getBoundingClientRect().right ?? area.left) : area.left;
+    if (l && l === mine) edge += buffer;
+    if (r && r === mine && left) edge -= buffer;
+    if (open(l)) {
+      if (x + width >= area.right - 1) return undefined;
+      if (x <= edge - buffer) return l;
+    }
+    return x >= edge + buffer ? open(r) : undefined;
+  };
   // The group whose × asks before its tabs all close.
   const [asking, setAsking] = useState<{ name: string; key: string } | null>(null);
   const countOf = (key: string) => tabs.filter((tab) => groupOf(tab) === key).length;
@@ -248,30 +309,53 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
               <DragDropProvider
                 sensors={SENSORS}
                 modifiers={[RestrictToElement.configure({ element: () => strip.current })]}
+                onDragStart={({ operation }) => {
+                  const id = String(operation.source?.id);
+                  if (id.startsWith(CHIP)) return setCarried(id.slice(CHIP.length));
+                  grab.current = operation.position.current.x - (rectOf(id)?.getBoundingClientRect().left ?? 0);
+                }}
                 onDragEnd={({ operation, canceled }) => {
+                  setCarried(null);
                   const { source } = operation;
+                  const id = String(source?.id);
                   // A browser tab let go over the composer goes to the session's agent, as its menu's Give does [D775].
                   const { x, y } = operation.position.current;
-                  const dropped = tabs.find((each) => each.id === String(source?.id));
+                  const dropped = tabs.find((each) => each.id === id);
                   if (!canceled && dropped?.kind === "browser" && !dropped.driver && document.elementsFromPoint(x, y).some((each) => each.closest('[data-slot="composer-card"]'))) {
                     return giveTabToChat(owner, dropped.id);
                   }
+                  if (canceled || !isSortable(source)) return;
                   // Its place among the tabs still open; Rust keeps each group in one piece.
-                  if (canceled || !isSortable(source) || source.index === source.initialIndex) return;
-                  const moved = presence.tabs.toSpliced(source.initialIndex, 1).toSpliced(source.index, 0, presence.tabs[source.initialIndex]!);
-                  moveTab(owner, String(source.id), moved.slice(0, source.index).filter(live).length);
+                  const moved = items.toSpliced(source.initialIndex, 1).toSpliced(source.index, 0, items[source.initialIndex]!);
+                  const before = tabsIn(moved.slice(0, source.index));
+                  if (id.startsWith(CHIP)) {
+                    const key = id.slice(CHIP.length);
+                    if (source.index !== source.initialIndex) moveGroup(owner, key, before.filter((tab) => groupOf(tab) !== key).length);
+                    return;
+                  }
+                  if (!dropped) return;
+                  // A browser tab brought into an agent's group is that agent's; one dragged out of it, the user's [mockup-rebuild D17].
+                  const into = dropped.kind === "browser" ? groupFor(moved, source.index, dropped, x - grab.current) : undefined;
+                  const regroup = dropped.kind === "browser" && into !== groupOf(dropped);
+                  if (regroup && into) bringTab(owner, id, into);
+                  if (regroup && !into) takeBackTab(owner, id);
+                  if (regroup || source.index !== source.initialIndex) moveTab(owner, id, before.length);
                 }}
               >
-                {presence.tabs.flatMap((tab, at) => {
+                {items.map((item, index) => {
+                  if (typeof item === "string") {
+                    const group = now.groups[item]!;
+                    const tabsOfGroup = presence.tabs.filter((each) => groupOf(each) === item);
+                    return <GroupChip key={CHIP + item} owner={owner} driver={item} tabs={tabsOfGroup} group={carried === item ? { ...group, folded: true } : group} index={index} onAsk={setAsking} onMove={(forward) => stepGroup(item, forward)} />;
+                  }
+                  const tab = item;
+                  const at = presence.tabs.indexOf(tab);
                   const key = groupOf(tab);
                   const group = key ? now.groups[key] : undefined;
                   const selected = tab.id === active;
                   const closing = presence.closing.has(tab.id);
                   const next = presence.tabs.slice(at + 1).find(shown);
-                  const shownTab = <OtherTab key={tab.id} owner={owner} tab={tab} index={at} onStep={(forward) => step(tab, forward)} selected={selected} separator={!selected && !closing && next?.id !== active} closing={closing} entering={presence.entering.has(tab.id)} order={order} keycap={closing ? undefined : keycap(tab.id)} onClose={() => closeHere(tab.id)} group={group} />;
-                  if (!key || !group || groupOf(presence.tabs[at - 1]) === key) return [shownTab];
-                  const tabsOfGroup = presence.tabs.filter((each) => groupOf(each) === key);
-                  return [<GroupChip key={`group:${key}`} owner={owner} driver={key} tabs={tabsOfGroup} group={group} onAsk={setAsking} />, shownTab];
+                  return <OtherTab key={tab.id} owner={owner} tab={tab} index={index} onStep={(forward) => step(tab, forward)} selected={selected} separator={!selected && !closing && next?.id !== active} closing={closing} entering={presence.entering.has(tab.id)} order={order} keycap={closing ? undefined : keycap(tab.id)} onClose={() => closeHere(tab.id)} group={group && carried === key ? { ...group, folded: true } : group} />;
                 })}
               </DragDropProvider>
             </div>
