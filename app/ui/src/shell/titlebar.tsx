@@ -315,12 +315,13 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
 
 /**
  * Dev only: the Windows or Linux layout drawn on a Mac (BRIGADIER_FAKE_PLATFORM=win32 or linux) gets stand-ins for the caption buttons
- * Windows draws over its titlebar overlay, the board's three 46×56 at the window's end.
+ * Windows draws over its titlebar overlay, the board's three 46×56 at the window's end: opaque, as the overlay, and a pixel short
+ * of the bar (main.ts), so the bar's line shows under them.
  */
 export function FakeCaption() {
   if ((window.brigadier?.platform !== "win32" && window.brigadier?.platform !== "linux") || !/Mac/.test(navigator.platform)) return null;
   return (
-    <div aria-hidden className="pointer-events-none fixed end-0 top-0 z-50 flex h-tab-bar text-foreground">
+    <div aria-hidden className="pointer-events-none fixed end-0 top-0 z-50 flex h-[calc(var(--spacing-tab-bar)-1px)] bg-background text-foreground">
       {[<Minus key="min" />, <span key="max" className="size-3 rounded-xs ring-1 ring-current" />, <X key="close" />].map((glyph) => (
         <span key={glyph.key} className="flex w-11.5 items-center justify-center svg:size-icon-sm">{glyph}</span>
       ))}

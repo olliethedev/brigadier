@@ -236,8 +236,9 @@ function openWindow(): void {
     // acceptFirstMouse: a click on the window while another app is in front acts as well as bringing it forward;
     // without it a click on the chat's "…" over a window already showing its tooltip did nothing [D211].
     ...(process.platform === "darwin" ? { trafficLightPosition: { x: 16, y: 13 }, acceptFirstMouse: true } : {}),
-    // Windows draws its own caption buttons over the tab bar's end, in the theme's colours [new-design]; Linux the same.
-    ...(process.platform === "win32" || process.platform === "linux" ? { titleBarOverlay: { height: TAB_BAR, color: themeBackground, symbolColor: themeForeground } } : {}),
+    // Windows draws its own caption buttons over the tab bar's end, in the theme's colours [new-design]; Linux the same. A pixel
+    // short of the bar, so its 1px line (session-tab-bar::after) runs on under them to the window's edge.
+    ...(process.platform === "win32" || process.platform === "linux" ? { titleBarOverlay: { height: TAB_BAR - 1, color: themeBackground, symbolColor: themeForeground } } : {}),
     webPreferences: {
       additionalArguments: [`--brigadier-platform=${platform}`],
       preload: path.join(__dirname, "preload.js"),
