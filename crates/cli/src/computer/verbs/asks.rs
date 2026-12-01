@@ -488,10 +488,9 @@ pub(crate) fn answered(data: &Path, id: &str, request: &str, control: &Value) ->
         ),
         false => format!("[decision] {why}"),
     };
+    // Into the turn that runs, else one of its own.
     for (session, _) in heard {
-        // A turn that ended refuses it: it waits no more.
-        let _ =
-            crate::control::steer_as(data, &session, &text, &Value::Null, None, "system", false);
+        crate::control::tell(data, &session, &format!("{request}.{session}"), &text, true);
     }
     Ok(json!({"ok": true}))
 }

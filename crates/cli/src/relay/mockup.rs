@@ -230,9 +230,9 @@ pub(crate) fn answered(data: &Path, id: &str, request: &str, choice: &str) -> io
     {
         return Ok(json!({"ok": true}));
     }
-    // A turn that ended takes it as its next message.
+    // Into the turn that runs, else one of its own: a turn that ended takes it as its next message.
     let text = format!("[decision] {text}");
-    let _ = crate::control::steer_as(data, id, &text, &Value::Null, None, "system", false);
+    crate::control::tell(data, id, &format!("{request}.decision"), &text, true);
     Ok(json!({"ok": true}))
 }
 

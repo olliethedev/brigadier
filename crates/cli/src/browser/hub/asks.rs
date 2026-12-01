@@ -445,7 +445,7 @@ pub(crate) fn answered(
     let Some(card) = lock(&CARDS).remove(request) else {
         if lost {
             let text = "[decision] The user said yes on a browser card, but Brigadier restarted after you asked, so the yes was lost and nothing was done. Make that browser call again if you still need it: it asks them once more.";
-            let _ = crate::control::steer_as(data, id, text, &Value::Null, None, "system", false);
+            crate::control::tell(data, id, &format!("{request}.lost"), text, false);
         }
         return Ok(json!({"ok": true}));
     };
@@ -476,7 +476,7 @@ pub(crate) fn answered(
             said(reason)
         ),
     };
-    // A turn that ended refuses it: the card went with that turn anyway.
-    let _ = crate::control::steer_as(data, id, &text, &Value::Null, None, "system", false);
+    // Into the turn that runs, else one of its own [D518].
+    crate::control::tell(data, id, &format!("{request}.decision"), &text, true);
     Ok(json!({"ok": true}))
 }

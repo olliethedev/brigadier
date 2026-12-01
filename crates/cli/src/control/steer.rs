@@ -77,3 +77,37 @@ pub fn steer_turn(
         }
     })
 }
+
+/// Brigadier's word to session `id`, once by `cid`: into the turn that runs, else, with `wake`, as
+/// a turn of its own once it's between turns and nothing of the user's waits to go, as a worker's
+/// result wakes its parent. In the background: a summary turn, or one about to end, is waited out.
+pub fn tell(data: &Path, id: &str, cid: &str, text: &str, wake: bool) {
+    let (data, id) = (data.to_path_buf(), id.to_string());
+    let (cid, text) = (cid.to_string(), text.to_string());
+    std::thread::spawn(move || {
+        let dir = core::session_dir(&data, &id);
+        let takes = || crate::queue::takes(&dir, None);
+        for _ in 0..600 {
+            let Ok(f) = core::fold(&dir, true).map(|f| f.fold) else {
+                return;
+            };
+            if f.cids.contains_key(&cid) {
+                return;
+            }
+            let last = (f.last.as_ref()).filter(|_| f.turns.is_empty());
+            let went = match last.and_then(|l| l["id"].as_str()) {
+                Some(turn) if wake => {
+                    crate::queue::own(&data, &id, turn, &cid, &text, false, &takes)
+                }
+                Some(_) => return,
+                None => steer_as(&data, &id, &text, &Value::Null, Some(&cid), "system", false)
+                    .map(|r| matches!(r["result"].as_str(), Some("delivered" | "logged" | "sent"))),
+            };
+            if went.unwrap_or(false) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+        eprintln!("brigadierd: {id} wasn't told {cid}");
+    });
+}

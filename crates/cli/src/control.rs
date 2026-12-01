@@ -25,7 +25,7 @@ pub use given::beside;
 use given::with;
 pub use level::level;
 pub(crate) use level::{held_level, relevel};
-pub use steer::{steer_as, steer_turn};
+pub use steer::{steer_as, steer_turn, tell};
 
 pub(crate) fn refused(error: &str, why: Value) -> Value {
     json!({"ok": false, "result": "refused", "error": error, "why": why})
