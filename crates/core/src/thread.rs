@@ -159,6 +159,8 @@ pub struct Thread {
     points: Vec<String>,
     /// The reply row still being written, by index, until its whole text comes [D147].
     streaming: Option<usize>,
+    /// "You picked C", made between turns: drawn in the turn the pick wakes [mockup-rebuild D46].
+    picked: Option<Value>,
 }
 
 /// Items that may close turns: only then is the status fold's list kept from before the push.
@@ -435,15 +437,6 @@ impl Thread {
             .map(|at| &self.items[at])
             .find(|i| i["kind"] == "message" && i["role"] == "assistant" && i["turnId"] == block)
             .and_then(|i| i["text"].as_str().map(String::from))
-    }
-
-    fn turn_id(&self) -> Option<String> {
-        self.open.as_ref().map(|o| o.id.clone()).or_else(|| {
-            self.turns
-                .last()
-                .and_then(|t| t["id"].as_str())
-                .map(String::from)
-        })
     }
 
     /// Adds a row; its `n` is its place in the thread, counting from 1, and its id follows from it.

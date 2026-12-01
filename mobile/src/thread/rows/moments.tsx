@@ -7,8 +7,6 @@ import { exchangeWords, HOPS_STOPPED, peerExchange, peerOf, RATE_STOPPED, sessio
 import { plainText } from "../../../../app/shared/draft";
 import { changeWords, type Item, MORNING_WORDS, morningOutcome, nextWords } from "../../../../app/shared/thread";
 import { duration, FORKED_FROM, forkedAfter, forkedSource, hhmm, IMAGE_WORDS, STARTED_STATUS, startedStatus, startedWords, startError, startFailed, tooBigToCopy } from "../../../../app/shared/words";
-import { type MockupMoment, mockupName, mockupWords, momentOf } from "../../../../app/shared/mockup";
-import { useMockupOf } from "../../sheets/Mockup";
 import { BranchAlt, Chat, Check, Clock, ImageSquare, Moon, Shuffle, Sun, XCircleFilled } from "../../../../app/ui/src/icons";
 import { lists, thread } from "../../mac/mac";
 import { sheet } from "../../sheets/Sheets";
@@ -82,27 +80,23 @@ export function ImageRow({ item }: { item: Extract<Item, { kind: "image" }> }) {
   return <ThreadImage attachment={item.attachment} label={item.prompt ?? "Image"} style={st.picture} />;
 }
 
-/**
- * The lead's row for its mockup worker's mockup [D2055, D560]: "Mockup · drawing 3 variants", "Mockup · round 1
- * ready", "You → mockup · 3 notes on A and B · round 2 drawing", and Open, its tab read only; its notes and Use are the Mac's.
- */
+/** A mockup's moment in the lead's chat, as Rust wrote it, never changed [mockup-rebuild D46]; Open shows its sheet, its tab read only. */
 const openMockup = (worker: string) => {
   const id = thread.get()?.id;
   if (id) sheet.set({ id, kind: "mockup", worker });
 };
 
 export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> }) {
-  const mockup = useMockupOf(item.worker);
-  const moment: MockupMoment = item.round ? { kind: "notes", count: item.count, on: item.on ?? [], round: item.round } : momentOf(mockup, item.count, item.ready);
-  const [lead, rest] = mockupWords(moment, mockupName(mockup?.title));
+  const worker = item.worker;
   return (
     <Line>
       <View style={s.glyphSm}><ImageSquare className="size-icon-sm shrink-0 text-row-foreground" /></View>
-      <Text style={[s.row, { color: color.foreground, fontWeight: fontWeight.medium }]}>{lead}</Text>
-      <Text style={[s.row, s.shrink]} numberOfLines={1}>· {rest} ·</Text>
-      <Pressable accessibilityRole="button" hitSlop={space(3)} onPress={() => openMockup(item.worker)}>
-        <Text style={[s.row, { color: color.link }]}>Open</Text>
-      </Pressable>
+      <Text style={[s.row, s.shrink]} numberOfLines={1}>{item.text}{worker ? " ·" : ""}</Text>
+      {worker ? (
+        <Pressable accessibilityRole="button" hitSlop={space(3)} onPress={() => openMockup(worker)}>
+          <Text style={[s.row, { color: color.link }]}>Open</Text>
+        </Pressable>
+      ) : null}
     </Line>
   );
 }

@@ -147,6 +147,10 @@ impl Thread {
             joins: None,
             after: None,
         });
+        // A pick made between turns is the turn it woke's [mockup-rebuild D46].
+        if let Some(row) = self.picked.take() {
+            self.kept_row(row);
+        }
     }
 
     /// The agent's reply: it grows in one row as it's written, and its whole text, or its turn's
@@ -211,21 +215,6 @@ impl Thread {
         self.streaming = streaming.then_some(at);
         if let Some(o) = self.open.as_mut() {
             o.answer = Some(at as u64 + 1);
-        }
-    }
-
-    /// A row of a quiet turn is hidden, unless it asks the user or the user's own words join it.
-    pub(super) fn quiet_row(&mut self, row: &mut Value) {
-        if let Some(o) = self.open.as_mut().filter(|o| o.quiet) {
-            match row["kind"].as_str() {
-                Some("approval" | "question" | "compaction") => {}
-                Some("message") if row["origin"] == "user" => {
-                    o.quiet = false;
-                    self.turns[o.at]["quiet"] = false.into();
-                    self.changed_turns.insert(o.at);
-                }
-                _ => row["hidden"] = true.into(),
-            }
         }
     }
 

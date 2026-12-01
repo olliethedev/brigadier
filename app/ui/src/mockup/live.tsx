@@ -13,29 +13,23 @@ import { openReview } from "../panel/open";
 import { CHAT, openTab, selectTab, type Tab } from "../shell/tab-store";
 import type { Zoom } from "./frame";
 import { type MockupActions, MockupView } from "./mockup";
-import { busy, type Load, type Mockup, momentOf } from "../../../shared/mockup";
+import { busy, type Load, type Mockup } from "../../../shared/mockup";
 import { markSeen, useGone, useMockup } from "./store";
 
 export { useMockup } from "./store";
 import { NO_NOTES, type Notes } from "./notes";
-import { type MockupMoment, MockupRow, MockupTabIcon } from "./row";
+import { MockupRow, MockupTabIcon } from "./row";
 import type { Send } from "./tray";
 
 /** Typing in the note for all variants saves once it pauses. */
 const DRAFT_MS = 400;
 
-/**
- * "Plan card mockup · drawing 3 variants · Open" in the lead's chat, "Plan card mockup · round 1 ready · pick one with
- * Use, or leave a note · Open" once its variants are in, or a send of the user's notes, "You → Plan card mockup · 3
- * notes on A and B · round 2 drawing"; Open brings its own tab to the front.
- */
-export function LiveMockupRow({ worker, count, on, round, ready }: { worker: string; count: number; on?: string[] | null; round?: number | null; ready?: number | null }) {
+/** A mockup's moment in the lead's chat, as Rust wrote it; Open brings its tab to the front. */
+export function LiveMockupRow({ worker, text }: { worker: string | null; text: string }) {
   const owner = useThread()?.id ?? "";
-  const mockup = useMockup(worker);
-  // Read and none: its worker was deleted, so it draws nothing more.
-  const gone = useGone(worker);
-  const moment: MockupMoment = round ? { kind: "notes", count, on: on ?? [], round } : gone ? { kind: "stopped" } : momentOf(mockup, count, ready);
-  return <MockupRow title={mockup?.title} moment={moment} live={!round && !ready && busy(mockup)} onOpen={gone ? undefined : () => openTab(owner, "mockup", worker)} />;
+  // Read and none: its worker was deleted, so there is nothing to open.
+  const gone = useGone(worker ?? "");
+  return <MockupRow text={text} onOpen={!worker || gone ? undefined : () => openTab(owner, "mockup", worker)} />;
 }
 
 /** The news session `owner` last saw in the mockup's tab. */

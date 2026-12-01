@@ -225,8 +225,8 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
         l.title
     );
     let new = workers::told_notice(data, &l.parent, me, &format!("mockup-ready-{round}"), &text);
-    // A later round's ready gets its own row under its notes' row; round 1's is its start row [D560].
-    if round > 1 && matches!(new, Ok(true)) {
+    // Each round drawn gets its row in the lead's chat [mockup-rebuild D46].
+    if matches!(new, Ok(true)) {
         let note = json!({"event": "mockup", "phase": "ready", "id": me, "count": m.count, "ready": round});
         let _ = owner::call(data, &l.parent, json!({"op": "note", "data": note}));
     }

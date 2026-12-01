@@ -38,6 +38,70 @@ impl Thread {
         self.quiet_row(row);
     }
 
+    /// A row of a quiet turn is hidden, unless it asks the user or the user's own words join it.
+    pub(super) fn quiet_row(&mut self, row: &mut Value) {
+        if let Some(o) = self.open.as_mut().filter(|o| o.quiet) {
+            match row["kind"].as_str() {
+                Some("approval" | "question" | "compaction") => {}
+                Some("message") if row["origin"] == "user" => {
+                    o.quiet = false;
+                    self.turns[o.at]["quiet"] = false.into();
+                    self.changed_turns.insert(o.at);
+                }
+                _ => row["hidden"] = true.into(),
+            }
+        }
+    }
+
+    pub(super) fn turn_id(&self) -> Option<String> {
+        self.open.as_ref().map(|o| o.id.clone()).or_else(|| {
+            self.turns
+                .last()
+                .and_then(|t| t["id"].as_str())
+                .map(String::from)
+        })
+    }
+
+    /// A mockup's moment in its lead's chat, as a few frozen words, out of the work fold: started,
+    /// a round drawn, notes sent, the pick, built, a variant lost, stopped, ended [mockup-rebuild D46].
+    pub(super) fn mockup_row(&mut self, item: &Value) {
+        let letter = item["letter"].as_str().unwrap_or("");
+        let n = |k: &str, one: &str| match item[k].as_u64().unwrap_or(0) {
+            1 => format!("1 {one}"),
+            n => format!("{n} {one}s"),
+        };
+        let on: Vec<&str> = (item["on"].as_array().into_iter().flatten())
+            .filter_map(Value::as_str)
+            .collect();
+        let on = match on.split_last() {
+            Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+            _ => on.join(""),
+        };
+        let text = match item["phase"].as_str().unwrap_or("") {
+            "started" => format!("Started a mockup · {}", n("count", "variant")),
+            "ready" => format!("Round {} drawn", item["ready"].as_u64().unwrap_or(1)),
+            "notes" => format!("You sent {} on {on}", n("count", "note")),
+            "picked" => format!("You picked {letter}"),
+            "built" => format!("{letter} built"),
+            "unbuilt" => format!("{letter} picked · no real screen shown"),
+            "lost" => format!("{letter} couldn’t be drawn"),
+            "stopped" => "Mockup stopped".into(),
+            "failed" => "Mockup couldn’t start".into(),
+            "ended" => "Mockup ended".into(),
+            _ => return,
+        };
+        let row = json!({"kind": "mockup", "worker": item["id"], "text": text});
+        // Between turns, the pick waits for the turn it wakes, to sit in its block with the build.
+        if item["phase"] == "picked" && self.open.is_none() && self.held.is_empty() {
+            self.picked = Some(row);
+            return;
+        }
+        if let Some(picked) = self.picked.take() {
+            self.kept_row(picked);
+        }
+        self.kept_row(row);
+    }
+
     pub(super) fn kept_row(&mut self, row: Value) -> usize {
         self.kept_as(row, None)
     }

@@ -88,14 +88,48 @@ pub(super) fn save(data: &Path, m: &mut Mockup) -> io::Result<()> {
     if let Some(w) = m.worker.clone() {
         m.settle(working(data, &w), stopped(data, &w));
     }
-    record::write(&core::session_dir(data, &m.lead), m)?;
+    let lead = core::session_dir(data, &m.lead);
+    let was = record::read(&record::path(&lead, &m.id));
+    record::write(&lead, m)?;
     if let Some(w) = &m.worker {
         let _ = fs::remove_file(older_file(data, w));
     }
     for s in &m.sessions {
         marks(data, &s.id);
     }
+    if let Some(was) = was {
+        moments(data, &was, m);
+    }
     Ok(())
+}
+
+/// The moments the record just reached, each a note for its row in the lead's chat: built (or
+/// over with no real screen), a variant failed for good, stopped, couldn't start, ended
+/// [mockup-rebuild D46].
+fn moments(data: &Path, was: &Mockup, m: &Mockup) {
+    let new = std::mem::discriminant(&was.status) != std::mem::discriminant(&m.status);
+    let phase = match &m.status {
+        Status::Built { real: Some(_) } if was.status != m.status => "built",
+        Status::Built { real: None } if new => "unbuilt",
+        Status::Stopped { .. } if new => "stopped",
+        Status::Failed { .. } if new => "failed",
+        Status::Ended if new => "ended",
+        _ => "",
+    };
+    let letter = m.pick.as_ref().map(|p| p.letter.clone());
+    let mut notes: Vec<(&str, Option<String>)> = vec![(phase, letter)];
+    // A variant's fixes just ran out in the newest round.
+    if let (Some(r), Some(old)) = (m.last(), was.rounds.get(m.rounds.len().wrapping_sub(1))) {
+        for v in r.variants.iter().filter(|v| v.over()) {
+            if !(old.variants.iter()).any(|o| o.letter == v.letter && o.over()) {
+                notes.push(("lost", Some(v.letter.clone())));
+            }
+        }
+    }
+    for (phase, letter) in notes.into_iter().filter(|n| !n.0.is_empty()) {
+        let note = json!({"event": "mockup", "phase": phase, "id": m.worker, "letter": letter});
+        let _ = owner::call(data, &m.lead, json!({"op": "note", "data": note}));
+    }
 }
 
 /// The mockups session `id` shows: the ones offered in it, and the ones it opened from another
