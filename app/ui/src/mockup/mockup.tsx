@@ -12,7 +12,7 @@ import { type Choice, Segmented } from "../components/segmented";
 import { Check, CheckCircle, ChevronDown, Spinner } from "../icons";
 import { matches } from "../shortcuts";
 import { type PageOf, VariantColumn, type Zoom } from "./frame";
-import { busy, drawn, type Load, type Mockup, ready as allIn, slots, statusOf } from "../../../shared/mockup";
+import { busy, drawingNow, drawn, type Load, type Mockup, ready as allIn, slots, statusOf, stopped } from "../../../shared/mockup";
 import { type MockupNote, noteCount, type Notes } from "./notes";
 import { type Send, Tray } from "./tray";
 
@@ -79,7 +79,7 @@ export function MockupView({
   const newest = (mockup?.rounds.length ?? 1) - 1;
   // The newest round drawn: a later round draws while the one before stays up and takes notes.
   const last = mockup?.rounds[newest];
-  const ready = newest > 0 && last && (last.drawing || !last.variants.length) ? newest - 1 : newest;
+  const ready = newest > 0 && last && (drawingNow(mockup!, last) || !last.variants.some(drawn)) ? newest - 1 : newest;
   // The round shown: null follows the newest drawn. A round drawn shows by itself unless notes wait, then "Show" [D2070].
   const [pinned, setPinned] = useState<number | null>(null);
   const [held, setHeld] = useState(false);
@@ -116,13 +116,13 @@ export function MockupView({
   const variants = mockup && round ? slots(mockup, round) : [];
   // An older round only shows, its sent notes with it; one held for unsent notes still takes them.
   const older = shownRound < ready && !held;
-  const working = Boolean(mockup && !mockup.real && !mockup.picked && !older);
+  const working = Boolean(mockup && !mockup.real && !mockup.pick && !older);
   const takes = working && !confirm;
   // Picked: only the pick shows, the others' pages gone with their code.
-  const alone = mockup?.picked ?? (view === "all" ? null : view);
+  const alone = mockup?.pick?.letter ?? (view === "all" ? null : view);
   const shown = alone ? variants.filter((v) => v.letter === alone) : variants;
   // A note typed with one variant in view is that variant's.
-  const only = !mockup?.picked && view !== "all" && variants.length > 1 ? view : undefined;
+  const only = !mockup?.pick && view !== "all" && variants.length > 1 ? view : undefined;
   const pins = older ? (round?.sent ?? []) : notes.pins;
   // Notes keep the round they're on, so the tab reopens on it.
   const note = (next: Notes) => onNotes({ ...next, round: shownRound + 1 });
@@ -144,7 +144,7 @@ export function MockupView({
     if (matches(event, "mockup-send")) {
       event.preventDefault();
       if (confirm) build();
-      else if (working && !mockup?.stopped && noteCount(notes) && send !== "sending") actions.send(shownRound + 1, { only });
+      else if (working && !stopped(mockup) && noteCount(notes) && send !== "sending") actions.send(shownRound + 1, { only });
     } else if (event.key === " " && !typing && !control) {
       event.preventDefault();
       setSpace(true);
@@ -230,7 +230,7 @@ export function MockupView({
     return <EmptyState variant="centered" as="div" title="No mockup here." detail="Its worker was deleted, or hasn't started drawing." className="flex-1 bg-mockup-stage p-6" />;
   }
   if (mockup.older) return <EmptyState variant="centered" as="div" title="This mockup is from an older build." detail="Ask Brigadier for a new one." className="flex-1 bg-mockup-stage p-6" />;
-  if (mockup.stopped && !mockup.rounds.some((r) => r.variants.some(drawn))) {
+  if (stopped(mockup) && !mockup.rounds.some((r) => r.variants.some(drawn))) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-mockup-stage p-6 text-sm text-quiet-foreground">
         The mockup worker stopped before drawing anything.
@@ -243,12 +243,11 @@ export function MockupView({
   const status = statusOf(mockup);
   // Every variant in and none picked: Use stands out on each, and the status says so.
   const picking = allIn(mockup) && shownRound === newest;
-  const picked = mockup.picked;
-  const pickedRound = mockup.pickedRound ?? shownRound + 1;
-  const pickedVariant = (mockup.pickedRound ? (mockup.rounds[pickedRound - 1]?.variants ?? []) : variants).find((v) => v.letter === picked);
-  const firstWaiting = variants.find((v) => !drawn(v))?.letter;
+  const picked = mockup.pick?.letter ?? null;
+  const pickedRound = mockup.pick?.round ?? shownRound + 1;
+  const pickedVariant = (mockup.pick?.round ? (mockup.rounds[pickedRound - 1]?.variants ?? []) : variants).find((v) => v.letter === picked);
   const drawnCount = variants.filter(drawn).length;
-  const hint = picking ? "Pick one with Use, or click anything to leave a note." : !round?.drawing ? "Click anything to comment on it." : drawnCount ? `You can comment on ${variants.filter(drawn).map((v) => v.letter).join(", ")} now. Comments wait until you send them.` : null;
+  const hint = picking ? "Pick one with Use, or click anything to leave a note." : !drawingNow(mockup, round) ? "Click anything to comment on it." : drawnCount ? `You can comment on ${variants.filter(drawn).map((v) => v.letter).join(", ")} now. Comments wait until you send them.` : null;
   const columns =
     mockup.real && pickedVariant
       ? [
@@ -266,7 +265,7 @@ export function MockupView({
           options={mockup.rounds.map((_, i) => ({ value: String(i), label: `Round ${i + 1}` }))}
           onChange={(value) => (Number(value) === ready ? showNewest() : (setPinned(Number(value)), setHeld(false)))}
         />
-        {held && shownRound < ready && !mockup.picked && (
+        {held && shownRound < ready && !mockup.pick && (
           <Button variant="link-blue" size="inline" onClick={showNewest}>
             Round {ready + 1} ready · Show
           </Button>
@@ -309,19 +308,19 @@ export function MockupView({
             variant={variant}
             label={label}
             why={why}
-            drawing={Boolean(round?.drawing) && variant.letter === firstWaiting}
+            drawing={variant.state === "drawing"}
             load={loads[variant.letter]}
             zoom={zoom}
             page={page}
             notes={mockup.real ? [] : pins}
             pointing={takes && mode === "point"}
             onNotes={takes && !older && send !== "sending" ? changePins : undefined}
-            use={working && !mockup.building && !mockup.picked && !mockup.real && drawn(variant) ? { onClick: () => setConfirm(variant.letter), primary: confirm ? confirm === variant.letter : picking, onDirections: picking && shown.length === 1 && !confirm && !mockup.stopped && send !== "sending" ? () => actions.send(shownRound + 1, { from: variant.letter, only }) : undefined } : null}
+            use={working && mockup.status.kind !== "building" && !mockup.pick && !mockup.real && drawn(variant) ? { onClick: () => setConfirm(variant.letter), primary: confirm ? confirm === variant.letter : picking, onDirections: picking && shown.length === 1 && !confirm && !stopped(mockup) && send !== "sending" ? () => actions.send(shownRound + 1, { from: variant.letter, only }) : undefined } : null}
             picked={!mockup.real && (confirm ?? picked) === variant.letter}
             dim={!mockup.real && Boolean(confirm ?? picked) && (confirm ?? picked) !== variant.letter}
             onName={view === "all" && !mockup.real && variants.length > 1 ? () => setView(variant.letter) : undefined}
             onOpen={view === "all" && !mockup.real && !picked && variants.length > 1 ? () => setView(variant.letter) : undefined}
-            onAsk={working && !round?.drawing && !mockup.stopped && send !== "sending" && shownRound === newest ? () => actions.send(shownRound + 1, { draw: variant.letter }) : undefined}
+            onAsk={working && !drawingNow(mockup, round) && !stopped(mockup) && send !== "sending" && shownRound === newest ? () => actions.send(shownRound + 1, { draw: variant.letter }) : undefined}
             onRetry={() => actions.retry(variant.letter)}
           />
         ))}
@@ -334,7 +333,7 @@ export function MockupView({
         round={ready + 2}
         hint={hint}
         confirm={confirm ? { letter: confirm, others: variants.filter((v) => v.letter !== confirm && drawn(v)).map((v) => v.letter) } : null}
-        stopped={mockup.stopped}
+        stopped={stopped(mockup)}
         older={older ? shownRound + 1 : null}
         built={mockup.real ? picked : null}
         wiring={mockup.real ? null : picked}

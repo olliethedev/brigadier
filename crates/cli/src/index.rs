@@ -213,8 +213,8 @@ impl Index {
             // No mark for a PR's checks [D174].
             let mark = match mark {
                 _ if e.error.is_some() => Some("amber"),
-                // Its mockup's news unseen: the blue dot, as a reply's.
-                None | Some("background") if e.marks.news > e.marks.seen => Some("unread"),
+                // Its mockup's news unseen in the mockup's tab: the blue dot, as a reply's and the tab's.
+                None | Some("background") if e.marks.news > 0 => Some("unread"),
                 m => m,
             };
             // A dead host's groups the watchdog didn't stop, checked by start time [D60].
@@ -290,7 +290,7 @@ impl Index {
             // Waiting till its record moves on, or its sender is deleted: the thread's waiting bubbles.
             let waits = |m: &&Value| crate::peers::held::kept(&self.data, m);
             row["arriving"] = json!(e.held.1.iter().filter(waits).collect::<Vec<_>>());
-            row["news"] = e.marks.news.into(); // its mockup's news, read once seen as late [D560]
+            row["news"] = e.marks.news.into(); // its mockup's news its tab hasn't shown yet [D560]
             row["labels"] = e.marks.labels.clone(); // its labels [D3101, D3103]
             row["archiveFailed"] = e.marks.archive_failed.clone(); // its archive's failure, for a toast [D32]
             row["plan"] = f.fold.plan.shown(); // its agent's to-do list and what it finished, the summary card's Plan [D144]

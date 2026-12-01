@@ -245,9 +245,9 @@ pub fn turn_end(spec: &Spec, f: &Fold, items: &[Value], night: bool, seen: &Valu
         |w: &str| (f.mockups.cards.iter()).any(|c| c.0.starts_with(&format!("mockup-pick-{w}-")));
     // Picked: its mockup's record says so (the tab's Use and the card both write it); with no
     // record left, its card answered after the ask and none of its waits.
-    let picked = |w: &str| match std::fs::read(dir.with_file_name(w).join("mockup.json")) {
-        Ok(b) => serde_json::from_slice::<Value>(&b).is_ok_and(|m| m["picked"].is_string()),
-        Err(_) => asks(w).iter().any(|a| *a <= f.mockups.picked) && !card(w),
+    let picked = |w: &str| match crate::mockup::of_worker(dir, w) {
+        Some(m) => m.pick.is_some(),
+        None => asks(w).iter().any(|a| *a <= f.mockups.picked) && !card(w),
     };
     let newest = |w: &str| open::newest(&results, w).map(|(_, r)| r);
     // Its newest words wait on the user's pick: an ask after its last result, not yet picked.

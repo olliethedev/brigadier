@@ -43,7 +43,7 @@ export function Mockup({ worker, onClose }: { worker: string; onClose: () => voi
           {read!.rounds.length > 1 ? <Text style={st.heading}>Round {n}</Text> : null}
           {slots(read!, round).map((variant) => {
             const at = variant.shot ? shotOf(variant.shot) : null;
-            const picked = read!.picked === variant.letter && (read!.pickedRound ?? read!.rounds.length) === n;
+            const picked = read!.pick?.letter === variant.letter && read!.pick.round === n;
             return (
               <View key={variant.letter} style={css.variant}>
                 <Text style={st.heading}>{`${variant.letter}${variant.name ? ` · ${variant.name}` : ""}${picked ? " · Picked" : ""}`}</Text>

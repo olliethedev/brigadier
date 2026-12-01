@@ -57,14 +57,15 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
             // A mockup worker between rounds waits on the user's pick once the round is all in, else
             // on their notes [D560]; once picked it builds, and a turn it ends then waits on its lead,
             // not the user.
-            None if !l.asked["mockup"].is_null()
-                && !read_json::<Value>(&dir.join("mockup.json"))
-                    .is_some_and(|m| m["picked"].is_string()) =>
+            None if let Some(m) = (dir.file_name().and_then(|w| w.to_str()))
+                .and_then(|w| core::mockup::of_worker(&dir.with_file_name(&l.parent), w))
+                .filter(|m| m.pick.is_none()) =>
             {
-                let m = read_json::<Value>(&dir.join("mockup.json")).unwrap_or_default();
-                match crate::relay::mockup::all_in(&m) {
-                    true => ("needsYou", "Ready · pick one with Use".into()),
-                    false => ("needsYou", "Waiting for your notes".into()),
+                match m.status {
+                    core::mockup::Status::Ready { .. } => {
+                        ("needsYou", "Ready · pick one with Use".into())
+                    }
+                    _ => ("needsYou", "Waiting for your notes".into()),
                 }
             }
             // Its turn ended, its outcome not yet written: still finishing, never back to Starting.

@@ -89,6 +89,8 @@ build the change yourself. On Skip, build it. --reuse <session>: another session
 change; the card offers its mockup. When the user names their pick in your chat, pass it on with
 --use A [--note \"<their changes>\"], never as a message, so its tab follows; --of <worker> says which
 mockup when several wait, and which of the session's with --reuse.
+`brigadier mockup status [--of <id|worker>] --json`: the mockup as the user sees it now, its one
+record: status, rounds and variants, pick, review, the sessions that show it and its cards.
 A mockup worker reports each variant: --round N --variant A|B|C --name \"<name>\" --why \"<line>\"
 --url <page> [--shot <png>], each step it starts with --doing \"<a few words>\", and --real <url>
 once the pick is wired in.",

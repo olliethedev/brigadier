@@ -254,7 +254,7 @@ fn is_over(data: &Path, wid: &str, l: &Link) -> bool {
 /// variants, and after it, while its tab is open in a session's strip, its Mockup / Real screen.
 fn holds(data: &Path, wid: &str) -> bool {
     mockup::state(data, wid)
-        .is_some_and(|m| m["picked"].is_null() || crate::tabs::mockup_open(data, wid))
+        .is_some_and(|m| m.pick.is_none() || crate::tabs::mockup_open(data, wid))
 }
 
 /// Ends what a worker that's over left running.

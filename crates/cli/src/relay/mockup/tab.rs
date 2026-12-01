@@ -3,14 +3,15 @@
 //! message and starts the next round [D300]; a worker the user stopped takes none [D96]. And Use,
 //! which has the worker wire the pick in and merge it [D2059, D2068, D97].
 
-use super::{LETTERS, WRITING, file, state};
+use super::{LETTERS, WRITING, save, state};
 use crate::{owner, workers};
-use brigadier_core as core;
+use brigadier_core::mockup::{Mockup, Pick, Role, Shown, Status};
+use brigadier_core::{self as core};
 use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
 
-/// `mockup <wid> [draft '<notes>' | send '<notes>' | use <letter> '<notes>']`, the notes as the tab keeps them:
+/// `mockup <wid> [draft '<notes>' | send '<notes>' | use <letter> '<notes>' | seen <session> <news>]`, the notes as the tab keeps them:
 /// `{"pins": [{variant, x, y, text}], "all": "<a note for all variants>", "round": <the round shown, 1-based>,
 /// "cid": "<a send's id, the same on its retries>"}`.
 pub(crate) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
@@ -20,17 +21,41 @@ pub(crate) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             .map_err(|e| io::Error::other(format!("notes: {e}")))
     };
     // One drawn by a variant's worker of the tab-group build has no rounds to show or change.
-    if state(data, wid).is_some_and(|m| !m["rounds"].is_array()) {
+    if super::older(data, wid) {
         return Ok(json!({"ok": false, "error": "old",
             "message": "This mockup is from an older build of Brigadier. Its code is on its workers' branches."}));
     }
     match args.get(2).map(String::as_str) {
-        None => shown(data, wid),
+        None => Ok(serde_json::to_value(state(data, wid).ok_or_else(none)?)?),
         Some("draft") => {
             let _one = WRITING.lock().unwrap();
             let mut m = state(data, wid).ok_or_else(none)?;
-            m["draft"] = notes(3)?;
-            workers::write_json(&file(data, wid), &m)?;
+            m.draft = Some(notes(3)?).filter(|d| !d.is_null());
+            save(data, &mut m)?;
+            Ok(json!({"ok": true}))
+        }
+        // Session `<session>`'s tab showed it up to `<news>`: its dot and its row's go.
+        Some("seen") => {
+            let id = args.get(3).map_or("", String::as_str);
+            let news = args.get(4).and_then(|n| n.parse().ok()).unwrap_or(0);
+            core::check_id(id)?;
+            let _one = WRITING.lock().unwrap();
+            let mut m = state(data, wid).ok_or_else(none)?;
+            let role = if m.lead == id {
+                Role::Lead
+            } else {
+                Role::Reuse
+            };
+            match m.sessions.iter_mut().find(|s| s.id == id) {
+                Some(s) if s.seen >= news => return Ok(json!({"ok": true})),
+                Some(s) => s.seen = news,
+                None => m.sessions.push(Shown {
+                    id: id.into(),
+                    role,
+                    seen: news,
+                }),
+            }
+            save(data, &mut m)?;
             Ok(json!({"ok": true}))
         }
         Some("send") => send(data, wid, &notes(3)?),
@@ -93,6 +118,14 @@ pub(crate) fn deleted(data: &Path, lead: &str, wid: &str) {
             eprintln!("brigadierd: the mockup's tab in {id}: {e}");
         }
     }
+    // Its record stays the lead's, its pictures with it: it draws nothing more.
+    if let Some(mut m) = core::mockup::of_worker(&dir, wid) {
+        let _one = WRITING.lock().unwrap();
+        m.status = Status::Stopped {
+            why: "Its worker was deleted.".into(),
+        };
+        let _ = core::mockup::write(&dir, &m);
+    }
     let mine = format!("{}{wid}-", super::PICK);
     let Ok(f) = core::fold(&dir, true) else {
         return;
@@ -120,46 +153,20 @@ fn settle_cards(data: &Path, wid: &str, rounds: usize, how: &str) {
 /// hold up no later decision; its tab still offers Use, which then goes to the lead.
 pub(crate) fn halted(data: &Path, wid: &str) {
     // A picked one's cards already say what was used.
-    if let Some(m) = state(data, wid).filter(|m| m["picked"].is_null()) {
-        let rounds = m["rounds"].as_array().map_or(0, Vec::len);
-        settle_cards(data, wid, rounds, "Stopped");
+    if let Some(m) = state(data, wid).filter(|m| m.pick.is_none()) {
+        settle_cards(data, wid, m.rounds.len(), "Stopped");
     }
+    super::pass(data, wid);
 }
 
 fn none() -> io::Error {
     io::Error::other("No mockup here.")
 }
 
-fn stopped(data: &Path, wid: &str) -> bool {
-    workers::link(data, wid).is_some_and(|l| l.last["how"] == "stopped")
-}
-
-/// A turn runs, or its brief hasn't gone yet; a dev server it left running isn't drawing.
-fn working(data: &Path, wid: &str) -> io::Result<bool> {
-    let f = core::fold(&core::session_dir(data, wid), true)?.fold;
-    Ok(!f.turns.is_empty() || f.cids.is_empty())
-}
-
-/// The mockup as the tab draws it (`app/shared/mockup.ts`): the last round draws while its
-/// worker works, the pick builds while it does, and a worker the user stopped.
-fn shown(data: &Path, wid: &str) -> io::Result<Value> {
-    let mut m = state(data, wid).ok_or_else(none)?;
-    let working = working(data, wid)?;
-    let picked = m["picked"].is_string();
-    // A round with every variant in is drawn, though its worker's turn goes on.
-    let drawing = working && !picked && !super::all_in(&m);
-    if let Some(last) = m["rounds"].as_array_mut().and_then(|r| r.last_mut()) {
-        last["drawing"] = drawing.into();
-    }
-    m["building"] = (working && picked && m["real"].is_null()).into();
-    m["stopped"] = stopped(data, wid).into();
-    Ok(m)
-}
-
 /// The notes as the one message they go as, the old app's by variant: each numbered as its pin, at
 /// its point, then the typed note: for all variants, or for `only` the one in view. None with no notes.
 fn message(
-    m: &Value,
+    m: &Mockup,
     round: usize,
     pins: &[Value],
     all: &str,
@@ -168,14 +175,7 @@ fn message(
     if pins.is_empty() && all.is_empty() {
         return None;
     }
-    let variants = &m["rounds"][round - 1]["variants"];
-    let name = |l: &str| {
-        (variants.as_array().into_iter().flatten())
-            .find(|v| v["letter"] == l)
-            .and_then(|v| v["name"].as_str())
-            .unwrap_or("")
-            .to_string()
-    };
+    let name = |l: &str| (m.rounds[round - 1].variant(l)).map_or(String::new(), |v| v.name.clone());
     let pct = |v: &Value| (v.as_f64().unwrap_or(0.0) * 100.0).round();
     let mut blocks = vec![format!(
         "Notes on the mockup (round {round}), numbered as the pins on each variant:"
@@ -218,8 +218,8 @@ fn parts(notes: &Value) -> (Vec<Value>, &str) {
 }
 
 /// The round the notes are on, 1-based: the one the tab showed, else the newest.
-fn on_round(m: &Value, notes: &Value) -> usize {
-    let rounds = m["rounds"].as_array().map_or(0, Vec::len).max(1);
+fn on_round(m: &Mockup, notes: &Value) -> usize {
+    let rounds = m.rounds.len().max(1);
     notes["round"]
         .as_u64()
         .map_or(rounds, |r| (r as usize).clamp(1, rounds))
@@ -234,16 +234,16 @@ fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
         |error: &str, message: &str| Ok(json!({"ok": false, "error": error, "message": message}));
     let _one = WRITING.lock().unwrap();
     let was = state(data, wid).ok_or_else(none)?;
-    if stopped(data, wid) {
+    if super::stopped(data, wid) {
         return no(
             "ended",
             "This mockup's worker was stopped. Notes can't be sent.",
         );
     }
-    if let Some(p) = was["picked"].as_str() {
+    if let Some(p) = &was.pick {
         return no(
             "picked",
-            &format!("{p} is picked: the mockup takes no more notes."),
+            &format!("{} is picked: the mockup takes no more notes.", p.letter),
         );
     }
     // A retry keeps its id: a send its worker took, whose reply was lost, counts as sent, not twice.
@@ -255,7 +255,7 @@ fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
         })
     };
     if took() {
-        return Ok(json!({"ok": true, "round": was["rounds"].as_array().map_or(1, Vec::len)}));
+        return Ok(json!({"ok": true, "round": was.rounds.len().max(1)}));
     }
     // Ask for one: a variant the round lacks after its worker's turn ended, drawn into that round.
     // It goes alone: the unsent notes stay the user's draft.
@@ -273,22 +273,14 @@ fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
     if head.is_none() && from.is_none() && draw.is_none() {
         return no("empty", "There are no notes to send.");
     }
-    let last = was["rounds"].as_array().map_or(0, Vec::len).max(1);
-    let has = |l: &str| {
-        (was["rounds"][last - 1]["variants"]
-            .as_array()
-            .into_iter()
-            .flatten())
-        .any(|v| v["letter"] == l)
-    };
+    let last = was.rounds.len().max(1);
+    let has = |l: &str| was.rounds[last - 1].variant(l).is_some_and(|v| v.drawn());
     if let Some(l) = draw.filter(|l| has(l)) {
         return no("drawn", &format!("{l} is in now."));
     }
     // As the tab shows it: a round all in is drawn, though its worker's turn goes on.
-    let drawing = ((draw.is_some() || working(data, wid)?) && !super::all_in(&was))
-        || was["rounds"][last - 1]["variants"]
-            .as_array()
-            .is_none_or(Vec::is_empty);
+    let drawing = ((draw.is_some() || super::working(data, wid)) && !was.all_in())
+        || !was.rounds[last - 1].variants.iter().any(|v| v.drawn());
     let next = if drawing { last } else { last + 1 };
     let ask = match from {
         Some(l) => format!(
@@ -310,27 +302,27 @@ fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
         .collect::<Vec<_>>()
         .join("\n\n");
     let mut m = was.clone();
-    let on = &mut m["rounds"][round - 1];
-    if let Some(sent) = on["sent"].as_array_mut() {
-        sent.extend(pins.iter().cloned());
-    }
-    let before = on["all"].as_str().unwrap_or("");
-    on["all"] = [before, all]
+    let on = &mut m.rounds[round - 1];
+    on.sent.extend(pins.iter().cloned());
+    on.all = [on.all.as_str(), all]
         .into_iter()
         .filter(|a| !a.is_empty())
         .collect::<Vec<_>>()
-        .join("\n\n")
-        .into();
-    if next > last
-        && let Some(rounds) = m["rounds"].as_array_mut()
-    {
-        rounds.push(json!({"variants": [], "sent": []}));
+        .join("\n\n");
+    if next > last {
+        // New directions are drawn from the variant they start from.
+        let from = from.map(|l| core::mockup::From {
+            round,
+            letter: l.into(),
+        });
+        let new = m.round(next, from);
+        m.rounds.push(new);
     }
     if draw.is_none() {
-        m["draft"] = Value::Null;
+        m.draft = None;
     }
-    m["doing"] = Value::Null;
-    workers::write_json(&file(data, wid), &m)?;
+    m.doing = None;
+    save(data, &mut m)?;
     let mut call: Vec<String> = ["send", wid, &text, "--steer"].map(String::from).into();
     call.extend(
         cid.map(|c| ["--cid".into(), c.into()])
@@ -341,7 +333,8 @@ fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
         crate::run(data, &call).unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()}));
     // A reply lost after the worker logged it went all the same [D54].
     if reply["ok"] != true && reply["result"] != "logged" {
-        workers::write_json(&file(data, wid), &was)?;
+        let mut was = was;
+        save(data, &mut was)?;
         let why = reply["message"]
             .as_str()
             .or(reply["error"].as_str())
@@ -356,7 +349,7 @@ fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
     settle_cards(data, wid, last, "Left notes");
     // The lead's chat records it: "You → mockup · 3 notes on A and B · round 2 drawing".
     if let Some(l) = workers::link(data, wid) {
-        let drawn = was["count"].as_u64().unwrap_or(3).min(3) as usize;
+        let drawn = was.count.min(3);
         let on: Vec<&str> = (LETTERS.into_iter().enumerate())
             // New directions read as a note on the variant they start from; a typed note is on
             // the one in view, else on every variant.
@@ -384,23 +377,17 @@ pub(super) fn pick(data: &Path, wid: &str, letter: &str, notes: &Value) -> io::R
         |error: &str, message: &str| Ok(json!({"ok": false, "error": error, "message": message}));
     let _one = WRITING.lock().unwrap();
     let mut m = state(data, wid).ok_or_else(none)?;
-    if let Some(p) = m["picked"].as_str() {
-        return no("picked", &format!("{p} is already picked."));
+    if let Some(p) = &m.pick {
+        return no("picked", &format!("{} is already picked.", p.letter));
     }
     // The round shown, else the newest that drew it.
-    let rounds = m["rounds"].as_array().cloned().unwrap_or_default();
+    let rounds = m.rounds.len();
     let shown = notes["round"].is_u64().then(|| on_round(&m, notes));
-    let found = rounds
-        .iter()
-        .enumerate()
-        .rev()
+    let found = (m.rounds.iter().enumerate().rev())
         .filter(|(i, _)| shown.is_none_or(|s| s == i + 1))
         .find_map(|(i, r)| {
-            let v = r["variants"]
-                .as_array()?
-                .iter()
-                .find(|v| v["letter"] == letter)?;
-            Some((i + 1, v["name"].as_str().unwrap_or("").to_string()))
+            let v = r.variant(letter).filter(|v| v.drawn())?;
+            Some((i + 1, v.name.clone()))
         });
     let Some((round, name)) = found else {
         return no("missing", &format!("There's no variant {letter} to use."));
@@ -412,9 +399,10 @@ pub(super) fn pick(data: &Path, wid: &str, letter: &str, notes: &Value) -> io::R
     let (mut all, mut on) = (all.to_string(), round);
     // Not from the tab, which sends its own: the notes saved in it go too, on the round they're on.
     if notes["pins"].is_null() {
-        let (saved, for_all) = parts(&m["draft"]);
+        let draft = m.draft.clone().unwrap_or_default();
+        let (saved, for_all) = parts(&draft);
         if !saved.is_empty() || !for_all.is_empty() {
-            (pins, on) = (saved, on_round(&m, &m["draft"]));
+            (pins, on) = (saved, on_round(&m, &draft));
             all = format!("{for_all}\n\n{all}").trim().to_string();
         }
     }
@@ -424,8 +412,8 @@ pub(super) fn pick(data: &Path, wid: &str, letter: &str, notes: &Value) -> io::R
     let keep = format!(
         "{letter}'s fixture code into the app's real screen as it is, without redrawing it"
     );
-    let (to, text) = if stopped(data, wid) {
-        let title = m["title"].as_str().unwrap_or("");
+    let (to, text) = if super::stopped(data, wid) {
+        let title = &m.title;
         let from = branch
             .as_deref()
             .map_or(String::new(), |b| format!(", from its branch {b}"));
@@ -474,10 +462,15 @@ pub(super) fn pick(data: &Path, wid: &str, letter: &str, notes: &Value) -> io::R
             .unwrap_or("");
         return no("failed", &format!("Couldn't send the pick: {why}"));
     }
-    (m["picked"], m["pickedRound"], m["draft"]) = (letter.into(), round.into(), Value::Null);
-    m["doing"] = Value::Null;
-    workers::write_json(&file(data, wid), &m)?;
-    settle_cards(data, wid, rounds.len(), &format!("Use {letter}"));
+    let at = brigadier_frames::log::now_ms();
+    m.pick = Some(Pick {
+        round,
+        letter: letter.into(),
+        at,
+    });
+    (m.draft, m.doing) = (None, None);
+    save(data, &mut m)?;
+    settle_cards(data, wid, rounds, &format!("Use {letter}"));
     let message = (to != wid)
         .then(|| format!("{letter} went to the lead to build, as its worker was stopped."));
     Ok(json!({"ok": true, "message": message}))

@@ -1,5 +1,5 @@
-// A mockup as Rust folds it from its mockup worker [D2055, D2056]: the rounds, each with the named variants
-// drawn so far, the pick, and the real screen it was built into.
+// A mockup as Rust keeps it, one record from its offer on [D2055, D2056, mockup-rebuild D7]: the rounds, each
+// with its named variants, the pick, the real screen it was built into, and every session that shows it.
 
 /** A note at a point of one variant, as fractions of its frame's width and height. */
 export type MockupNote = { id: string; variant: string; x: number; y: number; text: string };
@@ -7,77 +7,131 @@ export type MockupNote = { id: string; variant: string; x: number; y: number; te
 /** The notes not sent yet: the pinned ones and the one for all variants (proposed, w13), and the round they're on, 1-based. */
 export type Notes = { pins: MockupNote[]; all: string; round?: number };
 
-/** One named variant of a round: a live fixture page and its screenshot, the fallback [D2059]. */
-export type Variant = { letter: string; name: string; why?: string | null; url?: string | null; shot?: string | null };
+/** Where a mockup stands: Rust's one status [mockup-rebuild D7], which only Rust sets. */
+export type Status =
+  | { kind: "offered" }
+  | { kind: "skipped" }
+  | { kind: "starting" }
+  | { kind: "drawing"; round: number }
+  | { kind: "ready"; round: number }
+  | { kind: "waitingNotes"; round: number }
+  | { kind: "building"; pick: string }
+  | { kind: "reviewing" }
+  | { kind: "built"; real: string | null }
+  | { kind: "stopped"; why: string }
+  | { kind: "failed"; why: string }
+  | { kind: "ended" };
 
-/** A round: the variants drawn so far, whether it still draws, and the notes sent on it, which start the next. */
-type Round = { variants: Variant[]; drawing: boolean; sent: MockupNote[] };
+/** A variant's sub-tab state: dim, a spinner, a dot, a red dot. */
+export type VariantState = "waiting" | "drawing" | "ready" | "failed";
 
+/** One variant of a round, a slot from its start, named once drawn: its live fixture page and its screenshot [D2059]. */
+export type Variant = {
+  letter: string;
+  name: string;
+  why?: string | null;
+  url?: string | null;
+  shot?: string | null;
+  state?: VariantState;
+  /** Brigadier's own check of its page (M3). */
+  checked?: { ok: boolean; errors: string[]; shot: string | null; at: number } | null;
+  /** Its frame now, apart from the check (M3). */
+  live?: { state: string; error: string | null; at: number } | null;
+  dismissed?: boolean;
+};
+
+/** A round: its variants, the variant it was drawn from, and the notes sent on it, which start the next. */
+type Round = { n: number; from?: { round: number; letter: string } | null; variants: Variant[]; sent: MockupNote[]; all?: string; asked?: boolean | null };
+
+/** A mockup's one record, as Rust keeps it in its lead's folder and pushes it with each thread that shows it [mockup-rebuild D7]. */
 export type Mockup = {
+  id: string;
+  /** The session it was offered in. */
+  lead: string;
   title: string;
-  /** How many variants were asked for: 3 or 1 [D2067]. */
+  what: string;
+  /** How many variants a round draws: 3 or 1 [D2067]. */
   count: number;
+  worker: string | null;
+  status: Status;
   rounds: Round[];
-  /** The variant the user picked with Use, once they did. */
-  picked: string | null;
-  /** The round it was picked from, 1-based: Compare shows that round's fixture. */
-  pickedRound?: number | null;
-  /** The picked variant being wired into the app [D2068]. */
-  building: boolean;
-  /** The real screen it was wired into, once it is [D2069]. */
-  real: string | null;
-  /** The user stopped the mockup worker; notes can't reach it [D560]. */
-  stopped: boolean;
-  /** The step its worker said it's on (`--doing`), and the round it said it on; cleared by a send or Use. */
-  doing?: { text: string; round: number } | null;
-  /** When it last had news for the user (ms): a round drawn or the pick built [D560]. */
-  news?: number;
   /** The notes not sent yet, kept by Rust so they survive closing the tab [D2055]. */
   draft?: Notes | null;
+  /** The step its worker said it's on (`--doing`), and the round it said it on; cleared by a send or Use. */
+  doing?: { text: string; round: number } | null;
+  /** The variant the user picked with Use, and its round. */
+  pick?: { round: number; letter: string; at: number } | null;
+  /** The real screen it was wired into, once it is [D2069]. */
+  real?: string | null;
+  review?: { state: string; reviewer: string | null; page: { url: string | null; id: string | null; driver: "agent" | "user" } | null; findings: number; fixed: number; rejected: number } | null;
+  server?: { url: string | null; alive: boolean } | null;
+  /** When it last had news for the user (ms): a round drawn or the pick built [D560]. */
+  news: number;
+  /** Every session that shows it, and the news it last saw there. */
+  sessions: { id: string; role: "lead" | "reuse"; seen: number }[];
+  cards: { id: string; kind: "offer" | "pick"; round: number | null; session: string; answered: string | null }[];
   /** Written by the tab-group build (a variant worker's record, no rounds): nothing here reads it [D2066]. */
   older?: boolean;
 };
 
 /** Rust's reply as a mockup: an older build's record stopped, drawn nothing, said to be from that build. */
 export const mockupOf = (reply: Partial<Mockup>): Mockup =>
-  Array.isArray(reply.rounds) ? (reply as Mockup) : { title: reply.title ?? "", count: 0, rounds: [], picked: null, building: false, real: null, stopped: true, older: true };
+  Array.isArray(reply.rounds)
+    ? (reply as Mockup)
+    : { id: "", lead: "", what: "", worker: null, title: reply.title ?? "", count: 0, rounds: [], status: { kind: "stopped", why: "" }, news: 0, sessions: [], cards: [], older: true };
 
 /** A live frame's page: loading, or it didn't load. Shown otherwise. */
 export type Load = "loading" | "failed";
 
-const LETTERS = ["A", "B", "C"] as const;
-
-/** A round's variants by letter, those not drawn yet as placeholders with no name. */
-export const slots = (mockup: Mockup, round: Round): Variant[] =>
-  LETTERS.slice(0, mockup.count).map((letter) => round.variants.find((v) => v.letter === letter) ?? { letter, name: "" });
+/** A round's variants by letter. */
+export const slots = (_mockup: Mockup, round: Round): Variant[] => round.variants;
 
 /** Whether a variant is drawn: it has a page or a screenshot. */
 export const drawn = (variant: Variant) => Boolean(variant.url || variant.shot);
 
+/** Round `round` is the one its worker draws now. */
+export const drawingNow = (mockup: Mockup, round: Round | undefined) => Boolean(round && round === mockup.rounds.at(-1) && (mockup.status.kind === "drawing" || mockup.status.kind === "starting"));
+
 /** The mockup's busy work: a round drawing or the pick being wired in; the tab's spinner shows only then. */
-export const busy = (mockup: Mockup | null) => Boolean(mockup && !mockup.stopped && (mockup.building || mockup.rounds.at(-1)?.drawing));
+export const busy = (mockup: Mockup | null) => Boolean(mockup && ["starting", "drawing", "building", "reviewing"].includes(mockup.status.kind));
 
 /** The newest round has every variant in, nothing picked yet: the user's move, Use or a note. */
-export const ready = (mockup: Mockup) => {
-  const last = mockup.rounds.at(-1);
-  return Boolean(last && !mockup.picked && !mockup.stopped && slots(mockup, last).every(drawn));
-};
+export const ready = (mockup: Mockup) => mockup.status.kind === "ready";
 
-/** The header's status word, from the record: Drawing B and C…, C wasn't drawn, Ready, Stopped, Building B into the app…, B built into the app, B picked · no real screen shown. */
+/** The user stopped its worker; notes can't reach it [D560]. */
+export const stopped = (mockup: Mockup | null) => mockup?.status.kind === "stopped";
+
+/** The header's status word, from Rust's status: Drawing B and C…, C wasn't drawn, Ready, Stopped, Building B into the app…, B built into the app, B picked · no real screen shown. */
 export function statusOf(mockup: Mockup): string | null {
   const last = mockup.rounds.at(-1);
-  if (mockup.older) return "From an older build";
-  if (mockup.real && mockup.picked) return `${mockup.picked} built into the app`;
-  if (mockup.stopped) return "Stopped";
-  if (mockup.building && mockup.picked) return mockup.doing ? `${mockup.doing.text.replace(/[.…]+$/, "")}…` : `Building ${mockup.picked} into the app…`;
-  // Its worker's turn ended with no real screen reported: built or not, the tab can't tell.
-  if (mockup.picked) return `${mockup.picked} picked · no real screen shown`;
-  if (ready(mockup)) return "Ready · pick one with Use, or leave a note";
+  const status = mockup.status;
+  const picked = mockup.pick?.letter;
   // While a variant is missing, the record says which, not the worker's own line.
-  const missing = last ? slots(mockup, last).filter((v) => !drawn(v)).map((v) => v.letter) : [];
-  if (!missing.length) return null;
-  if (!last?.drawing) return `${listed(missing)} ${missing.length > 1 ? "weren’t" : "wasn’t"} drawn`;
-  return `Drawing ${listed(missing)}…`;
+  const missing = last ? last.variants.filter((v) => !drawn(v)).map((v) => v.letter) : [];
+  if (mockup.older) return "From an older build";
+  switch (status.kind) {
+    case "built":
+      return status.real ? `${picked} built into the app` : `${picked} picked · no real screen shown`;
+    case "stopped":
+      return "Stopped";
+    case "building":
+      return mockup.doing ? `${mockup.doing.text.replace(/[.…]+$/, "")}…` : `Building ${status.pick} into the app…`;
+    case "reviewing":
+      return "Reviewing…";
+    case "ready":
+      return "Ready · pick one with Use, or leave a note";
+    case "starting":
+    case "drawing":
+      return missing.length ? `Drawing ${listed(missing)}…` : null;
+    case "waitingNotes":
+      return missing.length ? `${listed(missing)} ${missing.length > 1 ? "weren’t" : "wasn’t"} drawn` : null;
+    case "failed":
+      return "Its worker couldn’t start";
+    case "ended":
+      return "Ended";
+    default:
+      return null;
+  }
 }
 
 /** One moment of a mockup, as its chat row tells it [D2055, D560]. */

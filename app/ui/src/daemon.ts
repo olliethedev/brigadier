@@ -4,6 +4,7 @@ import { applyListFrame, type Daemon, type Project, type Row } from "../../share
 import { client } from "../../shared/client";
 import type { Session } from "./thread/item";
 import { applyThreadFrame, mergePage } from "../../shared/thread";
+import { setMockups } from "./mockup/store";
 import { pruneUncertain } from "./session/uncertain";
 import { asStopped, markStop } from "./thread/stopping";
 import type { Source } from "./thread/thread";
@@ -172,6 +173,7 @@ function applyThread(frame: Record<string, any>): void {
   if (!session || threadN === undefined) return;
   if (frame.n !== threadN + 1) return watch(reachOf(session));
   threadN = frame.n;
+  if (frame.mockups) setMockups(thread.id, frame.mockups);
   setThread(thread, applyThreadFrame(session, frame, before, after, itemAt));
 }
 
@@ -203,6 +205,7 @@ function onFrame(frame: Record<string, any>): void {
   } else if (thread && frame.re === threadRe) {
     if (!frame.ok) return setThread({ id: thread.id, status: frame.error === "not_found" ? "missing" : "error", error: frame.error });
     const next: Session = frame.session;
+    setMockups(thread.id, frame.session.mockups);
     itemAt = new Map(next.items.map((item, at) => [item.id, at]));
     threadN = frame.n;
     before = frame.session.before;

@@ -1,0 +1,391 @@
+//! A mockup's one record [mockup-rebuild D7]: born with the lead's offer, kept whole in the lead's
+//! folder (`mockups/<id>.json`), and what every surface, its worker and the lead read. Only Rust
+//! writes it; each write reaches every session that shows it with that session's thread.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// Where it stands: one status, set by Rust alone, which the UI words once (`app/shared/mockup.ts`).
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Status {
+    /// The card asks the user; no worker yet.
+    #[default]
+    Offered,
+    /// The user skipped it: the lead builds the change as usual.
+    Skipped,
+    /// Its worker was started and hasn't taken its brief yet.
+    Starting,
+    /// Its worker draws round `round`.
+    Drawing {
+        round: usize,
+    },
+    /// Every variant of round `round` is in, nothing picked: the user's move.
+    Ready {
+        round: usize,
+    },
+    /// Its worker's turn ended before round `round` was all in: it waits on the user's notes.
+    WaitingNotes {
+        round: usize,
+    },
+    /// The pick is being wired into the app.
+    Building {
+        pick: String,
+    },
+    /// The built pick is under review.
+    Reviewing,
+    /// Its worker's turn for the pick ended: the real screen it reported, if it did.
+    Built {
+        real: Option<String>,
+    },
+    /// The user stopped its worker.
+    Stopped {
+        why: String,
+    },
+    Failed {
+        why: String,
+    },
+    /// The user ended the mockup.
+    Ended,
+}
+
+/// A variant's state, its sub-tab's: dim, a spinner, a dot, a red dot.
+#[derive(Serialize, Deserialize, Clone, Copy, Default, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub enum State {
+    #[default]
+    Waiting,
+    Drawing,
+    Ready,
+    Failed,
+}
+
+/// Brigadier's own check of a variant's page: it drew, with these console errors, and its picture.
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+pub struct Checked {
+    pub ok: bool,
+    #[serde(default)]
+    pub errors: Vec<String>,
+    pub shot: Option<String>,
+    pub at: u64,
+}
+
+/// The variant's frame now, apart from its check: loading, loaded or failed.
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+pub struct Live {
+    pub state: String,
+    pub error: Option<String>,
+    pub at: u64,
+}
+
+/// One variant of a round, a slot from the round's start: named once drawn.
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+pub struct Variant {
+    pub letter: String,
+    #[serde(default)]
+    pub name: String,
+    pub why: Option<String>,
+    /// Its loadable page, on the dev server.
+    pub url: Option<String>,
+    /// Its picture, an `/attachment/…` address.
+    pub shot: Option<String>,
+    #[serde(default)]
+    pub state: State,
+    pub checked: Option<Checked>,
+    pub live: Option<Live>,
+    /// The user dismissed it: its code goes, its picture stays.
+    #[serde(default)]
+    pub dismissed: bool,
+}
+
+impl Variant {
+    /// Reported: it has a page or a picture.
+    pub fn drawn(&self) -> bool {
+        self.url.is_some() || self.shot.is_some()
+    }
+}
+
+/// The variant a round was drawn from ("More like this").
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct From {
+    pub round: usize,
+    pub letter: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+pub struct Round {
+    /// 1-based.
+    pub n: usize,
+    pub from: Option<From>,
+    #[serde(default)]
+    pub variants: Vec<Variant>,
+    /// The pinned notes sent on it, and its typed notes, which started the next.
+    #[serde(default)]
+    pub sent: Vec<Value>,
+    #[serde(default)]
+    pub all: String,
+    /// Its pick card reached the lead's chat; false while a retry is due.
+    pub asked: Option<bool>,
+}
+
+impl Round {
+    /// Every variant is in: drawn, or failed for good (`State::Failed` is set only once its
+    /// fixes are over, M3), so the round is ready [mockup-rebuild D24].
+    pub fn all_in(&self) -> bool {
+        !self.variants.is_empty()
+            && (self.variants.iter()).all(|v| v.drawn() || v.state == State::Failed)
+    }
+
+    pub fn variant(&self, letter: &str) -> Option<&Variant> {
+        self.variants.iter().find(|v| v.letter == letter)
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct Pick {
+    pub round: usize,
+    pub letter: String,
+    pub at: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+pub struct Review {
+    pub state: String,
+    pub reviewer: Option<String>,
+    /// The reviewer's own page, its Review sub-tab's, which the user can take and give back as
+    /// an agent's browser tab [mockup-rebuild D23].
+    pub page: Option<ReviewPage>,
+    #[serde(default)]
+    pub findings: usize,
+    #[serde(default)]
+    pub fixed: usize,
+    #[serde(default)]
+    pub rejected: usize,
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct ReviewPage {
+    pub url: Option<String>,
+    /// The browser page's id, as an agent's tab has.
+    pub id: Option<String>,
+    pub driver: Driver,
+}
+
+/// Who drives a page now: its agent, or the user, who took it.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub enum Driver {
+    Agent,
+    User,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+pub struct Server {
+    pub url: Option<String>,
+    pub alive: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub enum Role {
+    Lead,
+    Reuse,
+}
+
+/// A session that shows the mockup, and the news it last saw there: its tab's dot and its row's.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct Shown {
+    pub id: String,
+    pub role: Role,
+    #[serde(default)]
+    pub seen: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub enum CardKind {
+    Offer,
+    Pick,
+}
+
+/// A card it put in a chat, by its question id, and the answer it took.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct Card {
+    pub id: String,
+    pub kind: CardKind,
+    pub round: Option<usize>,
+    pub session: String,
+    pub answered: Option<String>,
+}
+
+/// The other session's mockup an offer can reuse.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct Reuse {
+    pub session: String,
+    pub worker: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+pub struct Doing {
+    pub text: String,
+    pub round: usize,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+pub struct Mockup {
+    /// `m-<ms>`.
+    pub id: String,
+    /// The session it was offered in, whose folder keeps it.
+    pub lead: String,
+    pub title: String,
+    /// The change, as the lead put it.
+    pub what: String,
+    /// Variants a round draws.
+    pub count: usize,
+    pub worker: Option<String>,
+    #[serde(default)]
+    pub status: Status,
+    #[serde(default)]
+    pub rounds: Vec<Round>,
+    /// The notes not sent yet, so they survive closing the tab.
+    pub draft: Option<Value>,
+    /// The step its worker said it's on, and the round it said it on.
+    pub doing: Option<Doing>,
+    pub pick: Option<Pick>,
+    /// The real screen the pick was wired into.
+    pub real: Option<String>,
+    pub review: Option<Review>,
+    pub server: Option<Server>,
+    /// When it last had news for the user (ms): a round drawn or the pick built.
+    #[serde(default)]
+    pub news: u64,
+    #[serde(default)]
+    pub sessions: Vec<Shown>,
+    #[serde(default)]
+    pub cards: Vec<Card>,
+    pub reuse: Option<Reuse>,
+}
+
+impl Mockup {
+    pub fn last(&self) -> Option<&Round> {
+        self.rounds.last()
+    }
+
+    /// The newest round has every variant in.
+    pub fn all_in(&self) -> bool {
+        self.last().is_some_and(Round::all_in)
+    }
+
+    /// Round `n`'s empty slots, A, B, C… up to the count.
+    pub fn round(&self, n: usize, from: Option<From>) -> Round {
+        let variants = (0..self.count)
+            .map(|i| Variant {
+                letter: ((b'A' + i as u8) as char).to_string(),
+                ..Variant::default()
+            })
+            .collect();
+        Round {
+            n,
+            from,
+            variants,
+            ..Round::default()
+        }
+    }
+
+    /// The status for where it is now, given whether its worker works (a turn runs or its brief
+    /// hasn't gone) and whether the user stopped it; the variants' states with it. An offer, a skip
+    /// and an end stay as they are.
+    pub fn settle(&mut self, working: bool, stopped: bool) {
+        if matches!(
+            self.status,
+            Status::Offered | Status::Skipped | Status::Ended | Status::Failed { .. }
+        ) {
+            return;
+        }
+        let round = self.rounds.len();
+        // Starting till its worker says what it does or draws one.
+        let begun = self.doing.is_some()
+            || self
+                .rounds
+                .iter()
+                .any(|r| r.variants.iter().any(Variant::drawn));
+        self.status = match &self.pick {
+            Some(_) if self.real.is_some() => Status::Built {
+                real: self.real.clone(),
+            },
+            _ if stopped => Status::Stopped {
+                why: "The user stopped its worker.".into(),
+            },
+            Some(p) if working => Status::Building {
+                pick: p.letter.clone(),
+            },
+            Some(_) => Status::Built { real: None },
+            None if self.all_in() => Status::Ready { round },
+            None if working && self.status == Status::Starting && !begun => Status::Starting,
+            None if working => Status::Drawing { round },
+            None => Status::WaitingNotes { round },
+        };
+        // Its first slot not in draws, from its start on.
+        let drawing = matches!(self.status, Status::Drawing { .. } | Status::Starting);
+        if let Some(last) = self.rounds.last_mut() {
+            let mut first = true;
+            for v in &mut last.variants {
+                if v.state == State::Failed {
+                    continue;
+                }
+                v.state = if v.drawn() {
+                    State::Ready
+                } else if drawing && first {
+                    first = false;
+                    State::Drawing
+                } else {
+                    State::Waiting
+                };
+            }
+        }
+    }
+
+    /// News the session `id` hasn't seen there.
+    pub fn unseen(&self, id: &str) -> bool {
+        self.news > (self.sessions.iter().find(|s| s.id == id)).map_or(0, |s| s.seen)
+    }
+}
+
+/// The folder of session `dir`'s mockups.
+pub fn dir(session: &Path) -> PathBuf {
+    session.join("mockups")
+}
+
+pub fn path(session: &Path, id: &str) -> PathBuf {
+    dir(session).join(format!("{id}.json"))
+}
+
+pub fn read(path: &Path) -> Option<Mockup> {
+    serde_json::from_slice(&fs::read(path).ok()?).ok()
+}
+
+/// Kept whole, in the folder of the session it was offered in.
+pub fn write(session: &Path, m: &Mockup) -> io::Result<()> {
+    fs::create_dir_all(dir(session))?;
+    crate::write_atomic(&path(session, &m.id), &serde_json::to_vec_pretty(m)?)
+}
+
+/// Every mockup session `dir` offered, oldest first.
+pub fn all(session: &Path) -> Vec<Mockup> {
+    let mut all: Vec<Mockup> = (fs::read_dir(dir(session)).into_iter().flatten().flatten())
+        .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+        .filter_map(|e| read(&e.path()))
+        .collect();
+    all.sort_by(|a, b| a.id.cmp(&b.id));
+    all
+}
+
+/// The mockup session `dir` offered that worker `wid` draws.
+pub fn of_worker(session: &Path, wid: &str) -> Option<Mockup> {
+    all(session)
+        .into_iter()
+        .find(|m| m.worker.as_deref() == Some(wid))
+}

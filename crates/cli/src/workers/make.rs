@@ -364,9 +364,6 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
         };
         write_json(&dir.join("worker.json"), &l)?;
         core::write_atomic(&dir.join("title"), r.title.as_bytes())?;
-        if let Some(n) = r.asked["mockup"].as_u64() {
-            crate::relay::mockup::begin(&dir, &r.title, n)?;
-        }
     }
     let mut branch = None;
     match &r.project {

@@ -1,6 +1,6 @@
 // A mockup's tab on Rust's mockup (`mockup <wid>`, relay/mockup.rs): each variant's page live in its frame as batch 5's
 // browser pages are [D2066], the chat row with Open, and the tab's busy icon [D2055, D560].
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { showToast } from "../components/toast";
 import { useThread } from "../daemon";
@@ -13,67 +13,29 @@ import { openReview } from "../panel/open";
 import { CHAT, openTab, selectTab, type Tab } from "../shell/tab-store";
 import type { Zoom } from "./frame";
 import { type MockupActions, MockupView } from "./mockup";
-import { ready as allIn, busy, type Load, type Mockup, mockupOf } from "../../../shared/mockup";
+import { busy, type Load, type Mockup } from "../../../shared/mockup";
+import { markSeen, useGone, useMockup } from "./store";
+
+export { useMockup } from "./store";
 import { NO_NOTES, type Notes } from "./notes";
 import { type MockupMoment, MockupRow, MockupTabIcon } from "./row";
 import type { Send } from "./tray";
 
-// shortcut: polled every 1.5 s while shown, as Rust pushes no mockup change; push it with the rows if the poll shows.
-const POLL_MS = 1500;
 /** Typing in the note for all variants saves once it pauses. */
 const DRAFT_MS = 400;
-const mockups = new Map<string, Mockup | null>();
-const watchers = new Map<string, { n: number; timer: number }>();
-const listeners = new Set<() => void>();
-
-function poll(wid: string) {
-  void daemonRun(["mockup", wid]).then((reply) => {
-    // The link down says nothing of the mockup: it stays as last read.
-    if (reply.error === "disconnected") return;
-    // Rust says "old" of a record the tab-group build wrote.
-    const next = reply.ok === false ? (reply.error === "old" ? mockupOf({}) : null) : mockupOf(reply as Partial<Mockup>);
-    if (JSON.stringify(next) === JSON.stringify(mockups.get(wid))) return;
-    mockups.set(wid, next);
-    listeners.forEach((l) => l());
-  });
-}
-
-function watch(wid: string) {
-  const w = watchers.get(wid);
-  if (w) w.n += 1;
-  else {
-    poll(wid);
-    watchers.set(wid, { n: 1, timer: window.setInterval(() => poll(wid), POLL_MS) });
-  }
-  return () => {
-    const now = watchers.get(wid);
-    if (now && --now.n === 0) {
-      window.clearInterval(now.timer);
-      watchers.delete(wid);
-    }
-  };
-}
-
-/** Worker `wid`'s mockup as Rust has it now; null till read, or when there is none (or no `wid`). */
-export function useMockup(wid: string): Mockup | null {
-  useEffect(() => (wid ? watch(wid) : undefined), [wid]);
-  return useSyncExternalStore(
-    (l) => (listeners.add(l), () => listeners.delete(l)),
-    () => mockups.get(wid) ?? null,
-  );
-}
 
 /** The chat row's moment, from where the mockup is now; `ready`: the row of that round's every variant in. */
 function momentOf(mockup: Mockup | null, count: number, ready?: number | null): MockupMoment {
   if (!mockup) return ready ? { kind: "ready", round: ready, open: false } : { kind: "drawing", count };
   if (mockup.older) return { kind: "older" };
-  if (mockup.picked && mockup.real) return { kind: "built", letter: mockup.picked };
-  if (mockup.stopped) return { kind: "stopped" };
-  if (mockup.picked) return { kind: "picked", letter: mockup.picked, ended: !mockup.building };
+  const [status, letter] = [mockup.status, mockup.pick?.letter ?? ""];
+  if (status.kind === "built") return status.real ? { kind: "built", letter } : { kind: "picked", letter, ended: true };
+  if (status.kind === "stopped" || status.kind === "failed" || status.kind === "ended") return { kind: "stopped" };
+  if (status.kind === "building" || status.kind === "reviewing") return { kind: "picked", letter, ended: false };
   const open = mockup.rounds.length === (ready ?? mockup.rounds.length);
   if (ready) return { kind: "ready", round: ready, open };
-  if (allIn(mockup)) return { kind: "ready", round: null, open: true };
-  return busy(mockup) ? { kind: "drawing", count: mockup.count } : { kind: "waiting" };
+  if (status.kind === "ready") return { kind: "ready", round: null, open: true };
+  return status.kind === "waitingNotes" ? { kind: "waiting" } : { kind: "drawing", count: mockup.count };
 }
 
 /**
@@ -85,19 +47,18 @@ export function LiveMockupRow({ worker, count, on, round, ready }: { worker: str
   const owner = useThread()?.id ?? "";
   const mockup = useMockup(worker);
   // Read and none: its worker was deleted, so it draws nothing more.
-  const gone = !mockup && mockups.has(worker);
+  const gone = useGone(worker);
   const moment: MockupMoment = round ? { kind: "notes", count, on: on ?? [], round } : gone ? { kind: "stopped" } : momentOf(mockup, count, ready);
   return <MockupRow title={mockup?.title} moment={moment} live={!round && !ready && busy(mockup)} onOpen={gone ? undefined : () => openTab(owner, "mockup", worker)} />;
 }
 
-// The news the user last saw in each mockup's tab, kept across restarts.
-const SEEN_KEY = "mockup-seen";
-const seenNews = (): Record<string, number> => JSON.parse(localStorage.getItem(SEEN_KEY) ?? "{}");
+/** The news session `owner` last saw in the mockup's tab. */
+const seenIn = (mockup: Mockup | null, owner: string) => mockup?.sessions.find((s) => s.id === owner)?.seen ?? 0;
 
-/** A mockup tab's icon: the spinner while busy, else a blue dot while its news is unseen [D560]. */
-export function LiveMockupTabIcon({ worker }: { worker: string }) {
+/** A mockup tab's icon: the spinner while busy, else a blue dot while its news is unseen in this session, as its row's [D560]. */
+export function LiveMockupTabIcon({ owner, worker }: { owner: string; worker: string }) {
   const mockup = useMockup(worker);
-  return <MockupTabIcon busy={busy(mockup)} unread={(mockup?.news ?? 0) > (seenNews()[worker] ?? 0)} />;
+  return <MockupTabIcon busy={busy(mockup)} unread={(mockup?.news ?? 0) > seenIn(mockup, owner)} />;
 }
 
 /** Saves the notes still unsaved as the mockup's draft, once. */
@@ -185,13 +146,13 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
   }, [worker, changed]);
   // A change still waiting to save when the tab closes saves then.
   useEffect(() => () => saveDraft(worker, unsaved), [worker]);
-  // The tab in front sees its news: the icon's dot goes till the next.
+  // The tab in front sees its news: the icon's dot and the session row's go till the next, here at once.
+  const unseen = Boolean(mockup && mockup.news > seenIn(mockup, owner));
   useEffect(() => {
-    const news = mockup?.news ?? 0;
-    if (!active || news <= (seenNews()[worker] ?? 0)) return;
-    localStorage.setItem(SEEN_KEY, JSON.stringify({ ...seenNews(), [worker]: news }));
-    listeners.forEach((l) => l());
-  }, [active, worker, mockup?.news]);
+    if (!active || !unseen || !mockup) return;
+    markSeen(owner, worker, mockup.news);
+    void daemonRun(["mockup", worker, "seen", owner, String(mockup.news)]);
+  }, [active, unseen, owner, worker, mockup]);
   const [loads, setLoads] = useState<Record<string, Load>>({});
   // A frame's page by letter and address, so a new address loads anew; Retry bumps its try. A round shown remounts its frames.
   const [tries, setTries] = useState<Record<string, number>>({});
@@ -221,7 +182,6 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
         sendCid.current = null;
         if (!to?.draw) setChanged(NO_NOTES);
         setSend("idle");
-        poll(worker);
       });
     },
     // The pick goes to the worker to wire in, the unsent notes with it [D2068]; to the lead if the worker was stopped.
@@ -235,7 +195,6 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
         }
         setChanged(NO_NOTES);
         if (reply.message) showToast(String(reply.message));
-        poll(worker);
       });
     },
     retry: (key) => {

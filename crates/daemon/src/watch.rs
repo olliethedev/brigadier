@@ -108,6 +108,11 @@ pub(super) fn watch(
             *shown = Some((id.to_string(), shared.clone()));
         }
     }
+    // The mockups it shows go with its thread, then again on each write [mockup-rebuild D7].
+    let mut mockups = brigadier::MockupWatch::default();
+    let opened = thread.thread.status_fold().mockups.opened.clone();
+    let mut session = session;
+    session["mockups"] = json!(mockups.changed(data, id, &opened, true).unwrap_or_default());
     let snapshot = json!({"re": re, "ok": true, "n": 0, "session": session});
     let Some(mine) = mine else {
         let _ = out.send(snapshot.to_string());
@@ -154,7 +159,17 @@ pub(super) fn watch(
         if tick % 10 == 0 {
             interrupted(thread);
         }
-        if let Some(mut update) = thread.take() {
+        let opened = &thread.status_fold().mockups.opened;
+        let shown = mockups.changed(data, id, opened, tick % 10 == 0);
+        let update = match (thread.take(), shown) {
+            (Some(mut u), Some(m)) => {
+                u["mockups"] = json!(m);
+                Some(u)
+            }
+            (None, Some(m)) => Some(json!({"items": [], "turns": [], "work": [], "mockups": m})),
+            (u, None) => u,
+        };
+        if let Some(mut update) = update {
             n += 1;
             update["n"] = n.into();
             if out.send(tag(update)).is_err() {
