@@ -9,6 +9,8 @@ use crate::procs::{self, Proc};
 use crate::win;
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
+use std::mem::ManuallyDrop;
+use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, mpsc};
@@ -251,9 +253,18 @@ fn read(bin: &Path, wait: Duration, seam: &Seam) -> Option<HashMap<u32, Ids>> {
     .stdin(Stdio::null())
     .stdout(Stdio::piped())
     .stderr(Stdio::null());
-    // CREATE_NO_WINDOW
-    std::os::windows::process::CommandExt::creation_flags(&mut sh, 0x0800_0000);
+    // CREATE_NO_WINDOW | CREATE_SUSPENDED
+    std::os::windows::process::CommandExt::creation_flags(&mut sh, 0x0800_0004);
     let mut child = sh.spawn().ok()?;
+    // In a job none may leave before it runs, so ending it at a timeout ends the greps it ran too.
+    let process = ManuallyDrop::new(win::Handle(child.as_raw_handle()));
+    let job = win::sealed_job()
+        .and_then(|j| win::assign(&j, &process).and_then(|()| win::resume(child.id()).map(|()| j)));
+    let Ok(_job) = job else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    };
     let (tx, rx) = mpsc::channel();
     let mut out = child.stdout.take();
     let delay = seam.delay;

@@ -328,14 +328,26 @@ pub fn new_job(kind: &str, pid: u32, start_us: u64, kill_on_close: bool) -> io::
             "A job with this process's name already exists.",
         ));
     }
-    let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { zeroed() };
     // What an agent starts with breakaway asked for may leave, as a child leaves a group on macOS.
-    info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK
-        | if kill_on_close {
-            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        } else {
-            0
-        };
+    let kill = if kill_on_close {
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    } else {
+        0
+    };
+    limit(job, JOB_OBJECT_LIMIT_BREAKAWAY_OK | kill)
+}
+
+/// A nameless job nothing in it may leave, all in it ending with its handle: for a helper whose
+/// every program must end with it, Git's shell's too (crate::place).
+pub fn sealed_job() -> io::Result<Handle> {
+    let job = handle(unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) })
+        .ok_or_else(io::Error::last_os_error)?;
+    limit(job, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)
+}
+
+fn limit(job: Handle, flags: u32) -> io::Result<Handle> {
+    let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { zeroed() };
+    info.BasicLimitInformation.LimitFlags = flags;
     let size = size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32;
     let at = (&info as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast();
     if unsafe { SetInformationJobObject(job.0, JobObjectExtendedLimitInformation, at, size) } == 0 {
