@@ -102,8 +102,8 @@ fn open(s: &mut State, id: u32, peer: &str) {
         false => peer.rsplit_once(':').map_or(peer, |(ip, _)| ip),
     };
     let source = source.to_string();
-    // A tailnet phone only while Tailscale is the way [beat-competitors D128].
-    if super::route::tailnet(&source) && super::relay::mode(&s.data) != "tailscale" {
+    // A tailnet phone only while Tailscale is on [beat-competitors D128, D11].
+    if super::route::tailnet(&source) && !super::relay::tailscale_on(&s.data) {
         return gateway::send(s, id, gateway::CLOSE, &[]);
     }
     let opens = s.opens.entry(source.clone()).or_default();

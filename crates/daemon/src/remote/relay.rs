@@ -73,15 +73,27 @@ pub(super) fn fits(url: &str) -> bool {
     ok && !url.contains(['&', '#', ' '])
 }
 
-/// The way away from home `data/remote/relay` names: `hosted`, `tailscale`, or off; anything else,
-/// such as a user's own relay saved before it was taken out [beat-competitors D128], reads as off.
+/// What `data/remote/relay` holds: `hosted` while Brigadier's relay is on. `tailscale` is how Tailscale was
+/// saved while it was the one way away from home [beat-competitors D128]; anything else reads as off.
+fn saved(data: &Path) -> String {
+    fs::read_to_string(data.join("remote/relay")).map_or(String::new(), |s| s.trim().to_string())
+}
+
+/// Brigadier's relay is on, whatever Tailscale is [D2, D11].
+pub(super) fn relay_on(data: &Path) -> bool {
+    saved(data) == "hosted"
+}
+
+/// Tailscale is on: its own switch, `data/remote/tailscale`, or the one way saved before both could be on.
+pub(super) fn tailscale_on(data: &Path) -> bool {
+    data.join("remote/tailscale").exists() || saved(data) == "tailscale"
+}
+
+/// The route as an older phone or page reads it: `hosted` while the relay is on, else `tailscale` or `off`.
 pub(super) fn mode(data: &Path) -> &'static str {
-    match fs::read_to_string(data.join("remote/relay"))
-        .as_deref()
-        .map(str::trim)
-    {
-        Ok("hosted") => "hosted",
-        Ok("tailscale") => "tailscale",
+    match (relay_on(data), tailscale_on(data)) {
+        (true, _) => "hosted",
+        (false, true) => "tailscale",
         _ => "off",
     }
 }
@@ -89,24 +101,48 @@ pub(super) fn mode(data: &Path) -> &'static str {
 /// The relay chosen, if any and usable. `hosted` may be pointed elsewhere for a test deploy.
 pub(super) fn chosen(data: &Path) -> Option<String> {
     let url = std::env::var("BRIGADIER_RELAY_URL").unwrap_or_else(|_| HOSTED.into());
-    (mode(data) == "hosted" && fits(&url)).then_some(url)
+    (relay_on(data) && fits(&url)).then_some(url)
 }
 
-/// `remote relay off | hosted | tailscale`: Tailscale needs no relay, so it is off for the relay.
+/// `remote relay on|off` and `remote tailscale on|off`, each its own switch; both off is the same Wi-Fi only.
+/// `relay hosted` is `relay on`; `relay tailscale` is the old one-way choice: Tailscale on, the relay off.
 pub(super) fn set(data: &Path, args: &[String]) -> Value {
-    let path = data.join("remote/relay");
+    let relay = data.join("remote/relay");
+    let tailscale = data.join("remote/tailscale");
     // Without the relay its key goes too, unless push still signs with it [beat-competitors D107].
     let unkeyed = || match super::push::on(data) {
         false => remove(&data.join("remote/relay-key")),
         true => Ok(()),
     };
-    let written = match (args.get(2).map(String::as_str), args.get(3)) {
-        (Some("off"), None) => remove(&path).and_then(|()| unkeyed()),
-        (Some("tailscale"), None) => {
-            brigadier_core::write_atomic(&path, b"tailscale").and_then(|()| unkeyed())
+    // A Tailscale saved in the relay's file moves to its own, so turning the relay on or off keeps it.
+    let moved = || match saved(data) == "tailscale" {
+        true => brigadier_core::write_atomic(&tailscale, b"on").and_then(|()| remove(&relay)),
+        false => Ok(()),
+    };
+    let relay_off = || {
+        moved()
+            .and_then(|()| remove(&relay))
+            .and_then(|()| unkeyed())
+    };
+    let written = match (
+        args.get(1).map(String::as_str),
+        args.get(2).map(String::as_str),
+        args.get(3),
+    ) {
+        (Some("relay"), Some("on" | "hosted"), None) => {
+            moved().and_then(|()| brigadier_core::write_atomic(&relay, b"hosted"))
         }
-        (Some("hosted"), None) => brigadier_core::write_atomic(&path, b"hosted"),
-        _ => return json!({"ok": false, "error": "usage: remote relay off|hosted|tailscale"}),
+        (Some("relay"), Some("off"), None) => relay_off(),
+        (Some("relay"), Some("tailscale"), None) => {
+            relay_off().and_then(|()| brigadier_core::write_atomic(&tailscale, b"on"))
+        }
+        (Some("tailscale"), Some("on"), None) => {
+            moved().and_then(|()| brigadier_core::write_atomic(&tailscale, b"on"))
+        }
+        (Some("tailscale"), Some("off"), None) => moved().and_then(|()| remove(&tailscale)),
+        _ => {
+            return json!({"ok": false, "error": "usage: remote relay on|off, remote tailscale on|off"});
+        }
     };
     match written {
         Ok(()) => json!({"ok": true}),
@@ -387,6 +423,6 @@ pub(super) fn reset(s: &mut State) {
 /// For `remote status`.
 pub(super) fn shown(s: &State, data: &Path) -> Value {
     let room = s.relay.key.as_ref().map(|k| devices::hex(&room(k)));
-    json!({"mode": mode(data), "url": s.relay.told, "ready": s.relay.ready, "room": room,
+    json!({"mode": mode(data), "on": relay_on(data), "url": s.relay.told, "ready": s.relay.ready, "room": room,
         "seen": s.relay.seen, "closed": s.relay.closed, "usage": s.relay.usage})
 }

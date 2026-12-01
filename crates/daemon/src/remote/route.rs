@@ -1,8 +1,8 @@
 //! The ways a phone reaches this computer [beat-competitors D128]: on the same network always, and
-//! away from home through Brigadier's relay or the user's own Tailscale (`relay::mode`). Over
-//! Tailscale nothing of ours is in between: the gateway listens on every interface, the QR and each
-//! phone's `route` carry the tailnet address, and a tailnet phone is let in only while Tailscale is
-//! the way; choosing another ends its streams at once.
+//! away from home through Brigadier's relay, the user's own Tailscale, or both, each its own switch
+//! [D2, D11]. Over Tailscale nothing of ours is in between: the gateway listens on every interface, the
+//! QR and each phone's `route` carry the tailnet address after the local ones, and a tailnet phone is
+//! let in only while Tailscale is on; turning it off ends its streams at once.
 
 use super::link::{self, Step};
 use super::{State, devices, gateway, relay};
@@ -117,17 +117,18 @@ fn mine() -> Vec<Ipv4Addr> {
     found
 }
 
-/// Where a phone finds this computer: each private or link-local address, and the tailnet one only
-/// while Tailscale is the way (else it would be refused).
+/// Where a phone finds this computer: each private or link-local address, then the tailnet one only
+/// while Tailscale is on (else it would be refused). The phone tries them in this order: the same
+/// network before the tailnet [D11].
 pub(super) fn addresses(port: u16, data: &Path) -> Vec<String> {
-    let away = relay::mode(data) == "tailscale";
+    let away = relay::tailscale_on(data);
     let near = |ip: &Ipv4Addr| match tailnet(&ip.to_string()) {
         true => away,
         false => ip.is_private() || ip.is_link_local(),
     };
-    let mut all: Vec<String> = (mine().iter().filter(|ip| near(ip)))
-        .map(|ip| format!("{ip}:{port}"))
-        .collect();
+    let mut ips: Vec<Ipv4Addr> = mine().into_iter().filter(near).collect();
+    ips.sort_by_key(|ip| tailnet(&ip.to_string()));
+    let mut all: Vec<String> = ips.iter().map(|ip| format!("{ip}:{port}")).collect();
     all.dedup();
     all
 }
@@ -147,23 +148,40 @@ pub(super) fn tailscale() -> Value {
 pub(super) fn now(s: &State) -> Value {
     let mut route = told(s);
     // A relay just left is still ready until its next pass: no pass for it then.
-    let hosted = route["away"] == "hosted";
+    let hosted = relay::relay_on(&s.data);
     route["relay"] = relay::hello(s).filter(|_| hosted).unwrap_or(Value::Null);
     route
 }
 
 /// The route as compared from pass to pass: the pass itself is new each second, its relay's
-/// readiness isn't.
+/// readiness isn't. `away` as older phones read it; `relay` and `tailscale` each switch, and `usage`
+/// the relay's count this month, which the phone shows [D11].
 fn told(s: &State) -> Value {
     let port = s.live.as_ref().map_or(0, |l| l.0);
+    let on = relay::relay_on(&s.data);
     json!({"away": relay::mode(&s.data), "addresses": addresses(port, &s.data),
-        "ready": s.relay.ready})
+        "ready": s.relay.ready, "relay_on": on, "tailscale": relay::tailscale_on(&s.data),
+        "usage": if on { relay::shown(s, &s.data)["usage"].clone() } else { Value::Null }})
 }
 
-/// Each pass: a tailnet stream ends once Tailscale isn't the way, and a changed route goes to every
-/// phone signed in, so one paired before its tailnet address existed learns it before it leaves.
+/// How a signed-in `device` reaches this computer now: `relay`, `tailscale` or `wifi`; null with no
+/// stream signed in. The newest stream counts, as the phone keeps one.
+pub(super) fn via(s: &State, device: &str) -> Value {
+    let live = (s.streams.iter())
+        .filter(|(_, st)| st.device == device && st.step == Step::Device { hello: true })
+        .max_by_key(|(id, _)| **id & !gateway::TOP);
+    match live {
+        Some((id, _)) if id & gateway::TOP != 0 => "relay".into(),
+        Some((_, st)) if tailnet(&st.source) => "tailscale".into(),
+        Some(_) => "wifi".into(),
+        None => Value::Null,
+    }
+}
+
+/// Each pass: a tailnet stream ends once Tailscale is off, and a changed route goes to every phone
+/// signed in, so one paired before its tailnet address existed learns it before it leaves.
 pub(super) fn pass(s: &mut State) {
-    let away = relay::mode(&s.data) == "tailscale";
+    let away = relay::tailscale_on(&s.data);
     let cut: Vec<u32> = (s.streams.iter())
         .filter(|(_, st)| !away && tailnet(&st.source))
         .map(|(id, _)| *id)
@@ -217,13 +235,14 @@ pub(super) fn kept(s: &State, device: &str, route: &Value) {
 }
 
 /// For `remote status`: false only while `device` would have no way in from away: the relay carries
-/// this computer and it holds no pass to this room, or Tailscale is the way, this computer is on its
-/// tailnet, and it hasn't been told that address.
+/// this computer and it holds no pass to this room, or (the relay off) Tailscale is on, this computer
+/// is on its tailnet, and it hasn't been told that address.
 pub(super) fn learned(s: &State, device: &Value) -> bool {
-    match relay::mode(&s.data) {
-        "hosted" => return !s.relay.ready || device["room"] == relay::shown(s, &s.data)["room"],
-        "tailscale" => {}
-        _ => return true,
+    if relay::relay_on(&s.data) {
+        return !s.relay.ready || device["room"] == relay::shown(s, &s.data)["room"];
+    }
+    if !relay::tailscale_on(&s.data) {
+        return true;
     }
     let port = s.live.as_ref().map_or(0, |l| l.0);
     let Some(address) = (tailscale()["address"].as_str()).map(|a| format!("{a}:{port}")) else {

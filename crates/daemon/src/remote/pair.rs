@@ -257,6 +257,7 @@ fn status(s: &State, data: &Path) -> Value {
             .map(|d| {
                 let mut shown = devices::shown(d, seen(&d["id"]));
                 shown["learned"] = super::route::learned(s, d).into();
+                shown["via"] = super::route::via(s, d["id"].as_str().unwrap_or(""));
                 shown
             })
             .collect(),
@@ -276,7 +277,7 @@ fn status(s: &State, data: &Path) -> Value {
         "offer": s.offer.as_ref().filter(|o| o.open()).map(|o| shown(s, o)),
         "pending": pending, "warning": s.warning, "unable": s.unable, "devices": devices, "awake": awake_asked(data),
         "relay": super::relay::shown(s, data), "push": super::push::shown(s, data),
-        "tailscale": super::route::tailscale(), "announced": s.live.is_some() && super::bonjour::announced(),
+        "tailscale": super::route::tailscale(), "tailscale_on": super::relay::tailscale_on(data), "announced": s.live.is_some() && super::bonjour::announced(),
         "firewall": s.firewall})
 }
 
@@ -390,10 +391,10 @@ fn command(s: &mut State, data: &Path, args: &[String]) -> Value {
             set
         }
         (Some("log"), Some(device)) if args.len() == 3 => super::powers::entries(data, device),
-        (Some("relay"), Some(_)) => super::relay::set(data, args),
+        (Some("relay" | "tailscale"), Some(_)) => super::relay::set(data, args),
         (Some("push"), Some(_)) => super::push::set(data, args),
         _ => {
-            json!({"ok": false, "error": "usage: remote status|on|off|awake on|off|offer|allow|deny|revoke <device>|device <id> power <p> on|off|log <device>|relay off|hosted|tailscale|push on|off"})
+            json!({"ok": false, "error": "usage: remote status|on|off|awake on|off|offer|allow|deny|revoke <device>|device <id> power <p> on|off|log <device>|relay on|off|tailscale on|off|push on|off"})
         }
     }
 }
