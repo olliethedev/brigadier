@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { useDaemon } from "../daemon";
-import { ArrowUpRight, Check, Spinner, Warning } from "../icons";
+import { ArrowUpRight, Plug, Plus, Spinner, Warning } from "../icons";
 import { BrandMark } from "../settings/plugins-marks";
 import { CARD_BUTTON, DeviceCode, type Run, runFailure } from "./agents";
 import { errorText, run } from "./api";
@@ -47,13 +47,13 @@ function ForgeCard({ forge, starting, failed, online, onConnect, onCancel }: {
               <ArrowUpRight className="size-icon-md" />
             </a>
           </p>
-          {!waiting &&
-            forge.logins.map((login) => (
-              <p key={login} className="flex min-w-0 items-center gap-1.5 text-xs">
-                <Check className="size-icon-sm shrink-0 text-success" />
-                <span className="truncate">Connected as @{login}</span>
-              </p>
-            ))}
+          {forge.logins.length > 0 && (
+            <p className="flex min-w-0 items-center gap-1.5 text-xs">
+              <Plug className="size-icon-md shrink-0" />
+              <span className="shrink-0 font-medium">Already connected</span>
+              {!waiting && <span className="truncate opacity-70">· you can continue</span>}
+            </p>
+          )}
           {problem && !waiting ? (
             <p role="alert" title={problem} className="flex min-w-0 items-center gap-1.5 text-xs">
               <Warning className="size-icon-sm shrink-0 text-destructive" />
@@ -80,14 +80,34 @@ function ForgeCard({ forge, starting, failed, online, onConnect, onCancel }: {
             </span>
           </Button>
         ) : (
-          forge.cli && (
-            // gh keeps several accounts: another sign-in adds one [D625].
+          forge.cli &&
+          forge.logins.length === 0 && (
             <Button variant={null} size={null} className={CARD_BUTTON} disabled={!online} onClick={onConnect}>
-              {forge.logins.length > 0 ? "Add account" : `Connect ${forge.label}`}
+              Connect {forge.label}
             </Button>
           )
         )}
       </div>
+      {/* Its accounts, each as Accounts shows one (its initial, who it is); they stay while another signs in. */}
+      {forge.logins.length > 0 && (
+        <ul className="flex flex-col gap-2">
+          {forge.logins.map((login) => (
+            <li key={login} className="flex min-w-0 items-center gap-2.5">
+              <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-capsule bg-fill-hover text-label font-medium text-foreground">
+                {login.charAt(0).toUpperCase()}
+              </span>
+              <span className="truncate text-sm font-medium">@{login}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {forge.cli && forge.logins.length > 0 && !waiting && (
+        // gh keeps several accounts: another sign-in adds one [D625]. Quiet, so Continue stays the step's one way on.
+        <Button variant="ghost" size="sm" className="-ms-2.5 self-start text-muted-foreground" disabled={!online} onClick={onConnect}>
+          <Plus className="size-icon-sm" />
+          Add another account
+        </Button>
+      )}
       {forge.setup?.running && forge.setup.device_code && forge.setup.code_page && <DeviceCode page={forge.setup.code_page} code={forge.setup.device_code} />}
     </li>
   );
