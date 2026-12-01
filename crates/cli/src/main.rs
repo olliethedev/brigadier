@@ -155,9 +155,19 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
         let who = conn.call(&json!({"id": 1, "op": "who"}))?;
         Ok((conn, who))
     };
+    use std::io::ErrorKind::{ConnectionRefused, NotFound, PermissionDenied};
     let (mut conn, who) = match ask() {
         Ok(asked) => asked,
-        Err(e) => return no_daemon(data, e.kind() == std::io::ErrorKind::PermissionDenied),
+        // Only a daemon that isn't there at all lets this run here: one that refuses or doesn't
+        // answer holds the state, and a run here would read and change another.
+        Err(e) if matches!(e.kind(), NotFound | ConnectionRefused | PermissionDenied) => {
+            return no_daemon(data, e.kind() == PermissionDenied);
+        }
+        Err(e) => {
+            return Some(
+                json!({"ok": false, "error": format!("Brigadier is running but this shell can't reach it: {e}")}),
+            );
+        }
     };
     // A sign-in lives in the daemon, past this process [wave4 D2030].
     let signing = matches!(
