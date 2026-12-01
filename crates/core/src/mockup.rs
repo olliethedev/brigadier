@@ -183,6 +183,9 @@ pub struct Pick {
     pub round: usize,
     pub letter: String,
     pub at: u64,
+    /// It was built once: its "B built" row is written then, never again [mockup-rebuild D46].
+    #[serde(default)]
+    pub built: bool,
 }
 
 /// The review of the wired-in pick, as its worker's review moves [mockup-rebuild D16 flow 35]:
@@ -407,6 +410,9 @@ impl Mockup {
             None if working => Status::Drawing { round },
             None => Status::WaitingNotes { round },
         };
+        if let (Status::Built { real: Some(_) }, Some(p)) = (&self.status, &mut self.pick) {
+            p.built = true;
+        }
         // Its first slot not in draws, from its start on.
         let drawing = matches!(self.status, Status::Drawing { .. } | Status::Starting);
         if let Some(last) = self.rounds.last_mut() {

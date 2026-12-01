@@ -462,6 +462,7 @@ pub(super) fn pick(data: &Path, wid: &str, letter: &str, notes: &Value) -> io::R
         round,
         letter: letter.into(),
         at,
+        built: false,
     });
     (m.draft, m.doing) = (None, None);
     // The others go, their code with them; their pictures stay to look back at [flow 31].

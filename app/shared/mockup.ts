@@ -66,7 +66,7 @@ export type Mockup = {
   /** The step its worker said it's on (`--doing`), and the round it said it on; cleared by a send or Use. */
   doing?: { text: string; round: number } | null;
   /** The variant the user picked with Use, and its round. */
-  pick?: { round: number; letter: string; at: number } | null;
+  pick?: { round: number; letter: string; at: number; built?: boolean } | null;
   /** The real screen it was wired into, once it is [D2069]. */
   real?: string | null;
   /** The wired-in pick's review, Rust's mirror of its worker's (M6): its state, reviewer, why not, findings as triaged, and the reviewer's tab. */

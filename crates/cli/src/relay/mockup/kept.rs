@@ -55,6 +55,7 @@ pub(super) fn moved(data: &Path, wid: &str, lead: &str) -> Option<Mockup> {
         round: m["pickedRound"].as_u64().unwrap_or(rounds.len() as u64) as usize,
         letter: l.into(),
         at: 0,
+        built: false,
     });
     Some(new)
 }
@@ -116,7 +117,8 @@ pub(super) fn save(data: &Path, m: &mut Mockup) -> io::Result<()> {
 fn moments(was: &Mockup, m: &Mockup) -> Vec<Value> {
     let new = std::mem::discriminant(&was.status) != std::mem::discriminant(&m.status);
     let phase = match &m.status {
-        Status::Built { real: Some(_) } if was.status != m.status => "built",
+        // Once a pick: a review's or the notes' fix turn after it builds nothing new to tell.
+        Status::Built { real: Some(_) } if !was.pick.as_ref().is_some_and(|p| p.built) => "built",
         Status::Stopped { .. } if new => "stopped",
         Status::Failed { .. } if new => "failed",
         Status::Ended if new => "ended",
