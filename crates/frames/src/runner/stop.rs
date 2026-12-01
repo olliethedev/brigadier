@@ -11,7 +11,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 impl Runner {
-    /// Advances a handoff's guard past only its own stop and the replaced child's exit.
+    /// Advances a handoff's guard past only its own stop, what the replaced child still wrote as it
+    /// stopped (a Windows stop gives it seconds), and its exit.
     pub(super) fn handoff_len(&self, len: u64, pid: i32, stops: u64) -> io::Result<u64> {
         let log = self.log.lock().unwrap();
         let mut reader = log::Reader::open(&self.dir.join("log"), len, 0)?;
@@ -19,10 +20,18 @@ impl Runner {
             f.kind == log::STOPPED
                 && serde_json::from_slice::<Value>(&f.data).is_ok_and(|v| v["by"] == "handoff")
         });
-        let exited = reader.frame()?.is_some_and(|f| {
-            f.kind == log::EXITED
-                && serde_json::from_slice::<Value>(&f.data).is_ok_and(|v| v["pid"] == pid)
-        });
+        let exited = loop {
+            match reader.frame()? {
+                Some(f) if matches!(f.kind, log::OUT | log::ERR | log::PTY) => {}
+                f => {
+                    break f.is_some_and(|f| {
+                        f.kind == log::EXITED
+                            && serde_json::from_slice::<Value>(&f.data)
+                                .is_ok_and(|v| v["pid"] == pid)
+                    });
+                }
+            }
+        };
         if !stopped
             || !exited
             || reader.pos != log.len
