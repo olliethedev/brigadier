@@ -4,7 +4,7 @@ import { applyListFrame, type Daemon, type Project, type Row } from "../../share
 import { client } from "../../shared/client";
 import type { Session } from "./thread/item";
 import { applyThreadFrame, mergePage } from "../../shared/thread";
-import { setMockups } from "./mockup/store";
+import { setMockups, showMockups } from "./mockup/store";
 import { pruneUncertain } from "./session/uncertain";
 import { asStopped, markStop } from "./thread/stopping";
 import type { Source } from "./thread/thread";
@@ -161,6 +161,7 @@ export function openThread(id: string): void {
   const kept = left.get(id) ?? null;
   // The kept rows' own, so a send before the snapshot leaves an island (`latest`).
   [before, after, newerLater] = [kept?.before ?? null, kept?.after ?? null, false];
+  showMockups(id);
   setThread({ id, status: "loading" }, kept);
   watch(reachOf(kept));
 }

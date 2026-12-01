@@ -4,6 +4,8 @@ import { useSyncExternalStore } from "react";
 
 import type { Mockup } from "../../../shared/mockup";
 
+/** Each session's mockups as last pushed, kept so a cached thread opened while disconnected still shows its own. */
+const lists = new Map<string, Map<string, Mockup>>();
 let mockups = new Map<string, Mockup>();
 /** The session they came with; null till its thread's snapshot is in. */
 let shownIn: string | null = null;
@@ -12,8 +14,15 @@ const subscribe = (l: () => void) => (listeners.add(l), () => listeners.delete(l
 
 /** Session `session`'s mockups, whole, as Rust sent them. */
 export function setMockups(session: string, list: Mockup[] | undefined): void {
-  mockups = new Map((list ?? []).flatMap((m) => (m.worker ? [[m.worker, m] as const] : [])));
-  shownIn = session;
+  lists.set(session, new Map((list ?? []).flatMap((m) => (m.worker ? [[m.worker, m] as const] : []))));
+  showMockups(session);
+}
+
+/** The thread of `session` opens: its last pushed mockups show till its snapshot's come, none if never pushed. */
+export function showMockups(session: string): void {
+  const kept = lists.get(session);
+  mockups = kept ?? new Map();
+  shownIn = kept ? session : null;
   listeners.forEach((l) => l());
 }
 
@@ -24,6 +33,7 @@ export function markSeen(owner: string, wid: string, news: number): void {
   const others = m.sessions.filter((s) => s.id !== owner);
   const role = m.lead === owner ? "lead" : "reuse";
   mockups = new Map(mockups).set(wid, { ...m, sessions: [...others, { id: owner, role, seen: news }] });
+  if (shownIn) lists.set(shownIn, mockups);
   listeners.forEach((l) => l());
 }
 
