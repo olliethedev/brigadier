@@ -77,7 +77,10 @@ impl Thread {
         }
         self.break_group();
         let at = self.add(row);
-        match self.open.as_mut() {
+        // A block held for its helpers takes the next input as a steer: the line is in it, kept out of its work.
+        let turn = self.items[at]["turnId"].as_str().unwrap_or("").to_string();
+        let held = self.held.get_mut(&turn).map(|(o, _)| o);
+        match self.open.as_mut().or(held) {
             Some(o) => o.kept.push(at as u64 + 1),
             None => self.items[at]["turnId"] = "".into(),
         }
