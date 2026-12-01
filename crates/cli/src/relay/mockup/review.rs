@@ -45,16 +45,23 @@ pub(crate) fn mirror(data: &Path, wid: &str, l: &workers::Link) {
     });
 }
 
-/// The daemon's pass for worker `rid`: while it reviews a mockup's pick and asks the user, that
-/// review waits on them and says so.
-pub(crate) fn asking(data: &Path, rid: &str, asks: bool) {
-    let Some(of) = workers::link(data, rid).and_then(|l| l.review["of"].as_str().map(String::from))
-    else {
+/// The daemon's pass for worker `rid` (its index row): while it reviews a mockup's pick and waits
+/// on the user, asking them, or asking its parent who asks them, that review says so. An ask its
+/// parent's agent answers itself is no wait of the user's.
+pub(crate) fn asking(data: &Path, rid: &str, row: &Value) {
+    let Some(l) = workers::link(data, rid).filter(|l| l.review["of"].is_string()) else {
         return;
     };
+    let of = l.review["of"].as_str().unwrap_or("");
+    let user = |id: &str| {
+        core::fold(&core::session_dir(data, id), true).is_ok_and(|f| {
+            (f.fold.turns.first()).is_some_and(|t| t.asks.values().any(|r| r["to"].is_null()))
+        })
+    };
+    let asks = row["worker"]["kind"] == "needsYou" || (row["state"] == "asking" && user(&l.parent));
     let waits = asks.then(|| "Waiting on you: the reviewer asks you something in the chat".into());
     let _one = WRITING.lock().unwrap();
-    let Some(mut m) = state(data, &of) else {
+    let Some(mut m) = state(data, of) else {
         return;
     };
     let mine = |r: &&mut Review| r.by.as_deref() == Some(rid) && r.state == "reviewing";
