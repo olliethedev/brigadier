@@ -1,4 +1,4 @@
-import { type FC, useCallback, useContext, useState } from "react";
+import { type FC, type ReactNode, useCallback, useContext, useState } from "react";
 
 import { RailItem } from "../components/composer/rail";
 import { Button } from "../components/button";
@@ -126,9 +126,10 @@ const BRIGHTENS = "group-hover/strip-row:text-foreground group-focus-visible/str
 
 /**
  * One worker: `[g] Name · what it does · 1m 2s · +12 −3`: while it works its call at work, shimmering, else its
- * state. Opens its thread. A `lone` row has no hover fill: its words brighten instead, as a thread row's do.
+ * state. Opens its thread. A `lone` row has no hover fill: its words brighten instead, as a thread row's do. A
+ * mockup's (`onOpen`) has its own icon and Open for its tab, no time or counts [mockup-rebuild D46].
  */
-export const StripRow: FC<{ worker: Worker; lone?: boolean; act: Act }> = ({ worker, lone = false, act }) => {
+export const StripRow: FC<{ worker: Worker; lone?: boolean; act: Act; icon?: ReactNode; onOpen?: () => void }> = ({ worker, lone = false, act, icon, onOpen }) => {
   const { open } = useContext(WorkersPanel);
   const working = worker.kind === "working";
   return (
@@ -138,11 +139,11 @@ export const StripRow: FC<{ worker: Worker; lone?: boolean; act: Act }> = ({ wor
           type="button"
           data-slot="workers-strip-row"
           data-worker-state={worker.kind}
-          onClick={() => open(worker.id)}
+          onClick={() => (onOpen ? onOpen() : open(worker.id))}
           className={cx("group/strip-row flex min-w-0 flex-1 cursor-pointer flex-col items-stretch rounded-control px-2 text-start text-sm focus-visible:focus-ring", !lone && "hover:bg-fill-subtle")}
         >
           <span className="flex min-h-8 min-w-0 items-center gap-1.5">
-            <WorkerGlyph id={worker.id} className="size-4 shrink-0" />
+            {icon ?? <WorkerGlyph id={worker.id} className="size-4 shrink-0" />}
             <span className={cx("max-w-1/3 shrink-0 truncate text-tool-box-text", lone && BRIGHTENS)}>{worker.name}</span>
             {worker.repos?.length ? (
               <>
@@ -154,12 +155,17 @@ export const StripRow: FC<{ worker: Worker; lone?: boolean; act: Act }> = ({ wor
             <span className={cx("min-w-0 flex-1 truncate", working ? "shimmer" : cx("text-row-foreground", lone && BRIGHTENS))}>
               {working ? (worker.now ?? worker.word) : worker.word}
             </span>
-            <RowTime worker={worker} />
-            {(worker.added ?? 0) + (worker.removed ?? 0) > 0 && <Counts added={worker.added ?? 0} removed={worker.removed ?? 0} />}
+            {!onOpen && <RowTime worker={worker} />}
+            {!onOpen && (worker.added ?? 0) + (worker.removed ?? 0) > 0 && <Counts added={worker.added ?? 0} removed={worker.removed ?? 0} />}
           </span>
         </button>
         {/* Level with the first line, however many lines the row has. */}
         <span className="flex h-8 shrink-0 items-center">
+          {onOpen && (
+            <Button size="xs" variant="ghost" data-slot="mockup-strip-open" onClick={onOpen} className="text-row-foreground hover:text-foreground">
+              Open
+            </Button>
+          )}
           <WorkerControls worker={worker} act={act} />
         </span>
       </div>

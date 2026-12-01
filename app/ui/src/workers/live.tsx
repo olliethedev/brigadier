@@ -19,7 +19,10 @@ import { withAnswers } from "../session/decisions";
 import { finished, onHand, type Worker, WorkerChip, type WorkerStateKind, WorkersPanel } from "./chip";
 import { WORKERS_LABEL, WorkerList } from "./list";
 import { BatchRow, StillRunningRow, TeamStepRow } from "./sentence";
-import { WorkersStrip } from "./strip";
+import { type Act, StripRow, WorkersStrip } from "./strip";
+import { RailItem } from "../components/composer/rail";
+import { ConfirmDialog } from "../components/confirm-dialog";
+import { ImageSquare } from "../icons";
 import { asSubagent, SUBAGENTS_LABEL, SubagentView, useAgents } from "./subagents";
 import { WorkerDetails, WorkerHeader, WorkerThread } from "./view";
 
@@ -32,7 +35,7 @@ export type { WorkerRow } from "../../../shared/rows";
 import type { WorkerRow } from "../../../shared/rows";
 import { UNKNOWN_WORKER } from "../../../shared/workers";
 import { PARENT } from "../../../shared/cards";
-import { type Mockup, statusOf } from "../../../shared/mockup";
+import { busy, type Mockup, statusOf } from "../../../shared/mockup";
 import { useMockups } from "../mockup/store";
 
 /**
@@ -184,13 +187,60 @@ function StillRows({ owner, workers }: { owner: string; workers: Worker[] }) {
   );
 }
 
-/** The strip over the composer: the session's workers still at work or waiting [D3010]. */
+/** The strip over the composer: the session's workers still at work or waiting [D3010]; a mockup's is its own strip. */
 export function SessionWorkersStrip({ id }: { id: string }) {
-  const workers = useWorkers(id);
+  const mockups = useMockups();
+  const workers = useWorkers(id).filter((worker) => !mockups.has(worker.id));
   return (
     <Opens owner={id}>
       <WorkersStrip workers={workers} act={act(id)} />
     </Opens>
+  );
+}
+
+/** A mockup still drawing, waiting on the user, or being built; or its worker still on hand, its review not done. */
+const alive = (mockup: Mockup, worker: Worker) => busy(mockup) || mockup.status.kind === "ready" || mockup.status.kind === "waitingNotes" || onHand(worker);
+
+/**
+ * Each live mockup this session shows, its worker's strip row above the workers' strip [mockup-rebuild D44, D46]:
+ * "▣ Mockup · ‹title› · ‹the tab's words›", Open for its tab, Pause, and ✕, which asks first as End mockup does.
+ */
+export function SessionMockupStrip({ id }: { id: string }) {
+  const rows = useDaemon().rows ?? [];
+  const [ending, setEnding] = useState<{ go: () => void; cancel: () => void } | null>(null);
+  const live = [...useMockups().values()].flatMap((mockup) => {
+    const row = rows.find((each) => each.id === mockup.worker);
+    if (!row?.worker || !(mockup.lead === id || mockup.sessions.some((s) => s.id === id))) return [];
+    // Its words are the tab's always, never its worker's call at work.
+    const worker = { ...asWorker(row as Row & { worker: WorkerRow }, mockup), name: `Mockup · ${mockup.title}`, now: undefined };
+    return alive(mockup, worker) ? [{ mockup, worker }] : [];
+  });
+  // ✕ ends its worker, so the mockup: asked first, the strip's End waiting on the answer.
+  const asking = (lead: string): Act => (how, ids) =>
+    how !== "stop"
+      ? act(lead)(how, ids)
+      : new Promise((resolve, reject) => {
+          let went = false;
+          setEnding({ go: () => ((went = true), void act(lead)(how, ids).then(resolve, reject)), cancel: () => !went && resolve(null) });
+        });
+  if (live.length === 0) return null;
+  return (
+    <RailItem label="Mockups">
+      <ul data-slot="mockup-strip" className="flex flex-col px-1 py-1">
+        {live.map(({ mockup, worker }) => (
+          <StripRow key={mockup.id} worker={worker} lone act={asking(mockup.lead)} icon={<ImageSquare className="size-4 shrink-0" />} onOpen={() => openTab(id, "mockup", worker.id)} />
+        ))}
+      </ul>
+      <ConfirmDialog
+        open={ending !== null}
+        onOpenChange={(open) => !open && (ending?.cancel(), setEnding(null))}
+        title="End this mockup?"
+        description="Its worker stops drawing. What it drew stays in its tab."
+        confirm="End mockup"
+        destructive
+        onConfirm={() => (ending?.go(), setEnding(null))}
+      />
+    </RailItem>
   );
 }
 

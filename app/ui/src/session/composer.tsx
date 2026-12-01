@@ -6,7 +6,7 @@ import { asShell, asWords, commandOf, isShell } from "../../../shared/shell";
 import { ComposerField, type ComposerFieldHandle } from "../components/composer/field";
 import { QueueCard } from "../components/composer/queue";
 import { PausedSendDialog } from "../components/composer/rail";
-import { openWorker, SessionWorkersStrip, useWorkers } from "../workers/live";
+import { openWorker, SessionMockupStrip, SessionWorkersStrip, useWorkers } from "../workers/live";
 import { ToWorkerChip } from "../workers/to-chip";
 import { SendButton } from "../components/composer/send-button";
 import { useSettings } from "../settings/api";
@@ -360,6 +360,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     <SharedComposer
       rail={
         <>
+          <SessionMockupStrip id={id} />
           <SessionWorkersStrip id={id} />
           {!worker && <OvernightStrip id={id} now={night} />}
           {!worker && <NightReady id={id} now={night} />}
