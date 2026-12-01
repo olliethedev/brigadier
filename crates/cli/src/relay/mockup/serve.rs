@@ -1,9 +1,11 @@
 //! A mockup's dev server, which Brigadier runs itself through the preview hold, as its worker's
 //! [mockup-rebuild D8, D16 flow 7, 18, 39]: started, its install first, while the worker reads;
 //! its address told to the worker and kept in the record's `server`; one that stops is started
-//! again while the mockup still draws or builds. It ends as its worker's previews do (`left.rs`).
+//! again while the mockup still draws or builds, and once built while its tab is open. It ends as
+//! its worker's previews do (`left.rs`).
 
 use super::*;
+use crate::sessions::servers;
 use brigadier_core::mockup::Server;
 use std::collections::HashSet;
 
@@ -53,6 +55,32 @@ fn draws(status: &Status) -> bool {
 }
 
 /// Starts worker `wid`'s server in the background, once at a time.
+/// Whether its server is wanted: while it draws or builds, and once built while its tab is open, so
+/// B and the real screen are live again in a tab reopened later [mockup-rebuild D64].
+fn wanted(data: &Path, wid: &str, m: &Mockup) -> bool {
+    draws(&m.status)
+        || (matches!(m.status, Status::Built { .. }) && crate::tabs::mockup_open(data, wid))
+}
+
+/// Pages on server `from` moved to `to`, a restart's new port: the record follows, no worker asked.
+fn moved(m: &mut Mockup, from: &str, to: &str) {
+    let (from, to) = (
+        servers::origin(from).to_string(),
+        servers::origin(to).to_string(),
+    );
+    let follow = |u: &mut String| {
+        if let Some(rest) = (u.strip_prefix(&from)).filter(|r| r.is_empty() || r.starts_with('/')) {
+            *u = format!("{to}{rest}");
+        }
+    };
+    let pages = m.rounds.iter_mut().flat_map(|r| r.variants.iter_mut());
+    pages.filter_map(|v| v.url.as_mut()).for_each(follow);
+    m.real.iter_mut().for_each(follow);
+    if let Status::Built { real: Some(u) } = &mut m.status {
+        follow(u);
+    }
+}
+
 pub(super) fn start(data: &Path, wid: &str, how: How) {
     if !STARTING.lock().unwrap().insert(wid.into()) {
         return;
@@ -69,18 +97,19 @@ pub(super) fn start(data: &Path, wid: &str, how: How) {
 /// mockup still draws or builds, as is one whose start a daemon restart cut short; past that,
 /// it's left to end with its worker's previews.
 pub(super) fn watch(data: &Path, wid: &str, m: &mut Mockup) {
-    let Some(s) = m.server.as_mut() else {
-        return;
-    };
     if STARTING.lock().unwrap().contains(wid) {
         return;
     }
+    let Some(s) = m.server.as_mut() else {
+        return real(data, wid, m);
+    };
     // With no address yet it never answered, however its preview runs: settle says when it does.
     if s.url.is_some() {
         s.alive = crate::preview::running(&core::session_dir(data, wid), NAME);
     }
-    if !s.alive
-        && draws(&m.status)
+    let dead = !s.alive;
+    if dead
+        && wanted(data, wid, m)
         && let Some(how) = how(data, &m.lead)
     {
         start(data, wid, how);
@@ -92,7 +121,7 @@ pub(super) fn watch(data: &Path, wid: &str, m: &mut Mockup) {
 fn up(data: &Path, wid: &str, (pm, script, setup): How) -> io::Result<(String, String)> {
     let dir = core::session_dir(data, wid);
     let until = Instant::now() + FIRST;
-    let wanted = || match state(data, wid).is_some_and(|m| draws(&m.status)) {
+    let wanted = || match state(data, wid).is_some_and(|m| wanted(data, wid, &m)) {
         true => Ok(()),
         false => Err(io::Error::from(io::ErrorKind::Interrupted)),
     };
@@ -166,6 +195,9 @@ fn settle(data: &Path, wid: &str, up: io::Result<(String, String)>) {
             return;
         };
         let was = m.server.as_ref().and_then(|s| s.url.clone());
+        if let (Some(from), Ok((to, _))) = (&was, &up) {
+            moved(&mut m, from, to);
+        }
         m.server = up.as_ref().ok().map(|(url, _)| Server {
             url: Some(url.clone()),
             alive: true,
@@ -178,11 +210,13 @@ fn settle(data: &Path, wid: &str, up: io::Result<(String, String)>) {
             });
         }
         let _ = save(data, &mut m);
-        was
+        // A built one's worker has nothing more to report on it.
+        (was, !draws(&m.status))
     };
+    let (was, built) = was;
     let at = brigadier_frames::log::now_ms();
     let text = match &up {
-        Ok((url, _)) if was.as_ref() == Some(url) => return,
+        Ok((url, _)) if was.as_ref() == Some(url) || built => return,
         Ok((url, command)) => format!(
             "Brigadier's dev server for this mockup answers at {url} (`{command}`). Report each variant's page on it with --url. Never start, stop or restart a server yourself: Brigadier starts this one again if it stops."
         ),
@@ -194,4 +228,61 @@ fn settle(data: &Path, wid: &str, up: io::Result<(String, String)>) {
         ),
     };
     check::tell(data, wid, &format!("mockup-server-{at}"), &text);
+}
+
+/// A one-file project's real screen, which its worker served itself: built, and its tab open again
+/// once its previews ended, Brigadier serves the worktree as the worker's brief does [mockup-rebuild D64].
+// shortcut: a static server of the worktree's root, as `subtab::built_lines` asks; keep the
+// worker's own command if one is ever served from elsewhere.
+fn real(data: &Path, wid: &str, m: &Mockup) {
+    let (Some(url), Some(pick)) = (m.real.clone(), &m.pick) else {
+        return;
+    };
+    if !matches!(m.status, Status::Built { .. })
+        || !super::subtab::one_file(m, pick.round, &pick.letter)
+        || !crate::tabs::mockup_open(data, wid)
+        || crate::preview::serves(data, wid, &url)
+        || !STARTING.lock().unwrap().insert(wid.into())
+    {
+        return;
+    }
+    let (data, wid) = (data.to_path_buf(), wid.to_string());
+    std::thread::spawn(move || {
+        let up = serve_real(&data, &wid);
+        STARTING.lock().unwrap().remove(&wid);
+        let to = match up {
+            Ok(to) => to,
+            Err(e) => return eprintln!("brigadierd: mockup {wid}'s real screen: {e}"),
+        };
+        let _one = WRITING.lock().unwrap();
+        if let Some(mut m) = state(&data, &wid)
+            && let Some(from) = m.real.clone()
+        {
+            moved(&mut m, &from, &to);
+            let _ = save(&data, &mut m);
+        }
+    });
+}
+
+/// The address of preview `real` on worker `wid`'s worktree, once it answers.
+fn serve_real(data: &Path, wid: &str) -> io::Result<String> {
+    let dir = core::session_dir(data, wid);
+    let at = core::load(data, wid)?.cwd.replace('\'', r"'\''");
+    let command = format!("cd '{at}' && python3 -m http.server \"$PORT\" --bind 127.0.0.1");
+    let mut args = vec!["real", "--json", "--", &command];
+    let until = Instant::now() + Duration::from_secs(30);
+    loop {
+        let reply = crate::preview::hold(
+            &dir,
+            &args.iter().map(|a| a.to_string()).collect::<Vec<_>>(),
+        )?;
+        if let Some(url) = reply["url"].as_str() {
+            return Ok(url.into());
+        }
+        if reply["state"] == "not running" || Instant::now() >= until {
+            return Err(io::Error::other(format!("`{command}` didn't answer")));
+        }
+        args.truncate(2);
+        std::thread::sleep(Duration::from_secs(1));
+    }
 }
