@@ -210,7 +210,8 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
   // row, so the next tab's × comes under it, even where closing the front puts its opener in front elsewhere [D848 D3113].
   const tabsHere = () => list.current?.querySelectorAll<HTMLElement>(".session-tab") ?? [];
   const closeHere = (id: string) => {
-    for (const tab of tabsHere()) tab.dataset.frozen ??= String(tab.getBoundingClientRect().width);
+    // Not a folded tab: held at 0, it would stay shut when its group unfolds under the pointer.
+    for (const tab of tabsHere()) if (tab.dataset.folded === undefined) tab.dataset.frozen ??= String(tab.getBoundingClientRect().width);
     closeTab(owner, id);
   };
   const thaw = () => tabsHere().forEach((tab) => delete tab.dataset.frozen);
