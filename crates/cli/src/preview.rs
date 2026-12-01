@@ -155,8 +155,10 @@ pub(crate) fn hold(dir: &Path, args: &[String]) -> io::Result<Value> {
         ("/bin/sh", "-c")
     };
     let mut cmd = Command::new(shell);
-    // Its own data folder: an app it runs never shares the session's, nor another preview's.
+    // Its own data folder: an app it runs never shares the session's, nor another preview's. The
+    // session's mark even when the daemon starts it, so archive and delete find it [mockup-rebuild D8].
     cmd.args([flag, &command])
+        .env(SESSION, dir)
         .env("PORT", port.to_string())
         .env("BRIGADIER_DATA", at.join(format!("{name}.data")));
     cmd.stdin(Stdio::null())
