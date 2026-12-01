@@ -175,7 +175,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let id = arg(args, 1)?;
     let path = file(data, id);
     let Some(op) = args.get(2).map(String::as_str) else {
-        return Ok(state(&read(&path)));
+        // Groups as a change would leave them: a strip saved before groups had drivers, no colours.
+        let mut tabs = read(&path);
+        tabs.regroup(id);
+        return Ok(state(&tabs));
     };
     if op == "take" {
         return home::take(data, id, arg(args, 3)?, &args[4..]);
