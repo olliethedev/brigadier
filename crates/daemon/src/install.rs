@@ -94,7 +94,8 @@ pub fn install_and_exec(data: &Path) -> io::Result<()> {
     {
         let build = build_of(&bin.join("current")).unwrap_or(mine);
         let daemon = bin.join(build.to_string()).join("brigadierd.exe");
-        brigadier_frames::spawn::detached(&mut Command::new(daemon)).map(drop)
+        let log = crate::logging::open(&data.join("daemon.log"))?;
+        brigadier_frames::spawn::detached(Command::new(daemon).stderr(log)).map(drop)
     }
 }
 
