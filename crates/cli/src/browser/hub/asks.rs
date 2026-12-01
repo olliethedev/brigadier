@@ -16,9 +16,9 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-/// How long a call that asks the user waits for the answer; one that comes later still counts,
-/// told to the agent as a message.
-const ANSWER_WAIT: Duration = Duration::from_secs(300);
+/// How long a call that asks the user waits for the answer: well inside an agent's shell time limit,
+/// so it hears it waits rather than kill a silent call. One that comes later still counts, as a message.
+const ANSWER_WAIT: Duration = Duration::from_secs(20);
 /// What a yes for the session lets through on its site.
 const COVERED: [&str; 4] = ["script", "action", "delete", "send"];
 
@@ -417,7 +417,7 @@ pub(super) fn ask(
         card.waiter = None;
     }
     Err(
-        json!({"ok": true, "text": format!("No answer yet: {question} Nothing was done. Their answer comes as a message; on a yes, make this same call again (the yes holds on this page only, for this call).")}),
+        json!({"ok": true, "text": format!("Waiting for the user's yes: {question} Nothing was done yet; the card stays up while your turn runs, and goes when it ends. Don't make this call again now: go on with other work. Their answer comes as a message; on a yes, make this same call again (the yes holds on this page only, for this call).")}),
     )
 }
 
