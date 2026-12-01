@@ -187,8 +187,8 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
   }, [active, unseen, owner, worker, mockup]);
   const [loads, setLoads] = useState<Record<string, Load>>({});
   // A frame's page by letter and address, so a new address loads anew; Retry bumps its try. A round shown remounts its frames.
-  // The pick's page loads anew as a build or fix turn ends: its worker changed it at the same address [D57].
-  const built = mockup?.pick && mockup.status.kind !== "building" ? "built" : "";
+  // The pick's page loads anew as a build, fix or review turn ends: its worker changed it at the same address [D57].
+  const built = mockup?.pick && mockup.status.kind !== "building" && mockup.status.kind !== "reviewing" ? "built" : "";
   const [tries, setTries] = useState<Record<string, number>>({});
   const loaded = (key: string) => (load: Load | null) =>
     setLoads((now) => {
