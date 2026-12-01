@@ -4,7 +4,7 @@ import { type ComponentType, type ReactNode, useEffect, useRef, useState, useSyn
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { APPROVAL_WORDS, moreWaiting, type PendingApproval, type PendingQuestion, QUESTION_WORDS, WAITING_FOR_YOU } from "../../../app/shared/cards";
 import { signed } from "../act/act";
-import { answering, forget, send, settle } from "../cards/answers";
+import { answering, begin, forget, send, settle } from "../cards/answers";
 import { ask } from "../link";
 import { lists } from "../mac/mac";
 import { ChevronRight, Commit, Cursor, Dock, Globe, type IconProps, Key, Pencil, PencilSquare, Sparkle, X } from "../../../app/ui/src/icons";
@@ -172,8 +172,11 @@ function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: A
   // Computer use lasts for the chat and a permission request for the turn: both are signed, as a session grant is.
   const lastingAllow = approval.action === "computer" || approval.action === "permission";
   const sign = (args: string[]) => {
+    if (!owner) return;
     setLocal(null);
-    void signed(args).then((reply) => owner && settle(owner, approval, reply));
+    // Pending at once, as a one-time answer is: a second tap meanwhile isn't a second answer.
+    begin(owner, approval);
+    void signed(args).then((reply) => settle(owner, approval, reply));
   };
   const allow = () => (lastingAllow ? sign([...base, "allow"]) : once(["allow"]));
   const Icon = ICONS[approval.action] ?? Key;

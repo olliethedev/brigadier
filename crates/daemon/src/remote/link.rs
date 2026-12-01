@@ -324,10 +324,12 @@ pub(super) fn signed_in(s: &mut State, id: u32, device: &str) {
     }
     pair::seen(s, device);
     let name = s.live.as_ref().map(|l| l.1.clone());
+    // The key it holds for this phone, so a phone that moved to a new one sees it was taken.
+    let u = devices::find(&s.data, device).map(|d| d["u"].clone());
     let _ = reply(
         s,
         id,
-        &json!({"signed": true, "device": device, "name": name}),
+        &json!({"signed": true, "device": device, "name": name, "u": u}),
     );
 }
 
