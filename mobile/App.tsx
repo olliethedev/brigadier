@@ -121,8 +121,11 @@ export default function App() {
     const local = [...found.filter((f) => f.pk === mac.pk).map((f) => `bonjour:${f.name}`), ...kept.addresses.filter((a) => !tailnet(a))];
     if (now.current.busy || mac.pk !== macNow()) return;
     if (!(await upgrade(via === "relay" ? [...local, ...kept.addresses.filter(tailnet)] : local))) return;
+    // Only this stream is ours to close or start on: a sign-in the user starts meanwhile replaces it.
+    const n = streamNow();
     stop();
-    if ((await hello(mac.pk)) !== "ok") return close();
+    if ((await hello(mac.pk)) !== "ok") return close(n);
+    if (streamNow() !== n) return;
     start();
     setStatus({ [mac.pk]: "connected" });
   }

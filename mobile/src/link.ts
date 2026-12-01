@@ -28,6 +28,7 @@ export const macNow = () => mac;
 let frames: Frame[] = [];
 let waiting: ((f: Frame | null) => void) | null = null;
 const closed = new Set<(paused?: number) => void>();
+const moved = new Set<() => void>();
 
 /** How the open stream reaches its Mac (null with none), and its relay use this month while its relay is on [D11]. */
 export const way = store<{ via: Via | null; usage: Usage | null }>({ via: null, usage: null });
@@ -44,6 +45,18 @@ const probeWire = client(
     w?.(frame);
   },
 );
+
+// Screens whose state lives on the open stream (a terminal's grant and watch): no upgrade while any is open.
+let holds = 0;
+/** Keeps the open stream from moving to a better way until the returned release is called [D11]. */
+export function holdStream() {
+  holds++;
+  let held = true;
+  return () => {
+    if (held) holds--;
+    held = false;
+  };
+}
 
 function endProbe() {
   probe = -1;
@@ -116,7 +129,7 @@ export async function connect(...args: Parameters<typeof Link.connect>) {
  * stop, without the closed listeners: the caller says `hello` and subscribes again. Returns the new way, else null [D11].
  */
 export async function upgrade(targets: string[]): Promise<Via | null> {
-  if (!live || probe >= 0 || targets.length === 0) return null;
+  if (!live || probe >= 0 || holds > 0 || targets.length === 0) return null;
   const was = stream;
   // 0 while it opens: one upgrade at a time.
   probe = 0;
@@ -133,7 +146,7 @@ export async function upgrade(targets: string[]): Promise<Via | null> {
   probeWire.send({ resume: true });
   const said = await answer;
   clearTimeout(timer);
-  if (said?.signed !== true || stream !== was || probe !== n) {
+  if (said?.signed !== true || stream !== was || probe !== n || holds > 0) {
     if (probe === n) endProbe();
     Link.dropProbe();
     return null;
@@ -142,6 +155,7 @@ export async function upgrade(targets: string[]): Promise<Via | null> {
   if (!Link.promote()) return null;
   stream = n;
   forget();
+  for (const f of moved) f();
   way.set({ ...way.get(), via: r.via ?? null });
   return r.via ?? null;
 }
@@ -195,6 +209,12 @@ export function next(ms = 30_000): Promise<Frame | null> {
       done(f);
     };
   });
+}
+
+/** Called when the open stream moves to a better way (`upgrade`): what lived on the old one is gone; returns the unsubscribe. */
+export function onMoved(f: () => void) {
+  moved.add(f);
+  return () => void moved.delete(f);
 }
 
 /** Called when the open stream ends, with until when the relay paused it (unix s; 0: no date) if it did; returns the unsubscribe. */

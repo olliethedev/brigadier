@@ -9,7 +9,7 @@ import { ANSI, bytesOf, TERMINAL_WORDS } from "../../../app/shared/terminal";
 import { ChevronRight, Dock } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { forMac, newId } from "../compose/state";
-import { ask, request, send } from "../link";
+import { ask, holdStream, request, send } from "../link";
 import { termHandlers } from "../mac/mac";
 import { refusal } from "../powers/powers";
 import { color, colorOf, fontWeight, mono, radius, space, spacing, text } from "../theme";
@@ -137,6 +137,8 @@ export function TerminalScreen({ id, tab, name, start, onClose, onClosed }: { id
   const [ctrl, setCtrl] = useState(false);
   const [closing, setClosing] = useState(false);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
+  // Its grant and watch are the open stream's: the stream doesn't move to a better way while it shows [D11].
+  useEffect(() => holdStream(), []);
 
   useEffect(() => {
     const t = xterm.current!;

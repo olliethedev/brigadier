@@ -3,7 +3,7 @@
 // (crates/daemon/src/remote/site.rs); what the site sends comes back as `{tcp, n, z|d}` and is acked once handed over.
 import type { Frame } from "../../../app/shared/client";
 import Site from "../../modules/site";
-import { onClosed, request, send } from "../link";
+import { onClosed, onMoved, request, send } from "../link";
 
 const live = new Set<number>();
 
@@ -28,11 +28,13 @@ Site.addListener("open", ({ cid }) => {
 Site.addListener("data", ({ cid, b }) => live.has(cid) && !quiet({ op: "tcp", cid, d: b }) && Site.end(cid));
 Site.addListener("close", ({ cid }) => live.delete(cid) && quiet({ op: "tcp_close", cid }));
 
-// The stream ended: every connection went with it.
-onClosed(() => {
+// The stream ended, or moved to a better way: every connection went with it.
+const endAll = () => {
   for (const cid of live) Site.end(cid);
   live.clear();
-});
+};
+onClosed(endAll);
+onMoved(endAll);
 
 /** A computer's frame for one connection (mac.ts routes `tcp` frames here). */
 export function onTcp(frame: Frame) {
