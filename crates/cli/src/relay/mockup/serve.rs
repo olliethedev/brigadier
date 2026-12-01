@@ -1,0 +1,168 @@
+//! A mockup's dev server, which Brigadier runs itself through the preview hold, as its worker's
+//! [mockup-rebuild D8, D16 flow 7, 18, 39]: started, its install first, while the worker reads;
+//! its address told to the worker and kept in the record's `server`; one that stops is started
+//! again while the mockup still draws or builds. It ends as its worker's previews do (`left.rs`).
+
+use super::*;
+use brigadier_core::mockup::Server;
+use std::collections::HashSet;
+
+/// Its name among the worker's previews.
+const NAME: &str = "mockup";
+/// How long an install and a first start may take.
+const FIRST: Duration = Duration::from_secs(600);
+/// Workers whose server is being started now.
+static STARTING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
+
+/// How lead `lead`'s project serves itself: the package manager its lockfile names and its
+/// package.json's dev script, else start. None in a project Brigadier doesn't trust, as its setup
+/// script isn't run there, or with no such script: the worker serves it as before.
+// shortcut: only package.json projects, and a script pinned to one port serves one mockup at a
+// time; read other kinds of project, or pass a port flag, when one needs it.
+pub(super) fn how(data: &Path, lead: &str) -> Option<(&'static str, &'static str)> {
+    let spec = core::load(data, lead).ok()?;
+    let trusted = (core::projects::list(data).ok()?.into_iter())
+        .any(|p| Some(&p.id) == spec.project.as_ref() && p.trusted == Some(true));
+    let cwd = Path::new(&spec.cwd);
+    let package: Value = serde_json::from_slice(&fs::read(cwd.join("package.json")).ok()?).ok()?;
+    let script = ["dev", "start"]
+        .into_iter()
+        .find(|s| trusted && package["scripts"][s].is_string())?;
+    let locks = [
+        ("pnpm-lock.yaml", "pnpm"),
+        ("yarn.lock", "yarn"),
+        ("bun.lock", "bun"),
+        ("bun.lockb", "bun"),
+    ];
+    let pm = (locks.into_iter().find(|(f, _)| cwd.join(f).exists())).map_or("npm", |(_, pm)| pm);
+    Some((pm, script))
+}
+
+/// Starts worker `wid`'s server in the background, once at a time.
+pub(super) fn start(data: &Path, wid: &str, how: (&'static str, &'static str)) {
+    if !STARTING.lock().unwrap().insert(wid.into()) {
+        return;
+    }
+    let (data, wid) = (data.to_path_buf(), wid.to_string());
+    std::thread::spawn(move || {
+        let up = up(&data, &wid, how);
+        STARTING.lock().unwrap().remove(&wid);
+        settle(&data, &wid, up);
+    });
+}
+
+/// The daemon's pass: a server that stopped reads not alive, and is started again while its
+/// mockup still draws or builds; past that, it's left to end with its worker's previews.
+pub(super) fn watch(data: &Path, wid: &str, m: &mut Mockup) {
+    let Some(s) = m.server.as_mut().filter(|s| s.url.is_some()) else {
+        return;
+    };
+    if STARTING.lock().unwrap().contains(wid) {
+        return;
+    }
+    s.alive = crate::preview::running(&core::session_dir(data, wid), NAME);
+    let draws = matches!(
+        m.status,
+        Status::Starting
+            | Status::Drawing { .. }
+            | Status::Ready { .. }
+            | Status::WaitingNotes { .. }
+            | Status::Building { .. }
+    );
+    if !s.alive
+        && draws
+        && let Some(how) = how(data, &m.lead)
+    {
+        start(data, wid, how);
+    }
+}
+
+/// Its address once it answers: the worktree made, the project's own setup done, its install,
+/// then its script.
+fn up(data: &Path, wid: &str, (pm, script): (&str, &str)) -> io::Result<(String, String)> {
+    let dir = core::session_dir(data, wid);
+    let until = Instant::now() + FIRST;
+    let wait = || std::thread::sleep(Duration::from_secs(1));
+    // The project's setup script may install too: never two in one folder at once.
+    let setting_up = || dir.join("setup.started").exists() && !dir.join("setup.exit").exists();
+    let cwd = loop {
+        let cwd = core::load(data, wid).ok().map(|s| PathBuf::from(s.cwd));
+        match cwd.filter(|c| c.join("package.json").exists() && !setting_up()) {
+            Some(cwd) => break cwd,
+            None if Instant::now() < until => wait(),
+            None => return Err(io::Error::other("its worktree wasn't ready")),
+        }
+    };
+    let package: Value = serde_json::from_slice(&fs::read(cwd.join("package.json"))?)?;
+    let needs = ["dependencies", "devDependencies"]
+        .iter()
+        .any(|k| package[k].as_object().is_some_and(|d| !d.is_empty()));
+    let install = match needs && !cwd.join("node_modules").exists() {
+        true => format!("{pm} install && "),
+        false => String::new(),
+    };
+    let at = cwd.to_string_lossy().replace('\'', r"'\''");
+    let command = format!("cd '{at}' && {install}{pm} run {script}");
+    let mut args = vec![NAME, "--json", "--", &command];
+    loop {
+        let reply = crate::preview::hold(
+            &dir,
+            &args.iter().map(|a| a.to_string()).collect::<Vec<_>>(),
+        )?;
+        if let Some(url) = reply["url"].as_str() {
+            return Ok((url.into(), command));
+        }
+        if reply["state"] == "not running" {
+            let log = reply["log"].as_str().unwrap_or("its log");
+            return Err(io::Error::other(format!(
+                "`{command}` stopped before it answered; see {log}"
+            )));
+        }
+        if Instant::now() >= until {
+            return Err(io::Error::other(format!(
+                "`{command}` didn't answer in 10 minutes"
+            )));
+        }
+        // Started: from now on only asked how it is, never started again here.
+        args.truncate(2);
+        wait();
+    }
+}
+
+/// The record says how it went, and the worker hears its address, again only if it moved.
+fn settle(data: &Path, wid: &str, up: io::Result<(String, String)>) {
+    let was = {
+        let _one = WRITING.lock().unwrap();
+        let Some(mut m) = state(data, wid) else {
+            return;
+        };
+        let was = m.server.as_ref().and_then(|s| s.url.clone());
+        m.server = up.as_ref().ok().map(|(url, _)| Server {
+            url: Some(url.clone()),
+            alive: true,
+        });
+        // A failed restart keeps the address it had, not alive.
+        if up.is_err() && was.is_some() {
+            m.server = Some(Server {
+                url: was.clone(),
+                alive: false,
+            });
+        }
+        let _ = save(data, &mut m);
+        was
+    };
+    let at = brigadier_frames::log::now_ms();
+    let text = match &up {
+        Ok((url, _)) if was.as_ref() == Some(url) => return,
+        Ok((url, command)) => format!(
+            "Brigadier's dev server for this mockup answers at {url} (`{command}`). Report each variant's page on it with --url. Never start, stop or restart a server yourself: Brigadier starts this one again if it stops."
+        ),
+        Err(e) if was.is_some() => {
+            format!("Brigadier couldn't start this mockup's dev server again: {e}.")
+        }
+        Err(e) => format!(
+            "Brigadier couldn't start the project's dev server: {e}. Serve the variants yourself with `brigadier preview {NAME} -- '<command>'` and report each page on it."
+        ),
+    };
+    check::tell(data, wid, &format!("mockup-server-{at}"), &text);
+}

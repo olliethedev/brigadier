@@ -193,6 +193,7 @@ pub(crate) fn pass(data: &Path, wid: &str) {
     if due {
         ready(data, wid, &mut m, round, true);
     }
+    super::serve::watch(data, wid, &mut m);
     if fresh || m != was || !m.unsent.is_empty() {
         let _ = save(data, &mut m);
     }

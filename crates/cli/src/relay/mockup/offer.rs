@@ -21,13 +21,24 @@ pub(super) static WAITERS: LazyLock<Mutex<HashMap<String, Sender<String>>>> =
 
 /// The mockup worker's brief after the change [D2056, D2059]: fixture pages from the repo's own
 /// components with fake data in its dev server, one per named variant, each reported live.
-pub(super) fn brief(what: &str, count: usize) -> String {
+pub(super) fn brief(what: &str, count: usize, served: bool) -> String {
     let n = match count {
         1 => "one named variant (A)".into(),
         _ => format!("{count} named variants ({})", LETTERS[..count].join(", ")),
     };
+    // Brigadier's own server, or one the worker starts as before [mockup-rebuild D8].
+    let (server, doing) = match served {
+        true => (
+            "(Brigadier runs it for you and tells you its address once it answers; never start, stop or restart a server yourself)",
+            "Reading the code",
+        ),
+        false => (
+            "(start it with `brigadier preview` if it isn't running, so it stays up while the user looks)",
+            "Starting the dev server",
+        ),
+    };
     format!(
-        "{what}\n\n[mockup] You draw the user's mockup of this change before it is built: {n}, the number the user picked, whatever number the change above names. Build each as a fixture page from this repo's own components with fake data, served by the project's dev server (start it with `brigadier preview` if it isn't running, so it stays up while the user looks), one page per variant; plain HTML pages only when the project has no dev server. Keep the fixture code apart from the app's real screens, and change no real screen yet. As each variant's page works, report it with its page: `brigadier mockup --round 1 --variant A --name \"<a name of two words or so>\" --why \"<one line: what it tries>\" --url <its page>`. Brigadier loads the page itself before the user sees it and answers with what it found: a page that fails to load or logs console errors shows as failed, and you fix it and report it again. Report every variant before you say anything about picking, then end your turn: never sleep or poll waiting for the user. The user sees them side by side as pictures in the mockup's tab, one live at a time. Before each step, tell the user in a few words what it is, so the tab doesn't sit silent: `brigadier mockup --doing \"Starting the dev server\"`, `--doing \"Drawing B\"`, `--doing \"Fixing your notes on A\"`. Their notes come as messages, each naming the round to report next; Use tells you which variant to wire in. `brigadier mockup status --json` shows the mockup as the user sees it now."
+        "{what}\n\n[mockup] You draw the user's mockup of this change before it is built: {n}, the number the user picked, whatever number the change above names. Build each as a fixture page from this repo's own components with fake data, served by the project's dev server {server}, one page per variant; plain HTML pages only when the project has no dev server. Keep the fixture code apart from the app's real screens, and change no real screen yet. As each variant's page works, report it with its page: `brigadier mockup --round 1 --variant A --name \"<a name of two words or so>\" --why \"<one line: what it tries>\" --url <its page>`. Brigadier loads the page itself before the user sees it and answers with what it found: a page that fails to load or logs console errors shows as failed, and you fix it and report it again. Report every variant before you say anything about picking, then end your turn: never sleep or poll waiting for the user. The user sees them side by side as pictures in the mockup's tab, one live at a time. Before each step, tell the user in a few words what it is, so the tab doesn't sit silent: `brigadier mockup --doing \"{doing}\"`, `--doing \"Drawing B\"`, `--doing \"Fixing your notes on A\"`. Their notes come as messages, each naming the round to report next; Use tells you which variant to wire in. `brigadier mockup status --json` shows the mockup as the user sees it now."
     )
 }
 
@@ -245,7 +256,14 @@ pub(super) fn start(data: &Path, m: &mut Mockup) -> io::Result<String> {
     };
     let all = procs::all();
     let running = |id: &str| crate::sessions::working(data, id, &all);
-    let r = workers::start(data, &m.lead, &brief(&m.what, count), &flags, &running);
+    let serves = serve::how(data, &m.lead);
+    let r = workers::start(
+        data,
+        &m.lead,
+        &brief(&m.what, count, serves.is_some()),
+        &flags,
+        &running,
+    );
     let Some(wid) = r["id"].as_str().filter(|_| r["ok"] == true) else {
         let why = r["error"]
             .as_str()
@@ -260,7 +278,11 @@ pub(super) fn start(data: &Path, m: &mut Mockup) -> io::Result<String> {
     };
     m.worker = Some(wid.into());
     m.status = Status::Starting;
+    m.server = serves.map(|_| record::Server::default());
     save(data, m)?;
+    if let Some(how) = serves {
+        serve::start(data, wid, how);
+    }
     open(data, &m.lead, wid, count);
     let n = if count == 1 {
         "1 variant".to_string()

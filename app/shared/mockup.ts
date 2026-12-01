@@ -113,7 +113,7 @@ export const ready = (mockup: Mockup) => mockup.status.kind === "ready";
 /** The user stopped its worker; notes can't reach it [D560]. */
 export const stopped = (mockup: Mockup | null) => mockup?.status.kind === "stopped";
 
-/** The header's status word, from Rust's status: Drawing B and C…, C wasn't drawn, Ready, Stopped, Building B into the app…, B built into the app, B picked · no real screen shown. */
+/** The header's status word, from Rust's status: Starting the dev server…, Drawing B and C…, C wasn't drawn, Ready, Stopped, Building B into the app…, B built into the app, B picked · no real screen shown. */
 export function statusOf(mockup: Mockup): string | null {
   const last = mockup.rounds.at(-1);
   const status = mockup.status;
@@ -134,6 +134,8 @@ export function statusOf(mockup: Mockup): string | null {
       return "Ready · pick one with Use, or leave a note";
     case "starting":
     case "drawing":
+      // Brigadier's own server, till it answers, or while it's started again [mockup-rebuild D8].
+      if (mockup.server && !mockup.server.alive) return mockup.server.url ? "Restarting the dev server…" : "Starting the dev server…";
       return missing.length ? `Drawing ${listed(missing)}…` : null;
     case "waitingNotes":
       return missing.length ? `${listed(missing)} ${missing.length > 1 ? "weren’t" : "wasn’t"} drawn` : null;
