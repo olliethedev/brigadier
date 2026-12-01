@@ -243,7 +243,7 @@ async function pictureOf(guest: WebContents): Promise<NativeImage> {
       await Promise.race([asked, new Promise((resolve) => setTimeout(resolve, DRAW_STEP_MS))]);
       const fresh = drew;
       const taken = await Promise.race([guest.capturePage(), new Promise<null>((resolve) => setTimeout(() => resolve(null), DRAW_MS))]).catch((error: unknown) => {
-        if (Date.now() >= until || guest.isDestroyed()) throw error;
+        if (guest.isDestroyed()) throw error;
         return null;
       });
       if (fresh && taken && !taken.isEmpty()) return taken;
