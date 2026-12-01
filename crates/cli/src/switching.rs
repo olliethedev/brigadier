@@ -119,14 +119,15 @@ pub fn switch_session(
     r
 }
 
-/// What may go another time on its own: the log moved, the host was busy, didn't answer or left
-/// work running at the stop.
+/// What may go another time on its own: the log moved, the host was busy, didn't answer (its
+/// launch too) or left work running at the stop.
 pub fn retryable(r: &io::Result<Value>) -> bool {
     r.as_ref().map_or(true, |v| {
-        matches!(
-            v["error"].as_str(),
-            Some("changed" | "busy" | "stop_failed")
-        )
+        v["answered"] == false
+            || matches!(
+                v["error"].as_str(),
+                Some("changed" | "busy" | "stop_failed")
+            )
     })
 }
 

@@ -359,7 +359,7 @@ impl Drop for Snap {
 
 /// A call that carried the message and got no answer: its host may still take it and log it, so
 /// what a later call answers proves nothing of it [D54].
-fn unanswered(e: std::io::Error) -> Value {
+pub(crate) fn unanswered(e: std::io::Error) -> Value {
     json!({"ok": false, "error": e.to_string(), "answered": false})
 }
 
