@@ -1,21 +1,20 @@
 import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
 import { RestrictToElement } from "@dnd-kit/dom/modifiers";
 import { DragDropProvider } from "@dnd-kit/react";
-import { isSortable, useSortable } from "@dnd-kit/react/sortable";
+import { isSortable } from "@dnd-kit/react/sortable";
 import { type KeyboardEvent as ReactKeyboardEvent, type WheelEvent as ReactWheelEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 
 import { giveTabToChat, ungroup } from "../browser/give";
-import { BrowserTabIcon, useTabGroup } from "../browser/tab-icon";
+import { useTabGroup } from "../browser/tab-icon";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
-import { DotsHorizontal, Plus, Spinner, X } from "../icons";
+import { DropdownMenuItem } from "../components/menu";
+import { Plus, Spinner, X } from "../icons";
 import { keysOf, matches, pressOf } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
-import { BlankChatTab, BUTTON, ChatTab, CLOSE, CloseAllDialog, leave, LOOK, noAutoscroll, TAB, TITLE, TITLE_CLOSABLE } from "./chat-tab";
+import { BlankChatTab, ChatTab, CloseAllDialog, leave, noAutoscroll } from "./chat-tab";
 import { OtherTab } from "./other-tab";
 import { useCommandHeld, useTabKeys } from "./tab-keys";
 import { CHAT, closeTab, foldGroup, HOME, groupOf, isFolded, moveTab, openTab, selectTab, type Tab, type TabGroup, tabOrder, tabsOf, useTabs, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
@@ -31,7 +30,6 @@ export const BAR = "app-drag titlebar-clear fixed start-0 end-2 top-0 flex h-tab
 // A press is a click until it moves: a drag that started on the press would take the click.
 const SENSORS = [PointerSensor.configure({ activationConstraints: [new PointerActivationConstraints.Distance({ value: 5 })] })];
 type Ask = (group: { name: string; key: string }) => void;
-type Group = { key: string; tabs: Tab[] };
 
 /**
  * An agent's tab group's chip, a browser's [mockup-rebuild D12]: its agent's name on its colour, left of its tabs, and
@@ -72,76 +70,6 @@ function GroupMenuItems({ owner, tabs, onClose }: { owner: string; tabs: readonl
         Close group…
       </DropdownMenuItem>
     </>
-  );
-}
-
-/**
- * Mounted nowhere now: agents' groups are inline in the strip. Kept for the Mockup tab's stacked row [mockup-rebuild D13].
- * The group in front's tabs, a row under the bar in its colour, sliding down as one of them comes in front and up as
- * none is, keeping the last group it showed while it goes; its tabs come in one after another, scroll along when
- * crowded, and move by drag or Alt+←/→ within it. It sits at the top of the main area, so the page below moves down
- * with it.
- */
-export function GroupRow({ owner, items, active, colors, order, closing, entering, keycap, keysOver, onClose, onAsk }: { owner: string; items: readonly ({ tab: Tab } | Group)[]; active: string; colors: ReadonlyMap<string, string>; order: string[]; closing: ReadonlySet<string>; entering: ReadonlySet<string>; keycap: (id: string) => string | undefined; keysOver: (ids: string[]) => (event: ReactKeyboardEvent<HTMLDivElement>) => void; onClose: (id: string) => void; onAsk: Ask }) {
-  const groups = items.flatMap((item) => ("key" in item ? [item] : []));
-  const open = groups.find((item) => item.tabs.some((tab) => tab.id === active && !closing.has(tab.id)));
-  const [last, setLast] = useState(open?.key);
-  if (open && open.key !== last) setLast(open.key);
-  const group = open ?? groups.find((item) => item.key === last);
-  const row = useRef<HTMLDivElement>(null);
-  // The main area, under the bar: TabBar is drawn beside it, not in it.
-  const [main, setMain] = useState<HTMLElement | null>(null);
-  useEffect(() => setMain(document.querySelector<HTMLElement>(".main-surface")), []);
-  const { name } = useTabGroup(group?.tabs ?? []);
-  if (!main) return null;
-  // Where the group starts among the tabs, so a move within it lands there.
-  const first = Math.max(tabsOf(owner).tabs.findIndex((each) => groupOf(each) === group?.key), 0);
-  const ids = group?.tabs.filter((tab) => !closing.has(tab.id)).map((tab) => tab.id) ?? [];
-  const place = (id: string, to: number) => to >= 0 && to < ids.length && moveTab(owner, id, first + to);
-  return createPortal(
-    <div data-slot="tab-group-row" data-open={open ? "" : undefined} inert={!open} className={cx("tab-group-row", group && colors.get(group.key))}>
-      <div>
-        {group && (
-          <div key={group.key} ref={row} className="tab-group-row-inner">
-            <span className="tab-group-row-name">{name}</span>
-            <div role="tablist" aria-label="Tabs in the group" data-count={ids.length + 1} className="session-tab-list app-no-drag flex h-8 min-w-0 flex-1 items-center" onKeyDown={keysOver(ids)}>
-              <div
-                className="tab-scroll scroll-edge-fade-x hide-scrollbar flex min-w-0 items-center self-stretch overflow-x-auto"
-                onWheel={(event) => Math.abs(event.deltaY) > Math.abs(event.deltaX) && (event.currentTarget.scrollLeft += event.deltaY)}
-              >
-              <DragDropProvider
-                sensors={SENSORS}
-                modifiers={[RestrictToElement.configure({ element: () => row.current })]}
-                onDragEnd={({ operation, canceled }) => {
-                  const { source } = operation;
-                  if (!canceled && isSortable(source) && source.index !== source.initialIndex) place(String(source.id), source.index);
-                }}
-              >
-                {group.tabs.map((tab, at) => {
-                  const selected = tab.id === active;
-                  const gone = closing.has(tab.id);
-                  return (
-                    <span key={tab.id} data-at={at} className="tab-group-row-tab contents">
-                      <OtherTab owner={owner} tab={tab} index={at} onStep={(forward) => place(tab.id, ids.indexOf(tab.id) + (forward ? 1 : -1))} selected={selected} separator={!selected && !gone && group.tabs[at + 1]?.id !== active} closing={gone} entering={entering.has(tab.id)} order={order} keycap={gone ? undefined : keycap(tab.id)} onClose={() => onClose(tab.id)} />
-                    </span>
-                  );
-                })}
-              </DragDropProvider>
-              </div>
-            </div>
-            <DropdownMenu>
-              <DropdownMenuTrigger render={<TooltipIconButton look="bar" tooltip="Group" className="app-no-drag" />}>
-                <DotsHorizontal />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <GroupMenuItems owner={owner} tabs={group.tabs} onClose={() => onAsk({ name, key: group.key })} />
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        )}
-      </div>
-    </div>,
-    main,
   );
 }
 
