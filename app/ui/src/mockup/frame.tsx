@@ -156,7 +156,7 @@ export function VariantColumn({
       <img src={shotUrl ?? ""} alt={`${label}, its picture`} draggable={false} className="size-full object-contain object-top select-none" />
     );
   }
-  const pins = drawn(variant) && <PinLayer variant={letter} notes={notes} pointing={pointing && !picture} onNotes={onNotes} />;
+  const pins = drawn(variant) && <PinLayer variant={letter} url={live ? (variant.url ?? undefined) : undefined} notes={notes} pointing={pointing && !picture} onNotes={onNotes} />;
   return (
     <div data-slot="mockup-variant" className="flex min-w-0 flex-1 flex-col gap-1.5">
       {!bare && <div className="flex h-control-sm min-w-0 items-center gap-1.5 text-sm">

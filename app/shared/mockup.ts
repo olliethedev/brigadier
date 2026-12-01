@@ -1,8 +1,13 @@
 // A mockup as Rust keeps it, one record from its offer on [D2055, D2056, mockup-rebuild D7]: the rounds, each
 // with its named variants, the pick, the real screen it was built into, and every session that shows it.
 
-/** A note at a point of one variant, as fractions of its frame's width and height. */
-export type MockupNote = { id: string; variant: string; x: number; y: number; text: string };
+/** The element a note points at, as its page names it: its tag, the component and file:line where the page's
+ *  framework says (a dev build), its HTML cut short, and its box as fractions of the page. */
+export type Spot = { tag: string; component: string | null; source: string | null; html: string; box: { x: number; y: number; w: number; h: number } };
+
+/** A note at a point of one variant, as fractions of its frame's width and height; on its element where the page
+ *  could be read, with a crop of it (base64 PNG till Rust keeps it as a file, then its path). */
+export type MockupNote = { id: string; variant: string; x: number; y: number; text: string; spot?: Spot; crop?: string };
 
 /** The notes not sent yet: the pinned ones and the one for all variants (proposed, w13), and the round they're on, 1-based. */
 export type Notes = { pins: MockupNote[]; all: string; round?: number };

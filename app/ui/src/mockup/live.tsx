@@ -11,6 +11,7 @@ import { useThread } from "../daemon";
 import { followLayout } from "../browser/follow";
 import { showPage } from "../browser/hole";
 import { type BrowserBounds, go, placePage } from "../browser/layer";
+import { setProbe } from "./probe";
 import { closeBrowserPage, openPage, useBrowserPage, zoomPage } from "../browser/pages";
 import { daemonRun, failure } from "../session/composer";
 import { CHAT, closeTab, openTab, selectTab, type Tab } from "../shell/tab-store";
@@ -106,6 +107,12 @@ function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; ta
   useEffect(() => {
     if (page?.ready) zoomPage(id, zoom === "fit" ? 1 : zoom / 100);
   }, [id, zoom, page?.ready]);
+  // Point reads the element under the pointer from it [4.21].
+  useEffect(() => {
+    if (!page?.ready || !active) return;
+    setProbe(url, id);
+    return () => setProbe(url, null);
+  }, [id, url, page?.ready, active]);
   useEffect(() => {
     const element = box.current;
     if (!page?.ready || !element || !active) return;

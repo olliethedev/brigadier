@@ -133,7 +133,7 @@ pub(super) fn fixes(
     let no =
         |error: &str, message: &str| Ok(json!({"ok": false, "error": error, "message": message}));
     let p = was.pick.clone().ok_or_else(none)?;
-    let (pins, all) = parts(notes);
+    let (pins, all) = parts(data, wid, notes);
     let l = p.letter.as_str();
     let Some(head) = message(&was, p.round, &pins, all, Some(l)) else {
         return no("empty", "There are no notes to send.");
@@ -174,4 +174,56 @@ pub(super) fn fixes(
         let _ = owner::call(data, &link.parent, json!({"op": "note", "data": note}));
     }
     Ok(json!({"ok": true, "round": p.round}))
+}
+
+/// Pin `n` in the notes' message: its point and words, then the element it's on where the page
+/// named it, its component and file:line, its HTML and its crop's file [4.21].
+pub(super) fn pin(n: usize, p: &Value) -> String {
+    let pct = |v: &Value| (v.as_f64().unwrap_or(0.0) * 100.0).round();
+    let text = p["text"].as_str().unwrap_or("").trim();
+    let mut line = format!("{n}. (x: {}%, y: {}%) {text}", pct(&p["x"]), pct(&p["y"]));
+    let s = &p["spot"];
+    if let Some(tag) = s["tag"].as_str() {
+        let what = [s["component"].as_str(), s["source"].as_str()];
+        let what: Vec<&str> = what.into_iter().flatten().collect();
+        let of = if what.is_empty() {
+            String::new()
+        } else {
+            format!(" in {}", what.join(", "))
+        };
+        line += &format!(
+            "\n   On a <{tag}>{of}: {}",
+            s["html"].as_str().unwrap_or("")
+        );
+    }
+    if let Some(crop) = p["crop"].as_str().filter(|c| c.starts_with('/')) {
+        line += &format!("\n   Its crop: {crop}");
+    }
+    line
+}
+
+/// The pins' crops the tab took, base64 PNG, kept as files in worker `wid`'s folder so the
+/// record and the message hold their paths; one already kept stays, one unreadable goes.
+pub(super) fn crops(data: &Path, wid: &str, pins: &mut [Value]) {
+    let dir = core::session_dir(data, wid).join("notes");
+    for p in pins {
+        let id: String = (p["id"].as_str().unwrap_or("").chars())
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .collect();
+        let Some(b64) = p["crop"].as_str().filter(|c| !c.starts_with('/')) else {
+            continue;
+        };
+        let path = dir.join(format!("{id}.png"));
+        let kept = !id.is_empty()
+            && brigadier_frames::unbase64(b64).is_some_and(|png| {
+                fs::create_dir_all(&dir)
+                    .and_then(|_| fs::write(&path, png))
+                    .is_ok()
+            });
+        p["crop"] = if kept {
+            path.display().to_string().into()
+        } else {
+            Value::Null
+        };
+    }
 }

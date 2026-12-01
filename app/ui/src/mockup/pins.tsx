@@ -1,11 +1,13 @@
-// Pins on a variant's frame, the old Mockup tab's Marker, NoteBox and Surface: pointing is always on [D2055], so the
-// pointer shows a ghost pin, a click drops a numbered one with its "Add a comment…" pill, and a pin opens to edit.
+// Pins on a variant's frame, the old Mockup tab's Marker, NoteBox and Surface: while pointing (Point, beside Try), the
+// pointer shows a ghost pin and outlines the element under it, a click drops a numbered one with its "Add a comment…" pill, and a pin opens to edit.
 import { type PointerEvent as ReactPointerEvent, useRef, useState } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { ArrowUp, Trash } from "../icons";
 import { markerNumber, type MockupNote, notePlacement, pointIn, tokenPx } from "./notes";
+import { probeOf } from "./probe";
+import type { Spot } from "../../../shared/mockup";
 
 /** A press that moves less than this is a click (it drops a pin), not a drag. */
 const CLICK_SLOP = 8;
@@ -19,15 +21,39 @@ const at = (point: { x: number; y: number }) => ({ "data-x": point.x, "data-y": 
  */
 export function PinLayer({
   variant,
+  url,
   notes,
   pointing,
   onNotes,
 }: {
   variant: string;
+  /** Its live page's address, which can be read for the element under the pointer [4.21]. */
+  url?: string;
   notes: readonly MockupNote[];
   pointing: boolean;
   onNotes?: (change: (pins: MockupNote[]) => MockupNote[]) => void;
 }) {
+  // The element under the pointer, outlined and named; one read of the page at a time.
+  const [spot, setSpot] = useState<Spot | null>(null);
+  const reading = useRef(false);
+  const look = (point: { x: number; y: number }) => {
+    const probe = url ? probeOf(url) : undefined;
+    if (!probe || reading.current) return;
+    reading.current = true;
+    void probe.spot(point.x, point.y).then((found) => {
+      reading.current = false;
+      setSpot(found);
+    });
+  };
+  // A dropped pin's element and its crop, read where it was dropped; they join its note once read.
+  const pointed = useRef<Promise<[Spot | null, string | null]> | null>(null);
+  // Called once they're read, on the notes as they are then.
+  const latest = useRef(onNotes);
+  latest.current = onNotes;
+  const point = (at: { x: number; y: number }) => {
+    const probe = url ? probeOf(url) : undefined;
+    pointed.current = probe ? probe.spot(at.x, at.y).then(async (found) => [found, found && (await probe.crop(found.box))]) : null;
+  };
   const own = notes.filter((note) => note.variant === variant);
   const [draft, setDraft] = useState<{ x: number; y: number } | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -48,8 +74,8 @@ export function PinLayer({
     <div
       data-slot="mockup-pins"
       className={cx("absolute inset-0", active ? "pointer-events-auto cursor-none" : "pointer-events-none")}
-      onPointerMove={active ? (event) => { const point = local(event); setHover(pointIn(point, point)); } : undefined}
-      onPointerLeave={() => setHover(null)}
+      onPointerMove={active ? (event) => { const point = local(event); setHover(pointIn(point, point)); look(pointIn(point, point)); } : undefined}
+      onPointerLeave={() => (setHover(null), setSpot(null))}
       onPointerDown={active ? (event) => { down.current = local(event); } : undefined}
       onPointerUp={
         active
@@ -61,6 +87,7 @@ export function PinLayer({
               if (Math.hypot(end.x - start.x, end.y - start.y) > CLICK_SLOP) return;
               setEditing(null);
               setDraft(pointIn(end, end));
+              point(pointIn(end, end));
             }
           : undefined
       }
@@ -76,6 +103,7 @@ export function PinLayer({
         />
       ))}
       {draft && <Marker at={draft} number={notes.length + 1} label="New comment" selected />}
+      {active && hover && !draft && !editing && spot && <SpotOutline spot={spot} />}
       {active && hover && !draft && !editing && <Marker at={hover} label="" ghost />}
       {draft && onNotes && (
         <NoteBox
@@ -83,8 +111,10 @@ export function PinLayer({
           surface={size}
           onCancel={() => setDraft(null)}
           onSave={(text) => {
-            onNotes((pins) => [...pins, { id: crypto.randomUUID(), variant, ...draft, text }]);
+            const id = crypto.randomUUID();
+            onNotes((pins) => [...pins, { id, variant, ...draft, text }]);
             setDraft(null);
+            void pointed.current?.then(([found, crop]) => found && latest.current?.((pins) => pins.map((note) => (note.id === id ? { ...note, spot: found, ...(crop ? { crop } : {}) } : note))));
           }}
         />
       )}
@@ -105,6 +135,16 @@ export function PinLayer({
         );
       })()}
     </div>
+  );
+}
+
+/** The element under the pointer, outlined in the pin's colour, with its component and file:line, else its tag. */
+function SpotOutline({ spot }: { spot: Spot }) {
+  const name = [spot.component ?? `<${spot.tag}>`, spot.source].filter(Boolean).join(" · ");
+  return (
+    <span aria-hidden className="mockup-spot pointer-events-none absolute rounded-control outline-2 outline-mockup-pin" data-x={spot.box.x} data-y={spot.box.y} data-w={spot.box.w} data-h={spot.box.h}>
+      <span className={cx("absolute left-0 rounded-control bg-mockup-pin px-1.5 py-0.5 text-2xs font-medium whitespace-nowrap text-foreground", spot.box.y < 0.05 ? "top-full mt-1" : "bottom-full mb-1")}>{name}</span>
+    </span>
   );
 }
 

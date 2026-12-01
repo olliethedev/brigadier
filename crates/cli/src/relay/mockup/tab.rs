@@ -30,7 +30,11 @@ pub(crate) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         Some("draft") => {
             let _one = WRITING.lock().unwrap();
             let mut m = state(data, wid).ok_or_else(none)?;
-            m.draft = Some(notes(3)?).filter(|d| !d.is_null());
+            let mut draft = notes(3)?;
+            if let Some(pins) = draft["pins"].as_array_mut() {
+                super::subtab::crops(data, wid, pins);
+            }
+            m.draft = Some(draft).filter(|d| !d.is_null());
             save(data, &mut m)?;
             Ok(json!({"ok": true}))
         }
@@ -173,22 +177,13 @@ pub(super) fn message(
         return None;
     }
     let name = |l: &str| (m.rounds[round - 1].variant(l)).map_or(String::new(), |v| v.name.clone());
-    let pct = |v: &Value| (v.as_f64().unwrap_or(0.0) * 100.0).round();
     let mut blocks = vec![format!(
         "Notes on the mockup (round {round}), numbered as the pins on each variant:"
     )];
     for l in LETTERS {
         let own: Vec<String> = (pins.iter().enumerate())
             .filter(|(_, p)| p["variant"] == l)
-            .map(|(i, p)| {
-                let text = p["text"].as_str().unwrap_or("").trim();
-                format!(
-                    "{}. (x: {}%, y: {}%) {text}",
-                    i + 1,
-                    pct(&p["x"]),
-                    pct(&p["y"])
-                )
-            })
+            .map(|(i, p)| super::subtab::pin(i + 1, p))
             .collect();
         if !own.is_empty() {
             blocks.push(format!("Variant {l} ({}):\n{}", name(l), own.join("\n")));
@@ -208,9 +203,10 @@ fn only(notes: &Value) -> Option<&str> {
     notes["only"].as_str().filter(|l| LETTERS.contains(l))
 }
 
-/// A send's or a Use's notes: the pinned ones and the typed one.
-pub(super) fn parts(notes: &Value) -> (Vec<Value>, &str) {
-    let pins = notes["pins"].as_array().cloned().unwrap_or_default();
+/// A send's or a Use's notes: the pinned ones, their crops kept as files, and the typed one.
+pub(super) fn parts<'a>(data: &Path, wid: &str, notes: &'a Value) -> (Vec<Value>, &'a str) {
+    let mut pins = notes["pins"].as_array().cloned().unwrap_or_default();
+    super::subtab::crops(data, wid, &mut pins);
     (pins, notes["all"].as_str().unwrap_or("").trim())
 }
 
@@ -257,7 +253,7 @@ pub(super) fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
     let (pins, all) = if draw.is_some() {
         (Vec::new(), "")
     } else {
-        parts(notes)
+        parts(data, wid, notes)
     };
     let round = on_round(&was, notes);
     // New directions: the next round's variants are all new takes on this one, the others dropped.
@@ -403,12 +399,12 @@ pub(super) fn pick(data: &Path, wid: &str, letter: &str, notes: &Value) -> io::R
     let mut link = workers::link(data, wid).ok_or_else(none)?;
     let dir = core::session_dir(data, wid);
     let branch = core::worktrees::branch(&dir)?;
-    let (mut pins, all) = parts(notes);
+    let (mut pins, all) = parts(data, wid, notes);
     let (mut all, mut on) = (all.to_string(), round);
     // Not from the tab, which sends its own: the notes saved in it go too, on the round they're on.
     if notes["pins"].is_null() {
         let draft = m.draft.clone().unwrap_or_default();
-        let (saved, for_all) = parts(&draft);
+        let (saved, for_all) = parts(data, wid, &draft);
         if !saved.is_empty() || !for_all.is_empty() {
             (pins, on) = (saved, on_round(&m, &draft));
             all = format!("{for_all}\n\n{all}").trim().to_string();
