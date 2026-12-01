@@ -110,9 +110,16 @@ pub(super) fn note(
             .unwrap_or("The note wasn't sent.")
             .into());
     }
-    let n = r["round"].as_u64().unwrap_or(1);
+    // On a pick, the note is a fix on what's built, not a new round [mockup-rebuild D57].
+    let then = match state(data, &wid).and_then(|m| m.pick) {
+        Some(p) => format!("it fixes {} as built with it", p.letter),
+        None => format!(
+            "it draws round {} with it, in the tab",
+            r["round"].as_u64().unwrap_or(1)
+        ),
+    };
     Ok(json!({"ok": true, "text": format!(
-        "The note went to mockup worker {wid}: it draws round {n} with it, in the tab. Don't build it yourself."
+        "The note went to mockup worker {wid}: {then}. Don't build it yourself."
     )}))
 }
 
