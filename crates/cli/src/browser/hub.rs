@@ -381,6 +381,25 @@ fn tab_of(w: &Words, me: &str) -> Result<String, Value> {
     }
 }
 
+/// Row `row`'s tabs after a daemon pass, and whether its turn ended since: its end isn't `was`'s,
+/// the last pass's end, running and archived. A worker can stop without a new finish (its host
+/// went), or archive after its turn; a top-level tab still waits for Done after its turn.
+pub fn row_seen(row: &Value, was: Option<&(Value, bool, Option<u64>)>, end: &Value) -> bool {
+    let id = row["id"].as_str().unwrap_or("");
+    let ended = was.map(|w| &w.0) != Some(end);
+    let (running, archived) = (row["running"] == true, row["archived"].as_u64());
+    let finished = row["finished"].as_u64().unwrap_or(0);
+    let worker_ended = !row["worker"].is_null()
+        && (archived.is_some() && was.and_then(|w| w.2) != archived
+            || !running && (!ended || finished == 0) && was.is_some_and(|w| w.1));
+    if worker_ended {
+        turn_ended(id, archived.unwrap_or_else(brigadier_frames::log::now_ms));
+    } else if ended && (was.is_some() || !running) {
+        turn_ended(id, finished);
+    }
+    ended
+}
+
 /// Session `me`'s turn ended: it lets go of the tabs it worked in (agent.ts), which stay open in
 /// its group, as Claude in Chrome's do [D894 D901]. `finished` is when it ended (ms): the daemon
 /// may hear of it late, and what its next turn did since stays.

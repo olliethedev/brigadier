@@ -4,6 +4,7 @@ import { newId } from "../session/store";
 import { closeTab, driveTab, selectTab, setTabUrl, type Tab, tabsOf, tabsRead, userTab } from "../shell/tab-store";
 import { agentCapture, agentDrive, agentEvents, agentLoad, agentRun, agentShown, waitFrom } from "./hands";
 import { agentPage, go } from "./layer";
+import { askOf, DOING, errorOf, failed, type Result, urlOf, withDialogs } from "./agent-answer";
 import { addUnseen, closeUnseen, loaded, settled, SETTLE_MS, shownPage, unseenBy, unseenOf, wait } from "./agent-load";
 import { agentDoing } from "./overlay";
 import { browserPage, closeBrowserPage, loadStarts, openPage } from "./pages";
@@ -21,7 +22,6 @@ import { isWindow, tabOf, windowOf, windowsOf } from "./windows";
 
 type Op = Record<string, any> & { op: string };
 type Call = { id: string; owner: string; driver: string; label: string; op: Op };
-type Result = Record<string, unknown> & { result: string };
 
 const holdChangeFailed = (error: unknown) => console.error("changing an agent's hold of a tab failed", error);
 
@@ -137,8 +137,6 @@ const DEVTOOLS_OPEN = "devtools_open: DevTools is open on this tab, so nothing w
 /** The most of a page's text one read gives: under the CLI's answer cap. */
 const READ_MOST = 15_000;
 
-const failed = (message: string): Result => ({ result: "failed", message });
-
 function messageOf(error: unknown): string {
   // A refusal thrown in main comes wrapped by IPC: the agent hears only its words.
   if (error instanceof Error) return error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
@@ -168,21 +166,6 @@ async function runCall(call: Call): Promise<Result> {
 }
 
 /** What a driven tab's notice bar says its agent does during each call. */
-const DOING: Record<string, string> = {
-  open: "Opening a page",
-  navigate: "Opening a page",
-  go: "Going back or on",
-  read: "Reading the page",
-  click: "Clicking",
-  type: "Typing",
-  press: "Pressing a key",
-  hover: "Pointing",
-  scroll: "Scrolling",
-  wait: "Waiting for the page",
-  screenshot: "Looking at the page",
-  eval: "Running a script",
-};
-
 const browserTabs = (owner: string) => tabsOf(owner).tabs.filter((tab) => tab.kind === "browser");
 
 function sameAddress(a: string | undefined, b: string): boolean {
@@ -457,19 +440,6 @@ async function withPopups(result: Result, owner: string, before: Set<string>): P
 }
 
 /** What the page asked in a box while the agent acted or waited to (main's browserAgentDialogs.ts), as a note above the page or in the refusal [D781]. */
-function withDialogs(result: Result, answer: unknown): Result {
-  const said = (answer as { dialogs?: { kind: string; message: string; yes?: boolean }[] } | null)?.dialogs;
-  if (!Array.isArray(said) || !said.length) return result;
-  const lines = said.map(({ kind, message, yes }) => {
-    const words = JSON.stringify(message);
-    if (kind === "alert") return `The page showed an alert, answered OK: ${words}.`;
-    if (kind === "prompt") return `The page asked for text and got none: ${words}.`;
-    return yes ? `The page asked to confirm, answered OK: ${words}.` : `The page asked to confirm, answered Cancel, so what it guards wasn't done: ${words}. To answer OK, do it again with --confirm.`;
-  });
-  if (result.result === "failed") return failed([result.message, ...lines].join(" "));
-  return { ...result, note: [result.note, ...lines].filter(Boolean).join(" ") };
-}
-
 /** The user's yes, while the tab is still on the page it was given on: its address, and what it was for, or that it is one for the session. */
 function approvedHere(tab: string, approved: { generation: number; url: string; for?: string[]; covered?: boolean } | undefined): { url: string; for?: string[]; covered?: boolean } | null {
   return approved && approved.generation === agentPage(tab).generation ? approved : null;
@@ -478,19 +448,6 @@ function approvedHere(tab: string, approved: { generation: number; url: string; 
 /** The card's ask, at Ask and Auto, unless the user's yes is for the page the tab is on now. */
 const unapproved = (tab: string, op: Op, sensitive: string, url = browserPage(tab)?.url): Result | null =>
   op.asks && (approvedHere(tab, op.approved)?.url ?? null) !== url ? { result: "needsApproval", tab, url: url ?? "", generation: agentPage(tab).generation, sensitive, what: "" } : null;
-
-const SENSITIVE = ["pay", "send", "delete", "signIn", "credentials", "card", "oneTimeCode", "script", "action"];
-
-function askOf(answer: unknown): { sensitive: string; reasons: string[]; what: string } | null {
-  if (typeof answer !== "object" || !answer || !("ask" in answer)) return null;
-  const ask = answer.ask as { sensitive?: unknown; reasons?: unknown[]; what?: unknown };
-  const sensitive = SENSITIVE.find((each) => each === ask.sensitive);
-  return sensitive ? { sensitive, reasons: SENSITIVE.filter((each) => ask.reasons?.includes(each)), what: String(ask.what ?? "") } : null;
-}
-
-const errorOf = (answer: unknown): string | null => (typeof answer !== "object" || !answer ? "The page didn't answer." : "error" in answer ? String(answer.error) : null);
-
-const urlOf = (answer: unknown): string | null => (typeof answer === "object" && answer && "url" in answer ? String(answer.url) : null);
 
 /** The tab's page, read for the agent. */
 async function page(tab: string, owner: string, driver: string): Promise<Result> {

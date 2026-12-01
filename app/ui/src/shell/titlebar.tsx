@@ -321,7 +321,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
 export function FakeCaption() {
   if ((window.brigadier?.platform !== "win32" && window.brigadier?.platform !== "linux") || !/Mac/.test(navigator.platform)) return null;
   return (
-    <div aria-hidden className="pointer-events-none fixed end-0 top-0 z-50 flex h-[calc(var(--spacing-tab-bar)-1px)] bg-background text-foreground">
+    <div aria-hidden className="pointer-events-none fixed end-0 top-0 z-50 flex h-tab-bar border-b border-transparent bg-background bg-clip-padding text-foreground">
       {[<Minus key="min" />, <span key="max" className="size-3 rounded-xs ring-1 ring-current" />, <X key="close" />].map((glyph) => (
         <span key={glyph.key} className="flex w-11.5 items-center justify-center svg:size-icon-sm">{glyph}</span>
       ))}

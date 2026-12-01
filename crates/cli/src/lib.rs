@@ -355,21 +355,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             Ok(core::applied(&core::session_dir(data, id), &cid, reply))
         }
         "archive" | "restore" | "delete" | "jobs" | "audit" => sessions::run(data, args),
-        // The short title a first message gives its session, for the app's row before Rust's [D186].
         "feedback" => feedback::run(data, args),
-        // A message of no typed words is titled by its files: `--session`'s, or Home's draft's.
-        "title" => {
-            // Its options after the text, which may read as one.
-            let (text, opts) = (arg(args, 1)?, &args[2..]);
-            let mut folders = vec![core::message::home(data)];
-            if let Some(id) = flag(opts, "--session") {
-                core::check_id(id)?;
-                let dir = core::session_dir(data, id);
-                folders.extend([core::message::sent(&dir), core::message::draft(&dir)]);
-            }
-            let title = title::of(text, &parts(opts)?, &folders);
-            Ok(json!({"ok": true, "title": title}))
-        }
+        "title" => rename::title(data, args),
         "level" => control::level(data, args),
         "overnight" => overnight::run(data, args),
         "answer" => control::answer(data, args),

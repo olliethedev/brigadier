@@ -1,6 +1,6 @@
 //! A title rename follows onto a branch only while publication and active turns allow [D1217].
 
-use super::{arg, flag, has, index, sessions, title};
+use super::{arg, flag, has, index, parts, sessions, title};
 use brigadier_core::git::{self, Target, branch, sync};
 use brigadier_core::{self as core, projects, worktrees};
 use serde_json::{Value, json};
@@ -124,4 +124,19 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     core::write_atomic(&spec.dir.join("title"), name.as_bytes())?;
     drop(checkout_lock);
     Ok(json!({"ok": true, "at": index::touched(&spec.dir), "branch": next, "reason": reason}))
+}
+
+/// The short title a first message gives its session, for the app's row before Rust's [D186]. A
+/// message of no typed words is titled by its files: `--session`'s, or Home's draft's.
+pub fn title(data: &Path, args: &[String]) -> io::Result<Value> {
+    // Its options after the text, which may read as one.
+    let (text, opts) = (arg(args, 1)?, &args[2..]);
+    let mut folders = vec![core::message::home(data)];
+    if let Some(id) = flag(opts, "--session") {
+        core::check_id(id)?;
+        let dir = core::session_dir(data, id);
+        folders.extend([core::message::sent(&dir), core::message::draft(&dir)]);
+    }
+    let title = title::of(text, &parts(opts)?, &folders);
+    Ok(json!({"ok": true, "title": title}))
 }
