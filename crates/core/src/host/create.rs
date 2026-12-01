@@ -10,8 +10,9 @@ use std::io;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
-/// The longest a fingerprint's `git add` may take.
-const FINGERPRINT_SECS: u64 = 60;
+/// The longest a fingerprint's `git add` may take: on Windows each changed file it stores is a
+/// new object file, some 5 ms each, so 11k changed files take a minute; a repeat finds them stored [D32].
+const FINGERPRINT_SECS: u64 = 900;
 /// Proposed: the most of a PR's patch the message writer reads.
 const PATCH_CHARS: usize = 20_000;
 

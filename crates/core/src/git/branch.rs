@@ -97,8 +97,14 @@ fn run(
 ) -> io::Result<()> {
     let _held = lock(checkout, true, stop)?;
     command.args(args);
+    // An add stores each changed file, minutes for many on Windows [D32].
+    let secs = if args.first() == Some(&"add") {
+        900
+    } else {
+        60
+    };
     let out =
-        crate::adapters::setup::run_until(&mut command, 60, stop).map_err(io::Error::other)?;
+        crate::adapters::setup::run_until(&mut command, secs, stop).map_err(io::Error::other)?;
     match out.status.success() {
         true => Ok(()),
         false => err(String::from_utf8_lossy(&out.stderr).trim().to_string()),
