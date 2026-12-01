@@ -19,6 +19,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpStream};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -28,6 +29,8 @@ use std::time::{Duration, Instant};
 const WINDOW: u64 = 256 * 1024;
 const PIECE: usize = 32 * 1024;
 const CONNS: usize = 16;
+/// Phone writes a connection may have queued for the site; past it the site isn't reading and the connection ends.
+const QUEUE: usize = 64;
 const CONNECT: Duration = Duration::from_secs(2);
 
 static MADE: AtomicU64 = AtomicU64::new(0);
@@ -42,6 +45,8 @@ struct Conn {
     key: u64,
     tcp: TcpStream,
     flow: Arc<(Mutex<Flow>, Condvar)>,
+    /// To the connection's writer, so a site that stops reading never blocks `STATE`.
+    to: SyncSender<Vec<u8>>,
 }
 
 #[derive(Default)]
@@ -68,9 +73,16 @@ fn listed(cx: &Ctx, owner: &str, port: u16) -> bool {
             .as_str()
             .and_then(|u| u.strip_prefix("http://"))
             .unwrap_or("");
-        let origin = rest.split('/').next().unwrap_or("");
-        origin.rsplit_once(':').and_then(|(_, p)| p.parse().ok()) == Some(port)
+        port_of(rest.split('/').next().unwrap_or("")) == Some(port)
     })
+}
+
+/// An http origin's port; with none (`localhost`, `[::1]`), HTTP's 80.
+fn port_of(origin: &str) -> Option<u16> {
+    match origin.rsplit_once(':') {
+        Some((_, p)) if !p.ends_with(']') => p.parse().ok(),
+        _ => Some(80),
+    }
 }
 
 /// `run ["site", <session>, <port>]`: the port it may have, or why not.
@@ -150,14 +162,26 @@ pub(super) fn op(s: &mut State, id: u32, req: &Value) -> Option<Value> {
             };
             let (key, flow) = (MADE.fetch_add(1, Ordering::SeqCst), Arc::default());
             let from = tcp.try_clone().ok()?;
+            let mut into = tcp.try_clone().ok()?;
             let _ = tcp.set_write_timeout(Some(Duration::from_secs(5)));
+            let (to, queue) = mpsc::sync_channel::<Vec<u8>>(QUEUE);
             let conn = Conn {
                 key,
                 tcp,
                 flow: Arc::clone(&flow),
+                to,
             };
             grant.conns.insert(cid, conn);
             thread::spawn(move || pump(id, cid, key, from, flow));
+            // A failed write shuts the socket, so `pump` reads 0 and ends the connection.
+            thread::spawn(move || {
+                for bytes in queue {
+                    if into.write_all(&bytes).is_err() {
+                        let _ = into.shutdown(Shutdown::Both);
+                        return;
+                    }
+                }
+            });
             let mut answer = shown(s, id);
             answer["ok"] = true.into();
             Some(answer)
@@ -166,7 +190,7 @@ pub(super) fn op(s: &mut State, id: u32, req: &Value) -> Option<Value> {
             let bytes = B64
                 .decode(req["d"].as_str().unwrap_or(""))
                 .unwrap_or_default();
-            let wrote = (grant.conns.get_mut(&cid)).map(|c| c.tcp.write_all(&bytes).is_ok());
+            let wrote = (grant.conns.get(&cid)).map(|c| c.to.try_send(bytes).is_ok());
             if wrote == Some(false) {
                 grant.conns.remove(&cid);
                 let _ = link::reply(s, id, &json!({"tcp": cid, "end": true}));
@@ -246,5 +270,16 @@ fn pump(id: u32, cid: u64, key: u64, mut tcp: TcpStream, flow: Arc<(Mutex<Flow>,
 pub(super) fn off(s: &mut State, device: &str) {
     for stream in s.streams.values_mut().filter(|st| st.device == device) {
         stream.site = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn port_of() {
+        assert_eq!(super::port_of("localhost:5173"), Some(5173));
+        assert_eq!(super::port_of("[::1]:3000"), Some(3000));
+        assert_eq!(super::port_of("localhost"), Some(80));
+        assert_eq!(super::port_of("[::1]"), Some(80));
     }
 }

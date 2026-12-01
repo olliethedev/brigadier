@@ -39,6 +39,7 @@ export function onTcp(frame: Frame) {
   const cid = frame.tcp as number;
   if (frame.end) return void (live.delete(cid), Site.end(cid));
   Site.deliver(cid, frame.z ?? frame.d, frame.z !== undefined);
+  // shortcut: acks on hand-over, not once the web view read it, so a page that stops reading a stream queues it natively; ack on native send completion if that shows up.
   quiet({ op: "tcp_ack", cid, n: frame.n });
 }
 

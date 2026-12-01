@@ -137,6 +137,7 @@ private final class Conn {
 
     private func took(_ data: Data) {
         if step == 3 {
+            // shortcut: swaps the name in every byte, bodies too (a form field holding "brig.test" arrives as "localhost"); parse HTTP headers if a site trips on it.
             proxy.emit("data", ["cid": cid, "b": swap(data, from: Proxy.host, to: "localhost").base64EncodedString()])
             return
         }

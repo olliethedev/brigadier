@@ -1,13 +1,14 @@
 // A session's site, live on the phone [D5, D9, D12, D16]: its Local servers as the desktop's New tab lists them, and
 // the one picked in a web view whose traffic rides the link (src/site/site.ts). No Face ID: the computer's Site
 // preview switch decides [D19, D20]. Plain for now; the phone's redesign restyles it.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ArrowLeft, Globe, Reload, X } from "../../../app/ui/src/icons";
 import Site, { HOST, type Page, SiteView, type SiteViewHandle } from "../../modules/site";
 import { forMac } from "../compose/state";
-import { send } from "../link";
+import { send, streamNow } from "../link";
+import { lists } from "../mac/mac";
 import { refusal } from "../powers/powers";
 import { type Way, wayWords } from "../site/site";
 import { color, space, text, touch } from "../theme";
@@ -51,14 +52,24 @@ export function SitePreview({ id, url, onClose }: { id: string; url: string; onC
   const [way, setWay] = useState<Way | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState<Page | null>(null);
+  // A new stream holds no grant: ask again on each one, and reload the page once it's back.
+  const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? streamNow() : -1));
+  const opened = useRef(false);
   useEffect(() => {
-    void run(["site", id, at.port || "80"]).then((reply) => (reply.ok ? setWay(reply as unknown as Way) : setError(refusal(reply))));
+    if (conn < 0) return;
+    setError(null);
+    void run(["site", id, at.port || "80"]).then((reply) => {
+      if (!reply.ok) return setError(refusal(reply));
+      setWay(reply as unknown as Way);
+      if (opened.current) void view.current?.reload();
+      opened.current = true;
+    });
     return () => {
       try {
         send({ op: "site_stop" });
       } catch {}
     };
-  }, [id, url]);
+  }, [id, url, conn]);
   const shownUrl = (page?.url || "").replace(`//${HOST}`, "//localhost") || url;
   return (
     <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
@@ -80,7 +91,7 @@ export function SitePreview({ id, url, onClose }: { id: string; url: string; onC
         </View>
         <View style={styles.web}>
           {way && <SiteView ref={view} style={StyleSheet.absoluteFill} session={id} url={`http://${HOST}:${at.port || "80"}${at.pathname}${at.search}`} onPage={(e) => setPage(e.nativeEvent)} />}
-          {!way && !error && <Text style={styles.over}>Opening…</Text>}
+          {!error && (!way || conn < 0) && <Text style={styles.over}>{way ? "Reconnecting…" : "Opening…"}</Text>}
           {(error || page?.error) && (
             <View style={styles.over}>
               <ErrorLine error={error ?? page?.error ?? null} />
