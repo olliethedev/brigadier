@@ -17,8 +17,11 @@ import { OrderList } from "./routing-order";
 export const REVIEW_JOB = "Review";
 /** The job image work runs on: only models that make images, never renamed or deleted [D298]. */
 const IMAGES_JOB = "Images";
+/** The default jobs besides Review and Images, as Rust seeds them: each keeps its name too. */
+const DEFAULT_JOBS = ["Write code", "Look into the codebase", "Research the web", "Plan and orchestrate", "Quick actions"];
 /** Why a fixed job keeps its name. */
 const FIXED: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(DEFAULT_JOBS.map((name) => [name, "This is one of the default jobs, so it can't be renamed or deleted."])),
   [REVIEW_JOB]: "Adversarial review runs on this job by its name, so it can't be renamed or deleted.",
   [IMAGES_JOB]: "Image work runs on this job by its name, so it can't be renamed or deleted. Only models that make images can be added.",
 };
@@ -272,7 +275,7 @@ function JobBlock({ job, setting, runs, editing, onEdit, offer, children }: { jo
 
 /**
  * The editor, in the block over its order: Name and "Use this for", nothing else [D384, D387]. A field saves as it's
- * left or on Enter (`onCommit`); a new job's on Add job or Enter. Review's and Images' names can't change, and say why.
+ * left or on Enter (`onCommit`); a new job's on Add job or Enter. A default job's name can't change, and says why.
  * `typed` opens it on what was typed, not yet saved.
  */
 function JobEditor({

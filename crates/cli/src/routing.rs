@@ -280,7 +280,7 @@ fn checked(groups: &[Value], v: &Value, now: &Value, saved: &Value) -> Result<Va
         _ => json!({}),
     };
     if let Some(list) = v["jobs"].as_array() {
-        let list = jobs::limits(list)?;
+        let list = jobs::limits(list, now["jobs"].as_array().map_or(&[], Vec::as_slice))?;
         if let Some(why) = (list.iter())
             .flat_map(|j| j["entries"].as_array().cloned().unwrap_or_default())
             .filter(|e| !kept(e))

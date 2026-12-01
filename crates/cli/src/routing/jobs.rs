@@ -185,9 +185,9 @@ pub(super) fn refusal(jobs: &[Value]) -> String {
     )
 }
 
-/// A new list's own checks: its limits, and Review and Images kept [D388 Q14, D385, D298]. Its
-/// entries are checked with the rules, by the caller.
-pub(super) fn limits(jobs: &[Value]) -> Result<Vec<Value>, String> {
+/// A new list's own checks: its limits, and Review, Images and the table's `now` default jobs kept
+/// [D388 Q14, D385, D298]. Its entries are checked with the rules, by the caller.
+pub(super) fn limits(jobs: &[Value], now: &[Value]) -> Result<Vec<Value>, String> {
     if jobs.iter().filter(|j| j["name"] != IMAGES).count() > MOST {
         return Err(format!("You can have up to {MOST} jobs."));
     }
@@ -226,6 +226,15 @@ pub(super) fn limits(jobs: &[Value]) -> Result<Vec<Value>, String> {
     if !out.iter().any(|j| j["name"] == IMAGES) {
         return Err(format!(
             "The {IMAGES} job stays: image work runs on it. You can reorder and change its models, not rename or delete it."
+        ));
+    }
+    // A default job the table has keeps its name; one a saved list lacks already stays gone.
+    let gone = (SEEDED.iter().filter_map(|(name, _)| named(now, name)))
+        .map(|j| str_of(j, "name"))
+        .find(|name| !out.iter().any(|j| j["name"] == *name));
+    if let Some(name) = gone {
+        return Err(format!(
+            "The {name} job stays: it's one of the default jobs. You can reorder it and change its line and models, not rename or delete it."
         ));
     }
     Ok(out)
