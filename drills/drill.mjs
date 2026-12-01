@@ -3040,9 +3040,10 @@ async function asksUpgrade() {
 const [drill, arg] = process.argv.slice(2)
 if (!BIN) throw new Error('set BIN to a folder with the brigadier binaries')
 fs.mkdirSync(ROOT, { recursive: true })
-// The drills that replace binaries do it in a copy of their own: BIN may be a live install's.
+// The drills that replace binaries do it in a copy of their own: BIN may be a live install's, or
+// `${ROOT}/bin` itself.
 if (['killloop', 'hang'].includes(drill)) {
-  const own = make(`${ROOT}/bin`)
+  const own = make(`${ROOT}/drill-bin`)
   for (const f of fs.readdirSync(BIN)) if (/^brigadier[\w-]*(\.exe)?$/.test(f)) fs.copyFileSync(`${BIN}/${f}`, `${own}/${f}`)
   BIN = own
 }
