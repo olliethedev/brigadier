@@ -129,6 +129,16 @@ function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; ta
   return <div ref={box} className="size-full" />;
 }
 
+/**
+ * A one-file variant's page, `mockup://` (M5): a sandboxed frame in the tab's own page, never same-origin, so it has an
+ * opaque origin and no network (main's CSP); it zooms and pans with the canvas. Nothing it posts is taken: its pins
+ * are the tab's own, as a served page's are [mockup-rebuild D14].
+ */
+function OneFilePage({ url, label, onLoad }: { url: string; label: string; onLoad: (load: Load | null) => void }) {
+  useEffect(() => onLoad("loading"), []);
+  return <iframe src={url} sandbox="allow-scripts" title={label} className="size-full border-0 bg-background" onLoad={() => onLoad(null)} />;
+}
+
 /** A mockup's tab of `owner`'s tabs, on its worker's mockup. */
 export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
   const worker = tab.target ?? "";
@@ -243,7 +253,9 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
       active={active}
       loads={loads}
       actions={actions}
-      page={(key, url, zoom, n = 0) => (
+      page={(key, url, zoom, n = 0) => url.startsWith("mockup:") ? (
+        <OneFilePage key={`${key}-${url}-${tries[key] ?? 0}`} url={url} label={`Variant ${key}`} onLoad={(load) => (loaded(key)(load), frameState(key, n, load))} />
+      ) : (
         <LivePage key={`${key}-${url}-${tries[key] ?? 0}`} owner={owner} tab={tab.id} url={url} zoom={zoom} active={active} onLoad={(load, error) => (loaded(key)(load), frameState(key, n, load, error))} />
       )}
       />

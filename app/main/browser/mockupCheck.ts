@@ -1,4 +1,7 @@
-import { BrowserWindow, session } from "electron";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+import { BrowserWindow, net, protocol, session } from "electron";
 
 import { handleFromApp } from "./appPage";
 
@@ -34,12 +37,13 @@ function checkSession() {
 let made: Electron.Session | null = null;
 
 async function check(url: string): Promise<Checked> {
-  if (!/^https?:\/\//i.test(url)) return { ok: false, errors: [`not a web address: ${url}`], png: null };
+  if (!/^(https?:\/\/|mockup:)/i.test(url)) return { ok: false, errors: [`not a web address: ${url}`], png: null };
   made ??= checkSession();
   const page = new BrowserWindow({ show: false, width: 1280, height: 800, webPreferences: { offscreen: true, sandbox: true, partition: PARTITION, contextIsolation: true, nodeIntegration: false } });
   const contents = page.webContents;
   const errors: string[] = [];
   heard.set(contents.id, errors);
+  contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
   contents.setWindowOpenHandler(() => ({ action: "deny" }));
   contents.on("will-navigate", (event) => event.preventDefault());
   contents.on("console-message", ({ level, message, sourceId, lineNumber }) => {
@@ -66,4 +70,24 @@ async function check(url: string): Promise<Checked> {
 
 export function installMockupCheck(): void {
   handleFromApp("brigadier:mockup-check", (_event, url: string) => check(String(url)));
+}
+
+/**
+ * A one-file variant's page, `mockup://<wid>/<round>/<letter>`: Brigadier's copy at `sessions/<wid>/mockup/<round>-<letter>.html`,
+ * never on the app's origin, with Brigadier's CSP whatever the file says: no network, an opaque origin [mockup-rebuild D14].
+ * On the app's session for the tab's sandboxed frame, and on the check's partition for Brigadier's own check (M5).
+ */
+export function serveMockupPages(dataDir: string): void {
+  const handler = async (request: Request): Promise<Response> => {
+    const url = new URL(request.url);
+    const [, round = "", letter = ""] = url.pathname.split("/");
+    if (!/^[a-z0-9_][a-z0-9_-]{0,127}$/.test(url.host) || !/^[1-9]\d{0,3}$/.test(round) || !/^[A-Z]$/.test(letter)) return new Response(null, { status: 404 });
+    const fetched = await net.fetch(pathToFileURL(path.join(dataDir, "sessions", url.host, "mockup", `${round}-${letter}.html`)).toString()).catch(() => null);
+    if (!fetched?.ok) return new Response(null, { status: 404 });
+    const headers = new Headers({ "Content-Type": "text/html; charset=utf-8", "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" });
+    headers.set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; sandbox allow-scripts");
+    return new Response(fetched.body, { status: 200, headers });
+  };
+  protocol.handle("mockup", handler);
+  session.fromPartition(PARTITION).protocol.handle("mockup", handler);
 }
