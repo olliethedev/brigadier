@@ -359,13 +359,15 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "feedback" => feedback::run(data, args),
         // A message of no typed words is titled by its files: `--session`'s, or Home's draft's.
         "title" => {
+            // Its options after the text, which may read as one.
+            let (text, opts) = (arg(args, 1)?, &args[2..]);
             let mut folders = vec![core::message::home(data)];
-            if let Some(id) = flag(args, "--session") {
+            if let Some(id) = flag(opts, "--session") {
                 core::check_id(id)?;
                 let dir = core::session_dir(data, id);
                 folders.extend([core::message::sent(&dir), core::message::draft(&dir)]);
             }
-            let title = title::of(arg(args, 1)?, &parts(args)?, &folders);
+            let title = title::of(text, &parts(opts)?, &folders);
             Ok(json!({"ok": true, "title": title}))
         }
         "level" => control::level(data, args),

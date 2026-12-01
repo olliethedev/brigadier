@@ -54,25 +54,30 @@ pub fn from(text: &str) -> String {
 }
 
 /// The title of a session whose first message is `text` with its draft `parts`: its words', else,
-/// with none typed, what it carries: a paste's words, its first file's name, else its images
-/// ("Image", "3 images"). Its files are looked for in `folders` (`attachments/`, a draft's).
+/// with none typed, what it carries: a paste's words, its chips' labels, its first file's name,
+/// else its images ("Image", "3 images"). Its files are looked for in `folders` in turn
+/// (`attachments/`, a draft's), so one moved between them while read is still found.
 pub fn of(text: &str, parts: &Value, folders: &[PathBuf]) -> String {
     let title = from(text);
-    if !title.is_empty() {
+    let chips = parts["parts"].as_array().map_or(&[][..], Vec::as_slice);
+    let typed: String = chips.iter().filter_map(Value::as_str).collect();
+    if !title.is_empty() && (!parts["parts"].is_array() || !from(&typed).is_empty()) {
         return title;
     }
-    let file = |id: &str| folders.iter().find_map(|f| message::file_in(f, id));
-    let chips = parts["parts"].as_array().map_or(&[][..], Vec::as_slice);
+    let read =
+        |id: &str| (folders.iter()).find_map(|f| fs::read_to_string(message::file_in(f, id)?).ok());
     let pasted = (chips.iter().filter(|p| p["kind"] == "paste"))
-        .filter_map(|p| fs::read_to_string(file(p["attachmentId"].as_str()?)?).ok())
+        .filter_map(|p| read(p["attachmentId"].as_str()?))
         .map(|words| from(&words))
         .find(|title| !title.is_empty());
     let tile = (parts["attachmentIds"].as_array().into_iter().flatten())
         .filter_map(Value::as_str)
-        .find_map(file);
+        .find_map(|id| folders.iter().find_map(|f| message::file_in(f, id)));
     let images = chips.iter().filter(|p| p["kind"] == "image").count();
     match (pasted, tile, images) {
         (Some(title), _, _) => title,
+        // A mention's or command's label.
+        _ if !title.is_empty() => title,
         (_, Some(path), _) => path
             .file_name()
             .unwrap_or_default()

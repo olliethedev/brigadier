@@ -47,7 +47,9 @@ export function sideState() {
   /** Asks Rust to start it, or to carry on with what its logs already hold for it. */
   function start(run: Runner, entry: Pending): void {
     put(entry.id, { asking: true, unknown: false, error: undefined });
-    if (!entry.title) void run(["title", entry.text]).then((reply) => reply.ok && put(entry.id, { title: reply.title }));
+    // With no words typed, titled by its files, still the source's until Rust copies them.
+    const parts = entry.parts ? ["--parts", entry.parts, "--session", entry.source] : [];
+    if (!entry.title) void run(["title", entry.text, ...parts]).then((reply) => reply.ok && put(entry.id, { title: reply.title }));
     void run(sideArgs(entry)).then((reply) => {
       if (!get(entry.id)) return;
       if (reply.error === "disconnected") return put(entry.id, { asking: false, unknown: true });

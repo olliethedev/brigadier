@@ -97,7 +97,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     // PROPOSED: a message that reached the target's log counts as started; its own row shows the rest.
     let result = match failed.filter(|_| !accepted()) {
         None => json!({"event": "side", "phase": "done", "session": target, "ok": true,
-            "base": core::worktrees::base(&dir), "title": title::from(&text)}),
+            "base": core::worktrees::base(&dir),
+            "title": title::of(&text, &parts, &[core::message::sent(&dir)])}),
         Some(error) => {
             // A failed start takes its session away; what delete couldn't remove is said [D35].
             let mut left = vec![];
