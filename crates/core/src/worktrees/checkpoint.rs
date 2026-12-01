@@ -2,8 +2,56 @@
 //! to its branch.
 
 use super::{Owned, branch, err, git, inner};
-use std::io;
+use brigadier_frames::procs;
 use std::path::Path;
+use std::time::{Duration, SystemTime};
+use std::{fs, io, thread};
+
+/// The longest a checkpoint's `git add` may take: on Windows each changed file it stores is a new
+/// object file, some 5 ms each, so 30k changed files take minutes [D32].
+const ADD_SECS: u64 = 900;
+
+/// How long a worktree's git may take: an add `ADD_SECS`, any other `GIT_SECS`.
+pub(super) fn secs(args: &[&str]) -> u64 {
+    match args.first() {
+        Some(&"add") => ADD_SECS,
+        _ => super::GIT_SECS,
+    }
+}
+
+/// Waits out the git a daemon killed mid-checkpoint left at work in `dir`'s worktree, so the
+/// archive it cut short goes on rather than failing on its index lock [D32]. A git alive that
+/// started before the lock with `-C` into this worktree (ours, see `command`) may hold it; with
+/// none, the lock is a killed one's, and goes. One held past `ADD_SECS` is left to fail the checkpoint.
+pub fn index_settled(dir: &Path) {
+    let Some((lock, path)) = (super::read(dir).ok().flatten())
+        .and_then(|o| Some((Path::new(&o.admin?).join("index.lock"), o.path?)))
+    else {
+        return;
+    };
+    let ours = |argv: Vec<String>| {
+        (argv.windows(2)).any(|w| w[0] == "-C" && Path::new(&w[1]).starts_with(&path))
+    };
+    let holds = |p: &procs::Proc, age: Duration| {
+        let git =
+            procs::exe(p.pid).is_some_and(|e| procs::program_name(&e.to_string_lossy()) == "git");
+        // A second's slack for the clocks the two times come from.
+        git && procs::age_us(p.start_us) + 1_000_000 >= age.as_micros() as u64
+            && procs::args(p.pid).is_some_and(|(argv, _)| ours(argv))
+    };
+    for _ in 0..ADD_SECS {
+        let Some(age) = (fs::metadata(&lock).and_then(|m| m.modified()).ok())
+            .and_then(|m| SystemTime::now().duration_since(m).ok())
+        else {
+            return;
+        };
+        if !procs::all().iter().any(|p| holds(p, age)) {
+            let _ = fs::remove_file(&lock);
+            return;
+        }
+        thread::sleep(Duration::from_secs(1));
+    }
+}
 
 /// Commits what changed in `path`, `owned`'s worktree; on another branch or none, nothing, and why
 /// if it has changes or commits on no branch. Clean there, it has nothing to keep: its commits stay.

@@ -127,5 +127,5 @@ fn advance<'a>(held: &'a mut Option<Saved>, dir: &Path) -> io::Result<&'a mut Sa
 }
 
 fn archived(dir: &Path) -> bool {
-    session::lifecycle(dir).0.is_some()
+    session::lifecycle(dir).0.is_some() || session::archiving(dir)
 }

@@ -7,7 +7,7 @@ import { failure, type Runner } from "./run";
 import { named as listed } from "../words";
 
 /** What a change touches on its row: the desktop's rows carry labels too. */
-type Marked = Pick<Row, "id" | "title" | "pinned" | "archived" | "touched"> & { labels?: string[] };
+type Marked = Pick<Row, "id" | "title" | "pinned" | "archived" | "touched" | "archiveFailed"> & { labels?: string[] };
 type Change = { pinned?: number | null; title?: string; archived?: number | null; label?: { name: string; on: boolean } };
 type Action = { args: string[]; change: Change; failed: string; sent?: boolean; at?: number };
 
@@ -19,6 +19,9 @@ type Action = { args: string[]; change: Change; failed: string; sent?: boolean; 
 export function sessionActions(run: Runner, tell: (words: string, error: boolean) => void) {
   const queues = store(new Map<string, Action[]>());
   let rows = new Map<string, Marked>();
+  // Each archive failure told once; those already there at the first rows were before this app [D32].
+  const told = new Set<string>();
+  let seeded = false;
   const emit = () => queues.set(new Map(queues.get()));
 
   function sendFirst(id: string): void {
@@ -72,7 +75,17 @@ export function sessionActions(run: Runner, tell: (words: string, error: boolean
     seen: (id: string, finished: number) => queue(id, ["seen", id, String(finished)], {}, ""),
     /** Rust's rows came: what each action waits for. */
     caught(list: Marked[] | undefined) {
+      const first = !seeded && list !== undefined;
+      seeded ||= list !== undefined;
       rows = new Map(list?.map((row) => [row.id, row]));
+      for (const row of list ?? []) {
+        const failed = row.archiveFailed;
+        if (!failed || told.has(`${row.id} ${failed.at}`)) continue;
+        told.add(`${row.id} ${failed.at}`);
+        if (first) continue;
+        if (failed.error) tell(`Couldn't archive ${named(row)}: ${failed.error}`, true);
+        else if (failed.warning) tell(failed.warning, false);
+      }
       for (const id of queues.get().keys()) settle(id);
     },
   };
@@ -97,6 +110,8 @@ export function laidOver<R extends Marked>(list: R[] | undefined, pending: Map<s
 /** Archived, or a delete that left something: among the archived, not the live rows [D35]. */
 export const closed = (row: Pick<Row, "archived" | "lifecycle">) => Boolean(row.archived) || row.lifecycle?.op === "delete";
 /** The docked Archived section's rows: the closed ones, the latest archived first [D198]. */
+/** An archived row whose work is being kept and worktree freed behind it [D32]. */
+export const ARCHIVING = "Archiving: keeping its work and freeing its worktree…";
 export const archivedOf = <T extends Pick<Row, "archived" | "lifecycle">>(rows: T[]) => rows.filter(closed).sort((a, b) => (b.archived ?? 0) - (a.archived ?? 0));
 /** A delete under way: hidden; one that left something comes back among the archived with what stayed. */
 export const deleting = (row: Pick<Row, "lifecycle">) => row.lifecycle?.op === "delete" && !row.lifecycle.left;

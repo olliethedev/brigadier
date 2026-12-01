@@ -6,12 +6,13 @@ use super::{stop, unarchived};
 use crate::workers;
 use brigadier_core::{self as core, session, session::Guard};
 use brigadier_frames::procs;
-use serde_json::Value;
-use std::collections::HashMap;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 
@@ -126,7 +127,8 @@ pub(super) fn restore(data: &Path, spec: &core::Spec) -> io::Result<Vec<String>>
     while let Some(id) = under.pop() {
         for r in workers::records(data, &id) {
             let dir = core::session_dir(data, &r.wid);
-            let archived = session::lifecycle(&dir).0.is_some();
+            // One still archiving is called off as its chat is [D32].
+            let archived = session::lifecycle(&dir).0.is_some() || session::archiving(&dir);
             // One archived by itself before stays, and what went with that.
             if archived && !session::went_with(&dir) {
                 continue;
@@ -197,7 +199,7 @@ fn again(data: &Path, id: &str) {
 /// went with them, left.
 pub fn sweep(data: &Path) {
     let cut = || {
-        session::cut(data, |id| match lead(data, id) {
+        session::cut(data, since(), |id| match lead(data, id) {
             Some(_) => stop_idle(data, id),
             None => stop(data, id, "archive"),
         })
@@ -231,5 +233,80 @@ pub fn sweep(data: &Path) {
             }
             _ => again(data, &id),
         }
+    }
+}
+
+/// When this process started (ms): an archive begun before is the start's sweep's to finish, one
+/// begun since `archives`' [D32].
+fn since() -> u64 {
+    static AT: OnceLock<u64> = OnceLock::new();
+    let me = || procs::info(std::process::id() as i32).map(|p| procs::wall_us(p.start_us) / 1000);
+    *AT.get_or_init(|| me().unwrap_or(0))
+}
+
+/// The daemon's pass: each archive begun since its start has its work kept and folder freed off
+/// the loop, one at a time, as its begin left it [D32]. Each is tried once; one that fails tells
+/// why on its row and is tried again at the next start, or when it's archived again.
+pub fn archives(data: &Path, rows: &BTreeMap<String, Value>) {
+    static TRIED: Mutex<Option<HashSet<(String, u64)>>> = Mutex::new(None);
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    let at = |row: &Value| {
+        (row["lifecycle"]["op"] == "archive")
+            .then(|| row["lifecycle"]["at"].as_u64())
+            .flatten()
+    };
+    let mut tried = TRIED.lock().unwrap();
+    let tried = tried.get_or_insert_with(HashSet::new);
+    let mut due: Vec<(String, u64)> = (rows.iter())
+        .filter_map(|(id, row)| {
+            at(row)
+                .filter(|at| *at >= since())
+                .map(|at| (id.clone(), at))
+        })
+        .filter(|key| !tried.contains(key))
+        .collect();
+    if due.is_empty() || BUSY.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    // A chat before its workers, as one archive of them all went before [D32].
+    due.sort_by_cached_key(|(id, _)| {
+        std::iter::successors(Some(id.clone()), |at| {
+            workers::link(data, at).map(|l| l.parent)
+        })
+        .count()
+    });
+    tried.extend(due.iter().cloned());
+    let data = data.to_path_buf();
+    thread::spawn(move || {
+        for (id, _) in due {
+            finish(&data, &id);
+        }
+        BUSY.store(false, Ordering::SeqCst);
+    });
+}
+
+/// An archive's second half, under its family's lock: a restore or delete since leaves it be. Its
+/// work is kept and its folder freed, then its finished workers go as it did; what failed is
+/// written for its toast [D32].
+fn finish(data: &Path, id: &str) {
+    let done = workers::family_lock(data, id).and_then(|_family| {
+        let spec = core::load(data, id)?;
+        if !session::archiving(&spec.dir) {
+            return Ok(vec![]);
+        }
+        session::finish(&spec)?;
+        Ok(archive(data, id, true))
+    });
+    let mut told = match done {
+        Ok(stayed) if stayed.is_empty() => return,
+        Ok(stayed) => {
+            json!({"warning": format!("Archived, but not its workers: {}", stayed.join("; "))})
+        }
+        Err(e) => json!({"error": e.to_string()}),
+    };
+    told["at"] = brigadier_frames::log::now_ms().into();
+    let dir = core::session_dir(data, id);
+    if let Err(e) = core::write_atomic(&dir.join(session::FAILED), told.to_string().as_bytes()) {
+        eprintln!("brigadierd: archive of {id}: {e}");
     }
 }

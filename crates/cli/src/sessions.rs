@@ -50,15 +50,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     .map(String::from)
                     .collect()
             });
-            let mut stayed = vec![];
+            // Each shows archived now; the daemon keeps its work and frees its folder after [D32].
             for (id, spec) in specs {
-                stayed.extend(archive(data, id, &spec, false, named.clone())?);
-            }
-            // All are archived, so it answers ok; a worker that couldn't go with them is named.
-            if !stayed.is_empty() {
-                let stayed = stayed.join("; ");
-                return Ok(json!({"ok": true, "at": index::touched(&spec.dir),
-                    "warning": format!("Archived, but not its workers: {stayed}")}));
+                archive(data, id, &spec, false, named.clone())?;
             }
         }
         // A worker's is its chat's: it went with that, and comes back with it.
@@ -189,16 +183,16 @@ fn unarchived(dir: &Path) -> bool {
     dir.join("session.json").exists() && matches!(session::lifecycle(dir), (None, Value::Null))
 }
 
-/// One session's archive: what a rewind or Replace all cut short settles first, its host stops,
-/// then core archives it. `with`: a chat's worker going with it. Archived, its workers that
-/// couldn't go with it.
+/// One session's archive, its first half: what a rewind or Replace all cut short settles first,
+/// its host stops, then core marks it archived; `freed::finish` does the rest off the caller's
+/// way [D32]. `with`: a chat's worker going with it.
 fn archive(
     data: &Path,
     id: &str,
     spec: &core::Spec,
     with: bool,
     named: Option<Vec<String>>,
-) -> io::Result<Vec<String>> {
+) -> io::Result<()> {
     crate::overnight::archived(data, id)?;
     let _family = workers::family_lock(data, id)?;
     freed::name(data, id, named)?;
@@ -206,16 +200,16 @@ fn archive(
     // Before its stop: one refused leaves its agent and terminals as they were.
     crate::rewind::settled(data, spec)
         .and_then(|()| core::git::recover::settled(data, id))
-        .and_then(|()| session::archive(spec, with, Guard::Named, || stop(data, id, "archive")))?;
-    // Its finished workers go too; one at work keeps its own, and goes when it finishes.
-    let stayed = freed::archive(data, id, true);
+        .and_then(|()| {
+            session::begin_archive(spec, with, Guard::Named, || stop(data, id, "archive"))
+        })?;
     // Its tab groups go, its own and a worker's in its parent's row: the tabs stay the user's [D901 D909].
     let parent = crate::workers::link(data, id).map(|l| l.parent);
     for owner in [Some(id.to_string()), parent].into_iter().flatten() {
         let args = ["tabs", &owner, "ungroup", id].map(String::from);
         crate::tabs::run(data, &args)?;
     }
-    Ok(stayed)
+    Ok(())
 }
 
 /// Nothing is ended before its host is reached or proven gone, so one that runs but can't be

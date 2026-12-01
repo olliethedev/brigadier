@@ -24,7 +24,7 @@ pub use litter::{
     FREED, built, built_in, free_finished, left, may_take, own, reuse_built, tidy, unbuild, unbuilt,
 };
 pub(crate) use litter::{guarded, picks, takes};
-pub use sweep::{cut, sweep};
+pub use sweep::{archiving, cut, finish, sweep};
 pub use worktrees::lost::Guard;
 
 /// The operation under way (`op`: archive, restore or delete), the delete's branch choice, and
@@ -34,6 +34,8 @@ const INTENT: &str = "lifecycle.json";
 const ARCHIVED: &str = "archived";
 /// A chat's worker archived with it: the chat's restore brings back only these.
 const WITH: &str = "archived-with";
+/// Why the last archive's second half failed (`at`, `error`) or left workers (`warning`), for its toast [D32].
+pub const FAILED: &str = "archive-failed.json";
 
 /// What says a worktree's setup ran: without them it runs again before the next turn [D263].
 const SETUP: [&str; 6] = crate::worktrees::SCRIPT_FILES;
@@ -55,7 +57,7 @@ fn clear(dir: &Path, name: &str) -> io::Result<()> {
 
 /// Whether it was archived with its chat, and is still.
 pub fn went_with(dir: &Path) -> bool {
-    dir.join(WITH).exists() && dir.join(ARCHIVED).exists()
+    dir.join(WITH).exists() && (dir.join(ARCHIVED).exists() || archiving(dir))
 }
 
 /// When it was archived, and the operation recorded on it: what its row shows.
@@ -113,8 +115,29 @@ pub fn archive(
     guard: Guard,
     stop: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
+    begin_archive(spec, with, guard, stop)?;
+    finish(spec)
+}
+
+/// An archive's first half [D32]: recorded, marked archived and its host stopped, so it shows
+/// archived at once and takes no turn; `finish` keeps its work and frees its folder after.
+pub fn begin_archive(
+    spec: &Spec,
+    with: bool,
+    guard: Guard,
+    stop: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
     let _one = worktrees::lock(&spec.dir)?;
     if spec.dir.join(ARCHIVED).exists() {
+        return Ok(());
+    }
+    // One that failed part-way, its folder half gone, is tried again: a new `at` is the daemon's cue.
+    if archiving(&spec.dir) {
+        if spec.dir.join(FAILED).exists() {
+            let at = json!({"op": "archive", "guard": guard, "at": now_ms()});
+            record(&spec.dir, &at)?;
+            clear(&spec.dir, FAILED)?;
+        }
         return Ok(());
     }
     // Set or cleared first: one left by an archive that failed never counts once archived alone.
@@ -122,17 +145,26 @@ pub fn archive(
         true => write_atomic(&spec.dir.join(WITH), b"")?,
         false => clear(&spec.dir, WITH)?,
     }
-    record(&spec.dir, &json!({"op": "archive", "guard": guard}))?;
-    stopped(spec, stop)
+    clear(&spec.dir, FAILED)?;
+    // `at`: its row shows it archived since; the daemon that ran then finishes it, else the next start.
+    // `archived` itself is written once it's done, so no sharer or worker counts it gone before.
+    record(
+        &spec.dir,
+        &json!({"op": "archive", "guard": guard, "at": now_ms()}),
+    )?;
+    stop().or_else(|e| unbegun(&spec.dir, e))
+}
+
+/// An archive that couldn't go on with nothing gone: the session is as it was.
+fn unbegun(dir: &Path, e: io::Error) -> io::Result<()> {
+    clear(dir, INTENT)?;
+    Err(e)
 }
 
 /// The archive recorded, from its stop on.
 fn stopped(spec: &Spec, stop: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
     // A host that won't exit may still be working in the worktree: nothing goes, nothing is left to finish.
-    if let Err(e) = stop() {
-        clear(&spec.dir, INTENT)?;
-        return Err(e);
-    }
+    stop().or_else(|e| unbegun(&spec.dir, e))?;
     finish_archive(spec)
 }
 
@@ -177,8 +209,14 @@ fn finish_archive(spec: &Spec) -> io::Result<()> {
             worktrees::checkpoint(rec)
         })
     };
+    // Git a daemon killed mid-checkpoint left at work there ends first [D32].
+    let settled = || {
+        (holder.iter().chain(claims.iter().map(|(_, rec)| rec)))
+            .for_each(|rec| worktrees::checkpoint::index_settled(rec))
+    };
     // A process the session didn't start keeps running where the folder was: the user confirmed it [D47].
     let freed = crate::background::end_left(dir)
+        .map(|()| settled())
         .and_then(|()| kept())
         .and_then(|()| holder.as_deref().map_or(Ok(()), worktrees::free_anyway))
         .and_then(|()| {
@@ -200,12 +238,8 @@ fn finish_archive(spec: &Spec) -> io::Result<()> {
             clear(dir, INTENT)
         }
         // Nothing went yet: the session stays as it was. Half gone: the next start finishes it.
-        Err(e) => {
-            if !went && holder.as_deref().is_none_or(worktrees::present) {
-                clear(dir, INTENT)?;
-            }
-            Err(e)
-        }
+        Err(e) if !went && holder.as_deref().is_none_or(worktrees::present) => unbegun(dir, e),
+        Err(e) => Err(e),
     }
 }
 
@@ -233,7 +267,8 @@ fn restore_claims(dir: &Path, picks: &[String]) -> io::Result<()> {
 /// Brings an archived session back: its worktree again on its branch, with its files to copy.
 pub fn restore(data: &Path, spec: &Spec) -> io::Result<()> {
     let _one = worktrees::lock(&spec.dir)?;
-    if !spec.dir.join(ARCHIVED).exists() {
+    // One still archiving is called off: its folder, in place or half gone, comes back the same way [D32].
+    if !spec.dir.join(ARCHIVED).exists() && !archiving(&spec.dir) {
         return Ok(());
     }
     record(&spec.dir, &json!({"op": "restore"}))?;
@@ -241,6 +276,8 @@ pub fn restore(data: &Path, spec: &Spec) -> io::Result<()> {
     let (others, _held) = sharers(spec)?;
     let holder = holder(spec, &others);
     let was = worktrees::present(&holder);
+    // An archive cut short may have left a killed git's lock in the folder [D32].
+    worktrees::checkpoint::index_settled(&holder);
     let project = spec
         .project
         .as_deref()

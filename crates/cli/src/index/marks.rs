@@ -20,6 +20,8 @@ pub(super) struct Marks {
     /// When it was archived, and an archive, restore or delete under way or left unfinished [D180].
     pub(super) archived: Option<u64>,
     pub(super) lifecycle: Value,
+    /// Why its archive's second half failed or left workers, for its toast [D32].
+    pub(super) archive_failed: Value,
     /// The follow-up queue (`queue.json`), null when empty.
     pub(super) queue: Value,
     /// Its PRs as the last reads kept them (`prs.json`, its claims' too), and the sidebar chip they make [D1018].
@@ -33,6 +35,9 @@ impl Marks {
         let text = |name: &str| fs::read_to_string(dir.join(name)).ok();
         let ms = |name: &str| text(name).and_then(|s| s.trim().parse().ok());
         let (archived, lifecycle) = core::session::lifecycle(dir);
+        // An archive begun shows from its start, while the daemon finishes it [D32].
+        let begun = (lifecycle["op"] == "archive").then(|| lifecycle["at"].as_u64());
+        let archived = archived.or(begun.flatten());
         let prs = core::host::listed(dir);
         Marks {
             at,
@@ -45,6 +50,9 @@ impl Marks {
             news: ms("news").unwrap_or(0),
             archived,
             lifecycle,
+            archive_failed: text(core::session::FAILED)
+                .and_then(|t| serde_json::from_str(&t).ok())
+                .unwrap_or_default(),
             queue: crate::workers::held(dir, crate::queue::row(dir)),
             pr: core::host::chip(dir, &prs),
             prs,

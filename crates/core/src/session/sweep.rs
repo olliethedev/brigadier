@@ -1,7 +1,8 @@
 //! The daemon's start: an archive, restore or delete cut short finishes or rolls back.
 
 use super::{
-    ARCHIVED, Guard, INTENT, clear, delete, holder, intent, shared_claim, sharers, stopped,
+    ARCHIVED, Guard, INTENT, clear, delete, finish_archive, holder, intent, shared_claim, sharers,
+    stopped,
 };
 use crate::{Spec, data_of, ids, session_dir, worktrees};
 use std::io;
@@ -33,6 +34,20 @@ fn undo_restore(spec: &Spec) -> io::Result<()> {
         })
 }
 
+/// Whether an archive is begun and not yet finished, nor cancelled by a restore or a delete.
+pub fn archiving(dir: &Path) -> bool {
+    intent(dir).is_some_and(|i| i["op"] == "archive")
+}
+
+/// An archive's second half, under its lock: one begun and still recorded finishes [D32].
+pub fn finish(spec: &Spec) -> io::Result<()> {
+    let _one = worktrees::lock(&spec.dir)?;
+    match archiving(&spec.dir) {
+        true => finish_archive(spec),
+        false => Ok(()),
+    }
+}
+
 /// At the daemon's start, after `worktrees::sweep`'s own: a delete cut short runs again with the choice it was given.
 pub fn sweep(data: &Path) {
     for id in ids(data) {
@@ -48,13 +63,17 @@ pub fn sweep(data: &Path) {
 
 /// Each archive cut short finishes, its host stopped first, which may not have been, and each restore cut short rolls
 /// back (the session stays archived): off the daemon's start, for a worktree may be big to remove. Whether one
-/// couldn't, as while the git a daemon left is still at work there.
-pub fn cut(data: &Path, stop: impl Fn(&str) -> io::Result<()>) -> bool {
+/// couldn't, as while the git a daemon left is still at work there. An archive begun at `since` or later is
+/// the running daemon's to finish [D32].
+pub fn cut(data: &Path, since: u64, stop: impl Fn(&str) -> io::Result<()>) -> bool {
     let mut left = false;
     for id in ids(data) {
         let dir = session_dir(data, &id);
         let op = || intent(&dir).and_then(|i| i["op"].as_str().map(str::to_string));
+        let theirs =
+            || intent(&dir).is_some_and(|i| i["at"].as_u64().is_some_and(|at| at >= since));
         if matches!(op().as_deref(), Some("archive" | "restore"))
+            && !(op().as_deref() == Some("archive") && theirs())
             && let Ok(_one) = worktrees::lock(&dir)
             && let Ok(spec) = crate::load(data, &id)
         {

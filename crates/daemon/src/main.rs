@@ -288,6 +288,7 @@ fn main() -> io::Result<()> {
         switch::reconnect(&data, &index.rows);
         reset::at_reset(&data, &index.rows);
         brigadier::rewind::ends(&data, &index.rows, &mut finished);
+        brigadier::archives(&data, &index.rows);
         brigadier::queue::drain(&data, &index.rows);
         brigadier::control::repeats(&data, &index.rows);
         brigadier::cards::left_up(&data, &index.rows);

@@ -12,6 +12,7 @@ import { showToast } from "../components/toast";
 import { ask, useDaemon } from "../daemon";
 import { Branch, Chats, Folder, Trash, Unarchive } from "../icons";
 import { errorText, run } from "../onboarding/api";
+import { ARCHIVING } from "../../../shared/session/actions";
 import { useArchiveSplit } from "../sessions/archive";
 import { DeleteForm } from "../sessions/archived";
 import { type ArchivedFilter, KindMenu, MoreMenu, ProjectMenu, SearchField } from "./archived-toolbar";
@@ -200,6 +201,7 @@ export function ArchivedPage() {
                           // A right-click acts on every picked row when it is one of them.
                           targets={selected ? pick : [row]}
                           pending={pending(row.id)}
+                          archiving={byId.get(row.id)?.lifecycle?.op === "archive"}
                           offline={!online}
                           onTitle={onTitle}
                           onMenu={() => !selected && setPicked([])}
@@ -238,6 +240,7 @@ function ArchivedRowItem({
   picked,
   targets,
   pending,
+  archiving,
   offline,
   onTitle,
   onMenu,
@@ -248,6 +251,8 @@ function ArchivedRowItem({
   picked: boolean;
   targets: ArchivedRow[];
   pending: boolean;
+  /** Its work being kept and its worktree freed, behind its row [D32]. */
+  archiving: boolean;
   offline: boolean;
   onTitle: (id: string, event: MouseEvent) => void;
   onMenu: () => void;
@@ -271,7 +276,7 @@ function ArchivedRowItem({
             >
               {titleOf(row)}
             </button>
-            <span className="text-xs text-quiet-foreground">{pending ? "Restoring it and its worktree…" : dateTime.format(row.updated)}</span>
+            <span className="text-xs text-quiet-foreground">{pending ? "Restoring it and its worktree…" : archiving ? ARCHIVING : dateTime.format(row.updated)}</span>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">

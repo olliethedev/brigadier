@@ -17,7 +17,7 @@ mod copy;
 use branch::has_branch;
 pub use branch::rename_held;
 mod branches;
-mod checkpoint;
+pub(crate) mod checkpoint;
 mod freed;
 pub use branches::{drop_branches, put_branches};
 pub use freed::{free, free_anyway, shed};
@@ -111,7 +111,7 @@ pub(crate) fn with_hooks(dir: &Path) -> Command {
 fn git(dir: &Path, args: &[&str]) -> io::Result<String> {
     let mut command = command(dir);
     command.args(args);
-    let out = setup::run(&mut command, GIT_SECS).map_err(io::Error::other)?;
+    let out = setup::run(&mut command, checkpoint::secs(args)).map_err(io::Error::other)?;
     if !out.status.success() {
         let why = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return err(format!("git {}: {why}", args.join(" ")));

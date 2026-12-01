@@ -38,6 +38,7 @@ mod rename;
 pub mod rewind;
 mod routing;
 mod sessions;
+pub use sessions::freed::archives;
 mod settings;
 mod setup;
 mod side;
