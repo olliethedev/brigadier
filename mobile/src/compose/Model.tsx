@@ -5,9 +5,11 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { asGroups, choiceOf, effortOf, favorites, isOld as old, loadModels, type Model, type ModelChoice, type ModelGroup, type ModelRow, setArgs, star } from "../../../app/shared/session/model";
 import { failure } from "../../../app/shared/session/run";
-import { MenuLabel, Sheet as Frame } from "../sheets/Sheet";
-import { color, opacity, radius, space, spacing, text, touch } from "../theme";
-import { Bolt, Check, ChevronDown, MagnifyingGlassSmSearch, Star, StarFilled } from "../../../app/ui/src/icons";
+import { SymbolView } from "expo-symbols";
+import * as Haptics from "expo-haptics";
+import { Sheet as Frame } from "../sheets/Sheet";
+import { group as g } from "../sheets/group";
+import { color, opacity, space, spacing, text, touch } from "../theme";
 import { ProviderMark } from "./KindIcons";
 import { fuzzyMatch, MatchedText } from "./Menus";
 import { Pill } from "./Pill";
@@ -72,7 +74,7 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
       <Pill label={`Model: ${model?.name ?? value.model}${fast ? ", Fast" : ""}${effort ? `, ${effort}` : ""}`} open={open} disabled={!connected || !groups || Boolean(row?.worker)} onPress={show} style={{ maxWidth: 200 }}>
         <ProviderMark mark={groups?.find((group) => group.provider === value.provider)?.mark} />
         <Text style={st.pillText} numberOfLines={1}>{model?.name ?? value.model}</Text>
-        {fast ? <Bolt className="size-icon-xs text-glyph-5" /> : null}
+        {fast ? <SymbolView name="bolt.fill" size={13} tintColor={color.glyph5} /> : null}
         {effort ? <Text style={st.effort} numberOfLines={1}>{effort}</Text> : null}
       </Pill>
       {open && groups ? <Sheet groups={groups} own={row?.backend} value={value} onPick={change} onClose={() => setOpen(false)} /> : null}
@@ -157,20 +159,24 @@ function Sheet({ groups, own, value, onPick, onClose }: { groups: ModelGroup[]; 
   const pick = (model: Model, also: { effort?: string; fast?: boolean } = {}, stay = false) => {
     const effort = effortOf(model, group!.provider, value, inUse(model), also.effort);
     onPick({ provider: group!.provider, model: model.id, effort, ...(model.fast && (also.fast ?? value.fast) ? { fast: true } : {}) });
-    if (!stay) onClose();
+    if (stay) return;
+    void Haptics.selectionAsync();
+    onClose();
   };
   const row = (model: Model, mixed: boolean) => {
     const on = stars.includes(keyOf(model));
     return (
-      <Pressable key={model.id} accessibilityRole="radio" accessibilityState={{ checked: inUse(model) }} onPress={() => pick(model)} style={({ pressed }) => [st.item, pressed && { backgroundColor: color.fill }]}>
-        <ProviderMark mark={group?.mark} />
-        <Text style={st.name} numberOfLines={2}>
-          {needle ? <MatchedText words={model.name} query={needle} /> : model.name}
-        </Text>
-        {inUse(model) ? <Check aria-label={MODEL_WORDS.inUse} className="size-icon-sm text-foreground" /> : null}
-        {model.legacy && mixed ? <Text style={st.faint}>{MODEL_WORDS.older}</Text> : null}
-        <Pressable accessibilityRole="button" accessibilityLabel={on ? MODEL_WORDS.unstar : MODEL_WORDS.star} accessibilityState={{ selected: on }} onPress={() => star(keyOf(model))} hitSlop={space(3)} style={st.star}>
-          {on ? <StarFilled className="size-icon-sm text-glyph-5" /> : <Star className="size-icon-sm text-muted-foreground" />}
+      <Pressable key={model.id} accessibilityRole="radio" accessibilityState={{ checked: inUse(model) }} onPress={() => pick(model)} style={({ pressed }) => [st.item, pressed && st.pressed]}>
+        <ProviderMark mark={group?.mark} size={20} />
+        <View style={{ flex: 1 }}>
+          <Text style={st.name} numberOfLines={2}>
+            {needle ? <MatchedText words={model.name} query={needle} /> : model.name}
+          </Text>
+          {model.legacy && mixed ? <Text style={g.detail}>{MODEL_WORDS.older}</Text> : null}
+        </View>
+        {inUse(model) ? <SymbolView name="checkmark" size={17} weight="semibold" tintColor={color.link} accessibilityLabel={MODEL_WORDS.inUse} /> : null}
+        <Pressable accessibilityRole="button" accessibilityLabel={on ? MODEL_WORDS.unstar : MODEL_WORDS.star} accessibilityState={{ selected: on }} onPress={() => star(keyOf(model))} hitSlop={space(3)}>
+          <SymbolView name={on ? "star.fill" : "star"} size={17} tintColor={on ? color.glyph5 : color.mutedForeground} />
         </Pressable>
       </Pressable>
     );
@@ -179,12 +185,12 @@ function Sheet({ groups, own, value, onPick, onClose }: { groups: ModelGroup[]; 
   return (
     <Frame title={MODEL_WORDS.title} onClose={onClose}>
       {agents.length > 1 ? (
-        <View style={st.list}>
+        <View style={g.card}>
           {agents.map((each) => (
-            <Pressable key={each.provider} accessibilityRole="radio" accessibilityState={{ checked: each.provider === browsed }} onPress={() => (setBrowsed(each.provider), setQuery(""))} style={({ pressed }) => [st.item, pressed && { backgroundColor: color.fill }]}>
-              <ProviderMark mark={each.mark} />
-              <Text style={st.name} numberOfLines={1}>{each.label}</Text>
-              {each.provider === browsed ? <Check aria-hidden className="size-icon-sm text-foreground" /> : null}
+            <Pressable key={each.provider} accessibilityRole="radio" accessibilityState={{ checked: each.provider === browsed }} onPress={() => (setBrowsed(each.provider), setQuery(""))} style={({ pressed }) => [st.item, pressed && st.pressed]}>
+              <ProviderMark mark={each.mark} size={20} />
+              <Text style={[st.name, { flex: 1 }]} numberOfLines={1}>{each.label}</Text>
+              {each.provider === browsed ? <SymbolView name="checkmark" size={17} weight="semibold" tintColor={color.link} /> : null}
             </Pressable>
           ))}
         </View>
@@ -192,67 +198,61 @@ function Sheet({ groups, own, value, onPick, onClose }: { groups: ModelGroup[]; 
       {!group || group.unavailable ? (
         <View style={st.notSetUp}>
           {group ? <View style={{ opacity: opacity.pickerDim }}><ProviderMark mark={group.mark} size={spacing.iconMark} /></View> : null}
-          <Text style={[st.label, st.dim, { textAlign: "center" }]}>{group ? notSetUp(group.label, group.unavailable) : MODEL_WORDS.noneListed}</Text>
+          <Text style={[g.detail, { textAlign: "center" }]}>{group ? notSetUp(group.label, group.unavailable) : MODEL_WORDS.noneListed}</Text>
         </View>
       ) : (
         <>
-          <View>
-            <View style={st.search}>
-              <MagnifyingGlassSmSearch className="size-icon-md text-muted-foreground" />
-              <TextInput value={query} onChangeText={setQuery} placeholder={MODEL_WORDS.search} placeholderTextColor={color.placeholder} accessibilityLabel={MODEL_WORDS.search} autoCorrect={false} autoCapitalize="none" clearButtonMode="while-editing" style={st.searchText} />
-            </View>
-            <View style={st.list}>
-              {needle ? (
-                <>
-                  {found.map((model) => row(model, true))}
-                  {found.length === 0 ? <Text style={st.note}>{noMatch(needle)}</Text> : null}
-                </>
+          <View style={st.search}>
+            <SymbolView name="magnifyingglass" size={17} tintColor={color.mutedForeground} />
+            <TextInput value={query} onChangeText={setQuery} placeholder={MODEL_WORDS.search} placeholderTextColor={color.placeholder} accessibilityLabel={MODEL_WORDS.search} autoCorrect={false} autoCapitalize="none" clearButtonMode="while-editing" style={st.searchText} />
+          </View>
+          {needle ? (
+            found.length === 0 ? <Text style={g.empty}>{noMatch(needle)}</Text> : <View style={g.card}>{found.map((model) => row(model, true))}</View>
+          ) : (
+            <>
+              {starred.length > 0 ? <Text style={g.heading}>{MODEL_WORDS.favorites}</Text> : null}
+              {starred.length > 0 ? <View style={g.card}>{starred.map((model) => row(model, true))}</View> : null}
+              {starred.length > 0 ? <Text style={g.heading}>{group.label}</Text> : null}
+              {models.length === 0 ? (
+                <Text style={g.empty}>{MODEL_WORDS.noneListed}</Text>
               ) : (
-                <>
-                  {starred.length > 0 ? <MenuLabel>{MODEL_WORDS.favorites}</MenuLabel> : null}
-                  {starred.map((model) => row(model, true))}
-                  {starred.length > 0 ? <MenuLabel>{group.label}</MenuLabel> : null}
+                <View style={g.card}>
                   {shown.map((model) => row(model, false))}
                   {hidden > 0 ? (
-                    <Pressable accessibilityRole="button" onPress={() => setOlder(!older)} style={({ pressed }) => [st.item, pressed && { backgroundColor: color.fill }]}>
-                      <View style={older && { transform: [{ rotate: "180deg" }] }}>
-                        <ChevronDown className="size-icon-md text-muted-foreground" />
-                      </View>
-                      <Text style={[st.label, st.dim]}>{showOlder(hidden)}</Text>
+                    <Pressable accessibilityRole="button" accessibilityState={{ expanded: older }} onPress={() => setOlder(!older)} style={({ pressed }) => [st.item, pressed && st.pressed]}>
+                      <Text style={[st.name, { flex: 1, color: color.link }]}>{showOlder(hidden)}</Text>
+                      <SymbolView name={older ? "chevron.up" : "chevron.down"} size={13} weight="semibold" tintColor={color.mutedForeground} />
                     </Pressable>
                   ) : null}
-                  {models.length === 0 ? <Text style={st.note}>{MODEL_WORDS.noneListed}</Text> : null}
-                </>
+                </View>
               )}
-            </View>
-          </View>
+            </>
+          )}
           {used ? (
-            <View>
-              <View style={st.head}>
-                <Text style={[st.label, st.dim]}>{MODEL_WORDS.effort}</Text>
+            <>
+              <Text style={g.heading}>{MODEL_WORDS.effort} · {used.name}</Text>
+              {used.efforts.length === 0 ? (
+                <Text style={g.empty}>{MODEL_WORDS.noEfforts}</Text>
+              ) : (
+                <View style={g.card}>
+                  {used.efforts.map((level) => (
+                    <Pressable key={level} accessibilityRole="radio" accessibilityState={{ checked: value.effort === level }} onPress={() => pick(used, { effort: level })} style={({ pressed }) => [st.item, pressed && st.pressed]}>
+                      <Text style={[st.name, { flex: 1 }]} numberOfLines={1}>{effortLabel(level)}</Text>
+                      {value.effort === level ? <SymbolView name="checkmark" size={17} weight="semibold" tintColor={color.link} /> : level === used.defaultEffort ? <Text style={g.detail}>{MODEL_WORDS.defaultEffort}</Text> : null}
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+              <View style={[g.card, st.item]}>
+                <SymbolView name="bolt.fill" size={17} tintColor={fastOn ? color.glyph5 : color.placeholder} />
+                <View style={{ flex: 1, paddingVertical: 8 }}>
+                  <Text style={[st.name, !used.fast && { color: color.placeholder }]}>{MODEL_WORDS.fast}</Text>
+                  {/* The desktop's tip on Fast, which a phone has no hover for. */}
+                  <Text style={g.detail}>{used.fast ?? noFast(used.name)}</Text>
+                </View>
+                <Switch accessibilityLabel={MODEL_WORDS.fast} value={fastOn} disabled={!used.fast} onValueChange={(fast) => pick(used, { fast }, true)} />
               </View>
-              <Text style={st.inHand}>{used.name}</Text>
-              <View style={st.list}>
-                {used.efforts.length === 0 ? <Text style={st.note}>{MODEL_WORDS.noEfforts}</Text> : null}
-                {used.efforts.map((level) => (
-                  <Pressable key={level} accessibilityRole="radio" accessibilityState={{ checked: value.effort === level }} onPress={() => pick(used, { effort: level })} style={({ pressed }) => [st.item, pressed && { backgroundColor: color.fill }]}>
-                    <Text style={[st.label, { flex: 1 }]} numberOfLines={1}>{effortLabel(level)}</Text>
-                    {value.effort === level ? <Check aria-hidden className="size-icon-sm text-foreground" /> : level === used.defaultEffort ? <Text style={st.faint}>{MODEL_WORDS.defaultEffort}</Text> : null}
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-          ) : null}
-          {used ? (
-            <View style={st.footer}>
-              <Bolt className={fastOn ? "size-icon-sm text-glyph-5" : "size-icon-sm text-placeholder"} />
-              <View style={{ flex: 1 }}>
-                <Text style={[st.label, !used.fast && { color: color.placeholder }]}>{MODEL_WORDS.fast}</Text>
-                {/* The desktop's tip on Fast, which a phone has no hover for. */}
-                <Text style={st.faint}>{used.fast ?? noFast(used.name)}</Text>
-              </View>
-              <Switch accessibilityLabel={MODEL_WORDS.fast} value={fastOn} disabled={!used.fast} onValueChange={(fast) => pick(used, { fast }, true)} trackColor={{ true: color.toggleOn, false: color.fillHover }} ios_backgroundColor={color.fillHover} thumbColor={color.foreground} style={!used.fast && { opacity: opacity.switchDisabled }} />
-            </View>
+            </>
           ) : null}
         </>
       )}
@@ -260,27 +260,18 @@ function Sheet({ groups, own, value, onPick, onClose }: { groups: ModelGroup[]; 
   );
 }
 
-// The desktop's itemBase rows (min-h-menu-item, gap-2, ps-2 pe-2, text-label) a finger tall; its columns' h-10 heads
-// with a divider under them, its notes px-2 py-1.5, its footer on fill-faint over a divider.
+// iOS's inset-grouped rows: 17 pt, a finger tall, no hairlines; the pill's words 15 pt.
 const st = StyleSheet.create({
-  pillText: { ...text.sm, color: color.foreground, flexShrink: 1 },
-  effort: { ...text.sm, color: color.mutedForeground, flexShrink: 0 },
+  pillText: { fontSize: 15, color: color.foreground, flexShrink: 1 },
+  effort: { fontSize: 15, color: color.mutedForeground, flexShrink: 0 },
   switch: { flexDirection: "row", alignItems: "center", gap: space(2), flexShrink: 1 },
   muted: { ...text.sm, color: color.mutedForeground, flexShrink: 1 },
   link: { ...text.sm, color: color.link },
   error: { ...text.xs, color: color.destructive, flexShrink: 1 },
-  label: { ...text.label, color: color.foreground, flexShrink: 1 },
-  dim: { color: color.mutedForeground },
-  faint: { ...text.xs, color: color.placeholder },
-  search: { flexDirection: "row", alignItems: "center", gap: space(2), height: touch, borderBottomWidth: 1, borderBottomColor: color.divider },
-  searchText: { ...text.label, color: color.foreground, flex: 1, padding: 0 },
-  list: { gap: 1, padding: space(1) },
-  item: { flexDirection: "row", alignItems: "center", gap: space(2), minHeight: touch, paddingHorizontal: space(2), borderRadius: radius.menuItem },
-  name: { ...text.label, color: color.foreground, flexShrink: 1, paddingVertical: space(1) },
-  star: { marginStart: "auto" },
-  note: { ...text.label, color: color.mutedForeground, paddingHorizontal: space(2), paddingVertical: space(1.5) },
-  head: { height: space(10), justifyContent: "center", borderBottomWidth: 1, borderBottomColor: color.divider },
-  inHand: { ...text.xs, color: color.placeholder, paddingHorizontal: space(3), paddingTop: space(2) },
-  footer: { flexDirection: "row", alignItems: "center", gap: space(2), paddingHorizontal: space(3), paddingVertical: space(2.5), borderTopWidth: 1, borderTopColor: color.divider, backgroundColor: color.fillFaint },
+  search: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: touch, borderRadius: 10, backgroundColor: color.fill, paddingHorizontal: 10 },
+  searchText: { fontSize: 17, color: color.foreground, flex: 1, padding: 0 },
+  item: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: touch, paddingHorizontal: 16 },
+  pressed: { backgroundColor: color.fillHover },
+  name: { fontSize: 17, color: color.foreground, flexShrink: 1, paddingVertical: 4 },
   notSetUp: { alignItems: "center", gap: space(3), paddingHorizontal: space(4) },
 });
