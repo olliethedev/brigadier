@@ -6,7 +6,8 @@ use crate::adapters;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-/// A session's mockups [D2067].
+/// A session's mockup cards and the mockups it shows, as its log says [D2067]: the turn bookkeeping
+/// status needs and the index to reused records. No mockup state: that is the record's alone [D34].
 #[derive(Default, Serialize, Deserialize, Clone)]
 pub struct Mockups {
     /// The cards waiting on the user's pick, each turn over or not, with its turn's id.
