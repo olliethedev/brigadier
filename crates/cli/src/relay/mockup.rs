@@ -72,6 +72,7 @@ pub(super) fn run(
         "--name",
         "--why",
         "--url",
+        "--file",
         "--shot",
         "--real",
         "--doing",
@@ -184,11 +185,19 @@ fn report(data: &Path, me: &str, value: &dyn Fn(&str) -> Option<String>) -> io::
         return no("--name gives the variant a short name the user picks it by.".into());
     };
     // Brigadier loads the page itself before the user sees it: a picture alone can't be checked.
-    let Some(url) = value("--url").filter(|u| web(u)) else {
-        return no(format!(
-            "--url takes the page's http(s) address in your dev server{}: Brigadier loads it itself before the user sees it, so --shot alone isn't taken.",
-            value("--url").map_or(String::new(), |u| format!(", not {u:?}"))
-        ));
+    let file = value("--file");
+    if file.is_some() && m.server.is_some() {
+        return no("Brigadier runs this project's dev server: report the page on it with --url, not --file.".into());
+    }
+    let url = match (file, value("--url").filter(|u| web(u))) {
+        (Some(f), _) => keep_page(data, me, &f, rounds, &letter)?,
+        (None, Some(url)) => url,
+        (None, None) => {
+            return no(format!(
+                "--url takes the page's http(s) address in your dev server{}, or --file the one-file page's path when the project has none: Brigadier loads it itself before the user sees it, so --shot alone isn't taken.",
+                value("--url").map_or(String::new(), |u| format!(", not {u:?}"))
+            ));
+        }
     };
     let shot = match value("--shot") {
         Some(p) => Some(keep_shot(data, me, &p, rounds, &letter)?),
@@ -204,7 +213,7 @@ fn report(data: &Path, me: &str, value: &dyn Fn(&str) -> Option<String>) -> io::
     (v.pending, v.checked, v.live) = (true, None, None);
     save(data, &mut m)?;
     drop(_one);
-    let held = crate::preview::unheld(data, me, Some(&url));
+    let held = crate::preview::unheld(data, me, Some(url.as_str()).filter(|u| web(u)));
     let said = check::run(data, me, rounds, &letter, &url).unwrap_or_else(|| format!("Variant {letter} is in; Brigadier checks its page once its window is open, and a failure comes to you as a message."));
     let next = state(data, me).map_or(String::new(), |m| which::next(&m.rounds[rounds - 1]));
     Ok(json!({"ok": true, "text": format!("{said}{held}{next}")}))
@@ -340,6 +349,28 @@ fn keep_shot(data: &Path, me: &str, from: &str, round: usize, letter: &str) -> i
             ))
         })?;
     keep_png(data, me, &round.to_string(), letter, &png)
+}
+
+/// A one-file variant's page (M5), copied into worker `me`'s folder as `mockup/<round>-<letter>.html`
+/// so it goes with the worker; its `mockup://` address back, which main serves sandboxed with no
+/// network. The report's time is on it, so a page reported again loads anew [mockup-rebuild D8, D14].
+fn keep_page(data: &Path, me: &str, from: &str, round: usize, letter: &str) -> io::Result<String> {
+    let spec = core::load(data, me)?;
+    let from = Path::new(&spec.cwd).join(from);
+    let html = fs::read(&from)
+        .ok()
+        .filter(|b| fs::metadata(&from).is_ok_and(|m| m.is_file()) && !b.is_empty())
+        .ok_or_else(|| {
+            io::Error::other(format!(
+                "--file takes the variant's one HTML file; {} isn't one.",
+                from.display()
+            ))
+        })?;
+    let dir = core::session_dir(data, me).join("mockup");
+    fs::create_dir_all(&dir)?;
+    fs::write(dir.join(format!("{round}-{letter}.html")), html)?;
+    let at = brigadier_frames::log::now_ms();
+    Ok(format!("mockup://{me}/{round}/{letter}?{at}"))
 }
 
 /// PNG `png` kept as worker `me`'s attachment `mockup-<kind>-<letter>`; its address back.
