@@ -267,9 +267,13 @@ fn restore_claims(dir: &Path, picks: &[String]) -> io::Result<()> {
 /// Brings an archived session back: its worktree again on its branch, with its files to copy.
 pub fn restore(data: &Path, spec: &Spec) -> io::Result<()> {
     let _one = worktrees::lock(&spec.dir)?;
-    // One still archiving is called off: its folder, in place or half gone, comes back the same way [D32].
-    if !spec.dir.join(ARCHIVED).exists() && !archiving(&spec.dir) {
-        return Ok(());
+    // One still archiving is called off, marked archived as it began: one that fails stays archived [D32].
+    if !spec.dir.join(ARCHIVED).exists() {
+        let Some(begun) = intent(&spec.dir).filter(|i| i["op"] == "archive") else {
+            return Ok(());
+        };
+        let at = begun["at"].as_u64().unwrap_or_else(now_ms);
+        write_atomic(&spec.dir.join(ARCHIVED), at.to_string().as_bytes())?;
     }
     record(&spec.dir, &json!({"op": "restore"}))?;
     // A shared worktree comes back for any of its users, from its holder's record [D1080].
