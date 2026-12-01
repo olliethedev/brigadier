@@ -92,6 +92,29 @@ pub(super) fn use_(
     Ok(json!({"ok": true, "text": text}))
 }
 
+/// `--note "<their words>" [--of <worker>]`: the user's note in the lead's chat ("B, but with A's
+/// header") goes to the worker as the tab's Send does, a note on every variant; nothing is built
+/// [mockup-rebuild D16 flow 25].
+pub(super) fn note(
+    data: &Path,
+    me: &str,
+    note: &str,
+    value: &dyn Fn(&str) -> Option<String>,
+) -> Result<Value, String> {
+    let wid = one(data, me, value("--of"), true)?;
+    let r = tab::send(data, &wid, &json!({"all": note})).map_err(|e| e.to_string())?;
+    if r["ok"] != true {
+        return Err(r["message"]
+            .as_str()
+            .unwrap_or("The note wasn't sent.")
+            .into());
+    }
+    let n = r["round"].as_u64().unwrap_or(1);
+    Ok(json!({"ok": true, "text": format!(
+        "The note went to mockup worker {wid}: it draws round {n} with it, in the tab. Don't build it yourself."
+    )}))
+}
+
 /// A report's reply names what's left of the round, so the worker draws the card's count, not one
 /// its brief said; all in, it ends its turn instead of waiting.
 pub(super) fn next(round: &Round) -> String {

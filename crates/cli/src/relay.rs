@@ -90,8 +90,9 @@ build the change yourself. On Skip, build it. On Other…, the user's own words 
 mockup from them with --count. --count N (1 to 6) only when the user's own message names how many
 variants (\"show me 3 options\"): no card, it starts at once. \"A mockup\" names none: offer the card. --reuse <session>: another session already drew this
 change; the card offers its mockup. When the user names their pick in your chat, pass it on with
---use A [--note \"<their changes>\"], never as a message, so its tab follows; --of <worker> says which
-mockup when several wait, and which of the session's with --reuse.
+--use A [--note \"<their changes>\"], never as a message, so its tab follows; a change they want drawn
+first (\"B, but with A's header\"), with --note \"<their words>\" alone: it draws the next round, and
+you never build it. --of <worker> says which mockup when several wait, and which of the session's with --reuse.
 `brigadier mockup status [--of <id|worker>] --json`: the mockup as the user sees it now, its one
 record: status, rounds and variants, pick, review, the sessions that show it and its cards.
 A mockup worker reports each variant: --round N --variant A…F --name \"<name>\" --why \"<line>\"

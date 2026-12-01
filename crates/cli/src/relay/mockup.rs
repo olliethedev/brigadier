@@ -70,6 +70,9 @@ pub(super) fn run(
     if let Some(letter) = value("--use") {
         return which::use_(data, me, letter.trim(), value).unwrap_or_else(|e| refuse(&e));
     }
+    if let Some(note) = value("--note") {
+        return which::note(data, me, note.trim(), value).unwrap_or_else(|e| refuse(&e));
+    }
     let reports = [
         "--round",
         "--variant",
