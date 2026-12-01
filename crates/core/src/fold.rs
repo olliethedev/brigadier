@@ -248,6 +248,7 @@ impl Fold {
             self.last_out = ts;
             if let Some(t) = self.turns.first_mut() {
                 t.began = true;
+                t.printed |= !matches!(kind, "stderr" | "unknown");
                 t.unchecked |= item["unchecked"] == true; // its own check gave no verdict [D455]
                 t.output(kind, item);
                 if kind != "retrying" {
@@ -434,6 +435,7 @@ impl Fold {
                     .insert(str_of("backend"), item["list"].clone());
             }
             "resume_id" => {
+                self.turns.iter_mut().take(1).for_each(|t| t.printed = true);
                 let (backend, id) = (str_of("backend"), str_of("id"));
                 let account = self.accounts.get(&backend).cloned().unwrap_or_default();
                 self.convs.insert((backend.clone(), account, id.clone()));

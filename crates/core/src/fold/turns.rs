@@ -35,6 +35,9 @@ pub struct Turn {
     pub ts: u64,
     pub delivered: Option<u64>,
     pub began: bool,
+    /// Its agent printed more than errors: it may have read its message.
+    #[serde(default)]
+    pub printed: bool,
     pub tools: BTreeSet<String>,
     /// When the earliest of its open tools started (ms).
     #[serde(default)]

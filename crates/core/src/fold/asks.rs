@@ -49,14 +49,23 @@ impl Fold {
         let per_turn = adapters::get(&child.backend).is_some_and(|a| a.per_turn());
         let clean = item["code"].as_i64() == Some(0);
         let delivered = self.turns.first().is_some_and(|t| t.delivered.is_some());
-        let first = self.turns.first().and_then(|t| t.cid.as_ref());
+        let first = self.turns.first().and_then(|t| t.cid.clone());
+        // Gone with an error before printing anything but it: it never read its message.
+        let mute = item["code"].as_i64().is_some_and(|c| c != 0)
+            && self.turns.first().is_some_and(|t| !t.printed && !delivered);
         if per_turn && clean && delivered {
             self.close("done", Value::Null, ts);
-        } else if first.is_some_and(|c| !delivered && self.acking.contains_key(c)) {
+        } else if first
+            .as_ref()
+            .is_some_and(|c| !delivered && !mute && self.acking.contains_key(c))
+        {
             // It died before confirming its message, which it may have taken: uncertain,
             // as when its owner dies, so a Recover asks its record first [D66].
             self.turns.iter_mut().for_each(|t| t.orphaned = true);
         } else {
+            if mute && let Some(c) = first {
+                self.acking.remove(&c);
+            }
             self.close_all(
                 if delivered { "interrupted" } else { "failed" },
                 json!({"child_exited": {"code": item["code"], "signal": item["signal"]}}),
