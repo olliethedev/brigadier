@@ -50,6 +50,8 @@ declare global {
       agent(call: Record<string, unknown>): Promise<unknown>;
       /** Brigadier's check of a mockup variant's page (mockupCheck.ts). */
       checkMockup(url: string): Promise<{ ok: boolean; errors: string[]; png: string | null }>;
+      /** A one-file mockup frame's error or failed load in the app's page (mockupCheck.ts). */
+      onMockupFrame(listener: (details: { url: string; failed: boolean; error: string }) => void): () => void;
       /** What a tab's page, or a window it opened, shows that only the user goes through (main's browser/browserSignIn.ts). */
       onGuestSignIn(listener: (details: { from: number } & SignInSeen) => void): void;
     };

@@ -135,9 +135,18 @@ function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; ta
  * are the tab's own, as a served page's are [mockup-rebuild D14]. Its forms run, so Try is a real page [flow 15]; main's
  * `form-action 'none'` keeps a form from sending itself anywhere.
  */
-function OneFilePage({ url, label, onLoad }: { url: string; label: string; onLoad: (load: Load | null) => void }) {
-  useEffect(() => onLoad("loading"), []);
-  return <iframe src={url} sandbox="allow-scripts allow-forms" title={label} className="size-full border-0 bg-background" onLoad={() => onLoad(null)} />;
+function OneFilePage({ url, label, onLoad }: { url: string; label: string; onLoad: (load: Load | null, error?: string | null) => void }) {
+  // Main hears its errors and a page that's gone (404), which still fires load: failed stays failed; the first error goes on.
+  const heard = useRef<{ failed: boolean; error: string | null }>({ failed: false, error: null });
+  useEffect(() => {
+    onLoad("loading");
+    return window.brigadierShell.onMockupFrame((details) => {
+      if (details.url !== url || heard.current.failed || (!details.failed && heard.current.error)) return;
+      heard.current = { failed: details.failed, error: details.error };
+      onLoad(details.failed ? "failed" : null, details.error);
+    });
+  }, []);
+  return <iframe src={url} sandbox="allow-scripts allow-forms" title={label} className="size-full border-0 bg-background" onLoad={() => heard.current.failed || onLoad(null, heard.current.error)} />;
 }
 
 /** A mockup's tab of `owner`'s tabs, on its worker's mockup. */
@@ -255,7 +264,7 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
       loads={loads}
       actions={actions}
       page={(key, url, zoom, n = 0) => url.startsWith("mockup:") ? (
-        <OneFilePage key={`${key}-${url}-${tries[key] ?? 0}`} url={url} label={`Variant ${key}`} onLoad={(load) => (loaded(key)(load), frameState(key, n, load))} />
+        <OneFilePage key={`${key}-${url}-${tries[key] ?? 0}`} url={url} label={`Variant ${key}`} onLoad={(load, error) => (loaded(key)(load), frameState(key, n, load, error))} />
       ) : (
         <LivePage key={`${key}-${url}-${tries[key] ?? 0}`} owner={owner} tab={tab.id} url={url} zoom={zoom} active={active} onLoad={(load, error) => (loaded(key)(load), frameState(key, n, load, error))} />
       )}

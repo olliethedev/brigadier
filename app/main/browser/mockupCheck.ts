@@ -104,4 +104,12 @@ export function guardMockupFrames(contents: Electron.WebContents): void {
     console.warn("A mockup frame's navigation refused:", own, "to", details.url);
     details.preventDefault();
   });
+  // Its errors in the user's frame, and a page that's gone (404), go to the tab as a served page's do [flow 18].
+  const tell = (url: string, failed: boolean, error: string) => contents.send("brigadier:mockup-frame", { url, failed, error });
+  contents.on("console-message", ({ level, message, lineNumber, frame }) => {
+    if (level === "error" && frame?.url.startsWith("mockup:")) tell(frame.url, false, `${message} (line ${lineNumber})`);
+  });
+  contents.on("did-frame-navigate", (_event, url, code, status, isMainFrame) => {
+    if (!isMainFrame && url.startsWith("mockup:") && code >= 400) tell(url, true, `${code} ${status}`);
+  });
 }
