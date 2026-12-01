@@ -179,41 +179,63 @@ pub fn rebirth(data: &Path, rows: &BTreeMap<String, Value>) {
     }
 }
 
-/// Sessions waiting in this daemon to resume a turn the network cut: one wait each.
-static RECONNECTS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+/// Sessions waiting in this daemon to resume a turn the network cut, each with the try it waits
+/// for: one wait each, for the try its row says is due now.
+static RECONNECTS: Mutex<BTreeMap<String, Value>> = Mutex::new(BTreeMap::new());
 
 /// Resumes each turn the network cut, once its agent's API answers again [D339]: a wait that
 /// doubles each try (15 s, 30 s, 60 s), then a connect to its API's host (its DNS and a route)
 /// until one goes through, 5 s apart and doubling to a minute; a host that resolves but hasn't
 /// answered in 3 minutes may not be the one its CLI reaches (a proxy, a cloud's own API), so it's
-/// tried anyway. Rust sends only the try still due,
-/// under its own command id: a repeat finds it logged, a message sent meanwhile made it not due.
+/// tried anyway, as one that hasn't resolved in 10 is. A wait whose try is no longer due (another
+/// agent, a later try, the session went on) ends, and the row's own starts. Rust sends only the
+/// try still due, under its own command id: a repeat finds it logged, a message sent meanwhile
+/// made it not due.
 pub fn reconnect(data: &Path, rows: &BTreeMap<String, Value>) {
+    RECONNECTS
+        .lock()
+        .unwrap()
+        .retain(|id, due| rows.get(id).is_some_and(|r| r["reconnect"] == *due));
     for (id, row) in rows.iter().filter(|(_, r)| r["reconnect"].is_object()) {
-        if !RECONNECTS.lock().unwrap().insert(id.clone()) {
+        let due = row["reconnect"].clone();
+        if RECONNECTS
+            .lock()
+            .unwrap()
+            .insert(id.clone(), due.clone())
+            .is_some()
+        {
             continue;
         }
-        let (data, id, due) = (data.to_path_buf(), id.clone(), row["reconnect"].clone());
+        let data = data.to_path_buf();
+        let id = id.clone();
         thread::spawn(move || {
+            let current = || RECONNECTS.lock().unwrap().get(&id) == Some(&due);
             let attempt = due["attempt"].as_u64().unwrap_or(1).clamp(1, 4);
             thread::sleep(Duration::from_secs(15 << (attempt - 1)));
-            let (mut wait, mut named) = (5, 0);
-            while let Some(h) = due["host"].as_str().filter(|h| !reachable(h)) {
+            let (mut wait, mut named, mut waited) = (5, 0, 0);
+            while let Some(h) = due["host"].as_str().filter(|h| current() && !reachable(h)) {
                 if h.to_socket_addrs().is_ok() {
                     named += wait;
                 }
-                if named > 180 {
+                waited += wait;
+                if named > 180 || waited > 600 {
                     break;
                 }
                 thread::sleep(Duration::from_secs(wait));
                 wait = (wait * 2).min(60);
+            }
+            if !current() {
+                return;
             }
             match brigadier::run(&data, &["reconnect".into(), id.clone()]) {
                 Ok(r) if r["ok"] == true || r["error"] == "not_due" => {}
                 Ok(r) => eprintln!("brigadierd: reconnect {id}: {}", r["error"]),
                 Err(e) => eprintln!("brigadierd: reconnect {id}: {e}"),
             }
-            RECONNECTS.lock().unwrap().remove(&id);
+            let mut waits = RECONNECTS.lock().unwrap();
+            if waits.get(&id) == Some(&due) {
+                waits.remove(&id);
+            }
         });
     }
 }
