@@ -52,7 +52,13 @@ pub(super) fn of(stream: &Stream, data: &Path) -> Caller {
     if super::remote::under_gateway(pid) {
         return Caller::Refused("The phone gateway can't call the daemon.".into());
     }
-    let (Some(hosts), Some((_, env))) = (procs::hosts_above(pid), procs::args(pid)) else {
+    // An elevated shell's process is closed to a medium daemon. Its job tree is still read, and an
+    // environment can only narrow what a caller gets, so it then carries none. Any other caller
+    // that can't be read is still refused.
+    let (Some(hosts), Some(env)) = (
+        procs::hosts_above(pid),
+        (procs::args(pid).map(|(_, env)| env)).or_else(|| wire::elevated(stream).then(Vec::new)),
+    ) else {
         return unknown();
     };
     let mut tree = None;

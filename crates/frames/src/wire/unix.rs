@@ -9,6 +9,11 @@ use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
 use std::path::Path;
 
 pub type Stream = UnixStream;
+
+/// Never so here: a same-user client's process can always be read.
+pub fn elevated(_: &Stream) -> bool {
+    false
+}
 pub type Listener = UnixListener;
 
 /// Two connected ends in this process.
