@@ -350,9 +350,8 @@ pub(super) fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
         return no(error, &format!("Couldn't send the notes: {why}"));
     }
     settle_cards(&mut m, last, "Left notes");
-    save(data, &mut m)?;
     // The lead's chat records it: "You → mockup · 3 notes on A and B · round 2 drawing".
-    if let Some(l) = workers::link(data, wid) {
+    if workers::link(data, wid).is_some() {
         let drawn = was.count;
         let on: Vec<&str> = (LETTERS.into_iter().enumerate())
             // New directions read as a note on the variant they start from; a typed note is on
@@ -366,8 +365,9 @@ pub(super) fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
             .collect();
         let count = pins.len() + usize::from(!all.is_empty()) + usize::from(from.is_some());
         let note = json!({"event": "mockup", "phase": "notes", "id": wid, "count": count, "on": on, "round": next});
-        let _ = owner::call(data, &l.parent, json!({"op": "note", "data": note}));
+        m.unsent.push(note);
     }
+    save(data, &mut m)?;
     Ok(json!({"ok": true, "round": next}))
 }
 

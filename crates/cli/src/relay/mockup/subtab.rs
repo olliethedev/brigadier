@@ -168,10 +168,12 @@ pub(super) fn fixes(
         };
         return no(error, &format!("Couldn't send the notes: {why}"));
     }
-    if let Some(link) = workers::link(data, wid) {
+    // Kept on the record till the lead's host takes it, as every moment's row.
+    if let Some(mut m) = state(data, wid) {
         let count = pins.len() + usize::from(!all.is_empty());
         let note = json!({"event": "mockup", "phase": "notes", "id": wid, "count": count, "on": [l], "round": p.round});
-        let _ = owner::call(data, &link.parent, json!({"op": "note", "data": note}));
+        m.unsent.push(note);
+        save(data, &mut m)?;
     }
     Ok(json!({"ok": true, "round": p.round}))
 }
