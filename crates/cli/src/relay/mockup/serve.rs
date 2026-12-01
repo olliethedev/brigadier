@@ -14,20 +14,19 @@ const FIRST: Duration = Duration::from_secs(600);
 /// Workers whose server is being started now.
 static STARTING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
 
-/// How lead `lead`'s project serves itself: the package manager its lockfile names and its
-/// package.json's dev script, else start. None in a project Brigadier doesn't trust, as its setup
-/// script isn't run there, or with no such script: the worker serves it as before.
+/// How lead `lead`'s project serves itself: the package manager its lockfile names, its
+/// package.json's dev script, and whether it has a setup script. None in a project Brigadier
+/// doesn't trust, as its setup script isn't run there, or with no dev script: the worker serves it
+/// as before. Never `start`, which is often a production server or the whole app.
 // shortcut: only package.json projects, and a script pinned to one port serves one mockup at a
 // time; read other kinds of project, or pass a port flag, when one needs it.
-pub(super) fn how(data: &Path, lead: &str) -> Option<(&'static str, &'static str)> {
+pub(super) fn how(data: &Path, lead: &str) -> Option<How> {
     let spec = core::load(data, lead).ok()?;
-    let trusted = (core::projects::list(data).ok()?.into_iter())
-        .any(|p| Some(&p.id) == spec.project.as_ref() && p.trusted == Some(true));
+    let project = (core::projects::list(data).ok()?.into_iter())
+        .find(|p| Some(&p.id) == spec.project.as_ref() && p.trusted == Some(true))?;
     let cwd = Path::new(&spec.cwd);
     let package: Value = serde_json::from_slice(&fs::read(cwd.join("package.json")).ok()?).ok()?;
-    let script = ["dev", "start"]
-        .into_iter()
-        .find(|s| trusted && package["scripts"][s].is_string())?;
+    let script = package["scripts"]["dev"].is_string().then_some("dev")?;
     let locks = [
         ("pnpm-lock.yaml", "pnpm"),
         ("yarn.lock", "yarn"),
@@ -35,11 +34,26 @@ pub(super) fn how(data: &Path, lead: &str) -> Option<(&'static str, &'static str
         ("bun.lockb", "bun"),
     ];
     let pm = (locks.into_iter().find(|(f, _)| cwd.join(f).exists())).map_or("npm", |(_, pm)| pm);
-    Some((pm, script))
+    Some((pm, script, !project.setup.trim().is_empty()))
+}
+
+/// The package manager, the script, and whether the project's setup script runs first.
+pub(super) type How = (&'static str, &'static str, bool);
+
+/// Whether a mockup in this status still draws or builds, so its server is wanted.
+fn draws(status: &Status) -> bool {
+    matches!(
+        status,
+        Status::Starting
+            | Status::Drawing { .. }
+            | Status::Ready { .. }
+            | Status::WaitingNotes { .. }
+            | Status::Building { .. }
+    )
 }
 
 /// Starts worker `wid`'s server in the background, once at a time.
-pub(super) fn start(data: &Path, wid: &str, how: (&'static str, &'static str)) {
+pub(super) fn start(data: &Path, wid: &str, how: How) {
     if !STARTING.lock().unwrap().insert(wid.into()) {
         return;
     }
@@ -52,25 +66,21 @@ pub(super) fn start(data: &Path, wid: &str, how: (&'static str, &'static str)) {
 }
 
 /// The daemon's pass: a server that stopped reads not alive, and is started again while its
-/// mockup still draws or builds; past that, it's left to end with its worker's previews.
+/// mockup still draws or builds, as is one whose start a daemon restart cut short; past that,
+/// it's left to end with its worker's previews.
 pub(super) fn watch(data: &Path, wid: &str, m: &mut Mockup) {
-    let Some(s) = m.server.as_mut().filter(|s| s.url.is_some()) else {
+    let Some(s) = m.server.as_mut() else {
         return;
     };
     if STARTING.lock().unwrap().contains(wid) {
         return;
     }
-    s.alive = crate::preview::running(&core::session_dir(data, wid), NAME);
-    let draws = matches!(
-        m.status,
-        Status::Starting
-            | Status::Drawing { .. }
-            | Status::Ready { .. }
-            | Status::WaitingNotes { .. }
-            | Status::Building { .. }
-    );
+    // With no address yet it never answered, however its preview runs: settle says when it does.
+    if s.url.is_some() {
+        s.alive = crate::preview::running(&core::session_dir(data, wid), NAME);
+    }
     if !s.alive
-        && draws
+        && draws(&m.status)
         && let Some(how) = how(data, &m.lead)
     {
         start(data, wid, how);
@@ -78,18 +88,26 @@ pub(super) fn watch(data: &Path, wid: &str, m: &mut Mockup) {
 }
 
 /// Its address once it answers: the worktree made, the project's own setup done, its install,
-/// then its script.
-fn up(data: &Path, wid: &str, (pm, script): (&str, &str)) -> io::Result<(String, String)> {
+/// then its script. Interrupted once its mockup no longer draws or builds: stopped or ended.
+fn up(data: &Path, wid: &str, (pm, script, setup): How) -> io::Result<(String, String)> {
     let dir = core::session_dir(data, wid);
     let until = Instant::now() + FIRST;
-    let wait = || std::thread::sleep(Duration::from_secs(1));
-    // The project's setup script may install too: never two in one folder at once.
-    let setting_up = || dir.join("setup.started").exists() && !dir.join("setup.exit").exists();
+    let wanted = || match state(data, wid).is_some_and(|m| draws(&m.status)) {
+        true => Ok(()),
+        false => Err(io::Error::from(io::ErrorKind::Interrupted)),
+    };
+    let wait = || {
+        std::thread::sleep(Duration::from_secs(1));
+        wanted()
+    };
+    // The project's setup script may install too: never two in one folder at once. Its end, not
+    // its start, as it starts only once the worker's agent launches.
+    let setting_up = || setup && !dir.join("setup.exit").exists();
     let cwd = loop {
         let cwd = core::load(data, wid).ok().map(|s| PathBuf::from(s.cwd));
         match cwd.filter(|c| c.join("package.json").exists() && !setting_up()) {
             Some(cwd) => break cwd,
-            None if Instant::now() < until => wait(),
+            None if Instant::now() < until => wait()?,
             None => return Err(io::Error::other("its worktree wasn't ready")),
         }
     };
@@ -104,6 +122,7 @@ fn up(data: &Path, wid: &str, (pm, script): (&str, &str)) -> io::Result<(String,
     let at = cwd.to_string_lossy().replace('\'', r"'\''");
     let command = format!("cd '{at}' && {install}{pm} run {script}");
     let mut args = vec![NAME, "--json", "--", &command];
+    wanted()?;
     loop {
         let reply = crate::preview::hold(
             &dir,
@@ -125,12 +144,19 @@ fn up(data: &Path, wid: &str, (pm, script): (&str, &str)) -> io::Result<(String,
         }
         // Started: from now on only asked how it is, never started again here.
         args.truncate(2);
-        wait();
+        wait()?;
     }
 }
 
 /// The record says how it went, and the worker hears its address, again only if it moved.
 fn settle(data: &Path, wid: &str, up: io::Result<(String, String)>) {
+    // Stopped or ended while it started: nothing to say, and its previews end with it (`left.rs`).
+    if up
+        .as_ref()
+        .is_err_and(|e| e.kind() == io::ErrorKind::Interrupted)
+    {
+        return;
+    }
     let was = {
         let _one = WRITING.lock().unwrap();
         let Some(mut m) = state(data, wid) else {
