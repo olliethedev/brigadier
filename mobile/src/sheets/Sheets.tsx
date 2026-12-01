@@ -182,6 +182,7 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
             const back = () => sheet.set({ id, kind: "prs" });
             if (!reply) return sheet.set({ id, kind: "pr-create" });
             if (!reply.ok) return Alert.alert("Couldn't create the pull request", refusal(reply), [{ text: "OK", onPress: back }]);
+            if (reply.rebased) return Alert.alert("Couldn't create the pull request", String(reply.why), [{ text: "OK", onPress: back }]);
             if (reply.existing) return Alert.alert("A pull request already exists for this branch", String(reply.url ?? ""), [{ text: "OK", onPress: back }]);
             Alert.alert(`Created PR #${reply.number}`, String(reply.url ?? ""), [{ text: "OK", onPress: back }]);
           }}
