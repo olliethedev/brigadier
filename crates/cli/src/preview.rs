@@ -222,21 +222,46 @@ fn sibling(dir: &Path, name: &str) -> Option<(String, Preview)> {
         })
 }
 
-/// Its group's members still alive, the leader the one it was if it's there.
+/// Its group's members still alive, the leader the one it was if it's there, and what they started
+/// in groups of their own: pnpm runs a script in one.
 fn group(p: &Preview) -> Vec<procs::Proc> {
-    procs::group(&procs::all(), p.pid, p.start_us)
+    let all = procs::all();
+    let mut members = procs::group(&all, p.pid, p.start_us);
+    for m in members.clone() {
+        for d in procs::descendants(&all, m.pid) {
+            if !members.iter().any(|x| x.pid == d.pid) {
+                members.push(d);
+            }
+        }
+    }
+    members
 }
 
-/// TERM to its group, the KILL after the grace, and back once all are gone.
+/// TERM to its group and those its members lead, the KILL after the grace, and back once all are
+/// gone. The groups are taken first: a member whose parent ends is no longer its descendant.
 fn stop(p: &Preview) -> io::Result<()> {
-    procs::term_group(p.pid, p.start_us);
+    let mut groups = vec![(p.pid, p.start_us)];
+    groups.extend(
+        (group(p).into_iter()).filter_map(|m| (m.pgid == m.pid).then_some((m.pid, m.start_us))),
+    );
+    groups.sort();
+    groups.dedup();
+    let alive = || {
+        let all = procs::all();
+        (groups.iter()).any(|&(g, at)| !procs::group(&all, g, at).is_empty())
+    };
+    groups
+        .iter()
+        .for_each(|&(g, at)| _ = procs::term_group(g, at));
     let until = Instant::now() + GRACE;
-    while !group(p).is_empty() && Instant::now() < until {
+    while alive() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(50));
     }
-    procs::kill_group(p.pid, p.start_us);
+    groups
+        .iter()
+        .for_each(|&(g, at)| _ = procs::kill_group(g, at));
     let until = Instant::now() + Duration::from_secs(2);
-    while !group(p).is_empty() {
+    while alive() {
         if Instant::now() >= until {
             return Err(io::Error::other(format!("process {} didn't stop", p.pid)));
         }
