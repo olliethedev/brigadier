@@ -245,6 +245,7 @@ fn main() -> io::Result<()> {
             eprintln!("brigadierd: stderr log: {e}");
         }
         let all = full.is_none_or(|at| at.elapsed() >= FULL);
+        let looked = brigadier_frames::log::now_ms();
         match index.sync(all) {
             Ok((rows, gone)) => {
                 if all {
@@ -256,7 +257,7 @@ fn main() -> io::Result<()> {
                     let end = json!([row["finished"], row["summarized"]]);
                     let (running, at) = (row["running"] == true, row["archived"].as_u64());
                     let was = ends.insert(id.to_string(), (end.clone(), running, at));
-                    let turn_ended = brigadier::browser::row_seen(row, was.as_ref(), &end);
+                    let turn_ended = brigadier::browser::row_seen(row, was.as_ref(), &end, looked);
                     if turn_ended {
                         let _ = ended.send(id.into());
                         // Not on a running row's first sight: a new worker may already hold the

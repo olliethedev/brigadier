@@ -384,8 +384,14 @@ fn tab_of(w: &Words, me: &str) -> Result<String, Value> {
 
 /// Row `row`'s tabs after a daemon pass, and whether its turn ended since: its end isn't `was`'s,
 /// the last pass's end, running and archived. A worker can stop without a new finish (its host
-/// went), or archive after its turn; a top-level tab still waits for Done after its turn.
-pub fn row_seen(row: &Value, was: Option<&(Value, bool, Option<u64>)>, end: &Value) -> bool {
+/// went), or archive after its turn; a top-level tab still waits for Done after its turn. `looked`
+/// is when the pass began (ms): what a worker resumed since did stays.
+pub fn row_seen(
+    row: &Value,
+    was: Option<&(Value, bool, Option<u64>)>,
+    end: &Value,
+    looked: u64,
+) -> bool {
     let id = row["id"].as_str().unwrap_or("");
     let ended = was.map(|w| &w.0) != Some(end);
     let (running, archived) = (row["running"] == true, row["archived"].as_u64());
@@ -394,7 +400,7 @@ pub fn row_seen(row: &Value, was: Option<&(Value, bool, Option<u64>)>, end: &Val
         && (archived.is_some() && was.and_then(|w| w.2) != archived
             || !running && (!ended || finished == 0) && was.is_some_and(|w| w.1));
     if worker_ended {
-        turn_ended(id, archived.unwrap_or_else(brigadier_frames::log::now_ms));
+        turn_ended(id, archived.unwrap_or(looked));
     } else if ended && (was.is_some() || !running) {
         turn_ended(id, finished);
     }
