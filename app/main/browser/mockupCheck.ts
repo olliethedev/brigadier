@@ -85,7 +85,7 @@ export function serveMockupPages(dataDir: string): void {
     const fetched = await net.fetch(pathToFileURL(path.join(dataDir, "sessions", url.host, "mockup", `${round}-${letter}.html`)).toString()).catch(() => null);
     if (!fetched?.ok) return new Response(null, { status: 404 });
     const headers = new Headers({ "Content-Type": "text/html; charset=utf-8", "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" });
-    headers.set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; sandbox allow-scripts");
+    headers.set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; sandbox allow-scripts allow-forms");
     return new Response(fetched.body, { status: 200, headers });
   };
   protocol.handle("mockup", handler);

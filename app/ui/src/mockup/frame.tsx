@@ -181,7 +181,8 @@ export function VariantColumn({
       </div>}
       <div data-slot="mockup-frame" className={cx("relative min-h-0 flex-1 overflow-hidden rounded-control border border-border bg-background", picked && "outline-2 outline-primary", dim && "opacity-40")}>
         {content}
-        {pins && (live ? <OverPage>{pins}</OverPage> : pins)}
+        {/* A one-file page's frame is in this page, so its pins sit on it as on a picture; a webview lies beneath the app. */}
+        {pins && (live && !variant.url?.startsWith("mockup:") ? <OverPage>{pins}</OverPage> : pins)}
       </div>
     </div>
   );

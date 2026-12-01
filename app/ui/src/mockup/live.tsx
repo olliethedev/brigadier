@@ -132,11 +132,12 @@ function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; ta
 /**
  * A one-file variant's page, `mockup://` (M5): a sandboxed frame in the tab's own page, never same-origin, so it has an
  * opaque origin and no network (main's CSP); it zooms and pans with the canvas. Nothing it posts is taken: its pins
- * are the tab's own, as a served page's are [mockup-rebuild D14].
+ * are the tab's own, as a served page's are [mockup-rebuild D14]. Its forms run, so Try is a real page [flow 15]; main's
+ * `form-action 'none'` keeps a form from sending itself anywhere.
  */
 function OneFilePage({ url, label, onLoad }: { url: string; label: string; onLoad: (load: Load | null) => void }) {
   useEffect(() => onLoad("loading"), []);
-  return <iframe src={url} sandbox="allow-scripts" title={label} className="size-full border-0 bg-background" onLoad={() => onLoad(null)} />;
+  return <iframe src={url} sandbox="allow-scripts allow-forms" title={label} className="size-full border-0 bg-background" onLoad={() => onLoad(null)} />;
 }
 
 /** A mockup's tab of `owner`'s tabs, on its worker's mockup. */
