@@ -6,7 +6,7 @@
 //!
 //! - FITS: it is about that very work, and is steered into the turn, as the user's Steer does; in
 //!   a block held open it's the drain's next turn. Where another turn began meanwhile it is judged
-//!   again, against that one's work, in what is left of its 10 s.
+//!   again, against that one's work, in what is left of its 20 s.
 //! - WAITS, unsure, a late answer or none: it stays queued, no longer Deciding, its row saying why,
 //!   and goes when `Queue::goes` says, never judged again [D771].
 //! - The user moved, edited, steered or deleted it meanwhile: the answer is dropped.
@@ -30,8 +30,9 @@ mod reads;
 mod record;
 use reads::Reads;
 
-/// How long the judge may take before the message just waits (repo-merge D49).
-const PATIENCE: Duration = Duration::from_secs(10);
+/// How long the judge may take before the message just waits (owner decision 12-01, D24, replacing
+/// repo-merge D49's 10 s).
+const PATIENCE: Duration = Duration::from_secs(20);
 
 /// How many times, a second apart, a message that fits is tried while its turn only starts, so
 /// nothing can be steered into it yet: as long as an agent may take to start one.
