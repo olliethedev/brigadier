@@ -18,6 +18,12 @@ pub struct Mockups {
     pub picked: u64,
 }
 
+/// Brigadier's own approval cards, a browser action's and an app's [D518, D31]: they outlive the
+/// turn that raised them, till answered or withdrawn.
+pub fn outlives(id: &str) -> bool {
+    id.starts_with("browser-") || id.starts_with("computer-")
+}
+
 impl Fold {
     /// A lost host ends delivered turns; unproven inputs stay available for explicit recovery.
     pub(crate) fn interrupt(&mut self, reason: Value, ts: u64) {
@@ -108,9 +114,14 @@ impl Fold {
     }
 
     /// A request the agent made: pending in its turn until answered, withdrawn or ended. One its
-    /// parent agent answers says so (`to: parent`).
-    pub(super) fn ask(&mut self, item: &Value) {
+    /// parent agent answers says so (`to: parent`). Brigadier's own with no turn waits by itself.
+    pub(super) fn ask(&mut self, item: &Value, ts: u64) {
         let id = item["id"].as_str().unwrap_or("");
+        if outlives(id) && self.turns.is_empty() {
+            self.kept.insert(id.into(), item["request"].clone());
+            return;
+        }
+        self.held_ask(ts);
         let mut request = item["request"].clone();
         if let Some(to) = self.to(item) {
             request["to"] = to.into();
@@ -191,6 +202,9 @@ impl Fold {
 
     /// A pending request leaves, saying why: answered, withdrawn, or how its turn ended.
     pub(super) fn end_ask(&mut self, id: &str, why: &str) {
+        if self.kept.remove(id).is_some() {
+            self.closed.insert(id.into(), why.into());
+        }
         let mut left = vec![];
         for t in &mut self.turns {
             if let Some(r) = t.asks.remove(id) {
@@ -205,13 +219,18 @@ impl Fold {
             .for_each(|r| self.plan_left(r, &Value::Null, &Value::Null));
     }
 
-    /// Every pending request of the first turn leaves: the turn ended [D77].
+    /// Every pending request of the first turn leaves: the turn ended [D77]. Brigadier's own stays
+    /// up, its answer told to the agent as a message.
     pub(super) fn end_asks(&mut self, why: &str) {
         let ids: Vec<String> = (self.turns.first())
             .map(|t| t.asks.keys().cloned().collect())
             .unwrap_or_default();
         for id in ids {
-            self.end_ask(&id, why);
+            let kept = (self.turns.first_mut()).filter(|_| outlives(&id));
+            match kept.and_then(|t| t.asks.remove(&id)) {
+                Some(r) => drop(self.kept.insert(id, r)),
+                None => self.end_ask(&id, why),
+            }
         }
     }
 

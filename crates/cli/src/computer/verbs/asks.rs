@@ -17,13 +17,13 @@ use std::time::{Duration, Instant};
 
 const TICK: Duration = Duration::from_millis(500);
 
-/// A card in `session`'s thread: the app it is for, and the turns that wait on it.
+/// A card in `session`'s thread: the app it is for, and the turns that wait on it. It stays up past
+/// them till answered, its answer told as a message [D31].
 struct Card {
     data: PathBuf,
     chat: String,
     app: PathBuf,
     session: String,
-    turn: String,
     waiters: Vec<(String, String)>,
     /// Its answer is being recorded.
     answering: bool,
@@ -208,6 +208,16 @@ fn asked(
     };
     // No card for a computer another session has, nor one for this agent's word alone [D907].
     take(me, rows)?;
+    // Its card still up from before this call: told at once, its answer coming as a message.
+    let mine = |c: &Card| c.session == me || c.waiters.iter().any(|w| w.0 == me);
+    let up = |a: &Asks| (a.cards.values()).any(|c| c.chat == chat && c.app == app && mine(c));
+    if up(&lock(&ASKS)) {
+        join(data, me, turn, &chat, app)?;
+        return Err(crate::cards::still(&format!(
+            "Use {} on your Mac?",
+            name(app)
+        )));
+    }
     // A worker's chat saved at Ask: raised while it waits, the worker's own level stays [D46].
     let chat_asked = chat != me && at(data, &chat, false).0;
     let call = Call::new(me, app);
@@ -277,7 +287,7 @@ impl Drop for Call {
 
 /// `me`'s turn waits on the chat's one card for `app`, raised in its thread if none is up.
 fn join(data: &Path, me: &str, turn: &str, chat: &str, app: &Path) -> Result<(), Value> {
-    // A card of an earlier turn of its own went with that turn.
+    // An earlier turn of its own waits on it no more.
     left(me, &|t| t != turn, Some(app));
     let waiter = (me.to_string(), turn.to_string());
     let born = born(data, chat);
@@ -302,7 +312,6 @@ fn join(data: &Path, me: &str, turn: &str, chat: &str, app: &Path) -> Result<(),
             chat: chat.into(),
             app: app.into(),
             session: me.into(),
-            turn: turn.into(),
             waiters: vec![waiter],
             answering: false,
         };
@@ -349,41 +358,11 @@ fn show(id: &str) -> io::Result<()> {
     shown
 }
 
-/// `session`'s turns that `gone` says left wait no more, on `app`'s card or any: a card in its
-/// thread goes with them, to the next turn that waits on it, else for good.
+/// `session`'s turns that `gone` says left wait no more, on `app`'s card or any; the card stays up.
 fn left(session: &str, gone: &dyn Fn(&str) -> bool, app: Option<&Path>) {
-    let (mut settle, mut raise) = (vec![], vec![]);
-    {
-        let mut a = lock(&ASKS);
-        let ids: Vec<String> = a.cards.keys().cloned().collect();
-        for id in ids {
-            let Some(c) = a.cards.get_mut(&id) else {
-                continue;
-            };
-            if app.is_some_and(|app| c.app != app) {
-                continue;
-            }
-            c.waiters.retain(|w| w.0 != session || !gone(&w.1));
-            if c.session != session || !gone(&c.turn) {
-                continue;
-            }
-            let Some(mut c) = a.cards.remove(&id) else {
-                continue;
-            };
-            settle.push((c.data.clone(), id));
-            if let Some((s, t)) = c.waiters.first().cloned() {
-                (c.session, c.turn, c.answering) = (s, t, false);
-                let id = new_id();
-                a.cards.insert(id.clone(), c);
-                raise.push(id);
-            }
-        }
-    }
-    for (data, id) in settle {
-        let _ = note(&data, session, json!({"kind": "resolved", "id": id}));
-    }
-    for id in raise {
-        let _ = show(&id);
+    let mut a = lock(&ASKS);
+    for c in (a.cards.values_mut()).filter(|c| app.is_none_or(|app| c.app == app)) {
+        c.waiters.retain(|w| w.0 != session || !gone(&w.1));
     }
 }
 
@@ -438,8 +417,9 @@ pub(crate) fn answered(data: &Path, id: &str, request: &str, control: &Value) ->
         _ => return Ok(crate::control::refused("invalid", "decision".into())),
     };
     let pending = core::fold(&core::session_dir(data, id), true)?.fold;
-    let pending = (pending.turns.first())
-        .is_some_and(|t| t.asks.get(request).is_some_and(|r| r["to"].is_null()));
+    let pending = pending.kept.contains_key(request)
+        || (pending.turns.first())
+            .is_some_and(|t| t.asks.get(request).is_some_and(|r| r["to"].is_null()));
     let first = (lock(&ASKS).cards.get_mut(request))
         .filter(|c| pending && c.session == id)
         .map(|c| !std::mem::replace(&mut c.answering, true));
@@ -479,7 +459,11 @@ pub(crate) fn answered(data: &Path, id: &str, request: &str, control: &Value) ->
         }
         let waits =
             |w: &&(String, String)| !(a.calls.iter()).any(|c| c.0 == w.0 && c.1 == card.app);
-        let heard: Vec<(String, String)> = card.waiters.iter().filter(waits).cloned().collect();
+        let mut heard: Vec<(String, String)> = card.waiters.iter().filter(waits).cloned().collect();
+        // No turn waits on it now: its own session hears it, as a turn of its own if need be.
+        if card.waiters.is_empty() {
+            heard.push((card.session.clone(), String::new()));
+        }
         (app, why, heard)
     };
     let text = match allow {

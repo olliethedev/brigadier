@@ -11,6 +11,7 @@ pub mod runs;
 mod status;
 pub mod todo;
 mod turns;
+pub use asks::outlives;
 pub use input::Picked;
 pub use live::own::beside;
 pub use live::{
@@ -93,6 +94,9 @@ pub struct Fold {
     /// The mockup cards waiting on the user's pick, and the mockups opened in it [D2067].
     #[serde(default)]
     pub mockups: asks::Mockups,
+    /// Brigadier's own approval cards its ended turns left up, by id: they wait on the user still.
+    #[serde(default)]
+    pub kept: BTreeMap<String, Value>,
     /// The account each backend runs on now, by account id; none is the computer's login [D51].
     #[serde(default)]
     pub accounts: BTreeMap<String, String>,
@@ -401,19 +405,17 @@ impl Fold {
                 }
             }
             "question" => {
-                self.held_ask(ts);
+                self.ask(item, ts);
                 if let Some(t) = self.turns.first_mut() {
                     t.question = Some(str_of("text"));
                 }
-                self.ask(item);
             }
-            "approval" => {
-                self.held_ask(ts);
-                self.ask(item);
-            }
+            "approval" => self.ask(item, ts),
             "resolved" => {
-                let id = str_of("id");
-                self.end_ask(&id, item["decision"].as_str().unwrap_or("withdrawn"));
+                self.end_ask(
+                    &str_of("id"),
+                    item["decision"].as_str().unwrap_or("withdrawn"),
+                );
                 self.unhold();
             }
             "reply" => {

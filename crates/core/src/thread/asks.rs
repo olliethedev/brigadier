@@ -439,9 +439,11 @@ impl Thread {
 
     pub(super) fn withdraw_all(&mut self) {
         let ids: Vec<String> = (self.pending.iter())
-            // A mockup offer outlives its turn: a later pick comes as a message [D2055].
+            // A mockup offer outlives its turn: a later pick comes as a message [D2055]. So does
+            // Brigadier's own approval card, a later answer too [D518, D31].
             .filter(|&&at| self.items[at]["offer"] != true)
             .filter_map(|&at| self.items[at]["request"]["id"].as_str().map(String::from))
+            .filter(|id| !crate::fold::outlives(id))
             .collect();
         ids.iter().for_each(|id| self.withdraw(id, None, 0));
     }

@@ -4,6 +4,7 @@
 //! the user took over holds its calls; an action that asks the user first waits on its card.
 
 mod asks;
+mod cards;
 mod keys;
 mod text;
 
@@ -17,7 +18,7 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Condvar, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-pub(crate) use asks::answered;
+pub(crate) use cards::answered;
 pub(crate) use text::HELP;
 
 /// How long the app may take over a call: the page loads before and after it and its wait for the
@@ -426,6 +427,7 @@ pub fn turn_ended(me: &str, finished: u64) {
 
 /// Session `me` was deleted: its pages with no tab close (agent.ts), so an id made again finds none.
 pub fn gone(me: &str) {
+    cards::gone(me);
     lock(&HUB.tabs).remove(me);
     lock(&HUB.owners).remove(me);
     let Some((_, out)) = lock(&HUB.pages).last().cloned() else {
@@ -483,6 +485,7 @@ pub fn unless_acting<T>(me: &str, close: impl FnOnce() -> T) -> Option<T> {
 
 /// The tab closed, or its page moved on: its last read goes.
 fn forget(tab: &str) {
+    cards::closed(tab);
     lock(&HUB.reads).remove(tab);
     lock(&HUB.grants).retain(|(_, t, _), _| t != tab);
 }

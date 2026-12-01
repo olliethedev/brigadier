@@ -144,8 +144,11 @@ pub fn mark(
         .unwrap_or(0);
     match state {
         "waiting_answer" | "sign_in" => Some("needs"),
-        // A mockup card its ended turn left up: between turns still, so its queue and results go in.
-        "idle" | "idle_jobs" if !fold.mockups.cards.is_empty() => Some("needs"),
+        // A mockup or approval card its ended turn left up: between turns still, so its queue and
+        // results go in.
+        "idle" | "idle_jobs" if !fold.mockups.cards.is_empty() || !fold.kept.is_empty() => {
+            Some("needs")
+        }
         "logged" | "starting" | "working" | "silent" | "retrying" | "checking" | "asking"
         | "reconnecting" => Some("working"),
         // Its answer is in, but the block stays open on its subagents or workers: still working [D118, D151].
@@ -248,6 +251,12 @@ pub fn notice(fold: &Fold, state: &str) -> Option<Value> {
         "idle" | "idle_jobs" if turn.is_none() && pick.is_some() => {
             ("pick", format!("offer:{}", pick?.0), None)
         }
+        // An approval card its ended turn left up: told once, as it was asked.
+        "idle" | "idle_jobs" if turn.is_none() && !fold.kept.is_empty() => (
+            "approval",
+            format!("ask:{}", fold.kept.keys().next()?),
+            None,
+        ),
         // The turn's end a pick answered since came before is no news.
         "idle" | "idle_jobs" if fold.mockups.picked > fold.finished => return None,
         // A rewind drops the last end (`last` None): no turn ended, so nothing is told again.

@@ -15,3 +15,8 @@ pub(crate) const WAIT: Duration = Duration::from_secs(20);
 pub(crate) fn waiting(question: &str, then: &str) -> Value {
     json!({"ok": true, "text": format!("Waiting for the user's yes: {question} Nothing was done. Don't repeat or stop this call; go on with other work or end your turn. Their answer comes to you as a message, even after your turn ends; {then}")})
 }
+
+/// What a call hears at once when its card is still up from before it.
+pub(crate) fn still(question: &str) -> Value {
+    json!({"ok": true, "text": format!("Still waiting for the user's yes: {question} Nothing was done. Don't call again: their answer comes to you as a message.")})
+}

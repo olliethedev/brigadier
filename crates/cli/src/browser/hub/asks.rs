@@ -4,34 +4,19 @@
 //! beside a password, and before a script; Full runs them all. On a page of the agent's own
 //! preview nothing asks. Password fields stay closed at every level (the page's script).
 
+use super::cards::{self, CARDS, Card, Key};
 use super::keys::{key_of, keys, shown_script, web_address};
 use super::{HUB, Words, lock, tab_of};
 use crate::agent::refuse;
 use crate::owner;
 use brigadier_core as core;
 use serde_json::{Value, json};
-use std::collections::HashMap;
 use std::path::Path;
-use std::sync::mpsc::{self, Sender};
-use std::sync::{LazyLock, Mutex};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 /// What a yes for the session lets through on its site.
 const COVERED: [&str; 4] = ["script", "action", "delete", "send"];
-
-/// A card waiting on the user: its session, the call it lets through, and who waits for it.
-struct Card {
-    session: String,
-    key: Option<(String, String, String)>,
-    /// The site a yes for the session covers, when the kind of ask is one it may.
-    site: Option<String>,
-    approved: Value,
-    question: String,
-    tab: String,
-    waiter: Option<Sender<(bool, String)>>,
-}
-
-static CARDS: LazyLock<Mutex<HashMap<String, Card>>> = LazyLock::new(Mutex::default);
 
 /// The op an agent's words ask of the app; words that say too little or too much are refused.
 pub(super) fn op(w: &Words, me: &str, owner: &str, level: &str) -> Result<Value, Value> {
@@ -225,11 +210,11 @@ fn site(url: &str) -> &str {
 /// The grant a yes for the session leaves: session `me` on `site`, kept in HUB.grants beside the
 /// one-call yeses as long as the hub runs, its value the session's birth so an id made again
 /// inherits nothing.
-fn site_key(me: &str, site: &str) -> (String, String, String) {
+pub(super) fn site_key(me: &str, site: &str) -> Key {
     (me.into(), String::new(), format!("site\u{1f}{site}"))
 }
 
-fn born(data: &Path, me: &str) -> Value {
+pub(super) fn born(data: &Path, me: &str) -> Value {
     brigadier_core::load(data, me).map_or(Value::Null, |s| s.created.into())
 }
 
@@ -314,14 +299,6 @@ fn details(op: &Value, sensitive: &str, what: &str, url: &str) -> String {
     format!("{doing}\nOn {url}")
 }
 
-/// The user's reason for a no, when they gave one.
-fn said(reason: &str) -> String {
-    match reason.trim() {
-        "" => String::new(),
-        r => format!(" They said: {r}"),
-    }
-}
-
 /// Asks the user about an action on a card in session `me`'s thread and waits for the answer.
 /// Ok(None) on the user's yes on this card, the yes kept for the call; Ok(Some) given back for the
 /// retry alone when a yes for the session covers it, with no card; else what the agent hears.
@@ -330,7 +307,7 @@ pub(super) fn ask(
     me: &str,
     op: &Value,
     asked: &Value,
-    key: Option<(String, String, String)>,
+    key: Option<Key>,
     before: Option<Value>,
     here: &dyn Fn() -> bool,
 ) -> Result<Option<Value>, Value> {
@@ -375,6 +352,10 @@ pub(super) fn ask(
         return Ok(Some(approved));
     }
     let question = question(op, sensitive, what, url);
+    // The same call on this page: its no told again, or its card still up, at once [D518].
+    if let Some(heard) = cards::before(&key, &cards::page(asked)) {
+        return Err(heard);
+    }
     let id = format!("browser-{}", &core::adapters::uuid()[..8]);
     let grant = site.map(|s| json!({"scope": "site", "pattern": s}));
     let request = json!({"id": id, "action": "browser", "reason": question, "body": details(op, sensitive, what, url), "grant": grant});
@@ -382,6 +363,7 @@ pub(super) fn ask(
     lock(&CARDS).insert(
         id.clone(),
         Card {
+            data: data.into(),
             session: me.into(),
             key,
             site: site.map(String::from),
@@ -402,11 +384,15 @@ pub(super) fn ask(
         match answer.recv_timeout(Duration::from_millis(500)) {
             Ok((true, _)) => return Ok(None),
             Ok((false, why)) => {
-                return Err(
-                    json!({"ok": true, "text": format!("The user said no: {question}{} Nothing was done. Don't do it, or anything else that does the same.", said(&why))}),
-                );
+                return Err(json!({"ok": true, "text": cards::no(&question, &why)}));
             }
-            Err(_) => {}
+            // Its page moved on or closed meanwhile: the card went with it.
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err(refuse(
+                    "The page changed while the user was asked, so nothing was done. Read it again.",
+                ));
+            }
+            Err(RecvTimeoutError::Timeout) => {}
         }
     }
     // Its answer still counts: it comes as a message.
@@ -417,66 +403,4 @@ pub(super) fn ask(
         &question,
         "on a yes, make this same call once more and it goes through, on this page only.",
     ))
-}
-
-/// The answer on browser card `request` of session `id`, the user's or a worker's parent's: its
-/// card settles, and the call that asked goes on, or hears it as a message if it stopped waiting.
-pub(crate) fn answered(
-    data: &Path,
-    id: &str,
-    request: &str,
-    control: &Value,
-) -> std::io::Result<Value> {
-    let allow = matches!(control["decision"].as_str(), Some("allow" | "allowSession"));
-    let reason = control["reason"].as_str().unwrap_or("");
-    // Another session's isn't this one's to answer. One a daemon before this one left has no call:
-    // nothing is allowed, and while it's open in the turn that runs, the agent hears so.
-    let mine = lock(&CARDS).get(request).map(|c| c.session == id);
-    if mine == Some(false) {
-        return Ok(crate::control::refused("not_pending", Value::Null));
-    }
-    let open =
-        |f: core::Folded| (f.fold.turns.first()).is_some_and(|t| t.asks.contains_key(request));
-    let lost =
-        mine.is_none() && allow && core::fold(&core::session_dir(data, id), true).is_ok_and(open);
-    let decision = mine.map(|_| if allow { "approved" } else { "denied" });
-    let note = json!({"event": "browser", "item": {"kind": "resolved", "id": request, "decision": decision}});
-    owner::call(data, id, json!({"op": "note", "data": note}))?;
-    let Some(card) = lock(&CARDS).remove(request) else {
-        if lost {
-            let text = "[decision] The user said yes on a browser card, but Brigadier restarted after you asked, so the yes was lost and nothing was done. Make that browser call again if you still need it: it asks them once more.";
-            crate::control::tell(data, id, &format!("{request}.lost"), text, false);
-        }
-        return Ok(json!({"ok": true}));
-    };
-    if allow && let Some(key) = card.key.clone() {
-        lock(&HUB.grants).insert(key, card.approved.clone());
-    }
-    let site = (card.site.as_deref()).filter(|_| control["decision"] == "allowSession");
-    if let Some(s) = site {
-        lock(&HUB.grants).insert(site_key(id, s), born(data, id));
-    }
-    if let Some(waiter) = &card.waiter
-        && waiter.send((allow, reason.to_string())).is_ok()
-    {
-        return Ok(json!({"ok": true}));
-    }
-    let text = match allow {
-        true => format!(
-            "[decision] The user said yes: {} Make the same browser call on {} again now; the yes holds on that page, for {}.",
-            card.question,
-            card.tab,
-            site.map_or("that call only".into(), |s| format!(
-                "that call and the rest of this job on {s}, but paying, cards, passwords, codes and sign-in"
-            ))
-        ),
-        false => format!(
-            "[decision] The user said no: {}{} Don't do it, or anything else that does the same.",
-            card.question,
-            said(reason)
-        ),
-    };
-    // Into the turn that runs, else one of its own [D518].
-    crate::control::tell(data, id, &format!("{request}.decision"), &text, true);
-    Ok(json!({"ok": true}))
 }

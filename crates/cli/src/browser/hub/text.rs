@@ -198,6 +198,8 @@ pub(super) fn reply(data: &Path, me: &str, w: &Words, op: &Value, result: Value)
                     Some("click" | "type" | "press" | "hover" | "scroll" | "wait")
                 );
             let mut text = page_text(me, &tab, &result["page"], whole);
+            // A card for the page it left goes [D518].
+            super::cards::moved(&tab, &result["page"]);
             if stopped {
                 forget(&tab);
             }
