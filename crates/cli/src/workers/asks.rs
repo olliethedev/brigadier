@@ -214,7 +214,7 @@ fn said(title: &str, wid: &str, r: &Value) -> String {
             )
         }
     };
-    text += "\nOnly you see this, never the user, and the worker waits for you. Say nothing of it in your thread: answer, then go on as you were, without a word: wait on it again if you were waiting, else end your turn.";
+    text += "\nOnly you see this, never the user, and the worker waits for you. Tell the user nothing of it: answer, then go on as you were: wait on it again if you were waiting, else end your turn with just \"Answered.\", which isn't shown.";
     text
 }
 

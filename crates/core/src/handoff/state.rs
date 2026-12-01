@@ -86,7 +86,13 @@ pub(super) fn newest(spec: &Spec, p: &Past) -> Option<Newest> {
 /// `## Next` opens with the user's newest words, their files to open first [D19], then the old
 /// to-do list to bring up to date, with the workers it names that have finished since [D61].
 pub(super) fn next(spec: &Spec, f: &Fold, p: &Past) -> String {
-    let mut out = newest(spec, p).map_or(String::new(), |(_, _, words, message, named)| {
+    let mut out = newest(spec, p).map_or(String::new(), |(at, _, words, message, named)| {
+        // A turn that took them and was done answered them: no step starts from them again.
+        let done = (p.turns.iter()).find(|t| t.end == "done" && t.took.contains(&at));
+        if let Some(last) = done.and_then(|t| t.texts.last()) {
+            let id = &spec.id;
+            return format!("Your {id}#{last} answered the user's newest words, {words}. Don't answer them again.\n");
+        }
         let message = message.map_or(String::new(), |m| format!("; their newest message is {m}"));
         let open = if named {
             " Open each file before you answer."
