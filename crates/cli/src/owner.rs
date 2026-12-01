@@ -2,7 +2,7 @@
 
 use brigadier_core::fold::Owner;
 use brigadier_core::{Spec, session_dir};
-use brigadier_frames::{lock_held, procs, wire};
+use brigadier_frames::{held, lock_held, procs, wire};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -113,6 +113,15 @@ pub fn call(data: &Path, id: &str, req: Value) -> io::Result<Value> {
         Duration::from_secs(timeout),
     )?;
     conn.call(&req)
+}
+
+/// The host's ping, none when no host holds the session: a refusal, or a host holding it that
+/// didn't answer, is the error it is. Before any input, so a control's failure here is unsent.
+pub fn ping(data: &Path, id: &str) -> io::Result<Option<Value>> {
+    match call(data, id, json!({"op": "ping"})) {
+        Err(_) if !held(&session_dir(data, id).join("owner.lock"))? => Ok(None),
+        ping => ping.map(Some),
+    }
 }
 
 fn owner_info(data: &Path, id: &str) -> Option<Value> {

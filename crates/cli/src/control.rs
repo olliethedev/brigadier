@@ -57,7 +57,7 @@ pub(crate) fn written(
 ) -> io::Result<Value> {
     let spec = core::load(data, id)?;
     for _ in 0..10 {
-        let Ok(ping) = owner::call(data, id, json!({"op": "ping"})) else {
+        let Some(ping) = owner::ping(data, id).map_err(unsent)? else {
             return Ok(refused("not_running", "interrupted".into()));
         };
         let caps = ping["caps"].as_array().cloned().unwrap_or_default();

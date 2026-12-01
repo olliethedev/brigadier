@@ -34,13 +34,19 @@ pub fn take_lock(path: &Path) -> io::Result<Option<File>> {
 
 /// True while some process holds the lock. Never takes it for longer than the check.
 pub fn lock_held(path: &Path) -> bool {
-    let Ok(file) = File::open(path) else {
-        return false;
+    held(path).unwrap_or(false)
+}
+
+/// `lock_held`, an error when it can't be told; a lock file that isn't there is held by none.
+pub fn held(path: &Path) -> io::Result<bool> {
+    let file = match File::open(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        file => file?,
     };
     match file.try_lock_shared() {
-        Ok(()) => false,
-        Err(TryLockError::WouldBlock) => true,
-        Err(TryLockError::Error(_)) => false,
+        Ok(()) => Ok(false),
+        Err(TryLockError::WouldBlock) => Ok(true),
+        Err(TryLockError::Error(e)) => Err(e),
     }
 }
 
