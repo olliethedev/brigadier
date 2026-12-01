@@ -277,13 +277,14 @@ function SplashLine() {
   const { error } = useProfile();
   // A screen that never comes once the daemon answers, as when the app throws, isn't left hidden under it; outside the
   // app's boundary, so a throw doesn't clear it. A daemon still coming back keeps it up [D11].
-  const up = Boolean(daemon);
+  const why = refused ?? error ?? (daemon === null && stuck ? "Daemon not reachable · reconnecting…" : undefined);
+  // Not while it says why: under it the app has nothing to show.
+  const up = Boolean(daemon) && !why;
   useEffect(() => {
     if (!up) return;
     const timer = setTimeout(endLaunchScreen, 10_000);
     return () => clearTimeout(timer);
   }, [up]);
-  const why = refused ?? error ?? (daemon === null && stuck ? "Daemon not reachable · reconnecting…" : undefined);
   const splash = document.getElementById("splash");
   return why && splash ? createPortal(<p className="absolute translate-y-14 text-sm text-muted-foreground">{why}</p>, splash) : null;
 }
