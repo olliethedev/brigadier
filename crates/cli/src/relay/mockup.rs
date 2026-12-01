@@ -213,6 +213,10 @@ fn report(data: &Path, me: &str, value: &dyn Fn(&str) -> Option<String>) -> io::
 /// tab's Use does, and the lead hears it quietly with its next input; once a round [D560]. The card
 /// is marked on the round once its row is in, so a report while the lead's host is down retries it.
 fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
+    // Ended, it asks no more: a check that comes in after End brings no card back.
+    if matches!(m.status, Status::Ended) {
+        return;
+    }
     let Some(l) = workers::link(data, me) else {
         return;
     };
