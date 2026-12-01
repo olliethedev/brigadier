@@ -65,6 +65,26 @@ pub(crate) fn computer_job(data: &Path) -> Option<String> {
     }
 }
 
+/// By agent, the model a lead's own look-up subagents run on: its entry on the job whose line
+/// names look-ups ("Quick actions"), found as `computer_job` finds its, else its cheapest.
+fn lookups(data: &Path, all: &[Value]) -> std::collections::BTreeMap<String, String> {
+    let names = |j: &&Value| {
+        let line = str_of(j, "for").to_lowercase();
+        line.contains("lookup") || line.contains("look-up")
+    };
+    let entries = jobs::startable(all)
+        .find(names)
+        .and_then(|j| j["entries"].as_array());
+    (adapters::all().into_iter())
+        .filter_map(|a| {
+            let on = (entries.into_iter().flatten()).find(|e| e["agent"] == a.name());
+            let model = (on.map(|e| str_of(e, "model").to_string()))
+                .or_else(|| a.cheap(None, &crate::commit::models(data, a.name())))?;
+            Some((a.name().to_string(), model))
+        })
+        .collect()
+}
+
 fn str_of<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
@@ -198,7 +218,9 @@ pub(crate) fn told(data: &Path, spec: &Spec) -> Spec {
     spec.rules = Some(launch);
     if !spec.naked {
         let t = current(data);
-        spec.jobs = Some(jobs::lead(t["jobs"].as_array().map_or(&[], Vec::as_slice)));
+        let all: &[Value] = t["jobs"].as_array().map_or(&[], Vec::as_slice);
+        spec.jobs = Some(jobs::lead(all));
+        spec.lookups = lookups(data, all);
     }
     // A reviewer's own plans aren't reviewed: one review, never a chain [§6].
     // A night's plans are reviewed whatever the switch says.

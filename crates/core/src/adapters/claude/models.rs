@@ -39,7 +39,26 @@ pub fn bar(spec: &Spec, mut standing: Vec<String>) -> Vec<String> {
         settings["availableModels"] = models.clone().into();
         standing[at + 1] = settings.to_string();
     }
+    lookups(spec, &mut standing);
     standing
+}
+
+/// A lead's look-ups run on the look-up job's model, where no rule bars it: through an `Explore`
+/// of its own, as the built-in runs on Opus whatever `CLAUDE_CODE_SUBAGENT_MODEL` says
+/// (code.claude.com/docs/en/sub-agents), and a line after the standing text that names it.
+fn lookups(spec: &Spec, standing: &mut Vec<String>) {
+    let allowed = |m: &&String| (spec.ruled.models.as_ref()).is_none_or(|l| l.contains(m));
+    let model = spec.lookups.get("claude").filter(allowed);
+    let at = standing.iter().position(|a| a == "--append-system-prompt");
+    // A run with no tools has no subagents.
+    let (Some(model), Some(at), false) = (model, at, spec.opts.contains_key("no_tools")) else {
+        return;
+    };
+    standing[at + 1] += "\n\nHand such a look-up, before your own first search, to the Agent tool with subagent_type \"Explore\".";
+    let explore = json!({"Explore": {"model": model, "disallowedTools": ["Edit", "Write", "NotebookEdit"],
+        "description": "Read-only look-ups: finds and reads code and files to answer an exact brief, and changes nothing.",
+        "prompt": "Answer the brief by searching and reading; change nothing. Reply with exactly what it asks for: paths with line numbers, names and values, no recap."}});
+    standing.extend(["--agents".into(), explore.to_string()]);
 }
 
 /// A throwaway `claude` that answers control requests, one at a time: no settings, MCP servers or

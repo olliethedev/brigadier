@@ -131,6 +131,9 @@ pub struct Spec {
     /// The user's jobs in words, set at launch for a session's lead text, never kept [D387].
     #[serde(skip)]
     pub jobs: Option<String>,
+    /// By agent, the model a lead's own look-up subagents run on, set with `jobs`, never kept.
+    #[serde(skip)]
+    pub lookups: BTreeMap<String, String>,
     /// Settings › Routing's one check, set by the CLI, which every launch runs on what it starts [D376].
     #[serde(skip)]
     pub rules: Option<Check>,
@@ -166,13 +169,8 @@ impl Spec {
             return Ok(self.clone());
         };
         let model = adapters::get(agent).map_or(self.model.clone(), |a| a.runs(self));
-        let ruled = check(
-            &data_of(self),
-            &self.cwd,
-            agent,
-            model.as_deref(),
-            self.effort.as_deref(),
-        )?;
+        let (data, effort) = (data_of(self), self.effort.as_deref());
+        let ruled = check(&data, &self.cwd, agent, model.as_deref(), effort)?;
         Ok(Spec {
             effort: ruled.effort.clone().or(self.effort.clone()),
             ruled,
