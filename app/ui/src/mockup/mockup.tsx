@@ -34,9 +34,6 @@ function zoomed(camera: Camera, next: number, at: { x: number; y: number }): Cam
   const s = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next * 100)) / 100;
   return { x: at.x - ((at.x - camera.x) * s) / camera.s, y: at.y - ((at.y - camera.y) * s) / camera.s, s };
 }
-/** After a pick, All stays first in the sub-tab bar, the round's pictures with the others dismissed; else the bar is
- *  B · Real · Review alone [mockup-rebuild D16 flow 31, 33]. Open: the owner picks. */
-const ALL_AFTER_PICK = false;
 
 const MODES: readonly Choice<Mode>[] = [
   { value: "point", label: "Point", tip: "Click anything to comment on it" },
@@ -128,9 +125,9 @@ export function MockupView({
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const [closing, setClosing] = useState<string | null>(null);
   const variants = mockup && round ? slots(mockup, round).filter((v) => !v.dismissed && !dismissed.has(`${shownRound}:${v.letter}`)) : [];
-  // The pick's round, once picked: its sub-tabs are the pick, Real, and Review once its review is in the record.
+  // The pick's round, once picked: All, the pick, Real, and Review once its review is in the record [mockup-rebuild D47].
   const built = Boolean(mockup?.pick && shownRound === mockup.pick.round - 1);
-  const subs = built ? [...(ALL_AFTER_PICK ? ["all"] : []), mockup!.pick!.letter, "real", ...(mockup!.review ? ["review"] : [])] : ["all", ...variants.map((v) => v.letter)];
+  const subs = built ? ["all", mockup!.pick!.letter, "real", ...(mockup!.review ? ["review"] : [])] : ["all", ...variants.map((v) => v.letter)];
   // A sub-tab gone, or another round shown without it: All, or Real after a pick, is in front.
   if (mockup && !subs.includes(view)) setView(built ? "real" : "all");
   // An older round only shows, its sent notes with it; one held for unsent notes still takes them.
@@ -285,9 +282,9 @@ export function MockupView({
   const lastOne = variants.length === 1;
   const useThis = front && working && mockup.status.kind !== "building" && drawn(front);
   const pickName = pickedVariant?.name ? `${picked} · ${pickedVariant.name}` : (picked ?? "");
-  // Picked: the pick, Real and Review, none with ✕ [mockup-rebuild D26]; All first only by ALL_AFTER_PICK.
+  // Picked: All · B · Real · Review, none with ✕ [mockup-rebuild D26, D47].
   const builtTabs = [
-    ...(ALL_AFTER_PICK ? [{ id: "all", name: "All", icon: <Grid className="size-icon-sm shrink-0" />, closable: false }] : []),
+    { id: "all", name: "All", icon: <Grid className="size-icon-sm shrink-0" />, closable: false },
     { id: picked ?? "", name: pickName, icon: null, closable: false },
     { id: "real", name: "Real", icon: busy(mockup) && mockup.status.kind === "building" ? <MockupTabIcon busy failed={false} unread={false} /> : null, closable: false },
     ...(mockup.review ? [{ id: "review", name: "Review", icon: <ReviewTabIcon review={mockup.review} />, closable: false }] : []),
@@ -316,8 +313,8 @@ export function MockupView({
       <div className="flex h-panel-header shrink-0 items-center gap-2 border-b border-divider bg-background px-3 text-sm">
         <b className="min-w-0 truncate">{mockup.title}</b>
         {status && (
-          <span role="status" className={cx("flex min-w-0 shrink items-center gap-1.5 truncate text-xs", mockup.real ? "text-success" : picking ? "font-medium text-foreground" : "text-muted-foreground")}>
-            {mockup.real ? <CheckCircle className="size-icon-sm shrink-0" /> : !busy(mockup) ? null : <Spinner className="size-icon-sm shrink-0 animate-spin motion-reduce:animate-none" />}
+          <span role="status" className={cx("flex min-w-0 shrink items-center gap-1.5 truncate text-xs", mockup.status.kind === "built" ? "text-success" : picking ? "font-medium text-foreground" : "text-muted-foreground")}>
+            {mockup.status.kind === "built" ? <CheckCircle className="size-icon-sm shrink-0" /> : !busy(mockup) ? null : <Spinner className="size-icon-sm shrink-0 animate-spin motion-reduce:animate-none" />}
             {status}
           </span>
         )}
@@ -361,7 +358,7 @@ export function MockupView({
       {view === "review" && mockup.review ? (
         <ReviewView owner={owner} review={mockup.review} active={active} />
       ) : view === "all" ? (
-        <AllView variants={built ? (round?.variants ?? []) : variants} stopped={stopped(mockup)} onOpen={(letter) => subs.includes(letter) && setView(letter)} />
+        <AllView variants={built ? (round?.variants ?? []) : variants} picked={built ? picked : null} stopped={stopped(mockup)} onOpen={(letter) => subs.includes(letter) && setView(letter)} />
       ) : (
         <div ref={setStage} data-slot="mockup-stage" className={cx("relative min-h-0 flex-1 overflow-hidden", grabbing ? "cursor-grabbing" : space && "cursor-grab")} onPointerDownCapture={startPan}>
           <div data-slot="mockup-canvas" className="mockup-canvas flex size-full gap-2.5 p-2.5" data-pan-x={camera.x} data-pan-y={camera.y} data-scale={camera.s}>

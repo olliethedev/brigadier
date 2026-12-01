@@ -11,8 +11,9 @@ const ZOOMS = [30, 50, 100, 150, 200] as const;
 
 /** All: Brigadier's pictures side by side, each in a box of its own shape, with its name and what it tries; a click opens
  *  its sub-tab [mockup-rebuild D16 flow 14]. */
-/** `stopped`: its worker was stopped, so what isn't drawn reads stopped [flow 38]. A dismissed one keeps its picture, dim. */
-export function AllView({ variants, stopped = false, onOpen }: { variants: Variant[]; stopped?: boolean; onOpen: (letter: string) => void }) {
+/** `stopped`: its worker was stopped, so what isn't drawn reads stopped [flow 38]. `picked`: the round's pick, read-only, the
+ *  others' pictures kept, dim and marked Dismissed [flow 31, mockup-rebuild D47]. */
+export function AllView({ variants, picked = null, stopped = false, onOpen }: { variants: Variant[]; picked?: string | null; stopped?: boolean; onOpen: (letter: string) => void }) {
   return (
     <div data-slot="mockup-all" className="flex min-h-0 flex-1 items-start gap-2.5 overflow-auto p-2.5">
       {variants.map((v) => {
@@ -21,8 +22,8 @@ export function AllView({ variants, stopped = false, onOpen }: { variants: Varia
         return (
           <button key={v.letter} type="button" aria-label={`Open ${v.letter}`} className={cx("flex min-w-0 flex-1 cursor-pointer flex-col gap-1.5 rounded-control text-start focus-visible:focus-ring", v.dismissed && "opacity-disabled")} onClick={() => onOpen(v.letter)}>
             <span className="flex min-w-0 flex-col text-sm">
-              <b className="truncate">{v.name ? `${v.letter} · ${v.name}` : v.letter}{v.dismissed && " · dismissed"}</b>
-              <span className="truncate text-xs text-muted-foreground">{v.why ?? "\u00a0"}</span>
+              <b className="truncate">{v.name ? `${v.letter} · ${v.name}` : v.letter}</b>
+              <span className="truncate text-xs text-muted-foreground">{picked ? (v.letter === picked ? "Picked" : "Dismissed") : (v.why ?? "\u00a0")}</span>
             </span>
             {picture && v.state !== "failed" ? (
               <img src={picture} alt={`${v.letter}, Brigadier’s picture`} draggable={false} className="block h-auto w-full rounded-control border border-border select-none" />

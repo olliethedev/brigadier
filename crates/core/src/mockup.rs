@@ -377,6 +377,10 @@ impl Mockup {
             });
         self.status = match &self.pick {
             Some(_) if self.review.as_ref().is_some_and(Review::running) => Status::Reviewing,
+            // Built once its turn ends: till then it still wires it in, the real screen reported or not.
+            Some(p) if working && !stopped => Status::Building {
+                pick: p.letter.clone(),
+            },
             Some(_) if self.real.is_some() => Status::Built {
                 real: self.real.clone(),
             },

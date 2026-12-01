@@ -28,11 +28,7 @@ pub(crate) fn mirror(data: &Path, wid: &str, l: &workers::Link) {
         _ => None,
     };
     let by = r["by"].as_str().filter(|_| state != "skipped");
-    // Its chip's name for the model: the routing row's, else the model's.
-    let model = by.and_then(|b| workers::link(data, b)).and_then(|b| {
-        let name = b.ran.get("name").filter(|n| n.is_string());
-        name.unwrap_or(&b.ran["model"]).as_str().map(String::from)
-    });
+    let model = by.and_then(|b| model_of(data, b));
     let n = |k: &str| r[k].as_u64().unwrap_or(0) as usize;
     write(data, wid, |was| Review {
         state: state.into(),
@@ -45,6 +41,21 @@ pub(crate) fn mirror(data: &Path, wid: &str, l: &workers::Link) {
         items: items(r["said"].as_str().unwrap_or("")),
         page: was.and_then(|w| w.page.clone()),
     });
+}
+
+/// Reviewer `by`'s model as its chip names it: the routing row's name, else the model's.
+fn model_of(data: &Path, by: &str) -> Option<String> {
+    let b = workers::link(data, by)?;
+    let name = b.ran.get("name").filter(|n| n.is_string());
+    name.unwrap_or(&b.ran["model"]).as_str().map(String::from)
+}
+
+/// The daemon's pass: a reviewer's name, kept once its record has it, which can be just after
+/// its start was mirrored.
+pub(super) fn named(data: &Path, m: &mut Mockup) {
+    if let Some(r) = m.review.as_mut().filter(|r| r.reviewer.is_none()) {
+        r.reviewer = r.by.as_deref().and_then(|b| model_of(data, b));
+    }
 }
 
 /// With the switch off, a finished Use turn says so in the Review sub-tab.

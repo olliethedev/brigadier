@@ -188,6 +188,7 @@ pub(crate) fn pass(data: &Path, wid: &str) {
     };
     let fresh = older_file(data, wid).exists();
     m.settle(working(data, wid), stopped(data, wid));
+    super::review::named(data, &mut m);
     let round = m.rounds.len();
     let due = m.pick.is_none() && m.all_in() && m.last().is_some_and(|r| r.asked == Some(false));
     if due {
