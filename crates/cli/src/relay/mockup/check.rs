@@ -63,8 +63,12 @@ pub(super) fn run(data: &Path, wid: &str, n: usize, letter: &str, url: &str) -> 
         at,
     });
     let (tries, over) = (v.tries, v.over());
-    if n == last && m.pick.is_none() && m.all_in() {
-        m.news = at;
+    // The round all in, or its card up: the card is drawn again, offering only what passed now.
+    let up = m.rounds[n - 1].asked == Some(true);
+    if n == last && m.pick.is_none() && (m.all_in() || up) {
+        if m.all_in() {
+            m.news = at;
+        }
         ready(data, wid, &mut m, last, false);
     }
     save(data, &mut m).ok()?;

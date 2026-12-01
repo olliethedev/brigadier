@@ -247,7 +247,7 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
     }
     // A variant that failed for good isn't offered; each one's picture is Brigadier's.
     let options: Vec<Value> = (m.rounds[round - 1].variants.iter())
-        .filter(|v| v.drawn())
+        .filter(|v| v.drawn() && !v.dismissed)
         .map(|v| {
             let (letter, name) = (&v.letter, &v.name);
             json!({"label": format!("Use {letter}"), "description": format!("{letter} · {name}: built for real, the others' code deleted"),
