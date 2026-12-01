@@ -82,9 +82,9 @@ fn decide(data: &Path, id: &str, qid: &str, steer: bool) {
     let Some(item) = q.items.iter().find(|i| i.id == qid && i.deciding) else {
         return;
     };
-    // One deadline, however often the work it's judged against moves on.
-    let until = Instant::now() + PATIENCE;
-    let mut verdict = open(data, id, steer).then(|| judge(data, id, qid, until));
+    // One deadline, however often the work it's judged against moves on, from its first read.
+    let mut until = None;
+    let mut verdict = open(data, id, steer).then(|| judge(data, id, qid, &mut until));
     for tried in 0..=TRIES {
         // Out of tries it waits in the queue, no longer Deciding.
         let v = verdict.as_ref().filter(|_| tried < TRIES);
@@ -92,7 +92,7 @@ fn decide(data: &Path, id: &str, qid: &str, steer: bool) {
             Ok(Settled::Done(then)) => return record::keep(data, id, item, verdict.as_ref(), then),
             Ok(Settled::Moved) => {
                 record::keep(data, id, item, verdict.as_ref(), "other work began");
-                verdict = Some(judge(data, id, qid, until));
+                verdict = Some(judge(data, id, qid, &mut until));
                 continue;
             }
             Ok(Settled::Again) => {}
@@ -131,8 +131,9 @@ struct Verdict {
     took: Duration,
 }
 
-/// The judge's verdict on queued `qid`; with no answer by `until` it waits.
-fn judge(data: &Path, id: &str, qid: &str, until: Instant) -> Verdict {
+/// The judge's verdict on queued `qid`; with no answer by `until`, set once what it reads is read,
+/// it waits.
+fn judge(data: &Path, id: &str, qid: &str, until: &mut Option<Instant>) -> Verdict {
     let (asked, from) = (brigadier_frames::log::now_ms(), Instant::now());
     let dir = core::session_dir(data, id);
     let mut reads = reads(&dir);
@@ -145,6 +146,7 @@ fn judge(data: &Path, id: &str, qid: &str, until: Instant) -> Verdict {
             .map(|r| r.title)
             .collect();
     }
+    let until = *until.get_or_insert_with(|| Instant::now() + PATIENCE);
     let answer = ask(data, id, qid, &reads, until);
     let mut v = Verdict {
         fits: false,
@@ -219,7 +221,10 @@ fn ask(
             if read(&spec.dir).map_or(true, |q| q.paused || q.stopping) {
                 return Err(No::Unasked);
             }
-            commit::written_for(&data, &spec, &f, &active, None, |_| prompt.clone())
+            // Ended at the deadline, so a late run is stopped, not left running for a minute.
+            let left = until.saturating_duration_since(Instant::now());
+            let secs = left.as_millis().div_ceil(1000).max(1) as u64;
+            commit::written_in(&data, &spec, &f, &active, None, secs, |_| prompt.clone())
                 .map_err(No::Failed)
         })();
         let _ = tx.send(reply);

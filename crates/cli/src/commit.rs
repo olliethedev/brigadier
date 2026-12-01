@@ -95,6 +95,19 @@ pub(crate) fn written_for(
     chosen: Option<&writer::Choice>,
     prompt: impl Fn(&[String]) -> String,
 ) -> Result<(String, Option<String>), String> {
+    written_in(data, spec, f, active, chosen, writer::WRITE_SECS, prompt)
+}
+
+/// `written_for`, each run ended after `secs`.
+pub(crate) fn written_in(
+    data: &Path,
+    spec: &Spec,
+    f: &Fold,
+    active: &fs::File,
+    chosen: Option<&writer::Choice>,
+    secs: u64,
+    prompt: impl Fn(&[String]) -> String,
+) -> Result<(String, Option<String>), String> {
     // The accounts this write runs on, checked under the lock `active` holds, which Remove's busy
     // check tries [C40].
     if core::taken(data, &f.accounts) {
@@ -159,7 +172,7 @@ pub(crate) fn written_for(
         run.grants = vec![];
     };
     ready(&mut run, a);
-    let failure = match writer::write(a, &run, &account, &prompt, active, writer::WRITE_SECS) {
+    let failure = match writer::write(a, &run, &account, &prompt, active, secs) {
         Ok(text) => return Ok((text, run.model)),
         Err(failure) => failure,
     };
@@ -176,7 +189,7 @@ pub(crate) fn written_for(
         (run.account, run.model, run.effort) = (None, Some(model.id), None);
         let mut run = check(run, local.name())?;
         ready(&mut run, local);
-        return writer::write(local, &run, "", &prompt, active, writer::WRITE_SECS)
+        return writer::write(local, &run, "", &prompt, active, secs)
             .map(|text| (text, run.model))
             .map_err(|e| e.why);
     }
