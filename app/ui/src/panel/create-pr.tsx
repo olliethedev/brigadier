@@ -13,6 +13,7 @@ import { MergeDialog } from "../landing/pr-dialogs";
 import { mergeBlocked } from "../landing/pr-tab";
 import type { PullRequest } from "../landing/pull-requests";
 import { PR_WORDS } from "../../../shared/prs";
+import { forcePushWords } from "../../../shared/update";
 import { pastedRef } from "../pull-requests/route";
 import type { Pr } from "./types";
 
@@ -78,8 +79,8 @@ function CreatePrDialog({ ask, open, onOpenChange }: { ask: CreateAsk; open: boo
       <DialogContent>
         {confirming && rebased ? (
           <ConfirmForm
-            title={`Force push ${rebased.branch}?`}
-            description={`It replaces ${rebased.branch} on ${rebased.remote} with this branch, so the commits only ${rebased.remote} has go from it. If anyone pushed to it meanwhile, nothing is pushed.`}
+            title={forcePushWords(rebased.branch, rebased.remote).title}
+            description={forcePushWords(rebased.branch, rebased.remote).body}
             confirm={busy ? "Force pushing…" : "Force push"}
             destructive
             busy={Boolean(busy)}

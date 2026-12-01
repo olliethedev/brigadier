@@ -10,7 +10,8 @@ import { errorText, run } from "../onboarding/api";
 import { openPrDialog } from "./create-pr";
 import { TooltipIconButton } from "../components/icon-button";
 import { useDaemon } from "../daemon";
-import { fixBranch, type Unrebased, updateBase } from "./git";
+import { fixBranch, updateBase } from "./git";
+import { askAgentText, askAgentWords, behindLine, UNREBASED, type Unrebased } from "../../../shared/update";
 import { daemonRun } from "../session/composer";
 import { sendMessage } from "../session/sent";
 import { Branch, CheckCircle, ChevronDown, Dot, DotsHorizontal, Spinner, Warning, X } from "../icons";
@@ -96,20 +97,12 @@ function noteOf(data: SourceData, updating: boolean): { text: string; warn: bool
   const { truth, freshness } = data;
   const said: [string, boolean][] = [];
   if (truth?.mismatch && !truth.detached) said.push([`On ${truth.branch}, not ${truth.recordedBranch}`, true]);
-  if (freshness?.behind && freshness.upstream) said.push([updating ? `Updating ${freshness.name}…` : `${freshness.name} is ${freshness.behind} behind ${freshness.upstream}`, false]);
+  if (freshness?.behind && freshness.upstream) said.push([behindLine(freshness, updating), false]);
   return said.length ? { text: said.map(([text]) => text).join(" · "), warn: said.some(([, warn]) => warn) } : null;
 }
 
 /** The card has something whole to show: the checkout's read, or why it can't read. Until then it isn't drawn at all. */
 export const summaryReady = (data: SourceData) => Boolean(data.truth?.missing || data.error || data.source);
-
-/** Why Update left the branch as it was, in the card's words; all but another branch offer the agent the rebase. */
-const UNREBASED: Record<Unrebased, (base: string) => string> = {
-  conflict: (base) => `Rebasing onto ${base} conflicts`,
-  busy: () => "Not rebased: the agent is working",
-  changes: () => "Not rebased: uncommitted changes",
-  branch: () => "Not rebased: on another branch",
-};
 
 const TRY = "shrink-0 cursor-pointer rounded-sm text-link hover:underline focus-visible:focus-ring disabled:cursor-default disabled:opacity-disabled";
 
@@ -212,7 +205,7 @@ export function ChangesCard({
   const unrebased = updated && "why" in updated && updated.why ? { why: updated.why, base: updated.base } : null;
   const askAgent = (base: string) => {
     setUpdated(null);
-    void sendMessage(daemonRun, owner!, `Rebase this branch onto ${base} and resolve any conflicts.`);
+    void sendMessage(daemonRun, owner!, askAgentText(base));
   };
   // On another branch than its record's: record this one, or check that one out again while it's there [D1187].
   const fix = (verb: "use-branch" | "switch-back") => {
@@ -311,7 +304,7 @@ export function ChangesCard({
       {unrebased && unrebased.why !== "branch" && (
         <Line icon={<span />}>
           <button type="button" disabled={offline} onClick={() => askAgent(unrebased.base)} className={TRY}>
-            {unrebased.why === "conflict" ? "Ask the agent to fix" : "Ask the agent to rebase"}
+            {askAgentWords(unrebased.why)}
           </button>
         </Line>
       )}

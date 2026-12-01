@@ -8,6 +8,7 @@ import { HOME } from "../shell/tab-store";
 import type { FileRead } from "../files/types";
 import type { FileStatus } from "./status";
 import type { SourceFile, SourceState } from "./types";
+import type { Freshness, Unrebased } from "../../../shared/update";
 
 /*
  * The on-screen checkout's git, from Rust [D30, D71]: its status as the watch pushes it, and each file's counts read
@@ -28,7 +29,7 @@ type Head = {
 };
 type Counts = Map<string, { insertions: number; deletions: number }>;
 /** The base against its own upstream, from Rust [D1187, D1193]: `behind` null where it can't count; `fetchedAtMs` null when unknown. */
-export type Freshness = { name: string; upstream: string | null; behind: number | null; fetchedAtMs: number | null };
+export type { Freshness };
 
 /**
  * What the checkout really is, from Rust (2.37) [D1187]: its folder gone (and whether Restore can bring it back), a
@@ -135,9 +136,6 @@ export function fixBranch(verb: "use-branch" | "switch-back"): Promise<string | 
     }),
   );
 }
-
-/** Why Update left the session's branch as it was: its agent works, its folder has changes, it's on another branch, or the rebase conflicted (and was undone). */
-export type Unrebased = "busy" | "changes" | "branch" | "conflict";
 
 /**
  * The card's Update [D6, D7]: Rust fast-forwards the base to its upstream, then rebases the session's branch onto it.
