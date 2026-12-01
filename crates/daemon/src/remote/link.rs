@@ -71,6 +71,8 @@ pub(super) struct Stream {
     pub(super) pieces: Vec<Instant>,
     /// The terminal it may type into, power (a) (`terminal`).
     pub(super) term: Option<super::terminal::Grant>,
+    /// The session's site it may reach, and its connections there (`site`).
+    pub(super) site: Option<super::site::Grant>,
 }
 
 impl Stream {
@@ -132,6 +134,7 @@ fn open(s: &mut State, id: u32, peer: &str) {
         nonces: vec![],
         pieces: vec![],
         term: None,
+        site: None,
     };
     s.streams.insert(id, stream);
 }

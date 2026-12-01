@@ -1,4 +1,4 @@
-//! The five phone powers of D57 (remote design §4.7): a switch per device, saved in
+//! The phone powers of D57 (remote design §4.7), and the site preview's [D16]: a switch per device, saved in
 //! `devices.json` as `powers` (each on unless set off, Mac only), and a log of each use in
 //! `data/remote-log.jsonl`, kept under 1 MB. Settings › Connections shows both (lane B's M6b).
 
@@ -9,7 +9,7 @@ use std::io::Write;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub(super) const POWERS: [&str; 5] = ["shell", "level", "overnight", "settings", "paths"];
+pub(super) const POWERS: [&str; 6] = ["shell", "level", "overnight", "settings", "paths", "site"];
 const LOG: &str = "remote-log.jsonl";
 const MOST: u64 = 1 << 20;
 const SHOWN: usize = 500;
@@ -64,7 +64,7 @@ pub(super) fn set(data: &Path, id: &str, power: &str, value: &str) -> Value {
             .find(|(w, _)| *w == value)
             .map(|(_, b)| b),
     ) else {
-        return json!({"ok": false, "error": "usage: remote device <id> power <shell|level|overnight|settings|paths> on|off"});
+        return json!({"ok": false, "error": "usage: remote device <id> power <shell|level|overnight|settings|paths|site> on|off"});
     };
     let mut all = match devices::list(data) {
         Ok(all) => all,

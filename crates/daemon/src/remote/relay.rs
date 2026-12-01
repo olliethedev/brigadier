@@ -42,7 +42,7 @@ pub(super) struct Relay {
     closed: Option<u64>,
     /// The relay's last `usage` frame for this room: this month's bytes, its ceiling, and whether
     /// phones are paused. Kept across reconnects; a new relay choice drops it.
-    usage: Option<Value>,
+    pub(super) usage: Option<Value>,
     /// Kept across reconnects, so a removal made while away still goes out.
     sent: Lists,
 }

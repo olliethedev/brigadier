@@ -9,7 +9,7 @@ import type { Draft } from "../../../app/shared/draft";
 import { store } from "../../../app/shared/store";
 import { failure } from "../../../app/shared/session/run";
 import type { Pr } from "../../../app/shared/rows";
-import { BranchAlt, Compare, Dock, EditPencil, Folder, Link, PullRequestOpen, StickyNote, Tasks } from "../../../app/ui/src/icons";
+import { BranchAlt, Compare, Dock, EditPencil, Folder, Globe, Link, PullRequestOpen, StickyNote, Tasks } from "../../../app/ui/src/icons";
 import { TERMINAL_WORDS } from "../../../app/shared/terminal";
 import { forcePushWords } from "../../../app/shared/update";
 import { signed } from "../act/act";
@@ -27,6 +27,7 @@ import { Files } from "./Files";
 import { Mockup } from "./Mockup";
 import { Notes } from "./Notes";
 import { Plan } from "./Plan";
+import { SitePreview, Sites } from "./Site";
 import { AttachPr, CreatePr, Prs, PrView } from "./Prs";
 import { MenuItem, MenuLabel, MenuSeparator, MenuSheet } from "./Sheet";
 import { ShellOutput } from "./Shell";
@@ -38,7 +39,8 @@ type Open =
   | { kind: "file"; path: string; shut?: boolean }
   | { kind: "notes"; note?: string }
   | { kind: "files"; file?: string; mac?: string }
-  | { kind: "background" | "plan" }
+  | { kind: "background" | "plan" | "sites" }
+  | { kind: "site"; url: string }
   | { kind: "shell"; cmd: string; command: string }
   | { kind: "terminals" }
   | { kind: "terminal"; tab: string; name: string; start?: string[] }
@@ -101,6 +103,7 @@ function SessionMenu({ id, rewinds }: { id: string; rewinds: boolean }) {
           <MenuItem icon={<StickyNote className={ICON} />} title="Notes" onPress={() => go({ kind: "notes" })} />
           <MenuItem icon={<Dock className={ICON} />} title={TERMINAL_WORDS.name} onPress={() => go({ kind: "terminals" })} />
           <MenuItem icon={<Clock className={ICON} />} title="Background" onPress={() => go({ kind: "background" })} />
+          <MenuItem icon={<Globe className={ICON} />} title="Site preview" onPress={() => go({ kind: "sites" })} />
           <MenuItem icon={<Tasks className={ICON} />} title="Plan" onPress={() => go({ kind: "plan" })} />
           <MenuItem icon={<PullRequestOpen className={ICON} />} title="Pull requests" onPress={() => go({ kind: "prs" })} />
           <MenuItem icon={<Link className={ICON} />} title="Sources" onPress={() => go({ kind: "sources" })} />
@@ -164,6 +167,10 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
       return <Background id={id} onClose={close} />;
     case "plan":
       return <Plan id={id} onClose={close} />;
+    case "sites":
+      return <Sites id={id} onClose={close} onPick={(url) => sheet.set({ id, kind: "site", url })} />;
+    case "site":
+      return <SitePreview key={open.url} id={id} url={open.url} onClose={() => sheet.set({ id, kind: "sites" })} />;
     case "shell":
       return <ShellOutput key={open.cmd} id={id} cmd={open.cmd} command={open.command} onClose={close} />;
     case "rewind":

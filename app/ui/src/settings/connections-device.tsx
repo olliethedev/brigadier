@@ -30,7 +30,7 @@ export type Device = {
   learned: boolean;
 };
 
-type Power = "shell" | "level" | "overnight" | "settings" | "paths";
+type Power = "shell" | "level" | "overnight" | "settings" | "paths" | "site";
 
 /** The powers a phone may use, each act signed by its key with no prompt, switched per device on this Mac only, and what each risks (design §4.7) [D57, phone-polish D20]. */
 const POWERS: readonly { power: Power; label: string; description: string }[] = [
@@ -39,6 +39,8 @@ const POWERS: readonly { power: Power; label: string; description: string }[] = 
   { power: "overnight", label: "Overnight", description: "Can hand a session to its agent to run alone until someone turns it off." },
   { power: "settings", label: "Settings and accounts", description: "Can change which program Brigadier runs for an agent, or which account it uses." },
   { power: "paths", label: "Paths outside projects", description: `Can hand any file you can read on ${HERE} to an agent.` },
+  // [D16]: a session's local site, live on the phone; it can click and send forms there as you.
+  { power: "site", label: "Site preview", description: `Opens a session's local site on the phone, which can click and send forms there as you.` },
 ];
 
 const LABEL = Object.fromEntries(POWERS.map((each) => [each.power, each.label])) as Record<Power, string>;

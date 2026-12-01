@@ -1,0 +1,54 @@
+// The site preview's connections over the link [D5, D9, D12, D16]: each one the web view opens through the native
+// proxy (modules/site) goes to the computer as `tcp_*` frames, where the daemon reaches the session's port on loopback
+// (crates/daemon/src/remote/site.rs); what the site sends comes back as `{tcp, n, z|d}` and is acked once handed over.
+import type { Frame } from "../../../app/shared/client";
+import Site from "../../modules/site";
+import { onClosed, request, send } from "../link";
+
+const live = new Set<number>();
+
+const quiet = (frame: object) => {
+  try {
+    send(frame);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+Site.addListener("open", ({ cid }) => {
+  live.add(cid);
+  const refused = () => (live.delete(cid), Site.end(cid));
+  try {
+    request({ op: "tcp_open", cid }, (reply) => reply.ok || refused());
+  } catch {
+    refused();
+  }
+});
+Site.addListener("data", ({ cid, b }) => live.has(cid) && !quiet({ op: "tcp", cid, d: b }) && Site.end(cid));
+Site.addListener("close", ({ cid }) => live.delete(cid) && quiet({ op: "tcp_close", cid }));
+
+// The stream ended: every connection went with it.
+onClosed(() => {
+  for (const cid of live) Site.end(cid);
+  live.clear();
+});
+
+/** A computer's frame for one connection (mac.ts routes `tcp` frames here). */
+export function onTcp(frame: Frame) {
+  const cid = frame.tcp as number;
+  if (frame.end) return void (live.delete(cid), Site.end(cid));
+  Site.deliver(cid, frame.z ?? frame.d, frame.z !== undefined);
+  quiet({ op: "tcp_ack", cid, n: frame.n });
+}
+
+/** How this phone reaches the computer, and the relay's month, as the daemon tells it on opening. */
+export type Way = { via: "wifi" | "tailscale" | "relay"; usage?: { used: number; ceiling: number } | null };
+
+const MB = 1_000_000;
+export function wayWords(way: Way) {
+  if (way.via === "wifi") return "Wi-Fi · uses no relay data";
+  if (way.via === "tailscale") return "Tailscale · uses no relay data";
+  const usage = way.usage;
+  return usage?.ceiling ? `Relay · ${Math.round(usage.used / MB)} of ${Math.round(usage.ceiling / MB)} MB used this month` : "Relay";
+}

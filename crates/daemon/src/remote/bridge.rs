@@ -196,6 +196,37 @@ pub(super) fn request(
         answer["re"] = req["id"].as_u64().into();
         return link::reply(s, id, &answer).map_err(|e| e.to_string());
     }
+    let op = req["op"].as_str().unwrap_or("");
+    if matches!(
+        op,
+        "site_stop" | "tcp_open" | "tcp" | "tcp_ack" | "tcp_close"
+    ) {
+        let Some(mut answer) = super::site::op(s, id, req) else {
+            return Ok(());
+        };
+        answer["re"] = req["id"].as_u64().into();
+        return link::reply(s, id, &answer).map_err(|e| e.to_string());
+    }
+    // A site preview's grant [D16]: answered here, never sent on (the CLI's own `preview` is another).
+    if op == "run" && req["args"][0] == "site" {
+        let args: Vec<String> = (req["args"].as_array().into_iter().flatten())
+            .map(|a| a.as_str().map(String::from).ok_or(allow::REFUSED))
+            .collect::<Result<_, _>>()
+            .unwrap_or_default();
+        let mut answer = match super::site::port(&cx, &args) {
+            Ok(port) => {
+                super::powers::log(&data, device, "site", &args);
+                let stream = s.streams.get_mut(&id).ok_or("gone")?;
+                super::site::grant(stream, port, signed);
+                let mut shown = super::site::shown(s, id);
+                shown["ok"] = true.into();
+                shown
+            }
+            Err(why) => serde_json::json!({"ok": false, "error": why}),
+        };
+        answer["re"] = req["id"].as_u64().into();
+        return link::reply(s, id, &answer).map_err(|e| e.to_string());
+    }
     if req["op"] == "browse" {
         let mut answer = super::paths::browse(&cx, req);
         answer["re"] = req["id"].as_u64().into();

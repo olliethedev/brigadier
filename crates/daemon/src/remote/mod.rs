@@ -29,6 +29,7 @@ mod route;
 mod rows;
 mod send;
 mod settings;
+mod site;
 mod terminal;
 
 use brigadier_frames::wire::Stream;

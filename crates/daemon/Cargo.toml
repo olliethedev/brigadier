@@ -11,6 +11,7 @@ brigadier = { path = "../cli" }
 brigadier-core = { path = "../core" }
 brigadier-frames = { path = "../frames" }
 libc.workspace = true
+miniz_oxide = "=0.9.1"
 base64 = "=0.23.1"
 getrandom = "=0.4.3"
 hkdf = "=0.13.0"
