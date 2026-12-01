@@ -51,12 +51,13 @@ function useEscToStop(stoppable: boolean, onStop: () => void, button: RefObject<
 
 const MAC = navigator.userAgent.includes("Mac");
 
-/** Whether ⌘ (Ctrl elsewhere) is held down now, while `on`. */
-function useModHeld(on: boolean): boolean {
+/** Whether the gesture that starts a new session is held now, while `on`: ⌘ (Ctrl elsewhere) with ⌥, as the
+ * keys take it, or over `button`, as a click does. ⌘ alone and Enter is a follow-up, so ↗ mustn't show for it. */
+function useModHeld(on: boolean, button: RefObject<HTMLButtonElement | null>): boolean {
   const [held, setHeld] = useState(false);
   useEffect(() => {
     if (!on) return;
-    const check = (event: KeyboardEvent | PointerEvent) => setHeld(MAC ? event.metaKey : event.ctrlKey);
+    const check = (event: KeyboardEvent | PointerEvent) => setHeld((MAC ? event.metaKey : event.ctrlKey) && (event.altKey || !!button.current?.matches(":hover")));
     const off = () => setHeld(false);
     window.addEventListener("keydown", check);
     window.addEventListener("keyup", check);
@@ -70,13 +71,13 @@ function useModHeld(on: boolean): boolean {
       window.removeEventListener("blur", off);
       setHeld(false);
     };
-  }, [on]);
+  }, [on, button]);
   return on && held;
 }
 
 /**
  * The composer's send button, a circle: ↑ sends (queues or steers while a turn runs), ■ stops (also while
- * Esc is armed), ▶ resumes a stopped run. With `onSendNew`, holding ⌘ turns ↑ into ↗ and a click starts the message
+ * Esc is armed), ▶ resumes a stopped run. With `onSendNew`, holding ⌘⌥, or ⌘ over it, turns ↑ into ↗ and a click starts the message
  * as a new session [D183, D204]. Disabled with nothing to send, or with `blocked` saying why.
  */
 export function SendButton({
@@ -113,7 +114,7 @@ export function SendButton({
   const button = useRef<HTMLButtonElement>(null);
   const armed = useEscToStop(canStop, onStop, button);
   const state = armed || (canStop && empty && !shell) ? "stop" : !running && empty && canResume && !shell ? "resume" : "send";
-  const modHeld = useModHeld(onSendNew !== undefined);
+  const modHeld = useModHeld(onSendNew !== undefined, button);
   const run = state === "send" && shell;
   const asNew = state === "send" && !shell && onSendNew !== undefined && modHeld && !empty;
   const verb = running && !empty ? (followUp === "steer" ? W.steer : W.queue) : onSendNew ? "Send" : W.send;
