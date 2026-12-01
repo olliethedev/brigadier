@@ -1,6 +1,7 @@
-//! The host protocol, frozen [D60]: owner-only socket, peer uid check, a 4-byte version handshake,
-//! then length-prefixed JSON frames. After the handshake each request frame gets exactly one reply
-//! frame. Unknown fields are ignored, so old and new builds can talk.
+//! The host protocol, frozen [D60]: owner-only socket, a 4-byte version handshake, the peer's user
+//! checked, then length-prefixed JSON frames; a refused peer is told why. After the handshake each
+//! request frame gets exactly one reply frame. Unknown fields are ignored, so old and new builds
+//! can talk.
 //!
 //! Hosts outlive app updates, so a client must speak every version a live host could still be on,
 //! v1 and its exact-match handshake included, for as long as such a host can be alive [D60]. A
@@ -49,14 +50,13 @@ where
 }
 
 fn serve_one<F: Fn(&Value) -> Value>(mut stream: Stream, handler: &F) -> io::Result<()> {
-    if !same_user(&stream)? {
-        return Ok(());
-    }
-    stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
-    let mut version = [0; 4];
-    stream.read_exact(&mut version)?;
-    stream.set_read_timeout(None)?;
-    let version = u32::from_be_bytes(version);
+    let version = match admit(&mut stream)? {
+        Ok(version) => version,
+        Err(why) => {
+            let refused = json!({"seq": 1, "status": "refused", "error": why});
+            return write_frame(&mut stream, &refused.to_string());
+        }
+    };
     if version != PROTOCOL_VERSION {
         let refused = json!({"seq": 1, "status": "refused", "error": format!("protocol version mismatch: owner speaks {PROTOCOL_VERSION}, client sent {version}")});
         return write_frame(&mut stream, &refused.to_string());
@@ -70,6 +70,25 @@ fn serve_one<F: Fn(&Value) -> Value>(mut stream: Stream, handler: &F) -> io::Res
         };
         write_frame(&mut stream, &handler(&request).to_string())?;
     }
+}
+
+#[cfg(unix)]
+use unix::same_user as client_is_me;
+
+/// A server's check of a new client before anything else: its version, read within the handshake's
+/// time, then that it runs as this user. `Err` is why it's refused, for its refused frame.
+pub fn admit(stream: &mut Stream) -> io::Result<Result<u32, String>> {
+    stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
+    let mut version = [0; 4];
+    stream.read_exact(&mut version)?;
+    stream.set_read_timeout(None)?;
+    Ok(match client_is_me(stream) {
+        Ok(true) => Ok(u32::from_be_bytes(version)),
+        Ok(false) => Err("Brigadier refuses a caller running as another user.".into()),
+        Err(e) => Err(format!(
+            "Brigadier can't tell which user is calling, so it refuses: {e}"
+        )),
+    })
 }
 
 pub fn write_frame(stream: &mut Stream, json: &str) -> io::Result<()> {

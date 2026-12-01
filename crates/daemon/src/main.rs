@@ -340,11 +340,11 @@ fn replace_older(data: &Path, awake: &mut awake::Awake) -> io::Result<bool> {
 
 /// The pid and build (none before build numbers) of the daemon answering on the socket, if one does.
 fn answering(data: &Path) -> io::Result<Option<(i32, Option<u64>)>> {
-    // Nothing answering means a daemon still starting up: leave it be.
+    // A daemon starting up doesn't answer, an elevated one's user can't be told: leave either be.
     let Ok(mut stream) = wire::connect_socket(&data.join("daemon.sock")) else {
         return Ok(None);
     };
-    if !wire::same_user(&stream)? {
+    if !wire::same_user(&stream).unwrap_or(false) {
         return Ok(None);
     }
     // The kernel names the listener, whatever version it is.

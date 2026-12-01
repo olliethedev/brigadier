@@ -4,14 +4,12 @@ use super::caller;
 use super::git;
 use super::store::Store;
 use super::watch::{self, Shown};
-use super::{
-    HANDSHAKE_TIMEOUT, PROTOCOL_VERSION, Shared, Sub, WRITE_TIMEOUT, publish, snapshot, term,
-};
+use super::{PROTOCOL_VERSION, Shared, Sub, WRITE_TIMEOUT, publish, snapshot, term};
 use brigadier::index;
 use brigadier_core::check_id;
 use brigadier_frames::wire;
 use serde_json::{Value, json};
-use std::io::{self, Read};
+use std::io;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -88,20 +86,19 @@ pub(super) fn serve(
     store: &Arc<Store>,
     phone: Option<super::remote::Device>,
 ) -> io::Result<()> {
-    if !wire::same_user(&stream)? {
-        return Ok(());
-    }
+    let version = match wire::admit(&mut stream)? {
+        Ok(version) => version,
+        Err(why) => {
+            let refused = json!({"status": "refused", "error": why});
+            return wire::write_frame(&mut stream, &refused.to_string());
+        }
+    };
     let caller = match phone {
         Some(device) => caller::Caller::Remote(device),
         None => caller::of(&stream, data),
     };
     let here = Arc::new(AtomicBool::new(true));
     let peer = wire::peer_pid(&stream).unwrap_or(0);
-    stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
-    let mut version = [0; 4];
-    stream.read_exact(&mut version)?;
-    stream.set_read_timeout(None)?;
-    let version = u32::from_be_bytes(version);
     if version != PROTOCOL_VERSION {
         let refused = json!({"status": "refused", "error": format!("protocol version mismatch: daemon speaks {PROTOCOL_VERSION}, client sent {version}"), "build": wire::build()});
         return wire::write_frame(&mut stream, &refused.to_string());

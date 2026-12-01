@@ -28,8 +28,8 @@ use windows_sys::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
 use windows_sys::Win32::Security::{
-    EqualSid, GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY,
-    TOKEN_USER, TokenUser,
+    EqualSid, GetTokenInformation, PSECURITY_DESCRIPTOR, RevertToSelf, SECURITY_ATTRIBUTES,
+    TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, OPEN_EXISTING,
@@ -38,11 +38,13 @@ use windows_sys::Win32::Storage::FileSystem::{
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows_sys::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId,
-    GetNamedPipeServerProcessId, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
-    PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, WaitNamedPipeW,
+    GetNamedPipeServerProcessId, ImpersonateNamedPipeClient, PIPE_READMODE_BYTE,
+    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+    WaitNamedPipeW,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateEventW, GetCurrentProcess, INFINITE, OpenProcessToken, WaitForSingleObject,
+    CreateEventW, GetCurrentProcess, GetCurrentThread, INFINITE, OpenProcessToken, OpenThreadToken,
+    WaitForSingleObject,
 };
 
 mod child;
@@ -241,14 +243,38 @@ fn process_user(process: HANDLE) -> io::Result<Vec<u8>> {
     user_of(Handle(token).0)
 }
 
-/// The other end runs as this user: its process's token names our SID. Impersonating it would say
-/// the same, but only once something has been read from the pipe, and the daemon checks first.
+/// The other end runs as this user: its process's token names our SID.
 pub fn same_user(stream: &Stream) -> io::Result<bool> {
     use windows_sys::Win32::System::Threading::PROCESS_QUERY_LIMITED_INFORMATION;
     let pid = peer_pid(stream)? as u32;
     let process = crate::win::open(pid, PROCESS_QUERY_LIMITED_INFORMATION).ok_or_else(last)?;
     let (theirs, mine) = (process_user(process.0)?, my_user()?);
     Ok(unsafe { EqualSid(sid(&theirs), sid(&mine)) } != 0)
+}
+
+/// At the server end, once the client's version bytes are read: the client runs as this user. An
+/// elevated client's process token is closed to us, so then its own is read by impersonating it.
+pub fn client_is_me(stream: &Stream) -> io::Result<bool> {
+    let theirs = match same_user(stream) {
+        Err(e) if e.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) => impersonated(stream)?,
+        same => return same,
+    };
+    Ok(unsafe { EqualSid(sid(&theirs), sid(&my_user()?)) } != 0)
+}
+
+/// The client's user, by its token at identification level (the level its flags allow), this
+/// thread itself again before anything else runs.
+fn impersonated(stream: &Stream) -> io::Result<Vec<u8>> {
+    if unsafe { ImpersonateNamedPipeClient(stream.pipe.0) } == 0 {
+        return Err(last());
+    }
+    let mut token = std::ptr::null_mut();
+    // As self: an identification-level token can't open anything as the client.
+    let opened = unsafe { OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, 1, &mut token) } != 0;
+    let error = last();
+    // Ends this connection's thread, so it never serves a request as the client.
+    assert!(unsafe { RevertToSelf() } != 0, "still impersonating");
+    user_of(opened.then(|| Handle(token)).ok_or(error)?.0)
 }
 
 /// The pid of the other end: the client that connected, or on a client's stream the listener.
