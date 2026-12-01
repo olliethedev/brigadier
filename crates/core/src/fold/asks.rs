@@ -18,10 +18,11 @@ pub struct Mockups {
     pub picked: u64,
 }
 
-/// Brigadier's own approval cards, a browser action's and an app's [D518, D31]: they outlive the
-/// turn that raised them, till answered or withdrawn.
-pub fn outlives(id: &str) -> bool {
-    id.starts_with("browser-") || id.starts_with("computer-")
+/// Brigadier's own approval cards, a browser action's and an app's [D518, D31], raised with
+/// `outlives`: they outlive the turn that raised them, till answered or withdrawn. One recorded
+/// before ends with its turn, as it did then.
+pub fn outlives(request: &Value) -> bool {
+    request["outlives"] == true
 }
 
 impl Fold {
@@ -117,7 +118,7 @@ impl Fold {
     /// parent agent answers says so (`to: parent`). Brigadier's own with no turn waits by itself.
     pub(super) fn ask(&mut self, item: &Value, ts: u64) {
         let id = item["id"].as_str().unwrap_or("");
-        if outlives(id) && self.turns.is_empty() {
+        if outlives(&item["request"]) && self.turns.is_empty() {
             self.kept.insert(id.into(), item["request"].clone());
             return;
         }
@@ -226,7 +227,7 @@ impl Fold {
             .map(|t| t.asks.keys().cloned().collect())
             .unwrap_or_default();
         for id in ids {
-            let kept = (self.turns.first_mut()).filter(|_| outlives(&id));
+            let kept = (self.turns.first_mut()).filter(|t| t.asks.get(&id).is_some_and(outlives));
             match kept.and_then(|t| t.asks.remove(&id)) {
                 Some(r) => drop(self.kept.insert(id, r)),
                 None => self.end_ask(&id, why),

@@ -46,7 +46,13 @@ fn withdraw(data: &Path, id: &str) {
     };
     let asked = (f.turns.first().map(|t| &t.asks).into_iter().flatten()).chain(&f.kept);
     let ours = |c: &str| crate::browser::ours(c) || crate::computer::ours(c);
-    for (card, r) in asked.filter(|(c, _)| outlives(c) && !ours(c)) {
+    let left: Vec<_> = asked.filter(|(c, r)| outlives(r) && !ours(c)).collect();
+    // Its host may have gone meanwhile: it writes what's withdrawn.
+    let host = || core::load(data, id).and_then(|spec| owner::ensure(data, &spec));
+    if left.is_empty() || host().is_err() {
+        return;
+    }
+    for (card, r) in left {
         let event = card.split('-').next().unwrap_or("");
         let item = json!({"kind": "resolved", "id": card, "decision": null});
         let note = json!({"op": "note", "data": {"event": event, "item": item}});

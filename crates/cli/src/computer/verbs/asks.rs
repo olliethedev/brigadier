@@ -342,7 +342,7 @@ fn show(id: &str) -> io::Result<()> {
         None => return Ok(()),
     };
     let path = shown(&app.to_string_lossy());
-    let request = json!({"id": id, "action": "computer", "reason": format!("Use {} on your Mac?", name(&app)),
+    let request = json!({"id": id, "action": "computer", "outlives": true, "reason": format!("Use {} on your Mac?", name(&app)),
         "body": format!("Reads, clicks and types in it for the rest of this chat.\n{path}"), "input": path});
     let shown = note(
         &data,
