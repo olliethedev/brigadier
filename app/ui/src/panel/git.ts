@@ -136,6 +136,24 @@ export function fixBranch(verb: "use-branch" | "switch-back"): Promise<string | 
   );
 }
 
+/** Why Update left the session's branch as it was: its agent works, its folder has changes, it's on another branch, or the rebase conflicted (and was undone). */
+export type Unrebased = "busy" | "changes" | "branch" | "conflict";
+
+/**
+ * The card's Update [D6, D7]: Rust fast-forwards the base to its upstream, then rebases the session's branch onto it.
+ * Resolves with why the rebase didn't run (null when it did), or Rust's refusal in words; the truth is read again.
+ */
+export function updateBase(): Promise<{ why: Unrebased | null } | { error: string }> {
+  const target = git.target;
+  if (!target || !("session" in target)) return Promise.resolve({ why: null });
+  return new Promise((done) =>
+    ask({ op: "run", args: sourceArgs(target, "update") }, (reply) => {
+      if (git.target === target) readTruth();
+      done(reply.ok ? { why: reply.why ?? null } : { error: reply.error === "disconnected" ? "Brigadier isn't connected." : String(reply.error) });
+    }),
+  );
+}
+
 /** Restore: re-creates a session's gone folder from its branch, then follows it again [D180, D1187]. */
 export function restoreCheckout(): void {
   const target = git.target;
