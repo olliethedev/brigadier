@@ -154,7 +154,10 @@ pub(super) fn fixes(
     if !all.is_empty() {
         on.all = [on.all.as_str(), all].join("\n\n").trim().to_string();
     }
-    (m.draft, m.doing) = (None, None);
+    if notes["keep"] != true {
+        m.draft = None;
+    }
+    m.doing = None;
     save(data, &mut m)?;
     let mut call: Vec<String> = ["send", wid, &text, "--steer"].map(String::from).into();
     call.extend(

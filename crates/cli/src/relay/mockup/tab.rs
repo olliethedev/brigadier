@@ -321,7 +321,8 @@ pub(super) fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
         }
         m.rounds.push(new);
     }
-    if draw.is_none() {
+    // A chat's note (`keep`) leaves the tab's unsent notes its draft.
+    if draw.is_none() && notes["keep"] != true {
         m.draft = None;
     }
     m.doing = None;

@@ -102,7 +102,8 @@ pub(super) fn note(
     value: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Value, String> {
     let wid = one(data, me, value("--of"), true)?;
-    let r = tab::send(data, &wid, &json!({"all": note})).map_err(|e| e.to_string())?;
+    let r =
+        tab::send(data, &wid, &json!({"all": note, "keep": true})).map_err(|e| e.to_string())?;
     if r["ok"] != true {
         return Err(r["message"]
             .as_str()
