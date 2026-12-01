@@ -144,7 +144,7 @@ export const StripRow: FC<{ worker: Worker; lone?: boolean; act: Act; icon?: Rea
         >
           <span className="flex min-h-8 min-w-0 items-center gap-1.5">
             {icon ?? <WorkerGlyph id={worker.id} className="size-4 shrink-0" />}
-            <span className={cx("max-w-1/3 shrink-0 truncate text-tool-box-text", lone && BRIGHTENS)}>{worker.name}</span>
+            <span className={cx(onOpen ? "max-w-1/2" : "max-w-1/3", "shrink-0 truncate text-tool-box-text", lone && BRIGHTENS)}>{worker.name}</span>
             {worker.repos?.length ? (
               <>
                 <span aria-hidden className="text-row-object">·</span>
