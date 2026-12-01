@@ -102,6 +102,9 @@ impl Thread {
             "ended" => "Mockup ended".into(),
             _ => return,
         };
+        if item["phase"] == "started" {
+            self.unbatch(&item["id"]);
+        }
         let row = json!({"kind": "mockup", "worker": item["id"], "text": text});
         if let Some(picked) = self.picked.take() {
             self.team_row(picked);
@@ -120,6 +123,26 @@ impl Thread {
                 }
             }
         }
+    }
+
+    /// A mockup's worker leaves its batch's start row: "Started a mockup" says it, and the batch
+    /// row's words would change as it works [mockup-rebuild D46]. Alone in it, the row goes.
+    fn unbatch(&mut self, wid: &Value) {
+        let Some(at) = (self.items.iter()).rposition(|r| {
+            r["kind"] == "team"
+                && r["word"] == "started"
+                && r["workers"].as_array().is_some_and(|w| w.contains(wid))
+        }) else {
+            return;
+        };
+        let row = &mut self.items[at];
+        if let Some(w) = row["workers"].as_array_mut() {
+            w.retain(|x| x != wid);
+            if w.is_empty() {
+                row["hidden"] = true.into();
+            }
+        }
+        self.changed_items.insert(at);
     }
 
     pub(super) fn kept_row(&mut self, row: Value) -> usize {
@@ -160,9 +183,9 @@ impl Thread {
                     self.over.remove(id);
                 }
                 let at = self.items.len().checked_sub(1);
-                let joins = at
-                    .and_then(|at| self.items.get(at))
-                    .is_some_and(|r| r["kind"] == "team" && r["word"] == "started");
+                let joins = at.and_then(|at| self.items.get(at)).is_some_and(|r| {
+                    r["kind"] == "team" && r["word"] == "started" && r["hidden"] != true
+                });
                 if let Some(at) = at.filter(|_| joins) {
                     if let Some(w) = self.items[at]["workers"].as_array_mut() {
                         w.push(item["id"].clone());
