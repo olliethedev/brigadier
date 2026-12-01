@@ -19,6 +19,7 @@ import { forgetImage, ThreadImage } from "../thread/Image";
 import { color, mono, radius, space, spacing, text, touch } from "../theme";
 import { CommentBox, CommentNote } from "./Comments";
 import { MenuSheet, Sheet, st as sheet } from "./Sheet";
+import { Update } from "./Update";
 import { isMac } from "../pair/pair";
 
 type Scope = "last" | "uncommitted" | "branch";
@@ -59,6 +60,7 @@ export function Changes({ id, file: opened, onClose }: { id: string; file?: File
   return (
     // One sheet throughout, its file's diff in place of the list: a sheet can't give way to another as it goes.
     <Sheet title="Changes" description={branch ? `On ${branch}` : undefined} onClose={onClose}>
+      <Update id={id} onAsked={onClose} />
       <View style={st.tab}>
         <View style={st.bar}>
           <Pressable accessibilityRole="button" accessibilityState={{ expanded: open ? undefined : picking }} hitSlop={SLOP} onPress={() => (open ? setFile(null) : setPicking(true))} style={({ pressed }) => [st.trigger, pressed && { backgroundColor: color.fill }]}>
