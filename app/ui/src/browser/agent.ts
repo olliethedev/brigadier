@@ -150,7 +150,7 @@ const notCancelled = () => {};
 async function runCall(call: Call): Promise<Result> {
   const tab: string | null = typeof call.op.tab === "string" ? tabOf(call.op.tab) : null;
   const closes = call.op.op === "close";
-  if (tab !== null && moved.delete(tab) && !closes) return failed(PROFILE_CHANGED);
+  if (tab !== null && !closes && moved.delete(tab)) return failed(PROFILE_CHANGED);
   let end: (result: Result) => void = notCancelled;
   const cancelled = new Promise<Result>((resolve) => { end = resolve; });
   // A close that makes the tab the user's cancels the other calls on it.
