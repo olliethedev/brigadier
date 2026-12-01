@@ -15,7 +15,7 @@ use std::io;
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::AtomicBool;
 
 pub(super) const STORE: &str = "rewind.git";
@@ -25,6 +25,9 @@ const GIT_SECS: u64 = 60;
 /// From this many new or changed paths a capture writes one pack, not a file per object: 30k
 /// loose objects took 11 of a capture's 12 s on a Mac, and Windows scans each new file (proposed).
 const MANY: usize = 200;
+/// Past this many packs a capture has the store's rolled together: each lookup goes through every
+/// one, and 40 made a 30k-file capture 31 s, not 8, on Windows (proposed).
+const PACKS: usize = 4;
 /// Paths per git call, well under the system's limit on arguments.
 pub(super) const CHUNK: usize = 200;
 
@@ -281,6 +284,7 @@ impl Store {
         let tree = String::from_utf8_lossy(&self.run(&index, &["write-tree"])?)
             .trim()
             .to_string();
+        self.tidy();
         let head = self
             .source(&["rev-parse", "-q", "--verify", "HEAD"])
             .ok()
@@ -292,6 +296,44 @@ impl Store {
             modes,
             at,
         })
+    }
+
+    /// Rolls the packs and loose objects into a few, each at least twice the next, in the
+    /// background: no capture waits on it. By pack alone, as no ref holds what the records name;
+    /// git writes the new pack before it drops those it replaces, so a capture beside it loses none.
+    fn tidy(&self) {
+        let packs = fs::read_dir(self.git.join("objects/pack"))
+            .into_iter()
+            .flatten();
+        let pack = |e: &fs::DirEntry| e.path().extension().is_some_and(|x| x == "pack");
+        if packs.flatten().filter(pack).count() <= PACKS {
+            return;
+        }
+        // One at a time: a second would only redo the first's work.
+        let one = File::create(self.dir.join("repack.lock"));
+        let Some(one) = one.ok().filter(|f| f.try_lock().is_ok()) else {
+            return;
+        };
+        let mut command = brigadier_frames::spawn::windowless("git");
+        command
+            .args([
+                "-c",
+                "core.bigFileThreshold=1",
+                "repack",
+                "--geometric=2",
+                "-d",
+                "-q",
+            ])
+            .env("GIT_DIR", &self.git)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if let Ok(mut child) = command.spawn() {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+                drop(one);
+            });
+        }
     }
 
     /// The paths that differ between two moments, as git has them.
