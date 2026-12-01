@@ -8,7 +8,6 @@ import { plainText } from "../../../../app/shared/draft";
 import { changeWords, type Item, MORNING_WORDS, morningOutcome, nextWords } from "../../../../app/shared/thread";
 import { duration, FORKED_FROM, forkedAfter, forkedSource, hhmm, IMAGE_WORDS, STARTED_STATUS, startedStatus, startedWords, startError, startFailed, tooBigToCopy } from "../../../../app/shared/words";
 import { type MockupMoment, mockupName, mockupWords } from "../../../../app/shared/mockup";
-import { BranchAlt, Chat, Check, Clock, ImageSquare, Moon, Shuffle, Sun, XCircleFilled } from "../../../../app/ui/src/icons";
 import { lists, thread } from "../../mac/mac";
 import { sheet } from "../../sheets/Sheets";
 import { DialogButton } from "../../Button";
@@ -16,7 +15,7 @@ import { forMac, wordsInto } from "../../compose/state";
 import { color, fontWeight, radius, space, spacing, text } from "../../theme";
 import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
-import { Chevron, Divider, ErrorLine, Glyph, Line, Live, Opening, s, useKept } from "./parts";
+import { Chevron, Divider, ErrorLine, Glyph, Line, Live, Opening, s, SfIcon, useKept } from "./parts";
 
 const rowsNow = () => lists.get().rows;
 const useRows = () => useSyncExternalStore(lists.subscribe, rowsNow);
@@ -54,7 +53,7 @@ export function ForkedLine({ item }: { item: Extract<Item, { kind: "forked" }> }
   return (
     <View>
       <Line>
-        <View style={s.glyphSm}><BranchAlt className="size-icon-sm shrink-0 text-row-foreground" /></View>
+        <View style={s.glyph}><SfIcon name="arrow.triangle.branch" /></View>
         <Text style={[s.row, s.shrink]} numberOfLines={1}>
           {FORKED_FROM} {source ? <Text style={{ color: color.foreground }}>{source.title}</Text> : forkedSource(item.where === null)}
           {forkedAfter(item.where, item.summary)}
@@ -99,7 +98,7 @@ export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> })
   const [lead, rest] = mockupWords(moment, mockupName());
   return (
     <Line>
-      <View style={s.glyphSm}><ImageSquare className="size-icon-sm shrink-0 text-row-foreground" /></View>
+      <View style={s.glyph}><SfIcon name="photo" /></View>
       <Text style={[s.row, { color: color.foreground, fontWeight: fontWeight.medium }]}>{lead}</Text>
       <Text style={[s.row, s.shrink]} numberOfLines={1}>· {rest} ·</Text>
       <Pressable accessibilityRole="button" hitSlop={space(3)} onPress={() => openMockup(item.worker)}>
@@ -112,12 +111,10 @@ export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> })
 type Overnight = Extract<Item, { kind: "overnight" }>;
 type Report = Extract<Overnight, { moment: "report" }>;
 
-/** A report part's icon, as the desktop's overnight-row: 2 down, a medium icon. */
-const MARK = "size-icon-md shrink-0";
 
 /** Overnight's moments in the thread: its start, and the morning's report. */
 export function OvernightRow({ item }: { item: Overnight }) {
-  return item.moment === "started" ? <Divider icon={Moon}>Overnight since {hhmm(item.at)}</Divider> : <Morning item={item} />;
+  return item.moment === "started" ? <Divider icon="moon">Overnight since {hhmm(item.at)}</Divider> : <Morning item={item} />;
 }
 
 /**
@@ -192,7 +189,7 @@ function Morning({ item }: { item: Report }) {
   const changed = item.decided.filter((each) => holds(changeWords(each))).length;
   return (
     <View>
-      <Divider icon={Sun}>{item.back === false ? "Ended" : "Back"} at {hhmm(item.at)}, after {duration(item.ms)}</Divider>
+      <Divider icon="sun.max">{item.back === false ? "Ended" : "Back"} at {hhmm(item.at)}, after {duration(item.ms)}</Divider>
       <View style={st.card}>
         <View style={st.head}>
           <View style={{ gap: space(1) }}>
@@ -212,7 +209,7 @@ function Morning({ item }: { item: Report }) {
           <View>
             <Heading title={MORNING_WORDS.left} count={item.left.length} />
             {item.left.map((each, at) => (
-              <Row key={at} keep={`${item.id}:left:${at}`} mark={<XCircleFilled className={`${MARK} text-warning`} />} title={each.title}>
+              <Row key={at} keep={`${item.id}:left:${at}`} mark={<SfIcon name="xmark.circle.fill" size={17} tint={color.warning} />} title={each.title}>
                 <Quiet>{each.why}</Quiet>
                 {each.next ? <Then label={MORNING_WORDS.next} words={each.next} action={holds(nextWords(each)) ? MORNING_WORDS.asked : MORNING_WORDS.ask} on={holds(nextWords(each))} onPress={() => flip(nextWords(each))} /> : null}
               </Row>
@@ -222,7 +219,7 @@ function Morning({ item }: { item: Report }) {
         {item.decided.length > 0 && (
           <View>
             <Heading title={MORNING_WORDS.decided} />
-            <Row flush keep={`${item.id}:decided`} mark={<Shuffle className={`${MARK} text-muted-foreground`} />} title={MORNING_WORDS.decisions(item.decided.length)} end={changed > 0 ? MORNING_WORDS.changingCount(changed) : null}>
+            <Row flush keep={`${item.id}:decided`} mark={<SfIcon name="shuffle" size={17} />} title={MORNING_WORDS.decisions(item.decided.length)} end={changed > 0 ? MORNING_WORDS.changingCount(changed) : null}>
               <View style={st.nested}>
                 <Rows>
                   {item.decided.map((each, at) => (
@@ -240,7 +237,7 @@ function Morning({ item }: { item: Report }) {
           <View>
             <Heading title={MORNING_WORDS.done} count={item.done.length} />
             {item.done.map((each, at) => (
-              <Row key={at} keep={`${item.id}:done:${at}`} mark={<Check className={`${MARK} text-success`} />} title={each.title}>
+              <Row key={at} keep={`${item.id}:done:${at}`} mark={<SfIcon name="checkmark" size={17} tint={color.success} />} title={each.title}>
                 <Quiet>{each.proof}</Quiet>
                 {each.more ? <Markdown text={each.more} keep={`${item.id}:done:${at}:more`} style={{ ...text.label, color: color.mutedForeground }} /> : null}
               </Row>
@@ -261,7 +258,7 @@ type Peer = Extract<Item, { kind: "peer" }>;
 export function PeerRow({ item }: { item: Peer }) {
   const to = peerOf(item.to, useRows());
   if (item.state === "stopped") {
-    return <Line><Glyph><Chat className="size-4 shrink-0 text-row-foreground" /></Glyph><Text style={[s.row, s.shrink]} numberOfLines={1}>{item.why === "rate" ? RATE_STOPPED : HOPS_STOPPED}</Text></Line>;
+    return <Line><Glyph><SfIcon name="bubble.left" /></Glyph><Text style={[s.row, s.shrink]} numberOfLines={1}>{item.why === "rate" ? RATE_STOPPED : HOPS_STOPPED}</Text></Line>;
   }
   let head: ReactNode;
   let why: string | undefined;
@@ -271,7 +268,7 @@ export function PeerRow({ item }: { item: Peer }) {
     const sent = state === "sent" && item.text;
     head = (
       <>
-        <Glyph><Chat className="size-4 shrink-0 text-row-foreground" /></Glyph>
+        <Glyph><SfIcon name="bubble.left" /></Glyph>
         <Text style={[s.row, s.shrink]} numberOfLines={1}>
           <Text style={state === "sending" ? { color: color.liveText } : undefined}>{sessionSendWords(state)}</Text>
           <Text style={s.object}>{to.title}</Text>
@@ -283,12 +280,12 @@ export function PeerRow({ item }: { item: Peer }) {
   } else {
     const exchange = peerExchange(item, to);
     const { parts, status, waiting } = exchangeWords(exchange);
-    const Icon = waiting ? Clock : Chat;
+    const icon = waiting ? "clock" : "bubble.left";
     const reasons = exchange.sends.flatMap((send) => (send.state.type === "refused" || send.state.type === "dropped" ? [send.state.reason] : []));
     why = reasons.length > 0 ? reasons.join("\n") : undefined;
     head = (
       <>
-        <Glyph><Icon className="size-4 shrink-0 text-row-foreground" /></Glyph>
+        <Glyph><SfIcon name={icon} /></Glyph>
         <Text style={[s.row, s.shrink]} numberOfLines={1}>
           {parts.map((part, at) => (typeof part === "string" ? <Text key={at} style={status === "inProgress" ? { color: color.liveText } : undefined}>{part}</Text> : <Text key={at} style={s.object}>{part.title}</Text>))}
         </Text>

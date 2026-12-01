@@ -6,9 +6,9 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { calloutLabel, callouts, calloutWarns, codeWord, fenceOf, fenceWalk, linkPath, nestUnderItems, type Node, pathOf, remarkRefs, textOf } from "../../../app/shared/markdown";
-import { Check, Eye, Info, Warning } from "../../../app/ui/src/icons";
 import { color, fontWeight, leading, mono, radius, space, text as type } from "../theme";
 import { CodeBlock } from "./Code";
+import { SfIcon } from "./rows/parts";
 import { RefWord } from "./Refs";
 import { Draft, MessageCard, MessageFrame, WritingCard } from "./ReplyCards";
 
@@ -124,10 +124,13 @@ function Flow({ children, inItem = false, style }: { children: ReactNode; inItem
   );
 }
 
-/** A heading in the text's own face, 1.5, 1.25 and 1.125 of its size [D88]. */
+/** A heading in the text's own face, 1.5, 1.25 and 1.125 of its size, at the desktop's line heights [D88]. */
+const HEADINGS: Record<number, [number, number]> = { 1: [1.5, 1.3333], 2: [1.25, 1.4], 3: [1.125, 1.5556], 4: [1, leading.normal] };
 function Heading({ level, children }: { level: number; children: ReactNode }) {
   const { base } = useContext(Look);
-  const size = { 1: type.chatH1, 2: type.chatH2, 3: type.chatH3, 4: { lineHeight: (base.fontSize ?? type.chat.fontSize) * leading.normal }, 5: type.sm, 6: type.sm }[level];
+  const [scale, line] = HEADINGS[level] ?? [0, 0];
+  const em = (base.fontSize ?? 17) * scale;
+  const size = scale ? { fontSize: em, lineHeight: em * line } : { fontSize: 15, lineHeight: 20 };
   return (
     <Text accessibilityRole="header" style={[base, size, { fontWeight: level === 6 ? fontWeight.medium : fontWeight.semibold }]} selectable>
       {children}
@@ -183,12 +186,11 @@ function Quote({ node, children }: { node?: Node; children: ReactNode }) {
     );
   }
   const warn = calloutWarns(kind);
-  const Mark = warn ? Warning : Info;
   return (
     <View style={[st.quote, st.callout]}>
       {bar}
       <View style={{ height: look.base.lineHeight, justifyContent: "center" }} accessible accessibilityLabel={calloutLabel(warn)}>
-        <Mark className={warn ? "size-icon-md text-warning" : "size-icon-md text-muted-foreground"} />
+        <SfIcon name={warn ? "exclamationmark.triangle" : "info.circle"} size={17} tint={warn ? color.warning : color.mutedForeground} />
       </View>
       <Flow style={st.grow}>{children}</Flow>
     </View>
@@ -218,7 +220,7 @@ function Table({ children }: { children: ReactNode }) {
                   setWidths((now) => ((now[c] ?? 0) >= width ? now : Object.assign([...now], { [c]: width })));
                 }}
               >
-                <Text style={[base, type.sm, tagOf(cell) === "th" && st.strong, { textAlign: cell.props.style?.textAlign }]} selectable>
+                <Text style={[base, st.cellText, tagOf(cell) === "th" && st.strong, { textAlign: cell.props.style?.textAlign }]} selectable>
                   {cell.props.children}
                 </Text>
               </View>
@@ -253,7 +255,7 @@ function Pre({ node }: { node?: Node }) {
   const at = `${keep}:${node.position?.start.offset ?? 0}`;
   if (fence.kind === "preview") {
     return (
-      <Draft keep={at} icon={<Eye className="size-icon-sm shrink-0 text-muted-foreground" />} title={fence.title} text={said} live={live}>
+      <Draft keep={at} icon={<SfIcon name="eye" />} title={fence.title} text={said} live={live}>
         <View style={st.preview}>
           <Markdown text={said} style={base} keep={at} streaming={live} />
         </View>
@@ -302,7 +304,7 @@ const components: Components = {
   del: ({ children }) => <Text style={st.del}>{children}</Text>,
   sup: ({ children }) => <Text style={st.sup}>{children}</Text>,
   br: () => "\n",
-  input: ({ checked }) => <View style={[st.check, checked && st.checked]}>{checked ? <Check className="size-icon-xs text-background" /> : null}</View>,
+  input: ({ checked }) => <View style={[st.check, checked && st.checked]}>{checked ? <SfIcon name="checkmark" size={10} tint={color.background} /> : null}</View>,
 };
 const allowed = [...Object.keys(components), "thead", "tbody", "tr", "th", "td"];
 /** One box for the reply's blocks, so the words between them never land outside a text. */
@@ -348,13 +350,14 @@ export function Markdown({ text, keep, style, bubble = false, streaming = false 
 }
 
 const st = StyleSheet.create({
-  text: { ...type.chat, fontWeight: fontWeight.normal, color: color.chatForeground },
+  // iOS body text, full width, with room between its lines.
+  text: { fontSize: 17, lineHeight: 24, fontWeight: fontWeight.normal, color: color.chatForeground },
   strong: { fontWeight: fontWeight.semibold },
   em: { fontStyle: "italic" },
   del: { textDecorationLine: "line-through" },
   sup: { fontSize: type.xs.fontSize },
   link: { color: color.chatLink },
-  inlineCode: { fontFamily: mono, fontSize: type.codeInline.fontSize, backgroundColor: color.codeCard },
+  inlineCode: { fontFamily: mono, fontSize: 15, backgroundColor: color.codeCard },
   bubbleCode: { backgroundColor: color.fillHover },
   codePad: { letterSpacing: space(1.5) },
   list: { marginStart: space(6) },
@@ -369,6 +372,7 @@ const st = StyleSheet.create({
   bar: { position: "absolute", top: 0, bottom: 0, start: 0, width: space(1), borderRadius: radius.capsule, backgroundColor: color.quoteEdge },
   rule: { borderTopWidth: 1, borderTopColor: color.proseRule },
   row: { flexDirection: "row" },
+  cellText: { fontSize: 15, lineHeight: 20 },
   cell: { minWidth: space(24), maxWidth: space(72), paddingHorizontal: space(3), paddingVertical: space(2) },
   check: { width: space(3.5), height: space(3.5), marginEnd: space(1), borderRadius: radius.xs, borderWidth: 1, borderColor: color.border, alignItems: "center", justifyContent: "center" },
   checked: { backgroundColor: color.foreground, borderColor: color.foreground },

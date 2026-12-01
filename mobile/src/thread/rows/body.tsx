@@ -5,7 +5,6 @@ import { FileChangeItem } from "./file-change";
 import { AssistantMessage, PeerBubble, ThinkingLine, ThoughtRow, UserBubble } from "./message";
 import { ForkedLine, ImageRow, MockupRow, OvernightRow, PeerRow, StartedLine } from "./moments";
 import { ChangeLine, Compaction, NoticeItem, SwitchRow } from "./notices";
-import { Info } from "../../../../app/ui/src/icons";
 import { UNKNOWN_STEP } from "../../../../app/shared/words";
 import { Box, Capped, Opening, StepIcon, Words } from "./parts";
 import { SubagentRow, TeamRow } from "./team";
@@ -73,7 +72,7 @@ export function Body({ item, turn, step, actions = true, batch }: { item: Item; 
 function UnknownRow({ keep, raw }: { keep: string; raw: unknown }) {
   return (
     <Opening keep={keep} label={UNKNOWN_STEP} detail={<Box title="Event"><Capped keep={keep} text={JSON.stringify(raw, null, 2)} /></Box>}>
-      <StepIcon icon={Info} />
+      <StepIcon icon="info.circle" />
       <Words verb={UNKNOWN_STEP} />
     </Opening>
   );

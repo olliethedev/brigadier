@@ -7,9 +7,8 @@ import { actionWords, shellEnding, toolObject, VERBS } from "../../../../app/sha
 import { running, type Group } from "../../../../app/shared/lines";
 import { thread } from "../../mac/mac";
 import { sheet } from "../../sheets/Sheets";
-import { Check, Mcp, Stop } from "../../../../app/ui/src/icons";
 import { color, fontWeight, radius, space, spacing, text } from "../../theme";
-import { Box, Capped, ErrorLine, Line, Opening, s, StepIcon, useKept, Words } from "./parts";
+import { Box, Capped, ErrorLine, Line, Opening, s, StepIcon, SfIcon, useKept, Words } from "./parts";
 import { GroupLine } from "./work";
 
 type Tool = Extract<Item, { kind: "tool" }>;
@@ -107,7 +106,7 @@ export function ToolRow({
   const label = what ? `${verb} ${what}` : verb;
   const head = (
     <>
-      <StepIcon kind={bare && command ? "run" : kind} icon={progress === "cancelled" ? Stop : server ? Mcp : undefined} />
+      <StepIcon kind={bare && command ? "run" : kind} icon={progress === "cancelled" ? "stop.circle" : server ? "server.rack" : undefined} />
       <Words verb={verb} object={what} live={progress === "running"} />
     </>
   );
@@ -164,8 +163,8 @@ export function ShellBox({ keep, command, output, progress, exitCode }: { keep: 
       </View>
       {ending && (
         <View style={st.ending}>
-          {ending === "Success" && <Check className="size-icon-sm text-muted-foreground" />}
-          <Text style={[text.sm, { color: color.mutedForeground }]}>{ending}</Text>
+          {ending === "Success" && <SfIcon name="checkmark" size={13} />}
+          <Text style={[s.small]}>{ending}</Text>
         </View>
       )}
     </View>

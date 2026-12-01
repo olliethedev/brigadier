@@ -10,7 +10,6 @@ import { sentAt } from "../../../../app/shared/words";
 import { copiedReply, tidy } from "../../../../app/shared/markdown";
 import { NOTE_WORDS } from "../../../../app/shared/notes";
 import { failure } from "../../../../app/shared/session/run";
-import { Chat, ChevronRightAlt, FileDocument, FileImage, Lightbulb, Paperclip, StickyNote } from "../../../../app/ui/src/icons";
 import { ToggleIconButton } from "../../Button";
 import { Card } from "../../compose/parts";
 import { forMac, newId } from "../../compose/state";
@@ -21,7 +20,7 @@ import { color, radius, space, spacing, text } from "../../theme";
 import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
 import { AnswerRefs } from "../Refs";
-import { Live, Opening, StepIcon, useKept, Words } from "./parts";
+import { Live, Opening, StepIcon, SfIcon, useKept, Words } from "./parts";
 
 type Message = Extract<Item, { kind: "message" }>;
 
@@ -37,7 +36,7 @@ export function UserBubble({ item }: { item: Message }) {
   const above = (files.length > 0 || fix) && (
     <>
       {files.length > 0 && <Files files={files} />}
-      {fix && <Text style={[text.sm, { color: color.mutedForeground }]}>PR fix</Text>}
+      {fix && <Text style={st.time}>PR fix</Text>}
     </>
   );
   return <Bubble keep={item.id} text={words} time={item.sentAt} files={above || undefined} />;
@@ -56,8 +55,8 @@ function Files({ files }: { files: readonly SentFile[] }) {
             </View>
           );
         }
-        const Kind = file.mime.startsWith("text/") || file.mime === "application/pdf" ? FileDocument : file.mime.startsWith("image/") ? FileImage : Paperclip;
-        return <Card key={file.id} icon={<Kind className="size-icon-md" />} title={file.pasted ? PASTE_LABEL : file.name} detail={kindOf(file.name, file.mime)} />;
+        const kind = file.mime.startsWith("text/") || file.mime === "application/pdf" ? "doc.text" : file.mime.startsWith("image/") ? "photo" : "paperclip";
+        return <Card key={file.id} icon={<SfIcon name={kind} size={17} tint={color.foreground} />} title={file.pasted ? PASTE_LABEL : file.name} detail={kindOf(file.name, file.mime)} />;
       })}
     </View>
   );
@@ -82,8 +81,8 @@ function Bubble({ keep, text: words, time, files }: { keep: string; text: string
             <Markdown bubble keep={keep} streaming={folds && !more} text={folds && !more ? lines.slice(0, FOLD_LINES).join("\n") : words} />
             {folds && (
               <Pressable accessibilityRole="button" accessibilityState={{ expanded: more }} onPress={() => setMore(!more)} hitSlop={6} style={st.more}>
-                <Text style={[text.xs, { color: color.mutedForeground }]}>{more ? "Show less" : "Show more"}</Text>
-                <View style={{ transform: [{ rotate: more ? "-90deg" : "90deg" }] }}><ChevronRightAlt className="size-icon-xs text-muted-foreground" /></View>
+                <Text style={st.time}>{more ? "Show less" : "Show more"}</Text>
+                <SfIcon name={more ? "chevron.up" : "chevron.down"} size={11} />
               </Pressable>
             )}
           </View>
@@ -102,7 +101,7 @@ export function PeerBubble({ item }: { item: Message }) {
   const title = from ? from.title || "New session" : UNKNOWN_SESSION;
   const caption = (
     <View style={st.caption}>
-      <Chat className="size-3.5 shrink-0 text-muted-foreground" />
+      <SfIcon name="bubble.left" size={13} />
       <Text style={[text.peerCaption, st.captionText]} numberOfLines={1}>{sentByCaption(title, worker)}</Text>
     </View>
   );
@@ -150,7 +149,7 @@ function SaveAsNote({ text: words }: { text: string }) {
   };
   return (
     <ToggleIconButton label={NOTE_WORDS.save} on={false} size="xs" onPress={save}>
-      <StickyNote className="size-icon-xs text-muted-foreground" />
+      <SfIcon name="note.text" size={15} />
     </ToggleIconButton>
   );
 }
@@ -164,8 +163,8 @@ export function ThinkingLine({ heading }: { heading?: string | null }) {
 export function ThoughtRow({ item }: { item: Extract<Item, { kind: "reasoning" }> }) {
   const words = item.heading || item.text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim() || "Thought";
   return (
-    <Opening keep={item.id} label={words} detail={<View style={{ paddingLeft: space(6) }}><Markdown text={item.text} keep={item.id} style={{ color: color.rowForeground }} /></View>}>
-      <StepIcon icon={Lightbulb} />
+    <Opening keep={item.id} label={words} detail={<View style={{ paddingLeft: space(6) }}><Markdown text={item.text} keep={item.id} style={{ fontSize: 15, lineHeight: 20, color: color.mutedForeground }} /></View>}>
+      <StepIcon icon="lightbulb" />
       <Words verb={words} />
     </Opening>
   );
@@ -174,13 +173,13 @@ export function ThoughtRow({ item }: { item: Extract<Item, { kind: "reasoning" }
 const st = StyleSheet.create({
   user: { alignItems: "flex-end", gap: space(1) },
   column: { maxWidth: "70%", alignItems: "flex-end", gap: space(1) },
-  bubble: { maxWidth: "100%", borderRadius: radius.thread, backgroundColor: color.bubble, paddingHorizontal: space(4), paddingVertical: space(2.5) },
+  bubble: { maxWidth: "100%", borderRadius: 20, backgroundColor: color.bubble, paddingHorizontal: space(4), paddingVertical: space(2.5) },
   files: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "flex-end", gap: space(2) },
   image: { width: spacing.attachmentSent, height: spacing.attachmentSent, overflow: "hidden", borderRadius: radius.surface, backgroundColor: color.muted },
   ring: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, borderRadius: radius.surface, borderWidth: 1, borderColor: color.border },
   more: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: space(0.5), paddingTop: space(1) },
   actions: { flexDirection: "row", alignItems: "center", marginBottom: space(1) },
-  time: { ...text.xs, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
+  time: { fontSize: 13, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
   marks: { flexDirection: "row", alignItems: "center", marginLeft: -space(1), paddingLeft: space(1.5) },
   caption: { flexDirection: "row", alignItems: "center", gap: space(1), maxWidth: "100%" },
   captionText: { flexShrink: 1, color: color.mutedForeground },

@@ -18,7 +18,7 @@ export const Row = memo(function Row({ line, onToggle, dated }: { line: Line; on
   const at = dated && line.type === "item" && line.item.kind === "message" ? line.item.sentAt : undefined;
   return (
     <View style={{ paddingTop: GAPS[line.gap] }}>
-      {at !== undefined && <Text style={[s.row, { textAlign: "center", paddingBottom: space(3) }]}>{datedWords(at)}</Text>}
+      {at !== undefined && <Text style={[s.row, s.label, { textAlign: "center", paddingBottom: space(3) }]}>{datedWords(at)}</Text>}
       <DrawBoundary summary={line.type === "item" && line.item.kind === "message" ? "This message couldn’t be shown" : "This part couldn’t be shown"}>
         {line.type === "setup" ? (
           <SetupRow keep={line.id} setup={line.setup} />

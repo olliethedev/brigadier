@@ -90,7 +90,7 @@ function DiffCard({ keep, change, diff: words }: { keep: string; change: FileCha
 }
 
 const st = StyleSheet.create({
-  counts: { ...text.xs, fontVariant: ["tabular-nums"] },
+  counts: { fontSize: 13, fontVariant: ["tabular-nums"] },
   dot: { width: space(1.5), height: space(1.5), borderRadius: radius.capsule, backgroundColor: color.destructive },
   card: { marginTop: space(1), borderRadius: radius.shell, borderWidth: 1, borderColor: color.border, overflow: "hidden" },
   title: { flexDirection: "row", alignItems: "center", gap: space(2), minHeight: space(8), paddingLeft: space(3), paddingRight: space(1), backgroundColor: color.fillSubtle },

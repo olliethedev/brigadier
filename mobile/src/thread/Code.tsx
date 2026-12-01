@@ -2,10 +2,12 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, type TextStyle, View } from "react-native";
 import { copyWords, FOLDED_LINES, foldWords, isProse, languageName, LONG_LINES, linesWords, wrapWords } from "../../../app/shared/code";
 import { highlight } from "../../../app/shared/highlight";
-import { ArrowCurvedLeft, ChevronDown, ChevronUp, Code, FENCE_ICONS } from "../../../app/ui/src/icons";
 import { CopyButton, ToggleIconButton } from "../Button";
-import { color, fontWeight, mono, radius, space, spacing, syntax, text } from "../theme";
-import { useKept } from "./rows/parts";
+import { color, fontWeight, mono, space, spacing, syntax } from "../theme";
+import { type Sf, SfIcon, useKept } from "./rows/parts";
+
+/** A titled fence's icon by its language, as the desktop's FENCE_ICONS. */
+const FENCE_ICONS: Record<string, Sf> = { sh: "apple.terminal", bash: "apple.terminal", zsh: "apple.terminal", shell: "apple.terminal", diff: "plus.forwardslash.minus" };
 
 /**
  * A reply's code block, as the desktop's thread/code.tsx draws it: its language (or `title`, the words after it, by
@@ -21,17 +23,17 @@ export function CodeBlock({ code, language, title, keep, live }: { code: string;
   const shown = long && !open ? code.split("\n", FOLDED_LINES).join("\n") : code;
   const html = useHighlight(shown, language);
   const body = <Text style={st.code} selectable>{html === null ? shown : draw(runs(html))}</Text>;
-  const Icon = (title && FENCE_ICONS[language]) || Code;
+  const icon = (title && FENCE_ICONS[language]) || "chevron.left.forwardslash.chevron.right";
   return (
     <View style={st.card}>
       <View style={st.head}>
-        <Icon className="size-icon-sm text-chat-foreground" />
+        <SfIcon name={icon} tint={color.chatForeground} />
         <Text style={[st.name, title ? { color: color.foreground } : null]} numberOfLines={1}>{title ?? languageName(language)}</Text>
         {long ? <Text style={st.lines}>{linesWords(count)}</Text> : null}
         <View style={[st.end, st.buttons]}>
           {!prose ? (
             <ToggleIconButton label={wrapWords(wrap)} on={wrap} size="code" onPress={() => setWrap(!wrap)}>
-              <ArrowCurvedLeft className={`size-icon-sm ${wrap ? "text-foreground" : "text-chat-foreground"}`} />
+              <SfIcon name="return" tint={wrap ? color.foreground : color.chatForeground} />
             </ToggleIconButton>
           ) : null}
           {!live ? <CopyButton text={code} copied={copyWords(true, long ? count : undefined)} size="code" /> : null}
@@ -43,7 +45,7 @@ export function CodeBlock({ code, language, title, keep, live }: { code: string;
       </View>
       {long ? (
         <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={st.fold}>
-          {open ? <ChevronUp className="size-icon-sm text-muted-foreground" /> : <ChevronDown className="size-icon-sm text-muted-foreground" />}
+          <SfIcon name={open ? "chevron.up" : "chevron.down"} size={13} />
           <Text style={st.foldWords}>{foldWords(open, count)}</Text>
         </Pressable>
       ) : null}
@@ -99,15 +101,15 @@ function runs(html: string): Run[] {
 const draw = (list: Run[]): ReactNode[] => list.map((run, at) => (typeof run === "string" ? run : <Text key={at} style={run.style}>{draw(run.runs)}</Text>));
 
 const st = StyleSheet.create({
-  card: { overflow: "hidden", borderRadius: radius.thread, borderWidth: 1, borderColor: color.codeCardEdge, backgroundColor: color.codeCard },
-  head: { flexDirection: "row", alignItems: "center", height: space(12), gap: space(2), paddingStart: space(5), paddingEnd: space(1.5) },
-  name: { ...text.sm, flexShrink: 1, fontWeight: fontWeight.medium, color: color.chatForeground },
-  lines: { ...text.sm, color: color.mutedForeground },
+  card: { overflow: "hidden", borderRadius: 14, backgroundColor: color.codeCard },
+  head: { flexDirection: "row", alignItems: "center", height: 44, gap: space(2), paddingStart: space(4), paddingEnd: space(1) },
+  name: { fontSize: 15, flexShrink: 1, fontWeight: fontWeight.medium, color: color.chatForeground },
+  lines: { fontSize: 13, color: color.mutedForeground },
   end: { marginStart: "auto" },
   buttons: { flexDirection: "row", alignItems: "center" },
-  pre: { paddingHorizontal: space(5), paddingBottom: space(3) },
-  code: { ...text.code, fontFamily: mono, color: color.chatForeground },
+  pre: { paddingHorizontal: space(4), paddingBottom: space(3) },
+  code: { fontSize: 13, lineHeight: 20, fontFamily: mono, color: color.chatForeground },
   fade: { position: "absolute", left: 0, right: 0, bottom: 0, height: space(11.5), experimental_backgroundImage: `linear-gradient(to top, ${color.codeCard}, transparent)` },
   fold: { flexDirection: "row", alignItems: "center", height: spacing.controlMd, gap: space(1.5), paddingHorizontal: space(3), borderTopWidth: 1, borderTopColor: color.divider },
-  foldWords: { ...text.xs, color: color.mutedForeground },
+  foldWords: { fontSize: 13, color: color.mutedForeground },
 });

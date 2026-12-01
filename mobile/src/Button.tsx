@@ -2,7 +2,8 @@ import * as Clipboard from "expo-clipboard";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, Text } from "react-native";
 import { copyWords } from "../../app/shared/code";
-import { Check, Copy, Spinner } from "../../app/ui/src/icons";
+import { SymbolView } from "expo-symbols";
+import { Spinner } from "../../app/ui/src/icons";
 import { Spin } from "./compose/motion";
 import { color, fontWeight, opacity, radius, space, spacing, text, touch } from "./theme";
 
@@ -55,8 +56,8 @@ export function DialogButton({ title, variant = "default", size = "md", disabled
 
 // The desktop's icon-code (a code card's head, 36) and icon-xs (a card's row, 20) icon buttons.
 const ICON_SIZES = {
-  code: { box: { width: space(9), height: space(9), borderRadius: radius.iconButton }, icon: "size-icon-sm text-chat-foreground" },
-  xs: { box: { width: space(5), height: space(5), borderRadius: radius.sm }, icon: "size-icon-xs text-chat-foreground" },
+  code: { box: { width: space(9), height: space(9), borderRadius: radius.iconButton }, icon: 15 },
+  xs: { box: { width: space(5), height: space(5), borderRadius: radius.sm }, icon: 13 },
 };
 
 /**
@@ -87,7 +88,7 @@ export function CopyButton({ text: words, copied: said, size }: { text: string; 
     }, () => {});
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={copied ? said : copyWords(false)} onPress={() => void copy()} hitSlop={(touch - box.height) / 2} style={({ pressed }) => [styles.button, box, pressed && { backgroundColor: color.fill }]}>
-      {copied ? <Check className={icon} /> : <Copy className={icon} />}
+      <SymbolView name={copied ? "checkmark" : "doc.on.doc"} size={icon} tintColor={color.chatForeground} />
     </Pressable>
   );
 }

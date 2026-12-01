@@ -4,11 +4,10 @@ import { StyleSheet, Text, View } from "react-native";
 import type { Row, WorkerStateKind } from "../../../../app/shared/rows";
 import type { Item } from "../../../../app/shared/thread";
 import { batchNames, batchSplit, batchWords, finished, moreWords, nameJoin, outcomeWords, stillRunning, subagentOf, teamStepVerb, UNKNOWN_WORKER } from "../../../../app/shared/workers";
-import { Chat, PauseCircle, PlayCircle, StopCircle } from "../../../../app/ui/src/icons";
 import { WorkerGlyph } from "../../../../app/ui/src/icons/worker-glyphs";
 import { lists } from "../../mac/mac";
 import { color, radius, space, text } from "../../theme";
-import { Glyph, Line, Opening, s, Toggle, useKept } from "./parts";
+import { Glyph, Line, Opening, s, SfIcon, Toggle, useKept } from "./parts";
 
 type Agent = Extract<Item, { kind: "childAgent" }>;
 type Worker = { id: string; name: string; kind: WorkerStateKind; word: string };
@@ -82,7 +81,7 @@ function Names({ workers }: { workers: readonly Worker[] }) {
 
 type Team = Extract<Item, { kind: "team" | "team_step" | "team_still" }>;
 
-const STEP_ICONS = { messaged: Chat, stopped: StopCircle, paused: PauseCircle, resumed: PlayCircle } as const;
+const STEP_ICONS = { messaged: "bubble.left", stopped: "stop.circle", paused: "pause.circle", resumed: "play.circle" } as const;
 
 /**
  * The parent's rows of its workers [D3009, D3010]: a batch's start, what the lead did to them, and those Stop left
@@ -96,10 +95,10 @@ export function TeamRow({ item }: { item: Team }) {
     if (live.length === 0) return null;
     return <Line><Glyphs workers={live} /><Text style={[s.row, s.shrink]} numberOfLines={1}>{stillRunning(live.length)}</Text></Line>;
   }
-  const Icon = STEP_ICONS[item.type];
+  const icon = STEP_ICONS[item.type];
   const head = (
     <>
-      <Glyph><Icon className="size-4 shrink-0 text-row-foreground" /></Glyph>
+      <Glyph><SfIcon name={icon} /></Glyph>
       <View style={st.words}>
         <Text style={s.row}>{teamStepVerb(item)}</Text>
         <Names workers={item.type === "messaged" ? workers.slice(0, 1) : workers} />

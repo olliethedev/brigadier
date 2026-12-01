@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Item, Turn, Work } from "../../../../app/shared/thread";
 import { groupWords, ORDER, workHeaderWords } from "../../../../app/shared/words";
-import { Lightbulb, Mcp } from "../../../../app/ui/src/icons";
 import { type Group, running, shutKey, type StepLine, workKey } from "../../../../app/shared/lines";
 import { color } from "../../theme";
 import { Body } from "./body";
@@ -57,7 +56,7 @@ export function GroupLine({ item, turn, open, steps, live, members, onToggle }: 
       {now || (
         <Toggle open={open} label={words} onPress={() => onToggle(item.id)}>
           {/* Only MCP tools: the MCP glyph, as their own rows [D666]; only thoughts, the thought's. */}
-          <StepIcon kind={kind} icon={!kind ? Lightbulb : kind === "other" && item.steps.every((step) => step.server) ? Mcp : undefined} />
+          <StepIcon kind={kind} icon={!kind ? "lightbulb" : kind === "other" && item.steps.every((step) => step.server) ? "server.rack" : undefined} />
           <Words verb={words} />
         </Toggle>
       )}
@@ -74,5 +73,5 @@ export function GroupLine({ item, turn, open, steps, live, members, onToggle }: 
 
 const st = StyleSheet.create({
   rule: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", maxWidth: "100%" },
-  label: { ...s.row, flexShrink: 1, color: color.faintForeground, fontVariant: ["tabular-nums"] },
+  label: { ...s.row, ...s.label, flexShrink: 1, color: color.faintForeground, fontVariant: ["tabular-nums"] },
 });

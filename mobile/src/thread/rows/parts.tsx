@@ -1,11 +1,11 @@
 // The thread rows' shared pieces, after the desktop's activity-row, line, labeled-divider, tip, error-line and error-state.
-import { type ComponentType, type ReactNode, useState } from "react";
-import { Pressable, StyleSheet, Text, type TextStyle, View } from "react-native";
+import { type ReactNode, useState } from "react";
+import { type ColorValue, Pressable, type StyleProp, StyleSheet, Text, type TextStyle, View } from "react-native";
+import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import type { StepKind } from "../../../../app/shared/thread";
-import { ChevronRight, ChevronRightAlt, EditPencil, File, Folder, Globe, Info, type IconProps, MagnifyingGlassSmSearch, RobotHead, Terminal, Tools, ToolsSkills } from "../../../../app/ui/src/icons";
 import { Shimmer } from "../../compose/motion";
 import { thread } from "../../mac/mac";
-import { color, mono, radius, space, text } from "../../theme";
+import { color, mono, space, text } from "../../theme";
 import { isMac } from "../../pair/pair";
 import { macWord } from "../../../../app/shared/files";
 
@@ -19,7 +19,7 @@ export function useKept(key: string, initial = false): [boolean, (open: boolean)
 }
 
 /** Live words, as the desktop's `shimmer`: the live text's colour, pulsing. */
-export const Live = ({ children, style }: { children: string; style?: TextStyle }) => <Shimmer style={[s.row, style, { color: color.liveText }]}>{children}</Shimmer>;
+export const Live = ({ children, style }: { children: string; style?: StyleProp<TextStyle> }) => <Shimmer style={[s.row, style, { color: color.liveText }]}>{children}</Shimmer>;
 
 /** "Read" in the row's colour, then its object ("blocks.ts") quieter; one line, cut at the column's edge; a live one shimmers. */
 export function Words({ verb, object, live = false }: { verb: string; object?: string | null; live?: boolean }) {
@@ -32,26 +32,32 @@ export function Words({ verb, object, live = false }: { verb: string; object?: s
   );
 }
 
-/** A row's icon before its words, in a 16-wide box a line high. */
+/** A row's icon before its words, in a 20-wide box a line high. */
 export function Glyph({ children }: { children: ReactNode }) {
   return <View style={s.glyph} accessible={false}>{children}</View>;
 }
 
-const ICONS: Record<StepKind, ComponentType<IconProps>> = {
-  read: File,
-  edit: EditPencil,
-  list: Folder,
-  search: MagnifyingGlassSmSearch,
-  run: Terminal,
-  web: Globe,
-  agent: RobotHead,
-  skill: ToolsSkills,
-  other: Tools,
+/** An SF Symbol's name. */
+export type Sf = Extract<SymbolViewProps["name"], string>;
+
+/** An SF Symbol at the rows' 15 pt, in their grey unless tinted. */
+export const SfIcon = ({ name, size = 15, tint = color.mutedForeground }: { name: Sf; size?: number; tint?: ColorValue }) => <SymbolView name={name} size={size} weight="regular" tintColor={tint} />;
+
+const ICONS: Record<StepKind, Sf> = {
+  read: "doc.text",
+  edit: "pencil",
+  list: "folder",
+  search: "magnifyingglass",
+  run: "apple.terminal",
+  web: "globe",
+  agent: "person.2",
+  skill: "puzzlepiece.extension",
+  other: "wrench.and.screwdriver",
 };
 
-/** A step's icon, by its kind (or any icon), as the desktop's activity-row StepIcon. */
-export function StepIcon({ kind, icon: Icon = ICONS[kind ?? "other"] }: { kind?: StepKind; icon?: ComponentType<IconProps> }) {
-  return <Glyph><Icon className="size-4 shrink-0 text-row-foreground" /></Glyph>;
+/** A step's icon, by its kind (or any symbol), as the desktop's activity-row StepIcon. */
+export function StepIcon({ kind, icon = ICONS[kind ?? "other"] }: { kind?: StepKind; icon?: Sf }) {
+  return <Glyph><SfIcon name={icon} /></Glyph>;
 }
 
 /** Turned a quarter while open, as the desktop's chevrons. */
@@ -65,7 +71,7 @@ export function Line({ children }: { children: ReactNode }) {
 /** The desktop's Chevron, in the row's colour; always shown here, the phone having no hover to show it on. */
 export const Chevron = ({ open, faint = false }: { open: boolean; faint?: boolean }) => (
   <View style={[s.chevron, turned(open)]} accessible={false}>
-    <ChevronRightAlt className={`size-icon-sm shrink-0 ${faint ? "text-faint-foreground" : "text-row-foreground"}`} />
+    <SfIcon name="chevron.right" size={11} tint={faint ? color.faintForeground : color.mutedForeground} />
   </View>
 );
 
@@ -97,7 +103,7 @@ export function Opening({ keep, label, children, detail, trail, initial }: { kee
 function Tip({ tip, shown, onPress }: { tip: string; shown: boolean; onPress: () => void }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={tip} accessibilityState={{ expanded: shown }} onPress={onPress} hitSlop={8} style={[s.glyphSm, { marginLeft: space(1.5) }]}>
-      <Info className="size-icon-sm text-row-foreground" />
+      <SfIcon name="info.circle" size={13} />
     </Pressable>
   );
 }
@@ -106,15 +112,15 @@ function Tip({ tip, shown, onPress }: { tip: string; shown: boolean; onPress: ()
  * A line across the thread between two hairlines, the desktop's ThreadLine (or InlineStatus, `inline`): its icon held to
  * the first line, the words, an ⓘ showing the rest under it; `live` shimmers.
  */
-export function Divider({ icon: Icon, children, tip, live = false, inline = false, after, iconGap = space(2) }: { icon?: ComponentType<IconProps>; children: ReactNode; tip?: string | null; live?: boolean; inline?: boolean; after?: ReactNode; /** After the icon: a ThreadLine's 8, a compaction's 12, a switch's 6. */ iconGap?: number }) {
+export function Divider({ icon, children, tip, live = false, inline = false, after, iconGap = space(2) }: { icon?: Sf; children: ReactNode; tip?: string | null; live?: boolean; inline?: boolean; after?: ReactNode; /** After the icon: a ThreadLine's 8, a compaction's 12, a switch's 6. */ iconGap?: number }) {
   const [shown, setShown] = useState(false);
   return (
     <View>
       <View style={s.divider}>
         <View style={s.hair} />
         <View style={[s.middle, inline && { maxWidth: "80%" }]}>
-          {Icon && <View style={[s.glyphSm, { marginRight: iconGap }]}><Icon className="size-icon-sm shrink-0 text-row-foreground" /></View>}
-          {live && typeof children === "string" ? <Live style={s.center}>{children}</Live> : <Text style={[s.row, s.center]}>{children}</Text>}
+          {icon && <View style={[s.glyphSm, { marginRight: iconGap }]}><SfIcon name={icon} size={13} /></View>}
+          {live && typeof children === "string" ? <Live style={[s.label, s.center]}>{children}</Live> : <Text style={[s.row, s.label, s.center]}>{children}</Text>}
           {tip ? <Tip tip={tip} shown={shown} onPress={() => setShown(!shown)} /> : null}
           {after}
         </View>
@@ -141,7 +147,7 @@ export function ErrorState({ summary, details, onRetry }: { summary: string; det
         {words ? (
           <Pressable accessibilityRole="button" accessibilityLabel="Details" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} hitSlop={6} style={s.with}>
             <Text style={[s.row, { color: color.mutedForeground }]}>Details</Text>
-            <View style={turned(open)}><ChevronRight className="size-icon-xs text-muted-foreground" /></View>
+            <View style={turned(open)}><SfIcon name="chevron.right" size={11} /></View>
           </Pressable>
         ) : null}
       </View>
@@ -195,19 +201,21 @@ export function Box({ title, children }: { title?: string; children: ReactNode }
   );
 }
 
-/** The desktop's ROW line: 14 on 21, the rows' grey. */
-const LINE = space(5.25);
+/** A row's line: iOS's 15 on 20, its secondary grey. */
+const LINE = 20;
 
 export const s = StyleSheet.create({
-  row: { ...text.sm, lineHeight: LINE, color: color.rowForeground },
+  row: { fontSize: 15, lineHeight: LINE, color: color.mutedForeground },
+  // A section's or date's label across the thread.
+  label: { fontSize: 13, lineHeight: 18 },
   object: { color: color.rowObject },
-  small: { ...text.xs, color: color.mutedForeground },
+  small: { fontSize: 13, lineHeight: 18, color: color.mutedForeground },
   code: { fontFamily: mono, ...text.code, color: color.foreground },
   shrink: { flexShrink: 1 },
   center: { flexShrink: 1, textAlign: "center" },
   line: { flexDirection: "row", alignItems: "flex-start", gap: space(2), minHeight: LINE },
   wrap: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space(2.5) },
-  glyph: { width: space(4), height: LINE, alignItems: "center", justifyContent: "center" },
+  glyph: { width: space(5), height: LINE, alignItems: "center", justifyContent: "center" },
   glyphSm: { width: space(3.5), height: LINE, alignItems: "center", justifyContent: "center" },
   chevron: { height: LINE, justifyContent: "center", marginLeft: -space(0.5) },
   trail: { flexDirection: "row", alignItems: "center", gap: space(1.5), height: LINE, marginLeft: space(1) },
@@ -217,7 +225,7 @@ export const s = StyleSheet.create({
   divider: { flexDirection: "row", alignItems: "center", gap: space(3), paddingVertical: space(2) },
   middle: { flexDirection: "row", alignItems: "flex-start", flexShrink: 1 },
   hair: { height: 1, flex: 1, backgroundColor: color.border },
-  box: { borderRadius: radius.control, backgroundColor: color.codeSurface, paddingHorizontal: space(3), paddingVertical: space(2) },
+  box: { borderRadius: 14, backgroundColor: color.codeSurface, paddingHorizontal: space(3), paddingVertical: space(2) },
   // An opened group's steps: 12 apart on a rule under the row's icon, each at its words' start [D95].
   steps: { marginLeft: space(2), marginTop: space(3), gap: space(3), borderLeftWidth: 1, borderLeftColor: color.divider, paddingLeft: space(3.75) },
 });

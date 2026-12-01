@@ -1,12 +1,11 @@
 // Approvals and questions in the thread, after the desktop's components/thread/cards.tsx, and what an approval asks,
 // after composer/approval.tsx's describe and decision-parts.tsx's ToolBox, ActionFileList and CodeSpans.
-import { type ComponentType, Fragment, type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { answersLine, answerWords, approvalSubject, approvalWords, ASKED, type AskWords, askWords, PARENT, type PendingApproval, type PendingQuestion, questionWords } from "../../../../app/shared/cards";
 import type { ApprovalAction, Item, SentFile, Turn } from "../../../../app/shared/thread";
-import { Chat, Commit, Cursor, Dock, Globe, type IconProps, Key, PencilSquare, QuestionMarkCircle, Sparkle, Tools } from "../../../../app/ui/src/icons";
 import { color, fontWeight, mono, radius, space, text } from "../../theme";
-import { Line, Opening, s, StepIcon, Words } from "./parts";
+import { Line, Opening, s, type Sf, StepIcon, Words } from "./parts";
 
 /** A card's words with their backticked names as code; `exact` (a command, a tool's input) keeps the backticks as written. */
 export function CodeSpans({ text: words, exact = false }: { text: string; exact?: boolean }) {
@@ -109,17 +108,17 @@ export function describe(approval: PendingApproval): AskWords & { body?: ReactNo
 }
 
 /** What an approval asks to do, as the old app's approval kinds drew it. */
-const ACTIONS: Record<ApprovalAction, ComponentType<IconProps>> = {
-  command: Dock,
-  edit: PencilSquare,
-  network: Globe,
-  permission: Key,
-  plan: Sparkle,
-  land: Commit,
-  message: Chat,
-  browser: Globe,
-  computer: Cursor,
-  other: Tools,
+const ACTIONS: Record<ApprovalAction, Sf> = {
+  command: "apple.terminal",
+  edit: "square.and.pencil",
+  network: "globe",
+  permission: "key",
+  plan: "checklist",
+  land: "arrow.triangle.merge",
+  message: "bubble.left",
+  browser: "globe",
+  computer: "cursorarrow",
+  other: "wrench.and.screwdriver",
 };
 
 // shortcut: the phone doesn't know a worker's parent's title here, so a request it answers names the desktop's default.
@@ -167,7 +166,7 @@ export function QuestionRow({ item, turn }: { item: Extract<Item, { kind: "quest
   const round: PendingQuestion | undefined = item.request;
   const items = round?.items ?? [];
   const verb = questionWords(item.answer !== null, waiting, Math.max(items.length, 1), round?.title, parentOf(item.to));
-  const icon = <StepIcon icon={QuestionMarkCircle} />;
+  const icon = <StepIcon icon="questionmark.circle" />;
   if (item.answer === null) return <Line>{icon}<Words verb={verb} live={waiting} /></Line>;
   const answers = item.answers;
   const pairs = items.length > 0 ? items.map((each, at) => ({ text: each.text, given: answerWords(each, answers ? (answers[at] ?? null) : at === 0 ? item.answer : null) })) : [{ text: item.question, given: item.answer }];

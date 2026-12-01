@@ -9,7 +9,7 @@ import { createContext, type ReactNode, useContext, useEffect, useState, useSync
 import { Linking, Text } from "react-native";
 import { LINE, refPaths } from "../../../app/shared/markdown";
 import { SIDEBAR_WORDS } from "../../../app/shared/words";
-import { Chat, File, Folder, PR_LOOK } from "../../../app/ui/src/icons";
+import { PR_LOOK } from "../../../app/ui/src/icons";
 import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { CommandIcon } from "../compose/KindIcons";
 import { COMMAND_TONES, listedOf } from "../compose/Menus";
@@ -17,7 +17,8 @@ import { canned } from "../compose/state";
 import { ask } from "../link";
 import { lists, openThread, thread } from "../mac/mac";
 import { sheet } from "../sheets/Sheets";
-import { color } from "../theme";
+import { color, colorOf } from "../theme";
+import { SfIcon } from "./rows/parts";
 import { ViewImage } from "./Markdown";
 
 /** A `paths` hit as the phone gets it: no Mac path but an outside one's, which only power (e) lets it see (D81). */
@@ -59,7 +60,7 @@ export function AnswerRefs({ text, done, children }: { text: string; done: boole
 /** A file the answer names: the desktop's blue link with a file icon [D113]. */
 const FileRef = ({ word, open }: { word: ReactNode; open?: () => void }) => (
   <Text style={{ color: color.chatLink }} accessibilityRole={open ? "link" : undefined} onPress={open}>
-    <File className="size-icon-sm text-chat-link" />
+    <SfIcon name="doc" tint={color.chatLink} />
     {word}
   </Text>
 );
@@ -80,11 +81,11 @@ export function RefWord({ word, label, plain }: { word: string; label?: ReactNod
     const hits = folder ? [] : (row?.prs?.prs.filter((pr) => pr.number === Number(word.slice(1))) ?? []);
     const pr = hits.length === 1 ? hits[0]! : null;
     if (!pr) return plain;
-    const { Icon, tint } = PR_LOOK[pr.state === "open" && pr.draft ? "draft" : pr.state];
+    const { tint } = PR_LOOK[pr.state === "open" && pr.draft ? "draft" : pr.state];
     const url = pr.url;
     return (
       <Text style={{ color: color.link }} accessibilityRole="link" accessibilityHint={pr.title} onPress={url ? () => void Linking.openURL(url) : undefined}>
-        <Icon className={`size-icon-sm ${tint}`} />#{pr.number}
+        <SfIcon name="arrow.triangle.pull" tint={colorOf(tint.replace("text-", ""))} />#{pr.number}
       </Text>
     );
   }
@@ -102,7 +103,7 @@ export function RefWord({ word, label, plain }: { word: string; label?: ReactNod
   if (hit?.folder && !hit.outside) {
     return (
       <Text style={{ color: color.link }}>
-        <Folder className="size-icon-sm text-muted-foreground" />
+        <SfIcon name="folder" />
         {hit.path.slice(hit.path.lastIndexOf("/") + 1)}
       </Text>
     );
@@ -122,7 +123,7 @@ export function RefWord({ word, label, plain }: { word: string; label?: ReactNod
   };
   return (
     <Text style={{ color: color.link }} accessibilityRole="link" onPress={open}>
-      {row.worker ? <WorkerGlyph id={row.id} className="size-icon-sm" /> : <Chat className="size-icon-sm text-link" />}
+      {row.worker ? <WorkerGlyph id={row.id} className="size-icon-sm" /> : <SfIcon name="bubble.left" tint={color.link} />}
       {title}
     </Text>
   );
