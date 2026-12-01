@@ -152,8 +152,14 @@ pub fn hold(spec: &Spec) -> io::Result<(std::fs::File, bool)> {
         return Ok(held);
     };
     while let Some(frame) = log.frame()? {
-        let by = serde_json::from_slice::<Value>(&frame.data).unwrap_or_default()["by"].take();
-        if frame.kind == log::STOPPED && matches!(by.as_str(), Some("user" | "pause" | "lead")) {
+        let v = serde_json::from_slice::<Value>(&frame.data).unwrap_or_default();
+        // The kill's, or the agent's own stop asked for (`interrupt_from`).
+        let by = match frame.kind {
+            log::STOPPED => &v["by"],
+            log::INTENT if v["control"]["kind"] == "interrupt" => &v["control"]["by"],
+            _ => &Value::Null,
+        };
+        if matches!(by.as_str(), Some("user" | "pause" | "lead")) {
             return Err(io::Error::other("Stopped before the agent read it"));
         }
     }
