@@ -88,8 +88,13 @@ pub(super) fn run(
         );
     }
     // It names the tab, the worker, the card and the rows.
+    // Its name is the lead's, never its words cut at a length.
     let title = match value("--title").map(|t| core::title::clean(&t)) {
-        None => core::title::from(what),
+        None => {
+            return refuse(
+                "Give --title, the feature's short name in two or three words (\"Notes empty state\").",
+            );
+        }
         Some(Ok(t)) if t.chars().count() <= TITLE_MAX => t,
         Some(_) => return refuse("--title takes two or three words."),
     };

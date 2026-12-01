@@ -78,11 +78,11 @@ into the folder since this chat started is on the map from its next start.",
             &[],
         ),
         "mockup" => (
-            "brigadier mockup \"<what>\" [--title \"<two or three words>\"] [--reuse <session>] [--json]
+            "brigadier mockup \"<what>\" --title \"<two or three words>\" [--reuse <session>] [--json]
 
 Before a big UI change (a new screen, a redesign, a layout across screens) and never for a small fix,
 offer the user a mockup on a card: Yes, 3 variants / Yes, just 1 / Skip. <what> is the change, in a
-line the user reads; --title names its tab, card and worker. It waits up to 5 minutes and prints
+line the user reads; --title, the feature's short name (\"Notes empty state\"), names its tab, card and worker. It waits up to 5 minutes and prints
 what the pick did. On Yes, a mockup worker draws the variants from your repo's own components and the
 user compares them in its own tab; the variant they pick there is wired in by that worker, so don't
 build the change yourself. On Skip, build it. --reuse <session>: another session already drew this

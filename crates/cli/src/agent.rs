@@ -43,7 +43,7 @@ const HELP: &str = "brigadier: your tools for your own session and workers, the 
   brigadier mcp list|tools|call  the user's MCP servers: list them, their tools, call one
   brigadier browser …         Brigadier's browser, one tab of yours: open pages in it, snapshot, click and type, close it when done
   brigadier computer …        the user's Mac apps, in the background, when files, shell and CLIs can't; never osascript
-  brigadier mockup \"<what>\"   before a big UI change, never a small fix: offer the user a mockup first
+  brigadier mockup \"<what>\" --title \"<name>\"   before a big UI change, never a small fix: offer the user a mockup first
   brigadier overnight …       the user's Overnight, only once they turned it on: ready, decided, proven, left, report
   brigadier repo <name>       in a chat on a folder of repos: your own copy of a repo, before your first edit there
   brigadier help [command]    this, or one command's help
