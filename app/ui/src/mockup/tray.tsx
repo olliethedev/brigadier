@@ -6,7 +6,7 @@ import { type ReactNode, useState } from "react";
 import { Button } from "../components/button";
 import { Input } from "../components/input";
 import { Kbd } from "../components/kbd";
-import { Pencil, X } from "../icons";
+import { ChevronDown, Pencil, X } from "../icons";
 import { keysOf } from "../shortcuts";
 import { markerNumber, type MockupNote, noteCount, type Notes } from "./notes";
 import { Marker } from "./pins";
@@ -118,6 +118,8 @@ export function Tray({
   onEarlier: () => void;
 }) {
   const unsent = noteCount(notes);
+  // Folded, the notes' card leaves the page's bottom in view.
+  const [folded, setFolded] = useState(false);
   const keys = <Kbd variant="chip">{keysOf("mockup-send")[0]}</Kbd>;
   let body: ReactNode;
   if (confirm) {
@@ -163,8 +165,18 @@ export function Tray({
     const label = send === "failed" ? "Couldn’t send · Retry" : send === "sending" ? "Sending…" : unsent ? `Send ${count(unsent)}` : "Send notes";
     body = (
       <>
-        {notes.pins.length > 0 && <span className="text-2xs tracking-wide text-muted-foreground uppercase">{count(unsent)} for round {round}</span>}
-        <NoteList notes={notes} onNotes={send === "sending" ? undefined : onNotes} />
+        {/* Over the frame's bottom, so the page never moves under its pins [mockup-rebuild D69]. */}
+        {notes.pins.length > 0 && (
+          <div data-slot="mockup-notes" className="absolute inset-x-3 bottom-full mb-2 flex flex-col gap-1.5 rounded-xl bg-popover p-2 shadow-mockup-control">
+            <div className={LINE}>
+              <span className="flex-1 text-2xs tracking-wide text-muted-foreground uppercase">{count(unsent)} for round {round}</span>
+              <Button variant="ghost" size="icon-xs" aria-label={folded ? "Show notes" : "Fold notes"} aria-expanded={!folded} onClick={() => setFolded(!folded)}>
+                <ChevronDown className={folded ? "rotate-180" : undefined} />
+              </Button>
+            </div>
+            {!folded && <NoteList notes={notes} onNotes={send === "sending" ? undefined : onNotes} />}
+          </div>
+        )}
         <div className={LINE}>
           {!notes.pins.length && answered > 0 && (
             <>
@@ -193,5 +205,5 @@ export function Tray({
       </>
     );
   }
-  return <div className="flex shrink-0 flex-col gap-1.5 border-t border-divider bg-background px-3 py-2 text-sm">{body}</div>;
+  return <div className="relative flex shrink-0 flex-col gap-1.5 border-t border-divider bg-background px-3 py-2 text-sm">{body}</div>;
 }
