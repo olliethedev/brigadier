@@ -17,6 +17,7 @@ import { busy, drawingNow, drawn, type Load, type Mockup, ready as allIn, slots,
 import { AllView, ZoomMenu } from "./all";
 import { ReviewTabIcon, ReviewView } from "./review";
 import { MockupTabIcon } from "./row";
+import { showReview, useShowReview } from "./store";
 import { type MockupNote, noteCount, type Notes } from "./notes";
 import { type Send, Tray } from "./tray";
 
@@ -129,6 +130,13 @@ export function MockupView({
   const subs = built ? ["all", mockup!.pick!.letter, ...(mockup!.review ? ["review"] : [])] : ["all", ...variants.map((v) => v.letter)];
   // A sub-tab gone, or another round shown without it: All is in front.
   if (mockup && !subs.includes(view)) setView("all");
+  // Its reviewer showed or asked on its page: Review comes to the front.
+  const wantsReview = useShowReview(mockup?.worker ?? "") && subs.includes("review");
+  useEffect(() => {
+    if (!wantsReview) return;
+    showReview(null);
+    setView("review");
+  }, [wantsReview]);
   // An older round only shows, its sent notes with it; one held for unsent notes still takes them.
   const older = shownRound < ready && !held;
   const working = Boolean(mockup && !mockup.real && !mockup.pick && !older);

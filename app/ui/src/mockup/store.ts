@@ -46,12 +46,20 @@ export const useGone = (wid: string): boolean => useSyncExternalStore(subscribe,
 /** Every mockup the open thread shows, by worker: the worker chips word theirs as the tab does. */
 export const useMockups = (): ReadonlyMap<string, Mockup> => useSyncExternalStore(subscribe, () => mockups);
 
-/** The browser tabs that are mockups' Review sub-tabs, never the strip's: their reviewers' and the pages Rust kept as theirs. */
-export function useInMockup(): (tab: { id: string; kind: string; driver?: string }) => boolean {
+/** The browser tabs that are mockups' Review sub-tabs, never the strip's: their reviewers' and the pages Rust kept as
+ *  theirs. Gives the mockup's worker, else null. */
+export function useInMockup(): (tab: { id: string; kind: string; driver?: string }) => string | null {
   const all = useMockups();
   return useMemo(() => {
-    const by = new Set([...all.values()].flatMap((m) => (m.review?.by ? [m.review.by] : [])));
-    const pages = new Set([...all.values()].flatMap((m) => (m.review?.page?.id ? [m.review.page.id] : [])));
-    return (tab) => tab.kind === "browser" && (pages.has(tab.id) || by.has(tab.driver ?? ""));
+    const of = [...all.values()];
+    return (tab) => (tab.kind === "browser" && of.find((m) => m.review?.page?.id === tab.id || (Boolean(m.review?.by) && m.review?.by === tab.driver))?.worker) || null;
   }, [all]);
 }
+
+/** The mockup whose Review sub-tab comes to the front next, by worker: its reviewer showed or asked on its page. */
+let review: string | null = null;
+export function showReview(wid: string | null): void {
+  review = wid;
+  listeners.forEach((l) => l());
+}
+export const useShowReview = (wid: string): boolean => useSyncExternalStore(subscribe, () => review === wid);
