@@ -63,3 +63,23 @@ export function ZoomMenu({ zoom, onChange }: { zoom: Zoom; onChange: (zoom: Zoom
     </DropdownMenu>
   );
 }
+
+/** The rounds as one "Round N" menu, once they no longer fit the header beside its title and status [mockup-rebuild D62]. */
+export function RoundsMenu({ count, shown, onChange }: { count: number; shown: number; onChange: (round: number) => void }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button variant="ghost" size="xs" className="shrink-0" aria-label={`Rounds: round ${shown + 1} shown`} />}>
+        <span className="tabular-nums">Round {shown + 1}</span>
+        <ChevronDown className="text-muted-foreground" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-mockup-menu">
+        {Array.from({ length: count }, (_, i) => (
+          <DropdownMenuItem key={i} onClick={() => onChange(i)}>
+            <span className="flex-1 tabular-nums">Round {i + 1}</span>
+            <Check className={cx("size-icon-sm", i !== shown && "invisible")} />
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

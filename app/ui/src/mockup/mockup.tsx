@@ -1,7 +1,7 @@
 // A mockup's tab [mockup-rebuild D13, D16 flow 10–15]: its sub-tab bar, the strip's own TabBar, All · A · B · C; one line
 // with the feature, what its worker does and the rounds; All as Brigadier's pictures, a variant's sub-tab as its live page
 // at full size with Point · Try, Fit, More like this and Use this; the notes tray; once picked, All · B · Review [mockup-rebuild D47–D49].
-import { type PointerEvent as ReactPointerEvent, useEffect, useEffectEvent, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
 
 import { ZOOM_LEAST, ZOOM_MOST } from "../browser/keys";
 import { Button } from "../components/button";
@@ -14,7 +14,7 @@ import { TabBar } from "../shell/tab-bar";
 import { matches } from "../shortcuts";
 import { type PageOf, VariantColumn, type Zoom } from "./frame";
 import { busy, drawingNow, drawn, type Load, type Mockup, ready as allIn, slots, statusOf, stopped } from "../../../shared/mockup";
-import { AllView, ZoomMenu } from "./all";
+import { AllView, RoundsMenu, ZoomMenu } from "./all";
 import { ReviewTabIcon, ReviewView } from "./review";
 import { MockupTabIcon } from "./row";
 import { showReview, useShowReview } from "./store";
@@ -212,6 +212,23 @@ export function MockupView({
     window.addEventListener("wheel", onWheel, { passive: false });
     return () => window.removeEventListener("wheel", onWheel);
   }, [stage, active]);
+  // The rounds fold into one menu once the line cuts the title or status, at the line's width then; wider, they try again [mockup-rebuild D62].
+  const [line, setLine] = useState<HTMLDivElement | null>(null);
+  const [foldAt, setFoldAt] = useState<number | null>(null);
+  const roundCount = mockup?.rounds.length ?? 0;
+  useLayoutEffect(() => {
+    if (!line) return;
+    const check = () => {
+      const cut = [...line.querySelectorAll<HTMLElement>("[data-cut]")].some((e) => e.scrollWidth > e.clientWidth);
+      if (foldAt === null) {
+        if (cut && roundCount > 1) setFoldAt(line.clientWidth);
+      } else if (line.clientWidth > foldAt) setFoldAt(null);
+    };
+    check();
+    const watch = new ResizeObserver(check);
+    watch.observe(line);
+    return () => watch.disconnect();
+  }, [line, foldAt, roundCount, mockup?.status]);
   // A drag on the canvas's empty space pans it; with Space held or the middle button, a drag anywhere does, but on a
   // page in Try: that page has the pointer and the wheel, which the app never sees.
   const startPan = (event: ReactPointerEvent) => {
@@ -310,15 +327,16 @@ export function MockupView({
         }}
       />
       {/* One line: the feature, what its worker does now, the rounds once there are two; a variant's own controls [flow 13, 15]. */}
-      <div className="flex h-panel-header shrink-0 items-center gap-2 border-b border-divider bg-background px-3 text-sm">
-        <b className="min-w-0 truncate">{mockup.title}</b>
+      <div ref={setLine} className="flex h-panel-header shrink-0 items-center gap-2 border-b border-divider bg-background px-3 text-sm">
+        <b data-cut className="min-w-0 truncate">{mockup.title}</b>
         {status && (
-          <span role="status" className={cx("flex min-w-0 shrink items-center gap-1.5 truncate text-xs", mockup.status.kind === "built" ? "text-success" : picking ? "font-medium text-foreground" : "text-muted-foreground")}>
+          <span data-cut role="status" className={cx("flex min-w-0 shrink items-center gap-1.5 truncate text-xs", mockup.status.kind === "built" ? "text-success" : picking ? "font-medium text-foreground" : "text-muted-foreground")}>
             {mockup.status.kind === "built" ? <CheckCircle className="size-icon-sm shrink-0" /> : !busy(mockup) ? null : <Spinner className="size-icon-sm shrink-0 animate-spin motion-reduce:animate-none" />}
             {status}
           </span>
         )}
-        {mockup.rounds.length > 1 && (
+        {mockup.rounds.length > 1 && foldAt !== null && <RoundsMenu count={mockup.rounds.length} shown={shownRound} onChange={(value) => (value === ready ? showNewest() : (setPinned(value), setHeld(false)))} />}
+        {mockup.rounds.length > 1 && foldAt === null && (
           <Segmented
             label="Rounds"
             // Its width kept, as Point · Try's, so many rounds never draw over them: the title and status cut short first.
