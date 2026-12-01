@@ -144,10 +144,11 @@ pub(crate) fn answered(data: &Path, id: &str, request: &str, choice: &str) -> io
             if !other.sessions.iter().any(|s| s.id == id) {
                 other.sessions.push(shown(id, Role::Reuse));
             }
+            // Opened first, so the save's row mark finds it in this session's fold.
+            open(data, id, &r.worker, other.count);
             if !other.id.is_empty() {
                 save(data, &mut other)?;
             }
-            open(data, id, &r.worker, other.count);
             format!(
                 "The user reuses the mockup session {} already drew of this ({}): it opened in its own tab. Its variants' code is on that mockup worker's branch ({}); the variant the user picks there with Use is wired into {}'s branch by that worker. Don't build the change yourself.",
                 r.session,
