@@ -1,10 +1,12 @@
 // The paired Macs as the desktop's Settings › Connections lists its devices (settings/connections.tsx,
 // connections-device.tsx, parts.tsx SettingsPage, components/settings-card.tsx): the page's title with Add at its end,
 // then one card, a row each, hairlines between.
+import { useSyncExternalStore } from "react";
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { pausedLine } from "../../../app/shared/away";
+import { current, nearly, pausedLine, REACH_WORDS, used } from "../../../app/shared/away";
 import { CONNECTION_WORDS, sentAt } from "../../../app/shared/words";
 import type { Mac } from "../../modules/link";
+import { macNow, way } from "../link";
 import { DialogButton } from "../Button";
 import { Legal, problems } from "../Notice";
 import type { Problem } from "../pair/pair";
@@ -32,6 +34,11 @@ export function Macs({ macs, status, onConnect, onForget, onAdd }: {
 }) {
   // The words' share of a row grows with the text size, so a large one puts the buttons under them, not a word in half.
   const words = { minWidth: `${Math.min(100, 35 * useWindowDimensions().fontScale)}%` } as const;
+  // How the Mac signed in to is reached, and its relay use; changed only on the Mac [D11, D18].
+  const { via, usage: last } = useSyncExternalStore(way.subscribe, way.get);
+  const on = macs.find((mac) => mac.pk === macNow() && status[mac.pk] === "connected");
+  const usage = last && current(last);
+  const share = usage?.ceiling ? Math.min(100, (usage.used / usage.ceiling) * 100) : 0;
   return (
     <ScrollView style={st.page} contentContainerStyle={st.column} contentInsetAdjustmentBehavior="automatic">
       <View style={st.header}>
@@ -46,7 +53,9 @@ export function Macs({ macs, status, onConnect, onForget, onAdd }: {
               <View style={[st.rowText, words]}>
                 <Text style={st.rowTitle}>{mac.name}</Text>
                 {/* Paused: the desktop's Away from home notice, its row's description in warning. */}
-                <Text style={[st.rowLine, typeof s === "object" && "paused" in s && st.warning]}>{said(s, mac.name, isMac(mac.pk))}</Text>
+                <Text style={[st.rowLine, typeof s === "object" && "paused" in s && st.warning]}>
+                  {s === "connected" && via && mac.pk === on?.pk ? `${CONNECTION_WORDS.ready} · ${REACH_WORDS.routeNames[via]}` : said(s, mac.name, isMac(mac.pk))}
+                </Text>
               </View>
               {s === "connected" && <DialogButton title="Open" variant="soft" size="sm" onPress={() => onConnect(mac)} />}
               {s !== "connected" && s !== "connecting" && <DialogButton title="Try again" variant="soft" size="sm" onPress={() => onConnect(mac)} />}
@@ -56,6 +65,32 @@ export function Macs({ macs, status, onConnect, onForget, onAdd }: {
           );
         })}
       </View>
+      {on && via && (
+        <View style={st.section}>
+          <Text accessibilityRole="header" style={st.sectionTitle}>{REACH_WORDS.connection}</Text>
+          <View style={st.card}>
+            <View style={st.row}>
+              <Text style={[st.rowTitle, st.grow]}>{REACH_WORDS.nowOn}</Text>
+              <Text style={st.rowLine}>{REACH_WORDS.routeNames[via]}</Text>
+              {usage && <View pointerEvents="none" style={st.hair} />}
+            </View>
+            {usage && (
+              <View style={st.row}>
+                <View style={[st.rowText, st.grow]}>
+                  <Text style={st.rowTitle}>{REACH_WORDS.relayUse}</Text>
+                  <Text style={[st.rowLine, (usage.paused !== null || nearly(usage)) && st.warning]}>{usage.paused !== null ? pausedLine(usage.paused === "budget" ? 0 : usage.until, on.name) : used(usage)}</Text>
+                </View>
+                {usage.ceiling > 0 && (
+                  <View accessibilityLabel="Used this month" accessibilityValue={{ min: 0, max: 100, now: Math.round(share) }} style={st.bar}>
+                    <View style={[st.fill, { width: `${share}%` }, (usage.paused !== null || share >= 80) && st.fillWarning]} />
+                  </View>
+                )}
+              </View>
+            )}
+          </View>
+          <Text style={st.hint}>{REACH_WORDS.changeOn(isMac(on.pk))}</Text>
+        </View>
+      )}
       <Legal />
     </ScrollView>
   );
@@ -77,4 +112,13 @@ const st = StyleSheet.create({
   rowTitle: { ...text.label, fontWeight: fontWeight.medium, color: color.foreground },
   rowLine: { ...text.xs, color: color.quietForeground },
   warning: { color: color.warning },
+  grow: { flexGrow: 1, flexShrink: 1 },
+  // SettingsSection: its title text-label medium, 12 above the card; the hint text-xs quiet under it.
+  section: { gap: space(3) },
+  sectionTitle: { ...text.label, fontWeight: fontWeight.medium, color: color.foreground },
+  hint: { ...text.xs, color: color.quietForeground, paddingHorizontal: space(1) },
+  // UsageBar: h-1.5 w-32 rounded-full, its fill foreground (warning from 80%).
+  bar: { width: space(24), height: 6, borderRadius: 3, backgroundColor: color.divider, overflow: "hidden" },
+  fill: { height: "100%", backgroundColor: color.foreground },
+  fillWarning: { backgroundColor: color.warning },
 });

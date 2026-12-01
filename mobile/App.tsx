@@ -1,10 +1,11 @@
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
 import { AppState, Linking } from "react-native";
+import { REACH_WORDS } from "../app/shared/away";
 import { CONNECTION_WORDS } from "../app/shared/words";
 import { CheckCircle } from "../app/ui/src/icons";
 import Link, { type Mac } from "./modules/link";
-import { close, onClosed, streamNow } from "./src/link";
+import { close, macNow, onClosed, streamNow, upgrade, way } from "./src/link";
 import { start, stop } from "./src/mac/mac";
 import { MacScreens } from "./src/mac/MacScreens";
 import { composerSample, loadComposerSample, loadSample, loadSheets, SHEETS } from "./src/mac/sample";
@@ -15,8 +16,13 @@ import { Notice, PROBLEMS } from "./src/Notice";
 import { Code } from "./src/pair/Code";
 import { Connect } from "./src/pair/Connect";
 import { Finishing } from "./src/pair/Finishing";
-import { pair, readQr, signIn, type Offer, type Problem } from "./src/pair/pair";
+import { hello, isMac, pair, readQr, signIn, type Offer, type Problem } from "./src/pair/pair";
 import { Scan } from "./src/pair/Scan";
+
+/** Tailscale's 100.64/10, as "ip:port". */
+const tailnet = (a: string) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a);
+// How often a stream on Tailscale or the relay looks for a better way beside it.
+const BETTER_MS = 30_000;
 
 type At =
   | { at: "connect" | "scan" | "code" | "macs" }
@@ -101,6 +107,26 @@ export default function App() {
     void reach(mac, true);
   }
 
+  /**
+   * A stream on the relay tries Wi-Fi and Tailscale beside it, one on Tailscale Wi-Fi: found on Bonjour or at the
+   * addresses kept, local before tailnet. A way that signs in takes the stream's place, and the Mac is said hello and
+   * subscribed to again on it; one that doesn't changes nothing [D11].
+   */
+  async function better() {
+    const { mac, busy } = now.current;
+    const { via } = way.get();
+    if (!mac || busy || !via || via === "wifi" || mac.pk !== macNow()) return;
+    const { found } = await Link.browse(1500);
+    const kept = (await Link.macs()).find((m) => m.pk === mac.pk) ?? mac;
+    const local = [...found.filter((f) => f.pk === mac.pk).map((f) => `bonjour:${f.name}`), ...kept.addresses.filter((a) => !tailnet(a))];
+    if (now.current.busy || mac.pk !== macNow()) return;
+    if (!(await upgrade(via === "relay" ? [...local, ...kept.addresses.filter(tailnet)] : local))) return;
+    stop();
+    if ((await hello(mac.pk)) !== "ok") return close();
+    start();
+    setStatus({ [mac.pk]: "connected" });
+  }
+
   async function run(how: { offer: Offer } | { code: string }) {
     const mine = ++attempt.current;
     // The stream this pairing replaces isn't one to sign in to again, and a sign-in still running no longer counts.
@@ -151,7 +177,9 @@ export default function App() {
       if (state !== "active" || !now.current.away) return;
       now.current = { ...now.current, away: false, woke: true };
       if (streamNow() < 0) again();
+      else void better();
     });
+    const tick = setInterval(() => AppState.currentState === "active" && void better(), BETTER_MS);
     const unsubscribe = onClosed((paused) => {
       // The first end since the app came back (the socket's, or a request's timer on a stream left half-open): after this
       // handler, so a Forget or Cancel that closed it has already let the Mac go.
@@ -167,6 +195,7 @@ export default function App() {
     return () => {
       path.remove();
       wake.remove();
+      clearInterval(tick);
       unsubscribe();
       links.remove();
     };
@@ -232,7 +261,7 @@ export default function App() {
         />
       )}
       {at.at === "connected" && (
-        <Notice icon={<CheckCircle className="size-icon-lg" />} title={CONNECTION_WORDS.connected} body={`${at.mac.name} is ready on this iPhone.`} action={CONNECTION_WORDS.done} onPress={() => setAt({ at: "mac", mac: at.mac })} />
+        <Notice icon={<CheckCircle className="size-icon-lg" />} title={CONNECTION_WORDS.connected} body={`${at.mac.name} is ready on this iPhone. ${REACH_WORDS.changeOn(isMac(at.mac.pk))}`} action={CONNECTION_WORDS.done} onPress={() => setAt({ at: "mac", mac: at.mac })} />
       )}
       {at.at === "notice" && (
         <Notice

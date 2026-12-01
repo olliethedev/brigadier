@@ -7,6 +7,9 @@ export type Mac = { pk: string; name: string; device: string; addresses: string[
 /** A Mac offering itself on this network: its Bonjour service name, its key, and "1" while it shows an offer. */
 export type Found = { name: string; pk: string; open: "0" | "1" };
 
+/** How a stream reaches its Mac [D11]. */
+export type Via = "wifi" | "tailscale" | "relay";
+
 /** Events carry their stream's number, so a superseded stream's are dropped. */
 /** `path`: the network changed (Wi-Fi joined or left). */
 declare class Link extends NativeModule<{ data: (e: { b: string; n: number }) => void; closed: (e: { n: number; paused?: number }) => void; path: () => void }> {
@@ -29,7 +32,17 @@ declare class Link extends NativeModule<{ data: (e: { b: string; n: number }) =>
     mac: string,
     targets: string[],
     secret: string | null,
-  ): Promise<{ check?: string; stream?: number; error?: "unreachable" | "refused" | "closed"; seen?: number; paused?: number }>;
+  ): Promise<{ check?: string; stream?: number; via?: Via; error?: "unreachable" | "refused" | "closed"; seen?: number; paused?: number }>;
+  /**
+   * A candidate stream to the paired Mac `mac` over `targets`, beside the open one, which it doesn't touch; its events
+   * carry its own number. `promote` makes it the open stream; `dropProbe` ends it.
+   */
+  probe(mac: string, targets: string[]): Promise<{ stream?: number; via?: Via; error?: "unreachable" | "refused" | "closed" }>;
+  /** Plain bytes into the candidate stream, base64. */
+  probeWrite(b64: string): void;
+  /** The candidate becomes the open stream and the one it replaces closes; false with no candidate. */
+  promote(): boolean;
+  dropProbe(): void;
   /** Plain bytes into the stream, base64. */
   write(b64: string): void;
   close(): void;

@@ -1,6 +1,7 @@
 // Pairing and signing in, as crates/daemon/src/remote/pair.rs has them; the keys never leave the native module.
 import Link, { type Mac, type Pass } from "../../modules/link";
-import { ask, close, closeCount, connect, macNow, next, send, streamNow } from "../link";
+import { ask, close, closeCount, connect, macNow, next, send, streamNow, way } from "../link";
+import type { Usage } from "../../../app/shared/away";
 import { PROTO } from "../../../app/shared/proto";
 import { register } from "../push";
 
@@ -45,7 +46,10 @@ export function readCode(typed: string): string | null {
  * The Mac's way here (`hello`'s, and pushed when it changes): the addresses to try from now on, and no relay pass
  * once the relay isn't its way (one only down for now keeps it) [beat-competitors D128].
  */
-export async function keepRoute(pk: string, route: { away?: unknown; addresses?: unknown; relay?: unknown }) {
+export async function keepRoute(pk: string, route: { away?: unknown; addresses?: unknown; relay?: unknown; relay_on?: unknown; usage?: unknown }) {
+  // This month's relay use, shown on the Macs list while the relay is on [D11].
+  const relayOn = typeof route.relay_on === "boolean" ? route.relay_on : route.away === "hosted";
+  if (pk === macNow()) way.set({ ...way.get(), usage: relayOn && route.usage && typeof route.usage === "object" ? (route.usage as Usage) : null });
   const addresses = Array.isArray(route.addresses) ? route.addresses.filter((a): a is string => typeof a === "string") : null;
   if (addresses) await Link.addresses(pk, addresses);
   // A relay that came back (or was chosen again) while this phone was on the Wi-Fi brings a new pass with it.
@@ -64,7 +68,7 @@ export const allMacs = (pks: Iterable<string> = systems.keys()) => [...pks].ever
  * The first request: the version check. A new relay pass replaces the one kept with the Mac; none (its relay socket
  * down for a moment, or turned off) keeps the old one, which then meets an offline relay after the direct paths.
  */
-async function hello(pk: string): Promise<"ok" | Problem> {
+export async function hello(pk: string): Promise<"ok" | Problem> {
   const r = await ask({ op: "hello", proto: PROTO, build: Link.build });
   systems.set(pk, r.os);
   if (r.ok) {

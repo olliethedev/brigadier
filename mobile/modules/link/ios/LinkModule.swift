@@ -9,6 +9,12 @@ public class LinkModule: Module {
     /// stream's. Both only under `lock` (JS calls come on several executors; the stream's own on its queue).
     private var channel: Channel?
     private var stream = 0
+    /// A second stream on a better way to the same Mac, opened beside the one in use and signed in before it takes
+    /// its place (`probe`, then `promote`), so a way that fails never costs the one that works [D11]. Its number is
+    /// `probing`, 0 with none; every stream's number comes from `serial`. All under `lock`.
+    private var candidate: Channel?
+    private var probing = 0
+    private var serial = 0
     private let lock = NSLock()
     private let monitor = NWPathMonitor()
     /// The network interfaces last seen, only on the monitor's queue.
@@ -44,48 +50,9 @@ public class LinkModule: Module {
         // knows when the Mac was last online, or `paused` (until, unix s; 0 with no date) when it carries none now.
         AsyncFunction("connect") { (mode: String, mac: String, targets: [String], secret: String?) -> [String: Any] in
             let n = self.drop()
-            guard let macKey = Derive.base64url(mac), macKey.count == 32 else { throw Exception(name: "Mac", description: "bad key") }
-            let psk: [UInt8], ticket: [UInt8]
-            var payload: [String: Any] = ["mode": mode]
-            switch mode {
-            case "qr":
-                guard let s = secret.flatMap(Derive.base64url) else { throw Exception(name: "Mac", description: "bad secret") }
-                (psk, ticket) = (Derive.qr(s), Derive.invite(s))
-            case "code":
-                (psk, ticket) = (Derive.code(secret ?? ""), Derive.invite(code: secret ?? ""))
-            default:
-                guard let saved = try Keys.get("psk:" + mac) else { throw Exception(name: "Mac", description: "not paired") }
-                (psk, ticket) = (Array(saved), Derive.token(Array(saved)))
-            }
-            if mode != "device" {
-                // `name` is just "iPhone" since iOS 16; the Mac shows it in its Allow question.
-                let (name, model, os) = await MainActor.run { () -> (String, String, String) in
-                    let d = UIDevice.current
-                    return (d.name, d.model, "iOS " + d.systemVersion)
-                }
-                (payload["name"], payload["model"], payload["os"]) = (name, model, os)
-                payload["u"] = try Enclave.publicKey().base64EncodedString()
-            }
-            let channel: Channel
-            do {
-                channel = try await Channel.open(targets, mac: macKey, psk: psk, static: try Self.staticKey(),
-                                                 payload: Array(try JSONSerialization.data(withJSONObject: payload)),
-                                                 ticket: Derive.hex(ticket))
-            } catch Channel.Failure.refused {
-                return ["error": "refused"]
-            } catch Channel.Failure.unreachable {
-                return ["error": "unreachable"]
-            } catch let Channel.Failure.offline(seen) {
-                return ["error": "unreachable", "seen": seen]
-            } catch let Channel.Failure.paused(until) {
-                return ["error": "unreachable", "paused": until]
-            }
-            channel.onData = { data in self.sendEvent("data", ["b": data.base64EncodedString(), "n": n]) }
-            // Strong: the stream's read task ends when it closes, and nothing else keeps the stream.
-            channel.onClosed = { paused in
-                self.lock.withLock { if self.stream == n { self.channel = nil } }
-                self.sendEvent("closed", paused.map { ["n": n, "paused": $0] } ?? ["n": n])
-            }
+            let (opened, failed) = try await self.open(mode, mac, targets, secret)
+            guard let channel = opened else { return failed }
+            self.wire(channel, n)
             let mine = self.lock.withLock { () -> Bool in
                 guard self.stream == n else { return false }
                 self.channel = channel
@@ -96,8 +63,53 @@ public class LinkModule: Module {
                 return ["error": "closed"]
             }
             channel.run()
-            return ["check": Derive.check(channel.noise.h), "stream": n]
+            return ["check": Derive.check(channel.noise.h), "stream": n, "via": channel.via]
         }
+
+        // A candidate stream to the Mac in use, signed in as a device, beside the open one: `stream` and `via`, or
+        // `error` as `connect` says it. Its events carry its own number.
+        AsyncFunction("probe") { (mac: String, targets: [String]) -> [String: Any] in
+            let n = self.lock.withLock { () -> Int in
+                self.candidate?.close()
+                self.candidate = nil
+                self.serial += 1
+                self.probing = self.serial
+                return self.serial
+            }
+            let (opened, failed) = try await self.open("device", mac, targets, nil)
+            guard let channel = opened else { return failed }
+            self.wire(channel, n)
+            let mine = self.lock.withLock { () -> Bool in
+                guard self.probing == n else { return false }
+                self.candidate = channel
+                return true
+            }
+            guard mine else {
+                channel.close()
+                return ["error": "closed"]
+            }
+            channel.run()
+            return ["stream": n, "via": channel.via]
+        }
+
+        Function("probeWrite") { (b64: String) in
+            guard let channel = self.lock.withLock({ self.candidate }), let plain = Data(base64Encoded: b64) else {
+                throw Exception(name: "Mac", description: "no candidate")
+            }
+            try channel.write(Array(plain))
+        }
+
+        // The candidate becomes the open stream, and the one it replaces closes; false with no candidate.
+        Function("promote") { () -> Bool in
+            self.lock.withLock {
+                guard let next = self.candidate else { return false }
+                self.channel?.close()
+                (self.channel, self.stream, self.candidate, self.probing) = (next, self.probing, nil, 0)
+                return true
+            }
+        }
+
+        Function("dropProbe") { self.lock.withLock { self.dropCandidate() } }
 
         // Synchronous, so writes keep the order JS made them in.
         Function("write") { (b64: String) in
@@ -165,9 +177,72 @@ public class LinkModule: Module {
         lock.withLock {
             channel?.close()
             channel = nil
-            stream += 1
+            dropCandidate()
+            serial += 1
+            stream = serial
             return stream
         }
+    }
+
+    /// Only under `lock`.
+    private func dropCandidate() {
+        candidate?.close()
+        candidate = nil
+        probing = 0
+    }
+
+    /// Sends a stream's bytes and its end to JS with its number `n`. Strong: the stream's read task ends when it
+    /// closes, and nothing else keeps the stream.
+    private func wire(_ channel: Channel, _ n: Int) {
+        channel.onData = { data in self.sendEvent("data", ["b": data.base64EncodedString(), "n": n]) }
+        channel.onClosed = { paused in
+            self.lock.withLock {
+                if self.stream == n { self.channel = nil }
+                if self.probing == n { (self.candidate, self.probing) = (nil, 0) }
+            }
+            self.sendEvent("closed", paused.map { ["n": n, "paused": $0] } ?? ["n": n])
+        }
+    }
+
+    /// Opens a stream to `mac` (base64url) for `connect` or `probe`, or says why not, as they return it.
+    private func open(_ mode: String, _ mac: String, _ targets: [String], _ secret: String?) async throws -> (Channel?, [String: Any]) {
+        guard let macKey = Derive.base64url(mac), macKey.count == 32 else { throw Exception(name: "Mac", description: "bad key") }
+        let psk: [UInt8], ticket: [UInt8]
+        var payload: [String: Any] = ["mode": mode]
+        switch mode {
+        case "qr":
+            guard let s = secret.flatMap(Derive.base64url) else { throw Exception(name: "Mac", description: "bad secret") }
+            (psk, ticket) = (Derive.qr(s), Derive.invite(s))
+        case "code":
+            (psk, ticket) = (Derive.code(secret ?? ""), Derive.invite(code: secret ?? ""))
+        default:
+            guard let saved = try Keys.get("psk:" + mac) else { throw Exception(name: "Mac", description: "not paired") }
+            (psk, ticket) = (Array(saved), Derive.token(Array(saved)))
+        }
+        if mode != "device" {
+            // `name` is just "iPhone" since iOS 16; the Mac shows it in its Allow question.
+            let (name, model, os) = await MainActor.run { () -> (String, String, String) in
+                let d = UIDevice.current
+                return (d.name, d.model, "iOS " + d.systemVersion)
+            }
+            (payload["name"], payload["model"], payload["os"]) = (name, model, os)
+            payload["u"] = try Enclave.publicKey().base64EncodedString()
+        }
+        let channel: Channel
+        do {
+            channel = try await Channel.open(targets, mac: macKey, psk: psk, static: try Self.staticKey(),
+                                             payload: Array(try JSONSerialization.data(withJSONObject: payload)),
+                                             ticket: Derive.hex(ticket))
+        } catch Channel.Failure.refused {
+            return (nil, ["error": "refused"])
+        } catch Channel.Failure.unreachable {
+            return (nil, ["error": "unreachable"])
+        } catch let Channel.Failure.offline(seen) {
+            return (nil, ["error": "unreachable", "seen": seen])
+        } catch let Channel.Failure.paused(until) {
+            return (nil, ["error": "unreachable", "paused": until])
+        }
+        return (channel, [:])
     }
 
     private func current() -> Channel? { lock.withLock { channel } }

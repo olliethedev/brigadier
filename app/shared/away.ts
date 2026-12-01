@@ -95,6 +95,12 @@ export const REACH_WORDS = {
   awayOn: "Turn on away from home",
   awayOff: "Only on this Wi-Fi",
   changeLater: "You can change this any time in Settings › Connections.",
+  // The phone: how it is connected and where that changes, on the computer only [D18].
+  connection: "Connection",
+  nowOn: "Now",
+  changeOn: (mac = true) => `It picks Wi-Fi when it can. To change the ways, open Settings › Connections on your ${macWord(mac)}.`,
+  phoneSteps: (mac = true) => [`On your ${macWord(mac)}, open Brigadier › Settings › Connections.`, "Click Connect a phone.", "Scan the code it shows, or type it."],
+  firstWifi: (mac = true) => `The first time, be on the same Wi-Fi as your ${macWord(mac)}.`,
   noTailscale: (mac = true) => `Tailscale isn't on ${here(mac)}. Install it here and on your phone, and sign in to the same tailnet on both.`,
   tailscaleSignIn: "Open Tailscale and sign in, here and on your phone, to the same tailnet.",
   getTailscale: "Get Tailscale",

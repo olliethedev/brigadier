@@ -21,7 +21,7 @@ export const problems = (mac = isMac()): Record<Problem, { title: string; body: 
     },
     noOffer: {
       title: `No ${M} is waiting for a code`,
-      body: `On your ${M}, open Brigadier › Settings › Connections, choose Add, then Enter code manually.`,
+      body: `On your ${M}, open Brigadier › Settings › Connections, choose Connect a phone, then Enter code manually. The first time, be on the same Wi-Fi as your ${M}.`,
     },
     wrongCode: { title: "That code didn't match", body: `Check the 16 characters your ${M} shows and try again.` },
     notPaired: {

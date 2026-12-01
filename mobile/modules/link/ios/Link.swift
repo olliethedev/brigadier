@@ -17,6 +17,8 @@ final class Channel {
     let relayed: Bool
     /// Where this stream reached the Mac, as "ip:port", for signing in again when Bonjour can't find it.
     let address: String?
+    /// How it reaches the Mac: "relay", "tailscale" (a tailnet address) or "wifi" (any other direct one).
+    var via: String { relayed ? "relay" : address.map(Self.isTailnet) == true ? "tailscale" : "wifi" }
     private let conn: NWConnection
     private let queue: DispatchQueue
     var onData: ((Data) -> Void)?
@@ -43,6 +45,8 @@ final class Channel {
                      payload: [UInt8], ticket: String) async throws -> Channel {
         var reached = false
         var seen: Int?, paused: Int?
+        // A phone with no tailnet address of its own can't reach one: skipped, not waited 3 s for.
+        let targets = onTailnet() ? targets : targets.filter { !isTailnet($0) }
         let viaRelay = targets.contains(where: isRelay)
         // The direct targets' shared 1.5 s, spent only by them (a tailnet address's own 3 s doesn't count).
         var left = 1.5
@@ -131,8 +135,24 @@ final class Channel {
 
     private static func isRelay(_ target: String) -> Bool { target.hasPrefix("ws://") || target.hasPrefix("wss://") }
 
+    /// Whether this phone has a Tailscale address (100.64/10) now.
+    static func onTailnet() -> Bool {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0 else { return true }
+        defer { freeifaddrs(list) }
+        var at = list
+        while let i = at {
+            if let a = i.pointee.ifa_addr, a.pointee.sa_family == UInt8(AF_INET) {
+                let ip = a.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { UInt32(bigEndian: $0.pointee.sin_addr.s_addr) }
+                if ip >> 24 == 100, (ip >> 16) & 0xc0 == 0x40 { return true }
+            }
+            at = i.pointee.ifa_next
+        }
+        return false
+    }
+
     /// Tailscale's 100.64/10, as "ip:port".
-    private static func isTailnet(_ target: String) -> Bool {
+    static func isTailnet(_ target: String) -> Bool {
         let octets = target.split(separator: ":").first?.split(separator: ".").compactMap { Int($0) } ?? []
         return octets.count == 4 && octets[0] == 100 && (64...127).contains(octets[1])
     }

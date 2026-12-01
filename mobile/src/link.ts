@@ -1,6 +1,8 @@
 // The stream to the Mac as JS sees it: the shared client (D58) over the native module's decrypted bytes.
-import Link from "../modules/link";
+import Link, { type Via } from "../modules/link";
+import type { Usage } from "../../app/shared/away";
 import { client, type Frame } from "../../app/shared/client";
+import { store } from "../../app/shared/store";
 
 
 const fromBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -27,6 +29,28 @@ let frames: Frame[] = [];
 let waiting: ((f: Frame | null) => void) | null = null;
 const closed = new Set<(paused?: number) => void>();
 
+/** How the open stream reaches its Mac (null with none), and its relay use this month while its relay is on [D11]. */
+export const way = store<{ via: Via | null; usage: Usage | null }>({ via: null, usage: null });
+
+// A candidate stream on a better way while it signs in beside the open one (`upgrade`), -1 with none, and who waits
+// for its next frame.
+let probe = -1;
+let probeWaiting: ((f: Frame | null) => void) | null = null;
+const probeWire = client(
+  (frame) => Link.probeWrite(toBase64(frame)),
+  (frame) => {
+    const w = probeWaiting;
+    probeWaiting = null;
+    w?.(frame);
+  },
+);
+
+function endProbe() {
+  probe = -1;
+  probeWaiting?.(null);
+  probeWaiting = null;
+}
+
 // Once signed in, the Mac's pushes go here instead of to `next`.
 let pushes: ((f: Frame) => void) | null = null;
 
@@ -45,9 +69,8 @@ export function onPush(f: ((f: Frame) => void) | null) {
   if (f) frames.splice(0).forEach(f);
 }
 
-function lost() {
-  live = false;
-  stream = -1;
+/** The open stream's requests and frames are done with: each waiting one is told "closed". */
+function forget() {
   wire.reset();
   for (const reply of wire.drop()) reply({ ok: false, error: "closed" });
   frames = [];
@@ -55,8 +78,17 @@ function lost() {
   waiting = null;
 }
 
-Link.addListener("data", ({ b, n }) => n === stream && wire.receive(fromBase64(b)));
+function lost() {
+  live = false;
+  stream = -1;
+  forget();
+  endProbe();
+  way.set({ ...way.get(), via: null });
+}
+
+Link.addListener("data", ({ b, n }) => (n === stream ? wire.receive(fromBase64(b)) : n === probe && probeWire.receive(fromBase64(b))));
 Link.addListener("closed", ({ n, paused }) => {
+  if (n === probe) return endProbe();
   if (n !== stream) return;
   lost();
   for (const f of closed) f(paused);
@@ -73,7 +105,45 @@ export async function connect(...args: Parameters<typeof Link.connect>) {
   if (mine !== attempt) return { error: "closed" as const };
   live = r.stream !== undefined;
   stream = r.stream ?? -1;
+  way.set({ ...way.get(), via: r.via ?? null });
   return r;
+}
+
+/**
+ * Moves the open stream to a better way to its Mac, `targets` (Wi-Fi's before Tailscale's), without dropping it: a
+ * candidate stream signs in with `resume` beside it and takes its place only once the Mac says it is signed in; any
+ * failure leaves the open stream as it was. On a move, requests waiting on the old stream get "closed" and its pushes
+ * stop, without the closed listeners: the caller says `hello` and subscribes again. Returns the new way, else null [D11].
+ */
+export async function upgrade(targets: string[]): Promise<Via | null> {
+  if (!live || probe >= 0 || targets.length === 0) return null;
+  const was = stream;
+  // 0 while it opens: one upgrade at a time.
+  probe = 0;
+  const r: Awaited<ReturnType<typeof Link.probe>> = await Link.probe(mac, targets).catch(() => ({ error: "unreachable" }));
+  if (probe === 0) probe = -1;
+  if (r.stream === undefined) return null;
+  const n = r.stream;
+  // A connect or close since then has ended the candidate natively.
+  if (stream !== was || !live) return null;
+  probe = n;
+  probeWire.reset();
+  const answer = new Promise<Frame | null>((done) => (probeWaiting = done));
+  const timer = setTimeout(endProbe, 10_000);
+  probeWire.send({ resume: true });
+  const said = await answer;
+  clearTimeout(timer);
+  if (said?.signed !== true || stream !== was || probe !== n) {
+    if (probe === n) endProbe();
+    Link.dropProbe();
+    return null;
+  }
+  probe = -1;
+  if (!Link.promote()) return null;
+  stream = n;
+  forget();
+  way.set({ ...way.get(), via: r.via ?? null });
+  return r.via ?? null;
 }
 
 /** Ends the open stream; given `n`, only if that is still the open one (a superseded attempt never ends a newer). */
