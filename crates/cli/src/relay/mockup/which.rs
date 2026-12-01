@@ -96,7 +96,7 @@ pub(super) fn use_(
 /// its brief said; all in, it ends its turn instead of waiting.
 pub(super) fn next(round: &Round) -> String {
     let left: Vec<&str> = (round.variants.iter())
-        .filter(|v| !v.drawn() && !v.dismissed)
+        .filter(|v| !v.drawn() && !v.dismissed && !v.over())
         .map(|v| v.letter.as_str())
         .collect();
     if left.is_empty() {
