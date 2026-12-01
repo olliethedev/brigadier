@@ -25,7 +25,7 @@ import { BrowserTab } from "../browser/tab";
 import { TerminalTab } from "../terminal/terminal";
 import { TeamTab } from "../workers/live";
 import { AttachmentTab } from "./attachment-tab";
-import { MockupWaiting } from "../mockup/bar";
+import { MockupTab } from "../mockup/live";
 import { NoteTab } from "./note-tab";
 import { UNTITLED_NOTE } from "../../../shared/notes";
 import { RightPanelSlot } from "./right-panel";
@@ -168,7 +168,7 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
             role="tabpanel"
             aria-label={TAB_KINDS[tab.kind].name}
             inert={tab.id !== active}
-            className={cx("absolute inset-0 flex flex-col bg-background", tab.id !== active && "invisible")}
+            className={cx("absolute inset-0 flex flex-col", tab.id === active ? "bg-background" : "undrawn")}
           >
             {/* On Home a PR named in full (`host/owner/name#n`) is read by the Pull Requests page's own owner, needing no checkout [D159]. */}
             <HostOf.Provider key={host} value={owner === HOME && tab.kind === "pr" && isRef(tab.target) ? REVIEW : host}>
@@ -193,11 +193,11 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
               ) : tab.kind === "note" ? (
                 <NoteTab key={tab.target} owner={owner} note={tab.target ?? ""} tabId={tab.id} active={tab.id === active} />
               ) : tab.kind === "browser" ? (
-                <BrowserTab owner={owner} tab={tab} active={tab.id === active}>
-                  {tab.group ? <MockupWaiting tab={tab} /> : undefined}
-                </BrowserTab>
+                <BrowserTab owner={owner} tab={tab} active={tab.id === active} />
               ) : tab.kind === "workers" || tab.kind === "subagents" ? (
                 <TeamTab owner={owner} kind={tab.kind} target={tab.target} />
+              ) : tab.kind === "mockup" ? (
+                <MockupTab key={tab.target} owner={owner} tab={tab} active={tab.id === active} />
               ) : (
                 // The New tab is the browser: Enter or a site turns it into the page, drawn anew [D508].
                 <BrowserTab key="new" owner={owner} tab={tab} active={tab.id === active} onNavigate={(url) => replaceTab(owner, tab.id, "browser", url)}>
