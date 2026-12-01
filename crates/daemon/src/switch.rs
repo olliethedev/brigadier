@@ -1,3 +1,4 @@
+use brigadier_frames::log;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -38,23 +39,53 @@ pub fn auto_switch(data: &Path, rows: &BTreeMap<String, Value>, seen: &mut HashM
         AGAIN.lock().unwrap().push(id.clone());
         let (data, id) = (data.to_path_buf(), id.clone());
         thread::spawn(move || {
-            let args = ["switch", &id, "--auto"].map(String::from);
-            let ok = match brigadier::run(&data, &args) {
-                Ok(r) if r["ok"] == true => true,
-                Ok(r) => {
-                    eprintln!("brigadierd: switch {id}: {}", r["error"]);
-                    false
-                }
-                Err(e) => {
-                    eprintln!("brigadierd: switch {id}: {e}");
-                    false
-                }
+            let settle = |ok| {
+                let mut settled = SETTLED.lock().unwrap();
+                let Some(e) = settled.get_mut(&id).filter(|e| e.0 == n) else {
+                    return false;
+                };
+                e.2 = ok;
+                AGAIN.lock().unwrap().push(id.clone());
+                true
             };
-            if let Some(e) = SETTLED.lock().unwrap().get_mut(&id).filter(|e| e.0 == n) {
-                e.2 = Some(ok);
-            }
-            if !ok {
-                AGAIN.lock().unwrap().push(id);
+            let (mut tries, mut waits) = (0, 0);
+            loop {
+                // The last try tells its failure on the limit's row; earlier ones go again quietly.
+                let last = tries == RETRIES;
+                let args = ["switch", &id, "--auto", if last { "" } else { "--retry" }];
+                let r = brigadier::run(&data, &args.map(String::from));
+                if r.as_ref().is_ok_and(|r| r["ok"] == true) {
+                    settle(Some(true));
+                    return;
+                }
+                match &r {
+                    Ok(r) => eprintln!("brigadierd: switch {id}: {}", r["error"]),
+                    Err(e) => eprintln!("brigadierd: switch {id}: {e}"),
+                }
+                // A host that didn't answer, a log that moved or a stop that left work: a while
+                // later, the row still switching. No room: told, and tried again once the soonest
+                // target out of room frees, a few times at most.
+                let quiet = !last && brigadier::retryable(&r);
+                let wait = match &r {
+                    _ if quiet => Some(15 << tries),
+                    Ok(r) if r["error"] == "no_target" && waits < WAITS => {
+                        (r["until"].as_u64()).map(|at| at.saturating_sub(log::now_ms()) / 1000 + 60)
+                    }
+                    _ => None,
+                };
+                if !settle((!quiet).then_some(false)) {
+                    return;
+                }
+                let Some(wait) = wait else { return };
+                match quiet {
+                    true => tries += 1,
+                    false => (tries, waits) = (0, waits + 1),
+                }
+                thread::sleep(Duration::from_secs(wait));
+                // Switching again, unless a newer attempt owns the row now: that one decides.
+                if !settle(None) {
+                    return;
+                }
             }
         });
     }
@@ -82,6 +113,10 @@ fn key(row: &Value, settings: &Value) -> Value {
 static SETTLED: Mutex<BTreeMap<String, Attempt>> = Mutex::new(BTreeMap::new());
 type Attempt = (u64, Value, Option<bool>);
 static ATTEMPTS: AtomicU64 = AtomicU64::new(0);
+/// Quiet tries again of a switch that may go another time, 15 s, 30 s, then 60 s apart (proposed).
+const RETRIES: u32 = 3;
+/// How often one with no target waits for the soonest to free (proposed).
+const WAITS: u32 = 3;
 /// Sessions whose automatic switch started or failed since the loop last asked: their rows go out again.
 static AGAIN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 

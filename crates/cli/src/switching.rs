@@ -89,6 +89,7 @@ pub fn switch_session(
     pick: Option<&str>,
     auto: bool,
     agent: Option<&str>,
+    retry: bool,
 ) -> io::Result<Value> {
     let mut r = attempt(data, id, pick, auto, None, agent);
     // A log moved meanwhile (a note, a check) is no reason to give up on an automatic switch.
@@ -100,17 +101,12 @@ pub fn switch_session(
             _ => break,
         }
     }
-    // One that can't happen says so on its limit's row, with Try again, not only in a log [D51].
+    // One that can't happen says so on its limit's row, with Try again, not only in a log [D51];
+    // one its caller tries again (`retry`) only once that caller gives up.
     let failed = match &r {
         Ok(v) if v["ok"] == true => None,
-        Ok(v)
-            if matches!(
-                v["error"].as_str(),
-                Some("off" | "not_limited" | "changed" | "held")
-            ) =>
-        {
-            None
-        }
+        _ if retry && retryable(&r) => None,
+        Ok(v) if matches!(v["error"].as_str(), Some("off" | "not_limited" | "held")) => None,
         Ok(v) => Some((v["message"].as_str().or(v["error"].as_str()).unwrap_or("")).to_string()),
         Err(e) => Some(e.to_string()),
     };
@@ -120,6 +116,17 @@ pub fn switch_session(
         let _ = owner::call(data, id, json!({"op": "note", "data": note}));
     }
     r
+}
+
+/// What may go another time on its own: the log moved, the host was busy, didn't answer or left
+/// work running at the stop.
+pub fn retryable(r: &io::Result<Value>) -> bool {
+    r.as_ref().map_or(true, |v| {
+        matches!(
+            v["error"].as_str(),
+            Some("changed" | "busy" | "stop_failed")
+        )
+    })
 }
 
 /// Where a switch goes: the agent, the account, and the model and effort where they change.
@@ -185,6 +192,8 @@ fn attempt(
     let from = label(&v, a, &cur);
     let mut target: Option<To> = None;
     let mut kind = "accounts";
+    // The soonest a target out of room frees, for when no target has room.
+    let mut soonest = None;
     let mut ran = Value::Null;
     let link = crate::workers::link(data, id);
     // A reviewer's limit, or a fix turn's, is its end: never moved, its result goes on [D3026].
@@ -244,7 +253,11 @@ fn attempt(
             .or(spec.model.clone())
             .unwrap_or_default();
         let mut room = |a: &dyn Adapter, id: &str, m: &str| {
-            crate::routing::room(data, &v, a.name(), id, m, 0).is_ok()
+            let r = crate::routing::room(data, &v, a.name(), id, m, 0);
+            if let Err(Some(at)) = r {
+                soonest = Some(soonest.map_or(at, |s: u64| s.min(at)));
+            }
+            r.is_ok()
         };
         if listed(&v, "auto", b) {
             target = pick_account(data, &v, a, &skip, &spec.cwd, &now, &mut room)
@@ -258,7 +271,7 @@ fn attempt(
     }
     let Some((to, account, model, effort)) = target else {
         return Ok(
-            json!({"ok": false, "error": "no_target", "message": "No other account or agent has room."}),
+            json!({"ok": false, "error": "no_target", "message": "No other account or agent has room.", "until": soonest}),
         );
     };
     // Whoever picked it, never onto an account Remove is taking away [C40].

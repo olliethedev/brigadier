@@ -319,7 +319,7 @@ fn step(data: &Path, id: &str, row: &Value, team: &[Value]) -> io::Result<u64> {
         // Its conversation can't be resumed: a fresh one, from the hand-off, on the same account.
         "unresumable" => go(
             &|| {
-                let r = switching::switch_session(data, id, None, false, None)?;
+                let r = switching::switch_session(data, id, None, false, None, false)?;
                 match r["ok"] == true {
                     true => Ok(()),
                     false => Err(io::Error::other(r["error"].to_string())),

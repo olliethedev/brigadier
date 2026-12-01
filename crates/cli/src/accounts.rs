@@ -185,6 +185,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             flag(args, "--account"),
             args.iter().any(|a| a == "--auto"),
             flag(args, "--agent"),
+            args.iter().any(|a| a == "--retry"),
         ),
         _ => Err(io::Error::other(crate::USAGE)),
     }
