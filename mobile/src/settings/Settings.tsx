@@ -5,18 +5,18 @@
 // keyboard), Import Browser Data (other browsers on the Mac), and Archived (the sessions list's own dock).
 import { useEffect, useState } from "react";
 import { Modal, Pressable, Text, View } from "react-native";
+import { SymbolView } from "expo-symbols";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { ChevronRight } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
 import { refusal } from "../powers/powers";
-import { color, space, text } from "../theme";
+import { color } from "../theme";
 import { Browser, ComputerUse, Configuration, General, Git } from "./General";
 import { Project, Projects } from "./Projects";
 import { Storage } from "./Storage";
 import { Plugins } from "./Plugins";
 import { Routing } from "./Routing";
-import { Page, Row, Section } from "./parts";
+import { Chevron, Page, Row, Section, st } from "./parts";
 import { Agent, forget, Providers } from "./Providers";
 import { kept } from "./state";
 import { isMac } from "../pair/pair";
@@ -48,10 +48,11 @@ export function Settings({ onClose }: { onClose: () => void }) {
   const go: Go = (next) => setStack([...stack, next]);
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <SafeAreaView edges={["top", "bottom"]} style={{ flex: 1, backgroundColor: color.background }}>
+      <SafeAreaView edges={["top", "bottom"]} style={{ flex: 1, backgroundColor: "#000" }}>
         <View style={bar.row}>
           {stack.length > 1 ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="Back" hitSlop={12} onPress={() => setStack(stack.slice(0, -1))}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Back" hitSlop={12} onPress={() => setStack(stack.slice(0, -1))} style={bar.back}>
+              <SymbolView name="chevron.left" size={20} weight="semibold" tintColor={color.link} />
               <Text style={bar.button}>Back</Text>
             </Pressable>
           ) : <View />}
@@ -94,9 +95,9 @@ function Home({ go }: { go: Go }) {
       ) : off === null ? (
         <Section>
           {shown().map((each) => (
-            <Pressable key={each.page} accessibilityRole="button" onPress={() => go({ page: each.page })}>
+            <Pressable key={each.page} accessibilityRole="button" onPress={() => go({ page: each.page })} style={({ pressed }) => pressed && st.pressed}>
               <Row label={each.label}>
-                <ChevronRight className="size-icon-sm text-faint-foreground" />
+                <Chevron />
               </Row>
             </Pressable>
           ))}
@@ -106,7 +107,9 @@ function Home({ go }: { go: Go }) {
   );
 }
 
+// iOS's bar over a sheet: Back with its chevron at the start, Done at the end, both in the link's blue.
 const bar = {
-  row: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: space(5), paddingVertical: space(3) },
-  button: { ...text.base, color: color.foreground },
+  row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", minHeight: 44, paddingHorizontal: 16 },
+  back: { flexDirection: "row", alignItems: "center", gap: 4, marginLeft: -4 },
+  button: { fontSize: 17, color: color.link },
 } as const;

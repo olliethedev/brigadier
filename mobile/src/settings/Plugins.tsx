@@ -7,7 +7,7 @@
 import { useEffect, useState } from "react";
 import { Linking, Pressable, Text, View } from "react-native";
 import { chipOf, type Item, PLUGINS_LINE, PLUGINS_ROWS, removeLine, STATUS } from "../../../app/shared/plugins";
-import { DotsHorizontal } from "../../../app/ui/src/icons";
+import { SymbolView } from "expo-symbols";
 import { CopyButton, DialogButton } from "../Button";
 import { forMac } from "../compose/state";
 import { refusal } from "../powers/powers";
@@ -50,7 +50,7 @@ export function Plugins() {
       return (
         <Row key={item.key} label={item.name} line={[status, chipOf(library!, item), item.description || item.detail].filter(Boolean).join(" · ")} error={failed[item.key]}>
           <Pressable accessibilityRole="button" accessibilityLabel={`${item.name}, actions`} hitSlop={12} onPress={() => setMenu(item)}>
-            <DotsHorizontal className="size-icon-md text-muted-foreground" />
+            <SymbolView name="ellipsis.circle" size={22} tintColor={color.link} />
           </Pressable>
           <Toggle label={item.name} on={item.on} onChange={(on) => ask(item.key, { ...change(item.name, on ? "On" : "Off", ["plugins", "set", item.key, JSON.stringify({ on })]), ...(on && item.repo ? { title: `Switch on ${item.name}?`, body: `It comes from the project's own files, and runs as they say on your ${macWord(isMac())}.`, confirm: "Switch on" } : {}) }, took)} />
         </Row>

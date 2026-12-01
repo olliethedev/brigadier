@@ -5,14 +5,13 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, Text, View } from "react-native";
 import { type Agent as AgentRow, OVERVIEW_ROWS, type SwitchAgent, standing, stateOf, SWITCH_ASKS, tightest, versionText } from "../../../app/shared/accounts";
 import { store } from "../../../app/shared/store";
-import { ChevronRight } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { ProviderMark } from "../compose/KindIcons";
 import { forMac } from "../compose/state";
 import { StateDot } from "../StateDot";
 import { color, space } from "../theme";
 import { Accounts } from "./Accounts";
-import { Page, Row, Section, st, Toggle, UsageText, useChanges } from "./parts";
+import { Chevron, Page, Row, Section, st, Toggle, UsageText, useChanges } from "./parts";
 import { change, kept, RECHECK_MS, settings } from "./state";
 import { SetupBlock, setupArgs } from "./Setup";
 import type { Go } from "./Settings";
@@ -90,7 +89,7 @@ export function Providers({ go }: { go: Go }) {
           const inUse = mine?.accounts?.list.find((each) => each.id === mine.accounts?.use);
           const limit = inUse?.check.signed_in ? tightest(inUse.check.usage ?? []) : null;
           return (
-            <Pressable key={agent.name} accessibilityRole="button" accessibilityLabel={`${agent.label}, ${line}`} onPress={() => go({ page: "agent", name: agent.name })}>
+            <Pressable key={agent.name} accessibilityRole="button" accessibilityLabel={`${agent.label}, ${line}`} onPress={() => go({ page: "agent", name: agent.name })} style={({ pressed }) => pressed && st.pressed}>
               <Row
                 label={agent.label}
                 error={failed[agent.name]}
@@ -106,7 +105,7 @@ export function Providers({ go }: { go: Go }) {
                 }
               >
                 <Toggle label={`Use ${agent.label}`} on={agent.enabled} onChange={(on) => ask(agent.name, change(`Use ${agent.label}`, onOff(on), ["settings", "agent", agent.name, on ? "on" : "off"]), again)} />
-                <ChevronRight className="size-icon-sm text-faint-foreground" />
+                <Chevron />
               </Row>
             </Pressable>
           );

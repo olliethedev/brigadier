@@ -6,7 +6,8 @@ import { Pressable, Text } from "react-native";
 import { ROUTING_LINE, ROUTING_ROWS, type Routing as Table, routingArgs, ruleTitle } from "../../../app/shared/routing";
 import { asGroups, type ModelGroup } from "../../../app/shared/session/model";
 import { effortLabel } from "../../../app/shared/session/composer";
-import { X } from "../../../app/ui/src/icons";
+import { SymbolView } from "expo-symbols";
+import { color } from "../theme";
 import { forMac } from "../compose/state";
 import { type Power, refusal } from "../powers/powers";
 import { Page, Row, Section, st, Toggle, useChanges } from "./parts";
@@ -63,7 +64,7 @@ export function Routing() {
           return (
             <Row key={title} label={title} error={failed[`rule:${at}`]}>
               <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${title}`} hitSlop={12} onPress={() => save(`rule:${at}`, (now) => ({ title: "Remove this rule?", body: "Models Brigadier starts no longer follow it.", shown: title, args: routingArgs(now, { rules: now.rules.filter((each) => JSON.stringify(each) !== JSON.stringify(rule)) }) }))}>
-                <X className="size-icon-md text-muted-foreground" />
+                <SymbolView name="minus.circle.fill" size={22} tintColor={color.destructive} />
               </Pressable>
             </Row>
           );

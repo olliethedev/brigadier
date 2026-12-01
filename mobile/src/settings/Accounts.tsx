@@ -4,7 +4,8 @@
 import { useState } from "react";
 import { Alert, Pressable, Text } from "react-native";
 import { type Account, type Agent, maskEmails, OVERVIEW_ROWS, OWN_LOGIN, planName, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
-import { DotsHorizontal } from "../../../app/ui/src/icons";
+import { SymbolView } from "expo-symbols";
+import { color } from "../theme";
 import { forMac } from "../compose/state";
 import { MenuItem, MenuSheet } from "../sheets/Sheet";
 import { Row, Section, st, Toggle, UsageText, type useChanges } from "./parts";
@@ -82,7 +83,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
             >
               {kept && (account.id || !inUse) ? (
                 <Pressable accessibilityRole="button" accessibilityLabel={`${titleOf(account)}, actions`} hitSlop={12} onPress={() => setMenu(account)}>
-                  <DotsHorizontal className="size-icon-md text-muted-foreground" />
+                  <SymbolView name="ellipsis.circle" size={22} tintColor={color.link} />
                 </Pressable>
               ) : null}
             </Row>

@@ -5,11 +5,10 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { Alert, Pressable } from "react-native";
 import { githubWords, PROJECT_WORDS } from "../../../app/shared/projects";
-import { ChevronRight } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
 import { lists } from "../mac/mac";
-import { Choice, Page, Row, Section, Toggle, useChanges } from "./parts";
+import { Chevron, Choice, Page, Row, Section, st, Toggle, useChanges } from "./parts";
 import { change } from "./state";
 import type { Go } from "./Settings";
 import { isMac } from "../pair/pair";
@@ -26,9 +25,9 @@ export function Projects({ go }: { go: Go }) {
       <Section>
         {shown.length === 0 ? <Row label="No projects yet" /> : null}
         {shown.map((project) => (
-          <Pressable key={project.id} accessibilityRole="button" onPress={() => go({ page: "project", id: project.id })}>
+          <Pressable key={project.id} accessibilityRole="button" onPress={() => go({ page: "project", id: project.id })} style={({ pressed }) => pressed && st.pressed}>
             <Row label={project.name} line={project.folder}>
-              <ChevronRight className="size-icon-sm text-faint-foreground" />
+              <Chevron />
             </Row>
           </Pressable>
         ))}

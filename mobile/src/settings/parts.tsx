@@ -1,19 +1,19 @@
 // The parts the phone's Settings pages are built from, the desktop's (settings/parts.tsx SettingsPage and
-// SettingsSection, components/settings-card.tsx, settings-row.tsx, as Connections on the phone draws its Macs): a page's
-// title and line, a section's heading over its card, a row's label and line with its control at the end. A choice opens
-// the phone's menu from the bottom; a change is signed with no prompt, through `<Confirm>` first only where the desktop asks.
+// SettingsSection, components/settings-card.tsx, settings-row.tsx) in iOS's own Settings look: a page's large title and
+// line, inset-grouped sections (a grey heading over a rounded group of rows, a grey footer under it), a row's label and
+// line with its control at the end. A choice shows its value in grey and opens the phone's menu from the bottom; a change
+// is signed with no prompt, through `<Confirm>` first only where the desktop asks.
 import { Children, Fragment, type ReactNode, useState } from "react";
-import { ScrollView, StyleSheet, Switch, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Switch, Text, useWindowDimensions, View } from "react-native";
+import { SymbolView } from "expo-symbols";
 import type { Frame } from "../../../app/shared/client";
 import { type Limit, usageTone } from "../../../app/shared/accounts";
-import { Check } from "../../../app/ui/src/icons";
 import { signed } from "../act/act";
 import { Confirm } from "../act/Confirm";
-import { DialogButton } from "../Button";
 import type { Power } from "../powers/powers";
 import { refusal } from "../powers/powers";
 import { MenuItem, MenuLabel, MenuSheet } from "../sheets/Sheet";
-import { color, fontWeight, mono, opacity, radius, space, text } from "../theme";
+import { color, mono, opacity, space, text } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
 
 export function Page({ title, line, actions, children }: { title: string; line?: string; actions?: ReactNode; children: ReactNode }) {
@@ -31,12 +31,11 @@ export function Page({ title, line, actions, children }: { title: string; line?:
   );
 }
 
-/** A heading over a card of rows, hairlines between; `aside`: the desktop's words beside the heading, here under it. */
+/** A heading over a group of rows, hairlines between; `aside`: the desktop's words beside the heading, here its footer. */
 export function Section({ title, aside, children }: { title?: string; aside?: string; children: ReactNode }) {
   return (
     <View style={st.section}>
-      {title ? <Text style={st.sectionTitle}>{title}</Text> : null}
-      {aside ? <Text style={st.rowLine}>{aside}</Text> : null}
+      {title ? <Text accessibilityRole="header" style={st.sectionTitle}>{title}</Text> : null}
       <View style={st.card}>
         {Children.toArray(children).map((child, at) => (
           <Fragment key={at}>
@@ -45,9 +44,13 @@ export function Section({ title, aside, children }: { title?: string; aside?: st
           </Fragment>
         ))}
       </View>
+      {aside ? <Text style={st.footer}>{aside}</Text> : null}
     </View>
   );
 }
+
+/** A drill-in row's mark at its end. */
+export const Chevron = () => <SymbolView name="chevron.right" size={14} weight="semibold" tintColor={color.faintForeground} />;
 
 /** One row: its label over its line (and what its last change failed with), its control at the end. */
 export function Row({ label, line, error, children, below }: { label: string; line?: string | null; error?: string | null; children?: ReactNode; below?: ReactNode }) {
@@ -80,11 +83,14 @@ export function Choice<V extends string>({ label, value, options, disabled, onCh
   const now = options.find((each) => each.value === value);
   return (
     <>
-      <DialogButton title={now?.label ?? value} variant="soft" size="sm" disabled={disabled} onPress={() => setOpen(true)} />
+      <Pressable accessibilityRole="button" accessibilityLabel={`${label}, ${now?.label ?? value}`} accessibilityState={{ disabled }} disabled={disabled} hitSlop={12} onPress={() => setOpen(true)} style={({ pressed }) => [st.value, (pressed || disabled) && { opacity: opacity.disabled }]}>
+        <Text style={st.valueText} numberOfLines={1}>{now?.label ?? value}</Text>
+        <SymbolView name="chevron.up.chevron.down" size={12} weight="semibold" tintColor={color.mutedForeground} />
+      </Pressable>
       <MenuSheet visible={open} onClose={() => setOpen(false)} onDismiss={() => picked !== null && (onChange(picked), setPicked(null))}>
         <MenuLabel>{label}</MenuLabel>
         {options.map((each) => (
-          <MenuItem key={each.value} icon={each.value === value ? <Check className="size-icon-md text-foreground" /> : <View />} title={each.label} hint={each.hint} onPress={() => (setOpen(false), each.value !== value && setPicked(each.value))} />
+          <MenuItem key={each.value} icon={each.value === value ? <SymbolView name="checkmark" size={15} weight="semibold" tintColor={color.link} /> : <View />} title={each.label} hint={each.hint} onPress={() => (setOpen(false), each.value !== value && setPicked(each.value))} />
         ))}
       </MenuSheet>
     </>
@@ -125,24 +131,26 @@ export const UsageText = ({ limit, suffix = "" }: { limit: Limit; suffix?: strin
 );
 
 export const st = StyleSheet.create({
-  // SettingsPage: px-5, its header py-3 gap-4, its title text-page-title medium, its sections gap-10 below; pb-12.
-  page: { flex: 1, backgroundColor: color.background },
-  column: { paddingHorizontal: space(5), paddingBottom: space(12), gap: space(8) },
-  header: { flexDirection: "row", alignItems: "flex-start", gap: space(4), paddingVertical: space(3) },
+  // iOS's inset-grouped list on black: a large title, groups rounded 12 and 16 in, 17 pt rows at least 44 tall.
+  page: { flex: 1, backgroundColor: "#000" },
+  column: { paddingHorizontal: 16, paddingBottom: space(12), gap: 28 },
+  header: { flexDirection: "row", alignItems: "center", gap: space(4), paddingTop: space(1), paddingHorizontal: 4 },
   headText: { flex: 1, gap: space(1) },
-  title: { ...text.pageTitle, fontWeight: fontWeight.medium, color: color.foreground },
-  pageLine: { ...text.sm, color: color.quietForeground },
-  section: { gap: space(2) },
-  sectionTitle: { ...text.sm, fontWeight: fontWeight.medium, color: color.foreground, paddingHorizontal: space(1) },
-  // SettingsCard: rounded-settings, border-divider, bg-card; its rows' hairlines 16 in.
-  card: { borderRadius: radius.settings, borderWidth: 1, borderColor: color.divider, backgroundColor: color.card, overflow: "hidden" },
-  hair: { marginHorizontal: space(4), height: 1, backgroundColor: color.divider },
-  rowBox: { paddingHorizontal: space(4), paddingVertical: space(3), gap: space(2) },
-  // SettingsRow: items-center gap-6; its text text-label medium over text-xs quiet.
+  title: { fontSize: 34, fontWeight: "700", color: color.foreground },
+  pageLine: { fontSize: 15, color: color.mutedForeground },
+  section: { gap: 7 },
+  sectionTitle: { fontSize: 13, color: color.mutedForeground, textTransform: "uppercase", paddingHorizontal: 16 },
+  footer: { fontSize: 13, color: color.mutedForeground, paddingHorizontal: 16 },
+  card: { borderRadius: 12, backgroundColor: color.composer, overflow: "hidden" },
+  hair: { marginLeft: 16, height: StyleSheet.hairlineWidth, backgroundColor: color.divider },
+  rowBox: { minHeight: 44, justifyContent: "center", paddingHorizontal: 16, paddingVertical: 11, gap: space(2) },
   row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(3) },
-  rowText: { flexGrow: 1, flexShrink: 1, flexBasis: "40%", gap: space(0.5) },
-  rowTitle: { ...text.label, fontWeight: fontWeight.medium, color: color.foreground },
-  rowLine: { ...text.xs, color: color.quietForeground },
+  rowText: { flexGrow: 1, flexShrink: 1, flexBasis: "40%", gap: 2 },
+  rowTitle: { fontSize: 17, color: color.foreground },
+  rowLine: { fontSize: 13, color: color.mutedForeground },
+  value: { flexDirection: "row", alignItems: "center", gap: 5, maxWidth: "100%" },
+  valueText: { fontSize: 17, color: color.mutedForeground, flexShrink: 1 },
+  pressed: { backgroundColor: color.fill },
   mono: { ...text.xs, color: color.mutedForeground, fontFamily: mono },
-  link: { ...text.xs, color: color.link },
+  link: { fontSize: 17, color: color.link },
 });
