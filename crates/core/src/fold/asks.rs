@@ -111,6 +111,10 @@ impl Fold {
                 self.workers.remove(&id);
                 self.mockups.opened.push(id)
             }
+            // Picked mid-turn, the pick's steer starts no turn: this one is held by it now.
+            Some("picked") if !self.turns.is_empty() => {
+                self.workers.insert(id);
+            }
             Some("picked") if !self.mockups.building.contains(&id) => {
                 self.mockups.building.push(id)
             }
