@@ -215,13 +215,13 @@ export function SessionMockupStrip({ id }: { id: string }) {
     const worker = { ...asWorker(row as Row & { worker: WorkerRow }, mockup), name: `Mockup · ${mockup.title}`, now: undefined };
     return alive(mockup, worker) ? [{ mockup, worker }] : [];
   });
-  // ✕ ends its worker, so the mockup: asked first, the strip's End waiting on the answer.
+  // ✕ is End mockup: asked first, the strip's End waiting on the answer.
   const asking = (lead: string): Act => (how, ids) =>
     how !== "stop"
       ? act(lead)(how, ids)
       : new Promise((resolve, reject) => {
           let went = false;
-          setEnding({ go: () => ((went = true), void act(lead)(how, ids).then(resolve, reject)), cancel: () => !went && resolve(null) });
+          setEnding({ go: () => ((went = true), void run(["mockup", ids[0]!, "end"]).then(resolve, reject)), cancel: () => !went && resolve(null) });
         });
   if (live.length === 0) return null;
   return (
