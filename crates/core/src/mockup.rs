@@ -347,9 +347,15 @@ impl Mockup {
             _ if stopped => Status::Stopped {
                 why: "The user stopped its worker.".into(),
             },
-            Some(p) if working => Status::Building {
-                pick: p.letter.clone(),
-            },
+            // Just picked, its worker's turn not yet begun, it builds; it's over once it built.
+            Some(p)
+                if working
+                    || !matches!(self.status, Status::Building { .. } | Status::Built { .. }) =>
+            {
+                Status::Building {
+                    pick: p.letter.clone(),
+                }
+            }
             Some(_) => Status::Built { real: None },
             None if self.all_in() => Status::Ready { round },
             None if working && self.status == Status::Starting && !begun => Status::Starting,

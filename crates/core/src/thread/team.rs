@@ -91,15 +91,23 @@ impl Thread {
             _ => return,
         };
         let row = json!({"kind": "mockup", "worker": item["id"], "text": text});
-        // Between turns, the pick waits for the turn it wakes, to sit in its block with the build.
-        if item["phase"] == "picked" && self.open.is_none() && self.held.is_empty() {
-            self.picked = Some(row);
-            return;
-        }
         if let Some(picked) = self.picked.take() {
-            self.kept_row(picked);
+            self.team_row(picked);
         }
-        self.kept_row(row);
+        // The pick is in the block of the build and its review, its first row; between turns it
+        // waits for the turn it wakes.
+        match item["phase"] == "picked" {
+            true if self.open.is_none() && self.held.is_empty() => self.picked = Some(row),
+            true => self.team_row(row),
+            false => {
+                // One while its block is held by the build stays out of that block's fold too.
+                let at = self.kept_row(row);
+                let turn = self.items[at]["turnId"].as_str().unwrap_or("").to_string();
+                if let Some((o, _)) = self.held.get_mut(&turn).filter(|_| self.open.is_none()) {
+                    o.kept.push(at as u64 + 1);
+                }
+            }
+        }
     }
 
     pub(super) fn kept_row(&mut self, row: Value) -> usize {

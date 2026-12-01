@@ -147,10 +147,6 @@ impl Thread {
             joins: None,
             after: None,
         });
-        // A pick made between turns is the turn it woke's [mockup-rebuild D46].
-        if let Some(row) = self.picked.take() {
-            self.kept_row(row);
-        }
     }
 
     /// The agent's reply: it grows in one row as it's written, and its whole text, or its turn's
@@ -419,6 +415,10 @@ impl Thread {
         // A turn its agent woke for on its own folds its work too, from its first row.
         if let Some(o) = self.open.as_mut() {
             o.input = true;
+        }
+        // A pick made between turns is the first row of the turn it woke [mockup-rebuild D46].
+        if let Some(row) = self.picked.take() {
+            self.team_row(row);
         }
     }
 }
