@@ -450,15 +450,7 @@ impl Fold {
             }
             "context" => self.context = Some(crate::rebirth::reading(self.context.as_ref(), item)),
             "plan" => self.planned(&item["steps"]),
-            "limits" => {
-                let account = self
-                    .accounts
-                    .get(&self.backend)
-                    .cloned()
-                    .unwrap_or_default();
-                self.limits = Some(json!({"backend": self.backend, "account": account,
-                    "limits": item["limits"], "at": ts}));
-            }
+            "limits" => self.usage(item, ts),
             "limited" | "sign_in" | "unresumable" => self.limited(kind, item, ts),
             "stopped" => {
                 // The user's Stop, a Pause or a lead's ends the limit; a handoff's stop keeps it [D51].

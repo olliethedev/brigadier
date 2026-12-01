@@ -309,6 +309,17 @@ impl Fold {
         }
     }
 
+    /// Its CLI's usage report, for the store [D2039].
+    pub(super) fn usage(&mut self, item: &Value, ts: u64) {
+        let account = self
+            .accounts
+            .get(&self.backend)
+            .cloned()
+            .unwrap_or_default();
+        self.limits = Some(json!({"backend": self.backend, "account": account,
+            "limits": item["limits"], "at": ts}));
+    }
+
     /// A limit, a sign-in it needs, or a resume its CLI refused: the turn ends so.
     pub(super) fn limited(&mut self, kind: &str, item: &Value, ts: u64) {
         let message = item["message"].as_str().unwrap_or("").to_string();
