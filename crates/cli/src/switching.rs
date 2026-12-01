@@ -237,19 +237,23 @@ fn attempt(
             json!({"ok": false, "error": "pick", "message": "Pick an account to switch to."}),
         );
     } else {
+        let now = f
+            .models
+            .get(b)
+            .cloned()
+            .or(spec.model.clone())
+            .unwrap_or_default();
+        let mut room = |a: &dyn Adapter, id: &str, m: &str| {
+            crate::routing::room(data, &v, a.name(), id, m, 0).is_ok()
+        };
         if listed(&v, "auto", b) {
-            target = pick_account(data, &v, a, &skip, &spec.cwd).map(|id| (a, id, None, None));
+            target = pick_account(data, &v, a, &skip, &spec.cwd, &now, &mut room)
+                .map(|id| (a, id, None, None));
         }
         if target.is_none() && v["agents"] == true {
             kind = "agents";
-            let now = f
-                .models
-                .get(b)
-                .cloned()
-                .or(spec.model.clone())
-                .unwrap_or_default();
-            target =
-                pick_agent(data, &v, b, &now, &spec.cwd).map(|(a, id, m, e)| (a, id, Some(m), e));
+            target = pick_agent(data, &v, b, &now, &spec.cwd, &mut room)
+                .map(|(a, id, m, e)| (a, id, Some(m), e));
         }
     }
     let Some((to, account, model, effort)) = target else {
@@ -325,22 +329,30 @@ fn attempt(
     Ok(reply)
 }
 
-fn recent(v: &Value, key: &str) -> bool {
-    v["limited"][key]
-        .as_u64()
-        .is_some_and(|until| log::now_ms() < until)
-}
+/// Whether an account has room for a model by routing's rule [D343]: no limit lately, no window
+/// it runs under full. Asked again after its check, whose read is the newest.
+type Room<'a> = dyn FnMut(&dyn Adapter, &str, &str) -> bool + 'a;
 
-/// The next account of the same agent, in order, that isn't the current one, hit no limit lately,
-/// and is signed in with a kind its home keeps apart (proposed).
-fn pick_account(data: &Path, v: &Value, a: &dyn Adapter, cur: &str, cwd: &str) -> Option<String> {
+/// The next account of the same agent, in order, that isn't the current one, has room for
+/// `model`, and is signed in with a kind its home keeps apart (proposed).
+fn pick_account(
+    data: &Path,
+    v: &Value,
+    a: &dyn Adapter,
+    cur: &str,
+    cwd: &str,
+    model: &str,
+    room: &mut Room,
+) -> Option<String> {
     accounts_of(v, a.name())
         .into_iter()
         .map(|(id, _)| id)
-        .filter(|id| id != cur && !recent(v, &format!("{}/{id}", a.name())))
+        .filter(|id| id != cur)
         .find(|id| {
-            let c = check(a, data, id, cwd);
-            c["signed_in"] == true && c["kept_apart"] == true
+            room(a, id, model) && {
+                let c = check(a, data, id, cwd);
+                c["signed_in"] == true && c["kept_apart"] == true && room(a, id, model)
+            }
         })
 }
 
@@ -354,6 +366,7 @@ fn pick_agent(
     from: &str,
     model: &str,
     cwd: &str,
+    room: &mut Room,
 ) -> Option<(&'static dyn Adapter, String, String, Option<String>)> {
     let entries = crate::routing::after(data, from, model);
     entries.into_iter().find_map(|(a, m, e)| {
@@ -362,12 +375,15 @@ fn pick_agent(
             .into_iter()
             .map(|(id, _)| id)
             .filter(|id| id.is_empty() || listed(v, "auto", a.name()))
-            .filter(|id| !recent(v, &format!("{}/{id}", a.name())))
             .collect();
         ids.into_iter().find_map(|id| {
+            if !room(a, &id, &m) {
+                return None;
+            }
             let c = check(a, data, &id, cwd);
             let listed = (c["models"].as_array().into_iter().flatten()).any(|x| x == m.as_str());
-            (c["kept_apart"] == true && listed).then(|| (a, id, m.clone(), e.clone()))
+            (c["kept_apart"] == true && listed && room(a, &id, &m))
+                .then(|| (a, id, m.clone(), e.clone()))
         })
     })
 }
