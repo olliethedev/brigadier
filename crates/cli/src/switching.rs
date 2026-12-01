@@ -333,6 +333,9 @@ fn attempt(
     };
     // Fenced only now, so a send never waits on the checks above; a log moved since is a new look.
     let _fence = core::session::fence(data, &spec)?;
+    // Its limited turn's end, as a send's `before` takes it: this launch is no send, and the
+    // daemon's own pass may come only after it, when the next turn has begun.
+    core::rewind::ends(&spec, &core::fold(&spec.dir, true)?.fold);
     let again = owner::call(data, id, json!({"op": "ping"}))?;
     target.ms["fence"] = lap().into();
     if again["len"] != ping["len"] {
