@@ -224,7 +224,12 @@ function PermissionRow({
   const testable = permission === "screenRecording" && state === "granted" && live;
   const allow = () => {
     onAsk(true);
-    if (asked) return act.run(() => window.brigadier?.openPrivacySettings(permission));
+    // Screen Recording's list can lack the app though it was asked (a request macOS dropped): asking again lists it first.
+    if (asked)
+      return act.run(async () => {
+        if (permission === "screenRecording") await run(["computer", "grant", permission]);
+        window.brigadier?.openPrivacySettings(permission);
+      });
     act.run(() =>
       run(["computer", "grant", permission]).catch((cause: unknown) => {
         onAsk(false);

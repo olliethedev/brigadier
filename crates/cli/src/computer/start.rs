@@ -79,9 +79,15 @@ pub(super) fn open_helper(
     *lock(&LAST_ASK) = ask.map(String::from);
     if let Some(ask) = ask {
         let (a, s) = asked(data);
+        // "all" asks for Screen Recording only once Accessibility is allowed (the helper's `ask`):
+        // until then its step still asks, so its list gets the app before Settings opens on it.
+        let ax = lock(&HUB.grants).is_some_and(|(ax, _)| ax);
         let both = [
             (a || ask != "screenRecording", "accessibility"),
-            (s || ask != "accessibility", "screenRecording"),
+            (
+                s || ask == "screenRecording" || (ask == "all" && ax),
+                "screenRecording",
+            ),
         ];
         let words: Vec<&str> = both
             .iter()

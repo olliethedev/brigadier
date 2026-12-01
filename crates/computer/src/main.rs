@@ -276,6 +276,7 @@ mod mac {
     #[link(name = "ApplicationServices", kind = "framework")]
     unsafe extern "C" {
         static kAXTrustedCheckOptionPrompt: *const c_void;
+        fn AXIsProcessTrusted() -> u8;
         fn AXIsProcessTrustedWithOptions(options: *const c_void) -> u8;
     }
 
@@ -343,10 +344,33 @@ mod mac {
         }
     }
 
-    /// Asks macOS for the grants `what` names, charged to this app: its own prompt or Settings.
+    #[link(name = "ScreenCaptureKit", kind = "framework")]
+    unsafe extern "C" {}
+
+    unsafe extern "C" {
+        static _NSConcreteGlobalBlock: c_void;
+    }
+
+    /// A block taking two objects, as Apple's block ABI lays one out.
+    #[repr(C)]
+    struct Block {
+        isa: *const c_void,
+        flags: i32,
+        reserved: i32,
+        invoke: unsafe extern "C" fn(*const Block, *mut c_void, *mut c_void),
+        size: *const [usize; 2],
+    }
+
+    unsafe extern "C" fn ignore(_: *const Block, _: *mut c_void, _: *mut c_void) {}
+
+    /// Asks macOS for the grant `what` names, charged to this app: its own prompt or Settings.
+    /// One at a time, Accessibility first: macOS shows one prompt and drops a second asked with it,
+    /// which left this app out of Screen Recording's list (Cua Driver's CUA-3660). "all" asks for
+    /// Accessibility until it's allowed, then for Screen Recording.
     pub fn ask(what: &str) {
         unsafe {
-            if what != "screenRecording" {
+            let screen = what == "screenRecording" || (what == "all" && AXIsProcessTrusted() != 0);
+            if !screen {
                 let options = CFDictionaryCreate(
                     ptr::null(),
                     &kAXTrustedCheckOptionPrompt,
@@ -356,10 +380,27 @@ mod mac {
                     &kCFTypeDictionaryValueCallBacks,
                 );
                 AXIsProcessTrustedWithOptions(options);
+                return;
             }
-            if what != "accessibility" {
-                CGRequestScreenCaptureAccess();
+            if CGRequestScreenCaptureAccess() {
+                return;
             }
+            // CGRequestScreenCaptureAccess alone doesn't always list the app: ScreenCaptureKit's
+            // query goes through the same check and lists it, prompt or not, capturing nothing.
+            let block = Box::leak(Box::new(Block {
+                isa: &raw const _NSConcreteGlobalBlock,
+                flags: 1 << 28, // BLOCK_IS_GLOBAL: never copied or freed.
+                reserved: 0,
+                invoke: ignore,
+                size: Box::leak(Box::new([0, std::mem::size_of::<Block>()])),
+            }));
+            let send: unsafe extern "C" fn(*mut c_void, *mut c_void, *const Block) =
+                std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+            send(
+                objc_getClass(c"SCShareableContent".as_ptr()),
+                sel_registerName(c"getShareableContentWithCompletionHandler:".as_ptr()),
+                block,
+            );
         }
     }
 }
