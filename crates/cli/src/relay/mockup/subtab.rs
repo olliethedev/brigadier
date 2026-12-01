@@ -138,8 +138,15 @@ pub(super) fn fixes(
     let Some(head) = message(&was, p.round, &pins, all, Some(l)) else {
         return no("empty", "There are no notes to send.");
     };
+    let page = match one_file(&was, p.round, l) {
+        false => format!("update {l}'s fixture page in `mockup-fixtures` to match"),
+        true => format!(
+            "update {l}'s one HTML file to match and report it again with `brigadier mockup --round {} --variant {l} --name <its name> --file <its path>`",
+            was.rounds.len()
+        ),
+    };
     let text = format!(
-        "The user's notes on {l} as built: fix them in the real screen, and update {l}'s fixture page in `mockup-fixtures` to match, so the mockup keeps showing what's built. Report the real screen again with `brigadier mockup --real <url>` if its address changes.\n\n{head}"
+        "The user's notes on {l} as built: fix them in the real screen, and {page}, so the mockup keeps showing what's built. Report the real screen again with `brigadier mockup --real <url>` if its address changes.\n\n{head}"
     );
     let mut m = was.clone();
     let on = &mut m.rounds[p.round - 1];
@@ -227,5 +234,27 @@ pub(super) fn crops(data: &Path, wid: &str, pins: &mut [Value]) {
         } else {
             Value::Null
         };
+    }
+}
+
+/// Whether round `round`'s `letter` is a one-file page, so its project has no dev server: its
+/// worker serves the real screen itself, and reports the page again for the mockup to follow it.
+pub(super) fn one_file(m: &Mockup, round: usize, letter: &str) -> bool {
+    (m.rounds.get(round - 1).and_then(|r| r.variant(letter)))
+        .and_then(|v| v.url.as_deref())
+        .is_some_and(|u| u.starts_with("mockup://"))
+}
+
+/// The pick's own page as the worker keeps it, and where it reports the real screen [mockup-rebuild D8, D50].
+pub(super) fn built_lines(m: &Mockup, round: usize, letter: &str) -> (&'static str, &'static str) {
+    match one_file(m, round, letter) {
+        false => (
+            "fixture page working at its address in its `mockup-fixtures` folder",
+            "Once the real screen works in the dev server, report its address with `brigadier mockup --real <url>`.",
+        ),
+        true => (
+            "one HTML file in a `mockup-fixtures` folder",
+            "This project has no dev server: once the real screen works, serve it yourself, `brigadier preview real -- 'python3 -m http.server \"$PORT\" --bind 127.0.0.1'` from its folder or any static server on $PORT, and report its page with `brigadier mockup --real <url>`, so the review can open it.",
+        ),
     }
 }

@@ -439,10 +439,11 @@ pub(super) fn pick(data: &Path, wid: &str, letter: &str, notes: &Value) -> io::R
             .flatten();
         let folder = into.as_ref().map(|(d, of)| (d.as_str(), of.as_str()));
         let merge = workers::brief::land_line(merge, !link.review.is_null(), folder);
+        let (page, real) = super::subtab::built_lines(&m, round, letter);
         (
             wid.to_string(),
             format!(
-                "{picked}. Wire {keep}, and delete the other variants' fixture code; keep {letter}'s own fixture page working at its address in its `mockup-fixtures` folder, uncommitted, after the build too: the user comes back to it to point and send notes. Once the real screen works in the dev server, report its address with `brigadier mockup --real <url>`. {merge}{with}"
+                "{picked}. Wire {keep}, and delete the other variants' fixture code; keep {letter}'s own {page}, uncommitted, after the build too: the user comes back to it to point and send notes. {real} {merge}{with}"
             ),
         )
     };
