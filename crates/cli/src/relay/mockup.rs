@@ -102,6 +102,14 @@ pub(super) fn run(
         Some(Ok(t)) if t.chars().count() <= TITLE_MAX => t,
         Some(_) => return refuse("--title takes two or three words."),
     };
+    // A card still up: its pick starts the mockup, so a second call never makes a second record.
+    let lead = core::session_dir(data, me);
+    if let Some(up) = record::all(&lead).into_iter().find(|m| m.status == Status::Offered) {
+        return refuse(&format!(
+            "The user's \"Want a mockup first?\" card for {} is still up: their pick comes as a message. End your turn.",
+            up.title
+        ));
+    }
     // The user's message names the count: no card, it starts now.
     if let Some(n) = value("--count") {
         return match n.trim().parse::<usize>() {
