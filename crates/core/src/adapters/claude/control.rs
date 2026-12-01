@@ -172,11 +172,14 @@ pub fn standing(spec: &Spec) -> Vec<String> {
     // osascript to System Events or an app, and cliclick, drive the user's apps in front of them:
     // refused, with the way that stays behind (proposed) [D929].
     let drive = "i=$(cat); case \"$i\" in *cliclick*) ;; *osascript*) printf %s \"$i\" | grep -qiE 'system +events|tell +app|application *\\(' || exit 0;; *) exit 0;; esac; echo 'Refused: osascript to System Events or an app, and cliclick, drive the user'\\''s apps in front of them. Use `brigadier computer` (in the background); `brigadier help computer` says how.' >&2; exit 2";
+    // Its own commands are safe [D2026], so Auto's classifier never judges one: it refused a send.
+    let mut allow = vec!["mcp__brigadier__show_draft".to_string()];
+    allow.extend(agent_rules().map(|r| format!("Bash({r})")));
     let mut settings = json!({"attribution": if crate::writer::omit_coauthors() { json!({"commit": "", "pr": ""}) } else { json!({}) }, "crossSessionInbound": "refuse", "showThinkingSummaries": true, "hooks": {
         "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "cat"}]},
             {"matcher": "Bash", "hooks": [{"type": "command", "command": drive}]},
             {"matcher": "Skill", "hooks": [{"type": "command", "command": skill}]}]},
-        "permissions": {"allow": ["mcp__brigadier__show_draft"]}});
+        "permissions": {"allow": allow}});
     super::veto::add(spec, &mut settings, &me);
     // A worker's last words go to its lead as its result, a question included.
     if !spec.naked {
@@ -191,10 +194,6 @@ pub fn standing(spec: &Spec) -> Vec<String> {
         let guard = json!({"matcher": "^(?!(Read|Grep|Glob|LS|LSP|NotebookRead|Bash|WebFetch|WebSearch)$).*", "hooks": [{"type": "command", "command": edit}]});
         if let Some(hooks) = settings["hooks"]["PreToolUse"].as_array_mut() {
             hooks.push(guard);
-        }
-        // A claim only makes the chat's own copy: Auto's classifier refused it once in the drill.
-        if let Some(allow) = settings["permissions"]["allow"].as_array_mut() {
-            allow.push("Bash(brigadier repo:*)".into());
         }
     }
     // A worker's launch leaves the user's settings out, and their global rules file with them:
@@ -241,19 +240,20 @@ pub fn rules(grants: &[Value]) -> Vec<String> {
 /// A rule for one `brigadier` agent command, as every agent command's, so one approval covers
 /// them all and nothing else [D2026].
 fn widen(rule: &Value) -> Vec<Value> {
-    let content = s(rule, &["ruleContent"]);
-    if rule["toolName"] != "Bash" || !crate::agent::call(content) {
+    if rule["toolName"] != "Bash" || !crate::agent::call(s(rule, &["ruleContent"])) {
         return vec![rule.clone()];
     }
-    // `mcp call` and `mcp tools` follow the session's level, so its grant covers only the list
-    // [D3023]; the browser asks on its own card [D533].
-    let prefixes = (crate::agent::COMMANDS.iter()).map(|c| match *c {
-        "mcp" => "mcp list".to_string(),
-        c => c.to_string(),
-    });
-    prefixes
-        .map(|c| json!({"toolName": "Bash", "ruleContent": format!("brigadier {c}:*")}))
+    agent_rules()
+        .map(|c| json!({"toolName": "Bash", "ruleContent": c}))
         .collect()
+}
+
+/// Each agent command's rule; `mcp call` and `tools` follow the level [D3023], browser its card.
+fn agent_rules() -> impl Iterator<Item = String> {
+    (crate::agent::COMMANDS.iter()).map(|c| match *c {
+        "mcp" => "brigadier mcp list:*".to_string(),
+        c => format!("brigadier {c}:*"),
+    })
 }
 
 /// A line of the control channel, or None for any other line.
