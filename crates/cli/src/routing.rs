@@ -16,7 +16,6 @@ use std::path::Path;
 mod hold;
 mod jobs;
 mod now;
-mod offers;
 mod pick;
 mod place;
 mod receipt;
@@ -206,7 +205,7 @@ fn table(data: &Path, groups: &[Value]) -> Value {
     json!({"jobs": jobs::of(&saved, groups), "rules": rules, "review": saved["reviews"] != false})
 }
 
-/// The table without offers, for agents and results: agents never see offers [D386].
+/// The table, for agents and results.
 pub(crate) fn current(data: &Path) -> Value {
     table(data, &groups(data, None))
 }
@@ -348,44 +347,41 @@ fn save(data: &Path, groups: &[Value], v: &Value, now: &Value) -> io::Result<Opt
     }
 }
 
-/// `routing [--json]`, `routing set <json>`, `routing offer <id> use|later|never` and the
-/// daemon's and app's own `routing resume <wid>` and `routing answer <wid> <request> <choice>`
-/// [C5, D30].
+/// `routing [--json]`, `routing set <json>`, `routing results` and the daemon's and app's own
+/// `routing resume <wid>` and `routing answer <wid> <request> <choice>` [C5, D30].
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let arg = |i: usize| args.get(i).map(String::as_str).unwrap_or("");
     let groups = || groups(data, None);
-    // Read before the lock every start also takes: it walks every worker's log and git [D2038].
-    let results = || crate::outcomes::results(data);
     match arg(1) {
         "" | "--json" => {
-            let (groups, r) = (groups(), results());
+            let groups = groups();
             let _one = lock(data)?;
-            Ok(shown(data, &groups, &r, None))
+            Ok(shown(data, &groups, None))
         }
         "set" => {
             let v: Value = serde_json::from_str(arg(2))
                 .map_err(|e| io::Error::other(format!("routing set: {e}")))?;
-            let (groups, r) = (groups(), results());
+            let groups = groups();
             let _one = lock(data)?;
             let why = save(data, &groups, &v, &table(data, &groups))?;
-            Ok(shown(data, &groups, &r, why))
+            Ok(shown(data, &groups, why))
         }
-        "offer" => offers::answer(data, &groups(), arg(2), arg(3)),
-        "results" => Ok(results()),
+        "results" => Ok(crate::outcomes::results(data)),
         "resume" => hold::resume(data, arg(2)),
         "answer" => hold::answer(data, arg(2), arg(3), arg(4)),
         _ => Err(io::Error::other(
-            "usage: brigadier routing [set <json> | offer <id> use|later|never | results | resume <wid> | answer <wid> <request> <choice>]",
+            "usage: brigadier routing [set <json> | results | resume <wid> | answer <wid> <request> <choice>]",
         )),
     }
 }
 
-/// The table as the page reads it [C5], with the page's grey lines and the offers open now; `why`
-/// a refused change's. The caller holds the lock.
-fn shown(data: &Path, groups: &[Value], r: &Value, why: Option<String>) -> Value {
+/// The table as the page reads it [C5], with the page's grey lines; `why` a refused change's.
+/// The caller holds the lock.
+fn shown(data: &Path, groups: &[Value], why: Option<String>) -> Value {
+    let _ = renamed::remember(data, groups);
     let mut t = table(data, groups);
-    let offers = offers::open(data, groups, &t, r).unwrap_or_default();
-    (t["offers"], t["notes"]) = (offers.into(), jobs::notes(groups));
+    // An older app reads `offers`; there are none now.
+    (t["offers"], t["notes"]) = (json!([]), jobs::notes(groups));
     t["now"] = now::now(data, groups, &t);
     t["ok"] = why.is_none().into();
     if let Some(why) = why {

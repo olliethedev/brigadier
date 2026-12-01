@@ -108,7 +108,7 @@ function App() {
     if (daemon) {
       void loadAccounts();
       loadSettings();
-      // Routing's dot, for an offer Brigadier works out on this read [D386], and its page's first paint [D321].
+      // Routing's first paint [D321].
       preloadRouting();
     }
   }, [daemon]);

@@ -143,7 +143,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
         setGroups((now) => (fresh || now === null ? list : now));
         if (fresh) setListError(null);
       },
-      // A new model list can make an offer; Rust works them out on a read [D386].
+      // A new model list changes the table's lines, and the read keeps each model's name for one renamed later.
       refreshed: () => void readRouting().catch(() => {}),
       failed: (cause) => mine === asked.current && setListError(errorText(cause)),
     });

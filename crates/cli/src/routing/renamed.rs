@@ -32,21 +32,32 @@ pub(super) fn renamed(saved: &Value, groups: &[Value], agent: &str, id: &str) ->
     }
 }
 
-/// Each model of `agent`'s last read it no longer lists, by the id that took its place: that id and
-/// the name it last had.
-pub(super) fn replaced<'a>(
-    groups: &[Value],
-    agent: &str,
-    was: &'a Value,
-) -> Vec<(String, &'a str)> {
-    let saved = json!({"seen": {agent: was}});
-    (was["ids"].as_array().into_iter().flatten())
-        .filter_map(Value::as_str)
-        .filter_map(|x| {
-            let name = was["names"][x].as_str()?;
-            Some((renamed(&saved, groups, agent, x)?, name))
-        })
-        .collect()
+/// On each page read, saves what's saved settled, with each listed model's name in `seen` (one gone
+/// keeps the name it last had), so `renamed` finds it under a new id; the caller holds the lock.
+pub(super) fn remember(data: &Path, groups: &[Value]) -> io::Result<()> {
+    let path = data.join(FILE);
+    let before = read(&path);
+    let mut saved = settled(data, groups);
+    if !saved.is_object() {
+        saved = json!({});
+    }
+    for g in groups {
+        let models = g["models"].as_array().cloned().unwrap_or_default();
+        if models.is_empty() {
+            continue;
+        }
+        let agent = str_of(g, "provider");
+        let mut names = saved["seen"][agent]["names"]
+            .as_object()
+            .cloned()
+            .unwrap_or_default();
+        names.extend((models.iter()).map(|m| (str_of(m, "id").to_string(), m["name"].clone())));
+        saved["seen"][agent] = json!({"names": names});
+    }
+    if saved != before {
+        core::write_atomic(&path, saved.to_string().as_bytes())?;
+    }
+    Ok(())
 }
 
 /// What's saved, each renamed model under its new id: what every check and the page read.

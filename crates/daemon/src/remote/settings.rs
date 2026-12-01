@@ -297,13 +297,6 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
         ("routing", 1) | ("models", 2) => Ok(None),
         ("routing", 2) if a(1)? == "results" => Ok(None),
         ("routing", 3) if a(1)? == "set" => table(a(2)?).and_then(|_| write()),
-        ("routing", 4) if a(1)? == "offer" && matches!(a(3)?, "use" | "later" | "never") => {
-            let id = a(2)?;
-            words(id)?;
-            (id.len() <= 400 && !id.chars().any(char::is_control))
-                .then(write)
-                .ok_or(REFUSED)?
-        }
         // The profile as Git's page reads it, and its message writer set.
         ("profile", 1) => Ok(None),
         ("profile", 3) if a(1)? == "--git-writer" => writer(a(2)?).and_then(|_| write()),

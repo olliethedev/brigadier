@@ -8,9 +8,9 @@ import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
 import { Input } from "../components/input";
 import { RowText, SettingsCard } from "../components/settings-card";
-import { Bolt, ChevronRight, Code, Globe, type IconProps, ImageSquare, MagnifyingGlassSearch, Nodes, Pencil, Plus, ShieldExclamation, Sparkle, X } from "../icons";
+import { Bolt, ChevronRight, Code, Globe, type IconProps, ImageSquare, MagnifyingGlassSearch, Nodes, Pencil, Plus, ShieldExclamation, Sparkle } from "../icons";
 import { SettingsSection } from "./parts";
-import { type Entry, type Job, type Now, type Offer, ROUTING_ROWS } from "./routing";
+import { type Job, type Now, ROUTING_ROWS } from "./routing";
 import { OrderList } from "./routing-order";
 
 /** The job reviews run on: it can't be renamed or deleted (spec §2). */
@@ -26,9 +26,6 @@ const FIXED: Readonly<Record<string, string>> = {
   [IMAGES_JOB]: "Image work runs on this job by its name, so it can't be renamed or deleted. Only models that make images can be added.",
 };
 
-/** An offer's answer (C5): Use it, Not now (7 days), Don't offer again. */
-export type Answer = "use" | "later" | "never";
-
 /** A seed job keeps its icon by its name; any other job has the plain one [D392 P2]. */
 const ICONS: Readonly<Record<string, ComponentType<IconProps>>> = {
   "Write code": Code,
@@ -43,15 +40,12 @@ const ICONS: Readonly<Record<string, ComponentType<IconProps>>> = {
 const BLANK: Job = { name: "", for: "", entries: [] };
 
 /**
- * Jobs: one card, each job a block: its header, its offer, then its editor when open and its order, which the header
- * folds; all start folded [D383, D425, D321]. New job adds a block with its editor; Rust's refusals show in the editor [D388 Q14].
- * A job-less offer is a quiet line under the card [D386]. A taken offer reads its `done` with Undo until the page
- * closes; Undo saves the job's order from before.
+ * Jobs: one card, each job a block: its header, then its editor when open and its order, which the header folds; all
+ * start folded [D383, D425, D321]. New job adds a block with its editor; Rust's refusals show in the editor [D388 Q14].
  */
 export function Jobs({
   jobs,
   now,
-  offers,
   groups,
   failed,
   editing,
@@ -59,11 +53,9 @@ export function Jobs({
   onEditing,
   onDraft,
   onSave,
-  onAnswer,
 }: {
   jobs: Job[];
   now?: Now;
-  offers: Offer[];
   groups: ModelGroup[];
   failed: string | null;
   editing: string | null;
@@ -71,14 +63,11 @@ export function Jobs({
   onEditing: (job: string | null) => void;
   onDraft: (job: Job | null) => void;
   onSave: (jobs: Job[]) => Promise<boolean>;
-  onAnswer: (offer: Offer, answer: Answer) => Promise<boolean>;
 }) {
-  const [used, setUsed] = useState<{ offer: Offer; before: Entry[] }[]>([]);
   // A refused rename's typed job, kept in its editor beside Rust's words while they show [U1].
   const [refused, setRefused] = useState<{ from: string; typed: Job } | null>(null);
   // Images picks only from the models that make images.
   const drawing = groups.map((group) => ({ ...group, models: group.models.filter((model) => model.draws) })).filter((group) => group.models.length > 0);
-  const forget = (offer: Offer) => setUsed((now) => now.filter((each) => each.offer !== offer));
   const put = (name: string, next: Job) => onSave(jobs.map((job) => (job.name === name ? next : job)));
   const add = (job: Job) => {
     onDraft(null);
@@ -107,8 +96,6 @@ export function Jobs({
       <SettingsCard inset data-slot="jobs">
         {jobs.map((job) => {
           const open = editing === job.name;
-          const offer = offers.find((each) => each.job === job.name);
-          const taken = used.find((each) => each.offer.job === job.name);
           return (
             <JobBlock
               key={job.name}
@@ -120,32 +107,6 @@ export function Jobs({
                 onDraft(null);
                 onEditing(open ? null : job.name);
               }}
-              offer={
-                taken ? (
-                  <Strip title={taken.offer.done} done>
-                    <Button
-                      variant="link-blue"
-                      size="inline"
-                      onClick={() => {
-                        forget(taken.offer);
-                        void put(job.name, { ...job, entries: taken.before });
-                      }}
-                    >
-                      Undo
-                    </Button>
-                  </Strip>
-                ) : (
-                  offer && (
-                    <OfferStrip
-                      offer={offer}
-                      onAnswer={(answer) => {
-                        if (answer === "use") setUsed((now) => [...now, { offer, before: job.entries }]);
-                        void onAnswer(offer, answer).then((ok) => ok || forget(offer));
-                      }}
-                    />
-                  )
-                )
-              }
             >
               {open && (
                 <JobEditor
@@ -203,16 +164,6 @@ export function Jobs({
           </div>
         )}
       </SettingsCard>
-      {offers
-        .filter((offer) => offer.job === null)
-        .map((offer) => (
-          <p key={offer.id} data-slot="quiet-offer" className="flex items-center gap-3 px-1 text-label text-quiet-foreground">
-            <span className="min-w-0 flex-1">{offer.title}</span>
-            <button type="button" aria-label="Dismiss" onClick={() => void onAnswer(offer, "never")} className="shrink-0 cursor-pointer text-muted-foreground hover:text-foreground">
-              <X aria-hidden className="size-3.75" />
-            </button>
-          </p>
-        ))}
     </SettingsSection>
   );
 }
@@ -242,8 +193,8 @@ function JobHead({ job, runs, open, children }: { job: Job; runs?: string; open?
   );
 }
 
-/** A job in the card: its header folds its editor and order; its offer stays in sight. An open editor keeps it unfolded; folding closes it [D425]. */
-function JobBlock({ job, setting, runs, editing, onEdit, offer, children }: { job: Job; setting?: string; runs?: string; editing: boolean; onEdit: () => void; offer: ReactNode; children: ReactNode }) {
+/** A job in the card: its header folds its editor and order. An open editor keeps it unfolded; folding closes it [D425]. */
+function JobBlock({ job, setting, runs, editing, onEdit, children }: { job: Job; setting?: string; runs?: string; editing: boolean; onEdit: () => void; children: ReactNode }) {
   // A rename draws it afresh under its new name, still editing: it stays unfolded.
   const [shown, setShown] = useState(editing);
   const open = shown || editing;
@@ -267,7 +218,6 @@ function JobBlock({ job, setting, runs, editing, onEdit, offer, children }: { jo
           <Pencil />
         </TooltipIconButton>
       </JobHead>
-      {offer}
       <CollapsibleContent className="flex flex-col">{children}</CollapsibleContent>
     </Collapsible>
   );
@@ -329,51 +279,5 @@ function JobEditor({
       {actions && <div className="flex items-center gap-2 pt-2">{actions}</div>}
       <p className="pt-4 text-label text-quiet-foreground">Models, tried in order · the next runs only when one is out of quota or can't run</p>
     </form>
-  );
-}
-
-/** An offer on its job: what it is, its facts in grey, then Use it · Not now · Don't offer again; an alias notice, OK [D386]. */
-function OfferStrip({ offer, onAnswer }: { offer: Offer; onAnswer: (answer: Answer) => void }) {
-  const alias = offer.kind === "alias";
-  return (
-    <Strip title={offer.title} facts={alias ? undefined : offer.facts}>
-      {alias ? (
-        <Button variant="soft" size="sm" onClick={() => onAnswer("never")}>
-          OK
-        </Button>
-      ) : (
-        <>
-          <Button variant="soft" size="sm" onClick={() => onAnswer("use")}>
-            Use it
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => onAnswer("later")}>
-            Not now
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => onAnswer("never")}>
-            Don't offer again
-          </Button>
-        </>
-      )}
-    </Strip>
-  );
-}
-
-/** The offer's box under the header: a blue sparkle, its line, its grey facts, its buttons. A taken one: its `done` · Undo. */
-function Strip({ title, facts, done = false, children }: { title: string; facts?: string; done?: boolean; children: ReactNode }) {
-  return (
-    <div data-slot="offer" className="ms-7.5 mb-1.5 flex gap-2.5 rounded-settings bg-fill-subtle px-3.5 py-3">
-      <Sparkle aria-hidden className="mt-0.5 size-4 shrink-0 text-link" />
-      {done ? (
-        <p className="min-w-0 flex-1 text-label">
-          {title} · {children}
-        </p>
-      ) : (
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <p className="text-label font-medium">{title}</p>
-          {facts && <p className="text-xs text-quiet-foreground">{facts}</p>}
-          <div className="flex items-center gap-1 pt-1.5">{children}</div>
-        </div>
-      )}
-    </div>
   );
 }

@@ -8,12 +8,10 @@ export type Entry = { agent: string; model: string; effort: string | null };
 export type Rule = { never: "model"; agent: string; model: string } | { never: "above"; effort: string; agent: string | null };
 /** A job: its name, the line agents read to pick it, and the models it tries in order [D383, D387]. */
 export type Job = { name: string; for: string; entries: Entry[] };
-/** Brigadier's offer, from facts it can see [D383, D386]; `job` null is the quiet line under Jobs. */
-export type Offer = { id: string; job: string | null; kind: "newer" | "results" | "mark" | "alias" | "draws"; title: string; facts: string; done: string };
 /** What each job would run now, by its name: its row's line, and each model's quota or why it can't run, by `agent/model`. */
 export type Now = Readonly<Record<string, { runs: string; entries: Readonly<Record<string, { text: string | null; off: boolean }>> }>>;
-/** Rust's routing table (C5): the jobs in your order (Images among them), the rules, the review switch, the open offers and the page's grey lines. */
-export type Routing = { jobs: Job[]; rules: Rule[]; review: boolean; offers: Offer[]; notes: { review: string; rules: string }; now?: Now };
+/** Rust's routing table (C5): the jobs in your order (Images among them), the rules, the review switch and the page's grey lines. */
+export type Routing = { jobs: Job[]; rules: Rule[]; review: boolean; notes: { review: string; rules: string }; now?: Now };
 
 /** The page's line. */
 export const ROUTING_LINE = "Which models do which job, the rules every model follows, and how their work went. Changes apply to new work only.";

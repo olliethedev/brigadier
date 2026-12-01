@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { ModelGroup } from "../components/composer/model-picker";
 import { cx } from "../components/cx";
@@ -10,52 +10,30 @@ import { useDaemon } from "../daemon";
 import { errorText, run } from "../onboarding/api";
 import { asGroups } from "../session/model";
 import { SettingsPage, SettingsSection } from "./parts";
-import { type Answer, Jobs } from "./routing-jobs";
+import { Jobs } from "./routing-jobs";
 import { type Results, YourResults } from "./routing-results";
 import { type Job, ROUTING_LINE, ROUTING_ROWS, type Routing, routingArgs } from "../../../shared/routing";
 import { Rules } from "./routing-rules";
 
-export type { Entry, Job, Now, Offer, Rule } from "../../../shared/routing";
+export type { Entry, Job, Now, Rule } from "../../../shared/routing";
 export { ROUTING_ROWS } from "../../../shared/routing";
 
-// Whether an offer on a job is open: the dot on Routing and on the sidebar's Settings [D386]. One reader, no polling.
-let offered = false;
-const heard = new Set<() => void>();
 // The last table, models and results read, so the page paints at once and refreshes quietly [D262, D321].
 const kept: { table: Routing | null; groups: ModelGroup[]; results: Results | null } = { table: null, groups: [], results: null };
-function note(table: Routing): Routing {
-  kept.table = table;
-  const now = table.offers.some((offer) => offer.job !== null);
-  if (now !== offered) {
-    offered = now;
-    for (const listener of heard) listener();
-  }
-  return table;
-}
-/** Reads the table, keeping the dot; the app calls it at launch and after each model-list refresh. */
-export const readRouting = (): Promise<Routing> => run(["routing"]).then((table) => note(table as Routing));
+/** Reads the table and keeps it; the app calls it at launch and after each model-list refresh. */
+export const readRouting = (): Promise<Routing> => run(["routing"]).then((table) => (kept.table = table as Routing));
 const readModels = () => run(["models", "--all"]).then((models) => (kept.groups = asGroups(models.groups)));
 /** At launch: the table and the models the page names, kept for its first paint [D321]. */
 export const preloadRouting = () => void Promise.all([readRouting(), readModels()]).catch(() => {});
-export const useRoutingDot = (): boolean =>
-  useSyncExternalStore(
-    (listener) => {
-      heard.add(listener);
-      return () => heard.delete(listener);
-    },
-    () => offered,
-  );
 
 /**
- * Settings › Routing [D383–D388]: your jobs, each its order always open, Brigadier's offers on them; the adversarial
- * review switch; the rules; your results per job. Pure props: a change shows at once and settles on the table
- * `onChange` or `onOffer` returns, or goes back with Rust's words [D30]. `value` null is loading; `results` null too.
+ * Settings › Routing [D383–D388]: your jobs, each its order always open; the adversarial review switch; the rules;
+ * your results per job. Pure props: a change shows at once and settles on the table `onChange` returns, or goes back with Rust's words [D30]. `value` null is loading; `results` null too.
  */
 function RoutingPage({
   value,
   groups,
   onChange,
-  onOffer,
   error,
   offline = false,
   results,
@@ -63,7 +41,6 @@ function RoutingPage({
   value: Routing | null;
   groups: ModelGroup[];
   onChange: (next: Routing) => Promise<Routing>;
-  onOffer: (id: string, answer: Answer) => Promise<Routing>;
   /** What reading the table failed with. */
   error?: string | null;
   /** Brigadier isn't running: the page shows the last table, dimmed. */
@@ -86,13 +63,13 @@ function RoutingPage({
   const ops = useRef(0);
   const shown = mine && mine.base === value ? mine.shown : value;
   // True once Rust took it.
-  const settle = (next: Routing, send: () => Promise<Routing>): Promise<boolean> => {
+  const change = (next: Routing): Promise<boolean> => {
     if (!value) return Promise.resolve(false);
     const op = ++ops.current;
     const base = value;
     setMine({ base, shown: next });
     setFailed(null);
-    return send().then(
+    return onChange(next).then(
       (back) => {
         if (op === ops.current) setMine({ base, shown: back });
         return true;
@@ -106,7 +83,6 @@ function RoutingPage({
       },
     );
   };
-  const change = (next: Routing) => settle(next, () => onChange(next));
   // The editor shows a refusal in its place; anything else shows over the page.
   const editorOpen = draft !== null || shown?.jobs.some((job) => job.name === editing);
   return (
@@ -121,7 +97,6 @@ function RoutingPage({
           <Jobs
             jobs={shown.jobs}
             now={shown.now}
-            offers={shown.offers}
             groups={groups}
             failed={editorOpen ? (failed?.text ?? null) : null}
             editing={editing}
@@ -129,7 +104,6 @@ function RoutingPage({
             onEditing={setEditing}
             onDraft={setDraft}
             onSave={(jobs) => change({ ...shown, jobs })}
-            onAnswer={(offer, answer) => settle({ ...shown, offers: shown.offers.filter((other) => other !== offer) }, () => onOffer(offer.id, answer))}
           />
           <SettingsSection setting={ROUTING_ROWS.review.label}>
             <SettingsCard>
@@ -152,7 +126,7 @@ export function Note({ children }: { children: string }) {
   return <p className="px-1 text-label text-quiet-foreground">{children}</p>;
 }
 
-/** The page in Settings: Rust's table and models, a change or an offer's answer sent through the routing op, in order [C5, D30]. */
+/** The page in Settings: Rust's table and models, a change sent through the routing op, in order [C5, D30]. */
 export function RoutingSettings() {
   const online = Boolean(useDaemon().daemon);
   const [value, setValue] = useState<Routing | null>(kept.table);
@@ -178,7 +152,7 @@ export function RoutingSettings() {
   const send = (args: string[]) => {
     const mine = saving.current;
     const n = ++mine.latest;
-    const sent = mine.chain.then(() => run(args).then((back) => note(back as Routing)));
+    const sent = mine.chain.then(() => run(args).then((back) => (kept.table = back as Routing)));
     mine.chain = sent.then(
       (back) => (mine.kept = back),
       () => undefined,
@@ -191,7 +165,6 @@ export function RoutingSettings() {
       value={value}
       groups={groups}
       onChange={(next) => send(routingArgs(next, {}))}
-      onOffer={(id, answer) => send(["routing", "offer", id, answer])}
       error={error}
       offline={!online}
       results={results}

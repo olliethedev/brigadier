@@ -12,7 +12,6 @@ import { spacingPx } from "../components/tooltip";
 import { useDaemon } from "../daemon";
 import { lidHint, lidShown, loadLid, seenSlept, setLid, setSetting, useLid, useSettings } from "../settings/api";
 import { KEEP_AWAKE } from "../settings/general";
-import { useRoutingDot } from "../settings/routing";
 import { openSettings } from "../settings/shell";
 import { hhmm } from "../thread/words";
 import { BarChart, ChevronRight, Lightbulb, Settings, ThumbMixed } from "../icons";
@@ -234,8 +233,6 @@ const USAGE_ROW = "flex h-control-sm w-full items-center gap-2 rounded-menu-item
  * reaches it [D191]; by list, Archived first, over a rule of its own. As the expanded sidebar's `row` the same reversed, Settings first, as the old app's [D226].
  */
 export function StripFoot({ settings = false, row = false }: { settings?: boolean; row?: boolean }) {
-  // An offer on a job is open [D386].
-  const offered = useRoutingDot();
   const { setOpen } = useSidebar();
   const archived = useContext(FootArchived);
   const side = row ? "top" : "right";
@@ -254,7 +251,6 @@ export function StripFoot({ settings = false, row = false }: { settings?: boolea
       tooltip="Settings"
       shortcut={keysOf("settings")[0]}
       pressed={settings}
-      dot={offered ? "bg-link" : undefined}
       onClick={() => {
         setOpen(true);
         openSettings("general");

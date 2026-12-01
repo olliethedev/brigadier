@@ -96,7 +96,7 @@ export function HomeDraft() {
     run([...models, "--fresh"]).then(
       (reply) => {
         land(reply, true);
-        // A new model list can make an offer; Rust works them out on a read [D386].
+        // A new model list changes the table's lines, and the read keeps each model's name for one renamed later.
         readRouting().catch(() => {});
       },
       (cause) => mine === asked.current && setListError(errorText(cause)),
