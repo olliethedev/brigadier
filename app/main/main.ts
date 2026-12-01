@@ -8,7 +8,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { installBrowserHost } from "./browser/browserHost";
-import { serveMockupPages } from "./browser/mockupCheck";
+import { guardMockupFrames, serveMockupPages } from "./browser/mockupCheck";
 import { holdForIntro, introSeen } from "./intro";
 import { startDaemon } from "./daemon";
 import { type LocationAddon, useLocationAddon } from "./browser/browserPermissionsOs";
@@ -260,16 +260,7 @@ function openWindow(): void {
     return { action: "deny" };
   });
   window.webContents.on("will-navigate", (event) => event.preventDefault());
-  // A one-file mockup's frame (mockup://) can't reach a local UDP port through WebRTC, which CSP doesn't cover; the app's page uses none [mockup-rebuild D14].
-  window.webContents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
-  // A mockup frame goes only where the app's page sends it, or reloads itself: never to another session's variant.
-  window.webContents.on("will-frame-navigate", (details) => {
-    const own = details.frame?.url ?? "";
-    if (details.isMainFrame || !(details.url.startsWith("mockup:") || own.startsWith("mockup:"))) return;
-    if (details.initiator === window.webContents.mainFrame || details.url === own) return;
-    console.warn("A mockup frame's navigation refused:", own, "to", details.url);
-    details.preventDefault();
-  });
+  guardMockupFrames(window.webContents);
 
   let utility: UtilityProcess;
   const wire = (): void => {

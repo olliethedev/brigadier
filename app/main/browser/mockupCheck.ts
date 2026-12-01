@@ -91,3 +91,17 @@ export function serveMockupPages(dataDir: string): void {
   protocol.handle("mockup", handler);
   session.fromPartition(PARTITION).protocol.handle("mockup", handler);
 }
+
+/** The app's page, `contents`, holding one-file mockups' frames [mockup-rebuild D14]. */
+export function guardMockupFrames(contents: Electron.WebContents): void {
+  // A frame can't reach a local UDP port through WebRTC, which CSP doesn't cover; the app's page uses none.
+  contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
+  // A mockup frame goes only where the app's page sends it, or reloads itself: never to another session's variant.
+  contents.on("will-frame-navigate", (details) => {
+    const own = details.frame?.url ?? "";
+    if (details.isMainFrame || !(details.url.startsWith("mockup:") || own.startsWith("mockup:"))) return;
+    if (details.initiator === contents.mainFrame || details.url === own) return;
+    console.warn("A mockup frame's navigation refused:", own, "to", details.url);
+    details.preventDefault();
+  });
+}
