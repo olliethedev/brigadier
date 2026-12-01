@@ -4,7 +4,7 @@
 // client sees.
 //
 //   BIN=<dir with brigadier, brigadier-host, brigadier-fake, brigadier-procs, brigadierd> node drills/drill.mjs <drill> [minutes]
-//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks
+//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, asksupgrade
 //   killloop: BUILDS=<dir>:<dir> (; on Windows) rotates in more builds; OLD_BIN=<dir> adds hosts and the first
 //   daemon from a previous release's code.
 //
@@ -2834,17 +2834,13 @@ async function inheritDrill() {
   })
 }
 
-// Brigadier's own approval cards [D518]: a browser eval that needs the user's yes, with the drill as the app's page.
-// The call says it waits, in one line, inside 25 s; its card outlives its turn; a late yes wakes the idle session; the
-// repeat goes through once; a no refuses the repeat at once, with no card; a daemon restart withdraws a card left up.
-async function asksDrill() {
-  freshData('asks')
-  startDaemon()
-  await sleep(1500)
-  const id = 'a0', dir = `${DATA}/sessions/${id}`, url = 'https://example.test/'
-  startFake(id)
-  await waitFor(() => statusAll()[id], 10000)
-  // The app's page on a connection of its own: a call asks for the user's yes until it carries one.
+// Brigadier's own cards that wait on the user [D518, D2055], with the drill as the app's page: a browser eval's card and
+// a mockup offer's. Each call says it waits, in one line, inside 25 s; its card outlives its turn; a late answer wakes the
+// idle session; a yes lets the repeat through once, a yes for the session covers its site's other scripts, not another
+// site nor the session made again; a no refuses the repeat at once, with no card; two asks at once each get their own
+// answer; a card survives a hand-off to a fresh conversation; a daemon restart withdraws a card left up.
+// `asksupgrade` (OLD_BIN: a build from before cards outlived their turn): a card that build left up comes back withdrawn.
+function asksPage(urls) {
   const frame = (o) => { const b = Buffer.from(JSON.stringify(o)); const h = Buffer.alloc(4); h.writeUInt32BE(b.length); return Buffer.concat([h, b]) }
   const page = net.connect(daemonAddr())
   let buf = Buffer.alloc(0), n = 10
@@ -2858,77 +2854,187 @@ async function asksDrill() {
       if (m.status === 'running') page.write(frame({ id: 1, op: 'browser' }))
       const call = m.browser
       if (!call?.id) continue
+      // A script asks for the user's yes until the call carries one.
+      const url = urls[call.op.tab] ?? 'https://example.test/'
       const answer = call.op.approved ? { result: 'evaluated', tab: call.op.tab, url, text: 'two' }
         : { result: 'needsApproval', tab: call.op.tab, url, generation: 1, sensitive: 'script', what: '' }
       page.write(frame({ id: n++, op: 'run', args: ['browser', 'answer', call.id, JSON.stringify(answer)] }))
     }
   })
-  await sleep(500)
-  let grant = ''
-  // The session's agent's own `brigadier browser eval`, as its shell runs it: what it printed, and how long it took.
-  // Not a sync spawn, which would hold up the page above.
-  const agent = (script) => new Promise((res) => {
+  return page
+}
+
+// The session's agent's own `brigadier …`, as its shell runs it: what it printed, and how long it took. Not a sync
+// spawn, which would hold up the page.
+function asksAgent(id, args) {
+  const dir = `${DATA}/sessions/${id}`
+  const grant = fs.readFileSync(`${dir}/grant`, 'utf8').trim().split(' ')[1]
+  return new Promise((res) => {
     const t = now()
     const env = { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: dir, BRIGADIER_GRANT: grant }
-    const c = spawn(`${BIN}/brigadier`, ['browser', 'eval', script, '--tab', 't-drill'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const c = spawn(`${BIN}/brigadier`, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''
     c.stdout.on('data', (d) => { out += d })
     c.stderr.on('data', (d) => { out += d })
     c.on('close', () => res({ ms: now() - t, out: out.trim() }))
   })
-  const items = () => cli(['read', id]).all
-  const cards = () => items().filter((i) => i.kind === 'approval').map((i) => i.request?.id)
-  const resolved = (card) => items().some((i) => i.kind === 'resolved' && i.id === card)
-  const mark = async () => (await daemonCall({ op: 'subscribe' }, 3000))?.rows?.find((row) => row.id === id)?.mark
-  // The cards the desktop and the phone show for the session, from its thread.
-  const shown = async () => ((await daemonCall({ op: 'peek', session: id }, 5000))?.session?.approvals ?? []).map((a) => a.id)
-  const told = (words) => items().some((i) => JSON.stringify(i).includes(words))
+}
+
+// A fake session with a turn that runs `turn`, its agent's grant written.
+async function asksSession(id, turn = 'tool_sleep:3') {
+  startFake(id)
+  await waitFor(() => statusAll()[id], 10000)
+  cli(['send', id, turn])
+  await waitFor(() => BUSY.has(status([id])[id]?.state) && fs.existsSync(`${DATA}/sessions/${id}/grant`), 8000)
+}
+
+const asksItems = (id) => cli(['read', id]).all
+const asksCards = (id) => asksItems(id).filter((i) => i.kind === 'approval').map((i) => i.request)
+const asksResolved = (id, card) => asksItems(id).some((i) => i.kind === 'resolved' && i.id === card)
+const asksTold = (id, words) => asksItems(id).some((i) => i.kind === 'input' && String(i.text ?? '').includes(words))
+const asksIdle = (id) => waitFor(() => ['idle', 'idle_jobs'].includes(status([id])[id]?.state), 20000)
+// The cards the desktop and the phone show for the session, from its thread, and its row's mark.
+const asksShown = async (id) => ((await daemonCall({ op: 'peek', session: id }, 5000))?.session?.approvals ?? []).map((a) => a.id)
+const asksMark = async (id) => (await daemonCall({ op: 'subscribe' }, 3000))?.rows?.find((row) => row.id === id)?.mark
+const WAITS = "Waiting for the user's yes: Run this script on example.test?"
+
+async function asksDrill() {
+  process.env.BRIGADIER_REBIRTH_AT = '50000' // for the hand-off below
+  freshData('asks')
+  log({ isolated: { data: DATA, socket: daemonAddr(), home: process.env.HOME } })
+  startDaemon()
+  await sleep(1500)
+  const page = asksPage({ 't-o': 'https://other.test/' })
+  await sleep(500)
+  const eval_ = (id, script, tab = 't-a') => asksAgent(id, ['browser', 'eval', script, '--tab', tab])
   const r = {}
-  // A turn that runs, which ends while the call waits.
-  cli(['send', id, `${cid()} tool_sleep:5`])
-  await waitFor(() => BUSY.has(status([id])[id]?.state), 5000)
-  // Its agent's grant, written as it starts.
-  await waitFor(() => fs.existsSync(`${dir}/grant`), 5000)
-  grant = fs.readFileSync(`${dir}/grant`, 'utf8').trim().split(' ')[1]
-  const first = await agent('1+1')
-  const [card] = cards()
-  r.first = { ms: first.ms, out: first.out.slice(0, 120), lines: first.out.split('\n').length, card }
-  r.returned = first.ms < 25000 && first.out.split('\n').length === 1 && first.out.startsWith("Waiting for the user's yes: Run this script on example.test?")
-  r.ended = (await waitFor(() => status([id])[id]?.state === 'idle', 15000)).ok
-  r.kept = !!card && !resolved(card) && (await mark()) === 'needs' && (await shown()).includes(card)
-  // The user's late yes: the idle session gets a turn with the [decision], and the repeat goes through once.
-  cli(['answer', id, card, 'allow'])
-  r.woke = (await waitFor(() => told('[decision] The user said yes: Run this script on example.test?'), 15000)).ok
-  await waitFor(() => status([id])[id]?.state === 'idle', 15000)
-  const again = await agent('1+1')
-  r.again = again.out.slice(0, 120)
-  r.through = again.ms < 10000 && again.out.endsWith('two') && cards().length === 1
-  // The next asks again: one yes, one call. The user says no; the repeat is refused at once, with no new card.
-  const third = await agent('1+1')
-  const card2 = cards()[1]
-  r.asked_again = !!card2 && third.out.startsWith("Waiting for the user's yes")
-  cli(['answer', id, card2, 'deny'])
-  await waitFor(() => told('[decision] The user said no'), 15000)
-  const after = await agent('1+1')
-  r.after = { ms: after.ms, out: after.out.slice(0, 120) }
-  r.no_at_once = after.ms < 5000 && after.out.startsWith('The user said no: Run this script on example.test?') && cards().length === 2
+
+  // One card, through its life: it waits in one line, outlives its turn, a late yes wakes the idle session, the repeat
+  // goes through once, and after a no the repeat is refused at once.
+  await asksSession('a0')
+  const first = await eval_('a0', '1+1')
+  const [card] = asksCards('a0').map((c) => c.id)
+  r.first = { ms: first.ms, lines: first.out.split('\n').length, out: first.out.slice(0, 80) }
+  r.returned = first.ms < 25000 && first.out.split('\n').length === 1 && first.out.startsWith(WAITS)
+  r.ended = (await asksIdle('a0')).ok
+  r.kept = !!card && !asksResolved('a0', card) && (await asksMark('a0')) === 'needs' && (await asksShown('a0')).includes(card)
+  cli(['answer', 'a0', card, 'allow'])
+  r.woke = (await waitFor(() => asksTold('a0', '[decision] The user said yes: Run this script on example.test?'), 15000)).ok
+  await asksIdle('a0')
+  const again = await eval_('a0', '1+1')
+  const third = await eval_('a0', '1+1')
+  const card2 = asksCards('a0').map((c) => c.id)[1]
+  r.once = again.out.endsWith('two') && !!card2 && third.out.startsWith("Waiting for the user's yes")
+  cli(['answer', 'a0', card2, 'deny'])
+  await waitFor(() => asksTold('a0', '[decision] The user said no'), 15000)
+  const after = await eval_('a0', '1+1')
+  r.after = { ms: after.ms, out: after.out.slice(0, 60) }
+  r.no_at_once = after.ms < 5000 && after.out.startsWith('The user said no: Run this script on example.test?') && asksCards('a0').length === 2
+
+  // A yes for the session after its turn ended: the session wakes, the repeat goes through, another script on that site
+  // needs no card; another site does, and so does the session made again.
+  await asksSession('s0')
+  await eval_('s0', 'x=1')
+  const [sc] = asksCards('s0').map((c) => c.id)
+  await asksIdle('s0')
+  cli(['answer', 's0', sc, 'allowSession'])
+  r.session_woke = (await waitFor(() => asksTold('s0', 'the rest of this job on example.test'), 15000)).ok
+  await asksIdle('s0')
+  const repeat = await eval_('s0', 'x=1'), other = await eval_('s0', 'x=2')
+  r.session_covers = repeat.out.endsWith('two') && other.out.endsWith('two') && other.ms < 10000 && asksCards('s0').length === 1
+  const elsewhere = await eval_('s0', 'x=2', 't-o')
+  r.other_site_asks = elsewhere.out.startsWith("Waiting for the user's yes: Run this script on other.test?") && asksCards('s0').length === 2
+  cli(['stop', 's0'], {}, 15000)
+  cli(['delete', 's0'], {}, 15000)
+  await asksSession('s0')
+  const reborn = await eval_('s0', 'x=2')
+  r.remade_asks = reborn.out.startsWith(WAITS) && asksCards('s0').length === 1
+
+  // Two asks at once: two cards, and each answer reaches its own call.
+  await asksSession('p0', 'tool_sleep:25')
+  const calls = [eval_('p0', 'p=1'), eval_('p0', 'p=2')]
+  await waitFor(() => asksCards('p0').length === 2, 10000)
+  const by = (s) => asksCards('p0').find((c) => String(c.body).endsWith(s))?.id
+  cli(['answer', 'p0', by('p=1'), 'allow'])
+  cli(['answer', 'p0', by('p=2'), 'deny'])
+  const [yes, no] = await Promise.all(calls)
+  r.two = { yes: yes.out.slice(0, 60), no: no.out.slice(0, 60) }
+  r.two_at_once = asksCards('p0').length === 2 && yes.out.startsWith('The user was asked first') && yes.out.endsWith('two') && no.out.startsWith('The user said no')
+
+  // A mockup offer: the same wait in one line, and a Skip picked once its turn ended reaches the agent as a turn.
+  await asksSession('m0')
+  const offer = await asksAgent('m0', ['mockup', 'Redesign the header', '--title', 'Header look'])
+  const mid = asksItems('m0').find((i) => i.event === 'mockup' && i.phase === 'asked')?.id
+  r.offer = { ms: offer.ms, out: offer.out.slice(0, 60), mid }
+  r.offer_waits = offer.ms < 25000 && offer.out.split('\n').length === 1 && offer.out.startsWith('No pick yet')
+  r.offer_ended = (await asksIdle('m0')).ok
+  // As the app answers it: in the daemon, which holds the offer.
+  await daemonCall({ op: 'run', args: ['answer', 'm0', mid, '--answers', JSON.stringify(['Skip, build it'])] }, 10000)
+  r.skip_woke = (await waitFor(() => asksTold('m0', '[decision] The user skipped the mockup'), 15000)).ok
+
+  // A card raised before a hand-off: it survives it, and its answer reaches the fresh conversation.
+  await asksSession('h0', 'goal ctx:5 tool_sleep:3 ctx:60')
+  await eval_('h0', 'h=1')
+  const [hc] = asksCards('h0').map((c) => c.id)
+  await asksIdle('h0')
+  cli(['send', 'h0', 'next say:1'])
+  await asksIdle('h0')
+  const reborn_h = rebirths('h0').length
+  const shownAfter = (await asksShown('h0')).includes(hc)
+  cli(['answer', 'h0', hc, 'allow'])
+  await waitFor(() => asksTold('h0', '[decision] The user said yes'), 15000)
+  // Which conversation each message went to, as the fake agent saw it.
+  const seen = fs.readFileSync(`${DATA}/ledger`, 'utf8').split('\n').map((l) => l.split(' ')).filter((p) => p[0] === 'recv')
+  // The newest [decision] is h0's: the fresh conversation's, not the one that asked.
+  const goal = seen.find((p) => p[2] === 'goal')?.[1], decision = seen.findLast((p) => p[2] === '[decision]')?.[1]
+  r.handoff = { rebirths: reborn_h, shown: shownAfter, goal, decision }
+  r.handoff_ok = reborn_h > 0 && shownAfter && asksTold('h0', '[decision] The user said yes') && !!decision && decision !== goal
+
   // A card left up when the daemon goes: the next one withdraws it.
-  await waitFor(() => status([id])[id]?.state === 'idle', 15000)
-  await agent('2+2')
-  const card3 = cards()[2]
+  await asksSession('w0')
+  await eval_('w0', '2+2')
+  const [wc] = asksCards('w0').map((c) => c.id)
   page.destroy()
   stopDaemon()
   startDaemon()
-  r.withdrawn = !!card3 && (await waitFor(() => resolved(card3), 15000)).ok
+  r.withdrawn = !!wc && (await waitFor(() => asksResolved('w0', wc), 15000)).ok
   await sleep(1000)
-  r.withdrawn &&= (await mark()) !== 'needs' && !(await shown()).includes(card3)
+  r.withdrawn &&= (await asksMark('w0')) !== 'needs' && !(await asksShown('w0')).includes(wc)
   r.leftovers = cleanup()
   log(r)
   verdict('asks', {
     returned_in_25s_one_line: r.returned, turn_ended: r.ended, card_outlived_turn: r.kept, late_yes_woke_idle: r.woke,
-    repeat_went_through_once: r.through && r.asked_again, no_refused_repeat_at_once: r.no_at_once, restart_withdrew: r.withdrawn,
-    no_leftovers: r.leftovers.length === 0,
+    repeat_went_through_once: r.once, no_refused_repeat_at_once: r.no_at_once,
+    session_yes_woke: r.session_woke, session_yes_covers_site: r.session_covers, other_site_asks: r.other_site_asks, remade_session_asks: r.remade_asks,
+    two_asks_two_answers: r.two_at_once, offer_waits_one_line: r.offer_waits && r.offer_ended, late_skip_woke: r.skip_woke,
+    card_survived_handoff: r.handoff_ok, restart_withdrew: r.withdrawn, no_leftovers: r.leftovers.length === 0,
   })
+}
+
+async function asksUpgrade() {
+  const OLD = process.env.OLD_BIN
+  if (!OLD) throw new Error('set OLD_BIN to a build from before cards outlived their turn')
+  freshData('asks-upgrade')
+  log({ isolated: { data: DATA, socket: daemonAddr(), home: process.env.HOME } })
+  startDaemon(OLD)
+  await sleep(1500)
+  const page = asksPage({})
+  await sleep(500)
+  await asksSession('u0')
+  await asksAgent('u0', ['browser', 'eval', '1+1', '--tab', 't-a'])
+  const [card] = asksCards('u0').map((c) => c.id)
+  await asksIdle('u0')
+  const before = { shown: (await asksShown('u0')).includes(card), mark: await asksMark('u0') }
+  page.destroy()
+  stopDaemon()
+  // Its host gone too, as after a Mac restart: nothing can write the card's end.
+  kill(owner('u0'))
+  startDaemon()
+  await sleep(4000)
+  const after = { shown: (await asksShown('u0')).includes(card), mark: await asksMark('u0'), resolved: asksResolved('u0', card) }
+  const leftovers = cleanup()
+  log({ card, before, after })
+  verdict('asksupgrade', { old_card_ended_with_turn: !!card && !before.shown, still_ended_after_update: !after.shown && after.mark !== 'needs', no_leftovers: leftovers.length === 0 })
 }
 
 const [drill, arg] = process.argv.slice(2)
@@ -2940,6 +3046,6 @@ if (['killloop', 'hang'].includes(drill)) {
   for (const f of fs.readdirSync(BIN)) if (/^brigadier[\w-]*(\.exe)?$/.test(f)) fs.copyFileSync(`${BIN}/${f}`, `${own}/${f}`)
   BIN = own
 }
-const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill }[drill]
-if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks')
+const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, asksupgrade: asksUpgrade }[drill]
+if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, asksupgrade')
 await run()
