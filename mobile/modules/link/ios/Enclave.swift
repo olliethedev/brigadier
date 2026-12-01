@@ -1,53 +1,37 @@
 import CryptoKit
 import Foundation
-import LocalAuthentication
 
-/// U, the phone's Secure Enclave P-256 key. Every signature asks for Face ID: `biometryCurrentSet` (a new face or
-/// finger enrolled voids it) and no reuse window, so a live session alone never signs anything.
+/// U, the phone's Secure Enclave P-256 key: it never leaves this phone and signs with no prompt, only while the phone
+/// is unlocked. Face ID is asked once, when pairing (D20), not by the key.
 enum Enclave {
-    private static let name = "u"
+    private static let name = "u.silent"
+    /// U as it was before D20, behind Face ID at every use (`biometryCurrentSet`), which can't be lifted in place: kept
+    /// only so a Mac still holding it can be handed the new U once.
+    private static let old = "u"
 
     /// U's public key (SEC1, uncompressed), made on first use.
     static func publicKey() throws -> Data {
         try key().publicKey.x963Representation
     }
 
-    /// Signs `label ‖ data` (ECDSA P-256, SHA-256) as raw r‖s, after Face ID: the system's own, or `context`'s
-    /// when the caller has just asked it (once: a context is never kept).
-    static func sign(_ label: String, _ data: Data, context: LAContext? = nil) throws -> Data {
-        try key(context).signature(for: Data(label.utf8) + data).rawRepresentation
+    /// Signs `label ‖ data` (ECDSA P-256, SHA-256) as raw r‖s.
+    static func sign(_ label: String, _ data: Data) throws -> Data {
+        try key().signature(for: Data(label.utf8) + data).rawRepresentation
     }
 
-    static func forget() {
-        Keys.drop(name)
-        Keys.drop(name + ".enrolment")
+    /// The old U's signature (Face ID, by its own access control), or nil when this phone has no old U.
+    static func signOld(_ label: String, _ data: Data) throws -> Data? {
+        guard let sealed = try Keys.get(old) else { return nil }
+        return try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: sealed).signature(for: Data(label.utf8) + data).rawRepresentation
     }
 
-    /// Face ID's enrolment now. A change voids U (`biometryCurrentSet`); U is then made again, and each Mac, which
-    /// still holds the old one, refuses this phone's signatures until it is paired again.
-    private static func enrolment() -> Data? {
-        let context = LAContext()
-        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
-        return context.evaluatedPolicyDomainState
-    }
-
-    private static func key(_ context: LAContext? = nil) throws -> SecureEnclave.P256.Signing.PrivateKey {
-        if let sealed = try Keys.get(name) {
-            // U made with no record beside it is from before the record and may be void: made again. An empty record
-            // (Face ID unreadable when U was made) takes today's; none read now (briefly unavailable) keeps U.
-            let had = try Keys.get(name + ".enrolment"), now = enrolment()
-            if let had, now == nil || had == now || had.isEmpty {
-                if had.isEmpty, let now { try Keys.put(name + ".enrolment", now) }
-                return try .init(dataRepresentation: sealed, authenticationContext: context)
-            }
-            forget()
-        }
+    private static func key() throws -> SecureEnclave.P256.Signing.PrivateKey {
+        if let sealed = try Keys.get(name) { return try .init(dataRepresentation: sealed) }
         var error: Unmanaged<CFError>?
-        guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .biometryCurrentSet], &error)
+        guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage], &error)
         else { throw error!.takeRetainedValue() as Error }
         let key = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access)
         try Keys.put(name, key.dataRepresentation)
-        try Keys.put(name + ".enrolment", enrolment() ?? Data())
         return key
     }
 }

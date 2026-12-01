@@ -1,6 +1,7 @@
 //! Answers that widen what an agent may do, and the powers (remote design §4 "Answers that
-//! widen", §4.2, §4.7; D57): each needs a fresh, single-use Face ID signature over the exact
-//! command. The phone asks for a `challenge {session, request, action}`; the daemon returns a
+//! widen", §4.2, §4.7; D57): each needs a fresh, single-use signature by the phone's device key
+//! over the exact command, made with no prompt (Face ID is asked only at pairing, phone-polish
+//! D20). The phone asks for a `challenge {session, request, action}`; the daemon returns a
 //! 32-byte nonce for this stream, good for 60 s and once. The request then carries
 //! `act: {nonce, sig}`, `sig` being `Sig_U` over `"brigadier/act/v1" ‖ h ‖ nonce ‖ session ‖
 //! request ‖ action ‖ SHA-256(argv)`, each text field a 4-byte big-endian length then its bytes,
@@ -18,6 +19,7 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+/// The wire word for "not freshly signed", kept as phones already in use read it.
 pub(super) const NEEDS: &str = "Needs Face ID";
 #[cfg(target_os = "macos")]
 pub(super) const OFF: &str = "Turned off for this iPhone on your Mac";

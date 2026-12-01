@@ -14,7 +14,7 @@ declare class Link extends NativeModule<{ data: (e: { b: string; n: number }) =>
   screen: string | null;
   /** This app's build number. */
   build: string;
-  /** Face ID (or the passcode if Face ID is unavailable); false when cancelled. */
+  /** Face ID (or the passcode if Face ID is unavailable), asked once when pairing; false when cancelled. */
   unlock(reason: string): Promise<boolean>;
   /** `denied` when this phone may not use the local network. */
   browse(ms: number): Promise<{ found: Found[]; denied: boolean }>;
@@ -33,11 +33,15 @@ declare class Link extends NativeModule<{ data: (e: { b: string; n: number }) =>
   /** Plain bytes into the stream, base64. */
   write(b64: string): void;
   close(): void;
-  /** U's signature over this stream's handshake hash; asks for Face ID, and throws when it is cancelled. */
+  /** U's public key (SEC1, base64). */
+  key(): Promise<string>;
+  /** U's signature over this stream's handshake hash, with no prompt. */
   sign(): Promise<string>;
+  /** The old U's (from before Face ID only at pairing): Face ID, throws when cancelled; null when there is none. */
+  signOld(): Promise<string | null>;
   /**
-   * U's fresh signature for one action (Face ID each time): over this stream's handshake hash, the Mac's nonce, the
-   * three names the challenge gave, and `argv`, the command's JSON exactly as it is sent.
+   * U's fresh signature for one action, with no prompt: over this stream's handshake hash, the Mac's nonce, the three
+   * names the challenge gave, and `argv`, the command's JSON exactly as it is sent.
    */
   act(nonce: string, session: string, request: string, action: string, argv: string): Promise<string>;
   /** Keeps the Mac this stream paired with; returns its key. */

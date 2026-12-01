@@ -10,7 +10,7 @@ use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-/// A device session ends after this long without a request, or this long after its Face ID.
+/// A device session ends after this long without a request, or this long after its signed sign-in.
 pub(super) const IDLE: Duration = Duration::from_secs(15 * 60);
 pub(super) const MOST: Duration = Duration::from_secs(12 * 60 * 60);
 
@@ -66,7 +66,7 @@ pub(super) fn mac_key(data: &Path) -> io::Result<([u8; 32], [u8; 32])> {
     Ok((private.try_into().unwrap(), public.try_into().unwrap()))
 }
 
-/// Each paired device: `{id, name, model, os, u, psk, paired, seen}`, `u` its Face ID key (SEC1)
+/// Each paired device: `{id, name, model, os, u, psk, paired, seen}`, `u` its device key (SEC1)
 /// and `psk` the key its sign-ins mix in, both base64. A file that can't be read is an error, so
 /// no change is ever saved over the phones it holds.
 pub(super) fn list(data: &Path) -> io::Result<Vec<Value>> {

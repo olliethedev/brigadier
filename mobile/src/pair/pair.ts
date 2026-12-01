@@ -86,14 +86,14 @@ async function opened(own: Own, ...args: Parameters<typeof connect>) {
   return r;
 }
 
-/** Face ID's signature, or null if it was cancelled or the attempt lost its stream meanwhile (a newer one owns it). */
-async function signature(own: Own): Promise<string | null> {
+/** `sign`'s signature (null: it has none), or undefined if it was cancelled or the attempt lost its stream meanwhile (a newer one owns it). */
+async function signature(own: Own, sign: () => Promise<string | null> = Link.sign): Promise<string | null | undefined> {
   try {
-    const sig = await Link.sign();
-    return own.n === streamNow() ? sig : null;
+    const sig = await sign();
+    return own.n === streamNow() ? sig : undefined;
   } catch {
     close(own.n);
-    return null;
+    return undefined;
   }
 }
 
@@ -151,6 +151,11 @@ async function pairing(own: Own, how: { offer: Offer } | { code: string }, onChe
       check = r.check;
     }
   }
+  // The one Face ID in the app [D20].
+  if (!(await Link.unlock("Pair this iPhone"))) {
+    close(own.n);
+    return "cancelled";
+  }
   const sig = await signature(own);
   if (!sig || cancelled()) return "cancelled";
   send({ sig });
@@ -170,7 +175,7 @@ async function pairing(own: Own, how: { offer: Offer } | { code: string }, onChe
 
 /**
  * Signs in to a paired Mac: found again on Bonjour by its key, else at the addresses kept, else through its relay.
- * `resume` first, then Face ID. `seen`: the relay has no Mac now, and last had it then (unix s). `paused`: the relay
+ * `resume` first, then a fresh signature, with no prompt. `seen`: the relay has no Mac now, and last had it then (unix s). `paused`: the relay
  * carries none of its streams until then (0: no date).
  */
 /** `live`: false once a newer sign-in or a pairing took over, so this one never opens a stream over theirs. */
@@ -186,12 +191,20 @@ async function signingIn(own: Own, mac: Mac, live: () => boolean): Promise<"ok" 
   if (r.paused !== undefined) return { paused: r.paused };
   if (r.seen !== undefined) return { seen: r.seen };
   if (r.error) return r.error === "closed" ? "cancelled" : r.error === "refused" ? "notPaired" : denied ? "localNetwork" : "unreachable";
-  send({ resume: true });
+  const u = await Link.key();
+  send({ resume: true, u });
   let answer = await next();
   if (answer?.signed === false) {
     const sig = await signature(own);
     if (!sig) return "cancelled";
     send({ sig });
+    answer = await next();
+  }
+  // A Mac paired before D20 holds the old U: it signs once more, with Face ID, and hands that Mac this U.
+  if (answer?.signed === false) {
+    const sig = await signature(own, Link.signOld);
+    if (!sig) return sig === null ? "notPaired" : "cancelled";
+    send({ sig, u });
     answer = await next();
   }
   if (answer?.signed !== true) return "notPaired";

@@ -1,7 +1,7 @@
 //! Each stream the gateway carries, as remote design §4 runs it. Message 1 of
 //! `Noise_IKpsk2_25519_ChaChaPoly_SHA256` names its mode: `qr` mixes in the open offer's secret,
 //! `code` its typed code, `device` the psk its pairing left. Message 1 proves nothing and is answered and kept 10 s; the
-//! first transport message, the first under keys with the psk, proves it, and then a Face ID
+//! first transport message, the first under keys with the psk, proves it, and then the device key's
 //! signature over the handshake hash (`Sig_U("brigadier/hello/v1" ‖ h)`) pairs a phone (the
 //! Mac's Allow follows) or signs one in. After that every message is a JSON frame (4-byte length,
 //! split across transport messages), `hello {proto}` first; then each request goes through the
@@ -24,7 +24,7 @@ pub(super) const PATTERN: &str = "Noise_IKpsk2_25519_ChaChaPoly_SHA256";
 const PROLOGUE: &[u8] = b"brigadier/remote/v1";
 /// The phone protocol versions this Mac speaks (design §4.5); `app/shared/proto.ts` from S0 on.
 const PROTO: (u64, u64) = (1, 1);
-/// How long a message 1's handshake waits for the psk's proof, then for the Face ID signature.
+/// How long a message 1's handshake waits for the psk's proof, then for the device key's signature.
 const PROVE: Duration = Duration::from_secs(10);
 const SIGN: Duration = Duration::from_secs(60);
 /// Per source address: handshakes not yet proven at once, and new streams a minute.
@@ -245,8 +245,24 @@ fn request(s: &mut State, id: u32, req: &Value) -> Result<(), Fail> {
             let known = devices::find(&s.data, &device).ok_or("revoked")?;
             let live = s.sessions.get(&device).is_some_and(Session::live);
             let fresh = signed(&key_of(&known)?, &stream.h, &req["sig"]);
-            if !fresh && !(req["resume"] == true && live) {
-                return reply(s, id, &json!({"signed": false, "error": "Needs Face ID"}));
+            // A phone that has moved to a new U resumes only once this Mac holds it.
+            let same = req["u"].is_null() || req["u"] == known["u"];
+            if !fresh && !(req["resume"] == true && live && same) {
+                return reply(
+                    s,
+                    id,
+                    &json!({"signed": false, "error": super::fresh::NEEDS}),
+                );
+            }
+            // Signed by the U this Mac holds, the phone hands over its new one: from before Face ID only at pairing [phone-polish D20].
+            if fresh && !same {
+                key_of(req)?;
+                devices::list(&s.data).and_then(|mut all| {
+                    for d in all.iter_mut().filter(|d| d["id"] == device) {
+                        d["u"] = req["u"].clone();
+                    }
+                    devices::save(&s.data, &all)
+                })?;
             }
             if fresh || !live {
                 let now = Instant::now();
@@ -265,7 +281,7 @@ fn request(s: &mut State, id: u32, req: &Value) -> Result<(), Fail> {
                 reply(
                     s,
                     id,
-                    &json!({"re": re, "ok": false, "error": "Needs Face ID"}),
+                    &json!({"re": re, "ok": false, "error": super::fresh::NEEDS}),
                 )?;
                 return Err("session over".into());
             };

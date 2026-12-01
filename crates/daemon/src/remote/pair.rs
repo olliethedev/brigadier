@@ -1,7 +1,7 @@
 //! Pairing offers and the Mac's Allow (remote design §4 "Pairing, exactly"), and the `remote`
 //! commands Settings › Connections runs. An offer holds a one-time secret for 5 minutes. A
 //! message 1 never uses it up; it is used up only when a phone proves the secret and signs the
-//! handshake with its Face ID key. Then the Mac shows the 6-digit check code both screens derive
+//! handshake with its device key. Then the Mac shows the 6-digit check code both screens derive
 //! from the handshake hash and waits 2 minutes for Allow. A second phone completing the same offer
 //! cancels it and warns: someone else holds the code.
 
