@@ -95,7 +95,9 @@ pub fn auto_switch(data: &Path, rows: &BTreeMap<String, Value>, seen: &mut HashM
 /// whatever the session settings [D2037, D2041]; nothing else moves it.
 fn switchable(row: &Value) -> Option<&str> {
     let worker = !row["worker"].is_null();
-    (row["switchable"].as_str()).filter(|w| !worker || *w == "limited")
+    // An archived session moves on only once restored.
+    let archived = !matches!(row["archived"], Value::Null | Value::Bool(false));
+    (row["switchable"].as_str()).filter(|w| !archived && (!worker || *w == "limited"))
 }
 
 /// Whether the daemon moves this limit on itself.
