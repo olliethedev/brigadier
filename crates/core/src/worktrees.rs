@@ -82,8 +82,8 @@ fn err<T>(message: String) -> io::Result<T> {
 /// as the old app's runner did, and it never prompts.
 pub(crate) fn command(dir: &Path) -> Command {
     let mut command = with_hooks(dir);
-    // Bookkeeping must not run a repository's hooks before its trust gate [D166, D211].
-    command.args(["-c", "core.hooksPath=/dev/null"]);
+    // No repository hooks before its trust gate [D166, D211]; checkouts by one worker a core.
+    command.args(["-c", "core.hooksPath=/dev/null", "-c", "checkout.workers=0"]);
     command
 }
 
