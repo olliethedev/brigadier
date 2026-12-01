@@ -292,14 +292,6 @@ fn attempt(
             json!({"ok": false, "error": "no_target", "message": "No other account or agent has room.", "until": soonest}),
         );
     };
-    // Whoever picked it, never onto an account Remove is taking away [C40].
-    let leaving =
-        |e: &Value| e["agent"] == to.name() && e["id"] == account.as_str() && core::marked(e);
-    if v["accounts"].as_array().into_iter().flatten().any(leaving) {
-        return Ok(
-            json!({"ok": false, "error": "removing", "message": "This account is being removed."}),
-        );
-    }
     let to_label = label(&v, to, &account);
     let name = (model.as_deref()).and_then(|m| crate::routing::name_of(data, id, to.name(), m));
     // "Opus 5.5 had no account with room, so the next in Write code ran: Codex · GPT-6.1-Sol · High".
@@ -344,6 +336,16 @@ fn attempt(
         Ok(fenced) => fenced,
         Err(changed) => return Ok(changed),
     };
+    // Whoever picked it, never onto an account Remove is taking or took away, read under the
+    // fence that Remove waits out [C40].
+    let kept = accounts_of(&load(data), to.name())
+        .into_iter()
+        .any(|(x, _)| x == account);
+    if !kept || core::gone(data, &account) {
+        return Ok(
+            json!({"ok": false, "error": "removing", "message": "This account is being removed."}),
+        );
+    }
     // Its limited turn's end, as a send's `before` takes it: this launch is no send, and the
     // daemon's own pass may come only after it, when the next turn has begun.
     core::rewind::ends(&spec, &core::fold(&spec.dir, true)?.fold);
