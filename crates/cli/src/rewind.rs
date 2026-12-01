@@ -108,17 +108,19 @@ static WARMING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 /// The folder captured under no lock before a send takes the queue's and the fence: its own
 /// capture is left only what changed since, so a Stop isn't held behind it. The turn that just
-/// ended is taken here too, under the fence alone, waiting out the daemon's pass as it takes it.
-/// False, with nothing done, while this process warms it already.
+/// ended is taken first, while in time, under the fence alone, waiting out the daemon's pass as
+/// it takes it. False, with nothing done, while this process warms it already.
 pub fn warm(data: &Path, id: &str) -> bool {
     if !WARMING.lock().unwrap().insert(id.into()) {
         return false;
     }
     let dir = core::session_dir(data, id);
-    if let (Ok(spec), Ok(f)) = (core::load(data, id), core::fold(&dir, true)) {
-        core::rewind::warm(&spec, &f.fold);
+    if let Ok(spec) = core::load(data, id) {
         if let (Ok(_fence), Ok(f)) = (core::worktrees::lock(&dir), core::fold(&dir, true)) {
             core::rewind::ends(&spec, &f.fold);
+        }
+        if let Ok(f) = core::fold(&dir, true) {
+            core::rewind::warm(&spec, &f.fold);
         }
     }
     WARMING.lock().unwrap().remove(id);
