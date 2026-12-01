@@ -80,6 +80,8 @@ pub(super) struct Res {
 static OPEN: Mutex<Option<BTreeSet<String>>> = Mutex::new(None);
 /// Each worker's end last looked at, so a pass folds only one that changed.
 static SEEN: Mutex<Option<HashMap<String, Value>>> = Mutex::new(None);
+/// Workers whose results are being written off the daemon's loop: one at a time each.
+static WRITING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 pub(super) fn dir_of(data: &Path, pid: &str) -> PathBuf {
     core::session_dir(data, pid).join("results")
@@ -114,7 +116,8 @@ pub(super) fn open(data: &Path, pid: &str) {
 pub(super) fn written(data: &Path, wid: &str, row: &Value) {
     images::pass(data, wid, row);
     told::scan(data, wid, row);
-    if row["running"] == true {
+    // One being written is looked at again once that's done, at its end as it is then.
+    if row["running"] == true || writing(wid) {
         return;
     }
     // Its log's length too: a turn cut off again leaves both others as the last cut did.
@@ -129,10 +132,28 @@ pub(super) fn written(data: &Path, wid: &str, row: &Value) {
             return;
         }
     }
-    // One waiting on its background work is looked at again each pass, so its wait can run out.
-    if write_ended(data, wid, row["state"] == "interrupted").unwrap_or(false) {
-        SEEN.lock().unwrap().as_mut().map(|s| s.remove(wid));
-    }
+    WRITING.lock().unwrap().insert(wid.into());
+    let (data, wid, cut) = (
+        data.to_path_buf(),
+        wid.to_string(),
+        row["state"] == "interrupted",
+    );
+    // Its git calls can take seconds: off the loop that publishes rows and drains queues.
+    std::thread::spawn(move || {
+        // A bug in it still frees the worker for its next end.
+        let waits = std::panic::catch_unwind(|| write_ended(&data, &wid, cut));
+        // One waiting on its background work is looked at again each pass, so its wait can run out.
+        if waits.is_ok_and(|w| w.unwrap_or(false)) {
+            SEEN.lock().unwrap().as_mut().map(|s| s.remove(&wid));
+        }
+        WRITING.lock().unwrap().remove(&wid);
+        crate::queue::wake::now();
+    });
+}
+
+/// Whether `wid`'s result is being written now: its archive waits, as the result reads its folder.
+pub(super) fn writing(wid: &str) -> bool {
+    WRITING.lock().unwrap().contains(wid)
 }
 
 /// Writes the result of each reported turn of `wid` that ended and has none yet. `cut`: its host

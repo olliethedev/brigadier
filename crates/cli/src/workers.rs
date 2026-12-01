@@ -478,7 +478,9 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>, looked: &BTreeSet<Strin
         crate::agent::new::resume(data, id);
         if !row["worker"].is_null() {
             result::written(data, id, row);
-            crate::sessions::freed::pass(data, id, row);
+            if !result::writing(id) {
+                crate::sessions::freed::pass(data, id, row);
+            }
         }
         asks::pass(data, id, row);
         if row["worker"]["kind"] == "doneNotMerged" {
