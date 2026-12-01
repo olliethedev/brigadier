@@ -179,9 +179,9 @@ pub(super) fn fixes(
 /// Pin `n` in the notes' message: its point and words, then the element it's on where the page
 /// named it, its component and file:line, its HTML and its crop's file [4.21].
 pub(super) fn pin(n: usize, p: &Value) -> String {
-    let pct = |v: &Value| (v.as_f64().unwrap_or(0.0) * 100.0).round();
+    let [x, y] = ["x", "y"].map(|k| (p[k].as_f64().unwrap_or(0.0) * 100.0).round());
     let text = p["text"].as_str().unwrap_or("").trim();
-    let mut line = format!("{n}. (x: {}%, y: {}%) {text}", pct(&p["x"]), pct(&p["y"]));
+    let mut line = format!("{n}. (x: {x}%, y: {y}% of the width) {text}");
     let s = &p["spot"];
     if let Some(tag) = s["tag"].as_str() {
         let what = [s["component"].as_str(), s["source"].as_str()];

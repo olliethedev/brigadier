@@ -24,7 +24,7 @@ export function setProbe(url: string, id: string | null): void {
 /** Runs in the page. shortcut: file:line is the dev build's (React 19's from its element's stack, so Vite's served
  *  file, its line near the source's); a page with a source map plugin of its own would give it exact. */
 function read(fx: number, fy: number) {
-  const e = document.elementFromPoint(fx * innerWidth, fy * innerHeight) as (Element & Record<string, any>) | null;
+  const e = document.elementFromPoint(fx * innerWidth, fy * innerWidth) as (Element & Record<string, any>) | null;
   if (!e || e === document.documentElement || e === document.body) return null;
   const short = (file: string) => file.replace(/^[a-z]+:\/\/[^/]*\//, "").replace(/[?#].*$/, "").split(/[\\/]/).slice(-3).join("/");
   const key = Object.keys(e).find((k) => k.startsWith("__reactFiber$"));
@@ -49,7 +49,7 @@ function read(fx: number, fy: number) {
   const r = e.getBoundingClientRect();
   const whole = e.outerHTML.replace(/\s+/g, " ");
   const html = whole.length > 400 ? `${whole.slice(0, 400)}…` : whole;
-  return { tag: e.tagName.toLowerCase(), component, source, html, box: { x: r.left / innerWidth, y: r.top / innerHeight, w: r.width / innerWidth, h: r.height / innerHeight } };
+  return { tag: e.tagName.toLowerCase(), component, source, html, box: { x: r.left / innerWidth, y: r.top / innerWidth, w: r.width / innerWidth, h: r.height / innerWidth } };
 }
 
 /** The element's part of the page's picture, as base64 PNG. */
@@ -57,9 +57,9 @@ async function cropOf(id: string, box: Spot["box"]): Promise<string | null> {
   const { png } = await agentCapture(id);
   const image = await createImageBitmap(new Blob([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], { type: "image/png" }));
   const x = Math.max(0, Math.round(box.x * image.width));
-  const y = Math.max(0, Math.round(box.y * image.height));
+  const y = Math.max(0, Math.round(box.y * image.width));
   const w = Math.min(image.width - x, Math.round(box.w * image.width));
-  const h = Math.min(image.height - y, Math.round(box.h * image.height));
+  const h = Math.min(image.height - y, Math.round(box.h * image.width));
   if (w < 1 || h < 1) return null;
   const canvas = new OffscreenCanvas(w, h);
   canvas.getContext("2d")?.drawImage(image, x, y, w, h, 0, 0, w, h);

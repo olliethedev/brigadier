@@ -1243,18 +1243,17 @@
 @utility note-y {
   translate: 0 attr(data-y px, 0px);
 }
-/* A mockup's pin, at fractions of its frame (mockup/pins.tsx), and a
-   frame's screenshot at a zoom (mockup/frame.tsx). */
+/* A mockup's pin, at fractions of its frame's width across and down (mockup/pins.tsx). */
 @utility mockup-at {
   left: calc(attr(data-x type(<number>), 0) * 100%);
-  top: calc(attr(data-y type(<number>), 0) * 100%);
+  top: calc(attr(data-y type(<number>), 0) * 100cqw);
 }
 /* The element a pin would point at, outlined where the page measured it (mockup/pins.tsx's SpotOutline). */
 @utility mockup-spot {
   left: calc(attr(data-x type(<number>), 0) * 100%);
-  top: calc(attr(data-y type(<number>), 0) * 100%);
+  top: calc(attr(data-y type(<number>), 0) * 100cqw);
   width: calc(attr(data-w type(<number>), 0) * 100%);
-  height: calc(attr(data-h type(<number>), 0) * 100%);
+  height: calc(attr(data-h type(<number>), 0) * 100cqw);
 }
 /* The tour's spotlight (onboarding/tour.tsx): the window dimmed as behind a dialog but round the part it lights,
    placed where it measures that part [D3109]. */

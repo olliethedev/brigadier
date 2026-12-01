@@ -2,10 +2,10 @@
 // with its named variants, the pick, the real screen it was built into, and every session that shows it.
 
 /** The element a note points at, as its page names it: its tag, the component and file:line where the page's
- *  framework says (a dev build), its HTML cut short, and its box as fractions of the page. */
+ *  framework says (a dev build), its HTML cut short, and its box as fractions of the page's width. */
 export type Spot = { tag: string; component: string | null; source: string | null; html: string; box: { x: number; y: number; w: number; h: number } };
 
-/** A note at a point of one variant, as fractions of its frame's width and height; on its element where the page
+/** A note at a point of one variant, both as fractions of its frame's width; on its element where the page
  *  could be read, with a crop of it (base64 PNG till Rust keeps it as a file, then its path). */
 export type MockupNote = { id: string; variant: string; x: number; y: number; text: string; spot?: Spot; crop?: string };
 

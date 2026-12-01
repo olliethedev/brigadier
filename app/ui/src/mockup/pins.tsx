@@ -73,7 +73,7 @@ export function PinLayer({
   return (
     <div
       data-slot="mockup-pins"
-      className={cx("absolute inset-0", active ? "pointer-events-auto cursor-none" : "pointer-events-none")}
+      className={cx("@container absolute inset-0", active ? "pointer-events-auto cursor-none" : "pointer-events-none")}
       onPointerMove={active ? (event) => { const point = local(event); setHover(pointIn(point, point)); look(pointIn(point, point)); } : undefined}
       onPointerLeave={() => (setHover(null), setSpot(null))}
       onPointerDown={active ? (event) => { down.current = local(event); } : undefined}
@@ -210,7 +210,7 @@ function NoteBox({
   const editing = initial !== undefined;
   const box = { width: tokenPx("--spacing-mockup-note"), height: tokenPx(editing ? "--spacing-mockup-note-edit" : "--spacing-mockup-note-input") };
   const gap = tokenPx("--spacing-mockup-marker") / 2 + tokenPx("--spacing-mockup-marker-gap");
-  const place = notePlacement({ x: point.x * surface.width, y: point.y * surface.height }, box, surface, gap, tokenPx("--spacing") * 2);
+  const place = notePlacement({ x: point.x * surface.width, y: point.y * surface.width }, box, surface, gap, tokenPx("--spacing") * 2);
   const placed = { "data-left": place.left, "data-top": place.top };
   const save = () => {
     if (text.trim()) onSave(text.trim());
