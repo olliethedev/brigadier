@@ -323,8 +323,8 @@ export function MockupView({
             onName={view === "all" && !mockup.real && variants.length > 1 ? () => setView(variant.letter) : undefined}
             onOpen={view === "all" && !mockup.real && !picked && variants.length > 1 ? () => setView(variant.letter) : undefined}
             onAsk={working && !drawingNow(mockup, round) && !stopped(mockup) && send !== "sending" && shownRound === newest ? () => actions.send(shownRound + 1, { draw: variant.letter }) : undefined}
-            onAgain={working && !stopped(mockup) && shownRound === newest ? () => actions.again(variant.letter, shownRound) : undefined}
-            onRetry={() => actions.retry(variant.letter, shownRound)}
+            onAgain={working && !stopped(mockup) && shownRound === newest ? () => actions.again(variant.letter, shownRound + 1) : undefined}
+            onRetry={() => actions.retry(variant.letter, shownRound + 1)}
           />
         ))}
         </div>
