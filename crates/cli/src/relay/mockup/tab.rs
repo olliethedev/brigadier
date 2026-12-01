@@ -226,7 +226,7 @@ fn on_round(m: &Mockup, notes: &Value) -> usize {
 /// [D300]; the round they're on keeps them, read-only, and the next starts [D2070], or, while a
 /// newer round still draws, they fold into it. A send that fails leaves the mockup as it was, the
 /// notes still the tab's to retry.
-fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
+pub(super) fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
     let no =
         |error: &str, message: &str| Ok(json!({"ok": false, "error": error, "message": message}));
     let _one = WRITING.lock().unwrap();
@@ -286,9 +286,17 @@ fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
         None if drawing => format!(
             "Fold these into round {next}, the one you draw now, and report each variant again with --round {next}."
         ),
-        None => format!(
-            "Draw round {next}: change the variants as asked, and report each again with --round {next}."
-        ),
+        None => {
+            // A round made by notes draws the variants still in the bar; a dismissed one isn't redrawn.
+            let kept: Vec<&str> = (was.rounds[last - 1].variants.iter())
+                .filter(|v| !v.dismissed)
+                .map(|v| v.letter.as_str())
+                .collect();
+            format!(
+                "Draw round {next}: change {} as asked, and report each again with --round {next}.",
+                kept.join(" and ")
+            )
+        }
     };
     let text = [head, Some(ask)]
         .into_iter()
@@ -309,7 +317,12 @@ fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
             round,
             letter: l.into(),
         });
-        let new = m.round(next, from);
+        let by_notes = from.is_none();
+        let mut new = m.round(next, from);
+        if by_notes {
+            let gone = |l: &str| was.rounds[last - 1].variant(l).is_some_and(|v| v.dismissed);
+            (new.variants.iter_mut()).for_each(|v| v.dismissed = gone(&v.letter));
+        }
         m.rounds.push(new);
     }
     if draw.is_none() {
