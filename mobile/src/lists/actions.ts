@@ -11,7 +11,7 @@ import { archiveAsk, closed, deleteFailed, type Lost, sessionActions, unchecked 
 import { failure } from "../../../app/shared/session/run";
 import { store } from "../../../app/shared/store";
 import { plural } from "../../../app/shared/words";
-import { Branch } from "../../../app/ui/src/icons";
+import { Branch, Chat } from "../../../app/ui/src/icons";
 import { signed } from "../act/act";
 import { forMac } from "../compose/state";
 import { refusal } from "../powers/powers";
@@ -132,7 +132,9 @@ export async function askRemove(project: Project, mac: string) {
   if (!check.ok) return Alert.alert(`Couldn't look at what “${project.name}” has`, failure(check));
   const titleOf = (id: string) => computers.get()[mac]?.rows.find((each) => each.id === id)?.title || "New session";
   const working: string[] = check.working ?? [];
-  if (working.length) return Alert.alert(`Remove “${project.name}”?`, `${working.map((id) => `“${titleOf(id)}”`).join(", ")} ${working.length === 1 ? "is" : "are"} working. Stop or let ${working.length === 1 ? "it" : "them"} finish first.`);
+  // The desktop's dialog with Remove greyed, the working sessions as rows [D166].
+  const one = working.length === 1;
+  if (working.length) return void confirm({ title: `Remove “${project.name}”?`, body: `${one ? "It is" : "They are"} working. Stop ${one ? "it" : "them"} or let ${one ? "it" : "them"} finish first.`, rows: working.map((id) => ({ Icon: Chat, title: titleOf(id) })), confirm: "Remove", destructive: true, disabled: true });
   const goes = [
     check.sessions?.length && plural(check.sessions.length, "session", "sessions"),
     check.notes && plural(check.notes, "note", "notes"),

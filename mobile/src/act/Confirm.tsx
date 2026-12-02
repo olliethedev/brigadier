@@ -19,12 +19,14 @@ export type ConfirmRow = { Icon?: ComponentType<IconProps>; title: string; line?
  * as rows, then one button; ✕ or a drag cancels [D144 D150]. Then signed with no prompt. `onDone` gets the Mac's
  * reply, or null when cancelled here. As tall as it holds.
  */
-export function Confirm({ title, body, confirm = "Confirm", destructive, shown = "", rows = [], note, args, mac, onDone }: {
+export function Confirm({ title, body, confirm = "Confirm", destructive, disabled, shown = "", rows = [], note, args, mac, onDone }: {
   title: string;
   body?: string;
   confirm?: string;
   /** Its action deletes or removes something: red. */
   destructive?: boolean;
+  /** Its button greyed: it can't go yet, as `body` says. */
+  disabled?: boolean;
   /** Shown whole and as is, the first row: the `!` line, the resolved path, or the answer. */
   shown?: string;
   /** What changes or stops, a row each, after `shown`. */
@@ -70,7 +72,7 @@ export function Confirm({ title, body, confirm = "Confirm", destructive, shown =
       description={body}
       hero={destructive ? { Icon: Trash, tone: color.destructive, tint: color.destructiveWashHover } : { Icon: ShieldExclamation, tone: color.warning, tint: color.warningWash }}
       onClose={() => !busy && onDone(null)}
-      footer={<DialogButton title={confirm} variant={destructive ? "destructive" : "default"} size="lg" busy={busy} onPress={go} />}
+      footer={<DialogButton title={confirm} variant={destructive ? "destructive" : "default"} size="lg" busy={busy} disabled={disabled} onPress={go} />}
     >
       {repeats && rows.length === 0 ? null : (
         <Card inset={52}>
