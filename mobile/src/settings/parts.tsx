@@ -8,7 +8,7 @@ import { Button as UIButton, Host, Picker, Text as UIText } from "@expo/ui/swift
 import { buttonBorderShape, buttonStyle, controlSize, disabled as off, labelStyle, labelsHidden, pickerStyle, tag, tint } from "@expo/ui/swift-ui/modifiers";
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { DialogButton } from "../Button";
-import { Card, Input, Switch } from "../kit";
+import { Card, Heading, Hero, Input, Switch } from "../kit";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronRight } from "../../../app/ui/src/icons";
 import type { Frame } from "../../../app/shared/client";
@@ -54,8 +54,9 @@ export const PageTitle = createContext<(title: string) => void>(() => {});
 /** A page pushed under the stack's own bar (Settings), not in a sheet under `SheetBar` [phone-polish D44]. */
 export const Pushed = createContext(false);
 
-/** `scroll` false holds the page still, as while a row is dragged. */
-export function Page({ title, line, actions, scroll = true, children }: { title: string; line?: string; actions?: ReactNode; scroll?: boolean; children: ReactNode }) {
+/** `scroll` false holds the page still, as while a row is dragged. `hero`: the page's top as a card, the pairing stills'
+ * look, its line and actions in it [D122]. */
+export function Page({ title, line, actions, hero, scroll = true, children }: { title: string; line?: string; actions?: ReactNode; hero?: { art?: ReactNode; title?: string; live?: ReactNode }; scroll?: boolean; children: ReactNode }) {
   const top = useSafeAreaInsets().top;
   const setTitle = useContext(PageTitle);
   const pushed = useContext(Pushed);
@@ -64,7 +65,7 @@ export function Page({ title, line, actions, scroll = true, children }: { title:
   // ScrollView is the screen's first native view, so react-native-screens finds it to hide iOS's edge effect [D91].
   return (
     <ScrollView style={st.page} scrollEnabled={scroll} contentInsetAdjustmentBehavior="never" contentContainerStyle={[st.column, pushed && { paddingTop: top + 52 }]} keyboardShouldPersistTaps="handled">
-      {line || actions ? (
+      {hero ? <Hero {...hero} line={line}>{actions}</Hero> : line || actions ? (
         <View style={st.header}>
           <Text style={st.pageLine}>{line}</Text>
           {actions}
@@ -81,7 +82,7 @@ export function Section({ title, aside, action, children }: { title?: string; as
     <View style={st.section}>
       {title || action ? (
         <View style={st.sectionHead}>
-          <Text accessibilityRole="header" style={[st.sectionTitle, { flex: 1 }]}>{title}</Text>
+          <View style={{ flex: 1 }}>{title ? <Heading title={title} /> : null}</View>
           {action}
         </View>
       ) : null}
@@ -209,15 +210,16 @@ export const st = StyleSheet.create({
   bigTile: { width: 52, height: 52, borderRadius: 26 },
   // iOS 26's inset-grouped list: groups rounded 26 and 16 in, no border, bold headings over them, 17 pt rows at least 52 tall [D52 D77].
   section: { gap: 8 },
+  // The pairing stills' small heading over a card (the kit's Heading) [D122].
   sectionHead: { flexDirection: "row", alignItems: "center", gap: space(2), paddingRight: 16 },
-  sectionTitle: { fontSize: 17, fontWeight: "700", color: color.foreground, paddingHorizontal: 16 },
   footer: { fontSize: 13, color: color.mutedForeground, paddingHorizontal: 16 },
   hair: { marginLeft: 16, height: StyleSheet.hairlineWidth, backgroundColor: color.divider },
   rowBox: { minHeight: 52, justifyContent: "center", paddingHorizontal: 16, paddingVertical: 11, gap: space(2) },
   row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(3) },
   rowText: { flexGrow: 1, flexShrink: 1, flexBasis: "40%", gap: 2 },
-  rowTitle: { fontSize: 17, color: color.foreground },
-  rowLine: { fontSize: 13, color: color.mutedForeground },
+  // The pairing stills' row: a 16 pt title over a 14 pt line [D122].
+  rowTitle: { fontSize: 16, lineHeight: 21, color: color.foreground },
+  rowLine: { fontSize: 14, lineHeight: 19, color: color.mutedForeground },
   pressed: { backgroundColor: color.fill },
   mono: { ...text.xs, color: color.mutedForeground, fontFamily: mono },
 });

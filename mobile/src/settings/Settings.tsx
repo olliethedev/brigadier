@@ -4,10 +4,10 @@
 // Mac only) none is read. Not here: Connections itself (pairing and the powers stay the Mac's), Keyboard shortcuts (no
 // keyboard), Import Browser Data (other browsers on the Mac), and Archived (the sessions list's own dock).
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
-import { Branch, Cursor, Desktop, Folder, Globe, Plugin, RobotHead, SettingsCog, Shuffle, Storage as StorageIcon } from "../../../app/ui/src/icons";
+import { Branch, ChevronUpDown, Cursor, Folder, Globe, Plugin, RobotHead, SettingsCog, Shuffle, Storage as StorageIcon } from "../../../app/ui/src/icons";
 import { SettingsSlider } from "../../../app/ui/src/icons/sidebar";
 import { Lock } from "../../../app/ui/src/icons/browser";
-import { ActionSheetIOS, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActionSheetIOS, Pressable, StyleSheet, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
@@ -20,19 +20,26 @@ import { Plugins } from "./Plugins";
 import { Routing, RoutingJob } from "./Routing";
 import { Chevron, Page, PageTitle, Pushed, Row, Section, st, Toggle } from "./parts";
 import { faceId, requireFaceId } from "../Lock";
-import { Agent, forget, Providers, reload } from "./Providers";
+import { Agent, forget, Providers, reload, useProviders } from "./Providers";
 import { keptOf, keepSettings, settings } from "./state";
 import { lists } from "../mac/mac";
-import { KEEP_AWAKE } from "../../../app/shared/settings";
+import { KEEP_AWAKE, LINK_TARGETS } from "../../../app/shared/settings";
+import { stateOf, standing } from "../../../app/shared/accounts";
+import { REACH_WORDS } from "../../../app/shared/away";
+import { CONNECTION_WORDS } from "../../../app/shared/words";
 import { LEVEL_WORDS } from "../../../app/shared/session/composer";
 import { isMac } from "../pair/pair";
-import { focus, macNow } from "../link";
+import { focus, macNow, ways } from "../link";
+import { Live } from "../kit";
+import { Skeleton } from "../Loader";
+import { ComputerArt } from "../mac/Computer";
 import { showing } from "../lists/Sessions";
 
 export type At = { page: "home" | "general" | "configuration" | "providers" | "plugins" | "routing" | "git" | "computerUse" | "browser" | "storage" | "projects" } | { page: "agent"; name: string } | { page: "project"; id: string } | { page: "job"; name: string };
 export type Go = (at: At) => void;
 
-/** iOS Settings' order [D52]: the most used first, each page with the desktop's icon on its colour; the rarely used lower. */
+/** iOS Settings' order [D52]: the most used first, the rarely used lower, each group under a small heading [D122]. */
+const HEADINGS = ["Everyday", "How agents work", "On this computer"];
 const GROUPS = [
   [
     { page: "general", label: "General", Icon: SettingsCog },
@@ -105,16 +112,12 @@ export function Settings({ computers, at = { page: "home" }, inner, go }: { comp
   );
 }
 
-/** A row that, given options, opens iOS's action sheet of them on a tap (as the new-chat page's pickers); else just the row. */
-function Choose({ label, value, options, onChange, children }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void; children: ReactNode }) {
-  if (!options.length) return children;
-  const open = () =>
-    ActionSheetIOS.showActionSheetWithOptions({ title: label, options: [...options.map((each) => (each.value === value ? `✓ ${each.label}` : each.label)), "Cancel"], cancelButtonIndex: options.length }, (index) => {
-      const picked = options[index];
-      if (picked && picked.value !== value) onChange(picked.value);
-    });
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={open} style={({ pressed }) => pressed && st.pressed}>{children}</Pressable>;
-}
+/** iOS's action sheet of the computers, as the new-chat page's pickers, the one shown checked. */
+const choose = (label: string, value: string, options: { value: string; label: string }[], onChange: (value: string) => void) => () =>
+  ActionSheetIOS.showActionSheetWithOptions({ title: label, options: [...options.map((each) => (each.value === value ? `✓ ${each.label}` : each.label)), "Cancel"], cancelButtonIndex: options.length }, (index) => {
+    const picked = options[index];
+    if (picked && picked.value !== value) onChange(picked.value);
+  });
 
 /** The pages, once the Mac has said Settings and accounts is on for this iPhone; else its words alone. */
 function Home({ computers, go }: { computers: Record<string, string>; go: Go }) {
@@ -131,23 +134,37 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
   const several = Object.keys(computers).length > 1;
   const now = useSyncExternalStore(settings.subscribe, settings.get);
   const { projects } = useSyncExternalStore(lists.subscribe, lists.get);
-  const valueOf = (page: string) =>
-    page === "general" ? KEEP_AWAKE.find((each) => each.value === now?.awake)?.label && `Awake: ${KEEP_AWAKE.find((each) => each.value === now?.awake)!.label}`
-    : page === "configuration" ? LEVEL_WORDS.find((each) => each.level === now?.default_level)?.label
-    : page === "projects" ? (projects.length ? String(projects.length) : undefined)
+  const via = useSyncExternalStore(ways.subscribe, ways.get)[pk]?.via;
+  const { agents, accounts } = useProviders();
+  // Each page's line: how it stands now, from what the phone already has; none where it would need its own read [D122].
+  const awake = KEEP_AWAKE.find((each) => each.value === now?.awake)?.label;
+  const level = LEVEL_WORDS.find((each) => each.level === now?.default_level)?.label;
+  const lineOf = (page: string) =>
+    page === "general" ? awake && `Awake: ${awake}`
+    : page === "projects" ? projects.length > 0 && `${projects.length} ${projects.length === 1 ? "project" : "projects"}`
+    : page === "configuration" ? level && now && `${level} · ${now.workers} workers at once`
+    : page === "git" ? now && [{ repository: "Match repository", conventional: "Conventional commits", custom: "Custom" }[now.commit_style], now.branch_prefix].filter(Boolean).join(" · ")
+    : page === "browser" ? now && `Links open in ${LINK_TARGETS.find((each) => each.value === now.web_links_in)?.label ?? "Brigadier's browser"}`
     : undefined;
+  const set = (agents ?? []).filter((each) => each.enabled && stateOf(each) !== "install");
+  const providers = set.length > 0 ? (
+    <View style={home.lives}>
+      {set.map((agent) => {
+        const { tone, line } = standing(agent, accounts.find((each) => each.name === agent.name));
+        return <Live key={agent.name} tone={tone} words={tone === "ready" ? `${agent.label} ready` : `${agent.label} · ${line}`} />;
+      })}
+    </View>
+  ) : null;
   const locks = useSyncExternalStore(faceId.subscribe, faceId.get);
+  const name = computers[pk] ?? "";
   return (
-    <Page title="Settings" line={off === undefined ? `Reading your computer's settings…` : undefined}>
-      {/* Whose settings these are, as iOS's account card at the top. */}
-      <Section>
-        {/* With several, a tap picks whose settings these are, as iOS's account switchers do [D61]. */}
-        <Choose label="Computer" value={pk} options={several ? Object.entries(computers).map(([value, label]) => ({ value, label })) : []} onChange={pick}>
-          <Row label={computers[pk] ?? ""} line={several ? "Tap to change computer" : "The computer these settings are on"} icon={<View style={[st.tile, st.bigTile, { backgroundColor: color.fill }]}><Desktop width={26} height={26} color={color.foreground} /></View>}>
-            {several ? <Chevron /> : null}
-          </Row>
-        </Choose>
-      </Section>
+    <Page
+      title="Settings"
+      line={several ? undefined : "The computer these settings are on."}
+      // Whose settings these are, as the pairing stills draw a computer; with several, Change computer picks [D61 D122].
+      hero={{ art: <ComputerArt name={name} size={110} />, title: name, live: via ? <Live center tone="ready" words={`${CONNECTION_WORDS.ready} · ${REACH_WORDS.routeNames[via]}`} /> : undefined }}
+      actions={several ? <DialogButton title="Change computer" Icon={ChevronUpDown} variant="soft" size="sm" onPress={choose("Computer", pk, Object.entries(computers).map(([value, label]) => ({ value, label })), pick)} /> : undefined}
+    >
       {off ? (
         <Section>
           <Row label={off} line={`Settings and accounts is turned on or off for each iPhone in Settings › Connections on your computer.`}>
@@ -156,20 +173,17 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
         </Section>
       ) : off === null ? (
         GROUPS.map((group, at) => (
-          <Section key={at}>
+          <Section key={at} title={HEADINGS[at]}>
             {shown(group).map((each) => (
               <Pressable key={each.page} accessibilityRole="button" onPress={() => go({ page: each.page })} style={({ pressed }) => pressed && st.pressed}>
-                {/* General's keep-awake is too long beside its name: its subtitle, as iOS Settings' account row [D52 D115]. */}
-                <Row label={each.label} line={each.page === "general" ? valueOf(each.page) || undefined : undefined} icon={tile(each.Icon)}>
-                  {/* iOS Settings' value before the chevron, where the page has one at a glance [D52]. */}
-                  {each.page !== "general" && valueOf(each.page) ? <Text style={home.value} numberOfLines={1}>{valueOf(each.page)}</Text> : null}
+                <Row label={each.label} line={lineOf(each.page) || undefined} icon={tile(each.Icon)} below={each.page === "providers" ? providers : undefined}>
                   <Chevron />
                 </Row>
               </Pressable>
             ))}
           </Section>
         ))
-      ) : null}
+      ) : <Skeleton words="Reading your computer's settings…" />}
       {/* This phone's own, there even when the computer's Settings are off. */}
       <Section title="This iPhone">
         <Row label="Require Face ID" line="Asks when Brigadier opens and when you come back to it." icon={tile(Lock)}>
@@ -181,4 +195,6 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
 }
 
 
-const home = StyleSheet.create({ value: { flexShrink: 1, fontSize: 15, color: color.quietForeground } });
+const home = StyleSheet.create({
+  lives: { flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 2, paddingLeft: 41 },
+});

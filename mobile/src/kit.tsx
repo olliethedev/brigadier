@@ -3,6 +3,7 @@
 import React, { Children, Fragment, isValidElement, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { Animated, Easing, Modal, Pressable, StyleSheet, Text, TextInput, type TextInputProps, type TextStyle, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { Check, ChevronDown } from "../../app/ui/src/icons";
+import { StateDot } from "./StateDot";
 import { color, opacity, radius, shadow, space } from "./theme";
 
 const EASE = Easing.bezier(0, 0, 0.2, 1);
@@ -135,6 +136,33 @@ export function Card({ children, inset = 16, style }: { children: ReactNode; ins
   );
 }
 
+/**
+ * The pairing stills' look for a page's top [D105 D122]: a card with the thing's line-art, its name, how it stands now
+ * (`live`), what the page is for (`line`) and its buttons (`children`), all centred.
+ */
+export function Hero({ art, title, live, line, children }: { art?: ReactNode; title?: string; live?: ReactNode; line?: string | null; children?: ReactNode }) {
+  return (
+    <View style={k.hero}>
+      {art ? <View style={k.heroArt}>{art}</View> : null}
+      {title ? <Text accessibilityRole="header" style={k.heroTitle} numberOfLines={2}>{title}</Text> : null}
+      {live}
+      {line ? <Text style={k.heroLine}>{line}</Text> : null}
+      {children ? <View style={k.heroActs}>{children}</View> : null}
+    </View>
+  );
+}
+
+/** How something stands now, live: its state's dot before the words [D122]. */
+export const Live = ({ tone, words, center }: { tone: "ready" | "needs" | "off"; words: string; center?: boolean }) => (
+  <View style={[k.live, center && { justifyContent: "center" }]}>
+    <StateDot tone={tone} />
+    <Text style={[k.liveWords, center && { flexShrink: 1, flexGrow: 0 }]}>{words}</Text>
+  </View>
+);
+
+/** The pairing pages' small heading over a card [D105 D122]. */
+export const Heading = ({ title }: { title: string }) => <Text accessibilityRole="header" style={k.heading}>{title}</Text>;
+
 // The desktop's 32×20 track and 16 thumb, at 1.375 for a finger.
 const TRACK = { width: 44, height: 28 };
 const THUMB = 22;
@@ -164,4 +192,12 @@ const k = StyleSheet.create({
   error: { fontSize: 13, color: color.destructive, paddingHorizontal: 16 },
   card: { borderRadius: 26, backgroundColor: color.card, overflow: "hidden" },
   hair: { height: StyleSheet.hairlineWidth, backgroundColor: color.divider },
+  hero: { borderRadius: 26, backgroundColor: color.card, paddingHorizontal: 18, paddingTop: 22, paddingBottom: 18, alignItems: "center", gap: 6 },
+  heroArt: { marginBottom: 6 },
+  heroTitle: { fontSize: 22, lineHeight: 27, fontWeight: "700", color: color.foreground, textAlign: "center" },
+  heroLine: { fontSize: 15, lineHeight: 20, color: color.mutedForeground, textAlign: "center" },
+  heroActs: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: space(2), marginTop: 8 },
+  live: { flexDirection: "row", alignItems: "center", gap: space(2) },
+  liveWords: { flexGrow: 1, flexShrink: 1, fontSize: 14, lineHeight: 19, color: color.mutedForeground },
+  heading: { fontSize: 15, fontWeight: "500", color: color.mutedForeground, paddingHorizontal: 4 },
 });

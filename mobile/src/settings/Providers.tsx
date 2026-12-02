@@ -42,6 +42,8 @@ const showAgent = <K extends "enabled" | "models_off">(name: string, field: K, v
   const agent = () => read.get().agents?.find((each) => each.name === name);
   return shown(pk, `agent:${name}:${field}`, () => agent()?.[field], (to) => read.set({ ...read.get(), agents: read.get().agents?.map((each) => (each.name === name ? { ...each, [field]: to } : each)) ?? null }), value);
 };
+/** The agents and accounts last read, as Settings' home shows how each stands [D122]. */
+export const useProviders = () => useSyncExternalStore(read.subscribe, read.get);
 
 /** As Settings opens, what the computer in front last said: nothing of one Mac is shown, or acted on, as another's. */
 export function forget() {
