@@ -39,12 +39,14 @@ const QUEUE: usize = 1024;
 #[derive(Default)]
 struct Shared {
     tickets: HashMap<String, Instant>,
-    peers: HashMap<u32, mpsc::Sender<Vec<u8>>>,
+    /// Each stream's queue to its phone, and what ends it at once, a write held up by a phone that stops reading too.
+    peers: HashMap<u32, (mpsc::Sender<Vec<u8>>, Arc<tokio::sync::Notify>)>,
     /// STUN transactions waiting for their answer.
     stun: HashMap<[u8; 12], oneshot::Sender<SocketAddr>>,
 }
 
 pub struct Direct {
+    daemon: Daemon,
     shared: Arc<Mutex<Shared>>,
     asks: mpsc::UnboundedSender<Vec<u8>>,
     /// Direct connections now, counted with the TCP peers against `MAX_STREAMS`.
@@ -57,16 +59,21 @@ pub fn start(sock: UdpSocket, daemon: Daemon, tcp: impl Fn() -> usize + Send + '
     let shared = Arc::<Mutex<Shared>>::default();
     let live = Arc::new(AtomicUsize::new(0));
     let (asks, rx) = mpsc::unbounded_channel();
-    let (sh, lv) = (shared.clone(), live.clone());
+    let (sh, lv, d) = (shared.clone(), live.clone(), daemon.clone());
     thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build();
         if let Ok(rt) = rt {
-            let _ = rt.block_on(run(sock, sh, lv, rx, daemon, tcp));
+            let _ = rt.block_on(run(sock, sh, lv, rx, d, tcp));
         }
     });
-    Direct { shared, asks, live }
+    Direct {
+        daemon,
+        shared,
+        asks,
+        live,
+    }
 }
 
 impl Direct {
@@ -77,13 +84,18 @@ impl Direct {
             return;
         }
         let mut sh = self.shared.lock().unwrap();
-        let full = match (kind, sh.peers.get(&id)) {
-            (DATA, Some(to)) => to.try_send(bytes).is_err(),
-            _ => true,
+        let Some((to, stop)) = sh.peers.get(&id) else {
+            return;
         };
-        // Dropping its sender ends the stream's writer, which closes it.
-        if full {
-            sh.peers.remove(&id);
+        if kind == DATA && to.try_send(bytes).is_ok() {
+            return;
+        }
+        stop.notify_one();
+        sh.peers.remove(&id);
+        drop(sh);
+        // A phone this far behind is ended here; the daemon learns it, as when the phone goes.
+        if kind == DATA {
+            let _ = send(&self.daemon, id, CLOSE, &[]);
         }
     }
 }
@@ -450,7 +462,8 @@ async fn peer(conn: quinn::Connection, id: u32, shared: &Mutex<Shared>, daemon: 
         return conn.close(0u32.into(), b"");
     };
     let (to, mut from_daemon) = mpsc::channel::<Vec<u8>>(QUEUE);
-    shared.lock().unwrap().peers.insert(id, to);
+    let stop = Arc::new(tokio::sync::Notify::new());
+    shared.lock().unwrap().peers.insert(id, (to, stop.clone()));
     let source = format!(
         "direct:{} {ticket}",
         conn.remote_address().ip().to_canonical()
@@ -489,7 +502,7 @@ async fn peer(conn: quinn::Connection, id: u32, shared: &Mutex<Shared>, daemon: 
             }
         }
     };
-    tokio::select! { _ = up => {}, _ = down => {} }
+    tokio::select! { _ = up => {}, _ = down => {}, _ = stop.notified() => {} }
     conn.close(0u32.into(), b"");
     if shared.lock().unwrap().peers.remove(&id).is_some() {
         let _ = send(daemon, id, CLOSE, &[]);
