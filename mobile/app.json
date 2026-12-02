@@ -15,6 +15,7 @@
       "appleTeamId": "7JQSPMWT79",
       "buildNumber": "8",
       "supportsTablet": true,
+      "requireFullScreen": true,
       "associatedDomains": [
         "applinks:brigadier.sh"
       ],
@@ -25,6 +26,9 @@
         "NSAppTransportSecurity": { "NSExceptionDomains": { "brig.test": { "NSExceptionAllowsInsecureHTTPLoads": true } } },
         "NSBonjourServices": [
           "_brigadier._tcp"
+        ],
+        "UISupportedInterfaceOrientations~ipad": [
+          "UIInterfaceOrientationPortrait"
         ]
       }
     },
