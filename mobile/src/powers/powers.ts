@@ -6,10 +6,13 @@ import type { ConfirmRow } from "../act/Confirm";
 /** A power's words and the exact command signed; `confirm`, the button of the `<Confirm>` asked first where the desktop asks too. */
 export type Power = { title: string; body?: string; shown?: string; rows?: readonly ConfirmRow[]; note?: string; args: string[]; confirm?: string; destructive?: boolean };
 
+/** A request the link lost or never sent: the notice strip says so while the computer is away, not a red line [D180]. */
+export const NOT_CONNECTED = "Not connected to your computer";
+
 /** The Mac's refusal in its own words ("Turned off for this iPhone on your Mac", …). */
 export const refusal = (reply: Record<string, any>) =>
   reply.error === "closed" && !reply.message
-    ? `Not connected to your computer`
+    ? NOT_CONNECTED
     : // The Mac's wire word for a signature it didn't take (a stale nonce, a session ended).
       reply.error === "Needs Face ID"
       ? `Your computer didn't take this iPhone's signature. Nothing ran; try again.`

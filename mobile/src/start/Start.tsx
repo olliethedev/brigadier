@@ -29,6 +29,8 @@ import { ProviderMark } from "../compose/KindIcons";
 import { COMPOSER_WORDS, effortLabel, type PermissionLevel, waitingFor } from "../../../app/shared/session/composer";
 import { PlusButton, PlusSheet } from "../compose/Plus";
 import { useLevel } from "../powers/Level";
+import { NOT_CONNECTED } from "../powers/powers";
+import { NoticeRow, useNotices } from "../compose/Live";
 import { HOME_WORDS } from "../../../app/shared/words";
 import { Link, lostReply, st as cs, Tile } from "../compose/parts";
 import { spliceAt, useMic } from "../compose/Mic";
@@ -128,6 +130,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? streamNow() : -1));
   // A sample screen's canned replies stand in for the Mac.
   const connected = conn >= 0 || !!canned.reply;
+  const notices = useNotices(key, connected);
   const [words, setWords] = useState(() => plainText(drafts.draftOf(key)?.parts ?? []));
   const words$ = useRef(words);
   // Where the caret last was, so dictated words go in there, as the session composer's [D163].
@@ -369,10 +372,11 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
           </Text>
         )}
         {/* The desktop's NoticeRow over the composer: the whole refusal, never cut. */}
-        {error ? <Text style={cs.error}>{`${HOME_WORDS.couldntStart} ${error}`}</Text> : null}
+        {error && error !== NOT_CONNECTED ? <Text style={cs.error}>{`${HOME_WORDS.couldntStart} ${error}`}</Text> : null}
         {/* The project strip on the card's top edge, as the desktop's rail and the session's [D104 D157]; the branch pill held unseen in its place until the first read. */}
         <Glass style={cs.rail}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.bar}>
+          {notices.map((notice) => <NoticeRow key={notice.id} notice={notice} />)}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={notices.length > 0 && cs.ruled} contentContainerStyle={st.bar}>
             <Pill label={`Project: ${name || "None"}`} onPress={pickProject} style={{ maxWidth: space(60) }}>
               <Folder className="size-icon-md text-foreground" />
               <Text style={st.pillText} numberOfLines={1}>{name || (folder ? folder.split("/").pop() : "Choose project")}</Text>
@@ -434,7 +438,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
           />
         ) : null}
         {/* Why Start waits: the desktop's tip for its Send, which a phone can't hover. */}
-        {waits && (!blank || !connected) ? <Text style={cs.waits}>{waits}</Text> : null}
+        {waits && waits !== COMPOSER_WORDS.reconnecting && !blank ? <Text style={cs.waits}>{waits}</Text> : null}
         {voice.notice}
       </SafeAreaView>
       </KeyboardStickyView>

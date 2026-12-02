@@ -14,6 +14,7 @@ import { store } from "../../../app/shared/store";
 import { linkOf, macNow, onClosed, streamNow } from "../link";
 import { computers } from "../mac/mac";
 import { keepImage } from "../thread/Image";
+import { NOT_CONNECTED } from "../powers/powers";
 
 // What the shared logic takes from a browser: an id maker (its store, src/kv.ts).
 const g = globalThis as any;
@@ -48,7 +49,7 @@ const askOn = (pk: string): Runner => (args) =>
   new Promise((done) => {
     const sample = canned.reply?.(args);
     if (sample) return done(sample);
-    const closed = { ok: false, error: "closed", message: `Not connected to your computer` };
+    const closed = { ok: false, error: "closed", message: NOT_CONNECTED };
     try {
       linkOf(pk).request({ op: "run", args }, (reply) => done(reply.error === "closed" && !reply.message ? closed : reply), boundOf(args));
     } catch {

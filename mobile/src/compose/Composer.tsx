@@ -23,7 +23,7 @@ import { followUp, loadFollowUp } from "../settings/state";
 import { color, spacing, opacity, touch } from "../theme";
 import { useLevel } from "../powers/Level";
 import { useNight } from "../powers/Overnight";
-import { backgroundArgs, refusal, type Signing } from "../powers/powers";
+import { backgroundArgs, NOT_CONNECTED, refusal, type Signing } from "../powers/powers";
 import { isEscaped, shellLine } from "../../../app/shared/shell";
 import { composerSample } from "../mac/sample";
 import { ArrowUp, PlayTriangle, Stop } from "../../../app/ui/src/icons";
@@ -381,7 +381,7 @@ export function Composer({ id }: { id: string }) {
   const look = shell ? st.shell : night.now ? st.night : null;
   const level = useLevel(id, row);
   const [plusOpen, setPlusOpen] = useState(false);
-  const shownError = useLatest([powerError, night.error, worker ? null : level.error, items.length === 0 ? error : null]);
+  const shownError = useLatest([powerError, night.error, worker ? null : level.error, items.length === 0 ? error : null].map((each) => (each === NOT_CONNECTED ? null : each)));
   // Idle, as the Claude app's: one glass row, + · the field · mic (· Send); focused or holding anything, the card opens to tiles, the field, then its footer [D45].
   const [focused, setFocused] = useState(false);
   const compact = !focused && !words && files.tiles.length === 0 && panel.length === 0 && !toWorker && !shownError && !row?.optimizing;
@@ -490,7 +490,7 @@ export function Composer({ id }: { id: string }) {
           )}
         </Glass>
         {/* Why Send waits: the desktop's tip for it, which a phone can't hover. */}
-        {(held ?? waits ?? gone) && (!blank || held || gone) ? <Text style={st.waits}>{held ?? waits ?? gone}</Text> : null}
+        {(waits ?? gone) && (!blank || gone) ? <Text style={st.waits}>{waits ?? gone}</Text> : null}
         {voice.notice}
         {viewing ? <AttachmentSheet owner={id} file={viewing} onClose={() => setViewing(null)} /> : null}
         {plusSheet}
