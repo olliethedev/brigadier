@@ -34,6 +34,7 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
   const received = useRef<number[]>([]);
   const inputs = useRef(Promise.resolve());
   const handing = useRef(false);
+  const editing = useRef("");
 
   const receive = (reply: Frame, gen: number) => {
     if (!active.current || gen !== generation.current) return;
@@ -69,6 +70,8 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
     if (active.current) return;
     active.current = true;
     const gen = ++generation.current;
+    handing.current = false;
+    setBusy(false);
     seq.current = loaded.current = -1;
     setError(null);
     setFrame(null);
@@ -98,23 +101,38 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
   };
   const take = async () => {
     if (busy || !active.current) return;
+    const gen = generation.current;
+    const current = () => active.current && generation.current === gen && macNow() === pk;
     handing.current = true;
     setBusy(true);
     setError(null);
     try {
       await inputs.current;
+      if (!current()) return;
       let args = ["tabs", id, "user", tab];
       if (held) {
         const tabs = await run(["site", id, "tabs"]);
-        const current = (tabs.tabs as { id: string; url: string }[] | undefined)?.find((each) => each.id === tab);
-        if (!current) return void setError("This tab closed.");
-        args = ["tabs", id, "drive", tab, current.url, driver];
+        const found = (tabs.tabs as { id: string; url: string }[] | undefined)?.find((each) => each.id === tab);
+        if (!current()) return;
+        if (!found) return void setError("This tab closed.");
+        args = ["tabs", id, "drive", tab, found.url, driver];
       }
-      if (!active.current || macNow() !== pk) return;
+      if (!current()) return;
       const reply = await signed(args);
+      if (!current()) return;
       if (reply.ok) setHeld(!held);
       else setError(refusal(reply));
-    } finally { handing.current = false; setBusy(false); }
+    } finally { if (generation.current === gen) { handing.current = false; setBusy(false); } }
+  };
+  const edit = (value: string) => {
+    const segments = (text: string) => typeof Intl.Segmenter === "function" ? [...new Intl.Segmenter().segment(text)].map((part) => part.segment) : Array.from(text);
+    const before = segments(editing.current), after = segments(value);
+    let common = 0;
+    while (common < before.length && common < after.length && before[common] === after[common]) common++;
+    editing.current = value;
+    setText(value);
+    for (let at = common; at < before.length; at++) void input("key", "Backspace");
+    if (after.length > common) void input("type", after.slice(common).join(""));
   };
   const gesture = useRef(PanResponder.create({
     onStartShouldSetPanResponder: () => latest.current.held,
@@ -157,7 +175,7 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
           </View>
           {error && <Pressable accessibilityRole="button" accessibilityLabel="Retry live view" onPress={() => { stop(); start(); }}><Text style={styles.error}>{error} · Try again</Text></Pressable>}
           {held && <View style={styles.bar}>
-            <TextInput editable={!busy} placeholderTextColor={color.placeholder} value={text} onChangeText={(value) => { setText(value); if (value) { void input("type", value); setText(""); } }} placeholder="Type on the computer" accessibilityLabel="Type on the computer" autoCorrect={false} autoCapitalize="none" onSubmitEditing={() => void input("key", "Enter")} onKeyPress={(e) => { if (e.nativeEvent.key === "Backspace") void input("key", "Backspace"); }} style={styles.input} />
+            <TextInput editable={!busy} placeholderTextColor={color.placeholder} value={text} onChangeText={edit} placeholder="Type on the computer" accessibilityLabel="Type on the computer" autoCorrect={false} autoCapitalize="none" onSubmitEditing={() => void input("key", "Enter")} onKeyPress={(e) => { if (e.nativeEvent.key === "Backspace" && !editing.current) void input("key", "Backspace"); }} style={styles.input} />
             <Pressable accessibilityRole="button" accessibilityLabel="Tab key" onPress={() => void input("key", "Tab")}><Glass interactive style={styles.pill}><Text style={styles.label}>Tab</Text></Glass></Pressable>
           </View>}
           <Text style={styles.route}>{frame ? `${wayWords(frame as unknown as Way)} · ${fps} fps` : ""}</Text>
