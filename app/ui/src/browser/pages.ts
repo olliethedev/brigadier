@@ -105,7 +105,7 @@ export function originOf(url: string): string | null {
 }
 
 /** Opens `url` in the Browser tab `id` of `owner`'s tabs, over `bounds`. */
-export async function openPage(owner: string, id: string, url: string, bounds: BrowserBounds): Promise<void> {
+export async function openPage(owner: string, id: string, url: string, bounds: BrowserBounds, canvas = false): Promise<void> {
   owners.set(id, owner);
   const page = pages.get(id);
   set(id, {
@@ -163,7 +163,7 @@ export async function openPage(owner: string, id: string, url: string, bounds: B
       else if (event.type === "blocked") update(id, { blocked: event.url, loading: false });
       else if (event.type === "failed") update(id, { failed: event.url });
       else if (event.type === "console" && !pages.get(id)?.error) update(id, { error: event.message });
-    });
+    }, canvas);
     // Closed while it was coming.
     if (!pages.get(id)) {
       closeInLayer(id);

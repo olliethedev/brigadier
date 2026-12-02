@@ -318,7 +318,7 @@ function listen(page: Page): void {
 const opening = new Map<string, Promise<void>>();
 
 /** Makes the tab's page at `url`, hidden at `bounds` until placed; a tab that has one loads `url` in it. */
-export function openPage(id: string, url: string, profileId: string, bounds: BrowserBounds, emit: (event: BrowserEvent) => void): Promise<void> {
+export function openPage(id: string, url: string, profileId: string, bounds: BrowserBounds, emit: (event: BrowserEvent) => void, canvas = false): Promise<void> {
   const inFlight = opening.get(id);
   if (inFlight) return inFlight;
   const existing = pages.get(id);
@@ -327,13 +327,15 @@ export function openPage(id: string, url: string, profileId: string, bounds: Bro
     load(existing, url);
     return Promise.resolve();
   }
-  const open = makePage(id, url, profileId, bounds, emit).finally(() => opening.delete(id));
+  const open = makePage(id, url, profileId, bounds, emit, canvas).finally(() => opening.delete(id));
   opening.set(id, open);
   return open;
 }
 
-async function makePage(id: string, url: string, profileId: string, bounds: BrowserBounds, emit: (event: BrowserEvent) => void): Promise<void> {
+async function makePage(id: string, url: string, profileId: string, bounds: BrowserBounds, emit: (event: BrowserEvent) => void, canvas: boolean): Promise<void> {
   const element = document.createElement("webview") as Webview;
+  // A fit belongs to this canvas page, never the profile's shared site zoom.
+  if (canvas) { element.setAttribute("webpreferences", "zoomMode=isolated"); element.toggleAttribute("data-canvas", true); }
   element.setAttribute("partition", await window.brigadierShell.profilePartition(profileId));
   element.setAttribute("allowpopups", "");
   element.dataset.tab = id;

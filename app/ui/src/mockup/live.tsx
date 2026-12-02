@@ -98,7 +98,7 @@ function LivePage({ owner, tab, url, zoom, fit, active, visible, onLoad }: { own
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!active || page || failed || !box.current) return;
-    openPage(owner, id, url, boundsOf(box.current)).catch(() => setFailed(true));
+    openPage(owner, id, url, boundsOf(box.current), true).catch(() => setFailed(true));
   }, [owner, id, url, active, page, failed]);
   useEffect(() => () => closeBrowserPage(id), [id]);
   // Its worker rewrites its page at the same address (a fix, a round redrawn): never a cached copy [D57].
@@ -110,7 +110,6 @@ function LivePage({ owner, tab, url, zoom, fit, active, visible, onLoad }: { own
   useEffect(() => {
     if (!page?.ready) return;
     const element = agentPage(id).element;
-    element?.toggleAttribute("data-canvas", true);
     const done = () => void agentCapture(id).then(() => setLoaded(true), () => setFailed(true));
     element?.addEventListener("did-finish-load", done, { once: true });
     go(id, "force-reload");
@@ -118,7 +117,6 @@ function LivePage({ owner, tab, url, zoom, fit, active, visible, onLoad }: { own
   }, [id, page?.ready]);
   useLayoutEffect(() => {
     if (!page?.ready || !active || (!visible && loaded)) return;
-    agentPage(id).element?.toggleAttribute("data-canvas", true);
     zoomPage(id, fit * (zoom === "fit" ? 1 : zoom / 100));
   }, [id, zoom, fit, page?.ready, active, visible, loaded]);
   // Point reads the element under the pointer from it [4.21].
