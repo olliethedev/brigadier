@@ -14,15 +14,10 @@ import { store } from "../../../app/shared/store";
 import { linkOf, macNow, streamNow } from "../link";
 import { keepImage } from "../thread/Image";
 
-// What the shared logic takes from a browser: an id maker and a store for messages on their way.
+// What the shared logic takes from a browser: an id maker (its store, src/kv.ts).
 const g = globalThis as any;
 g.crypto ??= {};
 g.crypto.randomUUID ??= () => uuid.v4();
-if (!g.localStorage) {
-  // shortcut: kept in memory, so a message on its way outlives leaving its thread but not a relaunch (the Mac's book keeps each it got); upgrade with a storage package.
-  const kept = new Map<string, string>();
-  g.localStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, String(v)), removeItem: (k: string) => void kept.delete(k) };
-}
 
 export const newId = (): string => crypto.randomUUID();
 

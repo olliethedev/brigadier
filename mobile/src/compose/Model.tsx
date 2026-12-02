@@ -20,8 +20,6 @@ import { afterTurn, couldntSwitch, effortLabel, MODEL_WORDS, noFast, noMatch, no
 import { Confirm } from "../act/Confirm";
 import { refusal } from "../powers/powers";
 
-// shortcut: the shared stars sit in the phone's localStorage, state.ts's in-memory one, so they last till the app quits; upgrade with a storage package.
-
 // The Mac answers `models --fresh` at most once a minute for each phone.
 let freshAt = 0;
 
