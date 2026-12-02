@@ -22,6 +22,7 @@ import { color, space, touch } from "../theme";
 import { CommandSymbol } from "./KindIcons";
 import { type Command, type Mention, tools } from "./Menus";
 import { ChatList, CommandList } from "./PlusLists";
+import { Skeleton } from "../Loader";
 import type { Picked } from "./state";
 
 const KINDS = ["tool", "skill", "mcp", "prompt"] as const;
@@ -31,6 +32,8 @@ type Layer = { page: Page; x: Animated.Value; key: number };
 
 /** The round + in the composer's row, filled as the mic beside it. */
 export function PlusButton({ onPress }: { onPress: () => void }) {
+  // Its composer's photos are read as it shows, so the sheet's strip is there when it opens [D65].
+  useEffect(() => void readRecent(false), []);
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={COMPOSER_WORDS.add} onPress={onPress} hitSlop={(touch - 36) / 2} style={({ pressed }) => [st.plus, pressed && { opacity: 0.7 }]}>
       <Plus width={20} height={20} color={color.foreground} />
@@ -56,7 +59,7 @@ export function PlusSheet(props: {
   night?: { on: boolean; disabled?: boolean; toggle: () => void } | null;
   to?: { id: string; name: string; busy: boolean; clear: () => void } | null;
   listed?: Command[] | null;
-  chats?: readonly Mention[];
+  chats?: readonly Mention[] | null;
   onCommand?: (command: Command) => void;
   onChat?: (chat: Mention) => void;
 }) {
@@ -118,6 +121,8 @@ export function PlusSheet(props: {
             {chats.length > 0 ? <ListRow icon={icon(Chat)} title="Chats" end={chevron} onPress={() => push({ kind: "chats" })} /> : null}
           </Card>
         ) : null}
+        {/* Till the computer has said, its commands and chats are on their way, not none. */}
+        {onCommand && (props.listed == null || (onChat && props.chats == null)) ? <Skeleton rows={2} words="Reading commands…" /> : null}
       </>
     ) : page.kind === "level" ? (
       level ? <LevelList level={level} onPick={pop} /> : null
@@ -168,12 +173,10 @@ function Sliding({ x, top, glassy, onEntered, onTall, children }: { x: Animated.
 
 /** The newest photos, a row scrolled sideways; none (or no access to them) and it isn't there. iOS asks once. */
 function Recent({ onPick }: { onPick: (picked: Picked) => void }) {
-  const [shown, setShown] = useState<MediaLibrary.Asset[]>([]);
+  const [shown, setShown] = useState(recent);
   useEffect(() => {
     let live = true;
-    void MediaLibrary.requestPermissionsAsync(false)
-      .then(({ granted }) => (granted ? MediaLibrary.getAssetsAsync({ first: RECENT, mediaType: "photo", sortBy: [["creationTime", false]] }) : null))
-      .then((page) => live && page && setShown(page.assets), () => {});
+    void readRecent(true).then((assets) => live && setShown(assets));
     return () => void (live = false);
   }, []);
   // The file itself (`ph://` is only for showing it); what the agents can't read (HEIC, a camera's photos) goes as JPEG.
@@ -203,6 +206,13 @@ function Recent({ onPick }: { onPick: (picked: Picked) => void }) {
 const READABLE = ["jpg", "jpeg", "png", "gif", "webp"];
 /** This many of the newest photos in the strip. */
 const RECENT = 24;
+/** The newest photos as last read, for the strip's first draw. */
+let recent: MediaLibrary.Asset[] = [];
+/** `ask`: iOS asks for the photos if it hasn't yet; else only an access already given reads them. A refusal: none. */
+const readRecent = (ask: boolean) =>
+  (ask ? MediaLibrary.requestPermissionsAsync(false) : MediaLibrary.getPermissionsAsync(false))
+    .then(({ granted }) => (granted ? MediaLibrary.getAssetsAsync({ first: RECENT, mediaType: "photo", sortBy: [["creationTime", false]] }) : null))
+    .then((page) => (recent = page?.assets ?? []), () => recent);
 
 /** A row's value before its ›, grey (or its tone). */
 const Value = ({ words, tone }: { words: string; tone?: string }) => (

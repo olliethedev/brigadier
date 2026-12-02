@@ -90,7 +90,8 @@ export function useCommands(id: string, fresh: unknown, opened: number) {
   const pk = macNow();
   // Till its composer reads it, the list as this computer last gave it, on the device [D98].
   const listed = useSyncExternalStore(listedOf.subscribe, () => listedOf.get().get(id) ?? cached<Record<string, Command[]>>(pk, "commands")?.[id] ?? null);
-  const [chats, setChats] = useState<Mention[]>([]);
+  // None till the computer answers, so the + sheet waits rather than says there are none.
+  const [chats, setChats] = useState<Mention[] | null>(null);
   useEffect(() => {
     let live = true;
     void run(["commands", id]).then((reply) => {
@@ -103,10 +104,11 @@ export function useCommands(id: string, fresh: unknown, opened: number) {
     });
     try {
       request({ op: "mention", owner: id, q: "" }, (reply) => {
-        if (live && reply.ok && Array.isArray(reply.groups)) setChats(reply.groups.flatMap((group: MentionGroup) => (group.items ?? []).filter((item) => item.type === "chat")));
+        if (live) setChats(reply.ok && Array.isArray(reply.groups) ? reply.groups.flatMap((group: MentionGroup) => (group.items ?? []).filter((item) => item.type === "chat")) : []);
       });
     } catch {
       // Not connected: no chats in the + menu.
+      setChats([]);
     }
     return () => void (live = false);
   }, [id, fresh, opened]);
