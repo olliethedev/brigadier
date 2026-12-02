@@ -10,7 +10,7 @@ import { DialogButton } from "./Button";
 import { Card, Input } from "./kit";
 import { icon, ListRow } from "./sheets/group";
 import { color } from "./theme";
-import { asks, Sheet } from "./sheets/Sheet";
+import { asks, MenuItem, MenuLabel, MenuSheet, Sheet } from "./sheets/Sheet";
 
 const hosts = store<readonly object[]>([]);
 /** Inside what a host draws: its own Sheet holds no host. */
@@ -30,7 +30,9 @@ export function Asks() {
   const end = () => asking.get()?.id === asked.id && asking.set(null);
   return (
     <Drawn.Provider value>
-      {asked.kind === "pick" ? (
+      {asked.kind === "menu" ? (
+        <Menu key={asked.id} {...asked} onDone={(at) => (end(), asked.done(at))} />
+      ) : asked.kind === "pick" ? (
         <Picker key={asked.id} {...asked} onDone={(at) => (end(), asked.done(at))} />
       ) : asked.kind === "text" ? (
         <Prompt key={asked.id} {...asked} onDone={(value) => (end(), asked.done(value))} />
@@ -81,3 +83,16 @@ function Picker({ title, options, selected, Icon, note, onDone }: Picking & { on
 const st = StyleSheet.create({
   note: { fontSize: 13, color: color.mutedForeground, textAlign: "center", paddingHorizontal: 16 },
 });
+
+/** An action menu where iOS has no Liquid Glass: the app's menu sheet, what it's for over its rows, the red one red;
+ * the pick once it has gone. */
+function Menu({ title, message, options, destructiveButtonIndex, disabledButtonIndices, onDone }: { title?: string; message?: string; options: readonly string[]; destructiveButtonIndex?: number; disabledButtonIndices?: number[]; onDone: (at: number | null) => void }) {
+  const [picked, setPicked] = useState<number | null>(null);
+  const over = [title, message].filter(Boolean).join(" · ");
+  return (
+    <MenuSheet visible={picked === null} onClose={() => onDone(null)} onDismiss={() => onDone(picked)}>
+      {over ? <MenuLabel>{over}</MenuLabel> : null}
+      {options.map((label, at) => <MenuItem key={at} title={label} destructive={at === destructiveButtonIndex} disabled={disabledButtonIndices?.includes(at)} onPress={() => setPicked(at)} />)}
+    </MenuSheet>
+  );
+}

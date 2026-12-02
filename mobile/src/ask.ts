@@ -5,12 +5,13 @@ import { store } from "../../app/shared/store";
 import type { ComponentType } from "react";
 import type { IconProps } from "../../app/ui/src/icons";
 import type { ConfirmRow } from "./act/Confirm";
+import { glass } from "./Glass";
 
 /** What a confirm asks: its question, what it acts on and what changes, its one button. */
 export type Asked = { title: string; body?: string; shown?: string; rows?: readonly ConfirmRow[]; note?: string; confirm: string; destructive?: boolean };
 /** What a picker offers: its rows' words, the one in use, each row's icon, a line under the list. */
 export type Picking = { title: string; options: readonly string[]; selected?: number; Icon?: ComponentType<IconProps>; note?: string };
-type Ask = ({ kind: "pick"; done: (at: number | null) => void } & Picking) | { kind: "text"; title: string; initial?: string; message?: string; confirm?: string; done: (value: string | null) => void } | ({ kind: "confirm"; done: (ok: boolean) => void } & Asked);
+type Ask = ({ kind: "menu"; title?: string; options: readonly string[]; done: (at: number | null) => void } & Options) | ({ kind: "pick"; done: (at: number | null) => void } & Picking) | { kind: "text"; title: string; initial?: string; message?: string; confirm?: string; done: (value: string | null) => void } | ({ kind: "confirm"; done: (ok: boolean) => void } & Asked);
 /** The one prompt or confirm up (`id` tells one from the next); a new one cancels it. */
 export const asking = store<(Ask & { id: number }) | null>(null);
 let asked = 0;
@@ -24,6 +25,8 @@ type Options = { message?: string; destructiveButtonIndex?: number; disabledButt
 
 /** An action menu: the option's original index, or null on Cancel. Pickers use `pick`. */
 export function choose(title: string | undefined, options: string[], details: Options = {}): Promise<number | null> {
+  // Where iOS has no Liquid Glass, the app's own menu sheet, not the grey action sheet [D156].
+  if (!glass) return new Promise((done) => ask({ kind: "menu", title, options, ...details, done }));
   return new Promise((resolve) => ActionSheetIOS.showActionSheetWithOptions({
     ...details,
     title,

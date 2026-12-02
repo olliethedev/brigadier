@@ -208,11 +208,11 @@ export function useReduceTransparency() {
 
 
 /** A menu's row, the desktop's DropdownMenuItem with its MenuRow: a 16 icon in grey, its title, a hint at its end. */
-export function MenuItem({ icon, title, hint, disabled, onPress }: { icon?: ReactNode; title: string; hint?: string; disabled?: boolean; onPress: () => void }) {
+export function MenuItem({ icon, title, hint, destructive, disabled, onPress }: { icon?: ReactNode; title: string; hint?: string; /** It deletes or removes: red. */ destructive?: boolean; disabled?: boolean; onPress: () => void }) {
   return (
     <Pressable accessibilityRole="menuitem" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [st.item, pressed && { backgroundColor: color.fill }, disabled && { opacity: opacity.disabled }]}>
       {icon !== undefined ? <View style={st.icon}>{icon}</View> : null}
-      <Text style={st.itemText} numberOfLines={1}>{title}</Text>
+      <Text style={[st.itemText, destructive && { color: color.destructive }]} numberOfLines={1}>{title}</Text>
       {hint ? <Text style={st.hint} numberOfLines={1}>{hint}</Text> : null}
     </Pressable>
   );
