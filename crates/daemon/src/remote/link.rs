@@ -30,6 +30,10 @@ const SIGN: Duration = Duration::from_secs(60);
 /// Per source address: handshakes not yet proven at once, and new streams a minute.
 const UNPROVEN: usize = 2;
 const PER_MINUTE: usize = 10;
+/// A tick this long after the last means this daemon was stopped (SIGSTOP, a hang) while the gateway, a
+/// process of its own, went on taking dials; they all come in at once when it goes on, and for `THAW` after.
+const FROZEN: Duration = Duration::from_secs(10);
+const THAW: Duration = Duration::from_secs(5);
 /// Proposed: the largest frame a phone may send (an attachment's base64, from M4).
 const MAX_IN: usize = 16 << 20;
 const CHUNK: usize = 65535 - 16;
@@ -124,10 +128,16 @@ fn open(s: &mut State, id: u32, peer: &str) {
     let unproven = (s.streams.values())
         .filter(|st| st.source == source && matches!(st.step, Step::New | Step::Proving))
         .count();
-    if opens.len() >= PER_MINUTE || unproven >= UNPROVEN {
+    // The dials held while it was stopped were spread over that time: counted now, a phone's retries would
+    // fill the minute and its next sign-in be refused, which the phone can only read as being forgotten.
+    let held = s.ticked.is_some_and(|t| t.elapsed() > FROZEN)
+        || s.thawed.is_some_and(|t| t.elapsed() < THAW);
+    if (opens.len() >= PER_MINUTE && !held) || unproven >= UNPROVEN {
         return gateway::send(s, id, gateway::CLOSE, &[]);
     }
-    opens.push(Instant::now());
+    if !held {
+        opens.push(Instant::now());
+    }
     let stream = Stream {
         source,
         step: Step::New,
@@ -387,6 +397,11 @@ fn forget(s: &mut State, id: u32) {
 
 /// What has waited too long ends: handshakes, a pairing's Allow, offers and device sessions.
 pub(super) fn tick(s: &mut State) {
+    let now = Instant::now();
+    if s.ticked.is_some_and(|t| now - t > FROZEN) {
+        s.thawed = Some(now);
+    }
+    s.ticked = Some(now);
     s.sessions.retain(|_, session| session.live());
     s.opens.retain(|_, opens| {
         opens.retain(|at| at.elapsed() < Duration::from_secs(60));
