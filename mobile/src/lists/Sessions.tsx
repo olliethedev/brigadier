@@ -131,6 +131,10 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
   const headingTop = useRef(LEADING);
   // The offset counts from under the see-through bar, which iOS insets the list by (not in the event's contentInset).
   const bar = useHeaderHeight();
+  // At rest at the top the list flows from its heading, so one losing a line (Connecting…) leaves no gap the line's
+  // height above it; scrolled, the rows in sight hold [D124].
+  const atTop = useRef(true);
+  const [top, setTop] = useState(true);
   const deletePicked = (rows = [...(picked?.values() ?? [])]) => {
     setPicked(null);
     const mac = rows[0]?.mac;
@@ -253,13 +257,16 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
       scrollIndicatorInsets={{ top: bar }}
       contentContainerStyle={st.list}
       contentInsetAdjustmentBehavior="automatic"
-      onScroll={({ nativeEvent: e }) => headingUnder.get() !== e.contentOffset.y + bar > headingTop.current && headingUnder.set(!headingUnder.get())}
+      onScroll={({ nativeEvent: e }) => {
+        if (atTop.current !== e.contentOffset.y + bar < 1) setTop((atTop.current = !atTop.current));
+        if (headingUnder.get() !== e.contentOffset.y + bar > headingTop.current) headingUnder.set(!headingUnder.get());
+      }}
       scrollEventThrottle={16}
       sections={sections}
       keyExtractor={(line) => (line.kind === "project" ? `p:${line.project.mac}:${line.project.id}` : line.kind === "row" ? `${line.row.mac}:${line.row.id}` : `e:${line.of}`)}
       stickySectionHeadersEnabled={false}
       // Rows coming in or moving above the first one in sight leave it where it is, under the finger [D124].
-      maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+      maintainVisibleContentPosition={top ? undefined : { minIndexForVisible: 0 }}
       ItemSeparatorComponent={Hair}
       renderSectionHeader={({ section: { key, title, open } }) => (
         <View style={st.headRow}>
