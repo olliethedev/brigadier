@@ -19,27 +19,42 @@ import { color, opacity, radius, space, spacing, text, touch } from "../theme";
  * false slides it down. An owner that keeps it (a confirm busy signing ignores onClose) gets it shown again.
  */
 export function Native({ open = true, onClose, fit, fade, fill, rest, children }: { open?: boolean; onClose: () => void; fit?: boolean; fade?: boolean; /** The desktop palette's solid fill, not glass [phone-polish D65]; none: iOS's glass [D103]. */ fill?: string; /** Its lower height, what it holds measured, instead of half [D85]. */ rest?: number; children: ReactNode }) {
-  const [shown, setShown] = useState(open);
+  // iOS hides a half-height sheet that a confirm, picker or menu comes up over; at full height it stays behind. So the
+  // sheet under one goes full first, and back once it has gone [D166].
+  const under = useContext(Under);
+  const wait = useRef(fit && open && !!under?.low.current);
+  const [shown, setShown] = useState(open && !wait.current);
   const [detent, setDetent] = useState<"medium" | "large">("medium");
+  const [over, setOver] = useState(0);
   const low = rest ? { height: rest } : "medium";
+  const lowNow = useRef(true);
+  lowNow.current = !over && detent !== "large";
+  // Let go a moment late, so a confirm right after a menu finds it still up.
+  const me = useMemo(() => ({ low: lowNow, cover: () => (setOver((n) => n + 1), () => void setTimeout(() => setOver((n) => n - 1), 300)) }), []);
   const kept = useRef({ open, live: true });
   kept.current.open = open;
-  useEffect(() => setShown(open), [open]);
+  useEffect(() => (fit && under && open ? under.cover() : undefined), [fit, under, open]);
+  useEffect(() => {
+    if (!wait.current) return setShown(open);
+    const t = setTimeout(() => ((wait.current = false), setShown(open)), 350);
+    return () => clearTimeout(t);
+  }, [open]);
   useEffect(() => () => void (kept.current.live = false), []);
   const dismissed = () => {
     onClose();
     // Still here a moment later: the owner refused to close.
     setTimeout(() => kept.current.live && kept.current.open && setShown(true), 300);
   };
+  const held = fit ? children : <Under.Provider value={me}>{children}</Under.Provider>;
   return (
     <Host style={st.host} pointerEvents="none">
       <BottomSheet isPresented={shown} onIsPresentedChange={setShown} onDismiss={dismissed} fitToContents={fit}>
-        <Group modifiers={[...(fit ? [] : [presentationDetents([low, "large"], { selection: detent === "large" ? "large" : low, onSelectionChange: (to) => setDetent(to === "large" ? "large" : "medium") })]), presentationDragIndicator("visible"), ...(fill ? [presentationBackground(fill)] : [])]}>
+        <Group modifiers={[...(fit ? [] : [presentationDetents([low, "large"], { selection: over || detent === "large" ? "large" : low, onSelectionChange: (to) => over || setDetent(to === "large" ? "large" : "medium") })]), presentationDragIndicator("visible"), ...(fill ? [presentationBackground(fill)] : [])]}>
           {fade ? (
             // What scrolls fades out at the sheet's top and foot, on its glass [phone-polish D31].
             <Mask>
               <RNHostView matchContents={fit ? { vertical: true } : false}>
-                <View style={fit ? undefined : { flex: 1 }}>{children}</View>
+                <View style={fit ? undefined : { flex: 1 }}>{held}</View>
               </RNHostView>
               <Mask.Content>
                 <VStack spacing={0}>
@@ -51,7 +66,7 @@ export function Native({ open = true, onClose, fit, fade, fill, rest, children }
             </Mask>
           ) : (
             <RNHostView matchContents={fit ? { vertical: true } : false}>
-              <View style={fit ? undefined : { flex: 1 }}>{children}</View>
+              <View style={fit ? undefined : { flex: 1 }}>{held}</View>
             </RNHostView>
           )}
         </Group>
@@ -59,6 +74,9 @@ export function Native({ open = true, onClose, fit, fade, fill, rest, children }
     </Host>
   );
 }
+
+/** The half/full sheet a small one is opened inside, which it holds at full height while it's up. */
+const Under = createContext<{ low: { current: boolean }; cover: () => () => void } | null>(null);
 
 /** One edge of a sheet's fade, as a mask: clear at the sheet's edge to whole 24 in. Only its alpha counts. */
 const Edge = ({ down }: { down: boolean }) => (
