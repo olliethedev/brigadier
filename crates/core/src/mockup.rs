@@ -110,6 +110,9 @@ pub struct Variant {
     /// Its checks that failed since it was asked for: past `FIXES` it stays failed.
     #[serde(default)]
     pub tries: usize,
+    /// Failed for good, as `over()` says it, kept so every surface reads it.
+    #[serde(default)]
+    pub over: bool,
 }
 
 /// The fixes a variant gets after a failed check before it stays failed, with "Ask again" [flow 17].
@@ -418,6 +421,7 @@ impl Mockup {
         if let Some(last) = self.rounds.last_mut() {
             let mut first = true;
             for v in &mut last.variants {
+                v.over = v.over();
                 v.state = if v.dismissed {
                     State::Dropped
                 } else if v.drawn() {
@@ -434,9 +438,12 @@ impl Mockup {
         }
     }
 
-    /// News the session `id` hasn't seen there.
+    /// The newest round, before a pick, has a variant ready that session `id` hasn't opened: the
+    /// dot on its sub-tab, its tab and its session's row alike [mockup-rebuild D7].
     pub fn unseen(&self, id: &str) -> bool {
-        self.news > (self.sessions.iter().find(|s| s.id == id)).map_or(0, |s| s.seen)
+        self.pick.is_none()
+            && (self.last().into_iter().flat_map(|r| &r.variants))
+                .any(|v| v.state == State::Ready && !v.seen.iter().any(|s| s == id))
     }
 }
 

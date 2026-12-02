@@ -49,6 +49,8 @@ export type Variant = {
   pending?: boolean;
   /** Its failed checks since it was asked for; past 2 fixes it stays failed (Rust's `FIXES`). */
   tries?: number;
+  /** Failed for good: its fixes are over, as Rust says [D24]. */
+  over?: boolean;
 };
 
 /** A round: its variants, the variant it was drawn from, and the notes sent on it, which start the next. */
@@ -122,7 +124,7 @@ export const drawn = (variant: Variant) => variant.state === "ready";
 export const pictureOf = (variant: Variant) => variant.checked?.shot ?? variant.shot ?? null;
 
 /** Failed for good: its 2 fixes are over, so the round goes on without it, with Ask again [flow 17]. */
-export const over = (variant: Variant) => variant.state === "failed" && (variant.tries ?? 0) > 2;
+export const over = (variant: Variant) => Boolean(variant.over);
 
 /** Round `round` is the one its worker draws now. */
 export const drawingNow = (mockup: Mockup, round: Round | undefined) => Boolean(round && round === mockup.rounds.at(-1) && (mockup.status.kind === "drawing" || mockup.status.kind === "starting"));
@@ -136,6 +138,11 @@ export const ready = (mockup: Mockup) => mockup.status.kind === "ready";
 /** The user stopped its worker; notes can't reach it [D560]. */
 export const stopped = (mockup: Mockup | null) => mockup?.status.kind === "stopped";
 
+/** The newest round, before a pick, has a variant ready that session `owner` hasn't opened: its sub-tab's dot, its tab's and
+ *  its row's, as Rust's `unseen` [mockup-rebuild D7]. */
+export const unseen = (mockup: Mockup | null, owner: string) =>
+  Boolean(mockup && !mockup.pick && mockup.rounds.at(-1)?.variants.some((v) => v.state === "ready" && !v.seen?.includes(owner)));
+
 /** The header's status word, from Rust's status: Starting the dev server…, Drawing B and C…, C wasn't drawn, Ready, Stopped, Building B into the app…, B built into the app, B picked · no real screen shown. */
 export function statusOf(mockup: Mockup): string | null {
   const last = mockup.rounds.at(-1);
@@ -143,6 +150,7 @@ export function statusOf(mockup: Mockup): string | null {
   const picked = mockup.pick?.letter;
   // While a variant is missing, the record says which, not the worker's own line.
   const missing = last ? last.variants.filter((v) => !drawn(v) && !over(v) && v.state !== "dropped").map((v) => v.letter) : [];
+  const now = last ? last.variants.filter((v) => v.state === "drawing").map((v) => v.letter) : [];
   if (mockup.older) return "From an older build";
   switch (status.kind) {
     case "built":
@@ -160,7 +168,8 @@ export function statusOf(mockup: Mockup): string | null {
     case "drawing":
       // Brigadier's own server, till it answers, or while it's started again [mockup-rebuild D8].
       if (mockup.server && !mockup.server.alive) return mockup.server.url ? "Restarting the dev server…" : "Starting the dev server…";
-      return missing.length ? `Drawing ${listed(missing)}…` : null;
+      // The one Rust says draws now, not every one still to come.
+      return now.length ? `Drawing ${listed(now)}…` : missing.length ? `Drawing ${listed(missing)}…` : null;
     case "waitingNotes":
       return missing.length ? `${listed(missing)} ${missing.length > 1 ? "weren’t" : "wasn’t"} drawn` : null;
     case "failed":

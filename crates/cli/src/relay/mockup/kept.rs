@@ -162,13 +162,28 @@ pub(crate) fn shown_in(data: &Path, id: &str, opened: &[String]) -> Vec<Mockup> 
     all
 }
 
-/// Session `id`'s row mark: the newest mockup news it hasn't seen in that mockup's tab, else 0.
+/// Session `id`'s row marks: the newest mockup news it hasn't seen in that mockup's tab, else 0,
+/// and whether one it shows is at work, drawing while its lead is idle too [mockup-rebuild D7].
 pub(super) fn marks(data: &Path, id: &str) {
     let dir = core::session_dir(data, id);
     let opened = core::fold(&dir, true).map_or(vec![], |f| f.fold.mockups.opened);
-    let news = (shown_in(data, id, &opened).iter())
+    let shown = shown_in(data, id, &opened);
+    let busy = (shown.iter()).any(|m| {
+        matches!(
+            m.status,
+            Status::Starting | Status::Drawing { .. } | Status::Building { .. } | Status::Reviewing
+        )
+    });
+    if busy != dir.join(BUSY).exists() && dir.join("session.json").exists() {
+        let _ = if busy {
+            core::write_atomic(&dir.join(BUSY), b"")
+        } else {
+            fs::remove_file(dir.join(BUSY))
+        };
+    }
+    let news = (shown.iter())
         .filter(|m| m.unseen(id))
-        .map(|m| m.news)
+        .map(|m| m.news.max(1))
         .max()
         .unwrap_or(0);
     let was = fs::read_to_string(dir.join(NEWS)).ok();

@@ -17,7 +17,7 @@ import { daemonRun, failure } from "../session/composer";
 import { CHAT, closeTab, openTab, selectTab, type Tab } from "../shell/tab-store";
 import type { Zoom } from "./frame";
 import { type MockupActions, MockupView } from "./mockup";
-import { busy, type Load, type Mockup } from "../../../shared/mockup";
+import { busy, type Load, type Mockup, unseen } from "../../../shared/mockup";
 import { markSeen, useGone, useMockup } from "./store";
 
 export { useMockup } from "./store";
@@ -40,11 +40,11 @@ export function LiveMockupRow({ worker, text }: { worker: string | null; text: s
 const seenIn = (mockup: Mockup | null, owner: string) => mockup?.sessions.find((s) => s.id === owner)?.seen ?? 0;
 
 /** A mockup tab's icon: the spinner while busy, a red dot while a variant failed or its worker couldn't start, else a blue
- *  dot while its news is unseen in this session, as its row's [D560, mockup-rebuild D16 flow 12]. */
+ *  dot while a sub-tab has one, as its row's [D560, mockup-rebuild D7, D16 flow 12]. */
 export function LiveMockupTabIcon({ owner, worker }: { owner: string; worker: string }) {
   const mockup = useMockup(worker);
   const failed = mockup?.status.kind === "failed" || Boolean(mockup && !mockup.pick && mockup.rounds.at(-1)?.variants.some((v) => v.state === "failed"));
-  return <MockupTabIcon busy={busy(mockup)} failed={failed} unread={(mockup?.news ?? 0) > seenIn(mockup, owner)} />;
+  return <MockupTabIcon busy={busy(mockup)} failed={failed} unread={unseen(mockup, owner)} />;
 }
 
 /** The worker of the mockup whose End mockup asks now. */

@@ -207,8 +207,8 @@ impl Index {
                 .is_some_and(|why| crate::wants(&self.data, &f.fold.backend, why));
             let holds = crate::workers::holds(&self.data, id, &f.fold, live.child.is_some());
             let worker = crate::workers::row(&dir, state.as_str().unwrap_or(""), &f.fold);
-            // A worker's mark says working as its row does.
-            let held = holds || worker["kind"] == "working";
+            // A worker's mark says working as its row does; a mockup's at work too.
+            let held = holds || worker["kind"] == "working" || e.marks.busy;
             let mark = fold::mark(&f.fold, &live, e.marks.seen, auto, held);
             // No mark for a PR's checks [D174].
             let mark = match mark {

@@ -17,6 +17,8 @@ pub(super) struct Marks {
     pub(super) seen: u64,
     /// Its newest mockup news not yet seen in that mockup's tab, else 0 (`mockup-news`) [D560, mockup-rebuild D7].
     pub(super) news: u64,
+    /// A mockup it shows is at work (`mockup-busy`).
+    pub(super) busy: bool,
     /// When it was archived, and an archive, restore or delete under way or left unfinished [D180].
     pub(super) archived: Option<u64>,
     pub(super) lifecycle: Value,
@@ -48,6 +50,7 @@ impl Marks {
                 .unwrap_or_else(|| json!([])),
             seen: ms("seen").unwrap_or(0),
             news: ms(crate::relay::mockup::NEWS).unwrap_or(0),
+            busy: dir.join(crate::relay::mockup::BUSY).exists(),
             archived,
             lifecycle,
             archive_failed: text(core::session::FAILED)
