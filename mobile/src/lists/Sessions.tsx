@@ -62,7 +62,6 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
   // All the connected computers' sessions, or one computer's [phone-polish D24, D25].
   const notesOpen = useSyncExternalStore(notesAsk.subscribe, notesAsk.get);
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
-  const setPc = showing.set;
   const { rows: rust, projects, ready, pcs } = useSessions(pc);
   // Nothing shown is live and no sign-in to it runs (nor its first rows on their way): how its computer stands, as the
   // drawer says, with Try again.
@@ -77,8 +76,7 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
     </View>
   ) : null;
   const tall = useWindowDimensions().height;
-  // A computer whose stream ended leaves the drawer: the list shows all again.
-  useEffect(() => void (pc !== "all" && !pcs.some((each) => each.pk === pc) && setPc("all")), [pc, pcs]);
+  // A computer whose stream ended stays shown, its rows inert under how it stands, so nothing moves under the finger [D108 D124].
   const chatOpen = useSyncExternalStore(chatAsk.subscribe, chatAsk.get);
   useEffect(() => void (chatOpen && (chatAsk.set(false), onChat())), [chatOpen]);
   // Rows of a computer no longer connected (shown till its next snapshot comes) are inert.
@@ -261,6 +259,8 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
       sections={sections}
       keyExtractor={(line) => (line.kind === "project" ? `p:${line.project.mac}:${line.project.id}` : line.kind === "row" ? `${line.row.mac}:${line.row.id}` : `e:${line.of}`)}
       stickySectionHeadersEnabled={false}
+      // Rows coming in or moving above the first one in sight leave it where it is, under the finger [D124].
+      maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
       ItemSeparatorComponent={Hair}
       renderSectionHeader={({ section: { key, title, open } }) => (
         <View style={st.headRow}>
@@ -292,7 +292,8 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
             indent={item.indent}
             badged={item.badged}
             project={item.row.project ? projectOf.get(`${item.row.mac}:${item.row.project}`) : undefined}
-            computer={pcs.length > 1 ? pcs.find((each) => each.pk === item.row.mac)?.name : undefined}
+            // By the computers kept, not those connected: a sign-in doesn't grow every row [D124].
+            computer={Object.keys(all).length > 1 ? all[item.row.mac]?.name : undefined}
             mac={macOf(item.row)}
             snippet={item.snippet}
             onOpen={onOpen}
