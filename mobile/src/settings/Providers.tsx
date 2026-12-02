@@ -12,6 +12,8 @@ import { cached as onDevice, keep as cache } from "../cache";
 import { forMac } from "../compose/state";
 import { macNow } from "../link";
 import { StateDot } from "../StateDot";
+import { Live } from "../kit";
+import { Skeleton } from "../Loader";
 import { color, space } from "../theme";
 import { Accounts } from "./Accounts";
 import { Chevron, Choice, Page, Row, Section, showSetting, shown, st, Toggle, UsageText, useChanges } from "./parts";
@@ -176,7 +178,7 @@ export function Agent({ name }: { name: string }) {
   const changes = useChanges();
   const { ask, failed, sheet } = changes;
   const agent = agents?.find((each) => each.name === name);
-  if (!agent) return <Page title={name} line={error ?? "Checking…"}>{error ? <DialogButton title="Try again" variant="soft" size="sm" onPress={again} /> : null}</Page>;
+  if (!agent) return <Page title={name} line={error ?? undefined}>{error ? <DialogButton title="Try again" variant="soft" size="sm" onPress={again} /> : <Skeleton words="Checking your computer…" />}</Page>;
   const mine = accounts.find((each) => each.name === name);
   const { tone, line } = standing(agent, mine, true);
   const run = agent.setup;
@@ -193,7 +195,8 @@ export function Agent({ name }: { name: string }) {
     }, "plain-text", agent.path ?? "");
   const models = (agent.models ?? []).filter((each) => !each.legacy);
   return (
-    <Page title={agent.label} line={error ?? line} actions={<DialogButton title="Check again" Icon={Reload} variant="soft" size="sm" onPress={again} />}>
+    // Its mark, name and how it stands in the pairing stills' card, Check again under them [D122].
+    <Page title={agent.label} line={error ?? undefined} hero={{ art: <ProviderMark mark={agent.mark} size={56} />, title: agent.label, live: <Live center tone={tone} words={line} /> }} actions={<DialogButton title="Check again" Icon={Reload} variant="soft" size="sm" onPress={again} />}>
       <Section>
         <Row label="Enabled" error={failed.enabled} below={<View style={look.line}><ProviderMark mark={agent.mark} /><StateDot tone={tone} /><Text style={st.rowLine}>{agent.label}</Text></View>}>
           <Toggle label={`Use ${agent.label}`} on={agent.enabled} onChange={(on) => ask("enabled", change(`Use ${agent.label}`, onOff(on), ["settings", "agent", name, on ? "on" : "off"]), again, showAgent(name, "enabled", on))} />
