@@ -72,7 +72,7 @@ export function VariantColumn({
   const shotUrl = pictureOf(variant);
   // A checked page that stopped loading since, in its frame or Retry's check [flow 18].
   const wontLoad = drawn(variant) && (load === "failed" || variant.live?.state === "failed");
-  const live = Boolean(variant.url && !shot && !wontLoad);
+  const live = Boolean(variant.url && !shot && !wontLoad && load !== "loading");
   let content: ReactNode;
   if (variant.state === "failed") {
     const error = variant.checked?.errors[0];

@@ -101,12 +101,12 @@ function LivePage({ owner, tab, url, zoom, active, visible, onLoad }: { owner: s
     openPage(owner, id, url, boundsOf(box.current)).catch(() => setFailed(true));
   }, [owner, id, url, active, page, failed]);
   useEffect(() => () => closeBrowserPage(id), [id]);
-  useEffect(() => onLoad(failed || page?.failed ? "failed" : !page?.ready || page.loading ? "loading" : null, page?.error), [failed, page?.failed, page?.ready, page?.loading, page?.error]);
   // Its worker rewrites its page at the same address (a fix, a round redrawn): never a cached copy [D57].
   // Hidden till that reload is done: a page loading paints white, a flash on the dark canvas. Later loads (Try's links,
   // a fix) show where they are.
   // did-finish-load, as the first load, cut short by the reload, says it stopped too.
   const [loaded, setLoaded] = useState(false);
+  useEffect(() => onLoad(failed || page?.failed ? "failed" : !loaded || page?.loading ? "loading" : null, page?.error), [failed, page?.failed, loaded, page?.loading, page?.error]);
   useEffect(() => {
     if (!page?.ready) return;
     const element = agentPage(id).element;
