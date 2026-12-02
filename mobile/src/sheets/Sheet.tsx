@@ -5,7 +5,6 @@
 // blur, as the desktop's [D109].
 import { BottomSheet, Group, Host, Mask, Rectangle, RNHostView, VStack } from "@expo/ui/swift-ui";
 import { foregroundStyle, frame, presentationBackground, presentationDetents, presentationDragIndicator } from "@expo/ui/swift-ui/modifiers";
-import { BlurView } from "expo-blur";
 import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -171,15 +170,6 @@ export function useReduceTransparency() {
   return on;
 }
 
-/**
- * The blur under a see-through surface, filling it; the surface's own fill is the tint (bg-material, bg-menu).
- * UIKit takes no radius (theme.css's --blur-material, --blur-popover): its thinnest dark material in full is the nearest.
- * With Reduce Transparency on, no blur: the popover both tints mix from, solid.
- */
-export function Blur() {
-  if (useReduceTransparency()) return <View style={[StyleSheet.absoluteFill, { backgroundColor: color.popover }]} />;
-  return <BlurView intensity={100} tint="systemUltraThinMaterialDark" style={StyleSheet.absoluteFill} />;
-}
 
 /** A menu's row, the desktop's DropdownMenuItem with its MenuRow: a 16 icon in grey, its title, a hint at its end. */
 export function MenuItem({ icon, title, hint, disabled, onPress }: { icon?: ReactNode; title: string; hint?: string; disabled?: boolean; onPress: () => void }) {
@@ -194,8 +184,6 @@ export function MenuItem({ icon, title, hint, disabled, onPress }: { icon?: Reac
 
 /** The desktop's DropdownMenuLabel, `variant="heading"`: plain grey words over a group. */
 export const MenuLabel = ({ children }: { children: string }) => <Text style={st.label}>{children}</Text>;
-/** The desktop's DropdownMenuSeparator. */
-export const MenuSeparator = () => <View style={st.separator} />;
 
 /** One row of the desktop's card (panel/source/rows.tsx Line): an icon in a 20 wide slot, its words, what ends them; a finger tall. */
 export function Line({ icon, end, onPress, label, children }: { icon?: ReactNode; end?: ReactNode; onPress?: () => void; label?: string; children: ReactNode }) {
@@ -233,15 +221,13 @@ export const st = StyleSheet.create({
   note: { fontSize: 13, color: color.mutedForeground },
   error: { fontSize: 13, color: color.destructive },
   link: { fontSize: 15, color: color.link },
-  backdrop: { backgroundColor: color.dialogBackdrop },
   menuIn: { paddingHorizontal: 12, paddingTop: 28, paddingBottom: 8 },
   item: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48, paddingHorizontal: 12, borderRadius: 12 },
   icon: { width: spacing.iconMd, alignItems: "center", justifyContent: "center" },
   itemText: { fontSize: 17, color: color.foreground, flex: 1 },
   hint: { fontSize: 13, color: color.mutedForeground, flexShrink: 1 },
   label: { fontSize: 13, color: color.mutedForeground, paddingVertical: 6, paddingHorizontal: 12 },
-  line: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: touch, paddingHorizontal: 12, borderRadius: 12 },
-  slot: { minWidth: space(5), alignItems: "center", justifyContent: "center" },
+  line: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: touch, paddingHorizontal: 16, borderRadius: 12 },
+  slot: { minWidth: 24, alignItems: "center", justifyContent: "center" },
   lineText: { fontSize: 17, color: color.foreground },
-  separator: { height: 1, marginHorizontal: space(1), marginVertical: space(1), backgroundColor: color.border },
 });

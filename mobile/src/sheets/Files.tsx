@@ -167,7 +167,6 @@ export function MacFiles({ id, path, onPath, onBack, onDone, stacked }: { id: st
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    setRead(null);
     // A sample screen's canned folder, else the Mac's.
     // Taken once: a later open, or one signed in again, asks afresh.
     const kept = path === "~" && warm && Date.now() - warm.at < WARM_MS ? warm.reply : null;
