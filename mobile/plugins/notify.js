@@ -82,7 +82,8 @@ module.exports = function withNotify(config) {
         IPHONEOS_DEPLOYMENT_TARGET: "16.4",
         MARKETING_VERSION: c.version,
         SWIFT_VERSION: "5.0",
-        TARGETED_DEVICE_FAMILY: '"1"',
+        // The app's own devices: an iPhone-only extension in an iPad app fails validation [D168].
+        TARGETED_DEVICE_FAMILY: c.ios.supportsTablet ? '"1,2"' : '"1"',
       });
     }
     project.addTargetAttribute("DevelopmentTeam", c.ios.appleTeamId, target);
