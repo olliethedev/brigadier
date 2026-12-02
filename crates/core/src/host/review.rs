@@ -19,25 +19,29 @@ impl Pr {
         ) else {
             return err(format!("{path} has no diff in #{number}'s Files changed."));
         };
-        let (repo, gh) = self.gh_repo(other)?;
-        let mut command = gh.command();
-        command.args([
-            "api",
-            "--hostname",
-            &repo.host,
-            "-H",
-            "Accept: application/vnd.github.raw",
-            &format!(
-                "repos/{}/contents/{}?ref={head}",
-                repo.path,
-                crate::adapters::encode(path)
-            ),
-        ]);
-        let out = setup::run(&mut command, GH_SECS).map_err(io::Error::other)?;
-        if !out.status.success() {
-            return err(failed(&out));
-        }
-        let after = String::from_utf8_lossy(&out.stdout).into_owned();
+        let after = if file.is_some_and(|f| f["status"] == "deleted") {
+            String::new()
+        } else {
+            let (repo, gh) = self.gh_repo(other)?;
+            let mut command = gh.command();
+            command.args([
+                "api",
+                "--hostname",
+                &repo.host,
+                "-H",
+                "Accept: application/vnd.github.raw",
+                &format!(
+                    "repos/{}/contents/{}?ref={head}",
+                    repo.path,
+                    crate::adapters::encode(path)
+                ),
+            ]);
+            let out = setup::run(&mut command, GH_SECS).map_err(io::Error::other)?;
+            if !out.status.success() {
+                return err(failed(&out));
+            }
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
         match unapply(&after, patch) {
             Some(before) => Ok(json!({"before": before, "after": after})),
             None => err(format!("{path} on {head} doesn't match its patch.")),

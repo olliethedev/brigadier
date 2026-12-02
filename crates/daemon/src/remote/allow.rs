@@ -457,7 +457,10 @@ fn run(
             _ => return Err(REFUSED),
         },
         // Update [D6]: the user's tap, as on the desktop's card; a session's own checkout only.
-        "source" if n == 3 && a(2)? == "update" => drop(cx.visible(a(1)?)?),
+        "source" if n == 3 && a(2)? == "update" => {
+            cx.visible(a(1)?)?;
+            *need = fresh::signed(&args);
+        }
         "start" | "side" | "fork" | "attach" | "source" | "set" | "command" | "projects"
         | "archive" | "rename" | "delete" | "chips" | "note" | "recover" => {
             super::rows::row(cx, &mut args, need, &mut slot)?
