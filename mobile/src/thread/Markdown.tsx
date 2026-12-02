@@ -13,7 +13,7 @@ import { RefWord } from "./Refs";
 import { Draft, MessageCard, MessageFrame, WritingCard } from "./ReplyCards";
 
 /** Shows an image a reply names by its path on the Mac; none where nothing can (the user's own bubble, a thought). */
-export const ViewImage = createContext<((path: string) => void) | null>(null);
+import { ViewImage } from "./view-image";
 const IMAGE = /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?|svg)$/i;
 /** The text a block's words take, whether they sit on the user's bubble, and where a fence still being written ends (-1: none). */
 const Look = createContext<{ base: TextStyle; bubble: boolean; openEnd: number; keep: string }>({ base: {}, bubble: false, openEnd: -1, keep: "" });

@@ -1,14 +1,17 @@
-// One item's row by its kind, after the desktop's components/thread/body.tsx and thread/rows.tsx.
+// One item's row by its kind, after the desktop's components/thread/body.tsx and thread/rows.tsx; with the group
+// line and a skill's steps, which draw rows in turn.
+import { View } from "react-native";
 import type { Item, Turn } from "../../../../app/shared/thread";
+import { type Group, running, type StepLine } from "../../../../app/shared/lines";
 import { ApprovalRow, QuestionRow } from "./asks";
 import { FileChangeItem } from "./file-change";
 import { AssistantMessage, PeerBubble, ThinkingLine, ThoughtRow, UserBubble } from "./message";
 import { ForkedLine, ImageRow, MockupRow, OvernightRow, PeerRow, StartedLine } from "./moments";
 import { ChangeLine, Compaction, NoticeItem, SwitchRow } from "./notices";
-import { UNKNOWN_STEP } from "../../../../app/shared/words";
-import { Box, Capped, Opening, StepIcon, Words } from "./parts";
+import { groupWords, ORDER, UNKNOWN_STEP } from "../../../../app/shared/words";
+import { Box, Capped, Opening, s, StepIcon, Toggle, useKept, Words } from "./parts";
 import { SubagentRow, TeamRow } from "./team";
-import { ShellRow, ToolItem } from "./tool";
+import { ShellRow, ToolRow } from "./tool";
 
 /**
  * One item's row. `step` marks one of an opened group's steps, a command saying its line alone [D95]; `actions`
@@ -76,4 +79,67 @@ function UnknownRow({ keep, raw }: { keep: string; raw: unknown }) {
       <Words verb={UNKNOWN_STEP} />
     </Opening>
   );
+}
+
+/**
+ * The group line for every run of steps [D697]. Live, it is one line saying what it does now: its running step, its
+ * thought, or Thinking while it is the running turn's latest run. Once the run ends, what its steps did [D755, D762].
+ */
+export function GroupLine({ item, turn, open, steps, live, members, onToggle }: { item: Group; turn: Turn | undefined; open: boolean; steps: Pick<StepLine, "id" | "item" | "turn" | "step">[]; live?: Item; members: readonly Item[]; onToggle: (id: string) => void }) {
+  const going = turn?.status === "running" || turn?.held === true;
+  const now = live?.kind === "reasoning" ? <ThinkingLine heading={live.heading} /> : live ? <Body item={live} turn={turn} step={false} /> : item.run && going ? <ThinkingLine /> : null;
+  const ended = members.filter((member) => !running(member) && !(member.kind === "reasoning" && member.streaming));
+  if (!now && !ended.length) return null;
+  const words = groupWords(ended);
+  const kind = ORDER.find((k) => item.steps.some((step) => step.kind === k));
+  return (
+    <View>
+      {now || (
+        <Toggle open={open} label={words} onPress={() => onToggle(item.id)}>
+          {/* Only MCP tools: the MCP glyph, as their own rows [D666]; only thoughts, the thought's. */}
+          <StepIcon kind={kind} icon={!kind ? "lightbulb" : kind === "other" && item.steps.every((step) => step.server) ? "server.rack" : undefined} />
+          <Words verb={words} />
+        </Toggle>
+      )}
+      {open && steps.length > 0 && (
+        <View style={s.steps}>
+          {steps.map((step) => (
+            <Body key={step.id} item={step.item} turn={step.turn} step={step.step} />
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
+type Tool = Extract<Item, { kind: "tool" }>;
+
+/** A tool item's row, its skill's own steps under it. */
+export function ToolItem({ item, turn, bare }: { item: Tool; turn: Turn | undefined; bare: boolean }) {
+  return (
+    <ToolRow
+      keep={item.id}
+      kind={item.step}
+      name={item.name}
+      input={item.input}
+      output={item.output}
+      progress={item.progress}
+      exitCode={item.exitCode}
+      line={item.command}
+      bare={bare}
+      server={item.server}
+      approval={item.approval}
+      steps={item.log?.length ? <SkillSteps id={item.id} log={item.log} counts={item.logSteps ?? []} turn={turn} /> : undefined}
+      description={item.description}
+    />
+  );
+}
+
+/** A skill's own steps under its row as one group: "Ran 16 commands", its running step in its place [D227]. */
+function SkillSteps({ id, log, counts, turn }: { id: string; log: Item[]; counts: Group["steps"]; turn: Turn | undefined }) {
+  const key = `${id}:steps`;
+  const [open, setOpen] = useKept(key);
+  const group: Group = { id: key, turnId: turn?.id ?? "", kind: "group", steps: counts, span: [0, 0] };
+  const ended = log.filter((step) => !running(step)).map((step) => ({ id: step.id, item: step, turn, step: true }));
+  return <GroupLine item={group} turn={turn} open={open} steps={ended} live={log.findLast(running)} members={log} onToggle={() => setOpen(!open)} />;
 }

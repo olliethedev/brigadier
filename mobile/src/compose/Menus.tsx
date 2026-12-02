@@ -9,7 +9,7 @@ import { request } from "../link";
 import { color, fontWeight, mono, opacity, space, touch } from "../theme";
 import { Glass } from "../Glass";
 import { thisMac } from "../../../app/shared/files";
-import { CommandSymbol, commandSymbol, KIND_SYMBOLS, MentionSymbol } from "./KindIcons";
+import { COMMAND_TONES, CommandSymbol, commandSymbol, KIND_SYMBOLS, MentionSymbol } from "./KindIcons";
 import { forMac } from "./state";
 import { COMPOSER_WORDS, KIND_HEADINGS, MENU_NOTES, NEW_SESSION_WORDS, OVERNIGHT_WORDS, TOOL_LINES } from "../../../app/shared/session/composer";
 import { store } from "../../../app/shared/store";
@@ -30,8 +30,6 @@ export const tools = () => TOOLS.filter((tool) => tool.id !== "computer" || isMa
 export const NEW_SESSION: Command = { id: "new-session", kind: "command", ...NEW_SESSION_WORDS, instant: false };
 export const OVERNIGHT: Command = { id: "overnight", kind: "command", ...OVERNIGHT_WORDS, instant: true };
 
-/** A command's colour by kind, for its icon and its chip's name (kind-icons.tsx COMMAND_TONES). */
-export const COMMAND_TONES = { command: color.link, tool: color.success, skill: color.ansiMagenta, mcp: color.ansiCyan, prompt: color.ansiCyan };
 /** A chip's colour in the text: a command's kind's; a note's orange; any other mention blue. */
 export const chipTone = (chip: { kind: string; type: string }) => (chip.kind === "command" ? COMMAND_TONES[chip.type as Command["kind"]] : chip.type === "note" ? color.warning : color.link);
 

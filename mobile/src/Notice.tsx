@@ -35,6 +35,7 @@ export const problems = (mac = isMac()): Record<Problem, { title: string; body: 
     updatePhone: { title: "Update Brigadier on this iPhone", body: `Your ${M} runs a newer Brigadier than this app. Install the latest build from TestFlight.` },
     updateMac: { title: `Update Brigadier on your ${M}`, body: `This app is newer than your ${M}'s Brigadier. Update Brigadier on your ${M}, then try again.` },
     lost: { title: "The connection was lost", body: "Try again in a moment." },
+    keychain: { title: `Can't read your saved ${M}s`, body: "The iPhone's Keychain didn't answer. Try again; if it keeps happening, restart the iPhone." },
     badQr: { title: "That isn't a Brigadier code", body: `Scan the code in Brigadier › Settings › Connections on your ${M}.` },
   };
 };

@@ -38,7 +38,7 @@ import { QueueCard } from "./Queue";
 import { ChipTile, type ComposerRow, Field, Link, type Named, named, NightSky, OnItsWay, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useLatest, Viewer } from "./parts";
 import { sendActions } from "./send";
 import { type Attachment, chipInto, forMac, type Picked, withWords, wordsInto } from "./state";
-import { sheet } from "../sheets/Sheets";
+import { sheet } from "../sheets/open";
 import { isMac } from "../pair/pair";
 import { macWord } from "../../../app/shared/files";
 

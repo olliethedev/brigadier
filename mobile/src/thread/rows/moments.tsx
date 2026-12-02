@@ -9,7 +9,7 @@ import { changeWords, type Item, MORNING_WORDS, morningOutcome, nextWords } from
 import { duration, FORKED_FROM, forkedAfter, forkedSource, hhmm, IMAGE_WORDS, STARTED_STATUS, startedStatus, startedWords, startError, startFailed, tooBigToCopy } from "../../../../app/shared/words";
 import { type MockupMoment, mockupName, mockupWords } from "../../../../app/shared/mockup";
 import { lists, thread } from "../../mac/mac";
-import { sheet } from "../../sheets/Sheets";
+import { sheet } from "../../sheets/open";
 import { DialogButton } from "../../Button";
 import { forMac, wordsInto } from "../../compose/state";
 import { color, fontWeight, radius, space, spacing, text } from "../../theme";

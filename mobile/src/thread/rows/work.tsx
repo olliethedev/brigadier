@@ -1,13 +1,11 @@
-// A turn's work header and its group lines, after the desktop's components/thread/work.tsx and body.tsx's GroupLine.
+// A turn's work header, after the desktop's components/thread/work.tsx.
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import type { Item, Turn, Work } from "../../../../app/shared/thread";
-import { groupWords, ORDER, workHeaderWords } from "../../../../app/shared/words";
-import { type Group, running, shutKey, type StepLine, workKey } from "../../../../app/shared/lines";
+import type { Turn, Work } from "../../../../app/shared/thread";
+import { workHeaderWords } from "../../../../app/shared/words";
+import { shutKey, workKey } from "../../../../app/shared/lines";
 import { color } from "../../theme";
-import { Body } from "./body";
-import { ThinkingLine } from "./message";
-import { Chevron, s, StepIcon, Toggle, Words } from "./parts";
+import { Chevron, s } from "./parts";
 
 /** Now, each second while `live`, as the desktop's useSecond. */
 export function useSecond(live: boolean) {
@@ -37,37 +35,6 @@ export function WorkHeader({ turn, work, open, onToggle }: { turn: Turn; work: W
       {words}
       <Chevron open={open} faint />
     </Pressable>
-  );
-}
-
-/**
- * The group line for every run of steps [D697]. Live, it is one line saying what it does now: its running step, its
- * thought, or Thinking while it is the running turn's latest run. Once the run ends, what its steps did [D755, D762].
- */
-export function GroupLine({ item, turn, open, steps, live, members, onToggle }: { item: Group; turn: Turn | undefined; open: boolean; steps: Pick<StepLine, "id" | "item" | "turn" | "step">[]; live?: Item; members: readonly Item[]; onToggle: (id: string) => void }) {
-  const going = turn?.status === "running" || turn?.held === true;
-  const now = live?.kind === "reasoning" ? <ThinkingLine heading={live.heading} /> : live ? <Body item={live} turn={turn} step={false} /> : item.run && going ? <ThinkingLine /> : null;
-  const ended = members.filter((member) => !running(member) && !(member.kind === "reasoning" && member.streaming));
-  if (!now && !ended.length) return null;
-  const words = groupWords(ended);
-  const kind = ORDER.find((k) => item.steps.some((step) => step.kind === k));
-  return (
-    <View>
-      {now || (
-        <Toggle open={open} label={words} onPress={() => onToggle(item.id)}>
-          {/* Only MCP tools: the MCP glyph, as their own rows [D666]; only thoughts, the thought's. */}
-          <StepIcon kind={kind} icon={!kind ? "lightbulb" : kind === "other" && item.steps.every((step) => step.server) ? "server.rack" : undefined} />
-          <Words verb={words} />
-        </Toggle>
-      )}
-      {open && steps.length > 0 && (
-        <View style={s.steps}>
-          {steps.map((step) => (
-            <Body key={step.id} item={step.item} turn={step.turn} step={step.step} />
-          ))}
-        </View>
-      )}
-    </View>
   );
 }
 

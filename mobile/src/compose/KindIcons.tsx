@@ -10,7 +10,9 @@ import { Terminal } from "../../../app/ui/src/icons/thread";
 import { TeamGlyph, WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { color, colorOf, spacing } from "../theme";
 import type { Command, Mention } from "./Menus";
-import { COMMAND_TONES } from "./Menus";
+
+/** A command's colour by kind, for its icon and its chip's name (kind-icons.tsx COMMAND_TONES). */
+export const COMMAND_TONES = { command: color.link, tool: color.success, skill: color.ansiMagenta, mcp: color.ansiCyan, prompt: color.ansiCyan };
 
 /** An agent's mark, from its adapter (an SVG, trusted, built in), drawn as the desktop's innerHTML does; without one, a terminal. */
 export function ProviderMark({ mark, size = spacing.iconMd }: { mark: string | null | undefined; size?: number }) {

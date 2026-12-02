@@ -15,7 +15,7 @@ import { Card } from "../../compose/parts";
 import { forMac, newId } from "../../compose/state";
 import { lists, thread } from "../../mac/mac";
 import { ReplyImages } from "../../powers/View";
-import { sheet } from "../../sheets/Sheets";
+import { sheet } from "../../sheets/open";
 import { color, radius, space, spacing, text } from "../../theme";
 import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";

@@ -9,7 +9,7 @@ import { forMac } from "../compose/state";
 import { macNow } from "../link";
 import { thread } from "../mac/mac";
 import { forgetImage, ThreadImage } from "../thread/Image";
-import { ViewImage } from "../thread/Markdown";
+import { ViewImage } from "../thread/view-image";
 import { color } from "../theme";
 import { refusal } from "./powers";
 import { absolute } from "../../../app/shared/files";

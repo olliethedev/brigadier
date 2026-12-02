@@ -14,7 +14,8 @@ import shell from "../../../app/shared/samples/shell.json";
 import tool from "../../../app/shared/samples/tool.json";
 import type { Item } from "../../../app/shared/thread";
 import { canned, forMac } from "../compose/state";
-import { sessionMenu, sheet } from "../sheets/Sheets";
+import { sessionMenu } from "../sheets/Sheets";
+import { sheet } from "../sheets/open";
 import { keepImage } from "../thread/Image";
 import { computers, lists, thread } from "./mac";
 

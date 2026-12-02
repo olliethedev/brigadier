@@ -2,16 +2,13 @@
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { PendingApproval } from "../../../../app/shared/cards";
-import type { Item, Progress, StepKind, Turn } from "../../../../app/shared/thread";
+import type { Item, Progress, StepKind } from "../../../../app/shared/thread";
 import { actionWords, shellEnding, toolObject, VERBS } from "../../../../app/shared/words";
-import { running, type Group } from "../../../../app/shared/lines";
+import { running } from "../../../../app/shared/lines";
 import { thread } from "../../mac/mac";
-import { sheet } from "../../sheets/Sheets";
+import { sheet } from "../../sheets/open";
 import { color, fontWeight, radius, space, spacing, text } from "../../theme";
 import { Box, Capped, ErrorLine, Line, Opening, s, StepIcon, SfIcon, useKept, Words } from "./parts";
-import { GroupLine } from "./work";
-
-type Tool = Extract<Item, { kind: "tool" }>;
 
 /** Inside the step it allowed: "Allowed by you", and the agent's reason when it gave one [D173]. */
 export function Allowed({ approval }: { approval: PendingApproval }) {
@@ -20,36 +17,6 @@ export function Allowed({ approval }: { approval: PendingApproval }) {
       Allowed by you{approval.reason ? <Text style={{ color: color.rowForeground }}> · {approval.reason}</Text> : null}
     </Text>
   );
-}
-
-/** A tool item's row, its skill's own steps under it. */
-export function ToolItem({ item, turn, bare }: { item: Tool; turn: Turn | undefined; bare: boolean }) {
-  return (
-    <ToolRow
-      keep={item.id}
-      kind={item.step}
-      name={item.name}
-      input={item.input}
-      output={item.output}
-      progress={item.progress}
-      exitCode={item.exitCode}
-      line={item.command}
-      bare={bare}
-      server={item.server}
-      approval={item.approval}
-      steps={item.log?.length ? <SkillSteps id={item.id} log={item.log} counts={item.logSteps ?? []} turn={turn} /> : undefined}
-      description={item.description}
-    />
-  );
-}
-
-/** A skill's own steps under its row as one group: "Ran 16 commands", its running step in its place [D227]. */
-function SkillSteps({ id, log, counts, turn }: { id: string; log: Item[]; counts: Group["steps"]; turn: Turn | undefined }) {
-  const key = `${id}:steps`;
-  const [open, setOpen] = useKept(key);
-  const group: Group = { id: key, turnId: turn?.id ?? "", kind: "group", steps: counts, span: [0, 0] };
-  const ended = log.filter((step) => !running(step)).map((step) => ({ id: step.id, item: step, turn, step: true }));
-  return <GroupLine item={group} turn={turn} open={open} steps={ended} live={log.findLast(running)} members={log} onToggle={() => setOpen(!open)} />;
 }
 
 /**

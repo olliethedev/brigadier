@@ -199,10 +199,12 @@ export default function App() {
 
   useEffect(() => {
     if (sample) return;
-    Link.macs().then((list) => {
+    // The saved Macs live in the Keychain: if it can't be read, say so rather than look unpaired.
+    const load = () => Link.macs().then((list) => {
       setMacs(list);
       setAt(home(list));
-    });
+    }, () => setAt({ at: "notice", problem: "keychain", retry: load }));
+    void load();
     // Joining Wi-Fi or leaving it: every computer signs in again, the direct path first, so the relay is used only
     // while it must be.
     const path = Link.addListener("path", () => {

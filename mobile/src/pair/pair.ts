@@ -7,7 +7,7 @@ import { register } from "../push";
 
 export type Problem =
   | "expired" | "reused" | "denied" | "unreachable" | "noOffer" | "wrongCode"
-  | "notPaired" | "updatePhone" | "updateMac" | "lost" | "badQr" | "localNetwork";
+  | "notPaired" | "updatePhone" | "updateMac" | "lost" | "badQr" | "localNetwork" | "keychain";
 
 /** What a Mac's QR holds: `https://brigadier.sh/p#v=1&m=…&s=…&a=…&e=…`, and `&r=<relay>&k=<key>&p=<until>.<sig>` while a relay carries it. */
 export type Offer = { mac: string; secret: string; addresses: string[]; expires: number; relay?: Pass };

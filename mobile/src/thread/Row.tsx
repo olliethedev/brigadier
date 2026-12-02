@@ -8,7 +8,8 @@ import { Body } from "./rows/body";
 import { AnswerMarks } from "./rows/message";
 import { ErrorState, s } from "./rows/parts";
 import { SetupRow } from "./rows/setup";
-import { GroupLine, WorkHeader } from "./rows/work";
+import { GroupLine } from "./rows/body";
+import { WorkHeader } from "./rows/work";
 
 // The first row 32 under the top; then an even 12 between rows [D84], and 32 over the user's message.
 const GAPS: Record<Gap, number> = { first: space(8), input: space(8), turn: space(3), part: space(3), step: space(1) };

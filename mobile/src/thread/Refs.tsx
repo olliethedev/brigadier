@@ -12,14 +12,15 @@ import { SIDEBAR_WORDS } from "../../../app/shared/words";
 import { PR_LOOK } from "../../../app/ui/src/icons";
 import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { CommandIcon } from "../compose/KindIcons";
-import { COMMAND_TONES, listedOf } from "../compose/Menus";
+import { COMMAND_TONES } from "../compose/KindIcons";
+import { listedOf } from "../compose/Menus";
 import { canned } from "../compose/state";
 import { ask } from "../link";
 import { lists, openThread, thread } from "../mac/mac";
-import { sheet } from "../sheets/Sheets";
+import { sheet } from "../sheets/open";
 import { color, colorOf } from "../theme";
 import { SfIcon } from "./rows/parts";
-import { ViewImage } from "./Markdown";
+import { ViewImage } from "./view-image";
 
 /** A `paths` hit as the phone gets it: no Mac path but an outside one's, which only power (e) lets it see (D81). */
 type Hit = { path: string; folder: boolean; image: boolean; outside?: boolean; opens?: boolean };

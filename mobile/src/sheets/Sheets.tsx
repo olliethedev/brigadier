@@ -6,9 +6,7 @@ import { useState, useSyncExternalStore } from "react";
 import { Alert, Dimensions } from "react-native";
 import type { Frame } from "../../../app/shared/client";
 import type { Draft } from "../../../app/shared/draft";
-import { store } from "../../../app/shared/store";
 import { failure } from "../../../app/shared/session/run";
-import type { Pr } from "../../../app/shared/rows";
 import { BranchAlt, Compare, Dock, EditPencil, Folder, Globe, Link, PullRequestOpen, StickyNote, Tasks } from "../../../app/ui/src/icons";
 import { TERMINAL_WORDS } from "../../../app/shared/terminal";
 import { forcePushWords } from "../../../app/shared/update";
@@ -20,9 +18,9 @@ import { Fork } from "../fork/Fork";
 import { thread } from "../mac/mac";
 import { macNow } from "../link";
 import { type Power, refusal, terminalArgs, terminalStart } from "../powers/powers";
-import { type Lost, lostRewinds, Rewind } from "../rewind/Rewind";
+import { lostRewinds, Rewind } from "../rewind/Rewind";
 import { Background } from "./Background";
-import { Changes, type File, FileSheet } from "./Changes";
+import { Changes, FileSheet } from "./Changes";
 import { Files } from "./Files";
 import { Mockup } from "./Mockup";
 import { Notes } from "./Notes";
@@ -34,25 +32,7 @@ import { ShellOutput } from "./Shell";
 import { Sources } from "./Sources";
 import { phoneSize, TerminalScreen, Terminals } from "./Terminal";
 
-type Open =
-  | { kind: "changes"; file?: File }
-  | { kind: "file"; path: string; shut?: boolean }
-  | { kind: "notes"; note?: string }
-  | { kind: "files"; file?: string; mac?: string }
-  | { kind: "background" | "plan" | "sites" }
-  | { kind: "site"; url: string }
-  | { kind: "shell"; cmd: string; command: string }
-  | { kind: "terminals" }
-  | { kind: "terminal"; tab: string; name: string; start?: string[] }
-  | { kind: "rewind"; cid: string; text: string; draft?: Draft | null; lost?: Lost }
-  | { kind: "fork" }
-  | { kind: "prs" | "pr-attach" | "pr-create" | "sources" }
-  | { kind: "pr"; pr: Pr }
-  | { kind: "pr-sign" | "pr-force"; power: Power }
-  | { kind: "mockup"; worker: string }
-  | { kind: "menu" | "rewinds" };
-/** The sheet open over session `id`'s thread. */
-export const sheet = store<(Open & { id: string }) | null>(null);
+import { type Open, sheet } from "./open";
 
 /** Create PR's `asked` again as a force push of the branch and remote a rebased refusal named, only while origin still has its lease. */
 function forcePower(asked: Power, reply: Frame): Power {

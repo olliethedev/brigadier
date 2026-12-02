@@ -186,16 +186,20 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Listed) =
         </Pressable>
       )}
       ListHeaderComponent={
-        // shortcut: plain words for All and each computer; the redesign draws them as its capsule tabs.
-        pcs.length > 1 ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.tabs}>
-            {[{ pk: "all", name: "All" }, ...pcs].map((each) => (
-              <Pressable key={each.pk} accessibilityRole="tab" accessibilityState={{ selected: pc === each.pk }} onPress={() => setPc(each.pk)} hitSlop={8}>
-                <Text style={[st.faint, pc === each.pk && { color: color.foreground }]}>{each.name}</Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-        ) : undefined
+        <>
+          {/* shortcut: plain words for All and each computer; the redesign draws them as its capsule tabs. */}
+          {pcs.length > 1 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.tabs}>
+              {[{ pk: "all", name: "All" }, ...pcs].map((each) => (
+                <Pressable key={each.pk} accessibilityRole="tab" accessibilityState={{ selected: pc === each.pk }} onPress={() => setPc(each.pk)} hitSlop={8}>
+                  <Text style={[st.faint, pc === each.pk && { color: color.foreground }]}>{each.name}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
+          {/* Rows of a lost stream stay but are inert: say why, under the title. */}
+          {!ready && rows.length ? <Text style={st.offline}>{CONNECTION_WORDS.connecting}</Text> : null}
+        </>
       }
       renderItem={({ item }) =>
         item.kind === "project" ? (
@@ -206,8 +210,6 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Listed) =
           <Text style={[st.empty, item.indent && st.indent, !item.indent && { color: color.quietForeground }]}>{item.words}</Text>
         )
       }
-      // Rows of a lost stream stay but are inert: say why, under the title.
-      ListHeaderComponent={!ready && rows.length ? <Text style={st.offline}>{CONNECTION_WORDS.connecting}</Text> : undefined}
       ListEmptyComponent={<Text style={st.empty}>{needle ? `No sessions match “${needle}”` : CONNECTION_WORDS.connecting}</Text>}
       // Room for the floating New chat.
       ListFooterComponent={<View style={{ height: 96 }} />}
