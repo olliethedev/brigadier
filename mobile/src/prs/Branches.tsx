@@ -62,7 +62,7 @@ export function Branches({ id, onChanged, onCompare }: { id: string; onChanged: 
       {!branches && !error ? <ActivityIndicator color={color.mutedForeground} /> : null}
       <Card>{branches?.filter((b) => b.name.toLowerCase().includes(filter.toLowerCase())).map((b) => <Line key={`${b.remote}:${b.name}`} icon={icon(BranchIcon)} onPress={off || b.name === truth?.branch ? undefined : () => void move("switch", b.name, ...(b.remote ? ["--remote"] : []))} end={<Text style={st.muted}>{b.name === truth?.branch ? "Current" : b.remote ? "Remote" : ""}</Text>}><Text style={st.lineText}>{b.name}</Text></Line>)}</Card>
       <Field label="New branch name" value={name} onChange={setName} disabled={off} />
-      <Select label="Create from" value={from} options={[{ value: "", label: "Current branch" }, ...(branches ?? []).map((b) => ({ value: b.name, label: b.name }))]} onChange={setFrom} disabled={off} />
+      <Select label="Create from" value={from} options={[{ value: "", label: "Current branch" }, ...[...new Set((branches ?? []).map((b) => b.name))].map((name) => ({ value: name, label: name }))]} onChange={setFrom} disabled={off} />
       <Action title="Create branch" disabled={off || !name.trim()} onPress={() => void move("create", name.trim(), ...(from ? ["--from", from] : []))} />
       <Action title="Compare with base" disabled={busy || !truth?.branch} onPress={() => void compare()} />
       <Action title="Refresh branches" disabled={busy} onPress={read} />

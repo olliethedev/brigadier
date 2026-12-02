@@ -76,7 +76,7 @@ function InboxBody({ pc, onChat }: { pc: string; onChat: (id: string, title: str
         if (!live || at !== serial.current) return;
         setBusy(false);
         if (!r.ok) return setError(failure(r));
-        setFound(Object.fromEntries(sections.map((s, i) => [s.value, r.found[i] ?? { prs: [] }])));
+        setFound(Object.fromEntries(sections.map((s, i) => [s.value, r.found?.[i] ?? { prs: [] }])));
       });
     }, words.trim() ? 350 : 0);
     return () => { live = false; clearTimeout(timer); };
@@ -90,9 +90,9 @@ function InboxBody({ pc, onChat }: { pc: string; onChat: (id: string, title: str
     if (at !== serial.current) return;
     setBusy(false);
     if (!r.ok) return setError(failure(r));
-    const next: Found = r.found[0];
-    if (next.error) return setError(next.error);
-    setFound((old) => ({ ...old, [section]: { ...next, prs: [...(old[section]?.prs ?? []), ...next.prs] } }));
+    const next: Found | undefined = r.found?.[0];
+    if (!next || next.error) return setError(next?.error ?? "Nothing more came back.");
+    setFound((old) => ({ ...old, [section]: { ...next, prs: [...(old[section]?.prs ?? []), ...(next.prs ?? [])] } }));
   };
   const seen = new Set<string>();
   const row = (pr: PrRow) => {
@@ -126,8 +126,8 @@ function InboxBody({ pc, onChat }: { pc: string; onChat: (id: string, title: str
     {sections.map((s, i) => <View key={s.value} style={{ gap: 12 }}>
       <Text style={st.heading}>{s.label}</Text>
       <ErrorLine error={found[s.value]?.error ?? null} xs />
-      <Card>{found[s.value]?.prs.map(row)}</Card>
-      {!busy && found[s.value]?.prs.length === 0 ? <Text style={st.muted}>No pull requests.</Text> : null}
+      <Card>{found[s.value]?.prs?.map(row)}</Card>
+      {!busy && found[s.value]?.prs?.length === 0 ? <Text style={st.muted}>No pull requests.</Text> : null}
       {found[s.value]?.next ? <Action title="Load more" disabled={busy} onPress={() => void more(s.value, queries[i])} /> : null}
     </View>)}
   </>;

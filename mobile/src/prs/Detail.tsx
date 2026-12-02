@@ -93,7 +93,7 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
     <ErrorLine error={error} xs />
     {!pr ? (!error && <ActivityIndicator color={color.mutedForeground} />) : <>
       <Text style={st.heading}>{pr.title}</Text>
-      <Text style={st.muted}>#{pr.number} · {STATE_WORDS[pr.state]} · {pr.openedBy} · {pr.branch} → {pr.base}</Text>
+      <Text style={st.muted}>#{pr.number} · {STATE_WORDS[pr.state] ?? pr.state} · {pr.openedBy} · {pr.branch} → {pr.base}</Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
         <Action title={reading ? "Checking…" : "Check again"} Icon={Reload} disabled={busy || reading} onPress={() => void read()} />
         <Action title={pinned ? "Unpin" : "Pin"} onPress={() => {

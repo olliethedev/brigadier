@@ -28,7 +28,8 @@ import { Line, Sheet, st } from "./Sheet";
 const stateOf = (pr: Pick<Pr, "state" | "draft">) => (pr.state === "open" && pr.draft ? "draft" : pr.state);
 
 function PrLine({ pr, onPress }: { pr: Pr; onPress: () => void }) {
-  const { Icon, tint } = PR_LOOK[stateOf(pr)];
+  // A state a newer Mac names draws as an open PR.
+  const { Icon, tint } = PR_LOOK[stateOf(pr)] ?? PR_LOOK.open;
   return (
     <Line icon={<Icon width={17} height={17} color={colorOf(tint.replace("text-", ""))} />} onPress={onPress} end={<Text style={st.muted}>{STATE_WORDS[stateOf(pr)]}</Text>}>
       <Text style={st.lineText} numberOfLines={2}>
@@ -155,7 +156,13 @@ export function CreatePr({ id, onClose, onAsk }: { id: string; onClose: () => vo
         </>
       }
     >
-      {at?.changed ? <Toggle label={PR_WORDS.commit} on={commit} onChange={setCommit} /> : null}
+      {at?.changed ? (
+        <Card>
+          <Line end={<Toggle label={PR_WORDS.commit} on={commit} onChange={setCommit} />}>
+            <Text style={st.lineText}>{PR_WORDS.commit}</Text>
+          </Line>
+        </Card>
+      ) : null}
       <Input label={PR_WORDS.titleField} value={title} onChange={setTitle} />
       <Input label={PR_WORDS.message} placeholder={PR_WORDS.messageHint} textStyle={{ minHeight: space(30) }} multiline value={message} onChange={setMessage} />
       <Text style={css.mono} numberOfLines={1}>{`${at?.repo ? `${at.repo} · ` : ""}${head} → ${at?.base ?? "-"}`}</Text>

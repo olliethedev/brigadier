@@ -13,7 +13,7 @@ import { ask, holdStream, request, send } from "../link";
 import { termHandlers } from "../mac/mac";
 import { refusal } from "../powers/powers";
 import { color, colorOf, fontWeight, mono, space } from "../theme";
-import { ErrorLine } from "../thread/rows/parts";
+import { ErrorLine, ErrorState } from "../thread/rows/parts";
 import { Dock } from "../../../app/ui/src/icons";
 import { chevron, Card, icon } from "./group";
 import { Line, Sheet, st as sheet } from "./Sheet";
@@ -43,14 +43,15 @@ export function Terminals({ id, onOpen, onClose }: { id: string; onOpen: (tab: T
   const { run } = forMac();
   const [tabs, setTabs] = useState<Tab[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
   const named = (n: number, of: number) => (of > 1 ? `${TERMINAL_WORDS.name} ${n + 1}` : TERMINAL_WORDS.name);
   useEffect(() => {
     void run(["tabs", id]).then((reply) => {
       if (!reply.ok) return setError(refusal(reply));
-      const ids = (reply.tabs as { id: string; kind: string }[]).filter((tab) => tab.kind === "terminal").map((tab) => tab.id);
+      const ids = ((Array.isArray(reply.tabs) ? reply.tabs : []) as { id: string; kind: string }[]).filter((tab) => tab.kind === "terminal").map((tab) => tab.id);
       setTabs(ids.map((tab, n) => ({ id: tab, name: named(n, ids.length) })));
     });
-  }, [id]);
+  }, [id, tries]);
   const add = () => onOpen({ id: `t-${newId()}`, name: named((tabs ?? []).length, (tabs ?? []).length + 1), fresh: true });
   return (
     <Sheet title={TERMINAL_WORDS.name} onClose={onClose} footer={error ? undefined : <DialogButton title={TERMINAL_WORDS.new} size="lg" disabled={!tabs} onPress={add} />}>
@@ -64,7 +65,7 @@ export function Terminals({ id, onOpen, onClose }: { id: string; onOpen: (tab: T
           ))}
         </Card>
       ) : null}
-      <ErrorLine error={error} />
+      {error ? <ErrorState summary={error} onRetry={() => (setError(null), setTries((n) => n + 1))} /> : null}
     </Sheet>
   );
 }
@@ -143,6 +144,8 @@ export function TerminalScreen({ id, tab, name, start, onClose, onClosed }: { id
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   // Its grant and watch are the open stream's: the stream doesn't move to a better way while it shows [D11].
   useEffect(() => holdStream(), []);
+  // The emulator and its buffers go with the sheet.
+  useEffect(() => () => xterm.current?.dispose(), []);
 
   useEffect(() => {
     const t = xterm.current!;

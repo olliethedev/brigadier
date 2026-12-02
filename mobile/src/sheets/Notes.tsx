@@ -20,6 +20,7 @@ import { AnswerRefs } from "../thread/Refs";
 import { color, fontWeight, opacity, radius, space, text, touch } from "../theme";
 import { Card, group, icon } from "./group";
 import { Line, MenuItem, MenuSheet, Sheet, st as sheet } from "./Sheet";
+import { ErrorState } from "../thread/rows/parts";
 
 /** Waits this long after typing before the search is asked, as the desktop's. */
 const SEARCH_AFTER_MS = 120;
@@ -70,6 +71,8 @@ export function Notes({ id, note: first, onChat, onOpen, onClose }: { id: string
 function NoteList({ id, onOpen }: { id: string; onOpen: (note: string) => void }) {
   const { run } = useNoteRun();
   const [notes, setNotes] = useState<Listed[] | null>(null);
+  // A refused read is said, with Try again, never taken for "No notes".
+  const [failed, setFailed] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [version, setVersion] = useState(0);
   const [menu, setMenu] = useState<Listed | null>(null);
@@ -77,7 +80,7 @@ function NoteList({ id, onOpen }: { id: string; onOpen: (note: string) => void }
   useEffect(() => {
     let live = true;
     const q = query.trim();
-    const timer = setTimeout(() => void run(["note", id, "list", ...(q ? ["--q", q] : [])]).then((reply) => live && setNotes(reply.ok ? reply.notes : [])), q ? SEARCH_AFTER_MS : 0);
+    const timer = setTimeout(() => void run(["note", id, "list", ...(q ? ["--q", q] : [])]).then((reply) => live && (reply.ok ? (setNotes(Array.isArray(reply.notes) ? reply.notes : []), setFailed(null)) : setFailed(failure(reply)))), q ? SEARCH_AFTER_MS : 0);
     return () => ((live = false), clearTimeout(timer));
   }, [id, query, version]);
   const act = (args: string[]) => void run(["note", id, ...args]).then((reply) => (reply.ok ? setVersion((n) => n + 1) : Alert.alert(failure(reply))));
@@ -101,7 +104,8 @@ function NoteList({ id, onOpen }: { id: string; onOpen: (note: string) => void }
           <Plus width={20} height={20} color={color.link} />
         </Pressable>
       </View>
-      {notes && !notes.length ? <Text style={group.empty}>{query ? NOTE_WORDS.noMatch : NOTE_WORDS.none}</Text> : null}
+      {failed ? <ErrorState summary={failed} onRetry={() => setVersion((n) => n + 1)} /> : null}
+      {notes && !notes.length && !failed ? <Text style={group.empty}>{query ? NOTE_WORDS.noMatch : NOTE_WORDS.none}</Text> : null}
       {notes?.length ? <Card>{notes.map((row) => {
         const { emoji } = splitHead(row.head);
         return (
@@ -161,7 +165,7 @@ function NotePage({ id, note, onBack, onChat }: { id: string; note: string; onBa
     });
     return () => void (live = false);
   }, [id, note]);
-  if (!read) return null;
+  if (!read) return <Text style={sheet.muted}>Reading…</Text>;
   if ("error" in read) return <Text accessibilityRole="alert" style={sheet.error}>{read.error}</Text>;
   const { emoji, title } = splitHead(read.head);
   const name = read.title || UNTITLED_NOTE;

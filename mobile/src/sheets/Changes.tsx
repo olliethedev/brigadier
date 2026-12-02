@@ -159,7 +159,8 @@ function FileView({ id, scope, review, file, onBack }: { id: string; scope: Scop
     const where = scope === "last" ? ["last", review.turn?.before ?? "", review.turn?.after ?? ""] : [scope];
     void run(["source", id, "review-file", ...where, file.path, ...(file.from ? [file.from] : [])]).then((reply) => {
       if (!reply.ok) return setError(failure(reply));
-      if (reply.contents.error) return setError(String(reply.contents.error));
+      // No contents (an odd answer) reads as a failed read, not "Loading…" for good.
+      if (!Array.isArray(reply.contents?.hunks) || reply.contents.error) return setError(String(reply.contents?.error ?? "nothing came back"));
       setContents(reply.contents);
     });
   }, []);
@@ -206,7 +207,7 @@ export function FileBody({ id, path, shut }: { id: string; path: string; shut?: 
     let live = true;
     const read = IMAGE_FILE.test(path)
       ? run(["attach", id, "view", path]).then((reply) => (reply.ok ? (forgetImage(id, reply.id), { image: String(reply.id) }) : { error: failure(reply) }))
-      : run(["source", id, "review-file", "uncommitted", path]).then((reply) => (!reply.ok ? { error: failure(reply) } : reply.contents.error ? { error: String(reply.contents.error) } : { code: String(reply.contents.after) }));
+      : run(["source", id, "review-file", "uncommitted", path]).then((reply) => (!reply.ok ? { error: failure(reply) } : !reply.contents || reply.contents.error ? { error: String(reply.contents?.error ?? "nothing came back") } : { code: String(reply.contents.after) }));
     void read.then((next) => live && setGot(next));
     return () => void (live = false);
   }, [id, path, shut]);

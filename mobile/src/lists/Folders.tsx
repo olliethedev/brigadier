@@ -35,6 +35,8 @@ export function Folders({ onClose, onPick, onStart, files = false, title = "Add 
   const [path, setPath] = useState(() => initial ?? (onPick ? "~" : usual(projects)));
   const [tries, setTries] = useState(0);
   const [read, setRead] = useState<Browsed | { error: string } | null>(null);
+  // The folder before stays shown while the next one is read, so a tap doesn't blank the sheet.
+  const [reading, setReading] = useState(true);
   const [mode, setMode] = useState<"folder" | "clone">("folder");
   const [repo, setRepo] = useState("");
   const [named, setNamed] = useState<string | null>(null);
@@ -44,10 +46,11 @@ export function Folders({ onClose, onPick, onStart, files = false, title = "Add 
   const [done, setDone] = useState<Made | null>(null);
   useEffect(() => {
     let live = true;
-    setRead(null);
+    setReading(true);
+    const got = (now: Browsed | { error: string }) => live && (setRead(now), setReading(false));
     void ask({ op: "browse", path }).then(
-      (reply) => live && setRead(reply.ok ? (reply as Browsed) : { error: refusal(reply) }),
-      () => live && setRead({ error: "The connection was lost." }),
+      (reply) => got(reply.ok ? (reply as Browsed) : { error: refusal(reply) }),
+      () => got({ error: "The connection was lost." }),
     );
     return () => void (live = false);
   }, [path, tries]);
@@ -119,7 +122,7 @@ export function Folders({ onClose, onPick, onStart, files = false, title = "Add 
       {/* A sheet over Settings: its page starts under its own bar, not a pushed one. */}
       <Pushed.Provider value={false}><View style={st.page}>
         <SheetBar title={title} onBack={ok?.up ? () => setPath(ok.up!) : undefined} onClose={onClose} />
-        <Page title={title} line={read === null ? "Reading…" : undefined}>
+        <Page title={title} line={reading ? "Reading…" : undefined}>
           {onPick ? null : <Segmented label="Add project from" value={mode} options={[{ value: "folder", label: "A folder" }, { value: "clone", label: "Clone a repository" }]} onChange={(next) => (setMode(next), setFailed(null))} />}
           {here && mode === "folder" ? (
             <Section title="This folder" aside={onPick || current ? undefined : "Add it as it is, or open one below."}>
