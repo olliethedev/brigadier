@@ -8,8 +8,8 @@ import { Skeleton, Spinning } from "../Loader";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { failure } from "../../../app/shared/session/run";
-import { branchSince, couldntReadDiff, NO_TURN_WORDS, plural, REVIEW_SCOPES, REVIEW_WORDS } from "../../../app/shared/words";
-import { Check, ChevronDown, ChevronLeft } from "../../../app/ui/src/icons";
+import { couldntReadDiff, NO_TURN_WORDS, plural, REVIEW_WORDS } from "../../../app/shared/words";
+import { Branch, ChevronLeft } from "../../../app/ui/src/icons";
 import { FileIcon } from "../../../app/ui/src/icons/file-types";
 import { forMac } from "../compose/state";
 import { baseName, IMAGE_FILE } from "../../../app/shared/files";
@@ -17,15 +17,14 @@ import { CodeBlock } from "../thread/Code";
 import { forgetImage, ThreadImage } from "../thread/Image";
 import { color, mono, opacity, touch } from "../theme";
 import { Diff } from "../prs/Diff";
-import { Card, group } from "./group";
-import { MenuSheet, Sheet, st as sheet } from "./Sheet";
+import { Card, chevron, group, icon, ListRow } from "./group";
+import { Sheet, st as sheet } from "./Sheet";
 import { Update } from "./Update";
 import { Branches } from "../prs/Branches";
 import { sheet as openSheet } from "./open";
 import { PrFiles } from "../prs/Files";
 import type { PrRow } from "../../../app/shared/pull-requests";
-import { Select } from "../kit";
-import { Action } from "../prs/parts";
+import { Segmented, Select } from "../kit";
 
 /** What Changes compares, as the desktop's Review: a night's only when Good morning opens it. */
 export type Scope = "last" | "uncommitted" | "branch" | `night:${number}-${number}`;
@@ -34,6 +33,8 @@ type Review = { files: File[]; insertions: number; deletions: number; base?: str
 type Hunk = { id: string; header: string };
 
 const SCOPES: Scope[] = ["last", "uncommitted", "branch"];
+/** Short enough for the switch's segments. */
+const SCOPE_LABELS = { last: "Last turn", uncommitted: "Uncommitted", branch: "Whole branch" };
 /** Last turn and a night: read between two captures. */
 const captured = (scope: Scope) => scope === "last" || scope.startsWith("night:");
 
@@ -49,14 +50,11 @@ export function Changes({ id, file: opened, scope: first, onClose }: { id: strin
   const [scope, setScope] = useState<Scope>(first ?? "last");
   const [review, setReview] = useState<Review | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [branch, setBranch] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   // The file it opens on, till a read has it or it is sought no further.
   const [target, setTarget] = useState(opened?.path ?? null);
-  const [picking, setPicking] = useState(false);
   // Bumped once Update ran: the review and an opened file are read again, the checkout may have moved.
   const [reads, setReads] = useState(0);
-  useEffect(() => void run(["source", id, "status"]).then((reply) => reply.ok && setBranch(reply.git?.head?.branch ?? null)), [id, reads]);
   // Its comments, as Rust has them now.
   useEffect(() => chips.load(id), [id]);
   useEffect(() => {
@@ -76,18 +74,18 @@ export function Changes({ id, file: opened, scope: first, onClose }: { id: strin
     });
     return () => void (live = false);
   }, [id, scope, reads]);
-  const label = (value: Scope) => (value === "branch" ? branchSince((scope === "branch" && review?.base) || null) : value.startsWith("night:") ? "Overnight" : REVIEW_SCOPES[value as keyof typeof REVIEW_SCOPES]);
+  const label = (value: Scope) => (value.startsWith("night:") ? "Overnight" : SCOPE_LABELS[value as keyof typeof SCOPE_LABELS]);
   const open = file && review;
-  const brief = review && !review.none && <Text style={group.heading}>{plural(review.files.length, "file")} · <Counts {...review} /></Text>;
+  const brief = review && !review.none && (
+    <View style={st.brief}>
+      <Text style={st.briefText}>{plural(review.files.length, "file")} changed</Text>
+      <Text style={st.briefText}><Counts {...review} /></Text>
+    </View>
+  );
   return (
     // One sheet throughout, its file's diff in place of the list: a sheet can't give way to another as it goes.
-    <Sheet title="Changes" description={branch ? `On ${branch}` : undefined} onClose={onClose}>
+    <Sheet title="Changes" onClose={onClose}>
       <Branches id={id} onChanged={() => setReads((n) => n + 1)} onCompare={(url) => openSheet.set({ id, kind: "site", url })} />
-      <Action title={prSource ? "Review this chat's changes" : "Review an open pull request"} onPress={() => {
-        setPrSource(!prSource);
-        setSourcePr(null);
-        if (!prSource) void run(["host", id, "search", "is:open"]).then((r) => r.ok ? (setPrs(r.found[0]?.prs ?? []), setError(r.found[0]?.error ?? null)) : setError(failure(r)));
-      }} />
       {prSource ? <>
         <Select label="Pull request" value={sourcePr?.ref ?? ""} options={[{ value: "", label: "Choose a pull request" }, ...prs.map((pr) => ({ value: pr.ref, label: `#${pr.number} ${pr.head} → ${pr.base}` }))]} onChange={(ref) => setSourcePr(prs.find((pr) => pr.ref === ref) ?? null)} />
         {sourcePr ? <PrFiles key={sourcePr.ref} id={id} target={sourcePr.ref} toAgent /> : <Text style={sheet.muted}>{prs.length ? "Choose a pull request to review its files." : "No open pull requests."}</Text>}
@@ -95,11 +93,14 @@ export function Changes({ id, file: opened, scope: first, onClose }: { id: strin
       </> : <>
       <Update id={id} onAsked={onClose} onUpdated={() => setReads((n) => n + 1)} />
       <View style={st.tab}>
-        <Pressable accessibilityRole="button" accessibilityState={{ expanded: open ? undefined : picking }} onPress={() => (open ? setFile(null) : setPicking(true))} style={({ pressed }) => [group.back, pressed && { opacity: opacity.dialogClose }]}>
-          {open ? <ChevronLeft width={17} height={17} color={color.link} /> : null}
-          <Text style={group.backText}>{open ? "All files" : label(scope)}</Text>
-          {open ? null : <ChevronDown width={13} height={13} color={color.link} />}
-        </Pressable>
+        {open ? (
+          <Pressable accessibilityRole="button" onPress={() => setFile(null)} style={({ pressed }) => [group.back, pressed && { opacity: opacity.dialogClose }]}>
+            <ChevronLeft width={17} height={17} color={color.link} />
+            <Text style={group.backText}>All files</Text>
+          </Pressable>
+        ) : (
+          <Segmented label="Compare" value={scope} options={(scope.startsWith("night:") ? [scope, ...SCOPES] : SCOPES).map((value) => ({ value, label: label(value) }))} onChange={setScope} />
+        )}
         {error ? <Text accessibilityRole="alert" style={st.error}>{error}</Text> : null}
         {open ? (
           <>
@@ -118,16 +119,13 @@ export function Changes({ id, file: opened, scope: first, onClose }: { id: strin
         )}
       </View>
       </>}
-      {picking ? (
-        <MenuSheet onClose={() => setPicking(false)}>
-          {(scope.startsWith("night:") ? [scope, ...SCOPES] : SCOPES).map((value) => (
-            <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: scope === value }} onPress={() => (setPicking(false), setScope(value))} style={({ pressed }) => [sheet.item, pressed && { backgroundColor: color.fill }]}>
-              <Text style={sheet.itemText} numberOfLines={1}>{label(value)}</Text>
-              {scope === value ? <Check width={17} height={17} color={color.link} /> : null}
-            </Pressable>
-          ))}
-        </MenuSheet>
-      ) : null}
+      <Card>
+        <ListRow icon={icon(Branch)} title={prSource ? "Review this chat's changes" : "Review a pull request"} line={prSource ? undefined : "Open ones on this repository"} end={chevron} onPress={() => {
+          setPrSource(!prSource);
+          setSourcePr(null);
+          if (!prSource) void run(["host", id, "search", "is:open"]).then((r) => r.ok ? (setPrs(r.found[0]?.prs ?? []), setError(r.found[0]?.error ?? null)) : setError(failure(r)));
+        }} />
+      </Card>
     </Sheet>
   );
 }
@@ -142,13 +140,18 @@ function Counts({ insertions, deletions }: { insertions: number; deletions: numb
   );
 }
 
-/** A file's header, as FileSection's: its icon, path and counts; the click opens or folds its diff. A row of iOS's list. */
+/** A file's header, as FileSection's: its icon, its name over its folder, its counts; the click opens or folds its diff. A row of iOS's list. */
 function FileHeader({ file, open, onPress }: { file: File; open: boolean; onPress: () => void }) {
+  const folder = file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/")) : "";
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={onPress} style={({ pressed }) => [st.file, pressed && { backgroundColor: color.fill }]}>
       <FileIcon name={file.path} />
-      <Text style={st.path} numberOfLines={1}>{file.from ? `${file.from} → ${file.path}` : file.path}</Text>
+      <View style={st.words}>
+        <Text style={st.path} numberOfLines={1}>{file.from ? `${baseName(file.from)} → ${baseName(file.path)}` : baseName(file.path)}</Text>
+        {folder ? <Text style={st.folder} numberOfLines={1} ellipsizeMode="head">{folder}</Text> : null}
+      </View>
       <Text style={group.detail}>{file.binary ? REVIEW_WORDS.binary : <Counts {...file} />}</Text>
+      {open ? null : chevron}
     </Pressable>
   );
 }
@@ -229,6 +232,10 @@ const st = StyleSheet.create({
   // Its size from where it sits: the brief's 13, a row's 15.
   counts: { fontFamily: mono, fontVariant: ["tabular-nums"], flexShrink: 0 },
   file: { flexDirection: "row", alignItems: "center", minHeight: touch, gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
-  path: { fontSize: 17, color: color.foreground, flexShrink: 1, flexGrow: 1 },
+  words: { flex: 1, minWidth: 0, gap: 2 },
+  path: { fontSize: 17, color: color.foreground },
+  folder: { fontSize: 13, color: color.mutedForeground },
+  brief: { flexDirection: "row", justifyContent: "space-between", gap: 12, paddingHorizontal: 4, marginBottom: -8 },
+  briefText: { fontSize: 13, color: color.quietForeground },
   muted: { fontSize: 15, color: color.mutedForeground },
 });
