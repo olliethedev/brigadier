@@ -20,19 +20,19 @@ import { flagOf, type Going, loggedWhy, startOutcome, UNCONFIRMED } from "../../
 import { HOME_DRAFT } from "../../../app/shared/session/draft";
 import { sessionId } from "../../../app/shared/session/side";
 import { signed } from "../act/act";
-import { streamNow } from "../link";
+import { macNow, streamNow } from "../link";
 import { ArrowUp, Bolt, Branch, Folder } from "../../../app/ui/src/icons";
 import { Glass } from "../Glass";
 import { BrigadierMark } from "../../../app/ui/src/onboarding/mark";
 import { ProviderMark } from "../compose/KindIcons";
-import { COMPOSER_WORDS, effortLabel, type PermissionLevel } from "../../../app/shared/session/composer";
+import { COMPOSER_WORDS, effortLabel, type PermissionLevel, waitingFor } from "../../../app/shared/session/composer";
 import { PlusButton, PlusSheet } from "../compose/Plus";
 import { useLevel } from "../powers/Level";
 import { HOME_WORDS } from "../../../app/shared/words";
 import { Link, lostReply, MicButton, st as cs, Tile } from "../compose/parts";
 import { filled, Pill } from "../compose/Pill";
-import { canned, forMac, newId, pasteClipboard, type Picked } from "../compose/state";
-import { lists } from "../mac/mac";
+import { canned, forMac, newId, pasteClipboard, type Picked, startDelivery } from "../compose/state";
+import { computers, lists } from "../mac/mac";
 import { color, fontWeight, opacity, space, spacing, text, touch, tracking } from "../theme";
 
 /**
@@ -48,6 +48,57 @@ function phoneOp({ op, draft, rev }: Going): string[] {
   }
   return [...out, "--draft", JSON.stringify({ parts: draft.parts, attachmentIds: draft.attachmentIds }), ...(typeof rev === "number" ? ["--draft-rev", String(rev)] : [])];
 }
+
+const textOf = (op: readonly string[]) => flagOf(op, "--text") ?? "";
+const titleOf = (op: readonly string[]) => textOf(op).split("\n")[0]!.slice(0, 80);
+type Landed = { id: string; title: string; error: string };
+/** What a start's page shows of its reply, while it's open: else its session's row in the list says how it went. */
+type Shown = { setError: (error: string | null) => void; setLanded: (landed: Landed) => void; onStarted: (id: string, title: string) => void };
+const landers = new Map<string, Shown>();
+/** A start's reply, read by its outcome as the desktop's `land`, never by the session merely existing; `key`, its draft's. */
+function landStart(key: string, { entry, fresh }: { entry: Going; fresh: boolean }, reply: Record<string, any> | null, shown?: Shown) {
+  const { run, drafts, uncertain } = forMac();
+  const { cid, op } = entry;
+  // Not sent (not signed), or refused before it ran (not from the phone, turned off).
+  const ran = reply && (reply.ok || reply.given_back || reply.went || reply.result !== undefined || "logged" in reply || reply.unsettled || reply.session || reply.left || reply.error === "closed");
+  if (!ran) {
+    if (reply) shown?.setError(failure(reply));
+    // Just from the field: its words go back there, above what's typed since.
+    if (fresh) drafts.takeBack(run, key, { cid, ...entry.draft });
+    else if (reply) uncertain.markGoing(key, cid, { stuck: failure(reply) });
+    return;
+  }
+  shown?.setError(null);
+  // The link closed before the Mac answered: the phone can't ask again by itself (each start is signed), so it says so.
+  if (lostReply(reply)) return uncertain.markGoing(key, cid, { stuck: `The connection to your computer ended before it answered, so it may have started.`, booked: entry.booked || reply.unsettled === true || !!reply.session, reached: entry.reached, left: reply.left === true });
+  switch (startOutcome(reply)) {
+    case "back":
+      // Its session is gone, Rust says: its words are this draft's again, above what's typed, once whichever way they come.
+      if (reply.again || !Array.isArray(reply.parts)) {
+        uncertain.forget(key, cid);
+        drafts.resyncDraft(run, key);
+      } else drafts.takeBack(run, key, { cid: reply.cid ?? cid, parts: reply.parts, attachmentIds: reply.attachmentIds ?? [], error: reply.ok ? undefined : failure(reply), typed: reply.typed });
+      // A Discard's give-back is no refusal: nothing to say then.
+      return shown?.setError(reply.message || reply.error ? failure(reply) : null);
+    case "went":
+    case "delivered":
+      uncertain.forget(key, cid);
+      return shown?.onStarted(op[1]!, titleOf(op));
+    // In its session's log, its agent not confirming it: the session shows how it went.
+    case "logged":
+      uncertain.forget(key, cid);
+      return shown?.setLanded({ id: op[1]!, title: titleOf(op), error: loggedWhy(reply) });
+  }
+  uncertain.markGoing(key, cid, { stuck: failure(reply), booked: entry.booked || reply.unsettled === true || !!reply.session, reached: reply.unsettled === true, left: reply.left === true });
+}
+
+// Home's new chats sent with no connection go as Try again sends one, signed on the computer in front: one for another
+// waits for its turn there [D98].
+startDelivery.start = async (pk, key, entry) => {
+  if (pk !== macNow()) return;
+  forMac(pk).uncertain.markGoing(key, entry.cid, { offline: undefined });
+  landStart(key, { entry, fresh: false }, await signed(phoneOp(entry)), landers.get(key));
+};
 
 /** A `models --project` group: the agent's levels, the one a new session there starts on, and whether it's held. */
 type LevelGroup = ModelGroup & { levels?: PermissionLevel[]; level?: PermissionLevel | null; held?: boolean };
@@ -95,6 +146,8 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   const [asking, setAsking] = useState<{ entry: Going; fresh: boolean } | null>(null);
   const go = (asked: { entry: Going; fresh: boolean }) => {
     setAsking(asked);
+    // Sent now, it's no longer the one waiting for its computer.
+    uncertain.markGoing(key, asked.entry.cid, { offline: undefined });
     void signed(asked.entry.op).then((reply) => land(asked, reply));
   };
   // Starts on their way or unsettled, kept per Mac under this draft's key as the desktop keeps them (uncertain.ts),
@@ -216,49 +269,21 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
     const cid = newId();
     const op = ["start", sessionId(), ...place, "--cid", cid, "--draft", JSON.stringify(draft), "--draft-rev", String(rev), "--text", message, ...(withFiles ? ["--parts", JSON.stringify(draft)] : []), "--backend", choice.provider, "--model", choice.model, ...(choice.effort ? ["--effort", choice.effort] : []), ...(choice.fast ? ["--fast"] : []), ...(!project ? [] : workIn === "local" ? ["--local"] : workIn === "existing" ? ["--local", "--cwd", worktree!] : base ? ["--base", base] : []), ...(agent && !agent.held && shownLevel !== agent.level ? ["--level", shownLevel] : []), ...(overnight ? ["--overnight"] : [])];
     // Kept before the field empties, so a give-back by any way takes this copy once, and nothing typed since.
-    const entry = uncertain.keepGoing(key, { cid, kind: "start", op, draft, rev, at: Date.now() });
+    // With no connection it waits, kept, and goes in turn once the computer is back [D98].
+    const entry = uncertain.keepGoing(key, { cid, kind: "start", op, draft, rev, at: Date.now(), ...(connected ? {} : { offline: true, reached: false }) });
     put("", NO_FILES);
     fileStore.sent(HOME_DRAFT, sentFiles);
     drafts.keepDraft(run, key, EMPTY_DRAFT);
-    go({ entry, fresh: true });
+    if (connected) go({ entry, fresh: true });
   };
-  const textOf = (op: readonly string[]) => flagOf(op, "--text") ?? "";
-  const titleOf = (op: readonly string[]) => textOf(op).split("\n")[0]!.slice(0, 80);
-  /** The start's reply, read by its outcome as the desktop's `land`, never by the session merely existing. */
-  const land = ({ entry, fresh }: { entry: Going; fresh: boolean }, reply: Record<string, any> | null) => {
+  const page: Shown = { setError, setLanded, onStarted };
+  useEffect(() => {
+    landers.set(key, page);
+    return () => void landers.delete(key);
+  });
+  const land = (asked: { entry: Going; fresh: boolean }, reply: Record<string, any> | null) => {
     setAsking(null);
-    const { cid, op } = entry;
-    // Not sent (not signed), or refused before it ran (not from the phone, turned off).
-    const ran = reply && (reply.ok || reply.given_back || reply.went || reply.result !== undefined || "logged" in reply || reply.unsettled || reply.session || reply.left || reply.error === "closed");
-    if (!ran) {
-      if (reply) setError(failure(reply));
-      // Just from the field: its words go back there, above what's typed since.
-      if (fresh) drafts.takeBack(run, key, { cid, ...entry.draft });
-      else if (reply) uncertain.markGoing(key, cid, { stuck: failure(reply) });
-      return;
-    }
-    setError(null);
-    // The link closed before the Mac answered: the phone can't ask again by itself (each start is signed), so it says so.
-    if (lostReply(reply)) return uncertain.markGoing(key, cid, { stuck: `The connection to your computer ended before it answered, so it may have started.`, booked: entry.booked || reply.unsettled === true || !!reply.session, reached: entry.reached, left: reply.left === true });
-    switch (startOutcome(reply)) {
-      case "back":
-        // Its session is gone, Rust says: its words are this draft's again, above what's typed, once whichever way they come.
-        if (reply.again || !Array.isArray(reply.parts)) {
-          uncertain.forget(key, cid);
-          drafts.resyncDraft(run, key);
-        } else drafts.takeBack(run, key, { cid: reply.cid ?? cid, parts: reply.parts, attachmentIds: reply.attachmentIds ?? [], error: reply.ok ? undefined : failure(reply), typed: reply.typed });
-        // A Discard's give-back is no refusal: nothing to say then.
-        return setError(reply.message || reply.error ? failure(reply) : null);
-      case "went":
-      case "delivered":
-        uncertain.forget(key, cid);
-        return onStarted(op[1]!, titleOf(op));
-      // In its session's log, its agent not confirming it: the session shows how it went.
-      case "logged":
-        uncertain.forget(key, cid);
-        return setLanded({ id: op[1]!, title: titleOf(op), error: loggedWhy(reply) });
-    }
-    uncertain.markGoing(key, cid, { stuck: failure(reply), booked: entry.booked || reply.unsettled === true || !!reply.session, reached: reply.unsettled === true, left: reply.left === true });
+    landStart(key, asked, reply, page);
   };
   /** Discard: Rust takes the start back (`drop`), its words into this draft; one it never had comes back from here. */
   const discard = (entry: Going) => {
@@ -277,7 +302,8 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   const blank = words.trim() === "" && files.ids.length + files.chips.length + home.tiles.length === 0;
   // Why Start waits, in the desktop's words for its Send.
   const uploading = home.tiles.some((each) => home.all.get(each)?.state !== "ready" && home.all.get(each)?.state !== "failed");
-  const waits = !connected ? COMPOSER_WORDS.reconnecting : groups && !choice ? HOME_WORDS.pickModel : uploading ? COMPOSER_WORDS.uploading : project && workIn === "existing" && !worktree ? "Pick a worktree first" : undefined;
+  // With no connection a chat starts from what the phone holds: a project's new or existing worktree needs the computer's branches.
+  const waits = !connected && project && workIn !== "local" ? COMPOSER_WORDS.reconnecting : groups && !choice ? HOME_WORDS.pickModel : uploading ? COMPOSER_WORDS.uploading : project && workIn === "existing" && !worktree ? "Pick a worktree first" : undefined;
   const off = blank || !choice || waits !== undefined;
   const branch = workIn === "local" ? (repo?.current ?? "No branch") : workIn === "existing" ? (others.find((each) => each.path === worktree)?.branch ?? "Pick a worktree") : (base ?? repo?.current ?? HOME_WORDS.pickBranch);
   const model = choice && found(choice);
@@ -308,10 +334,11 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
           <View key={entry.cid} style={cs.going}>
             <Text style={cs.goingText} numberOfLines={2}>{textOf(entry.op) || plainText(entry.draft.parts)}</Text>
             {/* None held here is on its way: one kept with no answer (a relaunch mid-way) couldn't be confirmed. */}
-            <Text style={cs.error}>{entry.stuck ?? UNCONFIRMED}</Text>
+            {entry.offline ? <Text style={cs.muted}>{waitingFor(computers.get()[macNow()]?.name ?? "")}</Text> : <Text style={cs.error}>{entry.stuck ?? UNCONFIRMED}</Text>}
             <View style={cs.actions}>
               {!entry.left && <Link title="Try again" disabled={busy.has(entry.cid) || !connected || !!asking} onPress={() => go({ entry: { ...entry, op: phoneOp(entry) }, fresh: false })} />}
-              <Link title="Discard" disabled={busy.has(entry.cid) || !connected || !!asking} onPress={() => discard(entry)} />
+              {/* One no computer has heard of comes back into the field from here. */}
+              <Link title="Discard" disabled={busy.has(entry.cid) || (!connected && !entry.offline) || !!asking} onPress={() => (entry.offline && !connected ? drafts.takeBack(run, key, { cid: entry.cid, ...entry.draft }) : discard(entry))} />
             </View>
           </View>
         ))}

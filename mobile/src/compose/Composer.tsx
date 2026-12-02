@@ -333,8 +333,9 @@ export function Composer({ id }: { id: string }) {
   const steers = state === "send" && !shell && (toWorker !== null || (running && canSteer));
   const hold = () => (steers ? (tap(), submit(true)) : press());
   const verb = running && !blank ? (follow === "steer" ? W.steer : W.queue) : W.send;
-  // Why Send waits, in the desktop's words: offline it says so, as it does.
-  const held = connected ? undefined : W.reconnecting;
+  // Why Send waits, in the desktop's words: offline it says so, as it does, but for a message to this session, which is
+  // kept and delivered in turn once its computer is back [D98].
+  const held = connected || (!shell && !toWorker && !to) ? undefined : W.reconnecting;
   const gone = toGone ? `${to.name} is no longer on your computer` : undefined;
   const blocked = held ?? waits ?? gone ?? (toSending ? sendTo(toWorker?.name ?? "the worker") : undefined);
   const runs = state === "send" && shell;

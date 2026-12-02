@@ -9,9 +9,10 @@ import { draftState } from "../../../app/shared/session/draft";
 import { modelState } from "../../../app/shared/session/model";
 import type { Runner } from "../../../app/shared/session/run";
 import { sendState } from "../../../app/shared/session/sent";
-import { uncertainState } from "../../../app/shared/session/uncertain";
+import { type Going, uncertainState } from "../../../app/shared/session/uncertain";
 import { store } from "../../../app/shared/store";
 import { linkOf, macNow, streamNow } from "../link";
+import { computers } from "../mac/mac";
 import { keepImage } from "../thread/Image";
 
 // What the shared logic takes from a browser: an id maker (its store, src/kv.ts).
@@ -51,7 +52,8 @@ const askOn = (pk: string): Runner => (args) =>
     try {
       linkOf(pk).request({ op: "run", args }, (reply) => done(reply.error === "closed" && !reply.message ? closed : reply), boundOf(args));
     } catch {
-      done(closed);
+      // Not connected: no host was asked, so a message waits to be delivered [D98].
+      done({ ...closed, offline: true });
     }
   });
 
@@ -295,6 +297,20 @@ export function forMac(pk = macNow()) {
   if (!macs.has(pk)) macs.set(pk, macState(pk));
   return macs.get(pk)!;
 }
+
+/** Home's new chats sent with no connection, each signed and landed as start/Start.tsx does: set by it. */
+export const startDelivery: { start: (pk: string, key: string, entry: Going) => Promise<void> } = { start: async () => {} };
+// Each computer back: what was sent to it with no connection goes, in the order it was typed [D98].
+const live = new Set<string>();
+computers.subscribe(() => {
+  const all = computers.get();
+  for (const pk of live) if (!all[pk]?.ready) live.delete(pk);
+  for (const pk of Object.keys(all).filter((each) => all[each]!.ready && !live.has(each))) {
+    live.add(pk);
+    const { sends, run } = forMac(pk);
+    void sends.deliver(run, (key, entry) => startDelivery.start(pk, key, entry));
+  }
+});
 
 /**
  * The + menu's Paste: the clipboard's image, else its text, as a paste into session `owner`'s composer (`paste` above).

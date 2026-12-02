@@ -116,13 +116,14 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
   };
   /** Sends the field as it is now; `chosen`, the paused queue's answer, read again from the field when it comes. */
   const submit = (other: boolean, chosen?: "now" | "queue"): void => {
-    if (!connected) return;
     const parts = partsNow();
     const sent = waitingChips.of(id);
     const tiles = readyNow();
     // A `!` line runs on the Mac's shell, through the queue: signed, the field kept till the Mac has it.
     // A worker's is a message, as on the desktop.
     const line = worker || toWorker ? null : shellLine(parts);
+    // With no connection only a message to this session goes, sent at once on delivery: Rust queues it if a turn runs [D98].
+    if (!connected && (line !== null || toWorker || to || parts.some((part) => isWide(part) || isNew(part)))) return;
     if (line !== null) {
       if (!line) return;
       if (line.startsWith("--")) return setPowerError("A command can't start with --");
@@ -168,7 +169,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     if (message.startsWith("--")) return setError("A message can't start with --");
     const draft = body(parts, tiles, sent);
     // Queue or Steer is the Mac's setting, as its composer takes it [D188]. A paused worker's waits till Resume [D3041].
-    const mode = chosen ?? (row?.worker?.kind === "paused" ? "queue" : sendMode(running || commands, followUp.get(), other, canSteer && running));
+    const mode = chosen ?? (!connected ? "now" : row?.worker?.kind === "paused" ? "queue" : sendMode(running || commands, followUp.get(), other, canSteer && running));
     if (!chosen && mode === "now" && paused && items.length > 0) {
       const words = pausedWords(items.length);
       return Alert.alert(words.title, words.body, [

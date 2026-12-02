@@ -132,12 +132,13 @@ export function ProjectRow({ project, open, dot, onToggle, onNew, menu }: { proj
 /**
  * A session on one line, the desktop's SessionRowItem: with `badged` (the dock's) its project's badge first; its title and
  * its mark; under its project, at the name's x. A search's hit has its message under the title. `mac`, the Mac its list
- * came from; none, a stale list's, it is inert.
+ * came from; none, a stale list's, its actions wait.
  */
 export function SessionRow({ row, badged, project, computer, indent, snippet, mac, onOpen, opens, picking, onSelect }: { row: Listed; badged?: boolean; project?: Project; computer?: string; indent: boolean; snippet?: string; mac?: string; onOpen: (row: Listed) => void; opens: Opens; picking?: { on: boolean; toggle: () => void }; onSelect: () => void }) {
   // Selecting, a tap picks a live row; an archived one isn't picked.
   const pickable = picking && mac !== undefined && !closed(row);
-  const onPress = mac === undefined || (picking && !pickable) ? undefined : picking ? picking.toggle : () => onOpen(row);
+  // A stale list's row still opens, on what the phone kept, to write into it meanwhile [D98]; its actions wait [D99].
+  const onPress = picking ? (pickable ? picking.toggle : undefined) : () => onOpen(row);
   // VoiceOver's Actions opens them from the bottom: iOS's context menu is the RN row's host's, out of VoiceOver's reach.
   const onActions = mac === undefined ? undefined : () => rowMenu(row, mac, opens);
   const title = row.title || SIDEBAR_WORDS.untitled;

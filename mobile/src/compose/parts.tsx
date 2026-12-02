@@ -8,7 +8,9 @@ import { XCircle } from "../../../app/ui/src/landing/icons";
 import { Mic } from "../../../app/ui/src/icons/browser";
 import { absolute } from "../../../app/shared/files";
 import type { Going } from "../../../app/shared/session/uncertain";
-import { baseName, COMPOSER_WORDS, failedWords, kindOf } from "../../../app/shared/session/composer";
+import { baseName, COMPOSER_WORDS, failedWords, kindOf, waitingFor } from "../../../app/shared/session/composer";
+import { macNow } from "../link";
+import { computers } from "../mac/mac";
 import { color, spacing, radius, text, shadow, opacity, mono, night, touch } from "../theme";
 import { usePulse } from "./motion";
 import { chipTone, NEW_SESSION } from "./Menus";
@@ -226,7 +228,8 @@ export function OnItsWay({ id, entry }: { id: string; entry: Going }) {
   return (
     <View style={st.going}>
       <Text style={st.goingText} numberOfLines={3}>{entry.op[2] ?? plainText(entry.draft.parts)}</Text>
-      <Text style={failed ? st.error : st.muted}>{failed ? failedWords(maybe, failed) : "Sending…"}</Text>
+      {/* One sent with no connection waits for its computer, delivered by itself [D98]. */}
+      <Text style={failed && !entry.offline ? st.error : st.muted}>{entry.offline ? waitingFor(computers.get()[macNow()]?.name ?? "") : failed ? failedWords(maybe, failed) : "Sending…"}</Text>
       {failed ? (
         <View style={st.actions}>
           {entry.op.length > 0 ? <Link title="Try again" onPress={() => void sending.again(run, id, entry)} /> : null}
