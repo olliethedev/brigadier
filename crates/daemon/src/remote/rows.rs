@@ -204,6 +204,10 @@ pub(super) fn row(
     match a(0)? {
         // Start in a project, or a chat of its own (start.rs).
         "start" => super::start::start(cx, args, need, slot)?,
+        "recover" if n == 2 => {
+            cx.visible(a(1)?)?;
+            *need = fresh::signed(args);
+        }
         // Send as a new session; the replay form only on the user's tap. No slot: no files.
         "side" => {
             cx.visible(a(1)?)?;

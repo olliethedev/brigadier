@@ -17,12 +17,16 @@ use std::path::Path;
 
 /// The keys of `settings KEY VALUE` a phone may set: not what the last notice did (the Mac's own
 /// record), nor the thread's layout (the Mac's window), nor computer use (`computer on|off`).
-const KEYS: [&str; 13] = [
+const KEYS: [&str; 17] = [
     "follow_up",
     "default_level",
     "notify_finished",
     "notify_needs_you",
     "sound",
+    "notice_sound",
+    "commit_style",
+    "pr_style",
+    "omit_ai_coauthors",
     "workers",
     "memory",
     "awake_lid",
@@ -42,10 +46,15 @@ pub(super) fn ours(args: &[String]) -> bool {
             | Some("plugins" | "routing" | "profile" | "storage" | "computer")
     );
     // A project's own settings; its branches and adding one are `rows`'.
-    let project =
-        at(0) == Some("projects") && matches!(at(1), Some("set" | "pin" | "accounts" | "remove"));
+    let project = at(0) == Some("projects")
+        && matches!(
+            at(1),
+            Some(
+                "set" | "pin" | "accounts" | "remove" | "clone" | "drop-branches" | "put-branches"
+            )
+        );
     // Every agent's models, hidden ones too, for Routing's and Git's pickers.
-    family || project || args == ["models", "--all"]
+    family || project || args == ["models", "--all"] || args == ["browser", "-", "profiles", "list"]
 }
 
 /// A checked request of this file's, whose answer `passed` sees first: the bridge's mark for it,
@@ -160,7 +169,7 @@ fn plugin(key: &str, sets: bool) -> Result<(), Fail> {
 /// `routing set`'s table: the four keys the desktop sends, each its kind; Rust checks the rest.
 fn table(raw: &str) -> Result<(), Fail> {
     let t = json_of(raw)?;
-    let ok = t.as_object().is_some_and(|o| o.len() == 4)
+    let ok = t.as_object().is_some_and(|o| o.len() == 3 || o.len() == 4)
         && t["jobs"].is_array()
         && t["rules"].is_array()
         && t["review"].is_boolean()
@@ -190,6 +199,18 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
     let write = || Ok(fresh::power("settings", args));
     match (a(0)?, n) {
         ("settings" | "accounts", 1) => Ok(None),
+        ("settings", 3)
+            if matches!(
+                a(1)?,
+                "commit_instructions" | "pr_instructions" | "branch_prefix"
+            ) =>
+        {
+            words(a(2)?)?;
+            if a(1)? == "branch_prefix" {
+                brigadier_core::worktrees::names::check_prefix(a(2)?).map_err(|_| REFUSED)?;
+            }
+            write()
+        }
         ("settings", 3) => {
             let (key, value) = (a(1)?, a(2)?);
             let choices = brigadier::setting_choices(key).ok_or(REFUSED)?;
@@ -285,6 +306,39 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
         // Plugins: the library, a file of one, a sign-in's end, read; on or off, signing in or out,
         // and removing one, each signed. Not Browse or Add, nor the Mac's Finder.
         ("plugins", 1) => Ok(None),
+        ("plugins", 4) if a(1)? == "browse" && matches!(a(2)?, "server" | "skill") => {
+            words(a(3)?).map(|_| None)
+        }
+        ("plugins", 4 | 5) if a(1)? == "install" => {
+            plain(a(2)?)?;
+            scope(cx, &json_of(a(3)?)?)?;
+            if n == 5 {
+                words(a(4)?)?;
+            }
+            write()
+        }
+        ("plugins", 3) if a(1)? == "add" => {
+            let v = json_of(a(2)?)?;
+            scope(cx, &v["scope"])?;
+            if v["kind"] == "skill" {
+                if let Some(path) = v["folder"].as_str() {
+                    super::paths::outside(cx, path, None)?;
+                    return Ok(fresh::power("paths", args));
+                }
+                words(v["source"].as_str().ok_or(REFUSED)?)?;
+                words(v["skill"].as_str().ok_or(REFUSED)?)?;
+            } else if v["kind"] == "server" {
+                plain(v["name"].as_str().ok_or(REFUSED)?)?;
+                if let Some(url) = v["url"].as_str() {
+                    words(url)?;
+                } else {
+                    words(v["command"].as_str().ok_or(REFUSED)?)?;
+                }
+            } else {
+                return Err(REFUSED);
+            }
+            write()
+        }
         ("plugins", 3) if matches!(a(1)?, "show" | "wait") => plugin(a(2)?, true).map(|_| None),
         ("plugins", 3) if matches!(a(1)?, "signin" | "signout" | "remove") => {
             plugin(a(2)?, false).and_then(|_| write())
@@ -300,6 +354,8 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
         ("routing", 3) if a(1)? == "set" => table(a(2)?).and_then(|_| write()),
         // The profile as Git's page reads it, and its message writer set.
         ("profile", 1) => Ok(None),
+        ("profile", 3) if a(1)? == "--name" => words(a(2)?).and_then(|_| write()),
+        ("browser", 4) if args == ["browser", "-", "profiles", "list"] => Ok(None),
         ("profile", 3) if a(1)? == "--git-writer" => writer(a(2)?).and_then(|_| write()),
         // A project's settings, one change a signature: its name, trust, branch prefix or GitHub
         // account; its pin. Its GitHub logins read (Rust keeps the one it finds, as on the Mac).
@@ -314,11 +370,80 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
             cx.project(a(2)?).map(|_| None)
         }
         ("projects", 3) if a(1)? == "remove" => cx.project(a(2)?).and_then(|_| write()),
+        ("projects", _) if a(1)? == "clone" => {
+            words(a(2)?)?;
+            let f = Flags::parse(
+                rest(3),
+                &[
+                    ("--to", true),
+                    ("--id", true),
+                    ("--github", false),
+                    ("--account", true),
+                ],
+            )?;
+            plain(f.get("--id").ok_or(REFUSED)?)?;
+            f.get("--account").map(plain).transpose()?;
+            let to = Path::new(f.get("--to").ok_or(REFUSED)?);
+            let name = to.file_name().and_then(|s| s.to_str()).ok_or(REFUSED)?;
+            super::rows::inside(name)?;
+            super::paths::outside(
+                cx,
+                to.parent().and_then(|p| p.to_str()).ok_or(REFUSED)?,
+                None,
+            )?;
+            Ok(fresh::power("paths", args))
+        }
+        ("projects", 4..) if matches!(a(1)?, "drop-branches" | "put-branches") => {
+            super::paths::outside(cx, a(2)?, None)?;
+            for pair in rest(3) {
+                let branch = if a(1)? == "put-branches" {
+                    let (b, commit) = pair.rsplit_once('=').ok_or(REFUSED)?;
+                    if !matches!(commit.len(), 40 | 64)
+                        || !commit.bytes().all(|c| c.is_ascii_hexdigit())
+                    {
+                        return Err(REFUSED);
+                    }
+                    b
+                } else {
+                    pair
+                };
+                super::rows::reference(branch)?;
+            }
+            Ok(fresh::power("paths", args))
+        }
         ("projects", 5) if a(1)? == "set" => {
             cx.project(a(2)?)?;
             let value = a(4)?;
-            let ok = match a(3)? {
+            let flag = a(3)?;
+            if matches!(flag, "--folder" | "--setup" | "--background" | "--include")
+                || flag == "--icon" && value.starts_with("image:")
+            {
+                if matches!(flag, "--folder" | "--icon") {
+                    super::paths::outside(cx, value.strip_prefix("image:").unwrap_or(value), None)?;
+                } else {
+                    let project =
+                        brigadier_core::projects::get(cx.data, a(2)?).map_err(|_| REFUSED)?;
+                    super::paths::outside(cx, &project.folder, None)?;
+                    words(value)?;
+                    if flag == "--include" {
+                        for path in value.lines() {
+                            super::rows::inside(path)?;
+                        }
+                    }
+                }
+                return Ok(fresh::power("paths", args));
+            }
+            let ok = match flag {
                 "--name" => !value.trim().is_empty() && words(value).is_ok(),
+                "--icon" => {
+                    value.is_empty()
+                        || value.starts_with("emoji:") && words(value).is_ok()
+                        || value
+                            .strip_prefix("tag:")
+                            .is_some_and(|n| n.parse::<usize>().is_ok_and(|n| n < 10))
+                }
+                "--setup-minutes" => value.parse::<u64>().is_ok(),
+                "--browser-profile" => value.is_empty() || plain(value).is_ok(),
                 "--trusted" => matches!(value, "true" | "false"),
                 "--branch-prefix" => {
                     words(value).is_ok() && !value.chars().any(char::is_whitespace)
@@ -350,3 +475,17 @@ const STORAGE: [&str; 6] = [
     "browser",
     "programs",
 ];
+
+/// An install's scope: all projects, or only projects this phone can see.
+fn scope(cx: &Ctx, v: &Value) -> Result<(), Fail> {
+    let o = v.as_object().filter(|o| o.len() == 1).ok_or(REFUSED)?;
+    if o.get("all") == Some(&Value::Bool(true)) {
+        return Ok(());
+    }
+    let ids = v["projects"]
+        .as_array()
+        .filter(|ids| !ids.is_empty())
+        .ok_or(REFUSED)?;
+    ids.iter()
+        .try_for_each(|id| cx.project(id.as_str().ok_or(REFUSED)?))
+}

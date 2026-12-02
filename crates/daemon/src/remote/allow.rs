@@ -449,6 +449,8 @@ fn run(
         // GitHub stays the Mac's (`sign-in` opens its code flow there).
         "feedback" => match (a(1)?, n) {
             ("account", 2) => {}
+            ("sign-in", 2) => *need = fresh::signed(&args),
+            ("sign-in", 3) if matches!(a(2)?, "wait" | "cancel") => {}
             ("write" | "file", 3) => {
                 words(a(2)?)?;
                 *need = fresh::signed(&args);
@@ -458,7 +460,7 @@ fn run(
         // Update [D6]: the user's tap, as on the desktop's card; a session's own checkout only.
         "source" if n == 3 && a(2)? == "update" => drop(cx.visible(a(1)?)?),
         "start" | "side" | "fork" | "attach" | "source" | "set" | "command" | "projects"
-        | "archive" | "rename" | "delete" | "chips" | "note" => {
+        | "archive" | "rename" | "delete" | "chips" | "note" | "recover" => {
             super::rows::row(cx, &mut args, need, &mut slot)?
         }
         "jobs" => {

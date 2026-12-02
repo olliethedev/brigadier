@@ -35,6 +35,12 @@ pub(super) fn attachment(cx: &Ctx, req: &Value) -> Value {
     };
     let folders: Vec<PathBuf> = match owner {
         "@home" => vec![data.join("drafts").join(&mine)],
+        id if id
+            .strip_prefix("@home:")
+            .is_some_and(|p| cx.project(p).is_ok()) =>
+        {
+            vec![]
+        }
         id if cx.visible(id).is_ok() => {
             let dir = data.join("sessions").join(id);
             vec![
@@ -47,10 +53,12 @@ pub(super) fn attachment(cx: &Ctx, req: &Value) -> Value {
     };
     // A note's image, `<note>.images/<name>` as its Markdown names it: the session's project's own.
     let found = match id.split_once(".images/") {
-        Some((note, name))
-            if owner != "@home" && plain(note).is_ok() && notes::plain_name(name) =>
-        {
-            let dir = brigadier::own_notes(&data, owner, &[]);
+        Some((note, name)) if plain(note).is_ok() && notes::plain_name(name) => {
+            let (owner, args) = match owner.strip_prefix("@home:") {
+                Some(p) => ("@home", vec!["--project".into(), p.into()]),
+                None => (owner, vec![]),
+            };
+            let dir = brigadier::own_notes(&data, owner, &args);
             (dir.and_then(|d| notes::file(&d.join(format!("{note}.md")), note, name)))
                 .filter(|p| unlinked(&data, p))
         }
