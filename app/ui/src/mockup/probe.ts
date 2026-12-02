@@ -60,7 +60,10 @@ async function cropOf(id: string, box: Spot["box"]): Promise<string | null> {
 
 /** A pin on a gallery picture, which has no live element: the picture's part around its point, as base64 PNG. */
 export async function cropAround(picture: string, at: { x: number; y: number }): Promise<string | null> {
-  const image = await fetch(picture).then((r) => r.blob()).then((blob) => createImageBitmap(blob)).catch(() => null);
+  // An image, not fetch: the app's own attachment URLs load in an <img> but refuse fetch.
+  const element = new Image();
+  element.src = picture;
+  const image = await element.decode().then(() => createImageBitmap(element)).catch(() => null);
   return image && cropImage(image, { x: at.x - 0.15, y: at.y - 0.1, w: 0.3, h: 0.2 }).catch(() => null);
 }
 

@@ -121,13 +121,15 @@ function Card({ v, round, rules, annotate, onOpen }: { v: Variant; round: number
   const pins = rules.pins(round).filter((pin) => pin.variant === v.letter);
   return (
     <div data-slot="mockup-card" className="group relative flex w-56 min-w-0 shrink-0 flex-col gap-2">
-      <div className={cx("relative aspect-16/10 overflow-hidden rounded-control border border-border", pins.length > 0 && annotate && "outline-2 outline-mockup-pin")}>
-        {/* A picture to open, while it isn't taking a pin; a drag on it pans the canvas. */}
-        {takes || v.state === "failed" || !drawn(v) ? face : (
-          <button type="button" data-pan aria-label={`Open ${v.letter} in Single`} className="block size-full cursor-pointer focus-visible:focus-ring" onClick={onOpen}>
-            {face}
-          </button>
-        )}
+      <div className={cx("relative aspect-16/10 rounded-control border border-border", pins.length > 0 && annotate && "outline-2 outline-mockup-pin")}>
+        {/* A picture to open, while it isn't taking a pin; a drag on it pans the canvas. Only the picture is clipped: a pin's field reaches past the card. */}
+        <div className="size-full overflow-hidden rounded-control">
+          {takes || v.state === "failed" || !drawn(v) ? face : (
+            <button type="button" data-pan aria-label={`Open ${v.letter} in Single`} className="block size-full cursor-pointer focus-visible:focus-ring" onClick={onOpen}>
+              {face}
+            </button>
+          )}
+        </div>
         {(takes || (annotate && pins.length > 0)) && <PinLayer variant={v.letter} picture={picture ?? undefined} notes={rules.pins(round)} pointing={takes} onNotes={takes ? rules.onNotes : undefined} />}
         {rules.closable(round, v) && !annotate && <CloseButton v={v} className="end-1.5 top-1.5" onClick={() => rules.onClose(round, v)} />}
       </div>
