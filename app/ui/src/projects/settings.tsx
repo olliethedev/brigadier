@@ -92,7 +92,7 @@ function SavedInput({ value, onSave, onBack, ...props }: { value: string; onSave
 }
 
 /** Rust's default time limit for a project's scripts (projects.rs). */
-const SETUP_MINUTES = 15;
+const SETUP_MINUTES = PROJECT_WORDS.minutes.default;
 
 /** Esc puts a changed field's saved text back; the dialog closes on the next one. */
 function escape(event: KeyboardEvent, changed: boolean, back: () => void) {
@@ -273,9 +273,9 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
         </Row>
         )}
         {githubAtTop && githubRow}
-        <Row label="Browser profile" line="Its sessions' browser tabs open signed in as this profile; a tab can still switch" error={errors.browser_profile}>
+        <Row label={PROJECT_WORDS.browserProfile.label} line={PROJECT_WORDS.browserProfile.line} error={errors.browser_profile}>
           <Select
-            label="Browser profile"
+            label={PROJECT_WORDS.browserProfile.label}
             // One that's gone is the default, as Rust resolves it [D769].
             value={profiles.some((each) => each.id === project.browser_profile) ? project.browser_profile! : fallback.id}
             align="end"
@@ -290,13 +290,13 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
         <Row label={PROJECT_WORDS.branchPrefix.label} line={PROJECT_WORDS.branchPrefix.line} error={errors.branch_prefix}>
           <SavedInput aria-label={PROJECT_WORDS.branchPrefix.label} className="font-mono" placeholder={PROJECT_WORDS.branchPrefix.none} value={project.branch_prefix ?? inherited} onSave={(prefix) => save("branch_prefix", { branch_prefix: prefix }, ["--branch-prefix", prefix])} onBack={() => clear("branch_prefix")} />
         </Row>
-        <Row wide label="Secret files" line="Git-ignored files, such as .env.local, copied into every new session's worktree and never shown" error={errors.include}>
+        <Row wide label={PROJECT_WORDS.secrets.label} line={PROJECT_WORDS.secrets.line} error={errors.include}>
           <div className="flex w-full flex-col gap-1.5">
             {files.map((file, index) => (
               <div key={index} className="flex items-center gap-1">
                 <Input
                   value={file}
-                  placeholder=".env.local"
+                  placeholder={PROJECT_WORDS.secrets.placeholder}
                   spellCheck={false}
                   aria-label={`Secret file ${index + 1}`}
                   className="font-mono"
@@ -311,16 +311,16 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
             ))}
             <Button variant="ghost" size="sm" className="self-start" onClick={() => setFiles([...files, ""])}>
               <Plus />
-              Add file
+              {PROJECT_WORDS.secrets.add}
             </Button>
           </div>
         </Row>
-        <Row wide label="Setup script" line="Runs in each new worktree before its first turn, only while the folder is trusted; saved when you click away" error={errors.setup}>
+        <Row wide label={PROJECT_WORDS.setup.label} line={`${PROJECT_WORDS.setup.line}; saved when you click away`} error={errors.setup}>
           <div className="w-full" onBlur={() => setup !== project.setup && save("setup", { setup }, ["--setup", setup])} onKeyDown={(event) => escape(event, setup !== project.setup, () => setSetup(project.setup))}>
-            <CodeEditor value={setup} onChange={setSetup} language="bash" label="Setup script" placeholder="pnpm install" className="h-29 rounded-control bg-fill" />
+            <CodeEditor value={setup} onChange={setSetup} language="bash" label={PROJECT_WORDS.setup.label} placeholder={PROJECT_WORDS.setup.placeholder} className="h-29 rounded-control bg-fill" />
           </div>
         </Row>
-        <Row label="Time limit" line="How long the setup script may run; past it the script is stopped, and the agent starts" error={errors.setup_minutes}>
+        <Row label={PROJECT_WORDS.minutes.label} line={PROJECT_WORDS.minutes.line} error={errors.setup_minutes}>
           <div className="w-20">
             <SavedInput
               aria-label="Time limit in minutes"
@@ -331,11 +331,11 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
               onBack={() => clear("setup_minutes")}
             />
           </div>
-          <span className="text-muted-foreground">minutes</span>
+          <span className="text-muted-foreground">{PROJECT_WORDS.minutes.unit}</span>
         </Row>
-        <Row wide label="Runs in the background" line="Starts once the setup script ends and runs beside the agent, which may start before it ends: only work whose output the agent doesn't read or edit at once, like a dev server, a long build or a database seed. It runs until it ends or the session is archived" error={errors.background}>
+        <Row wide label={PROJECT_WORDS.background.label} line={PROJECT_WORDS.background.line} error={errors.background}>
           <div className="w-full" onBlur={() => background !== (project.background ?? "") && save("background", { background }, ["--background", background])} onKeyDown={(event) => escape(event, background !== (project.background ?? ""), () => setBackground(project.background ?? ""))}>
-            <CodeEditor value={background} onChange={setBackground} language="bash" label="Runs in the background" placeholder="cargo build" className="h-29 rounded-control bg-fill" />
+            <CodeEditor value={background} onChange={setBackground} language="bash" label={PROJECT_WORDS.background.label} placeholder={PROJECT_WORDS.background.placeholder} className="h-29 rounded-control bg-fill" />
           </div>
         </Row>
         {!githubAtTop && githubRow}
@@ -345,8 +345,8 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
         <ul aria-label="Remove project">
           <li className="flex min-h-12 items-center gap-6 px-2 py-2.5 text-sm">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="font-medium text-foreground">Remove project</span>
-              <span className="text-xs text-muted-foreground">Takes it and its sessions out of Brigadier; the folder{folderKind ? " and its repositories stay" : " stays"}, with branches that hold unmerged work asked about first</span>
+              <span className="font-medium text-foreground">{PROJECT_WORDS.remove.label}</span>
+              <span className="text-xs text-muted-foreground">{PROJECT_WORDS.remove.line(folderKind)}</span>
             </div>
             <Button variant="soft-destructive" size="sm" onClick={() => void openRemoveProject(project.id).then(() => closeProject(project.id))}>
               <Trash />

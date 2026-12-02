@@ -106,7 +106,7 @@ export function projectChoices(project: Project, chats: Row[], mac: string, open
 }
 
 /** Remove project, as the desktop's dialog (projects/remove.tsx): Rust's preview says what goes, then it's signed [D172, D28]. */
-async function askRemove(project: Project, mac: string) {
+export async function askRemove(project: Project, mac: string) {
   front(mac);
   const m = onMac(mac);
   if (!m) return;

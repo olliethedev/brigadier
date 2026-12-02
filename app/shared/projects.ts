@@ -7,6 +7,16 @@ export const PROJECT_WORDS = {
   trust: { label: "Trust this folder", line: "Agents work here, asking only as your permission level says; off, every session here asks first" },
   branchPrefix: { label: "Branch prefix", line: "Starts each new session's branch name; leave it empty for none", none: "No prefix", default: "brigadier/" },
   github: { label: "GitHub account" },
+  browserProfile: { label: "Browser profile", line: "Its sessions' browser tabs open signed in as this profile; a tab can still switch" },
+  secrets: { label: "Secret files", line: "Git-ignored files, such as .env.local, copied into every new session's worktree and never shown", placeholder: ".env.local", add: "Add file" },
+  setup: { label: "Setup script", line: "Runs in each new worktree before its first turn, only while the folder is trusted", placeholder: "pnpm install" },
+  minutes: { label: "Time limit", line: "How long the setup script may run; past it the script is stopped, and the agent starts", unit: "minutes", default: 15 },
+  background: {
+    label: "Runs in the background",
+    line: "Starts once the setup script ends and runs beside the agent, which may start before it ends: only work whose output the agent doesn't read or edit at once, like a dev server, a long build or a database seed. It runs until it ends or the session is archived",
+    placeholder: "cargo build",
+  },
+  remove: { label: "Remove project", line: (folder: boolean) => `Takes it and its sessions out of Brigadier; the folder${folder ? " and its repositories stay" : " stays"}, with branches that hold unmerged work asked about first` },
 } as const;
 
 /** What a project's GitHub account is for, and whether a login can see it: as Rust last read its repositories. */
@@ -32,3 +42,14 @@ export const folderFromUrl = (url: string) => (url.trim().replace(/\/+$/, "").sp
 /** Why a new repository's name can't be its folder's, or null. */
 export const folderProblem = (folder: string) =>
   !folder || folder === "." || folder === ".." || folder.includes("/") ? (folder ? `"${folder}" can't be a folder name.` : "Name the repository.") : null;
+
+/** A project's icon picks, `tag:<n>` the nth colour's and `emoji:<it>`, as the desktop's picker (projects/icon-picker.tsx) lays them out. */
+export const PROJECT_ICONS = {
+  colours: ["Coral", "Mint", "Sunflower", "Violet", "Sky", "Tangerine", "Lime", "Pink", "Periwinkle", "Rose"],
+  emoji: [
+    "🚀", "⭐", "🔥", "💡", "🎯", "🧪", "🛠️", "⚙️",
+    "📦", "📚", "📝", "📈", "💬", "🔒", "🌍", "🏠",
+    "🐛", "🧩", "🧭", "🎨", "🎵", "🌱", "🍀", "☕",
+    "🦊", "🐙", "🐳", "🦄", "🍎", "⚡", "❤️", "🙂",
+  ],
+} as const;

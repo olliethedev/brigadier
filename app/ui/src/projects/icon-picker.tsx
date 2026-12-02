@@ -9,14 +9,9 @@ import { ImageSquare } from "../icons/tab";
 import { Undo } from "../icons/thread";
 import { ProjectBadge, TAGS } from "../sidebar/row";
 import { hueOf } from "../sidebar/words";
+import { PROJECT_ICONS } from "../../../shared/projects";
 
-const NAMES = ["Coral", "Mint", "Sunflower", "Violet", "Sky", "Tangerine", "Lime", "Pink", "Periwinkle", "Rose"];
-const EMOJI = [
-  "🚀", "⭐", "🔥", "💡", "🎯", "🧪", "🛠️", "⚙️",
-  "📦", "📚", "📝", "📈", "💬", "🔒", "🌍", "🏠",
-  "🐛", "🧩", "🧭", "🎨", "🎵", "🌱", "🍀", "☕",
-  "🦊", "🐙", "🐳", "🦄", "🍎", "⚡", "❤️", "🙂",
-];
+const { colours: NAMES, emoji: EMOJI } = PROJECT_ICONS;
 
 const Heading = ({ children }: { children: string }) => <p className="px-1 pt-1 pb-1.5 text-xs font-medium text-muted-foreground">{children}</p>;
 
