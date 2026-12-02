@@ -159,9 +159,10 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
           <Section key={at}>
             {shown(group).map((each) => (
               <Pressable key={each.page} accessibilityRole="button" onPress={() => go({ page: each.page })} style={({ pressed }) => pressed && st.pressed}>
-                <Row label={each.label} icon={tile(each.Icon)}>
+                {/* General's keep-awake is too long beside its name: its subtitle, as iOS Settings' account row [D52 D115]. */}
+                <Row label={each.label} line={each.page === "general" ? valueOf(each.page) || undefined : undefined} icon={tile(each.Icon)}>
                   {/* iOS Settings' value before the chevron, where the page has one at a glance [D52]. */}
-                  {valueOf(each.page) ? <Text style={home.value} numberOfLines={1}>{valueOf(each.page)}</Text> : null}
+                  {each.page !== "general" && valueOf(each.page) ? <Text style={home.value} numberOfLines={1}>{valueOf(each.page)}</Text> : null}
                   <Chevron />
                 </Row>
               </Pressable>
