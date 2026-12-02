@@ -166,6 +166,9 @@ pub struct Round {
     pub all: String,
     /// Its pick card reached the lead's chat; false while a retry is due.
     pub asked: Option<bool>,
+    /// When it started (ms), for its row's time in the tab; 0 in a record from before.
+    #[serde(default)]
+    pub at: u64,
 }
 
 impl Round {
@@ -363,6 +366,7 @@ impl Mockup {
             n,
             from,
             variants,
+            at: brigadier_frames::log::now_ms(),
             ..Round::default()
         }
     }

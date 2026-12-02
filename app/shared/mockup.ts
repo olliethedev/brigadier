@@ -54,7 +54,7 @@ export type Variant = {
 };
 
 /** A round: its variants, the variant it was drawn from, and the notes sent on it, which start the next. */
-type Round = { n: number; from?: { round: number; letter: string } | null; variants: Variant[]; sent: MockupNote[]; all?: string; asked?: boolean | null };
+type Round = { n: number; from?: { round: number; letter: string } | null; variants: Variant[]; sent: MockupNote[]; all?: string; asked?: boolean | null; /** When it started (ms); 0 from an older record. */ at?: number };
 
 /** A mockup's one record, as Rust keeps it in its lead's folder and pushes it with each thread that shows it [mockup-rebuild D7]. */
 export type Mockup = {
