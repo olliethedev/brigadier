@@ -2,7 +2,7 @@
 // iPhone's key over the exact command, once, with a nonce the Mac gave this stream, and no prompt [phone-polish D20].
 import Link from "../../modules/link";
 import type { Frame } from "../../../app/shared/client";
-import { ask, macNow, streamNow } from "../link";
+import { ask, macNow, request as requestFrame, streamNow } from "../link";
 
 /** What the signature names: an answer's session, request and answer; any other command's session (or new id) and verb. */
 export function names(args: string[]): [string, string, string] {
@@ -12,7 +12,7 @@ export function names(args: string[]): [string, string, string] {
 /**
  * Runs `given` with a fresh signature; it never throws. Errors of its own: "notSigned" (U couldn't sign), "closed" (the stream ended or changed: nothing more is sent).
  */
-export async function signed(given: string[]): Promise<Frame> {
+export async function signed(given: string[], ms?: number): Promise<Frame> {
   // A copy: what is named, signed and sent can't change underneath.
   const args = [...given];
   const [session, request, action] = names(args);
@@ -32,7 +32,7 @@ export async function signed(given: string[]): Promise<Frame> {
     }
     // The signature covers that stream's handshake: on any other it is void, and the command isn't for it.
     if (streamNow() !== at) return lost;
-    return await ask({ op: "run", args, act: { nonce: challenge.nonce, sig } });
+    return await new Promise<Frame>((done) => requestFrame({ op: "run", args, act: { nonce: challenge.nonce, sig } }, done, ms));
   } catch {
     return lost;
   }
