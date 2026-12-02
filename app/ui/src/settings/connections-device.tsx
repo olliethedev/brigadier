@@ -7,7 +7,7 @@ import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { StateDot } from "../components/state-dot";
 import { Switch } from "../components/switch";
-import { Phone } from "../icons";
+import { ChevronRight, Phone } from "../icons";
 import { errorText, run } from "../onboarding/api";
 import { HERE } from "../onboarding/parts";
 import { ago, clock } from "../panel/words";
@@ -57,24 +57,27 @@ export const liveNow = (device: Device, now = Date.now()) => !!device.via || (de
 const seenWords = (device: Device) =>
   liveNow(device) ? (device.via ? REACH_WORDS.via(device.via) : REACH_WORDS.connectedNow) : `Last connected ${ago(device.seen ?? device.paired, Date.now())}`;
 
-/** One device as a tile: its name and when it last connected; it opens the device's dialog. `off`: the gateway is off. */
-export function DeviceTile({ device, off, onOpen }: { device: Device; off: boolean; onOpen: () => void }) {
+/** One device as a row: its name, how it is connected or when it last was, and its model; it opens the device's dialog. `off`: the gateway is off. */
+export function DeviceRow({ device, off, onOpen }: { device: Device; off: boolean; onOpen: () => void }) {
   return (
     <button
       type="button"
       data-slot="remote-device"
       onClick={onOpen}
-      className="flex cursor-pointer flex-col items-start gap-3 rounded-settings border border-divider bg-card p-4 text-start hover:bg-fill-subtle focus-visible:focus-ring"
+      className="flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-start hover:bg-fill-subtle focus-visible:focus-ring"
     >
-      <Phone className="size-icon-lg" />
-      <span className="flex min-w-0 flex-col gap-0.5">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-fill-subtle">
+        <Phone className="size-icon-sm" />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate text-label font-medium">{device.name}</span>
         <span className="flex items-center gap-1.5 text-xs text-quiet-foreground">
           {liveNow(device) && !off && <StateDot tone="ready" />}
-          {seenWords(device)}
+          {`${seenWords(device)} · ${device.model}`}
         </span>
         {!device.learned && <span className="text-xs text-warning">{REACH_WORDS.notLearned(device.name)}</span>}
       </span>
+      <ChevronRight aria-hidden className="size-icon-xs shrink-0 text-quiet-foreground" />
     </button>
   );
 }
