@@ -38,3 +38,13 @@ export function ruleTitle(rule: Rule, groups: readonly { provider: string; label
 /** What the table's change sends: all three of its keys, as Rust takes them. */
 export const routingArgs = (table: Routing, change: Partial<Pick<Routing, "jobs" | "rules" | "review">>) =>
   ["routing", "set", JSON.stringify({ jobs: table.jobs, rules: table.rules, review: table.review, ...change })];
+
+/** The job reviews run on, and the one image work runs on: by their names, so neither is renamed or deleted (spec §2, D298). */
+export const REVIEW_JOB = "Review";
+export const IMAGES_JOB = "Images";
+/** Why a seeded job keeps its name, by its name: the desktop's routing-jobs.tsx words. */
+export const FIXED_JOBS: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(["Write code", "Look into the codebase", "Research the web", "Plan and orchestrate", "Quick actions"].map((name) => [name, "This is one of the default jobs, so it can't be renamed or deleted."])),
+  [REVIEW_JOB]: "Adversarial review runs on this job by its name, so it can't be renamed or deleted.",
+  [IMAGES_JOB]: "Image work runs on this job by its name, so it can't be renamed or deleted. Only models that make images can be added.",
+};
