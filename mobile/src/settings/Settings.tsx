@@ -8,7 +8,7 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useState, useS
 import { Branch, ChevronUpDown, Cursor, Folder, Globe, Plugin, RobotHead, SettingsCog, Shuffle, Storage as StorageIcon } from "../../../app/ui/src/icons";
 import { SettingsSlider } from "../../../app/ui/src/icons/sidebar";
 import { Lock } from "../../../app/ui/src/icons/browser";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
@@ -187,7 +187,7 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
         ))
       ) : <Skeleton words="Reading your computer's settings…" />}
       {/* This phone's own, there even when the computer's Settings are off. */}
-      <Section title="This iPhone">
+      <Section title={Platform.OS === "ios" && Platform.isPad ? "This iPad" : "This iPhone"}>
         <Row label={requireWords} line="Asks when Brigadier opens and when you come back to it." icon={tile(Lock)}>
           <Toggle label={requireWords} on={locks} onChange={requireFaceId} />
         </Row>
