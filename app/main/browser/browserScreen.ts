@@ -2,7 +2,7 @@
 import type { WebContents } from "electron";
 
 type Frame = { op: "frame"; seq: number; w: number; h: number; jpeg: string };
-type Watch = { dialogs: Set<() => void>; control: boolean; input: Promise<unknown>; dialog?: object; ended: boolean; token: unknown; seq: number; delivered: number; sessions: number[]; frame?: Frame; queued?: Record<string, any>; next?: (frame: object) => void; timer?: ReturnType<typeof setTimeout>; end: () => Promise<void> };
+type Watch = { dialogs: Set<() => void>; control: boolean; input: Promise<unknown>; ready: Promise<void>; dialog?: object; ended: boolean; token: unknown; seq: number; delivered: number; sessions: number[]; frame?: Frame; queued?: Record<string, any>; next?: (frame: object) => void; timer?: ReturnType<typeof setTimeout>; end: () => Promise<void> };
 const watches = new Map<number, Watch>();
 const requested = new Map<number, unknown>();
 export const watching = (id: number) => watches.has(id);
@@ -41,6 +41,7 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
   }
   if (op.op === "screen_ack") {
     if (!old || old.token !== op.token || op.seq !== old.delivered) throw new Error("This live view ended.");
+    await old.ready;
     if (old.frame?.seq === op.seq) {
       old.frame = undefined;
       const sessions = old.sessions.splice(0);
@@ -59,7 +60,17 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
   if (old) await old.end();
   if (requested.get(guest.id) !== op.token || guest.isDestroyed()) throw new Error("This live view ended.");
   if (!guest.debugger.isAttached()) guest.debugger.attach("1.3");
-  const watch: Watch = { dialogs: new Set(), control: false, input: Promise.resolve(), ended: false, token: op.token, seq: 0, delivered: 0, sessions: [], end: async () => {} };
+  const watch: Watch = { dialogs: new Set(), control: false, input: Promise.resolve(), ready: Promise.resolve(), ended: false, token: op.token, seq: 0, delivered: 0, sessions: [], end: async () => {} };
+  const start = () => watch.ready = watch.ready.then(async () => {
+    if (watch.ended) return;
+    await guest.debugger.sendCommand("Page.stopScreencast");
+    watch.sessions = [];
+    watch.queued = undefined;
+    // A new document has a new compositor; its old frame acknowledgments cannot unblock it.
+    await guest.debugger.sendCommand("Emulation.setDefaultBackgroundColorOverride", { color: { r: 255, g: 255, b: 255, a: 1 } });
+    await guest.debugger.sendCommand("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth: 780 });
+  });
+  const navigated = () => { void start().catch(() => { void watch.end(); }); };
   const message = (_event: Electron.Event, method: string, params: Record<string, any>) => {
     if (method === "Page.javascriptDialogOpening") {
       if (held()) return;
@@ -93,8 +104,11 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
     guest.debugger.removeListener("message", message);
     guest.debugger.removeListener("detach", watch.end);
     guest.removeListener("destroyed", watch.end);
+    guest.removeListener("did-navigate", navigated);
+    await watch.ready.catch(() => {});
     if (!guest.isDestroyed() && guest.debugger.isAttached()) {
       await guest.debugger.sendCommand("Page.stopScreencast").catch(() => {});
+      await guest.debugger.sendCommand("Emulation.setDefaultBackgroundColorOverride").catch(() => {});
       if (!held() && !guest.isDestroyed() && guest.debugger.isAttached()) guest.debugger.detach();
     }
     if (watches.get(guest.id) === watch) watches.delete(guest.id);
@@ -103,10 +117,11 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
   guest.debugger.on("message", message);
   guest.debugger.once("detach", watch.end);
   guest.once("destroyed", watch.end);
+  guest.on("did-navigate", navigated);
   const frame = next(watch);
   try {
     await guest.debugger.sendCommand("Page.enable");
-    await guest.debugger.sendCommand("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth: 780 });
+    await start();
     return await frame;
   } catch (error) {
     await watch.end();

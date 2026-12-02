@@ -305,19 +305,20 @@ export function installBrowserAgent(): void {
       case "screenInput":
         return screenInput(guest, call.op.token, async (send) => {
           const op = call.op;
+          const zoom = guest.getZoomFactor();
           const coordinate = (n: unknown) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= 100_000;
           if (op.kind === "click" && coordinate(op.x) && coordinate(op.y)) {
             sending.set(guest.id, "mouseDown");
-            await send("Input.dispatchMouseEvent", mouse("mousePressed", op.x, op.y, 1));
-            await send("Input.dispatchMouseEvent", mouse("mouseReleased", op.x, op.y, 0));
+            await send("Input.dispatchMouseEvent", mouse("mousePressed", op.x / zoom, op.y / zoom, 1));
+            await send("Input.dispatchMouseEvent", mouse("mouseReleased", op.x / zoom, op.y / zoom, 0));
           } else if (op.kind === "type" && typeof op.text === "string" && op.text.length <= 65_536) {
-            await send("Input.insertText", { text: op.text });
+            await guest.insertText(op.text);
           } else if (op.kind === "key" && typeof op.key === "string") {
             const events = keyEvents(op.key, []);
             sending.set(guest.id, "keyDown");
             for (const each of events) guest.sendInputEvent(each);
           } else if (op.kind === "scroll" && [op.x, op.y, op.dx, op.dy].every(coordinate)) {
-            await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: op.x, y: op.y, deltaX: op.dx, deltaY: op.dy });
+            await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: op.x / zoom, y: op.y / zoom, deltaX: op.dx / zoom, deltaY: op.dy / zoom });
           } else if (op.kind === "dialog" && typeof op.accept === "boolean" && typeof op.prompt === "string" && op.prompt.length <= 65_536) {
             await send("Page.handleJavaScriptDialog", { accept: op.accept, promptText: op.prompt });
             setImmediate(() => guest.isDestroyed() || guest.emit("-cancel-dialogs"));
