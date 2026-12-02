@@ -23,6 +23,7 @@ import { refusal } from "../powers/powers";
 import { color, mono } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
 import { Chevron, Page, Row, Section, st, Toggle, useChanges } from "./parts";
+import { cached, keep } from "../cache";
 import { readOrder } from "./state";
 
 type Results = { jobs: { job: string | null; models: { agent: string; model: string; kept: number | null; of: number; finished: number; retried: number }[] }[] };
@@ -47,12 +48,15 @@ const jobIcon = (name: string) => {
   return <Icon width={18} height={18} color={color.mutedForeground} />;
 };
 
-// The last table, models and results read, per computer, so both pages paint at once and refresh quietly [D321].
+// The last table, models and results read, per computer and on the device, so both pages paint at once and refresh quietly [D321, D98].
 const kept = store<Kept>({ pk: "", table: null, groups: [], results: null, error: null });
+const savedOf = (pk: string): Kept => ({ table: null, groups: [], results: null, ...cached<Omit<Kept, "pk" | "error">>(pk, "routing"), pk, error: null });
 const put = (pk: string, part: Partial<Kept>) => {
   if (macNow() !== pk) return;
   const now = kept.get();
-  kept.set({ ...(now.pk === pk ? now : { pk, table: null, groups: [], results: null, error: null }), ...part });
+  const next = { ...(now.pk === pk ? now : savedOf(pk)), ...part };
+  kept.set(next);
+  keep(pk, "routing", { table: next.table, groups: next.groups, results: next.results });
 };
 // One change at a time, in the order made, each on the table as the computer has it then.
 let chain: Promise<unknown> = Promise.resolve();
@@ -62,7 +66,7 @@ function useRouting() {
   const { run } = forMac();
   const pk = macNow();
   const all = useSyncExternalStore(kept.subscribe, kept.get);
-  const now = all.pk === pk ? all : { pk, table: null, groups: [], results: null, error: null };
+  const now = all.pk === pk ? all : savedOf(pk);
   const [failed, setFailed] = useState<Record<string, string>>({});
   // A refused change answers with the table as it is, and why.
   const took = (reply: Record<string, any>) => {
@@ -82,6 +86,8 @@ function useRouting() {
   /** Shows the change at once, then sends it over the computer's table as it is now; refused, the computer's table comes back with why, under `key`'s row. */
   const save = (key: string, edit: (table: Table) => Partial<Pick<Table, "jobs" | "rules" | "review">>) => {
     if (now.table) put(pk, { table: { ...now.table, ...edit(now.table) } });
+    // Shown now: a read asked before it can't put the old table back.
+    readOrder(pk, "routing")();
     setFailed(({ [key]: _, ...rest }) => rest);
     const current = readOrder(pk, "routing-change");
     chain = chain.then(() => {

@@ -8,6 +8,7 @@ import { store } from "../../../app/shared/store";
 import { Reload } from "../../../app/ui/src/icons/review";
 import { DialogButton } from "../Button";
 import { ProviderMark } from "../compose/KindIcons";
+import { cached as onDevice, keep as cache } from "../cache";
 import { forMac } from "../compose/state";
 import { macNow } from "../link";
 import { StateDot } from "../StateDot";
@@ -21,17 +22,16 @@ import type { Go } from "./Settings";
 type Read = { agents: AgentRow[] | null; accounts: SwitchAgent[]; switchAgents: boolean; error: string | null };
 const NONE: Read = { agents: null, accounts: [], switchAgents: false, error: null };
 const read = store<Read>(NONE);
-/** Each computer's last read, so Providers opens on it at once and checks again in place [D87]. */
-const readBy = new Map<string, Read>();
+/** Each computer's last read, on the device, so Providers opens on it at once and checks again in place [D87, D98]. */
 const keep = (pk: string, next: Read) => {
   if (macNow() !== pk) return;
-  readBy.set(pk, next);
+  cache(pk, "providers", { ...next, error: null });
   read.set(next);
 };
 
 /** As Settings opens, what the computer in front last said: nothing of one Mac is shown, or acted on, as another's. */
 export function forget() {
-  read.set(readBy.get(macNow()) ?? NONE);
+  read.set(onDevice<Read>(macNow(), "providers") ?? NONE);
   settings.set(keptOf(macNow()));
 }
 

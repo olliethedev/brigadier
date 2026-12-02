@@ -7,6 +7,7 @@ import { type Agent, type Limit, resetsWords, stateOf, type SwitchAgent, tightes
 import { KEEP_AWAKE } from "../../../app/shared/settings";
 import { BarChart, type IconProps, Lightbulb, ThumbMixed } from "../../../app/ui/src/icons";
 import { signed } from "../act/act";
+import { cached, keep } from "../cache";
 import { forMac } from "../compose/state";
 import { macNow } from "../link";
 import { settingsAsk } from "../lists/Sessions";
@@ -44,8 +45,13 @@ export function Foot({ open, Item, away }: { open: boolean; Item: Row; away: (go
     if (!open) return;
     const pk = macNow();
     const current = readOrder(pk, "usage");
-    setEntries([]);
-    void Promise.all([run(["accounts", "--cached"]).then((reply) => reply.error === "Not from the phone" ? run(["accounts"]) : reply), run(["agents", "--cached"])]).then(([accounts, agents]) => current() && accounts.ok && setEntries(usageEntries(accounts.agents, agents.ok ? agents.agents : [])));
+    setEntries(cached<Entry[]>(pk, "usage") ?? []);
+    void Promise.all([run(["accounts", "--cached"]).then((reply) => reply.error === "Not from the phone" ? run(["accounts"]) : reply), run(["agents", "--cached"])]).then(([accounts, agents]) => {
+      if (!current() || !accounts.ok) return;
+      const next = usageEntries(accounts.agents, agents.ok ? agents.agents : []);
+      keep(pk, "usage", next);
+      setEntries(next);
+    });
     void run(["settings"]).then(keepSettings(pk));
   }, [open, macNow()]);
   const top = entries[0];

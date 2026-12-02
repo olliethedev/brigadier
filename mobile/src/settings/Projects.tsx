@@ -16,7 +16,7 @@ import { ProjectBadge } from "../lists/rows";
 import { lists } from "../mac/mac";
 import { color, space } from "../theme";
 import { Chevron, Choice, Page, Row, Section, st, Toggle, TextSetting, useChanges } from "./parts";
-import { change, kept, settings } from "./state";
+import { change, keepSettings, settings } from "./state";
 import type { Go } from "./Settings";
 
 const W = PROJECT_WORDS;
@@ -69,7 +69,7 @@ export function Project({ id }: { id: string }) {
   // With none of its own, a project's branches start with Settings › Git's prefix.
   const inherited = useSyncExternalStore(settings.subscribe, settings.get)?.branch_prefix ?? W.branchPrefix.default;
   useEffect(() => void run(["browser", "-", "profiles", "list"]).then((r) => r.ok && setProfiles(r.profiles ?? [])), []);
-  useEffect(() => void run(["settings"]).then(kept), []);
+  useEffect(() => void run(["settings"]).then(keepSettings(macNow())), []);
   // Which of gh's logins can see its repositories, as the desktop's asks on open.
   useEffect(() => void run(["projects", "accounts", id]), [id]);
   if (!project) return <Page title="Project" line="It's no longer on your computer.">{null}</Page>;

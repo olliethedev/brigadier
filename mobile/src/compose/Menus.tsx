@@ -3,7 +3,8 @@
 // the letters typed in bold, and its line in grey after it. The + is its own sheet (Plus.tsx).
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { request } from "../link";
+import { cached, keep } from "../cache";
+import { macNow, request } from "../link";
 import { color, fontWeight, mono, opacity, space, touch } from "../theme";
 import { Glass } from "../Glass";
 import { COMMAND_TONES, CommandSymbol, MentionSymbol } from "./KindIcons";
@@ -85,14 +86,19 @@ export const listedOf = store<ReadonlyMap<string, Command[]>>(new Map());
  */
 export function useCommands(id: string, fresh: unknown, opened: number) {
   const { run } = forMac();
-  const listed = useSyncExternalStore(listedOf.subscribe, () => listedOf.get().get(id) ?? null);
+  const pk = macNow();
+  // Till its composer reads it, the list as this computer last gave it, on the device [D98].
+  const listed = useSyncExternalStore(listedOf.subscribe, () => listedOf.get().get(id) ?? cached<Record<string, Command[]>>(pk, "commands")?.[id] ?? null);
   const [chats, setChats] = useState<Mention[]>([]);
   useEffect(() => {
     let live = true;
     void run(["commands", id]).then((reply) => {
       if (!live) return;
       const list: { name: string; description?: string; kind: Command["kind"]; instant: boolean; icon?: string | null }[] = reply.ok ? (reply.commands ?? []) : [];
-      listedOf.set(new Map(listedOf.get()).set(id, list.map((each) => ({ ...listedCommand(each), icon: each.icon }))));
+      const commands = list.map((each) => ({ ...listedCommand(each), icon: each.icon }));
+      listedOf.set(new Map(listedOf.get()).set(id, commands));
+      // shortcut: the newest 20 sessions' lists only, by when they were read; enough for the threads the cache keeps.
+      if (reply.ok) keep(pk, "commands", Object.fromEntries([...Object.entries(cached<Record<string, Command[]>>(pk, "commands") ?? {}).filter(([each]) => each !== id).slice(-19), [id, commands]]));
     });
     try {
       request({ op: "mention", owner: id, q: "" }, (reply) => {

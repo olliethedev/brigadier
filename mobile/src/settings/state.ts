@@ -5,8 +5,11 @@ import type { FollowUp } from "../../../app/shared/draft";
 import type { Runner } from "../../../app/shared/session/run";
 import type { Settings } from "../../../app/shared/settings";
 import { store } from "../../../app/shared/store";
+import { cached, keep, readOrder } from "../cache";
 import { macNow } from "../link";
 import type { Power } from "../powers/powers";
+
+export { readOrder };
 
 /** Queue or Steer, the Mac's Follow-up behaviour (Settings › General), as its composer reads it [D188]. */
 export const followUp = store<FollowUp>("queue");
@@ -17,22 +20,8 @@ export const loadFollowUp = (run: Runner) => {
   return run(["settings"]).then((reply) => current() && reply.follow_up && followUp.set(reply.follow_up === "steer" ? "steer" : "queue"));
 };
 
-/** Each computer's settings as it last gave them, so its pages open on them while it's asked again [D87]. */
-const keptBy = new Map<string, Settings>();
-export const keptOf = (pk: string) => keptBy.get(pk) ?? null;
-
-let request = 0;
-const shown = new Map<string, number>();
-/** Stamp when asking; an older answer cannot replace one already shown, or cross computers. */
-export function readOrder(pk: string, key: string) {
-  const n = ++request;
-  const id = `${pk}:${key}`;
-  return () => {
-    if (macNow() !== pk || n < (shown.get(id) ?? 0)) return false;
-    shown.set(id, n);
-    return true;
-  };
-}
+/** Each computer's settings as it last gave them, on the device, so its pages open on them while it's asked again [D87, D98]. */
+export const keptOf = (pk: string) => cached<Settings>(pk, "settings");
 
 /** Capture the computer and request order before a settings read or change starts. */
 export function keepSettings(pk = macNow(), changed = false) {
@@ -54,7 +43,7 @@ export const settings = store<Settings | null>(null);
 export function kept(reply: Record<string, any>, pk = macNow()) {
   if (macNow() !== pk) return;
   if (!reply.ok || typeof reply.follow_up !== "string") return;
-  keptBy.set(pk, reply as Settings);
+  keep(pk, "settings", reply);
   settings.set(reply as Settings);
   followUp.set(reply.follow_up === "steer" ? "steer" : "queue");
 }
