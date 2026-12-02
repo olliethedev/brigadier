@@ -438,14 +438,16 @@ fn lease(args: &[String]) -> io::Result<Option<(&str, &str, &str)>> {
 /// The Actions tab's [D264]: runs by GitHub's search words (`--kept`: their last reads), a run's
 /// page (`kept`: its last read), a finished job's log, and a re-run; None for any other.
 fn actions(data: &Path, id: &str, args: &[String]) -> io::Result<Option<Value>> {
-    let dir = || host::dir(data, id);
+    let target = super::flag(args, "--pr");
+    let dir = || match target.and_then(host::qualified) {
+        Some((at, _)) => host::dir(data, id)
+            .join("ci")
+            .join(core::adapters::encode(&at)),
+        None => host::dir(data, id),
+    };
     // The phone's inbox can open CI for a repository without a session checkout.
-    let pr = || match super::flag(args, "--pr") {
-        Some(target) => {
-            let (repo, _) = host::qualified(target)
-                .ok_or_else(|| io::Error::other("A PR is named host/owner/name#n."))?;
-            host::named(data, id, &repo)
-        }
+    let pr = || match target {
+        Some(target) => host::actions_for(data, id, target),
         None => host::pr(data, id),
     };
     let run = || {

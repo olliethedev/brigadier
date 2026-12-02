@@ -92,6 +92,19 @@ pub fn named(data: &Path, id: &str, at: &str) -> io::Result<Pr> {
     })
 }
 
+/// CI for a named PR, including the inbox: its repository's account and separate kept reads.
+pub fn actions_for(data: &Path, id: &str, target: &str) -> io::Result<Pr> {
+    let (at, _) =
+        qualified(target).ok_or_else(|| io::Error::other("A PR is named host/owner/name#n."))?;
+    let mut pr = named(data, id, &at)?;
+    pr.repo = Some(
+        super::repo(&format!("https://{at}"))
+            .ok_or_else(|| io::Error::other("Unknown repository host."))?,
+    );
+    pr.dir = pr.dir.join("ci").join(crate::adapters::encode(&at));
+    Ok(pr)
+}
+
 fn account(data: &Path, p: &Project, dir: &Path, at: &str) -> Option<String> {
     p.github_account.as_ref()?;
     let repo = super::repo(&format!("https://{at}"))?;

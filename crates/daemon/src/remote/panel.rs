@@ -16,7 +16,7 @@ fn named(t: &str) -> Result<(), Fail> {
         !p.is_empty() && !p.starts_with(['.', '-']) && p.chars().all(ok)
     };
     let parts: Vec<&str> = path.split('/').collect();
-    let number = n.parse::<u64>().is_ok_and(|x| x.to_string() == n);
+    let number = n.parse::<u64>().is_ok_and(|x| x > 0 && x.to_string() == n);
     (parts.len() == 3 && parts.iter().all(|p| part(p)) && number)
         .then_some(())
         .ok_or(REFUSED)
@@ -146,7 +146,13 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
 
 /// Host node ids are opaque, not paths or arguments to a shell.
 fn node(value: &str) -> Result<(), Fail> {
-    super::allow::plain(value)
+    (!value.is_empty()
+        && value.len() <= 256
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_-=+/".contains(&b)))
+    .then_some(())
+    .ok_or(REFUSED)
 }
 
 fn number(value: &str) -> Result<(), Fail> {
@@ -245,6 +251,9 @@ fn actions(args: &[String]) -> Result<Option<Need>, Fail> {
     match (args[2].as_str(), rest) {
         ("runs", queries) if !queries.is_empty() => {
             for query in queries {
+                if query == "--kept" {
+                    continue;
+                }
                 words(query)?;
             }
         }

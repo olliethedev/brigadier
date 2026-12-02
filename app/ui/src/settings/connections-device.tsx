@@ -43,9 +43,9 @@ const POWERS: readonly { power: Power; label: string; description: string }[] = 
   { power: "site", label: "Site preview", description: `Opens a session's local site on the phone, which can click and send forms there as you.` },
 ];
 
-const LABEL = Object.fromEntries(POWERS.map((each) => [each.power, each.label])) as Record<Power, string>;
+const LABEL: Record<string, string> = { ...Object.fromEntries(POWERS.map((each) => [each.power, each.label])), git: "Git and pull requests" };
 
-type Entry = { at: number; power: Power; argv: string[] };
+type Entry = { at: number; power: string; argv: string[] };
 
 /** Heard from within this long: shown as connected now. */
 const LIVE_MS = 60_000;
@@ -150,7 +150,7 @@ function Powers({ device, powers, load }: { device: Device; powers: Record<Power
       <div data-slot="remote-activity" className="flex max-h-40 flex-col gap-1.5 overflow-y-auto">
         <div className="text-label font-medium">Activity</div>
         <ErrorLine error={log.error} />
-        {log.entries?.length === 0 && <p className="text-xs text-quiet-foreground">Nothing yet. Each use of a power from this device shows here.</p>}
+        {log.entries?.length === 0 && <p className="text-xs text-quiet-foreground">Nothing yet. Signed Git actions and each use of a power from this device show here.</p>}
         {log.entries?.map((entry, index) => (
           <div key={`${entry.at}-${index}`} className="flex min-w-0 items-baseline gap-3 text-xs">
             <span className="shrink-0 text-quiet-foreground tabular-nums">
