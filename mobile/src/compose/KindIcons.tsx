@@ -45,12 +45,6 @@ export function MentionIcon({ item }: { item: Mention }) {
   return <Icon className="size-icon-md text-muted-foreground" />;
 }
 
-// Their names in the app's catalog (src/desk.tsx), for iOS's own menus; the workers' glyph has none, so Tools' own.
-const TOOL_SYMBOLS: Record<string, string> = { computer: "Desktop", browser: "Globe", mockup: "Grid", image: "ImageSquare", research: "Search", workers: "ToolsSkills" };
-export const KIND_SYMBOLS: Record<Command["kind"], string> = { command: "CodeSquareSlash", tool: "ToolsSkills", skill: "ToolsSkills", mcp: "Mcp", prompt: "Mcp" };
-/** A `/` row's icon in a native menu: a tool's own, else its kind's. */
-export const commandSymbol = (command: Command) => (command.kind === "tool" ? (TOOL_SYMBOLS[command.id] ?? KIND_SYMBOLS.tool) : KIND_SYMBOLS[command.kind]);
-
 /** A menu row's icon at iOS's size: Rust's own SVG mark where it has one, else CommandIcon's in its kind's colour. */
 export function CommandSymbol({ command }: { command: Command }) {
   if (command.icon?.startsWith("<svg")) return <ProviderMark mark={command.icon} size={20} />;

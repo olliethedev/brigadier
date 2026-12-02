@@ -1,20 +1,17 @@
 // The composer's `/`, `@` and + menus, as the desktop's composer/menus.tsx, kind-icons.tsx and tools.tsx: `/` and `@`
 // a glass list as wide as the card just over it, in the rail's place, headed by kind, each row an icon, the name with
-// the letters typed in bold, and its line in grey after it; + iOS's own menu on the button.
+// the letters typed in bold, and its line in grey after it. The + is its own sheet (Plus.tsx).
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Button, Host, Image, Menu, Section } from "@expo/ui/swift-ui";
-import { accessibilityLabel, contentShape, frame, shapes } from "@expo/ui/swift-ui/modifiers";
 import { request } from "../link";
 import { color, fontWeight, mono, opacity, space, touch } from "../theme";
 import { Glass } from "../Glass";
-import { COMMAND_TONES, CommandSymbol, commandSymbol, KIND_SYMBOLS, MentionSymbol } from "./KindIcons";
+import { COMMAND_TONES, CommandSymbol, MentionSymbol } from "./KindIcons";
 import { forMac } from "./state";
-import { COMPOSER_WORDS, KIND_HEADINGS, MENU_NOTES, NEW_SESSION_WORDS, OVERNIGHT_WORDS, TOOL_LINES } from "../../../app/shared/session/composer";
+import { KIND_HEADINGS, MENU_NOTES, NEW_SESSION_WORDS, OVERNIGHT_WORDS, TOOL_LINES } from "../../../app/shared/session/composer";
 import { store } from "../../../app/shared/store";
 import { commandMatches, type CommandKind, fuzzyMatch, listedCommand, type Mention, type MentionGroup } from "../../../app/shared/menus";
 import { isMac } from "../pair/pair";
-import { DeskLabel } from "../desk";
 export { fuzzyMatch };
 export type { Mention };
 
@@ -169,43 +166,6 @@ export function Mentions({ id, query, onPick, onDirect }: { id: string; query: s
   );
 }
 
-/** The chats the + lists, as the old app's menu kept them to a few. */
-const CHAT_ROWS = 5;
-
-/**
- * The + button and its menu, iOS's own: this phone's Photo Library and Files and This Mac's folders, then the `/` menu's
- * tools, skills, MCP servers and prompts, and up to five chats, each a menu of its own, picked in at the end of the text.
- * `onOpen`, a touch on it: the commands are asked again, as the menu says nothing as it opens.
- */
-export function PlusMenu({ listed, chats, onOpen, onPhotos, onFiles, onMac, onCommand, onChat }: { listed: Command[] | null; chats: readonly Mention[]; onOpen: () => void; onPhotos: () => void; onFiles: () => void; /** This Mac's folders (Files, power (e)). */ onMac?: () => void; /** None: files only, as a new chat's. */ onCommand?: (command: Command) => void; onChat: (chat: Mention) => void }) {
-  const kinds = !onCommand ? [] : (["tool", "skill", "mcp", "prompt"] as const).map((kind) => ({ kind, of: [...tools(), ...(listed ?? [])].filter((command) => command.kind === kind) })).filter((each) => each.of.length > 0);
-  return (
-    <View onTouchStart={onOpen} style={st.plus}>
-      <View style={st.disc} pointerEvents="none" />
-      <Host matchContents>
-        <Menu label={<Image assetName="Desk/Plus" size={20} color={color.foreground} modifiers={[frame({ width: touch, height: touch }), contentShape(shapes.circle())]} />} modifiers={[accessibilityLabel(COMPOSER_WORDS.add)]}>
-          <Section>
-            <Button onPress={onPhotos}><DeskLabel title="Photo Library" icon="ImageSquare" /></Button>
-            <Button onPress={onFiles}><DeskLabel title="Files" icon="Paperclip" /></Button>
-            {onMac ? <Button onPress={onMac}><DeskLabel title="This computer" icon="Desktop" /></Button> : null}
-          </Section>
-          <Section>
-            {kinds.map(({ kind, of }) => (
-              <Menu key={kind} label={<DeskLabel title={KIND_HEADINGS[kind]} icon={KIND_SYMBOLS[kind]} />}>
-                {of.map((command) => <Button key={command.id} onPress={() => onCommand?.(command)}><DeskLabel title={command.label} icon={commandSymbol(command)} /></Button>)}
-              </Menu>
-            ))}
-            {chats.length > 0 ? (
-              <Menu label={<DeskLabel title="Chats" icon="Chat" />}>
-                {chats.slice(0, CHAT_ROWS).map((chat) => <Button key={chat.id} onPress={() => onChat(chat)}><DeskLabel title={chat.label} icon="Chat" /></Button>)}
-              </Menu>
-            ) : null}
-          </Section>
-        </Menu>
-      </Host>
-    </View>
-  );
-}
 
 // iOS's own list in a menu: 17 pt rows a finger tall, a 13 pt grey heading over each group, no borders, on glass.
 const st = StyleSheet.create({
@@ -220,8 +180,4 @@ const st = StyleSheet.create({
   title: { fontSize: 17, color: color.foreground },
   detail: { fontSize: 15, color: color.mutedForeground },
   hint: { fontSize: 13, color: color.mutedForeground, flexShrink: 0, marginStart: "auto" },
-  // A finger's reach, taking 34 across in the footer.
-  plus: { width: touch, height: touch, margin: -(touch - 36) / 2, alignItems: "center", justifyContent: "center" },
-  // The round grey button under the +, as the Claude app's [D45].
-  disc: { position: "absolute", width: 36, height: 36, borderRadius: 18, backgroundColor: color.fill },
 });

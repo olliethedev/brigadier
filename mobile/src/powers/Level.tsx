@@ -10,9 +10,7 @@ import { signed } from "../act/act";
 import { Confirm } from "../act/Confirm";
 import * as Haptics from "expo-haptics";
 import { Check, HandRaised, ShieldExclamation, ShieldTerminal } from "../../../app/ui/src/icons";
-import { Pill } from "../compose/Pill";
 import { forMac, newId } from "../compose/state";
-import { MenuSheet } from "../sheets/Sheet";
 import { group as g } from "../sheets/group";
 import { color, opacity, touch } from "../theme";
 import { refusal } from "./powers";
@@ -95,33 +93,9 @@ export function LevelList({ level, onPick }: { level: LevelState; onPick: () => 
   );
 }
 
-/** The footer's pill and its sheet of levels (until the + sheet holds them, D76). */
-export function LevelPill({ id, row, connected, chosen }: { id: string; row: LevelRow | undefined; connected: boolean; chosen?: Chosen }) {
-  const level = useLevel(id, row, chosen);
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      {level.levels.length > 0 ? (
-        <Pill label={`Permission level: ${level.shown.label}`} open={open} disabled={!connected} onPress={() => setOpen(true)} style={{ maxWidth: 160 }}>
-          <level.shown.Icon width={17} height={17} color={level.tone} />
-          {level.value === "full" ? <Text style={[st.pillText, { color: level.tone }]} numberOfLines={1}>{level.shown.label}</Text> : null}
-        </Pill>
-      ) : null}
-      {open ? (
-        <MenuSheet onClose={() => setOpen(false)}>
-          <LevelList level={level} onPick={() => level.value !== "full" && setOpen(false)} />
-          {level.confirm}
-        </MenuSheet>
-      ) : (
-        level.confirm
-      )}
-    </>
-  );
-}
 
 // iOS's grouped list under a 13 pt grey question: each level a finger tall or more, its line grey, a blue check at its end.
 const st = StyleSheet.create({
-  pillText: { fontSize: 15, flexShrink: 1 },
   error: { fontSize: 13, color: color.destructive, paddingHorizontal: 16, paddingBottom: 8 },
   question: { fontSize: 13, color: color.mutedForeground, paddingHorizontal: 16, paddingBottom: 8 },
   untrusted: { fontSize: 13, color: color.mutedForeground, paddingHorizontal: 16, paddingBottom: 8 },

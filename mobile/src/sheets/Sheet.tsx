@@ -66,7 +66,7 @@ const Edge = ({ down }: { down: boolean }) => (
  * `fit`: a confirm, as tall as what it holds and closed by its own Cancel (or a drag), so no ✕. `footer`'s buttons are
  * given Cancel first, as the desktop's; they show full width, the last (its action) on top.
  */
-export function Sheet({ title, description, footer, fit, onClose, children }: { title: string; description?: ReactNode; /** The dialog's footer: Cancel and its action. */ footer?: ReactNode; fit?: boolean; onClose: () => void; children?: ReactNode }) {
+export function Sheet({ title, description, footer, fit, shut, onClose, children }: { title: string; description?: ReactNode; /** The dialog's footer: Cancel and its action. */ footer?: ReactNode; fit?: boolean; /** Slides it down, as ✕ does: `onClose` once it has gone. */ shut?: boolean; onClose: () => void; children?: ReactNode }) {
   const { width } = useWindowDimensions();
   // ✕ slides it down as a drag does; it's gone (or kept, and shown again) once iOS says so.
   const [open, setOpen] = useState(true);
@@ -81,7 +81,7 @@ export function Sheet({ title, description, footer, fit, onClose, children }: { 
     </>
   );
   return (
-    <Native open={open} fit={fit} fade={!fit} fill={color.background} onClose={() => (setOpen(true), onClose())}>
+    <Native open={open && !shut} fit={fit} fade={!fit} fill={color.background} onClose={() => (setOpen(true), onClose())}>
       {fit ? (
         <SafeAreaView edges={["bottom"]} style={[st.card, { width }]}>{body}</SafeAreaView>
       ) : (

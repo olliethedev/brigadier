@@ -26,9 +26,8 @@ import { Glass } from "../Glass";
 import { BrigadierMark } from "../../../app/ui/src/onboarding/mark";
 import { ProviderMark } from "../compose/KindIcons";
 import { COMPOSER_WORDS, effortLabel, type PermissionLevel } from "../../../app/shared/session/composer";
-import { PlusMenu } from "../compose/Menus";
-import { LevelPill } from "../powers/Level";
-import { OvernightPill } from "../powers/Overnight";
+import { PlusButton, PlusSheet } from "../compose/Plus";
+import { useLevel } from "../powers/Level";
 import { HOME_WORDS } from "../../../app/shared/words";
 import { Link, lostReply, MicButton, st as cs, Tile } from "../compose/parts";
 import { filled, Pill } from "../compose/Pill";
@@ -182,6 +181,9 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   const usual = agent?.level && levels.includes(agent.level) ? agent.level : (levels[0] ?? "ask");
   const shownLevel = level && levels.includes(level) ? level : usual;
   const [overnight, setOvernight] = useState(false);
+  // The + sheet: attachments, then the level and Overnight, kept on this page and sent with the start [D50 D76].
+  const [plusOpen, setPlusOpen] = useState(false);
+  const levelOf = useLevel("", undefined, { levels, level: shownLevel, held: agent?.held === true, set: setLevel });
   const add = (picked: Picked[]) => picked.forEach((each) => fileStore.attach(HOME_DRAFT, each, choice?.provider));
   const photos = () => {
     void ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true, preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible }).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.fileName || `Image.${each.mimeType?.split("/")[1] ?? "jpg"}`, mime: each.mimeType, size: each.fileSize }))), () => setError("Couldn't open your photos"));
@@ -348,7 +350,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
           ) : null}
           <TextInput style={[cs.input, { maxHeight: height * 0.25 }]} multiline autoFocus value={words} onChangeText={typed} placeholder={overnight ? "What should be done by morning?" : COMPOSER_WORDS.placeholder} placeholderTextColor={color.placeholder} accessibilityLabel="Message" />
           <View style={cs.footer}>
-            <PlusMenu listed={null} chats={[]} onOpen={() => {}} onPhotos={photos} onFiles={documents} onChat={() => {}} />
+            <PlusButton onPress={() => setPlusOpen(true)} />
             {choice && (
               <Pill label={`Model: ${shown(choice)}`} disabled={offered.length === 0} onPress={pick} style={filled}>
                 <ProviderMark mark={model?.group.mark} />
@@ -357,8 +359,6 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
                 {choice.effort ? <Text style={st.effort} numberOfLines={1}>{effortLabel(choice.effort)}</Text> : null}
               </Pill>
             )}
-            {agent && levels.length > 0 ? <LevelPill id="" row={undefined} connected={connected} chosen={{ levels, level: shownLevel, held: agent.held === true, set: setLevel }} /> : null}
-            <OvernightPill on={overnight} onToggle={() => setOvernight(!overnight)} connected={connected} />
             <View style={cs.end}>
               {!error && groups && !choice ? <Text style={cs.status} numberOfLines={2}>{HOME_WORDS.noModel}</Text> : null}
               <MicButton />
@@ -368,6 +368,15 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
             </View>
           </View>
         </Glass>
+        {plusOpen ? (
+          <PlusSheet
+            onClose={() => setPlusOpen(false)}
+            onPhotos={photos}
+            onFiles={documents}
+            level={agent && levels.length > 0 ? levelOf : null}
+            night={{ on: overnight, disabled: !connected, toggle: () => setOvernight(!overnight) }}
+          />
+        ) : null}
         {/* Why Start waits: the desktop's tip for its Send, which a phone can't hover. */}
         {waits && (!blank || !connected) ? <Text style={cs.waits}>{waits}</Text> : null}
       </SafeAreaView>

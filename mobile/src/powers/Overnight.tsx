@@ -9,9 +9,8 @@ import { duration } from "../../../app/shared/words";
 import { type NightAct as Act, nightActs as taken, NIGHT_WORDS as N, nightProgress, nightShown, putNightAct as put } from "../../../app/shared/session/composer";
 import { signed } from "../act/act";
 import { Moon } from "../../../app/ui/src/icons";
-import { Pill } from "../compose/Pill";
 import { newId } from "../compose/state";
-import { color, fontWeight, opacity, radius, space, spacing, text, touch } from "../theme";
+import { color, opacity, radius, space, touch } from "../theme";
 import { refusal } from "./powers";
 
 /** What the session's overnight is, null off: the last act taken until the row has it. */
@@ -48,17 +47,6 @@ export function useNight(id: string, row: Row | undefined) {
 }
 export type Night = ReturnType<typeof useNight>;
 
-/** The Overnight pill: on, it turns it off, or in the night the user is back. */
-export function OvernightPill({ on, onToggle, connected }: { on: boolean; onToggle: () => void; connected: boolean }) {
-  return (
-    <>
-      <Pill label={N.pill} selected={on} disabled={!connected} onPress={onToggle} style={on && { backgroundColor: color.pickedRow }}>
-        <Moon width={17} height={17} color={on ? color.tileViolet : color.mutedForeground} />
-        {on ? <Text style={[st.pillText, { color: color.tileViolet }]} numberOfLines={1}>{N.pill}</Text> : null}
-      </Pill>
-    </>
-  );
-}
 
 /** On the rail in the night: how long, how far, and the way back. */
 export function OvernightStrip({ night, connected }: { night: Night; connected: boolean }) {
@@ -114,7 +102,6 @@ export function NightReady({ night, connected }: { night: Night; connected: bool
 // The strip's px-3.5 py-2 row; Start night in an ActionCardActions row (gap-2 px-4 pt-2 pb-4); I'm back a soft
 // capsule, Start night a filled one; the ready card's words px-4 pt-4 gap-1. iOS sizes: 15 pt words, 13 pt labels.
 const st = StyleSheet.create({
-  pillText: { fontSize: 15, color: color.mutedForeground, flexShrink: 1 },
   strip: { flexDirection: "row", alignItems: "center", gap: space(2), paddingHorizontal: space(3.5), paddingVertical: space(2) },
   words: { fontSize: 15, color: color.foreground, flex: 1 },
   muted: { color: color.mutedForeground },

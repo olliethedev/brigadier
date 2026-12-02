@@ -1,9 +1,10 @@
 // The composer under a session's thread, as the desktop's session/composer.tsx and composer/composer.tsx lay it out
 // and wire it [D183, D188, D363, D2108]: the rail (the night, Before you go, the queue) tucked under one card, which holds
-// the tiles, the field and the footer (+, the level pill, Overnight, To ‹worker›, then status, the model and Send). Send,
+// the tiles, the field and the footer (+, the model, then status, the mic and Send; the level, Overnight and To ‹worker›
+// in +'s sheet [D76]). Send,
 // or while a turn runs Queue or Steer as the Mac is set (held, Send does the other, where the agent can steer); Stop and Resume; messages on their way with Try
 // again and Discard, nothing sent again by itself; this phone's own draft kept on the Mac; `/`, `@` and +; `!` commands,
-// Run in background, the level pill, Overnight and /new, each signed with no prompt [D57, phone-polish D20].
+// Run in background, the level, Overnight and /new, each signed with no prompt [D57, phone-polish D20].
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
@@ -20,19 +21,18 @@ import { streamNow } from "../link";
 import { lists, thread } from "../mac/mac";
 import { followUp, loadFollowUp } from "../settings/state";
 import { color, spacing, opacity, touch } from "../theme";
-import { LevelPill } from "../powers/Level";
-import { NightReady, OvernightPill, OvernightStrip, StartNight, useNight } from "../powers/Overnight";
+import { useLevel } from "../powers/Level";
+import { NightReady, OvernightStrip, StartNight, useNight } from "../powers/Overnight";
 import { backgroundArgs, refusal, type Signing } from "../powers/powers";
 import { isEscaped, shellLine } from "../../../app/shared/shell";
 import { composerSample } from "../mac/sample";
 import { ArrowUp, PlayTriangle, Stop } from "../../../app/ui/src/icons";
-import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { Shimmer } from "./motion";
 import * as Haptics from "expo-haptics";
 import { Glass } from "../Glass";
-import { type Command, Commands, Mentions, NEW_SESSION, OVERNIGHT, PlusMenu, useCommands } from "./Menus";
+import { type Command, Commands, Mentions, NEW_SESSION, OVERNIGHT, useCommands } from "./Menus";
+import { PlusButton, PlusSheet } from "./Plus";
 import { ModelPill } from "./Model";
-import { Pill, PillDivider } from "./Pill";
 import { QueueCard } from "./Queue";
 import { ChipTile, MicButton, type ComposerRow, Field, Link, type Named, named, NightSky, OnItsWay, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useLatest, Viewer } from "./parts";
 import { sendActions } from "./send";
@@ -375,21 +375,30 @@ export function Composer({ id }: { id: string }) {
   ].filter(Boolean);
   // The night's look, but not on a command [D316].
   const look = shell ? st.shell : night.now ? st.night : null;
-  const shownError = useLatest([powerError, night.error, items.length === 0 ? error : null]);
+  const level = useLevel(id, row);
+  const [plusOpen, setPlusOpen] = useState(false);
+  const shownError = useLatest([powerError, night.error, worker ? null : level.error, items.length === 0 ? error : null]);
   // Idle, as the Claude app's: one glass row, + · the field · mic · Send; focused or holding anything, the card opens to tiles, the field, then its footer [D45].
   const [focused, setFocused] = useState(false);
   const compact = !focused && !words && files.tiles.length === 0 && panel.length === 0 && !toWorker && !shownError && !row?.optimizing;
-  const plus = (
-    <PlusMenu
-      listed={listed}
-      chats={chats}
-      onOpen={() => (setMenu(null), setOpened((times) => times + 1), warmHome())}
+  // The + and its sheet: attachments, then the level, Overnight and the worker it goes to, then the `/` menu [D76].
+  const plus = <PlusButton onPress={() => (setMenu(null), setOpened((times) => times + 1), warmHome(), setPlusOpen(true))} />;
+  const plusSheet = plusOpen ? (
+    <PlusSheet
+      onClose={() => setPlusOpen(false)}
       onPhotos={photos}
       onFiles={documents}
       onMac={() => sheet.set({ id, kind: "files", mac: "~" })}
+      level={worker ? null : level}
+      night={worker ? null : { on: night.now !== null, disabled: !connected, toggle: () => night.ask(night.now ? "off" : "on") }}
+      to={toWorker ? { id: toWorker.id, name: toWorker.name, busy: toSending, clear: () => setTo(null) } : null}
+      listed={listed}
+      chats={chats}
       onCommand={(command) => pickCommand(command, insert)}
       onChat={(chat) => insert({ kind: "mention", id: chat.id, type: "chat", label: chat.label })}
     />
+  ) : worker ? null : (
+    level.confirm
   );
   const mic = <MicButton />;
   const send = (
@@ -468,17 +477,6 @@ export function Composer({ id }: { id: string }) {
                 <>
                   {plus}
                   <ModelPill id={id} row={row} connected={connected} open={composerSample === "composer-model"} />
-                  {!worker ? <LevelPill id={id} row={row} connected={connected} /> : null}
-                  {!worker ? <OvernightPill on={night.now !== null} onToggle={() => night.ask(night.now ? "off" : "on")} connected={connected} /> : null}
-                  {toWorker ? (
-                    <>
-                      <PillDivider />
-                      <Pill label={`To ${toWorker.name}: send to this session instead`} selected disabled={toSending} onPress={() => setTo(null)} style={{ maxWidth: 192 }}>
-                        <WorkerGlyph id={toWorker.id} />
-                        <Text style={st.pillText} numberOfLines={1}>To {toWorker.name}</Text>
-                      </Pill>
-                    </>
-                  ) : null}
                 </>
               )}
               {/* The end's parts wrap under the tools as one, short of room. */}
@@ -493,6 +491,7 @@ export function Composer({ id }: { id: string }) {
         {/* Why Send waits: the desktop's tip for it, which a phone can't hover. */}
         {(held ?? waits ?? gone) && (!blank || held || gone) ? <Text style={st.waits}>{held ?? waits ?? gone}</Text> : null}
         {viewing ? <Viewer owner={id} file={viewing} onClose={() => setViewing(null)} /> : null}
+        {plusSheet}
       </SafeAreaView>
     </View>
   );
