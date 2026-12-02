@@ -3,14 +3,18 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, Text, View } from "react-native";
 import { type Account, maskEmails, OWN_LOGIN, type SwitchAgent } from "../../../../app/shared/accounts";
 import { Confirm } from "../../act/Confirm";
-import { forMac } from "../../compose/state";
+import { forMac, newId } from "../../compose/state";
+import { streamNow } from "../../link";
+import { failure } from "../../../../app/shared/session/run";
+import type { Draft } from "../../../../app/shared/draft";
+import { store } from "../../../../app/shared/store";
 import { refusal } from "../../powers/powers";
 import type { Item, Progress } from "../../../../app/shared/thread";
 import { COMPACTION, FAILED_CAUSE, lineWords, NOTICE_WORDS, switchWords, TURN_FAILED } from "../../../../app/shared/words";
 import { lists, thread } from "../../mac/mac";
 import { color, space } from "../../theme";
 import { ArrowRotateCw, ExclamationMarkCircle, Info, PauseCircle, Plug, ShieldExclamation, Sparkle, Stop, TextShorterConcise, Warning } from "../../../../app/ui/src/icons";
-import { Divider, ErrorState, Glyph, type IconType, RowIcon, s } from "./parts";
+import { Divider, ErrorState, Glyph, type IconType, Live, RowIcon, s } from "./parts";
 
 /** Something the app or agent wants seen after its icon, the desktop's NoticeRow; an error in red, announced as it comes [D120]. */
 function NoticeRow({ level, text }: { level: "info" | "warning" | "error"; text: string }) {
@@ -23,7 +27,7 @@ function NoticeRow({ level, text }: { level: "info" | "warning" | "error"; text:
   );
 }
 
-/** A notice; its Retry, Sign in and Open Providers are the Mac's. */
+/** A notice; a failed turn's Try again as the desktop's; its Sign in and Open Providers are the Mac's. */
 export function NoticeItem({ item }: { item: Extract<Item, { kind: "notice" }> }) {
   if (!("reason" in item)) return <NoticeRow level={item.level} text={item.text} />;
   switch (item.reason) {
@@ -32,7 +36,7 @@ export function NoticeItem({ item }: { item: Extract<Item, { kind: "notice" }> }
     case "failed":
       // Brigadier carried it on once the network was back: a quiet line, the error's words its tip [D339].
       if (item.resumed) return <Divider icon={ArrowRotateCw} tip={item.text || undefined}>{NOTICE_WORDS.resumed}</Divider>;
-      return <ErrorState summary={item.cause ? FAILED_CAUSE[item.cause] : TURN_FAILED[item.why]} details={item.text} />;
+      return <Failed item={item} />;
     case "untrusted":
       return <NoticeRow level="info" text={NOTICE_WORDS.untrusted} />;
     case "sign-in":
@@ -62,12 +66,12 @@ const ICONS: Record<LineItem["reason"], IconType> = {
 
 const rowsNow = () => lists.get().rows;
 
-/** Rust's `line` row in words: what changed, and the rest on its ⓘ; a session that stopped it by its title. Continue is the Mac's. */
+/** Rust's `line` row in words: what changed, and the rest on its ⓘ; a session that stopped it by its title; a stall's Continue. */
 export function ChangeLine({ item }: { item: LineItem }) {
   const rows = useSyncExternalStore(lists.subscribe, rowsNow);
   const lead = item.reason === "stopped" && item.by === "lead" ? rows.find((row) => row.id === item.from) : undefined;
   const { words, tip } = lineWords(item, lead ? lead.title : null);
-  return <Divider icon={ICONS[item.reason]} tip={tip} live={item.reason === "model" && item.why === "changed" && item.live === true}>{words}</Divider>;
+  return <Divider icon={ICONS[item.reason]} tip={tip} live={item.reason === "model" && item.why === "changed" && item.live === true} after={item.reason === "stalled" && item.turnId ? <GoOn turn={item.turnId} /> : undefined}>{words}</Divider>;
 }
 
 type Switch = Extract<Item, { kind: "switch" }>;
@@ -116,6 +120,105 @@ function SwitchPast({ id, change }: { id: string; change: Switch }) {
       ))}
       {error ? <Text style={[s.row, { color: color.destructive }]}>{error}</Text> : null}
       {ask ? <Confirm title={`${ask.to}?`} body="This chat goes on past its limit as shown." confirm="Switch" shown={ask.to.replace(/^Switch to /, "")} args={ask.args} onDone={(reply) => (setAsk(null), setError(reply && !reply.ok ? refusal(reply) : null))} /> : null}
+    </>
+  );
+}
+
+type Failed = Extract<Item, { kind: "notice"; reason: "failed" }>;
+type Rowish = { state?: string; reconnect?: { turn: string } | null; stalled?: string | null };
+
+/** The open session, connected: its id, its row as the desktop's actions read it, and its items. */
+function useAt() {
+  const id = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
+  const session = useSyncExternalStore(thread.subscribe, () => thread.get()?.session ?? null);
+  const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((each) => each.id === id)) as Rowish | undefined;
+  const online = useSyncExternalStore(lists.subscribe, () => lists.get().ready && streamNow() >= 0);
+  return { id: online ? id : undefined, session: session?.id === id ? session : null, row };
+}
+
+/** A blue action after a line's words, the desktop's ErrorAction. */
+const Action = ({ label, disabled, onPress }: { label: string; disabled?: boolean; onPress: () => void }) => (
+  <Pressable accessibilityRole="button" disabled={disabled} hitSlop={6} onPress={onPress}>
+    <Text style={[s.row, { color: disabled ? color.placeholder : color.link }]}>{label}</Text>
+  </Pressable>
+);
+
+/**
+ * A failed turn's row, as the desktop's FailedNotice and FailedActions [D54, D339, D476]: "Reconnecting…" while Rust
+ * resumes it; a passing failure's Try again carries the last turn on where it was cut; one that never started sends its
+ * message again; else, while it is the last turn and Rust offers a rewind to it, Try again goes back to its message
+ * and sends it again in that attempt's place.
+ */
+function Failed({ item }: { item: Failed }) {
+  const { id, session, row } = useAt();
+  const retrying = useSyncExternalStore(retries.subscribe, () => (id ? retries.get().get(id) : undefined));
+  const [asking, setAsking] = useState<{ words: string; error?: string } | null>(null);
+  const summary = item.cause ? FAILED_CAUSE[item.cause] : TURN_FAILED[item.why];
+  if (row?.reconnect?.turn === item.turnId && !item.resumed) return <Live>Reconnecting…</Live>;
+  const shown = (onRetry?: () => void, error?: string) => (
+    <>
+      <ErrorState summary={summary} details={item.text} onRetry={onRetry} />
+      {error ? <Text style={[s.row, { color: color.destructive }]}>Couldn’t try again: {error}</Text> : null}
+    </>
+  );
+  if (!id || item.why === "ended-for-safety") return shown();
+  if (asking && !asking.error) return <>{shown()}<Live>{asking.words}</Live></>;
+  const { run, sends } = forMac();
+  const last = session?.items.findLast((each) => each.kind === "notice" && "why" in each);
+  if (item.cause && row?.state === "failed" && last?.turnId === item.turnId) {
+    const go = () => {
+      setAsking({ words: "Reconnecting…" });
+      void run(["reconnect", id, "--now"]).then((back) => !back.ok && setAsking({ words: "", error: failure(back) }));
+    };
+    return shown(go, asking?.error);
+  }
+  const message = session?.items.findLast((each) => each.kind === "message" && each.role === "user");
+  if (message?.kind !== "message" || message.turnId !== item.turnId) return shown();
+  // An agent that never started left nothing to rewind: its message just goes again [D476].
+  if (item.why === "start-failed") return shown(() => void sends.sendMessage(run, id, message.text, item.turnId, message.draft, message.origin));
+  if (!session?.rewind?.includes(item.turnId) || (retrying && retrying.turn !== item.turnId)) return shown();
+  if (retrying && !retrying.error) return <>{shown()}<Live>Retrying…</Live></>;
+  const entry = retrying ?? { turn: item.turnId, text: message.text, draft: message.draft, origin: message.origin, op: newId(), asking: false };
+  return shown(retrying?.asking ? undefined : () => rewindRetry(id, entry), retrying?.error);
+}
+
+// shortcut: pending retries live while the app runs, as the desktop's; use durable commands if a relaunch must keep them.
+type Retrying = { turn: string; text: string; draft?: Draft | null; origin?: string; op: string; asking: boolean; error?: string };
+const retries = store<ReadonlyMap<string, Retrying>>(new Map());
+function keepRetry(id: string, entry: Retrying | null) {
+  const next = new Map(retries.get());
+  if (entry) next.set(id, entry);
+  else next.delete(id);
+  retries.set(next);
+}
+
+/** Back to the failed turn's message, files kept, then it again in that attempt's place (D492), its op kept for a try again. */
+function rewindRetry(id: string, entry: Retrying) {
+  if (retries.get().get(id)?.asking) return;
+  const { run, sends } = forMac();
+  keepRetry(id, { ...entry, asking: true, error: undefined });
+  void run(["rewind", id, entry.turn, "--op", entry.op]).then(async (back) => {
+    if (retries.get().get(id)?.op !== entry.op) return;
+    if (!back.ok) return keepRetry(id, { ...entry, asking: false, error: failure(back) });
+    await sends.sendMessage(run, id, entry.text, entry.turn, entry.draft, entry.origin);
+    keepRetry(id, null);
+  });
+}
+
+/** The rebirth loop guard's Continue [D144]: the task carries on in a fresh conversation; gone once the row no longer says stalled. */
+function GoOn({ turn }: { turn: string }) {
+  const { id, row } = useAt();
+  const [state, setState] = useState<{ asking: boolean; error?: string }>({ asking: false });
+  if (!id || row?.stalled !== turn) return null;
+  if (state.asking) return <Live>Continuing…</Live>;
+  const go = () => {
+    setState({ asking: true });
+    void forMac().run(["rebirth", id, "--go-on"]).then((back) => setState(back.ok ? { asking: true } : { asking: false, error: failure(back) }));
+  };
+  return (
+    <>
+      {state.error ? <Text style={[s.row, { color: color.destructive }]}>Couldn’t continue: {state.error}</Text> : null}
+      <Action label={state.error ? "Try again" : "Continue"} onPress={go} />
     </>
   );
 }
