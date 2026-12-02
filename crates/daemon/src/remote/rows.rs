@@ -38,9 +38,11 @@ fn captured(scope: &str) -> bool {
 fn scope(s: &str) -> Result<(), Fail> {
     let digits = |d: &str| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit());
     match s.strip_prefix("night:") {
-        Some(night) => (night.split_once('-').is_some_and(|(a, b)| digits(a) && digits(b)))
-            .then_some(())
-            .ok_or(REFUSED),
+        Some(night) => (night
+            .split_once('-')
+            .is_some_and(|(a, b)| digits(a) && digits(b)))
+        .then_some(())
+        .ok_or(REFUSED),
         None => reference(s),
     }
 }
