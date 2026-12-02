@@ -14,7 +14,7 @@ import { change } from "./state";
 
 type Results = { jobs: { job: string | null; models: { agent: string; model: string; kept: number | null; of: number; finished: number; retried: number }[] }[] };
 
-export function Routing() {
+export function Routing(_: { go: (at: { page: "job"; name: string }) => void }) {
   const { run } = forMac();
   const [ruleKind, setRuleKind] = useState("model");
   const [ruleModel, setRuleModel] = useState("");
@@ -94,4 +94,9 @@ export function Routing() {
       {sheet}
     </Page>
   );
+}
+
+/** One job's page: built next. */
+export function RoutingJob(_: { name: string }) {
+  return null;
 }

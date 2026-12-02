@@ -17,7 +17,7 @@ import { Browser, ComputerUse, Configuration, General, Git } from "./General";
 import { Project, Projects } from "./Projects";
 import { Storage } from "./Storage";
 import { Plugins } from "./Plugins";
-import { Routing } from "./Routing";
+import { Routing, RoutingJob } from "./Routing";
 import { Chevron, Page, PageTitle, Pushed, Row, Section, st, Toggle } from "./parts";
 import { faceId, requireFaceId } from "../Lock";
 import { Agent, forget, Providers, reload } from "./Providers";
@@ -29,7 +29,7 @@ import { isMac } from "../pair/pair";
 import { focus, macNow } from "../link";
 import { showing } from "../lists/Sessions";
 
-export type At = { page: "home" | "general" | "configuration" | "providers" | "plugins" | "routing" | "git" | "computerUse" | "browser" | "storage" | "projects" } | { page: "agent"; name: string } | { page: "project"; id: string };
+export type At = { page: "home" | "general" | "configuration" | "providers" | "plugins" | "routing" | "git" | "computerUse" | "browser" | "storage" | "projects" } | { page: "agent"; name: string } | { page: "project"; id: string } | { page: "job"; name: string };
 export type Go = (at: At) => void;
 
 /** iOS Settings' order [D52]: the most used first, each page with the desktop's icon on its colour; the rarely used lower. */
@@ -91,7 +91,8 @@ export function Settings({ computers, at = { page: "home" }, inner, go }: { comp
         {at.page === "providers" ? <Providers go={go} /> : null}
         {at.page === "agent" ? <Agent name={at.name} /> : null}
         {at.page === "plugins" ? <Plugins /> : null}
-        {at.page === "routing" ? <Routing /> : null}
+        {at.page === "routing" ? <Routing go={go} /> : null}
+        {at.page === "job" ? <RoutingJob name={at.name} /> : null}
         {at.page === "git" ? <Git /> : null}
         {at.page === "computerUse" ? <ComputerUse /> : null}
         {at.page === "browser" ? <Browser /> : null}
