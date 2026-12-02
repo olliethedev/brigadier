@@ -10,7 +10,7 @@ import { sentAt } from "../../../../app/shared/words";
 import { copiedReply, tidy } from "../../../../app/shared/markdown";
 import { NOTE_WORDS } from "../../../../app/shared/notes";
 import { failure } from "../../../../app/shared/session/run";
-import { ToggleIconButton } from "../../Button";
+import { CopyButton, ToggleIconButton } from "../../Button";
 import { Card } from "../../compose/parts";
 import { forMac, newId } from "../../compose/state";
 import { lists, thread } from "../../mac/mac";
@@ -20,7 +20,7 @@ import { color, radius, space, spacing, text } from "../../theme";
 import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
 import { AnswerRefs } from "../Refs";
-import { Chat, ChevronRightAlt, FileDocument, FileImage, Lightbulb, Paperclip, StickyNote } from "../../../../app/ui/src/icons";
+import { BranchAlt, Chat, ChevronRightAlt, EditPencil, FileDocument, FileImage, Lightbulb, Paperclip, StickyNote } from "../../../../app/ui/src/icons";
 import { Live, Opening, RowIcon, StepIcon, useKept, Words } from "./parts";
 
 type Message = Extract<Item, { kind: "message" }>;
@@ -40,7 +40,23 @@ export function UserBubble({ item }: { item: Message }) {
       {fix && <Text style={st.time}>PR fix</Text>}
     </>
   );
-  return <Bubble keep={item.id} text={words} time={item.sentAt} files={above || undefined} />;
+  return <Bubble keep={item.id} text={words} time={item.sentAt} files={above || undefined} actions={<UserActions item={item} />} />;
+}
+
+/** Under the user's message, as the desktop's: Copy, and Edit, our rewind to it, where Rust says one can go back there [D86]. */
+function UserActions({ item }: { item: Message }) {
+  const id = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
+  const can = useSyncExternalStore(thread.subscribe, () => Boolean(item.cid && thread.get()?.session?.rewind?.includes(item.cid)));
+  return (
+    <>
+      <CopyButton text={item.draft?.shell ? `!${item.draft.shell}` : item.text} copied="Message copied" size="xs" tint={color.mutedForeground} />
+      {id && can && item.cid ? (
+        <ToggleIconButton label="Edit message" on={false} size="xs" onPress={() => sheet.set({ id, kind: "rewind", cid: item.cid!, text: item.text, draft: item.draft })}>
+          <RowIcon icon={EditPencil} size={15} />
+        </ToggleIconButton>
+      ) : null}
+    </>
+  );
 }
 
 /** A message's files, over its bubble, as the desktop's SentAttachments: images as squares, others as cards. */
@@ -67,7 +83,7 @@ function Files({ files }: { files: readonly SentFile[] }) {
  * The user's bubble on the right, its Markdown with every line break kept [D85]: `files` over it, its time under it,
  * folding past 20 lines with Show more.
  */
-function Bubble({ keep, text: words, time, files }: { keep: string; text: string; time?: number; files?: ReactNode }) {
+function Bubble({ keep, text: words, time, files, actions }: { keep: string; text: string; time?: number; files?: ReactNode; /** After its time: Copy, Edit. */ actions?: ReactNode }) {
   const [more, setMore] = useKept(`${keep}:more`);
   const lines = words.split("\n");
   const folds = lines.length > FOLD_LINES;
@@ -88,8 +104,13 @@ function Bubble({ keep, text: words, time, files }: { keep: string; text: string
             )}
           </View>
         )}
-        {/* Its time in view: the phone has no hover to show it on. Copy and Edit are the Mac's. */}
-        {time !== undefined && <View style={st.actions}><Text style={st.time}>{sentAt(time)}</Text></View>}
+        {/* In view: the phone has no hover to show them on. */}
+        {(time !== undefined || actions) && (
+          <View style={st.actions}>
+            {time !== undefined && <Text style={[st.time, st.stamp]}>{sentAt(time)}</Text>}
+            {actions}
+          </View>
+        )}
       </View>
     </View>
   );
@@ -122,17 +143,24 @@ export function AssistantMessage({ item, final }: { item: Message; final: boolea
           <Markdown text={tidy(item.text)} keep={item.id} streaming={item.streaming} />
         </AnswerRefs>
       </ReplyImages>
-      {final && <AnswerMarks time={item.sentAt} text={item.text} />}
+      {final && <AnswerMarks time={item.sentAt} text={item.text} at={item.turnId} />}
     </View>
   );
 }
 
-/** A finished answer's marks: its time and Save as note (Copy and Fork are the Mac's). */
-export function AnswerMarks({ time, text: words }: { time?: number; text: string }) {
+/** A finished answer's marks, as the desktop's: its time, Copy, Fork from here (`at`, its turn) and Save as note. */
+export function AnswerMarks({ time, text: words, at }: { time?: number; text: string; at: string }) {
+  const id = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
   if (time === undefined) return null;
   return (
     <View style={st.marks}>
-      <Text style={[st.time, { color: color.faintForeground }]}>{sentAt(time)}</Text>
+      <Text style={[st.time, st.stamp, { color: color.faintForeground }]}>{sentAt(time)}</Text>
+      <CopyButton text={copiedReply(words)} copied="Answer copied" size="xs" tint={color.mutedForeground} />
+      {id ? (
+        <ToggleIconButton label="Fork from here" on={false} size="xs" onPress={() => sheet.set({ id, kind: "fork", at })}>
+          <RowIcon icon={BranchAlt} size={15} />
+        </ToggleIconButton>
+      ) : null}
       <SaveAsNote text={words} />
     </View>
   );
@@ -181,6 +209,7 @@ const st = StyleSheet.create({
   more: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: space(0.5), paddingTop: space(1) },
   actions: { flexDirection: "row", alignItems: "center", marginBottom: space(1) },
   time: { fontSize: 13, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
+  stamp: { paddingRight: space(1.5) },
   marks: { flexDirection: "row", alignItems: "center", marginLeft: -space(1), paddingLeft: space(1.5) },
   caption: { flexDirection: "row", alignItems: "center", gap: space(1), maxWidth: "100%" },
   captionText: { flexShrink: 1, color: color.mutedForeground },

@@ -15,6 +15,7 @@ import { useReduceTransparency } from "../sheets/Sheet";
 import { Sheets } from "../sheets/Sheets";
 import { color, space, text } from "../theme";
 import { Cards } from "./Cards";
+import { Fade } from "../settings/parts";
 import { type Line, lineMaker, withSetup } from "../../../app/shared/lines";
 import { Row } from "./Row";
 
@@ -28,14 +29,19 @@ export function Thread({ navigation, route }: NativeStackScreenProps<Screens, "t
   useSeen(open?.status === "missing" ? undefined : open?.id);
   const [inset, setInset] = useState(0);
   const lift = useLift();
+  const top = useSafeAreaInsets().top;
+  // The floating bar's height: the oldest row starts under it.
+  const head = top + 52;
   if (!open || (!open.session && open.status === "loading")) return <Centered><ActivityIndicator color={color.foreground} /></Centered>;
   const problem = open.status === "missing" ? `This session is no longer on your computer.` : open.status === "error" ? "Couldn't open this session." : null;
   if (!open.session) return <Centered><Text style={styles.muted}>{problem}</Text></Centered>;
   return (
     <View style={styles.page}>
       {/* Its rows as last seen stay under the reason they're no longer live. */}
-      {problem && <Text style={[styles.muted, styles.banner]}>{problem}</Text>}
-      <Rows session={open.session} inset={inset} />
+      {problem && <Text style={[styles.muted, styles.banner, { paddingTop: head }]}>{problem}</Text>}
+      <Rows session={open.session} inset={inset} head={problem ? 0 : head} />
+      {/* The bar floats: the rows fade out under its pills and off the top, no band [D52 D66]. */}
+      <Fade at="top" size={top + 56} />
       {/* The composer floats over the thread's end, glass, the rows scrolling under it; it rides the keyboard frame by frame. */}
       {open.status !== "missing" && (
         <KeyboardStickyView offset={{ opened: lift }} style={styles.float} pointerEvents="box-none" onLayout={(e) => setInset(e.nativeEvent.layout.height)}>
@@ -88,7 +94,7 @@ function seen(id: string, finished: number) {
 }
 
 /** Rows of a session, newest at the bottom; scrolling up past the first loads the page before it. */
-export function Rows({ session, onOlder = older, inset = 0 }: { session: Session; onOlder?: () => void; inset?: number }) {
+export function Rows({ session, onOlder = older, inset = 0, head = 0 }: { session: Session; onOlder?: () => void; inset?: number; /** The floating bar over the oldest row. */ head?: number }) {
   const make = useMemo(lineMaker, []);
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const turns = useMemo(() => new Map(session.turns.map((t) => [t.id, t])), [session.turns]);
@@ -130,7 +136,7 @@ export function Rows({ session, onOlder = older, inset = 0 }: { session: Session
   const shape = flat
     ? {
         // Oldest first, opening at the end and following new rows while the reader is there; a page put on top keeps the row being read in place.
-        contentContainerStyle: [styles.content, styles.flat, { paddingBottom: space(8) + inset }],
+        contentContainerStyle: [styles.content, styles.flat, { paddingTop: head, paddingBottom: space(8) + inset }],
         maintainVisibleContentPosition: { minIndexForVisible: 0 },
         onScroll: ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
           fromEnd.current = e.contentSize.height - e.contentOffset.y;
@@ -167,7 +173,7 @@ export function Rows({ session, onOlder = older, inset = 0 }: { session: Session
     : {
         inverted: true,
         onScroll: ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => setAway(e.contentOffset.y > AWAY),
-        contentContainerStyle: [styles.content, { paddingTop: space(8) + inset }],
+        contentContainerStyle: [styles.content, { paddingTop: space(8) + inset, paddingBottom: head }],
         // Rows coming in keep the one being read in place; near the newest, it follows them.
         maintainVisibleContentPosition: { minIndexForVisible: 0, autoscrollToTopThreshold: 40 },
         onEndReached: () => void onOlder(),

@@ -17,7 +17,7 @@ export type Open =
   | { kind: "terminals" }
   | { kind: "terminal"; tab: string; name: string; start?: string[] }
   | { kind: "rewind"; cid: string; text: string; draft?: Draft | null; lost?: Lost }
-  | { kind: "fork" }
+  | { kind: "fork"; at?: string }
   | { kind: "prs" | "pr-attach" | "pr-create" | "sources" }
   | { kind: "pr"; pr: Pr }
   | { kind: "pr-sign" | "pr-force"; power: Power }

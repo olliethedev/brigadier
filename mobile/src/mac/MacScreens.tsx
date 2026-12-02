@@ -24,7 +24,7 @@ import { type At as SettingsAt, Settings } from "../settings/Settings";
 import { Glass } from "../Glass";
 import { barIcon } from "../desk";
 import { focus } from "../link";
-import { closeThread, lists, openThread, thread } from "./mac";
+import { closeThread, lists, openThread } from "./mac";
 
 export type Screens = { sessions: undefined; thread: { id: string; title: string; mac?: string }; start: { project?: string; folder?: string; name: string }; settings: { at?: SettingsAt; inner?: boolean } };
 const Stack = createNativeStackNavigator<Screens>();
@@ -83,7 +83,12 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
             />
           )}
         </Stack.Screen>
-        <Stack.Screen name="thread" component={Thread} initialParams={open === "thread" ? { id: "s1", title: "Fix the failing login test" } : undefined} options={({ route, navigation }) => ({ title: route.params?.title ?? "", headerTitle: () => (route.params?.id ? <ChatTitle id={route.params.id} title={route.params.title} setOptions={navigation.setOptions} /> : null) })} listeners={{ beforeRemove: closeThread }} />
+        <Stack.Screen name="thread" component={Thread} initialParams={open === "thread" ? { id: "s1", title: "Fix the failing login test" } : undefined} options={({ route, navigation }) => ({
+            // Edgeless, as Settings: the rows scroll on under the floating pills and off the top, fading, no band [D52 D66].
+            headerTransparent: true,
+            scrollEdgeEffects: { top: "hidden", bottom: "hidden" },
+            title: route.params?.title ?? "",
+            headerTitle: () => (route.params?.id ? <ChatTitle id={route.params.id} title={route.params.title} setOptions={navigation.setOptions} /> : null) })} listeners={{ beforeRemove: closeThread }} />
         <Stack.Screen name="start" options={{ title: "New chat", headerTransparent: true }} initialParams={open === "start" ? { project: "p1", name: "brigadier" } : undefined}>
           {({ navigation, route }) => (
             <Start
@@ -185,15 +190,13 @@ const SHEETS = [
 ] as const;
 
 /**
- * The thread's ⋯ as iOS's own menu, what the bottom one (Sheets.tsx SessionMenu) holds: the sheets, then Fork, and
- * Rewind's messages under it. It's set again whenever what Rewind lists changes.
+ * The thread's ⋯ as iOS's own menu, what the bottom one (Sheets.tsx SessionMenu) holds: the sheets. Fork and Edit are on
+ * their messages, as the desktop's [D66]; a rewind whose answer was lost, its message maybe gone, is tried again here.
  */
 function useThreadMenu(id: string, setOptions: (options: NativeStackNavigationOptions) => void) {
-  const key = () => JSON.stringify(rewindsOf(id).map((each) => [each.key, each.title]));
-  const rewinds = useSyncExternalStore(thread.subscribe, key);
-  const lost = useSyncExternalStore(lostRewinds.subscribe, key);
+  const lost = useSyncExternalStore(lostRewinds.subscribe, () => JSON.stringify(lostOf(id).map((each) => [each.key, each.title])));
   useLayoutEffect(() => {
-    const back = rewindsOf(id);
+    const again = lostOf(id);
     setOptions({
       unstable_headerRightItems: () => [
         {
@@ -203,26 +206,16 @@ function useThreadMenu(id: string, setOptions: (options: NativeStackNavigationOp
           menu: {
             items: [
               ...SHEETS.map(([label, icon, kind]) => ({ type: "action" as const, label, icon: barIcon(icon), onPress: () => sheet.set({ kind, id }) })),
-              {
-                type: "submenu",
-                label: "",
-                inline: true,
-                items: [
-                  { type: "action", label: "Fork", icon: barIcon("BranchAlt"), onPress: () => sheet.set({ kind: "fork", id }) },
-                  {
-                    type: "submenu",
-                    label: "Rewind",
-                    icon: barIcon("EditPencil"),
-                    items: back.length
-                      ? back.map((each) => ({ type: "action" as const, label: each.title, onPress: () => sheet.set({ ...each.open, id }) }))
-                      : [{ type: "action" as const, label: "No message to rewind to yet.", disabled: true, onPress: () => {} }],
-                  },
-                ],
-              },
+              ...(again.length
+                ? [{ type: "submenu" as const, label: "", inline: true, items: again.map((each) => ({ type: "action" as const, label: each.title, icon: barIcon("EditPencil"), onPress: () => sheet.set({ ...each.open, id }) })) }]
+                : []),
             ],
           },
         },
       ],
     });
-  }, [id, rewinds, lost]);
+  }, [id, lost]);
 }
+
+/** Rewinds of session `id` whose answer was lost, to try again. */
+const lostOf = (id: string) => rewindsOf(id).filter((each) => each.open.kind === "rewind" && each.open.lost);

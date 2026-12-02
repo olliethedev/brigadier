@@ -1,5 +1,5 @@
 // The open thread's sheets, one at a time: from the header's ⋯ (changes, files, notes, terminal, background, plan, pull
-// requests, sources, fork from the latest answer, rewind to a message), a `!` command's row (its output), a reply's file
+// requests, sources), a message's Edit (rewind to it) or an answer's Fork [D66], a `!` command's row (its output), a reply's file
 // (it, read only) or a mockup's row (its tab, read only). A held message selects its
 // text, so nothing hangs on that.
 import { useState, useSyncExternalStore } from "react";
@@ -7,7 +7,7 @@ import { Alert, Dimensions } from "react-native";
 import type { Frame } from "../../../app/shared/client";
 import type { Draft } from "../../../app/shared/draft";
 import { failure } from "../../../app/shared/session/run";
-import { BranchAlt, Compare, Dock, EditPencil, Folder, Globe, Link, PullRequestOpen, StickyNote, Tasks } from "../../../app/ui/src/icons";
+import { Compare, Dock, EditPencil, Folder, Globe, Link, PullRequestOpen, StickyNote, Tasks } from "../../../app/ui/src/icons";
 import { TERMINAL_WORDS } from "../../../app/shared/terminal";
 import { forcePushWords } from "../../../app/shared/update";
 import { signed } from "../act/act";
@@ -27,7 +27,7 @@ import { Notes } from "./Notes";
 import { Plan } from "./Plan";
 import { SitePreview, Sites } from "./Site";
 import { AttachPr, CreatePr, Prs, PrView } from "./Prs";
-import { MenuItem, MenuLabel, MenuSeparator, MenuSheet } from "./Sheet";
+import { MenuItem, MenuLabel, MenuSheet } from "./Sheet";
 import { ShellOutput } from "./Shell";
 import { Sources } from "./Sources";
 import { phoneSize, TerminalScreen, Terminals } from "./Terminal";
@@ -47,7 +47,7 @@ function forcePower(asked: Power, reply: Frame): Power {
   };
 }
 
-/** The ⋯ menu from the bottom: the sheets, Fork and Rewind (the `-screen menu` sample; the header's ⋯ is iOS's own menu). */
+/** The ⋯ menu from the bottom: the sheets (the `-screen menu` sample; the header's ⋯ is iOS's own menu). */
 export function sessionMenu(id: string) {
   sheet.set({ kind: "menu", id });
 }
@@ -94,9 +94,6 @@ function SessionMenu({ id, rewinds }: { id: string; rewinds: boolean }) {
           <MenuItem icon={<Tasks className={ICON} />} title="Plan" onPress={() => go({ kind: "plan" })} />
           <MenuItem icon={<PullRequestOpen className={ICON} />} title="Pull requests" onPress={() => go({ kind: "prs" })} />
           <MenuItem icon={<Link className={ICON} />} title="Sources" onPress={() => go({ kind: "sources" })} />
-          <MenuSeparator />
-          <MenuItem icon={<BranchAlt className={ICON} />} title="Fork" onPress={() => go({ kind: "fork" })} />
-          <MenuItem icon={<EditPencil className={ICON} />} title="Rewind" onPress={() => go({ kind: "rewinds" })} />
         </>
       )}
     </MenuSheet>
@@ -163,7 +160,7 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
     case "rewind":
       return <Rewind key={open.lost?.op ?? open.cid} id={id} cid={open.cid} text={open.text} draft={open.draft} lost={open.lost} onClose={close} />;
     case "fork":
-      return <Fork id={id} onForked={onOpen} onClose={close} />;
+      return <Fork id={id} at={open.at} onForked={onOpen} onClose={close} />;
     case "prs":
       return <Prs id={id} onClose={close} onOpen={(pr) => sheet.set({ id, kind: "pr", pr })} onAttach={() => sheet.set({ id, kind: "pr-attach" })} onCreate={() => sheet.set({ id, kind: "pr-create" })} />;
     case "pr":

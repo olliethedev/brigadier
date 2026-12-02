@@ -73,7 +73,7 @@ export function ToggleIconButton({ label, on, size, onPress, children }: { label
   );
 }
 
-export function CopyButton({ text: words, copied: said, size }: { text: string; copied: string; size: keyof typeof ICON_SIZES }) {
+export function CopyButton({ text: words, copied: said, size, tint = color.chatForeground }: { text: string; copied: string; size: keyof typeof ICON_SIZES; tint?: string }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -87,7 +87,7 @@ export function CopyButton({ text: words, copied: said, size }: { text: string; 
     }, () => {});
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={copied ? said : copyWords(false)} onPress={() => void copy()} hitSlop={(touch - box.height) / 2} style={({ pressed }) => [styles.button, box, pressed && { backgroundColor: color.fill }]}>
-      {copied ? <Check width={icon} height={icon} color={color.chatForeground} /> : <Copy width={icon} height={icon} color={color.chatForeground} />}
+      {copied ? <Check width={icon} height={icon} color={tint} /> : <Copy width={icon} height={icon} color={tint} />}
     </Pressable>
   );
 }

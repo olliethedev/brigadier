@@ -82,7 +82,7 @@ export function Page({ title, line, actions, children }: { title: string; line?:
 }
 
 /** The sheet's colour fading to clear over the rows at one edge. */
-const Fade = ({ at, size = 32 }: { at: "top" | "bottom"; size?: number }) => (
+export const Fade = ({ at, size = 32 }: { at: "top" | "bottom"; size?: number }) => (
   <Svg pointerEvents="none" width="100%" height={size} style={[StyleSheet.absoluteFill, at === "top" ? { bottom: undefined } : { top: undefined }]}>
     <Defs>
       <LinearGradient id={at} x1="0" y1={at === "top" ? "0" : "1"} x2="0" y2={at === "top" ? "1" : "0"}>
