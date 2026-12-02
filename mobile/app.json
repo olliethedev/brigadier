@@ -21,7 +21,7 @@
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSFaceIDUsageDescription": "Face ID confirms it's you when you pair this iPhone with a computer.",
-        "NSLocalNetworkUsageDescription": "Brigadier finds and connects to your Mac on this Wi-Fi.",
+        "NSLocalNetworkUsageDescription": "Brigadier finds and connects to your computer on this Wi-Fi.",
         "NSAppTransportSecurity": { "NSExceptionDomains": { "brig.test": { "NSExceptionAllowsInsecureHTTPLoads": true } } },
         "NSBonjourServices": [
           "_brigadier._tcp"
@@ -32,7 +32,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Brigadier uses the camera to scan the code your Mac shows.",
+          "cameraPermission": "Brigadier uses the camera to scan the code your computer shows.",
           "microphonePermission": false,
           "recordAudioAndroid": false
         }
@@ -40,7 +40,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Brigadier attaches the photos you pick to your message for your Mac.",
+          "photosPermission": "Brigadier attaches the photos you pick to your message for your computer.",
           "cameraPermission": false,
           "microphonePermission": false
         }
@@ -48,7 +48,7 @@
       [
         "expo-media-library",
         {
-          "photosPermission": "Brigadier attaches the photos you pick to your message for your Mac.",
+          "photosPermission": "Brigadier attaches the photos you pick to your message for your computer.",
           "savePhotosPermission": "Brigadier saves the images you choose to your photos.",
           "isAccessMediaLocationEnabled": false
         }
@@ -60,7 +60,8 @@
           "mode": "production"
         }
       ],
-      "./plugins/notify.js"
+      "./plugins/notify.js",
+      "./plugins/desk-icons.js"
     ],
     "experiments": {
       "tsconfigPaths": false

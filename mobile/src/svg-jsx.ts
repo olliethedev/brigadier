@@ -1,7 +1,7 @@
 // The desktop's own icon files (app/ui/src/icons) drawn on the phone as they are [D98, D99, D102]: Metro gives those
 // files this JSX runtime (metro.config.js), which swaps their svg tags for react-native-svg's and their Tailwind
 // classes for the theme's values.
-import { Fragment, jsx as reactJsx } from "react/jsx-runtime";
+import { Fragment, jsx as reactJsx, jsxs as reactJsxs } from "react/jsx-runtime";
 import { Circle, Path, Rect, Svg, Text } from "react-native-svg";
 import { color, colorOf, opacity, space, spacing } from "./theme";
 
@@ -36,12 +36,14 @@ function props(tag: string, given: Record<string, unknown>) {
   return out;
 }
 
-export function jsx(type: unknown, given: Record<string, unknown>, key?: string) {
-  if (typeof type !== "string") return reactJsx(type as never, given, key);
+/** `make`: React's jsx, or its jsxs for a tag's fixed children, which need no keys. */
+const runtime = (make: typeof reactJsx) => (type: unknown, given: Record<string, unknown>, key?: string) => {
+  if (typeof type !== "string") return make(type as never, given, key);
   const tag = TAGS[type];
   if (!tag) throw new Error(`svg-jsx: the desktop's icons use <${type}>, which the phone doesn't draw yet`);
-  return reactJsx(tag as never, props(type, given), key);
-}
-export const jsxs = jsx;
-export const jsxDEV = jsx;
+  return make(tag as never, props(type, given), key);
+};
+export const jsx = runtime(reactJsx);
+export const jsxs = runtime(reactJsxs);
+export const jsxDEV = (type: unknown, given: Record<string, unknown>, key?: string, fixed?: boolean) => (fixed ? jsxs : jsx)(type, given, key);
 export { Fragment };
