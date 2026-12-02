@@ -224,6 +224,7 @@ pub(super) fn shown(s: &State, id: u32) -> Value {
     let source = s.streams.get(&id).map_or("", |st| st.source.as_str());
     let via = match () {
         _ if source.starts_with("relay:") => "relay",
+        _ if source.starts_with("direct:") => "direct",
         _ if super::route::tailnet(source) => "tailscale",
         _ => "wifi",
     };

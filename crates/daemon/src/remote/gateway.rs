@@ -5,7 +5,8 @@
 //! free one. Frames on the channel are `[stream u32][kind u8]
 //! [len u16][bytes]`: kind 0 data, 1 a peer's opening (its address), 2 a close; each goes to
 //! `link` under the remote state's lock. Stream 0 is the relay's: kind 4 names it to the gateway,
-//! kind 5 carries its control frames; its phone streams have the top bit set.
+//! kind 5 carries its control frames; its phone streams have the top bit set. Kind 7 on stream 0
+//! asks for and answers a Direct introduction (`direct`); fd 5 is Direct's UDP socket.
 
 use super::{STATE, State, bonjour, link};
 use brigadier_frames::wire::Stream;
@@ -30,6 +31,7 @@ pub(super) const RELAY: u8 = 4;
 pub(super) const CONTROL: u8 = 5;
 /// One push: the push sender's signed URL, a newline and its text down; its answer up.
 pub(super) const PUSH: u8 = 6;
+pub(super) const DIRECT: u8 = 7;
 /// A relay phone stream's id has this bit set.
 pub(super) const TOP: u32 = 1 << 31;
 /// Proposed: a gateway that takes no frame for this long is stuck, and is started again: the
@@ -115,7 +117,7 @@ fn spawn(program: &Path, last: Option<u16>) -> io::Result<(Child, Stream, Stream
 /// The gateway, its channel to read and its channel to write.
 #[cfg(unix)]
 fn spawn(program: &Path, last: Option<u16>) -> io::Result<(Child, Stream, Stream)> {
-    use std::net::TcpListener;
+    use std::net::{TcpListener, UdpSocket};
     use std::os::unix::io::AsRawFd;
     use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
@@ -124,10 +126,11 @@ fn spawn(program: &Path, last: Option<u16>) -> io::Result<(Child, Stream, Stream
         Some(Ok(listener)) => listener,
         _ => TcpListener::bind(("::", 0))?,
     };
+    let udp = UdpSocket::bind(("::", 0))?;
     let (ours, theirs) = Stream::pair()?;
     // Before the spawn, so nothing after it can fail and leave a child unreaped.
     let out = ours.try_clone()?;
-    let fds = [theirs.as_raw_fd(), listener.as_raw_fd()];
+    let fds = [theirs.as_raw_fd(), listener.as_raw_fd(), udp.as_raw_fd()];
     #[cfg(target_os = "macos")]
     let mut command = {
         let mut profile = PROFILE.to_string();
@@ -148,10 +151,10 @@ fn spawn(program: &Path, last: Option<u16>) -> io::Result<(Child, Stream, Stream
         .env_clear()
         .stdin(Stdio::null())
         .stdout(Stdio::null());
-    // Above 9 first, so placing one at 3 or 4 never overwrites the other; dup2 clears close-on-exec.
+    // Above 9 first, so placing one at 3, 4 or 5 never overwrites another; dup2 clears close-on-exec.
     unsafe {
         command.pre_exec(move || {
-            for (fd, to) in fds.into_iter().zip([3, 4]) {
+            for (fd, to) in fds.into_iter().zip([3, 4, 5]) {
                 let high = libc::fcntl(fd, libc::F_DUPFD, 10);
                 if high < 0 || libc::dup2(high, to) < 0 {
                     return Err(io::Error::last_os_error());

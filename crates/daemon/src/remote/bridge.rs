@@ -197,6 +197,13 @@ pub(super) fn request(
         return link::reply(s, id, &answer).map_err(|e| e.to_string());
     }
     let op = req["op"].as_str().unwrap_or("");
+    if op == "direct" {
+        let Some(mut answer) = super::direct::ask(s, id, device, req) else {
+            return Ok(());
+        };
+        answer["re"] = req["id"].clone();
+        return link::reply(s, id, &answer).map_err(|e| e.to_string());
+    }
     if matches!(
         op,
         "site_stop" | "tcp_open" | "tcp" | "tcp_ack" | "tcp_close"

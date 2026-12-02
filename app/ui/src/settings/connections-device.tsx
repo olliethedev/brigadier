@@ -11,14 +11,14 @@ import { Phone } from "../icons";
 import { errorText, run } from "../onboarding/api";
 import { HERE } from "../onboarding/parts";
 import { ago, clock } from "../panel/words";
-import { REACH_WORDS } from "../../../shared/away";
+import { REACH_WORDS, type Via } from "../../../shared/away";
 import { useSave } from "./general";
 
 /** A paired device, as `remote status` lists it. `powers` is null until the daemon checks them (M3). */
 export type Device = {
   id: string;
   /** How it is connected now (`remote status`), null with no stream signed in [D11]. */
-  via?: "wifi" | "tailscale" | "relay" | null;
+  via?: Via | null;
   name: string;
   model: string;
   os: string;

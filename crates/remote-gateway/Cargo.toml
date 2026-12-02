@@ -15,6 +15,12 @@ rustls = { version = "=0.23.46", default-features = false, features = ["ring", "
 tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
 webpki-roots = "=1.0.12"
 
+# Direct (direct.rs): QUIC on a hole-punched UDP path, its certificate made at start.
+quinn = { version = "=0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+tokio = { version = "=1.54.1", default-features = false, features = ["rt", "net", "time", "sync", "macros"] }
+rcgen = { version = "=0.13.2", default-features = false, features = ["ring", "crypto"] }
+ring = "=0.17.14"
+
 # Its own confinement: Landlock and seccomp through raw system calls.
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true
