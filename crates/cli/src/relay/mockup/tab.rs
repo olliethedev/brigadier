@@ -16,10 +16,7 @@ use std::path::Path;
 /// "cid": "<a send's id, the same on its retries>"}`.
 pub(crate) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let wid = args.get(1).map_or("", String::as_str);
-    let notes = |at: usize| -> io::Result<Value> {
-        serde_json::from_str(args.get(at).map_or("", String::as_str))
-            .map_err(|e| io::Error::other(format!("notes: {e}")))
-    };
+    let notes = |at: usize| super::subtab::notes(args.get(at));
     // One drawn by a variant's worker of the tab-group build has no rounds to show or change.
     if super::older(data, wid) {
         return Ok(json!({"ok": false, "error": "old",

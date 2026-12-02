@@ -290,3 +290,14 @@ pub(super) fn phone(data: &Path, wid: &str, args: &[String]) -> io::Result<Value
     let html = fs::read_to_string(dir.join("mockup").join(format!("{round}-{letter}.html")));
     Ok(json!({"ok": true, "html": html.map_err(|_| none())?}))
 }
+
+/// A tab's notes as JSON: an object, or null for none; any other shape is refused before it's read,
+/// so no write panics on it with the record's lock held.
+pub(super) fn notes(given: Option<&String>) -> io::Result<Value> {
+    let notes: Value = serde_json::from_str(given.map_or("", String::as_str))
+        .map_err(|e| io::Error::other(format!("notes: {e}")))?;
+    match notes.is_object() || notes.is_null() {
+        true => Ok(notes),
+        false => Err(io::Error::other("notes: not an object")),
+    }
+}
