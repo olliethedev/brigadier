@@ -213,17 +213,24 @@ pub(super) fn request(
             .map(|a| a.as_str().map(String::from).ok_or(allow::REFUSED))
             .collect::<Result<_, _>>()
             .unwrap_or_default();
-        let mut answer = match super::site::port(&cx, &args) {
-            Ok(port) => {
-                super::powers::log(&data, device, "site", &args);
-                let stream = s.streams.get_mut(&id).ok_or("gone")?;
-                super::site::grant(stream, port, signed);
-                let mut shown = super::site::shown(s, id);
-                shown["ok"] = true.into();
-                shown
-            }
-            Err(why) => serde_json::json!({"ok": false, "error": why}),
+        // Its browser tabs, and "Open on the computer", answered here too.
+        let answer = match args.get(2).map(String::as_str) {
+            Some("tabs") => super::site::tabs(&cx, &args),
+            Some("open") => super::site::open(&cx, &args, signed.is_some()),
+            _ => match super::site::port(&cx, &args) {
+                Ok(port) => {
+                    super::powers::log(&data, device, "site", &args);
+                    let stream = s.streams.get_mut(&id).ok_or("gone")?;
+                    super::site::grant(stream, port, signed);
+                    let mut shown = super::site::shown(s, id);
+                    shown["ok"] = true.into();
+                    Ok(shown)
+                }
+                Err(why) => Err(why),
+            },
         };
+        let mut answer =
+            answer.unwrap_or_else(|why| serde_json::json!({"ok": false, "error": why}));
         answer["re"] = req["id"].as_u64().into();
         return link::reply(s, id, &answer).map_err(|e| e.to_string());
     }
