@@ -1,8 +1,9 @@
 // Settings › Providers, as the desktop's accounts/providers.tsx and agent-page.tsx draw it: the fallback switches, the
 // agents set up (each opens its page: on or off, its install, program and sign-in, its accounts with their usage, its
 // models), and those not set up with Set up. Read again every two seconds while one of its runs goes on the Mac.
+import { askText } from "../ask";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Alert, Pressable, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { type Agent as AgentRow, AT_LIMIT, OVERVIEW_ROWS, type SwitchAgent, standing, stateOf, SWITCH_ASKS, tightest, versionText } from "../../../app/shared/accounts";
 import { store } from "../../../app/shared/store";
 import { Reload } from "../../../app/ui/src/icons/review";
@@ -191,9 +192,10 @@ export function Agent({ name }: { name: string }) {
     ask(`setup:${name}`, { title: `${title} on your computer?`, body: does === "sign-in" ? `${agent.label}'s sign-in opens on your computer; where it gives a code, it shows here.` : `${agent.label}'s own ${does === "install" ? "installer" : "updater"} runs on your computer.`, shown: agent.label, args: setupArgs(name, does) }, again);
   // A program the Mac will run for this agent: its whole path, as typed.
   const changePath = () =>
-    Alert.prompt(`Run ${agent.label} from another program`, `Its full path on your computer.`, (path) => {
+    askText(`Run ${agent.label} from another program`, agent.path ?? "", { message: "Its full path on your computer." }).then((path) => {
+      if (path === null) return;
       if (path?.trim()) ask("path", { title: `Run ${agent.label} from this program?`, body: `Your computer runs it with --version to check it is ${agent.label}, then for every ${agent.label} session.`, shown: path.trim(), args: ["settings", "agent-path", name, path.trim()] }, again);
-    }, "plain-text", agent.path ?? "");
+    });
   const models = (agent.models ?? []).filter((each) => !each.legacy);
   return (
     // Its mark, name and how it stands in the pairing stills' card, Check again under them [D122].

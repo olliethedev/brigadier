@@ -1,8 +1,9 @@
 // An agent's accounts on its page, as the desktop's accounts/account-rows.tsx: Switch accounts automatically, then the
 // computer's own login while signed in and each added account, its email masked, its plan and usage; a tap offers Use,
 // Sign in, Rename and Remove; then Add. Each change signed with no prompt; Remove asks first, as on the desktop.
+import { askText } from "../ask";
 import { useState } from "react";
-import { Alert, Pressable } from "react-native";
+import { Pressable } from "react-native";
 import { type Account, type Agent, maskEmails, OVERVIEW_ROWS, OWN_LOGIN, planName, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
 import { DotsHorizontal } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
@@ -49,7 +50,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
   const use = (account: Account) => ask(account.id, change(`${name}: new sessions start on`, titleOf(account), ["accounts", "use", agent.name, account.id]), onChanged);
   const signIn = (account: Account) => ask(account.id, { title: `Sign in to ${name} on your computer?`, body: `${name}'s sign-in opens on your computer; where it gives a code, it shows here.`, shown: titleOf(account), args: ["setup", agent.name, "sign-in", "--account", account.id, ...SIZE] }, onChanged);
   const rename = (account: Account) =>
-    Alert.prompt("Name this account", undefined, (named) => named !== undefined && ask(account.id, change(`${name} account's name`, named.trim() || "Its own name", ["accounts", "rename", agent.name, account.id, named.trim()]), onChanged), "plain-text", account.name);
+    askText("Name this account", account.name).then((named) => named !== null && ask(account.id, change(`${name} account's name`, named.trim() || "Its own name", ["accounts", "rename", agent.name, account.id, named.trim()]), onChanged));
   const remove = (account: Account) =>
     void run(["accounts", "remove", account.id, "--check"]).then((reply) =>
       ask(account.id, { destructive: true, title: SWITCH_ASKS.removeTitle(titleOf(account)), body: SWITCH_ASKS.remove(name, account.check.kept_apart, reply.ok ? reply.chats : null), shown: titleOf(account), args: ["accounts", "remove", account.id], confirm: "Remove" }, onChanged),

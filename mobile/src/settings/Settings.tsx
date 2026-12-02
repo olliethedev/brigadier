@@ -3,11 +3,12 @@
 // leave; and each project's settings. The sheet's bar is iOS 26's: round glass Back and Close, the page's title between. With Settings and accounts off for this iPhone (Settings › Connections, on the
 // Mac only) none is read. Not here: Connections itself (pairing and the powers stay the Mac's), Keyboard shortcuts (no
 // keyboard), Import Browser Data (other browsers on the Mac), and Archived (the sessions list's own dock).
+import { choose as chooseOption } from "../ask";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { Branch, ChevronUpDown, Cursor, Folder, Globe, Plugin, RobotHead, SettingsCog, Shuffle, Storage as StorageIcon } from "../../../app/ui/src/icons";
 import { SettingsSlider } from "../../../app/ui/src/icons/sidebar";
 import { Lock } from "../../../app/ui/src/icons/browser";
-import { ActionSheetIOS, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
@@ -114,7 +115,8 @@ export function Settings({ computers, at = { page: "home" }, inner, go }: { comp
 
 /** iOS's action sheet of the computers, as the new-chat page's pickers, the one shown checked. */
 const choose = (label: string, value: string, options: { value: string; label: string }[], onChange: (value: string) => void) => () =>
-  ActionSheetIOS.showActionSheetWithOptions({ title: label, options: [...options.map((each) => (each.value === value ? `✓ ${each.label}` : each.label)), "Cancel"], cancelButtonIndex: options.length }, (index) => {
+  chooseOption(label, options.map((each) => each.label), { selected: options.findIndex((each) => each.value === value) }).then((index) => {
+    if (index === null) return;
     const picked = options[index];
     if (picked && picked.value !== value) onChange(picked.value);
   });
