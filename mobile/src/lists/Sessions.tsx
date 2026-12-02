@@ -27,7 +27,7 @@ import { barIcon, DeskLabel } from "../desk";
 import { Connecting, Loader } from "../Loader";
 import { DialogButton } from "../Button";
 import type { Mac } from "../../modules/link";
-import { type Status, useStanding } from "../macs/Macs";
+import { namesOf, type Status, useStanding } from "../macs/Macs";
 import { setView, view } from "./view";
 import { Fold, ProjectRow, SessionRow, st } from "./rows";
 
@@ -82,6 +82,8 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
   const macOf = (row: Listed) => (pcs.some((each) => each.pk === row.mac) ? row.mac : undefined);
   // Each connected computer's queue lays its actions over its rows, and waits on its own rows, whichever are shown.
   const all = useSyncExternalStore(computers.subscribe, computers.get);
+  // The drawer's names: two of one name get "2" [D166].
+  const names = namesOf(paired?.macs ?? []);
   const connected = pcs.map((each) => each.pk).join();
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
@@ -299,7 +301,7 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
             badged={item.badged}
             project={item.row.project ? projectOf.get(`${item.row.mac}:${item.row.project}`) : undefined}
             // By the computers kept, not those connected: a sign-in doesn't grow every row [D124].
-            computer={Object.keys(all).length > 1 ? all[item.row.mac]?.name : undefined}
+            computer={Object.keys(all).length > 1 ? (names[item.row.mac] ?? all[item.row.mac]?.name) : undefined}
             mac={macOf(item.row)}
             snippet={item.snippet}
             onOpen={onOpen}
