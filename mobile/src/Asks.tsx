@@ -1,7 +1,7 @@
 // What ask.ts asks (a prompt, a confirm), drawn in the sheet in front, as iOS shows a sheet only over the one in front:
 // each Sheet and the app's root hold a host, the newest draws it [D144 D150].
-import { createContext, useContext, useLayoutEffect, useState, useSyncExternalStore } from "react";
-import { ScrollView, StyleSheet, Text, useWindowDimensions } from "react-native";
+import { type ComponentRef, createContext, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ScrollView, StyleSheet, Text, TextInput, useWindowDimensions } from "react-native";
 import { Check, MagnifyingGlassSmSearch } from "../../app/ui/src/icons";
 import { store } from "../../app/shared/store";
 import { asking, type Picking } from "./ask";
@@ -49,9 +49,11 @@ asks.Host = Asks;
 function Prompt({ title, initial = "", message, confirm = "Save", onDone }: { title: string; initial?: string; message?: string; confirm?: string; onDone: (value: string | null) => void }) {
   const [text, setText] = useState(initial);
   const [answer, setAnswer] = useState<string | null>(null);
+  // selectTextOnFocus misses the focus taken while the sheet is still coming up; this selects once it is up.
+  const field = useRef<ComponentRef<typeof TextInput>>(null);
   return (
     <Sheet fit title={title} description={message} shut={answer !== null} onClose={() => onDone(answer)} footer={<DialogButton title={confirm} size="lg" onPress={() => setAnswer(text)} />}>
-      <Input label={title} value={text} onChange={setText} autoFocus selectTextOnFocus returnKeyType="done" onSubmitEditing={() => setAnswer(text)} />
+      <Input label={title} value={text} onChange={setText} ref={field} autoFocus onFocus={() => setTimeout(() => field.current?.setSelection(0, initial.length), 350)} returnKeyType="done" onSubmitEditing={() => setAnswer(text)} />
     </Sheet>
   );
 }
