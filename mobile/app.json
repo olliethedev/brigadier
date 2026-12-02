@@ -14,7 +14,7 @@
       "bundleIdentifier": "sh.brigadier.mobile",
       "appleTeamId": "7JQSPMWT79",
       "buildNumber": "8",
-      "supportsTablet": false,
+      "supportsTablet": true,
       "associatedDomains": [
         "applinks:brigadier.sh"
       ],
