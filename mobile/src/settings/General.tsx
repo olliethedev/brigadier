@@ -9,7 +9,6 @@ import { refusal } from "../powers/powers";
 import { BROWSER_ROWS, COMPUTER_USE_ROWS, CONFIGURATION_LINE, CONFIGURATION_WORDS, FOLLOW_UPS, GENERAL_WORDS, GIT_ROWS, LINK_TARGETS, KEEP_AWAKE, type LidState, lidHint, NOTIFY_FINISHED, type Settings, WORKER_COUNTS } from "../../../app/shared/settings";
 import { forMac } from "../compose/state";
 import { Choice, Page, Row, Section, Toggle, useChanges } from "./parts";
-import { Segmented } from "../kit";
 import { change, kept, settings } from "./state";
 
 const SOUND = { label: "Play a sound", description: "macOS's notification sound with each notification" };
@@ -42,8 +41,8 @@ export function General() {
   return (
     <Page title="General">
       <Section title="Composer">
-        {/* The desktop's Segmented, under the words on a phone's width. */}
-        <Row label={W.followUp.label} line={`${W.followUp.description}; holding Send does the other for one message`} error={failed.follow_up} below={<Segmented label={W.followUp.label} value={now.follow_up} options={FOLLOW_UPS} onChange={(v) => set("follow_up", W.followUp.label, v, labelOf(FOLLOW_UPS, v))} />} />
+        {/* The desktop's Segmented as iOS's, under the words on a phone's width. */}
+        <Row label={W.followUp.label} line={`${W.followUp.description}; holding Send does the other for one message`} error={failed.follow_up} below={<Choice segmented label={W.followUp.label} value={now.follow_up} options={FOLLOW_UPS} onChange={(v) => set("follow_up", W.followUp.label, v, labelOf(FOLLOW_UPS, v))} />} />
       </Section>
       <Section title="Notifications">
         <Row label={W.notifyFinished.label} line={W.notifyFinished.description} error={failed.notify_finished}>

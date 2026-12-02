@@ -15,7 +15,6 @@ import { useReduceTransparency } from "../sheets/Sheet";
 import { Sheets } from "../sheets/Sheets";
 import { color, space, text } from "../theme";
 import { Cards } from "./Cards";
-import { Fade } from "../settings/parts";
 import { type Line, lineMaker, withSetup } from "../../../app/shared/lines";
 import { Row } from "./Row";
 
@@ -40,8 +39,6 @@ export function Thread({ navigation, route }: NativeStackScreenProps<Screens, "t
       {/* Its rows as last seen stay under the reason they're no longer live. */}
       {problem && <Text style={[styles.muted, styles.banner, { paddingTop: head }]}>{problem}</Text>}
       <Rows session={open.session} inset={inset} head={problem ? 0 : head} />
-      {/* The bar floats: the rows fade out under its pills and off the top, no band [D52 D66]. */}
-      <Fade at="top" size={top + 56} />
       {/* The composer floats over the thread's end, glass, the rows scrolling under it; it rides the keyboard frame by frame. */}
       {open.status !== "missing" && (
         <KeyboardStickyView offset={{ opened: lift }} style={styles.float} pointerEvents="box-none" onLayout={(e) => setInset(e.nativeEvent.layout.height)}>

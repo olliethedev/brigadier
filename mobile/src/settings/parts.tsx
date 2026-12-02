@@ -1,13 +1,13 @@
 // The parts the phone's Settings pages are built from, the desktop's (settings/parts.tsx SettingsPage and
 // SettingsSection, components/settings-card.tsx, settings-row.tsx) in iOS's own Settings look: the page's title in the
 // sheet's bar, inset-grouped sections (a bold heading over a rounded group of rows, a grey footer under it), a row's
-// label and line with its control at the end. A choice is iOS's own menu picker; a switch iOS's own; a change is signed
-// with no prompt, through `<Confirm>` first only where the desktop asks.
+// label and line with its control at the end. A choice is iOS's own menu picker; a switch the kit's, as buttons are
+// [D77]; a change is signed with no prompt, through `<Confirm>` first only where the desktop asks.
 import { Children, createContext, Fragment, type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
-import { Button as UIButton, Host } from "@expo/ui/swift-ui";
-import { buttonStyle, controlSize, labelStyle } from "@expo/ui/swift-ui/modifiers";
+import { Button as UIButton, Host, Picker, Text as UIText } from "@expo/ui/swift-ui";
+import { buttonStyle, controlSize, disabled as off, labelStyle, labelsHidden, pickerStyle, tag, tint } from "@expo/ui/swift-ui/modifiers";
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { Select, Switch } from "../kit";
+import { Switch } from "../kit";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { ChevronRight } from "../../../app/ui/src/icons";
@@ -17,7 +17,7 @@ import { signed } from "../act/act";
 import { Confirm } from "../act/Confirm";
 import type { Power } from "../powers/powers";
 import { refusal } from "../powers/powers";
-import { color, mono, radius, space, text } from "../theme";
+import { color, mono, space, text } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
 import { DeskLabel } from "../desk";
 
@@ -55,8 +55,8 @@ export function Page({ title, line, actions, children }: { title: string; line?:
   const setTitle = useContext(PageTitle);
   const pushed = useContext(Pushed);
   useLayoutEffect(() => setTitle(title), [setTitle, title]);
-  // Rows scrolled past the foot fade out there, as if going off the sheet [phone-polish D29]; at the top they always
-  // fade out under the floating bar, which they start just under [phone-polish D31].
+  // Rows scrolled past the foot fade out there, as if going off the sheet [phone-polish D29]; at the top they scroll on
+  // under the floating bar, which they start just under, with no band [D52 D77].
   const [below, setBelow] = useState(false);
   const size = useRef({ y: 0, box: 0, content: 0 });
   const measure = (part: Partial<typeof size.current>) => {
@@ -74,15 +74,13 @@ export function Page({ title, line, actions, children }: { title: string; line?:
       ) : null}
       {children}
     </ScrollView>
-    {/* Pushed, the title is the bar's, the back floating beside it; the rows fade out under both, no band [D52 D62]. */}
-    <Fade at="top" size={pushed ? top + 56 : BAR + 16} />
     {below ? <Fade at="bottom" /> : null}
     </View>
   );
 }
 
 /** The sheet's colour fading to clear over the rows at one edge. */
-export const Fade = ({ at, size = 32 }: { at: "top" | "bottom"; size?: number }) => (
+const Fade = ({ at, size = 32 }: { at: "top" | "bottom"; size?: number }) => (
   <Svg pointerEvents="none" width="100%" height={size} style={[StyleSheet.absoluteFill, at === "top" ? { bottom: undefined } : { top: undefined }]}>
     <Defs>
       <LinearGradient id={at} x1="0" y1={at === "top" ? "0" : "1"} x2="0" y2={at === "top" ? "1" : "0"}>
@@ -141,8 +139,16 @@ export function Row({ label, line, error, icon, children, below }: { label: stri
 /** The desktop's Switch (the kit's): its value is the Mac's until a change of it lands. */
 export const Toggle = Switch;
 
-/** The desktop's Select (the kit's): the value and its ⌄, its choices in the desktop's menu, the picked one checked. */
-export const Choice = Select;
+/** The desktop's Select as iOS's own menu picker: the value and its ⌃⌄, the choices in the system menu, the picked one checked; `segmented`, iOS's segments [D77]. */
+export function Choice<V extends string>({ label, value, options, disabled, segmented, onChange }: { label: string; value: V; options: readonly { value: V; label: string; hint?: string }[]; disabled?: boolean; segmented?: boolean; onChange: (value: V) => void }) {
+  return (
+    <Host matchContents={!segmented} style={segmented ? { height: 32 } : undefined}>
+      <Picker<string> label={label} selection={value} onSelectionChange={(picked) => picked !== value && onChange(picked as V)} modifiers={[pickerStyle(segmented ? "segmented" : "menu"), labelsHidden(), tint(color.mutedForeground), off(Boolean(disabled))]}>
+        {options.map((each) => <UIText key={each.value} modifiers={[tag(each.value)]}>{each.label}</UIText>)}
+      </Picker>
+    </Host>
+  );
+}
 
 /**
  * A page's changes: `ask` signs one (after its sheet, if it has `confirm`); taken, `onDone` gets the Mac's reply, else
@@ -192,17 +198,17 @@ export const st = StyleSheet.create({
   largeTitle: { fontSize: 34, lineHeight: 41, fontWeight: "700", color: color.foreground, paddingHorizontal: 4, marginBottom: -12 },
   tile: { width: 29, height: 29, borderRadius: 7, alignItems: "center", justifyContent: "center" },
   bigTile: { width: 52, height: 52, borderRadius: 26 },
-  // The desktop's SettingsSection over a SettingsCard of SettingsRows (settings-card.tsx, settings-row.tsx) [D62].
-  section: { gap: space(2) },
-  sectionTitle: { fontSize: 15, fontWeight: "500", color: color.foreground, paddingHorizontal: space(1) },
-  footer: { fontSize: 13, color: color.quietForeground, paddingHorizontal: space(1) },
-  card: { borderRadius: radius.settings, borderWidth: 1, borderColor: color.divider, backgroundColor: color.card, overflow: "hidden" },
-  hair: { marginHorizontal: space(4), height: 1, backgroundColor: color.divider },
-  rowBox: { minHeight: 56, justifyContent: "center", paddingHorizontal: space(4), paddingVertical: space(3), gap: space(3) },
-  row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(4) },
+  // iOS 26's inset-grouped list: groups rounded 26 and 16 in, no border, bold headings over them, 17 pt rows at least 52 tall [D52 D77].
+  section: { gap: 8 },
+  sectionTitle: { fontSize: 17, fontWeight: "700", color: color.foreground, paddingHorizontal: 16 },
+  footer: { fontSize: 13, color: color.mutedForeground, paddingHorizontal: 16 },
+  card: { borderRadius: 26, backgroundColor: color.card, overflow: "hidden" },
+  hair: { marginLeft: 16, height: StyleSheet.hairlineWidth, backgroundColor: color.divider },
+  rowBox: { minHeight: 52, justifyContent: "center", paddingHorizontal: 16, paddingVertical: 11, gap: space(2) },
+  row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(3) },
   rowText: { flexGrow: 1, flexShrink: 1, flexBasis: "40%", gap: 2 },
-  rowTitle: { fontSize: 16, fontWeight: "500", color: color.foreground },
-  rowLine: { fontSize: 13, color: color.quietForeground },
+  rowTitle: { fontSize: 17, color: color.foreground },
+  rowLine: { fontSize: 13, color: color.mutedForeground },
   pressed: { backgroundColor: color.fill },
   mono: { ...text.xs, color: color.mutedForeground, fontFamily: mono },
   link: { fontSize: 17, color: color.link },
