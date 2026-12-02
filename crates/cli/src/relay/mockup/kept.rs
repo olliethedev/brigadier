@@ -79,8 +79,11 @@ pub(super) fn working(data: &Path, wid: &str) -> bool {
         .is_ok_and(|f| !f.fold.turns.is_empty() || f.fold.cids.is_empty())
 }
 
+/// The user stopped it, and no turn runs since: one asked to go on again draws, its server with it
+/// [flow 38].
 pub(super) fn stopped(data: &Path, wid: &str) -> bool {
     workers::link(data, wid).is_some_and(|l| l.last["how"] == "stopped")
+        && core::fold(&core::session_dir(data, wid), true).is_ok_and(|f| f.fold.turns.is_empty())
 }
 
 /// Its status as it is now, then kept whole; an older build's file goes once it's moved. The
