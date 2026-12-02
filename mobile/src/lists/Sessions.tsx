@@ -14,6 +14,8 @@ import { store } from "../../../app/shared/store";
 import { CONNECTION_WORDS, plural, SIDEBAR_WORDS } from "../../../app/shared/words";
 import { ComposeEditSquare, Plus } from "../../../app/ui/src/icons";
 import { type At as SettingsAt } from "../settings/Settings";
+import { Notes } from "../sheets/Notes";
+import { openThread } from "../mac/mac";
 import { Folders } from "./Folders";
 import { Confirm } from "../act/Confirm";
 import { linkOf, macNow } from "../link";
@@ -40,6 +42,8 @@ const HEADING = 36;
 /** The list's large heading has scrolled under the bar: the bar's title says it instead [D55]. */
 export const headingUnder = store(false);
 
+export const notesAsk = store(false);
+
 export const settingsAsk = store<{ at?: SettingsAt } | null>(null);
 
 /**
@@ -50,6 +54,7 @@ export const settingsAsk = store<{ at?: SettingsAt } | null>(null);
  */
 export function Sessions({ heading, onOpen, onFork, onNew, onChat }: { heading: string; onOpen: (row: Listed) => void; onFork: (row: Listed) => void; onNew: (project: ListedProject) => void; onChat: () => void }) {
   // All the connected computers' sessions, or one computer's [phone-polish D24, D25].
+  const notesOpen = useSyncExternalStore(notesAsk.subscribe, notesAsk.get);
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
   const setPc = showing.set;
   const { rows: rust, projects, ready, pcs } = useSessions(pc);
@@ -140,7 +145,7 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat }: { heading: 
   const projectOf = new Map(projects.map((project) => [`${project.mac}:${project.id}`, project]));
   const inProject = (row: Listed) => Boolean(row.project && projectOf.has(`${row.mac}:${row.project}`));
   const seen = (row: Listed) => (inProject(row) ? !hidden.has(`${row.mac}:${row.project}`) : !v.hideChats);
-  const live = rows.filter(shown).filter(seen).sort(v.sort === "updated" ? byActivity : byLastSend);
+  const live = rows.filter(shown).filter(seen).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (v.sort === "updated" ? byActivity(a, b) : byLastSend(a, b)));
   const archived = archivedOf(rows.filter((row) => !row.noteChat && !row.worker && !underWay(row)));
   const chatsIn = (project: ListedProject) => live.filter((row) => row.project === project.id && row.mac === project.mac);
   const homeless = live.filter((row) => !inProject(row));
@@ -276,6 +281,7 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat }: { heading: 
       // Room for the floating New chat.
       ListFooterComponent={<View style={{ height: 96 }} />}
     />
+    {notesOpen ? <Notes id="@home" onClose={() => notesAsk.set(false)} onOpen={(id, title) => {openThread(id); navigation.dispatch(StackActions.push("thread", {id, title}));}} /> : null}
     {folders && <Folders onClose={() => setFolders(false)} />}
     {/* New chat floats over the list, as iOS's own apps put their main action; its menu lists the projects. */}
     {picked ? (

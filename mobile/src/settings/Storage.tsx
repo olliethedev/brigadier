@@ -1,6 +1,8 @@
 // Settings › Storage's Free up space, as the desktop's settings/storage.tsx: what Brigadier takes on the Mac, and each
 // chat whose finished workers' build files or archived leftovers can go, with its size; Free, signed, frees one. Not
 // here: the stacked bar of everything and the largest chats (the Mac's page draws them).
+import { Alert } from "react-native";
+import { signed } from "../act/act";
 import { useEffect, useState } from "react";
 import { type Chat, type Group, GROUPS, gb, type Holder, PER_CHAT, STORAGE_ROWS } from "../../../app/shared/storage";
 import { DialogButton } from "../Button";
@@ -16,6 +18,17 @@ export function Storage() {
   const [sizes, setSizes] = useState<Sizes>({});
   const [error, setError] = useState<string | null>(null);
   const { ask, failed, sheet } = useChanges();
+  const [freeing, setFreeing] = useState(false);
+  const freeAll = () => Alert.alert("Free up space?", "Free finished build files and archived leftovers on this computer.", [{text: "Cancel", style: "cancel"}, {text: "Free all", onPress: async () => {
+    setFreeing(true);
+    const errors: string[] = [];
+    for (const {group} of GROUPS) for (const h of holders.filter((h) => sizeOf(h, group) > 0)) {
+      const reply = await signed(["storage", "free", group, h.id]);
+      if (!reply.ok) errors.push(`${h.title}: ${refusal(reply)}`);
+    }
+    setFreeing(false); count();
+    if (errors.length) setError(errors.join("\n"));
+  }}]);
   const count = () => {
     void run(["storage"]).then((reply) => (reply.ok ? setChats(reply.chats) : setError(refusal(reply))));
     for (const kind of PER_CHAT) void run(["storage", kind]).then((reply) => reply.ok && setSizes((all) => ({ ...all, [kind]: reply.sizes })));
@@ -26,6 +39,7 @@ export function Storage() {
   const total = Object.values(sizes).reduce((all, each) => all + Object.values(each).reduce((sum, size) => sum + size, 0), 0);
   return (
     <Page title="Storage" line={error ?? (chats ? `Brigadier's chats take ${gb(total)} on your computer.` : "Counting…")} actions={<DialogButton title="Refresh" variant="soft" size="sm" onPress={count} />}>
+      <Section><Row label="Free up space"><DialogButton title="Free all" size="sm" busy={freeing} disabled={!chats || freeing} onPress={freeAll} /></Row></Section>
       {GROUPS.map(({ group, label, line }) => {
         const going = holders.filter((holder) => sizeOf(holder, group) > 0);
         return (

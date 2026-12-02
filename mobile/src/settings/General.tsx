@@ -6,9 +6,9 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { FULL_ACCESS_WORDS, LEVEL_WORDS } from "../../../app/shared/session/composer";
 import { asGroups, type ModelGroup } from "../../../app/shared/session/model";
 import { refusal } from "../powers/powers";
-import { BROWSER_ROWS, COMPUTER_USE_ROWS, CONFIGURATION_LINE, CONFIGURATION_WORDS, FOLLOW_UPS, GENERAL_WORDS, GIT_ROWS, LINK_TARGETS, KEEP_AWAKE, type LidState, lidHint, NOTIFY_FINISHED, type Settings, WORKER_COUNTS } from "../../../app/shared/settings";
+import { BROWSER_ROWS, COMPUTER_USE_ROWS, CONFIGURATION_LINE, CONFIGURATION_WORDS, FOLLOW_UPS, GENERAL_WORDS, GIT_ROWS, LINK_TARGETS, KEEP_AWAKE, type LidState, lidHint, NOTIFY_FINISHED, NOTICE_SOUNDS, type Settings, WORKER_COUNTS } from "../../../app/shared/settings";
 import { forMac } from "../compose/state";
-import { Choice, Page, Row, Section, Toggle, useChanges } from "./parts";
+import { Choice, Page, Row, Section, Toggle, TextSetting, useChanges } from "./parts";
 import { change, kept, settings } from "./state";
 
 const SOUND = { label: "Play a sound", description: "macOS's notification sound with each notification" };
@@ -34,12 +34,17 @@ export function General() {
   const now = useSettings();
   const { run } = forMac();
   const { ask, set, failed, sheet } = useSet();
+  const [profile, setProfile] = useState<{ name: string } | null>(null);
+  useEffect(() => void run(["profile"]).then((r) => r.ok && setProfile({name: r.name ?? ""})), []);
   const [lid, setLid] = useState<LidState | undefined>(undefined);
   useEffect(() => void run(["awake", "lid"]).then((reply) => reply.ok && setLid(reply.lid)), [now?.awake, now?.awake_lid]);
   if (!now) return <Page title="General" line={`Reading your computer's settings…`}>{null}</Page>;
   const W = GENERAL_WORDS;
   return (
     <Page title="General">
+      <Section title="You">
+        {profile ? <TextSetting label="Your name" value={profile.name ?? ""} error={failed.name} onSave={(name) => ask("name", change("Your name", name, ["profile", "--name", name]), (r) => setProfile(r as { name: string }))} /> : null}
+      </Section>
       <Section title="Composer">
         {/* The desktop's Segmented as iOS's, under the words on a phone's width. */}
         <Row label={W.followUp.label} line={`${W.followUp.description}; holding Send does the other for one message`} error={failed.follow_up} below={<Choice segmented label={W.followUp.label} value={now.follow_up} options={FOLLOW_UPS} onChange={(v) => set("follow_up", W.followUp.label, v, labelOf(FOLLOW_UPS, v))} />} />
@@ -54,6 +59,7 @@ export function General() {
         <Row label={SOUND.label} line={SOUND.description} error={failed.sound}>
           <Toggle label={SOUND.label} on={now.sound} onChange={(on) => set("sound", SOUND.label, String(on), onOff(on))} />
         </Row>
+        <Row label="Notice sound" error={failed.notice_sound}><Choice label="Notice sound" value={now.notice_sound} options={[...NOTICE_SOUNDS.map((value) => ({ value, label: value })), ...(now.notice_sound === "file" ? [{ value: "file" as const, label: "Your file" }] : [])]} onChange={(v) => set("notice_sound", "Notice sound", v, v)} /></Row>
       </Section>
       <Section title="Power">
         <Row label={W.keepAwake.label} line={W.keepAwake.description} error={failed.awake}>
@@ -102,6 +108,8 @@ export function Configuration() {
 
 /** Git: the model that writes a pull request's and a commit's words left empty, from every agent's models [D1224]. */
 export function Git() {
+  const now = useSettings();
+  const git = useSet();
   const { run } = forMac();
   const [writer, setWriter] = useState<{ backend: string; model: string } | null | undefined>(undefined);
   const [groups, setGroups] = useState<ModelGroup[] | null>(null);
@@ -131,7 +139,15 @@ export function Git() {
           ) : null}
         </Row>
       </Section>
-      {sheet}
+      {now ? <>
+        {(["commit", "pr"] as const).map((kind) => <Section key={kind} title={kind === "commit" ? "Commits" : "Pull requests"}>
+          <Row label="Style" error={git.failed[`${kind}_style`]}><Choice label={`${kind} style`} value={now[`${kind}_style`]} options={[{value: "repository", label: "Match repository"}, {value: "conventional", label: "Conventional commits"}, {value: "custom", label: "Custom"}]} onChange={(v) => git.set(`${kind}_style`, "Style", v, v)} /></Row>
+          {now[`${kind}_style`] === "custom" ? <TextSetting label="Instructions" multiline value={now[`${kind}_instructions`]} error={git.failed[`${kind}_instructions`]} onSave={(v) => git.set(`${kind}_instructions`, "Instructions", v, v)} /> : null}
+        </Section>)}
+        <Section title="Branches"><TextSetting label="Branch prefix" value={now.branch_prefix} error={git.failed.branch_prefix} onSave={(v) => git.set("branch_prefix", "Branch prefix", v, v)} /></Section>
+        <Section><Row label="Omit AI co-authors" error={git.failed.omit_ai_coauthors}><Toggle label="Omit AI co-authors" on={now.omit_ai_coauthors} onChange={(v) => git.set("omit_ai_coauthors", "Omit AI co-authors", String(v), onOff(v))} /></Row></Section>
+      </> : null}
+      {sheet}{git.sheet}
     </Page>
   );
 }

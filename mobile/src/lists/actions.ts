@@ -51,7 +51,7 @@ const front = (mac: string) => mac && linkOf(mac).streamNow() >= 0 && focus(mac)
 export type Opens = { fork: () => void; projectSettings: () => void };
 
 /** A held row's actions, in the desktop's menu's order, Delete last; `mac`, the Mac its list came from. */
-export function rowChoices(row: Row, mac: string, opens?: Opens, pin?: boolean): Choice[] {
+export function rowChoices(row: Row, mac: string, opens?: Opens): Choice[] {
   const act = (f: (m: NonNullable<ReturnType<typeof onMac>>) => void) => () => {
     front(mac);
     const m = onMac(mac);
@@ -67,8 +67,9 @@ export function rowChoices(row: Row, mac: string, opens?: Opens, pin?: boolean):
     { label: "New label…", run: act(() => newLabel(row, mac)), cut: true },
   ];
   return [
-    // By sessions only, as the desktop's [D808].
-    ...(pin && !closed(row) ? [{ label: row.pinned ? "Unpin" : "Pin", icon: row.pinned ? "Unpin" : "Pin", run: act(({ actions }) => actions.pin(row, !row.pinned)) }] : []),
+    // Pin is available in both phone list views [D66].
+    ...(!closed(row) ? [{ label: row.pinned ? "Unpin" : "Pin", icon: row.pinned ? "Unpin" : "Pin", run: act(({ actions }) => actions.pin(row, !row.pinned)) }] : []),
+    ...(!closed(row) && (row.reset?.held === "unbegun" || row.reset?.held === "unconfirmed") ? [{label: "Try starting again", icon: "Reload", run: act(() => void signed(["recover", row.id]).then((r) => r.ok || Alert.alert(failure(r))))}] : []),
     ...(closed(row) ? [] : [
       { label: "Rename", icon: "Pencil", run: act(() => rename(row, mac)) },
       ...(opens ? [{ label: "Fork", icon: "BranchAlt", run: act(() => opens.fork()) }] : []),
@@ -131,7 +132,7 @@ async function askRemove(project: Project, mac: string) {
     { text: "Remove", style: "destructive", onPress: () => (front(mac), void signed(["projects", "remove", project.id]).then((reply) => {
       if (!reply.ok) return Alert.alert(`Couldn't remove “${project.name}”`, reply.left ? reply.left.join(" · ") : refusal(reply));
       const kept: string[] = reply.kept_branches ?? [];
-      if (kept.length) Alert.alert(`Removed “${project.name}”`, `Kept ${plural(kept.length, "branch", "branches")} with work that never landed. Delete them on your computer if you don't need them.`);
+      if (kept.length) keptBranches(project, mac, kept);
     })) },
   ]);
 }
@@ -147,8 +148,8 @@ function newLabel(row: Row, mac: string) {
 export const leftWords = (row: Row) => (row.lifecycle?.left ? `Couldn't delete everything: ${row.lifecycle.left[0]}` : undefined);
 
 /** A held row's actions from the bottom, for VoiceOver's Actions (the row's own menu is iOS's context menu). */
-export function rowMenu(row: Row, mac: string, opens?: Opens, pin?: boolean) {
-  const choices = rowChoices(row, mac, opens, pin).flatMap((each) => each.sub?.map((sub) => ({ ...sub, label: `${each.label} ${sub.label}${sub.on ? " ✓" : ""}` })) ?? [each]);
+export function rowMenu(row: Row, mac: string, opens?: Opens) {
+  const choices = rowChoices(row, mac, opens).flatMap((each) => each.sub?.map((sub) => ({ ...sub, label: `${each.label} ${sub.label}${sub.on ? " ✓" : ""}` })) ?? [each]);
   ActionSheetIOS.showActionSheetWithOptions(
     {
       title: row.title || "New session",
@@ -244,4 +245,37 @@ export async function askDelete(rows: Row[], mac: string) {
   const ids = new Set(rows.map((row) => row.id));
   const running = new Set(checks.flatMap((check) => (check.running ?? []) as string[]).filter((id) => !ids.has(id))).size;
   deleting.set({ mac, rows, running });
+}
+
+/** Remove keeps unmerged work first; deleting those branches is a second, explicit choice with Undo. */
+function keptBranches(project: Project, mac: string, kept: string[]) {
+  const repos = new Map<string, string[]>();
+  for (const each of new Set(kept)) {
+    const cut = each.lastIndexOf(" ");
+    const repo = cut < 0 ? project.folder : `${project.folder}/${each.slice(0, cut)}`;
+    repos.set(repo, [...(repos.get(repo) ?? []), each.slice(cut + 1)]);
+  }
+  Alert.alert(`Removed “${project.name}”`, `Kept branches with work that never landed:\n${kept.join("\n")}`, [{text: "Keep branches", style: "cancel"}, {text: "Delete branches", style: "destructive", onPress: async () => {
+    front(mac);
+    if (!onMac(mac)) return;
+    const gone: {repo: string; branches: Record<string, string>}[] = [];
+    const failed: string[] = [];
+    for (const [repo, branches] of repos) {
+      if (!onMac(mac)) {failed.push("Connection changed"); break;}
+      const r = await signed(["projects", "drop-branches", repo, ...branches]);
+      if (!r.ok) failed.push(refusal(r));
+      else {gone.push({repo, branches: r.branches ?? {}}); failed.push(...(r.failed ?? []));}
+    }
+    Alert.alert(failed.length ? "Some branches were kept" : "Branches deleted", failed.join("\n") || "You can put them back now.", [{text: "Done", style: "cancel"}, ...(gone.some((g) => Object.keys(g.branches).length) ? [{text: "Undo", onPress: async () => {
+      front(mac);
+      const missed: string[] = [];
+      for (const g of gone) {
+        if (!Object.keys(g.branches).length) continue;
+        if (!onMac(mac)) {missed.push("Connection changed"); break;}
+        const r = await signed(["projects", "put-branches", g.repo, ...Object.entries(g.branches).map(([b, c]) => `${b}=${c}`)]);
+        if (!r.ok) missed.push(refusal(r)); else missed.push(...(r.failed ?? []));
+      }
+      if (missed.length) Alert.alert("Couldn't restore every branch", missed.join("\n"));
+    }}] : [])]);
+  }}]);
 }

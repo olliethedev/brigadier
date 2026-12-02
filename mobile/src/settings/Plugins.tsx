@@ -1,9 +1,4 @@
-// Settings › Plugins, as the desktop's settings/plugins-mine.tsx and plugins-details.tsx draw the library: its MCP
-// servers and skills, each with where it's on, how it stands and its switch; a tap offers View, Sign in or out and
-// Remove. A server's sign-in shows its one-time code and page here where the server gives one (any browser finishes
-// it); else it finishes in a browser on the Mac, so it's left to the Mac. Closing it here leaves the sign-in to end
-// there. Not here: Browse and Add (a catalog install mostly needs an app made in a browser, a skill a folder on the
-// Mac, a server a program the Mac runs).
+// The computer’s plugin library, catalog and sign-ins, using the desktop’s commands.
 import { useEffect, useState } from "react";
 import { Linking, Pressable, Text, View } from "react-native";
 import { chipOf, type Item, PLUGINS_LINE, PLUGINS_ROWS, removeLine, STATUS } from "../../../app/shared/plugins";
@@ -15,9 +10,10 @@ import { MenuItem, MenuSheet, Sheet } from "../sheets/Sheet";
 import { color, mono, radius, space, text } from "../theme";
 import { Box, ErrorLine, s } from "../thread/rows/parts";
 import { Page, Row, Section, st, Toggle, useChanges } from "./parts";
+import { PluginsAdd, type Catalog } from "./PluginsAdd";
 import { change } from "./state";
 
-type Library = { items: Item[]; projects: { id: string; name: string }[] };
+type Library = { catalog?: Catalog; items: Item[]; projects: { id: string; name: string }[] };
 type Signing = { item: Item; url: string; code: string | null; error?: string };
 
 export function Plugins() {
@@ -42,7 +38,7 @@ export function Plugins() {
   const list = (kind: Item["kind"]) => (library?.items ?? []).filter((item) => item.kind === kind);
   const rows = (kind: Item["kind"]) => {
     const items = list(kind);
-    if (items.length === 0) return <Row label={kind === "server" ? "No MCP servers yet" : "No skills yet"} line={`Add them from Settings › Plugins on your computer`} />;
+    if (items.length === 0) return <Row label={kind === "server" ? "No MCP servers yet" : "No skills yet"} line="Browse below or add your own" />;
     return items.map((item) => {
       const status = item.on && item.status ? STATUS[item.status].label : null;
       return (
@@ -61,6 +57,7 @@ export function Plugins() {
       {!library && !error ? <Text style={st.rowLine}>Reading your computer's library…</Text> : null}
       {library && (
         <>
+          <PluginsAdd catalog={library.catalog} projects={library.projects} changes={changes} onDone={took} />
           <Section title={PLUGINS_ROWS.server.label} aside={PLUGINS_ROWS.server.description}>{rows("server")}</Section>
           <Section title={PLUGINS_ROWS.skill.label} aside={PLUGINS_ROWS.skill.description}>{rows("skill")}</Section>
         </>

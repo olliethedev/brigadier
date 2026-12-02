@@ -295,6 +295,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
             <Text style={cs.goingText} numberOfLines={2}>{landed.title}</Text>
             <Text style={cs.error}>{landed.error}</Text>
             <View style={cs.actions}>
+              <Link title="Try again" disabled={!connected || !!asking} onPress={() => { const was = landed; void signed(["recover", was.id]).then((reply) => reply.ok ? (setLanded(null), onStarted(was.id, was.title)) : setError(failure(reply))); }} />
               <Link title="Open the session" onPress={() => onStarted(landed.id, landed.title)} />
             </View>
           </View>

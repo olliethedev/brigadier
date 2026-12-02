@@ -1,17 +1,16 @@
-// The session's project's notes, as the desktop's notes column and note tab (note/list.tsx, shell/note-tab.tsx)
-// [D913 D921]: pinned first, then the newest, searched by their whole text; a note opened in the sheet's place, drawn
-// with its images, edited as its Markdown and kept on the revision read, so nothing the Mac or its chat wrote meanwhile
-// is overwritten unasked. A row's ⋯ renames, pins or deletes it. Phone-only: an edit is kept on Done, not as typed; no
-// emoji picker, no Keep both, no History of earlier chats, no new chat over the one it has.
+// Project notes, Markdown edits kept on their revision, starters and earlier note chats.
 import { File } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
-import { useEffect, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { ActionSheetIOS, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { decoded, headOf, type Listed, nameFor, NOTE_IMAGE, NOTE_KINDS, NOTE_WORDS, type Picture, pictureOf, splitHead, UNTITLED_NOTE, written } from "../../../app/shared/notes";
 import { ago } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
 import { Chat, ChevronLeft, DotsHorizontal, EditPencil, ImageSquare, Pin, Plus, StickyNote, Trash, Unpin } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
+import { signed } from "../act/act";
+import { lists } from "../mac/mac";
+import { Choice } from "../settings/parts";
 import { forMac, newId } from "../compose/state";
 import { keepImage, ThreadImage } from "../thread/Image";
 import { Markdown } from "../thread/Markdown";
@@ -24,18 +23,48 @@ import { Line, MenuItem, MenuSheet, Sheet, st as sheet } from "./Sheet";
 const SEARCH_AFTER_MS = 120;
 type Read = { head: string; body: string; revision: string; title: string; chat: string | null };
 
+const ProjectScope = createContext<string | undefined>(undefined);
+function useNoteRun() {
+  const project = useContext(ProjectScope);
+  const {run} = forMac();
+  return {run: (args: string[]) => run([...args, ...(project ? ["--project", project] : [])]), project};
+}
+const STARTERS = [
+  {name: "Blank note", head: "", body: ""},
+  {name: "Checklist", head: "✅ Checklist", body: "- [ ] First thing\n- [ ] Next thing\n"},
+  {name: "Meeting notes", head: "🗓️ Meeting notes", body: "## Who\n\n## What we said\n\n## Next steps\n- "},
+  {name: "Bug report", head: "🐛 Bug report", body: "## What happens\n\n## Steps\n1. \n\n## Expected\n"},
+];
+
 /** `note`: one opened from the start (Save as note); `onChat`: its chat, made (signed) when it has none. */
-export function Notes({ id, note: first, onChat, onClose }: { id: string; note?: string; onChat: (note: string, name: string, chat: string | null) => void; onClose: () => void }) {
+export function Notes({ id, note: first, onChat, onOpen, onClose }: { id: string; note?: string; onChat?: (note: string, name: string, chat: string | null) => void; onOpen?: (id: string, title: string) => void; onClose: () => void }) {
   const [open, setOpen] = useState<string | null>(first ?? null);
-  return (
+  const [project, setProject] = useState("");
+  const projects = useSyncExternalStore(lists.subscribe, () => lists.get().projects);
+  const home = id === "@home";
+  const chat = async (note: string, name: string, kept: string | null) => {
+    if (onChat) return onChat(note, name, kept);
+    if (kept) {onClose(); onOpen?.(kept, name); return;}
+    const {run} = forMac();
+    const reply = await run(["models", ...(project ? ["--project", project] : [])]);
+    const group = reply.groups?.find((g: {unavailable?: string; models: unknown[]}) => !g.unavailable && g.models?.length);
+    if (!group) return Alert.alert("No model is available on this computer.");
+    const result = await signed(["note", id, "chat", note, newId(), "--backend", group.provider, "--model", group.models[0].id, ...(project ? ["--project", project] : [])]);
+    if (!result.ok) return Alert.alert(failure(result));
+    onClose(); onOpen?.(String(result.chat), name);
+  };
+  return <ProjectScope.Provider value={home ? project || undefined : undefined}>
     <Sheet title="Notes" onClose={onClose}>
-      <View style={st.tab}>{open ? <NotePage id={id} note={open} onBack={() => setOpen(null)} onChat={onChat} /> : <NoteList id={id} onOpen={setOpen} />}</View>
+      <View style={st.tab}>
+        {home ? <Choice label="Project" value={project} options={[{value: "", label: "Chats without a project"}, ...projects.map((p) => ({value: p.id, label: p.name}))]} onChange={(p) => {setProject(p); setOpen(null);}} /> : null}
+        {open ? <NotePage key={`${project}/${open}`} id={id} note={open} onBack={() => setOpen(null)} onChat={(...args) => void chat(...args)} /> : <NoteList key={project} id={id} onOpen={setOpen} />}
+      </View>
     </Sheet>
-  );
+  </ProjectScope.Provider>;
 }
 
 function NoteList({ id, onOpen }: { id: string; onOpen: (note: string) => void }) {
-  const { run } = forMac();
+  const { run } = useNoteRun();
   const [notes, setNotes] = useState<Listed[] | null>(null);
   const [query, setQuery] = useState("");
   const [version, setVersion] = useState(0);
@@ -48,6 +77,13 @@ function NoteList({ id, onOpen }: { id: string; onOpen: (note: string) => void }
     return () => ((live = false), clearTimeout(timer));
   }, [id, query, version]);
   const act = (args: string[]) => void run(["note", id, ...args]).then((reply) => (reply.ok ? setVersion((n) => n + 1) : Alert.alert(failure(reply))));
+  const create = () => ActionSheetIOS.showActionSheetWithOptions({title: "New note", options: [...STARTERS.map((s) => s.name), "Cancel"], cancelButtonIndex: STARTERS.length}, (at) => {
+    const starter = STARTERS[at];
+    if (!starter) return;
+    const note = newId();
+    if (!starter.head) return onOpen(note);
+    void run(["note", id, "write", note, starter.head, starter.body]).then((r) => r.ok ? onOpen(note) : Alert.alert(failure(r)));
+  });
   const pick = (then: () => void) => setNext(() => then);
   const rename = (row: Listed) =>
     Alert.prompt("Rename note", undefined, [{ text: "Cancel", style: "cancel" }, { text: "Rename", onPress: (name) => name?.trim() && name.trim() !== row.name && act(["rename", row.id, name.trim()]) }], "plain-text", row.name);
@@ -57,7 +93,7 @@ function NoteList({ id, onOpen }: { id: string; onOpen: (note: string) => void }
     <>
       <View style={st.bar}>
         <TextInput style={[group.field, st.grow]} value={query} onChangeText={setQuery} placeholder={NOTE_WORDS.search} accessibilityLabel={NOTE_WORDS.search} placeholderTextColor={color.placeholder} clearButtonMode="while-editing" />
-        <Pressable accessibilityRole="button" accessibilityLabel={NOTE_WORDS.new} onPress={() => onOpen(newId())} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={NOTE_WORDS.new} onPress={create} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
           <Plus width={20} height={20} color={color.link} />
         </Pressable>
       </View>
@@ -99,12 +135,17 @@ function NoteList({ id, onOpen }: { id: string; onOpen: (note: string) => void }
 }
 
 function NotePage({ id, note, onBack, onChat }: { id: string; note: string; onBack: () => void; onChat: (note: string, name: string, chat: string | null) => void }) {
-  const { run } = forMac();
+  const { run } = useNoteRun();
   const [read, setRead] = useState<Read | { error: string } | null>(null);
-  const [edit, setEdit] = useState<{ title: string; body: string } | null>(null);
+  const [edit, setEdit] = useState<{ title: string; body: string; emoji?: string } | null>(null);
   const [conflict, setConflict] = useState<Read | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [history, setHistory] = useState<string[]>([]);
+  const [selection, setSelection] = useState({start: 0, end: 0});
+  const {project} = useNoteRun();
+  const rows = useSyncExternalStore(lists.subscribe, () => lists.get().rows);
+  useEffect(() => { void run(["note", id, "chats"]).then((r) => r.ok && setHistory(r.chats)); }, [id, note]);
   const take = (reply: Record<string, any>): Read => ({ head: reply.head, body: reply.body, revision: reply.revision, title: reply.title, chat: reply.chat ?? null });
   useEffect(() => {
     let live = true;
@@ -125,20 +166,28 @@ function NotePage({ id, note, onBack, onChat }: { id: string; note: string; onBa
     if (!mine) return;
     setBusy(true);
     setError(null);
-    const reply = await run(["note", id, "write", note, headOf({ emoji, title: mine.title.trim() }), mine.body, ...(base ? ["--base", base] : [])]);
+    const reply = await run(["note", id, "write", note, headOf({ emoji: mine.emoji ?? emoji, title: mine.title.trim() }), mine.body, ...(base ? ["--base", base] : [])]);
     setBusy(false);
     if (reply.conflict) return setConflict(take(reply));
     if (!reply.ok) return setError(failure(reply));
     setConflict(null);
     setEdit(null);
-    setRead({ ...read, head: headOf({ emoji, title: mine.title.trim() }), body: mine.body, revision: reply.revision, title: reply.title });
+    setRead({ ...read, head: headOf({ emoji: mine.emoji ?? emoji, title: mine.title.trim() }), body: mine.body, revision: reply.revision, title: reply.title });
   };
   const theirs = (their: Read) => (setConflict(null), setRead(their), setEdit(null));
   // Typing waits while a save or an image is under way, so neither lands on words it didn't see.
   const image = async () => {
     setBusy(true);
-    await addImage(run, id, note, (md) => setEdit((was) => was && { ...was, body: `${was.body.trimEnd()}\n\n${md}\n` }));
+    await addImage(run, id, note, (md) => setEdit((was) => was && { ...was, body: `${was.body.trimEnd()}\n\n${md}\n` }), id === "@home" && project ? `@home:${project}` : id);
     setBusy(false);
+  };
+  const earlier = () => ActionSheetIOS.showActionSheetWithOptions({title: "Earlier note chats", options: [...history.map((c) => rows.find((r) => r.id === c)?.title || c), "Cancel"], cancelButtonIndex: history.length}, (at) => {
+    const chat = history[at]; if (!chat) return;
+    void signed(["note", id, "chat", note, chat, "--open", ...(project ? ["--project", project] : [])]).then((r) => r.ok ? onChat(note, name, chat) : Alert.alert(failure(r)));
+  });
+  const format = (before: string, after = "") => {
+    if (!edit) return;
+    setEdit({...edit, body: edit.body.slice(0, selection.start) + before + edit.body.slice(selection.start, selection.end) + after + edit.body.slice(selection.end)});
   };
   return (
     <>
@@ -150,6 +199,7 @@ function NotePage({ id, note, onBack, onChat }: { id: string; note: string; onBa
         <View style={st.grow} />
         {edit ? null : (
           <>
+            {history.length ? <DialogButton title="History" size="sm" variant="soft" onPress={earlier} /> : null}
             <DialogButton title="Edit" variant="link-blue" size="lg" onPress={() => setEdit({ title, body: read.body })} />
             <Pressable accessibilityRole="button" accessibilityLabel={NOTE_WORDS.chat} onPress={() => onChat(note, name, read.chat)} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
               <Chat width={20} height={20} color={color.link} />
@@ -169,9 +219,10 @@ function NotePage({ id, note, onBack, onChat }: { id: string; note: string; onBa
       {error ? <Text accessibilityRole="alert" style={sheet.error}>{error}</Text> : null}
       {edit ? (
         <View style={st.page}>
-          {emoji ? <Text style={st.emoji}>{emoji}</Text> : null}
+          <DialogButton title={(edit.emoji ?? emoji) || "Add emoji"} size="sm" variant="soft" onPress={() => Alert.prompt("Note emoji", undefined, (value) => setEdit({...edit, emoji: value}), "plain-text", edit.emoji ?? emoji ?? undefined)} />
           <TextInput style={[group.field, st.name]} editable={!busy} value={edit.title} onChangeText={(next) => setEdit({ ...edit, title: next })} placeholder={read.title || UNTITLED_NOTE} accessibilityLabel="Note name" placeholderTextColor={color.placeholder} />
-          <TextInput style={[group.field, st.body]} multiline editable={!busy} autoFocus={!read.body} value={edit.body} onChangeText={(next) => setEdit({ ...edit, body: next })} accessibilityLabel={name} placeholderTextColor={color.placeholder} />
+          <ScrollView horizontal contentContainerStyle={{gap: space(2)}}>{[["Heading", "\n## ", ""], ["Bold", "**", "**"], ["Italic", "_", "_"], ["List", "\n- ", ""], ["Checklist", "\n- [ ] ", ""], ["Quote", "\n> ", ""], ["Code", "`", "`"]].map(([label, before, after]) => <DialogButton key={label} title={label!} variant="soft" size="sm" disabled={busy} onPress={() => format(before!, after)} />)}</ScrollView>
+          <TextInput onSelectionChange={(e) => setSelection(e.nativeEvent.selection)} style={[group.field, st.body]} multiline editable={!busy} autoFocus={!read.body} value={edit.body} onChangeText={(next) => setEdit({ ...edit, body: next })} accessibilityLabel={name} placeholderTextColor={color.placeholder} />
           <View style={st.buttons}>
             <Pressable accessibilityRole="button" accessibilityLabel="Add an image" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void image()} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
               <ImageSquare width={20} height={20} color={color.link} />
@@ -184,7 +235,7 @@ function NotePage({ id, note, onBack, onChat }: { id: string; note: string; onBa
       ) : (
         <View style={st.page}>
           <Text style={st.title}>{emoji ? `${emoji} ` : ""}{title || name}</Text>
-          <NoteBody id={id} body={read.body} />
+          <NoteBody id={id === "@home" && project ? `@home:${project}` : id} body={read.body} />
         </View>
       )}
     </>
@@ -219,7 +270,7 @@ function NoteBody({ id, body }: { id: string; body: string }) {
 const mimeOf = (path: string) => Object.keys(NOTE_KINDS).find((mime) => path.toLowerCase().endsWith(`.${NOTE_KINDS[mime]}`)) ?? (/\.jpeg$/i.test(path) ? "image/jpeg" : "image/png");
 
 /** A photo into the note's images folder, then its Markdown to the edit; the Mac checks it is an image. */
-async function addImage(run: ReturnType<typeof forMac>["run"], id: string, note: string, onAdded: (markdown: string) => void) {
+async function addImage(run: ReturnType<typeof useNoteRun>["run"], id: string, note: string, onAdded: (markdown: string) => void, cacheOwner = id) {
   const got = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible }).catch(() => null);
   const asset = got && !got.canceled ? got.assets[0] : null;
   if (!asset) return;
@@ -231,7 +282,7 @@ async function addImage(run: ReturnType<typeof forMac>["run"], id: string, note:
     const data = await new File(asset.uri).base64();
     const reply = await run(["note", id, "image", note, path, "--data", data]);
     if (!reply.ok) return Alert.alert("Couldn't add this image", failure(reply));
-    keepImage(id, `${note}.images/${path}`, `data:${asset.mimeType};base64,${data}`);
+    keepImage(cacheOwner, `${note}.images/${path}`, `data:${asset.mimeType};base64,${data}`);
     onAdded(written({ note, path, alt: stem, title: "" }));
   } catch {
     Alert.alert("Couldn't read this image");

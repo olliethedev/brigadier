@@ -6,7 +6,8 @@
 import { Children, createContext, Fragment, type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
 import { Button as UIButton, Host, Picker, Text as UIText } from "@expo/ui/swift-ui";
 import { buttonBorderShape, buttonStyle, controlSize, disabled as off, labelStyle, labelsHidden, pickerStyle, tag, tint } from "@expo/ui/swift-ui/modifiers";
-import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { DialogButton } from "../Button";
 import { Switch } from "../kit";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
@@ -214,3 +215,12 @@ export const st = StyleSheet.create({
   mono: { ...text.xs, color: color.mutedForeground, fontFamily: mono },
   link: { fontSize: 17, color: color.link },
 });
+
+/** A saved text value, kept locally while editing; Save sends only the user's explicit change. */
+export function TextSetting({ label, value, line, error, multiline, draft, secure, onSave }: { label: string; value: string; line?: string; error?: string; multiline?: boolean; draft?: boolean; secure?: boolean; onSave: (value: string) => void }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  return <Row label={label} line={line} error={error} below={<View style={{ gap: space(2) }}>
+    <TextInput accessibilityLabel={label} value={draft ? value : typed ?? value} onChangeText={draft ? onSave : setTyped} multiline={multiline} secureTextEntry={secure} autoCapitalize="none" autoCorrect={false} style={{ color: color.foreground, fontSize: 17, paddingVertical: 8, minHeight: multiline ? 100 : 44, textAlignVertical: "top" }} />
+    {!draft && typed !== null && typed !== value ? <DialogButton title="Save" size="sm" onPress={() => { onSave(typed); setTyped(null); }} /> : null}
+  </View>} />;
+}

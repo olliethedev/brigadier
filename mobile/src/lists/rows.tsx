@@ -14,7 +14,6 @@ import { type Listed } from "../mac/mac";
 import { color, fontWeight, radius, space, spacing, text, touch } from "../theme";
 import { archiveRows, type Choice, leftWords, type Opens, rowChoices, rowMenu } from "./actions";
 import { DeskLabel } from "../desk";
-import { view } from "./view";
 
 // The tiles' hues in theme.css's order, which is the desktop's TAGS (sidebar/row.tsx) [D283].
 const TILES = Object.keys(color).filter((name) => name.startsWith("tile") && name !== "tileInk").map((name) => color[name]!);
@@ -135,8 +134,7 @@ export function SessionRow({ row, badged, project, computer, indent, snippet, ma
   const pickable = picking && mac !== undefined && !closed(row);
   const onPress = mac === undefined || (picking && !pickable) ? undefined : picking ? picking.toggle : () => onOpen(row);
   // VoiceOver's Actions opens them from the bottom: iOS's context menu is the RN row's host's, out of VoiceOver's reach.
-  const pin = view.get().grouping === "sessions";
-  const onActions = mac === undefined ? undefined : () => rowMenu(row, mac, opens, pin);
+  const onActions = mac === undefined ? undefined : () => rowMenu(row, mac, opens);
   const title = row.title || SIDEBAR_WORDS.untitled;
   const words = statusWords(row);
   const line = (
@@ -155,7 +153,7 @@ export function SessionRow({ row, badged, project, computer, indent, snippet, ma
     </Pressable>
   );
   if (mac === undefined || picking) return line;
-  const items = menuOf([{ label: "Select", icon: "checkmark.circle", run: onSelect }, ...rowChoices(row, mac, opens, pin).map((each, at) => (at === 0 ? { ...each, cut: true } : each))]);
+  const items = menuOf([{ label: "Select", icon: "checkmark.circle", run: onSelect }, ...rowChoices(row, mac, opens).map((each, at) => (at === 0 ? { ...each, cut: true } : each))]);
   const left = leftWords(row);
   // Held, iOS's own context menu lifts a card of the row (the desktop's hover card) over its actions.
   return (

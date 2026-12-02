@@ -1,14 +1,12 @@
-// A project's settings, as the desktop's projects/settings.tsx: its name, whether its folder is trusted, its branch
-// prefix, the GitHub account its pull requests use, and its pin in the sidebar; each change signed. Not here: its
-// folder and icon (a Mac path or picture), its browser profile, secret files and setup script (the Mac's editors),
-// and Remove (its branches and worktrees go, which the Mac's own flow shows).
-import { useEffect, useSyncExternalStore } from "react";
+// Project settings mirror the desktop; computer paths are chosen in This computer under the Paths power.
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable } from "react-native";
 import { githubWords, PROJECT_WORDS } from "../../../app/shared/projects";
 import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
 import { lists } from "../mac/mac";
-import { Chevron, Choice, Page, Row, Section, st, Toggle, useChanges } from "./parts";
+import { Chevron, Choice, Page, Row, Section, st, Toggle, TextSetting, useChanges } from "./parts";
+import { Folders } from "../lists/Folders";
 import { change } from "./state";
 import type { Go } from "./Settings";
 
@@ -39,6 +37,9 @@ export function Project({ id }: { id: string }) {
   const { run } = forMac();
   const project = useSyncExternalStore(lists.subscribe, () => lists.get().projects.find((each) => each.id === id));
   const { ask, failed, sheet } = useChanges();
+  const [pickPath, setPickPath] = useState<"folder" | "icon" | "include" | "setup" | "background" | null>(null);
+  const [profiles, setProfiles] = useState<{id: string; name: string}[]>([]);
+  useEffect(() => void run(["browser", "-", "profiles", "list"]).then((r) => r.ok && setProfiles(r.profiles ?? [])), []);
   // Which of gh's logins can see its repositories, as the desktop's asks on open.
   useEffect(() => void run(["projects", "accounts", id]), [id]);
   if (!project) return <Page title="Project" line={`It's no longer on your computer.`}>{null}</Page>;
@@ -74,6 +75,29 @@ export function Project({ id }: { id: string }) {
           <Toggle label="Pinned" on={Boolean(project.pinned)} onChange={(on) => ask("pin", change(`${project.name}: pinned`, on ? "On" : "Off", ["projects", "pin", id, ...(on ? [] : ["--off"])]))} />
         </Row>
       </Section>
+      <Section title="Appearance">
+        <TextSetting label="Icon" line="An emoji, tag:0–9, or empty for the default" value={project.icon?.startsWith("image:") ? "" : project.icon ?? ""} error={failed.icon} onSave={(v) => set("icon", "Icon", "--icon", v && !v.startsWith("tag:") ? `emoji:${v.replace(/^emoji:/, "")}` : v)} />
+        <Row label="Image from this computer"><DialogButton title="Choose" size="sm" onPress={() => setPickPath("icon")} /></Row>
+      </Section>
+      <Section title="Files on this computer">
+        <Row label="Project folder" line={project.folder} error={failed.folder}><DialogButton title="Choose" size="sm" onPress={() => setPickPath("folder")} /></Row>
+        <TextSetting label="Secret files" line="One path relative to the project per line; copied into new worktrees" multiline value={project.include?.join("\n") ?? ""} error={failed.include} onSave={(v) => set("include", "Secret files", "--include", v)} />
+        <Row label="Add a secret file"><DialogButton title="Choose" size="sm" onPress={() => setPickPath("include")} /></Row>
+        <TextSetting label="Setup script" multiline value={project.setup ?? ""} error={failed.setup} onSave={(v) => set("setup", "Setup script", "--setup", v)} />
+        <Row label="Setup script file"><DialogButton title="Choose" size="sm" onPress={() => setPickPath("setup")} /></Row>
+        <TextSetting label="Background script" multiline value={project.background ?? ""} error={failed.background} onSave={(v) => set("background", "Background script", "--background", v)} />
+        <Row label="Background script file"><DialogButton title="Choose" size="sm" onPress={() => setPickPath("background")} /></Row>
+        <TextSetting label="Setup minutes" value={String(project.setup_minutes ?? 10)} error={failed.setup_minutes} onSave={(v) => set("setup_minutes", "Setup minutes", "--setup-minutes", v)} />
+      </Section>
+      <Section title="Browser"><Row label="Browser profile" error={failed.browser_profile}><Choice label="Browser profile" value={project.browser_profile ?? ""} options={[{value: "", label: "Default"}, ...profiles.map((p) => ({value: p.id, label: p.name}))]} onChange={(v) => set("browser_profile", "Browser profile", "--browser-profile", v)} /></Row></Section>
+      {pickPath ? <Folders title="This computer" initial={pickPath === "icon" ? "~" : project.folder} files={pickPath !== "folder"} onClose={() => setPickPath(null)} onPick={(path) => {
+        const kind = pickPath; setPickPath(null);
+        if (kind === "include") {
+          const root = `${project.folder.replace(/\/$/, "")}/`;
+          if (!path.startsWith(root)) return Alert.alert("Choose a file inside this project.");
+          set(kind, "Secret files", "--include", [...(project.include ?? []), path.slice(root.length)].join("\n"));
+        } else set(kind, kind === "icon" ? "Icon" : kind, `--${kind}`, kind === "icon" ? `image:${path}` : kind === "setup" || kind === "background" ? "'" + path.replace(/'/g, "'\\''") + "'" : path);
+      }} /> : null}
       {sheet}
     </Page>
   );
