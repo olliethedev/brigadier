@@ -11,13 +11,14 @@ import { FIXED_JOBS, IMAGES_JOB, type Job, REVIEW_JOB, ROUTING_ROWS, type Routin
 import { asGroups, type ModelGroup } from "../../../app/shared/session/model";
 import { effortLabel } from "../../../app/shared/session/composer";
 import { store } from "../../../app/shared/store";
-import { Bolt, Code, Globe, type IconProps, ImageSquare, MagnifyingGlassSearch, Minus, Nodes, Plus as PlusGlyph, ShieldExclamation, Sparkle } from "../../../app/ui/src/icons";
+import { Bolt, Code, Globe, Shuffle, type IconProps, ImageSquare, MagnifyingGlassSearch, Minus, Nodes, Plus as PlusGlyph, ShieldExclamation, Sparkle } from "../../../app/ui/src/icons";
 import { DragDots } from "../../../app/ui/src/icons/note";
 import { signed } from "../act/act";
 import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
 import { DeskLabel } from "../desk";
 import { Input } from "../kit";
+import { Skeleton } from "../Loader";
 import { macNow } from "../link";
 import { refusal } from "../powers/powers";
 import { color, mono } from "../theme";
@@ -31,6 +32,8 @@ type Kept = { pk: string; table: Table | null; groups: ModelGroup[]; results: Re
 
 /** What routing does, in one plain line. */
 const LINE = "Your agents give each piece of work to a job, and the job tries its models in your order. Changes apply to new work only.";
+/** Its icon over the page's words, in the pairing stills' card [D122]. */
+const HERO = { art: <Shuffle width={44} height={44} color={color.foreground} /> };
 const BLANK: Job = { name: "", for: "", entries: [] };
 
 /** The desktop's icon per seeded job; any other job has the plain one [D392 P2]. */
@@ -119,12 +122,14 @@ export function Routing({ go }: { go: (at: { page: "job"; name: string }) => voi
   useEffect(load, []);
   if (!table)
     return (
-      <Page title="Routing" line={LINE}>
-        <Section title={ROUTING_ROWS.jobs.label}>
-          <Row label={error ? "Couldn't read your computer's routing" : "Reading your computer's routing…"} error={error}>
-            {error ? <DialogButton title="Try again" variant="soft" size="sm" onPress={load} /> : null}
-          </Row>
-        </Section>
+      <Page title="Routing" line={LINE} hero={HERO}>
+        {error ? (
+          <Section title={ROUTING_ROWS.jobs.label}>
+            <Row label="Couldn't read your computer's routing" error={error}>
+              <DialogButton title="Try again" variant="soft" size="sm" onPress={load} />
+            </Row>
+          </Section>
+        ) : <Skeleton words="Reading your computer's routing…" />}
       </Page>
     );
   // Only agents that can run, as the desktop's Add rule; every effort of theirs, or one agent's.
@@ -136,7 +141,7 @@ export function Routing({ go }: { go: (at: { page: "job"; name: string }) => voi
   };
   const removeRule = (rule: Rule) => save("rules", (now) => ({ rules: now.rules.filter((each) => JSON.stringify(each) !== JSON.stringify(rule)) }));
   return (
-    <Page title="Routing" line={error ?? LINE} actions={error ? <DialogButton title="Try again" variant="soft" size="sm" onPress={load} /> : undefined}>
+    <Page title="Routing" line={error ?? LINE} hero={HERO} actions={error ? <DialogButton title="Try again" variant="soft" size="sm" onPress={load} /> : undefined}>
       <Section title={ROUTING_ROWS.jobs.label}>
         {table.jobs.map((job) => (
           <Pressable key={job.name} accessibilityRole="button" accessibilityLabel={job.name} onPress={() => go({ page: "job", name: job.name })} style={({ pressed }) => pressed && st.pressed}>
@@ -176,7 +181,7 @@ export function Routing({ go }: { go: (at: { page: "job"; name: string }) => voi
         </Row>
       </Section>
       <Section title={ROUTING_ROWS.results.label} aside={ROUTING_ROWS.results.description}>
-        {!results ? <Row label="Reading your results…" /> : results.jobs.length === 0 ? <Row label="No results yet" line="They show once your agents' work is merged or dropped." /> : null}
+        {!results ? <Skeleton rows={2} words="Reading your results…" /> : results.jobs.length === 0 ? <Row label="No results yet" line="They show once your agents' work is merged or dropped." /> : null}
         {results?.jobs.map((job) => (
           <Row
             key={job.job ?? "named"}
@@ -212,11 +217,13 @@ export function RoutingJob({ name }: { name: string }) {
   if (!table || !job)
     return (
       <Page title={name || "New job"}>
-        <Section>
-          <Row label={table ? "This job is gone" : error ?? "Reading your computer's routing…"} line={table ? "It was renamed or deleted on your computer." : undefined}>
-            {error ? <DialogButton title="Try again" variant="soft" size="sm" onPress={load} /> : null}
-          </Row>
-        </Section>
+        {table || error ? (
+          <Section>
+            <Row label={table ? "This job is gone" : error!} line={table ? "It was renamed or deleted on your computer." : undefined}>
+              {error ? <DialogButton title="Try again" variant="soft" size="sm" onPress={load} /> : null}
+            </Row>
+          </Section>
+        ) : <Skeleton words="Reading your computer's routing…" />}
       </Page>
     );
   const fixed = name && Object.hasOwn(FIXED_JOBS, name) ? FIXED_JOBS[name] : undefined;
