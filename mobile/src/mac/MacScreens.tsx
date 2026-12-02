@@ -63,9 +63,9 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
             // iOS 26 (transparent, the list scrolling under it).
             headerTitle: () => <ListTitle named={named} />,
             headerTransparent: true,
-            // The computer button opens the drawer (which computers the list shows, and each one's connection); the
-            // list sets the bar's right (View and Settings).
-            unstable_headerLeftItems: () => [{ type: "button", label: "Your computers", icon: barIcon("Desktop"), onPress: () => setDrawer(true) }],
+            // The desktop's Sidebar button opens and shuts the drawer (which computers the list shows, and each one's
+            // connection) [D134]; the list sets the bar's right (View and Settings).
+            unstable_headerLeftItems: () => [{ type: "button", label: "Your computers", icon: barIcon("Sidebar"), onPress: () => setDrawer((now) => !now) }],
           }}
         >
           {({ navigation }) => (
