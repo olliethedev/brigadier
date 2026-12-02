@@ -63,6 +63,9 @@ struct State {
     out: Option<Arc<Mutex<Stream>>>,
     streams: HashMap<u32, link::Stream>,
     opens: HashMap<String, Vec<Instant>>,
+    /// The last `link::tick`, and the first after this daemon was stopped (`link::FROZEN`).
+    ticked: Option<Instant>,
+    thawed: Option<Instant>,
     offer: Option<pair::Offer>,
     made: u64,
     pending: Option<pair::Pending>,
