@@ -8,6 +8,7 @@ import Link, { type Mac } from "./modules/link";
 import { PROTO } from "../app/shared/proto";
 import { focus, linkOf, onEnded, ways } from "./src/link";
 import { forgetCache } from "./src/cache";
+import { forgetMac } from "./src/compose/state";
 import { drop, seed, start, stop } from "./src/mac/mac";
 import { MacScreens } from "./src/mac/MacScreens";
 import { composerSample, loadComposerSample, loadSample, loadSheets, SHEETS } from "./src/mac/sample";
@@ -142,7 +143,7 @@ export default function App() {
     if (r !== "ok" && r !== "cancelled" && p.woke && now.current.shown) return again(mac, how);
     setStatus((s) => ({ ...s, [mac.pk]: r === "ok" ? "connected" : r }));
     // It refuses this phone (revoked): what was kept of it leaves the device.
-    if (r === "notPaired") forgetCache(mac.pk);
+    if (r === "notPaired") (forgetCache(mac.pk), forgetMac(mac.pk));
     if (r === "lost" || r === "unreachable" || r === "localNetwork" || typeof r === "object") retry(mac.pk);
     // Not reached: the list stays, the drawer says so and offers Try again.
     if (r !== "ok") return;
@@ -399,6 +400,7 @@ export default function App() {
     }
     drop(mac.pk);
     forgetCache(mac.pk);
+    forgetMac(mac.pk);
     if (!list.length) under.current = null;
     setMacs(list);
     setStatus(({ [mac.pk]: _, ...rest }) => rest);

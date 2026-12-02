@@ -299,6 +299,13 @@ export function forMac(pk = macNow()) {
   return macs.get(pk)!;
 }
 
+/** Computer `pk` forgotten or refusing this phone: its messages on their way go too, so pairing it again sends none of them. */
+export function forgetMac(pk: string) {
+  const prefix = `brigadier.uncertain.${pk}.`;
+  for (const at of Object.keys(localStorage)) if (at.startsWith(prefix)) localStorage.removeItem(at);
+  macs.delete(pk);
+}
+
 /** Home's new chats sent with no connection, each signed and landed as start/Start.tsx does: set by it. */
 export const startDelivery: { start: (pk: string, key: string, entry: Going) => Promise<void> } = { start: async () => {} };
 // Each computer back: what was sent to it with no connection goes, in the order it was typed [D98].
