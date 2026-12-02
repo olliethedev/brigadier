@@ -353,7 +353,8 @@ pub(super) fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
         };
         return no(error, &format!("Couldn't send the notes: {why}"));
     }
-    settle_cards(&mut m, last, "Left notes");
+    let how = from.map_or("Left notes".into(), |l| format!("More like {l}"));
+    settle_cards(&mut m, last, &how);
     // The lead's chat records it: "You → mockup · 3 notes on A and B · round 2 drawing".
     if workers::link(data, wid).is_some() {
         let drawn = was.count;
