@@ -1,10 +1,10 @@
 // The phone's PR controls use the same card, field and button kit as its other sheets.
 import { useState } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
+import { Input } from "../kit";
 import type { Frame } from "../../../app/shared/client";
 import { DialogButton } from "../Button";
-import { color, space } from "../theme";
-import { group } from "../sheets/group";
+import { space } from "../theme";
 import { st } from "../sheets/Sheet";
 
 export type Act = (verb: string, ...rest: string[]) => Promise<boolean>;
@@ -15,7 +15,7 @@ export function Action({ title, disabled, onPress }: { title: string; disabled?:
 }
 
 export function Field({ label, value, onChange, multiline = false, disabled }: { label: string; value: string; onChange: (text: string) => void; multiline?: boolean; disabled?: boolean }) {
-  return <TextInput accessibilityLabel={label} placeholder={label} placeholderTextColor={color.placeholder} style={[group.field, multiline && { minHeight: 100, borderRadius: 16, textAlignVertical: "top" }]} value={value} onChangeText={onChange} multiline={multiline} editable={!disabled} autoCapitalize="none" autoCorrect={false} />;
+  return <Input label={label} value={value} onChange={onChange} multiline={multiline} editable={!disabled} autoCapitalize="none" autoCorrect={false} />;
 }
 
 export function Writer({ label, initial = "", busy, optional, onSend, onCancel }: { label: string; initial?: string; busy: boolean; optional?: boolean; onSend: (text: string) => Promise<boolean>; onCancel?: () => void }) {

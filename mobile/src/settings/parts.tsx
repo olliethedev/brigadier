@@ -3,12 +3,12 @@
 // sheet's bar, inset-grouped sections (a bold heading over a rounded group of rows, a grey footer under it), a row's
 // label and line with its control at the end. A choice is iOS's own menu picker; a switch the kit's, as buttons are
 // [D77]; a change is signed with no prompt, through `<Confirm>` first only where the desktop asks.
-import { Children, createContext, Fragment, type ReactNode, useContext, useLayoutEffect, useState } from "react";
+import { createContext, type ReactNode, useContext, useLayoutEffect, useState } from "react";
 import { Button as UIButton, Host, Picker, Text as UIText } from "@expo/ui/swift-ui";
 import { buttonBorderShape, buttonStyle, controlSize, disabled as off, labelStyle, labelsHidden, pickerStyle, tag, tint } from "@expo/ui/swift-ui/modifiers";
-import { ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { DialogButton } from "../Button";
-import { Switch } from "../kit";
+import { Card, Input, Switch } from "../kit";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronRight } from "../../../app/ui/src/icons";
 import type { Frame } from "../../../app/shared/client";
@@ -71,19 +71,17 @@ export function Page({ title, line, actions, children }: { title: string; line?:
   );
 }
 
-/** A heading over a group of rows, hairlines between; `aside`: the desktop's words beside the heading, here its footer. */
-export function Section({ title, aside, children }: { title?: string; aside?: string; children: ReactNode }) {
+/** A heading over the kit's card of rows; `action`: what ends the heading (an Edit); `aside`: the desktop's words beside the heading, here its footer. */
+export function Section({ title, aside, action, children }: { title?: string; aside?: string; action?: ReactNode; children: ReactNode }) {
   return (
     <View style={st.section}>
-      {title ? <Text accessibilityRole="header" style={st.sectionTitle}>{title}</Text> : null}
-      <View style={st.card}>
-        {Children.toArray(children).map((child, at) => (
-          <Fragment key={at}>
-            {at > 0 && <View style={st.hair} />}
-            {child}
-          </Fragment>
-        ))}
-      </View>
+      {title || action ? (
+        <View style={st.sectionHead}>
+          <Text accessibilityRole="header" style={[st.sectionTitle, { flex: 1 }]}>{title}</Text>
+          {action}
+        </View>
+      ) : null}
+      <Card>{children}</Card>
       {aside ? <Text style={st.footer}>{aside}</Text> : null}
     </View>
   );
@@ -178,6 +176,7 @@ export const st = StyleSheet.create({
   bigTile: { width: 52, height: 52, borderRadius: 26 },
   // iOS 26's inset-grouped list: groups rounded 26 and 16 in, no border, bold headings over them, 17 pt rows at least 52 tall [D52 D77].
   section: { gap: 8 },
+  sectionHead: { flexDirection: "row", alignItems: "center", gap: space(2), paddingRight: 16 },
   sectionTitle: { fontSize: 17, fontWeight: "700", color: color.foreground, paddingHorizontal: 16 },
   footer: { fontSize: 13, color: color.mutedForeground, paddingHorizontal: 16 },
   card: { borderRadius: 26, backgroundColor: color.card, overflow: "hidden" },
@@ -196,7 +195,7 @@ export const st = StyleSheet.create({
 export function TextSetting({ label, value, line, error, multiline, draft, secure, onSave }: { label: string; value: string; line?: string; error?: string; multiline?: boolean; draft?: boolean; secure?: boolean; onSave: (value: string) => void }) {
   const [typed, setTyped] = useState<string | null>(null);
   return <Row label={label} line={line} error={error} below={<View style={{ gap: space(2) }}>
-    <TextInput accessibilityLabel={label} value={draft ? value : typed ?? value} onChangeText={draft ? onSave : setTyped} multiline={multiline} secureTextEntry={secure} autoCapitalize="none" autoCorrect={false} style={{ color: color.foreground, fontSize: 17, paddingVertical: 8, minHeight: multiline ? 100 : 44, textAlignVertical: "top" }} />
+    <Input label={label} value={draft ? value : typed ?? value} onChange={draft ? onSave : setTyped} multiline={multiline} secure={secure} autoCapitalize="none" autoCorrect={false} />
     {!draft && typed !== null && typed !== value ? <DialogButton title="Save" size="sm" onPress={() => onSave(typed)} /> : null}
   </View>} />;
 }

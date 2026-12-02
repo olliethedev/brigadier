@@ -1,7 +1,7 @@
-// The desktop's kit (app/ui/src/components: switch.tsx, select.tsx with menu.tsx's surface, segmented.tsx) for the
-// phone, its shapes, colours and states at a touch size, one place every page takes them from [phone-polish D62].
-import React, { useEffect, useRef, useState } from "react";
-import { Animated, Easing, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+// The desktop's kit (app/ui/src/components: switch.tsx, select.tsx with menu.tsx's surface, segmented.tsx, input.tsx) for
+// the phone, its shapes, colours and states at a touch size, one place every page takes them from [phone-polish D62 D89 D90].
+import React, { Children, Fragment, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
+import { Animated, Easing, Modal, Pressable, StyleSheet, Text, TextInput, type TextInputProps, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { Check, ChevronDown } from "../../app/ui/src/icons";
 import { color, opacity, radius, shadow, space } from "./theme";
 
@@ -82,6 +82,59 @@ export function Segmented<V extends string>({ label, value, options, disabled, o
   );
 }
 
+/**
+ * The one text field [D89]: input.tsx's filled capsule (a rounded box when `multiline`), the ring colour round it while
+ * focused, the invalid one and its words under it on `error`; iOS's own clear button while editing. `bare`: inside a
+ * Card's row, the row itself is the field, as iOS's grouped lists have it. `label` names it, and is its placeholder
+ * when it has none. `secure` hides what's typed.
+ */
+export function Input({ label, value, onChange, error, secure, bare, multiline, placeholder, icon, ref, style, ...rest }: Omit<TextInputProps, "onChange" | "onChangeText" | "secureTextEntry" | "value" | "style"> & { label: string; value: string; onChange: (text: string) => void; error?: string | null; secure?: boolean; bare?: boolean; icon?: ReactNode; ref?: Ref<React.ComponentRef<typeof TextInput>>; style?: ViewStyle }) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <View style={[{ gap: space(1.5) }, style]}>
+      <View style={[k.field, multiline && k.fieldTall, bare ? k.bare : [k.box, multiline && { borderRadius: 16 }, focused && { borderColor: color.ring }, error ? { borderColor: color.invalid } : null], rest.editable === false && { opacity: opacity.disabled }]}>
+        {icon}
+        <TextInput
+          ref={ref}
+          accessibilityLabel={label}
+          placeholder={placeholder ?? label}
+          placeholderTextColor={color.placeholder}
+          value={value}
+          onChangeText={onChange}
+          secureTextEntry={secure}
+          multiline={multiline}
+          clearButtonMode={multiline ? "never" : "while-editing"}
+          selectionColor={color.link}
+          keyboardAppearance="dark"
+          {...rest}
+          onFocus={(e) => (setFocused(true), rest.onFocus?.(e))}
+          onBlur={(e) => (setFocused(false), rest.onBlur?.(e))}
+          style={[k.text, multiline && k.textTall]}
+        />
+      </View>
+      {error ? <Text accessibilityRole="alert" style={[k.error, bare && { paddingHorizontal: 0 }]}>{error}</Text> : null}
+    </View>
+  );
+}
+
+/**
+ * The one card [D90]: Add project's look, iOS's inset-grouped list on the desktop palette: borderless, rounded 26, the
+ * card fill on the page, an inset hairline between its rows. `inset`: where the hairline starts (52 clears a row's icon).
+ */
+export function Card({ children, inset = 16, style }: { children: ReactNode; inset?: number; style?: ViewStyle }) {
+  const rows = Children.toArray(children).filter(Boolean);
+  return (
+    <View style={[k.card, style]}>
+      {rows.map((row, at) => (
+        <Fragment key={at}>
+          {at > 0 ? <View style={[k.hair, { marginLeft: inset }]} /> : null}
+          {row}
+        </Fragment>
+      ))}
+    </View>
+  );
+}
+
 // The desktop's 32×20 track and 16 thumb, at 1.375 for a finger.
 const TRACK = { width: 44, height: 28 };
 const THUMB = 22;
@@ -103,4 +156,13 @@ const k = StyleSheet.create({
   segment: { flex: 1, height: 32, alignItems: "center", justifyContent: "center", paddingHorizontal: space(2), borderRadius: radius.capsule, borderWidth: 1, borderColor: "transparent" },
   segmentOn: { backgroundColor: color.fillHover },
   segmentText: { fontSize: 15, color: color.faintForeground },
+  field: { flexDirection: "row", alignItems: "center", gap: space(2), minHeight: 44 },
+  fieldTall: { alignItems: "flex-start", minHeight: 100 },
+  box: { paddingHorizontal: 16, borderRadius: radius.capsule, borderWidth: 1, borderColor: "transparent", backgroundColor: color.fill },
+  bare: { minHeight: 52 },
+  text: { flex: 1, alignSelf: "stretch", fontSize: 17, color: color.foreground, paddingVertical: 10 },
+  textTall: { textAlignVertical: "top", paddingTop: 12 },
+  error: { fontSize: 13, color: color.destructive, paddingHorizontal: 16 },
+  card: { borderRadius: 26, backgroundColor: color.card, overflow: "hidden" },
+  hair: { height: StyleSheet.hairlineWidth, backgroundColor: color.divider },
 });
