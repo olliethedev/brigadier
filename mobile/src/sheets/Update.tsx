@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { Warning } from "../../../app/ui/src/icons";
 import { askAgentText, askAgentWords, behindLine, type Freshness, UNREBASED, type Unrebased } from "../../../app/shared/update";
-import { signed } from "../act/act";
 import { forMac } from "../compose/state";
 import { refusal } from "../powers/powers";
 import { color } from "../theme";
@@ -27,7 +26,7 @@ export function Update({ id, onAsked, onUpdated }: { id: string; onAsked: () => 
     const base = fresh?.name ?? "";
     setUpdating(true);
     setUpdated(null);
-    void signed(["source", id, "update"]).then((reply) => {
+    void run(["source", id, "update"]).then((reply) => {
       setUpdating(false);
       setUpdated(reply.ok ? { base, why: reply.why ?? null } : { base, error: refusal(reply) });
       read();

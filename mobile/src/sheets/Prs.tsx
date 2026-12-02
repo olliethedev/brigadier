@@ -18,7 +18,7 @@ import { color, colorOf, space } from "../theme";
 import type { PullRequest } from "../../../app/shared/pull-requests";
 import { PrDetail } from "../prs/Detail";
 import { AskPr } from "../prs/Ask";
-import { openPrLink, prChat } from "../prs/open";
+import { prChat } from "../prs/open";
 import { sheet } from "./open";
 import { ErrorLine } from "../thread/rows/parts";
 import { group } from "./group";
@@ -80,7 +80,7 @@ export function PrView({ id, pr, onClose }: { id: string; pr: Pr; onClose: () =>
     {!target ? <ErrorLine error="This pull request has no address to read it by." xs /> : asking ? <AskPr pr={asking} session={id} onCancel={() => setAsking(null)} onOpen={(chat, title) => {
       sheet.set(null);
       if (chat !== id) prChat.set({ id: chat, title });
-    }} /> : <PrDetail id={id} target={target} onUrl={(url) => { sheet.set(null); openPrLink(id, url); }} onAsk={setAsking} />}
+    }} /> : <PrDetail id={id} target={target} onUrl={(url) => sheet.set({ id, kind: "site", url })} onAsk={setAsking} onDetached={onClose} />}
   </Sheet>;
 }
 

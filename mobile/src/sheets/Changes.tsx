@@ -21,7 +21,7 @@ import { group } from "./group";
 import { MenuSheet, Sheet, st as sheet } from "./Sheet";
 import { Update } from "./Update";
 import { Branches } from "../prs/Branches";
-import { openPrLink } from "../prs/open";
+import { sheet as openSheet } from "./open";
 import { PrFiles } from "../prs/Files";
 import type { PrRow } from "../../../app/shared/pull-requests";
 import { Select } from "../kit";
@@ -70,7 +70,7 @@ export function Changes({ id, file: opened, onClose }: { id: string; file?: File
   return (
     // One sheet throughout, its file's diff in place of the list: a sheet can't give way to another as it goes.
     <Sheet title="Changes" description={branch ? `On ${branch}` : undefined} onClose={onClose}>
-      <Branches id={id} onChanged={() => setReads((n) => n + 1)} onCompare={(url) => (openPrLink(id, url), onClose())} />
+      <Branches id={id} onChanged={() => setReads((n) => n + 1)} onCompare={(url) => openSheet.set({ id, kind: "site", url })} />
       <Action title={prSource ? "Review this chat's changes" : "Review an open pull request"} onPress={() => {
         setPrSource(!prSource);
         setSourcePr(null);

@@ -16,7 +16,7 @@ import { ErrorLine } from "../thread/rows/parts";
 import { color } from "../theme";
 import { AskPr } from "./Ask";
 import { PrDetail } from "./Detail";
-import { openPrLink } from "./open";
+import { Browser } from "../browser/Browser";
 import { Action, Field } from "./parts";
 import { pins } from "./pins";
 
@@ -52,6 +52,7 @@ function InboxBody({ pc, onChat }: { pc: string; onChat: (id: string, title: str
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
   const [target, setTarget] = useState<string | null>(null);
+  const [url, setUrl] = useState<string | null>(null);
   const [asking, setAsking] = useState<PullRequest | null>(null);
   const savedPins = useSyncExternalStore(pins.subscribe, pins.get)[pc] ?? [];
   const serial = useRef(0);
@@ -98,10 +99,11 @@ function InboxBody({ pc, onChat }: { pc: string; onChat: (id: string, title: str
     seen.add(pr.ref);
     return <Line key={pr.ref} onPress={() => setTarget(pr.ref)} end={<Text style={st.muted}>{pr.draft ? "Draft" : pr.state}</Text>}><Text style={st.lineText}>{pr.title}</Text><Text style={st.note}>{pr.ref} · {pr.author ?? ""}{pr.checks ? ` · Checks ${pr.checks}` : ""}</Text></Line>;
   };
+  if (url) return <Browser id="@" url={url} onClose={() => setUrl(null)} />;
   if (asking) return <AskPr pr={asking} onOpen={onChat} onCancel={() => setAsking(null)} />;
   if (target) return <>
     <Action title="All pull requests" onPress={() => setTarget(null)} />
-    <PrDetail key={target} id="@" target={target} onUrl={(url) => openPrLink("@", url)} onAsk={setAsking} />
+    <PrDetail key={target} id="@" target={target} onUrl={setUrl} onAsk={setAsking} />
   </>;
   return <>
     <Segmented label="Pull request state" value={state} options={[{ value: "open", label: "Open" }, { value: "closed", label: "Closed" }]} onChange={setState} />
