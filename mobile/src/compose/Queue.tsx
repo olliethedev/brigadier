@@ -60,7 +60,7 @@ export function QueueCard({ items, running, paused, resuming, steer, canEdit, er
       {paused ? (
         <View style={st.line}>
           <View style={st.dot} />
-          <Text style={st.muted} numberOfLines={2}>{QUEUE_WORDS.paused}</Text>
+          <Text style={st.muted}>{QUEUE_WORDS.paused}</Text>
           {onResume ? <Small title="Resume" icon={Play} disabled={resuming} onPress={onResume} /> : null}
         </View>
       ) : null}
@@ -147,10 +147,12 @@ export function QueueCard({ items, running, paused, resuming, steer, canEdit, er
 
 /** A ghost button with words, its icon first where it has one. */
 function Small({ title, icon: Glyph, accessibilityLabel, disabled, onPress }: { title: string; icon?: ComponentType<IconProps>; accessibilityLabel?: string; disabled?: boolean; onPress: () => void }) {
+  // Accessibility type sizes leave no room beside the row's words: the glyph alone says it.
+  const bare = useWindowDimensions().fontScale >= 1.6 && !!Glyph;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? title} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} hitSlop={10} style={({ pressed }) => [st.small, pressed && { backgroundColor: color.fill }, disabled && { opacity: opacity.disabled }]}>
       {Glyph ? <Glyph width={15} height={15} color={color.mutedForeground} /> : null}
-      <Text style={st.smallText}>{title}</Text>
+      {bare ? null : <Text style={st.smallText}>{title}</Text>}
     </Pressable>
   );
 }
@@ -174,7 +176,7 @@ const st = StyleSheet.create({
   muted: { fontSize: 15, color: color.mutedForeground, flex: 1 },
   faded: { color: color.mutedForeground },
   note: { fontSize: 13, color: color.mutedForeground, flexShrink: 1, maxWidth: 140 },
-  small: { flexDirection: "row", alignItems: "center", gap: 4, height: 30, paddingHorizontal: 8, borderRadius: 15 },
+  small: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: 30, paddingHorizontal: 8, borderRadius: 15 },
   smallText: { fontSize: 15, color: color.mutedForeground },
   icon: { width: 34, height: 34, alignItems: "center", justifyContent: "center", borderRadius: 17 },
   error: { fontSize: 13, color: color.destructive, paddingHorizontal: 12, paddingBottom: 4 },
