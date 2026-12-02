@@ -1,23 +1,23 @@
 // The drawer behind the sessions list's computer button, as Claude's [phone-polish D30]: it slides in from the left and
-// pushes the page right. It picks what the list shows (All, or one computer), and is the connections list too: each
-// computer's live dot and how it stands, a hold for Try again or Forget, Add a computer, the relay's use while on it,
-// and Settings at its foot [phone-polish D31].
+// pushes the page right. It picks what the list shows (All, or one computer), and is the connections list too: a card
+// per computer with its live dot and how it stands, ⋯ or a hold for Try again or Forget, the picked one's Usage and Keep
+// awake, Add a computer, the relay's use while on it, and a dock of Pull requests, Notes, Feedback and Settings
+// [phone-polish D31 D38 D120].
 import { type ComponentType, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Animated, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Button as UIButton, ContextMenu, Host, RNHostView } from "@expo/ui/swift-ui";
 import { SymbolView } from "expo-symbols";
-import { Check, Desktop, type IconProps, Plus, PullRequestOpen, Settings, StickyNote } from "../../../app/ui/src/icons";
+import { type IconProps, Plus, PullRequestOpen, Settings, StickyNote, ThumbMixed } from "../../../app/ui/src/icons";
+import { Feedback, openFeedback } from "../feedback/Feedback";
+import { ComputerCard } from "./Computer";
 import { Foot } from "./Foot";
 import type { Mac } from "../../modules/link";
-import { notesAsk, settingsAsk, showing } from "../lists/Sessions";
+import { chatAsk, notesAsk, settingsAsk, showing } from "../lists/Sessions";
 import { prPage } from "../prs/open";
-import { REACH_WORDS } from "../../../app/shared/away";
 import { namesOf, RelayUse, type Status, useStanding } from "../macs/Macs";
 import { store } from "../../../app/shared/store";
-import { focus } from "../link";
+import { focus, macNow } from "../link";
 import { color } from "../theme";
-import { DeskLabel } from "../desk";
 
 export type Paired = { macs: Mac[]; status: Record<string, Status> };
 
@@ -53,45 +53,57 @@ export function Drawer({ open, edge, onOpen, onClose, paired, onConnect, onForge
   const names = namesOf(paired.macs);
   const pick = (key: string) => (key !== "all" && focus(key), showing.set(key), onClose());
   const away = (go: () => void) => (pc !== "all" && focus(pc), reopen.set(true), onClose(), go());
+  // Pairing's Start a chat opens a chat on the page: the drawer left open under the sheet shuts [D112].
+  const chat = useSyncExternalStore(chatAsk.subscribe, chatAsk.get);
+  useEffect(() => void (chat && onClose()), [chat]);
+  // The card shown large, with its Usage and Keep awake: the one the list shows, else the one in front.
+  const front = pc !== "all" ? pc : macNow();
   return (
     <View style={st.root}>
       <Animated.View pointerEvents={open ? "auto" : "none"} style={[st.panel, { width: w, opacity: at, transform: [{ translateX: at.interpolate({ inputRange: [0, 1], outputRange: [-w * 0.3, 0] }) }] }]}>
         <SafeAreaView edges={["top", "bottom"]} style={{ flex: 1 }}>
           <ScrollView contentContainerStyle={st.list}>
-            <Text accessibilityRole="header" style={st.title}>Your computers</Text>
-            <Item icon={AllComputers} label="All computers" on={pc === "all"} onPress={() => pick("all")} />
+            <Text accessibilityRole="header" style={st.title}>Computers</Text>
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: pc === "all" }} onPress={() => pick("all")} style={[st.all, pc === "all" && st.allOn]}>
+              <AllComputers color={color.foreground} />
+              <Text style={st.allText}>All computers</Text>
+            </Pressable>
             {paired.macs.map((mac) => {
               const s = paired.status[mac.pk] ?? "cancelled";
               // Connected, a tap shows only its sessions; not, a tap tries again; while it connects, nothing.
               const again = s !== "connected" && s !== "connecting";
-              const forget = "Forget this computer";
+              const big = mac.pk === front;
               return (
-                <Host key={mac.pk} matchContents={{ vertical: true }}>
-                  <ContextMenu>
-                    <ContextMenu.Items>
-                      {again ? <UIButton onPress={() => onConnect(mac)}><DeskLabel title="Try again" icon="Reload" /></UIButton> : null}
-                      <UIButton role="destructive" onPress={() => onForget(mac)}><DeskLabel title={forget} icon="Trash" /></UIButton>
-                    </ContextMenu.Items>
-                    <ContextMenu.Trigger>
-                      <RNHostView matchContents={{ vertical: true }}>
-                        <Item icon={Desktop} dot={s === "connected" ? color.success : s === "connecting" ? color.warning : color.faintForeground} label={names[mac.pk]!} line={line(s, mac)} on={pc === mac.pk} action={again ? "Try again" : undefined} forget={() => onForget(mac)} onPress={() => (s === "connected" ? pick(mac.pk) : again ? onConnect(mac) : undefined)} />
-                      </RNHostView>
-                    </ContextMenu.Trigger>
-                  </ContextMenu>
-                </Host>
+                <ComputerCard
+                  key={mac.pk}
+                  name={names[mac.pk]!}
+                  line={line(s, mac)}
+                  dot={s === "connected" ? color.success : s === "connecting" ? color.warning : color.faintForeground}
+                  big={big}
+                  on={pc === mac.pk}
+                  again={again}
+                  onPress={() => (s === "connected" ? pick(mac.pk) : again ? onConnect(mac) : undefined)}
+                  onConnect={() => onConnect(mac)}
+                  onForget={() => onForget(mac)}
+                >
+                  {big && s === "connected" ? <Foot open={open} away={away} /> : null}
+                </ComputerCard>
               );
             })}
-            <Item icon={Plus} label="Add a computer" tint={color.link} onPress={() => away(onAdd)} />
-            <Text style={st.hint}>{`Touch and hold a computer to forget it. ${REACH_WORDS.changeOn(false)}`}</Text>
-            <Item icon={PullRequestOpen} label="Pull requests" onPress={() => away(() => prPage.set(true))} />
-            <Item icon={StickyNote} label="Notes" onPress={() => away(() => notesAsk.set(true))} />
+            {/* The sheet opens over the drawer, which is still there once it shuts [D60]. */}
+            <Pressable accessibilityRole="button" onPress={onAdd} style={({ pressed }) => [st.add, pressed && st.addOn]}>
+              <Plus width={20} height={20} color={color.link} />
+              <Text style={st.addText}>Add a computer</Text>
+            </Pressable>
             <RelayUse macs={paired.macs} status={paired.status} />
           </ScrollView>
-          <View style={st.foot}>
-            {/* The desktop's sidebar foot [phone-polish D38], live as its rows are [D53]. */}
-            <Foot open={open} Item={Item} away={away} />
-            <Item icon={Settings} label="Settings" onPress={() => away(() => settingsAsk.set({}))} />
+          <View style={st.dock}>
+            <Dock icon={PullRequestOpen} label="Pull requests" onPress={() => away(() => prPage.set(true))} />
+            <Dock icon={StickyNote} label="Notes" onPress={() => away(() => notesAsk.set(true))} />
+            <Dock icon={ThumbMixed} label="Feedback" onPress={() => away(openFeedback)} />
+            <Dock icon={Settings} label="Settings" onPress={() => away(() => settingsAsk.set({}))} />
           </View>
+          <Feedback />
         </SafeAreaView>
       </Animated.View>
       <Animated.View style={[st.page, open && st.pageOpen, { transform: [{ translateX: at.interpolate({ inputRange: [0, 1], outputRange: [0, w] }) }] }]}>
@@ -106,22 +118,18 @@ export function Drawer({ open, edge, onOpen, onClose, paired, onConnect, onForge
 }
 
 // The desktop has one computer, so no icon for all of them: iOS's stack stays.
-const AllComputers = ({ color: tint }: IconProps) => <SymbolView name="square.stack" size={20} tintColor={tint} />;
+const AllComputers = ({ color: tint }: IconProps) => <SymbolView name="square.stack" size={18} tintColor={tint} />;
 
-/** One of the drawer's rows: a desktop icon (a computer's with its state's dot), the words, a check on the picked one. */
-function Item({ icon: Icon, dot, label, line, on, action, forget, tint = color.foreground, iconTint, onPress }: { icon: ComponentType<IconProps>; dot?: string; label: string; line?: string; on?: boolean; action?: string; forget?: () => void; tint?: string; iconTint?: string; onPress: () => void }) {
+/** One of the dock's round buttons at the drawer's foot, its name under it. */
+function Dock({ icon: Icon, label, onPress }: { icon: ComponentType<IconProps>; label: string; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={[label, line].filter(Boolean).join(", ")} accessibilityHint={action} accessibilityActions={forget ? [{ name: "forget", label: "Forget this computer" }] : undefined} onAccessibilityAction={forget} onPress={onPress} style={({ pressed }) => [st.item, (pressed || on) && st.itemOn]}>
-      <View style={st.icon}>
-        <Icon width={20} height={20} color={iconTint ?? tint} />
-        {dot ? <View style={[st.dot, { backgroundColor: dot }]} /> : null}
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text style={[st.label, { color: tint }]} numberOfLines={1}>{label}</Text>
-        {line ? <Text style={st.line} numberOfLines={1}>{line}</Text> : null}
-      </View>
-      {action ? <Text style={st.action}>{action}</Text> : null}
-      {on ? <Check width={15} height={15} color={color.foreground} /> : null}
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={st.dockItem}>
+      {({ pressed }) => (
+        <>
+          <View style={[st.dockRound, pressed && st.addOn]}><Icon width={22} height={22} color={color.foreground} /></View>
+          <Text style={st.dockLabel} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
+        </>
+      )}
     </Pressable>
   );
 }
@@ -130,17 +138,18 @@ const st = StyleSheet.create({
   // The desktop's window around its sidebar: the drawer a layer of its own behind the page [D60].
   root: { flex: 1, backgroundColor: color.card },
   panel: { position: "absolute", top: 0, bottom: 0, left: 0 },
-  list: { paddingHorizontal: 12, paddingTop: 12, gap: 2 },
-  title: { fontSize: 28, fontWeight: "700", color: color.foreground, paddingHorizontal: 12, paddingBottom: 12 },
-  foot: { paddingHorizontal: 12, paddingBottom: 8, gap: 2 },
-  item: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52, paddingHorizontal: 12, borderRadius: 14 },
-  itemOn: { backgroundColor: color.fill },
-  icon: { width: 28, alignItems: "center", justifyContent: "center" },
-  dot: { position: "absolute", right: -2, top: -2, width: 8, height: 8, borderRadius: 4 },
-  label: { fontSize: 17 },
-  line: { fontSize: 13, color: color.mutedForeground },
-  action: { fontSize: 15, color: color.link },
-  hint: { fontSize: 13, color: color.mutedForeground, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 16 },
+  list: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 16, gap: 10 },
+  title: { fontSize: 34, fontWeight: "700", color: color.foreground, paddingHorizontal: 6, paddingBottom: 4 },
+  all: { flexDirection: "row", alignItems: "center", gap: 8, alignSelf: "flex-start", height: 38, paddingHorizontal: 14, borderRadius: 19, borderWidth: 1, borderColor: color.border },
+  allOn: { backgroundColor: color.fill, borderColor: color.mutedForeground },
+  allText: { fontSize: 16, color: color.foreground },
+  add: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingHorizontal: 18, borderRadius: 26, borderWidth: 1.5, borderStyle: "dashed", borderColor: color.border },
+  addOn: { backgroundColor: color.fill },
+  addText: { fontSize: 17, color: color.link },
+  dock: { flexDirection: "row", justifyContent: "space-around", paddingHorizontal: 8, paddingTop: 8, paddingBottom: 4 },
+  dockItem: { alignItems: "center", gap: 6, width: 76 },
+  dockRound: { width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", backgroundColor: color.fillSubtle },
+  dockLabel: { fontSize: 12, color: color.mutedForeground },
   page: { flex: 1, overflow: "hidden", backgroundColor: color.background },
   edge: { position: "absolute", left: 0, top: 0, bottom: 0, width: 14 },
   // Pushed aside, the page shows its rounded edge as Claude's does.

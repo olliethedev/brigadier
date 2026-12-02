@@ -1,11 +1,11 @@
-// The drawer's Usage and Keep awake, live as the desktop sidebar foot's (sidebar/foot.tsx UsageMenu, KeepAwakeMenu)
-// [phone-polish D38, D53]: Usage the tightest limit of the accounts in use, tinted from 80%; Keep awake how it stands,
-// lit while it holds the computer, a tap choosing when.
-import { type ComponentType, type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
-import { ActionSheetIOS, Alert } from "react-native";
+// The picked computer's Usage and Keep awake tiles in the drawer, live as the desktop sidebar foot's (sidebar/foot.tsx
+// UsageMenu, KeepAwakeMenu) [phone-polish D38, D53, D120]: Usage the tightest limit of the accounts in use, tinted from
+// 80%; Keep awake how it stands, a tap choosing when.
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { ActionSheetIOS, Alert, View } from "react-native";
 import { type Agent, type Limit, resetsWords, stateOf, type SwitchAgent, tightest } from "../../../app/shared/accounts";
 import { KEEP_AWAKE } from "../../../app/shared/settings";
-import { BarChart, type IconProps, Lightbulb, ThumbMixed } from "../../../app/ui/src/icons";
+import { BarChart, Lightbulb } from "../../../app/ui/src/icons";
 import { signed } from "../act/act";
 import { cached, keep } from "../cache";
 import { forMac } from "../compose/state";
@@ -13,7 +13,7 @@ import { macNow } from "../link";
 import { settingsAsk } from "../lists/Sessions";
 import { refusal } from "../powers/powers";
 import { color } from "../theme";
-import { Feedback, openFeedback } from "../feedback/Feedback";
+import { Tile } from "./Computer";
 import { lists } from "./mac";
 import { keepSettings, readOrder, settings as saved } from "../settings/state";
 
@@ -32,10 +32,7 @@ function usageEntries(accounts: readonly SwitchAgent[], agents: readonly Agent[]
   return entries.sort((a, b) => (b.limit?.used ?? Infinity) - (a.limit?.used ?? Infinity));
 }
 
-/** The drawer's row, passed in: the drawer's own file holds it. */
-type Row = (props: { icon: ComponentType<IconProps>; iconTint?: string; dot?: string; label: string; line?: string; onPress: () => void }) => ReactNode;
-
-export function Foot({ open, Item, away }: { open: boolean; Item: Row; away: (go: () => void) => void }) {
+export function Foot({ open, away }: { open: boolean; away: (go: () => void) => void }) {
   const { run } = forMac();
   const [entries, setEntries] = useState<Entry[]>([]);
   const settings = useSyncExternalStore(saved.subscribe, saved.get);
@@ -58,13 +55,14 @@ export function Foot({ open, Item, away }: { open: boolean; Item: Row; away: (go
   const used = top?.limit?.used ?? 0;
   const alert = top && !top.limit ? color.warning : used >= 90 ? color.destructive : used >= 80 ? color.warning : undefined;
   const now = Date.now();
-  const usage = !top ? "No agent has reported usage yet" : !top.limit ? `${top.label} · Not signed in` : `${top.label} · ${used >= 100 ? "At limit" : `${top.limit.name} ${used}% used`}${top.limit.resets !== null ? ` · ${resetsWords(top.limit.resets, now)}` : ""}`;
+  const usage = !top ? "No usage yet" : !top.limit ? "Not signed in" : used >= 100 ? "At limit" : `${used}% used`;
+  const usageLine = !top ? "No agent has reported usage yet" : top.limit ? [top.limit.name, top.limit.resets !== null ? resetsWords(top.limit.resets, now) : null].filter(Boolean).join(" · ") : undefined;
   // A night holds it whatever the setting, as the daemon does.
   const mode = settings?.awake;
   const night = rows.some((row) => row.overnight?.state === "night");
   const on = night || mode === "always" || (mode !== undefined && mode !== "off" && rows.some((row) => row.works));
   const option = KEEP_AWAKE.find((each) => each.value === mode);
-  const awake = on ? "Awake now" : mode === "off" ? "Sleeps as it normally would" : "No agent is working";
+  const awake = on ? "Awake" : mode === "off" ? "Sleeps" : "Not working";
   const choose = () =>
     ActionSheetIOS.showActionSheetWithOptions(
       { title: "Keep awake", message: option?.hint, options: [...KEEP_AWAKE.map((each) => (each.value === mode ? `✓ ${each.label}` : each.label)), "More in Settings", "Cancel"], cancelButtonIndex: KEEP_AWAKE.length + 1 },
@@ -76,11 +74,9 @@ export function Foot({ open, Item, away }: { open: boolean; Item: Row; away: (go
       },
     );
   return (
-    <>
-      <Item icon={BarChart} iconTint={alert} dot={alert} label="Usage" line={usage} onPress={() => away(() => settingsAsk.set({ at: { page: "providers" } }))} />
-      <Item icon={ThumbMixed} label="Feedback" onPress={() => away(openFeedback)} />
-      <Feedback />
-      <Item icon={Lightbulb} dot={on ? color.foreground : undefined} label="Keep awake" line={option ? `${option.label} · ${awake}` : undefined} onPress={choose} />
-    </>
+    <View style={{ flexDirection: "row", gap: 10 }}>
+      <Tile icon={<BarChart width={15} height={15} color={alert ?? color.mutedForeground} />} label={top ? `${top.label} usage` : "Usage"} value={usage} line={usageLine} tint={alert} share={top?.limit ? used : undefined} onPress={() => away(() => settingsAsk.set({ at: { page: "providers" } }))} />
+      <Tile icon={<Lightbulb width={15} height={15} color={on ? color.success : color.mutedForeground} />} label="Keep awake" value={awake} line={option?.label} onPress={choose} />
+    </View>
   );
 }
