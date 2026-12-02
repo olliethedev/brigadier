@@ -1,5 +1,5 @@
-// The cards waiting on the user, after the desktop's composer approval.tsx, question.tsx and decision-parts.tsx. With a `session` they are
-// answered from here: one-time answers straight through, lasting ones signed with no prompt; without, read only.
+// The cards waiting on the user, after the desktop's composer approval.tsx, question.tsx and decision-parts.tsx, answered from
+// here: one-time answers straight through, lasting ones signed with no prompt.
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { APPROVAL_WORDS, moreWaiting, type PendingApproval, type PendingQuestion, QUESTION_WORDS, WAITING_FOR_YOU } from "../../../app/shared/cards";
@@ -18,13 +18,6 @@ import { type IconType, RowIcon } from "./rows/parts";
 
 /** A worker's approval on its parent's card: the worker answers it. */
 type Approval = PendingApproval & { session?: string; parent?: string };
-
-export function Cards({ approvals, questions, session }: { approvals?: PendingApproval[]; questions?: PendingQuestion[]; session?: string }) {
-  // A session's are the composer's now, on its rail and in its place, as the desktop's (useWaiting) [D104].
-  if (session) return null;
-  // Read only (the samples): every card, the approvals then the questions, none paged, as the desktop's thread demo lists them.
-  return <View style={st.listed}>{[...(approvals ?? []).map((each) => <ApprovalCard key={each.id} approval={each} />), ...(questions ?? []).map((each) => <QuestionCard key={each.id} question={each} />)]}</View>;
-}
 
 /**
  * What session `id` waits on the user for, each one at a time as the desktop's composer shows them [D104]: the
@@ -53,8 +46,8 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
   const approval = useShown(shownApprovals);
   const question = useShown(shownQuestions);
   const answer = (owner: string, id: string) => all.get(owner)?.get(id);
-  const owner = approval.card ? (approval.card.session ?? session) : undefined;
-  const approvalError = owner && approval.card ? answer(owner, approval.card.id)?.error : undefined;
+  const owner = approval.card?.session ?? session;
+  const approvalError = approval.card ? answer(owner, approval.card.id)?.error : undefined;
   const questionError = question.card ? answer(session, question.card.id)?.error : undefined;
   return {
     question: question.card ? (
@@ -80,7 +73,7 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
         approval={approval.card}
         owner={owner}
         error={approvalError}
-        onDismiss={owner && approvalError && !listed.has(approval.card.id) ? () => forget(owner, approval.card!.id) : undefined}
+        onDismiss={approvalError && !listed.has(approval.card.id) ? () => forget(owner, approval.card!.id) : undefined}
         step={{ index: approval.at, total: shownApprovals.length, onStep: approval.show }}
       />
     ) : null,
@@ -149,7 +142,7 @@ type Step = { index: number; total: number; onStep: (index: number) => void };
 // The refusal typed on an approval, by its owner and id, kept outside the card: paging between cards keeps it.
 const reasons = new Map<string, string>();
 
-function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: Approval; owner?: string; error?: string; onDismiss?: () => void; step?: Step }) {
+function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: Approval; owner: string; error?: string; onDismiss?: () => void; step?: Step }) {
   const shown = describe(approval);
   const reasonKey = `${owner}\n${approval.id}`;
   const [typed, setReason] = useState(() => reasons.get(reasonKey) ?? "");
@@ -157,9 +150,8 @@ function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: A
   const [local, setLocal] = useState<string | null>(null);
   const waits = Boolean(approval.review || approval.revising);
   const reason = typed.trim();
-  const base = owner ? ["answer", owner, approval.id] : [];
+  const base = ["answer", owner, approval.id];
   const once = (args: string[]) => {
-    if (!owner) return;
     setLocal(null);
     void send(owner, approval, [...base, ...args]).then(() => {
       // Answered: its words go; refused, they stay for the next try.
@@ -173,7 +165,6 @@ function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: A
   // Computer use lasts for the chat and a permission request for the turn: both are signed, as a session grant is.
   const lastingAllow = approval.action === "computer" || approval.action === "permission";
   const sign = (args: string[]) => {
-    if (!owner) return;
     setLocal(null);
     // Pending at once, as a one-time answer is: a second tap meanwhile isn't a second answer.
     begin(owner, approval);
@@ -201,7 +192,7 @@ function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: A
       </View>
       {shown.body || null}
       <Problem error={local ?? error} onDismiss={onDismiss} style={{ paddingTop: space(2) }} />
-      {!owner ? <OnMac /> : waits ? null : (
+      {waits ? null : (
         <View style={st.actions}>
           <FreeText style={st.reason}>
             <Input bare label={APPROVAL_WORDS.insteadLabel} placeholder={APPROVAL_WORDS.instead} value={typed} onChange={setTyped} multiline style={st.field} />
@@ -238,7 +229,7 @@ const COMMIT_MS = 300;
  * its dot, then goes; several marked with a multi-select), then the field with Skip, which turns to Next, or Submit on the
  * round's last. ✕ skips all still open. A worker's routing hold takes only its own answers: no field, no Skip [D2028].
  */
-function QuestionCard({ question, session, error, onDismiss }: { question: PendingQuestion; session?: string; error?: string; onDismiss?: () => void }) {
+function QuestionCard({ question, session, error, onDismiss }: { question: PendingQuestion; session: string; error?: string; onDismiss?: () => void }) {
   const key = `${session}\n${question.id}`;
   const [state, setState] = useState<Kept>(() => kept.get(key) ?? FRESH);
   const [chosen, setChosen] = useState<number | null>(null);
@@ -258,8 +249,8 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
     if (timer.current) return;
     // Kept until the Mac takes it: a refused round comes back as it was sent.
     keep({ ...state, answers });
-    void send(session!, question, ["answer", session!, question.id, "--answers", JSON.stringify(answers.map((each) => each ?? null))]).then(() => {
-      if (answering.get().get(session!)?.get(question.id)?.error === undefined) kept.delete(key);
+    void send(session, question, ["answer", session, question.id, "--answers", JSON.stringify(answers.map((each) => each ?? null))]).then(() => {
+      if (answering.get().get(session)?.get(question.id)?.error === undefined) kept.delete(key);
     });
   };
   const answer = (given: string | null, picked = false) => {
@@ -300,8 +291,8 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
         </View>
         {items.length > 1 && <StepCounter noun="question" at={at} count={items.length} canBack={reachable(at - 1)} canForward={reachable(at + 1)} onStep={(by) => page(at + by)} />}
         {/* A mockup's question opens its variants, as the desktop's Open brings its tab to the front. */}
-        {session && question.mockup ? <DialogButton title="Open" variant="secondary" size="sm" onPress={() => sheet.set({ id: session, kind: "mockup", worker: question.mockup!.worker })} /> : null}
-        {session && !question.held && (
+        {question.mockup ? <DialogButton title="Open" variant="secondary" size="sm" onPress={() => sheet.set({ id: session, kind: "mockup", worker: question.mockup!.worker })} /> : null}
+        {!question.held && (
           <Pressable accessibilityRole="button" accessibilityLabel={QUESTION_WORDS.skip} onPress={() => go(items.map((_, i) => state.answers[i] ?? null))} hitSlop={(touch - spacing.controlXs) / 2} style={st.close}>
             <RowIcon icon={X} size={15} tint={color.toolbarForeground} />
           </Pressable>
@@ -313,8 +304,8 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
           return (
             <View key={option.label} style={st.optionRow}>
               <Pressable
-                onPress={session ? () => pick(n) : undefined}
-                accessibilityRole={session ? (item.multiSelect ? "checkbox" : "radio") : undefined}
+                onPress={() => pick(n)}
+                accessibilityRole={item.multiSelect ? "checkbox" : "radio"}
                 accessibilityLabel={option.label.replaceAll("`", "")}
                 accessibilityState={{ checked: marked }}
                 style={({ pressed }) => [st.option, pressed && { backgroundColor: color.fillSubtle }]}
@@ -332,7 +323,7 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
             </View>
           );
         })}
-        {session && !question.held && (
+        {!question.held && (
           <FreeText marker={pickable}>
             <Input bare label={QUESTION_WORDS.answer} placeholder={pickable ? QUESTION_WORDS.differently : QUESTION_WORDS.typeHere} value={state.typed} onChange={(t) => keep({ ...state, typed: t })} multiline style={st.field} />
             <Action
@@ -344,7 +335,6 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
         )}
       </View>
       <Problem error={error} onDismiss={onDismiss} style={{ paddingBottom: space(2) }} />
-      {!session ? <OnMac /> : null}
     </View>
   );
 }
@@ -435,11 +425,9 @@ function Action({ title, onPress, primary = false, wide = false }: { title: stri
   );
 }
 
-const OnMac = () => <Text style={st.onMac}>Answer on your computer</Text>;
 
 const st = StyleSheet.create({
   // The desktop's SampleCards: gap-4 pt-8.
-  listed: { gap: space(4), paddingTop: space(8) },
   card: { flexDirection: "column" },
   head: { gap: space(2), paddingHorizontal: space(4), paddingTop: space(3.5), paddingBottom: space(2.5) },
   kindRow: { flexDirection: "row", alignItems: "center", gap: space(2) },
@@ -476,5 +464,4 @@ const st = StyleSheet.create({
   more: { flexDirection: "row", alignItems: "flex-start" },
   moreText: { fontSize: 13, flex: 1, color: color.toolbarForeground, paddingHorizontal: space(4), paddingBottom: space(3) },
   problem: { flexDirection: "row", alignItems: "center", gap: space(1.5), paddingHorizontal: space(4) },
-  onMac: { fontSize: 15, color: color.mutedForeground, paddingHorizontal: space(4), paddingBottom: space(4) },
 });
