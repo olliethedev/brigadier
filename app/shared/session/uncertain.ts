@@ -35,6 +35,8 @@ export type Going = {
   left?: boolean;
   /** Another session's brief tried again: never Rust's book's, so never given back as the user's words [D2034]. */
   peer?: boolean;
+  /** Sent with no connection, so no host was asked: delivered by itself, in typed order, on the next one [D98]. */
+  offline?: boolean;
 };
 
 const NONE: readonly Going[] = [];
@@ -138,6 +140,13 @@ export function uncertainState(prefix: string) {
     }
   }
 
+  /** Every session's messages sent with no connection, Home's starts too, in the order they were typed [D98]. */
+  const offline = () =>
+    Object.keys(localStorage)
+      .filter((each) => each.startsWith(prefix))
+      .flatMap((each) => of(each.slice(prefix.length)).filter((one) => one.offline && !one.removing).map((one) => ({ id: each.slice(prefix.length), entry: one })))
+      .sort((a, b) => (a.entry.at ?? 0) - (b.entry.at ?? 0));
+
   const telling = new Map<string, Promise<void>>();
   /**
    * Tells Rust each Delete in session `id` it hasn't heard (`drop`), before its draft is read or saved, so a message
@@ -159,7 +168,7 @@ export function uncertainState(prefix: string) {
     };
     return Promise.all(of(id).filter((each) => each.removing).map((each) => telling.get(each.cid) ?? tell(each)));
   }
-  return { keepGoing, keptOf, forget, markGoing, subscribe, goingOf: of, heldChips, fromBook, pruneUncertain, tellDrops, keptChipsBack, onChipsBack: (back: typeof chipsBack) => void (chipsBack = back), giveChips: (id: string, chips: readonly Chip[]) => chipsBack(id, chips) };
+  return { keepGoing, keptOf, forget, markGoing, subscribe, goingOf: of, offline, heldChips, fromBook, pruneUncertain, tellDrops, keptChipsBack, onChipsBack: (back: typeof chipsBack) => void (chipsBack = back), giveChips: (id: string, chips: readonly Chip[]) => chipsBack(id, chips) };
 }
 
 export type Uncertain = ReturnType<typeof uncertainState>;

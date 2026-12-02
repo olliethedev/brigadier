@@ -35,10 +35,13 @@ export const sendOp = (id: string, text: string, cid: string, how: { parts?: str
  * again); `sendFailed`: a send refused, or queued by Rust, so the thread gives up the space it kept for it.
  */
 export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, sendFailed }: { connection: () => unknown; sendFailed: (cid: string) => void }) {
-  const { forget, keepGoing, markGoing, tellDrops, keptChipsBack } = uncertain;
+  const { forget, keepGoing, keptOf, markGoing, tellDrops, keptChipsBack } = uncertain;
   const { resyncDraft, takeBack } = drafts;
   // The connection each message went on, or was last handed over on: only a later one hands it to Rust again.
   const asked = new Map<string, unknown>();
+
+  /** A runner's `offline` reply asked no host: one that may have reached one before stays uncertain, never sent by itself [D98]. */
+  const away = (entry: Going, reply: Record<string, any>): Partial<Going> => (reply.offline && !entry.reached ? { offline: true, reached: false } : {});
 
   /** Message `entry` kept here as it goes on this connection, before the field empties. */
   function keep(id: string, entry: Going): Going {
@@ -58,6 +61,7 @@ export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, se
   /** What Rust's reply says of message `entry`: given back into the draft, gone where it went, or held by Rust's book unsettled; no reply, it stays kept here. */
   function answered(run: Runner, id: string, entry: Going, reply: Record<string, any>): void {
     if (entry.kind === "send" && !reply.ok) sendFailed(entry.cid);
+    if (reply.offline) return markGoing(id, entry.cid, { stuck: failure(reply), ...away(entry, reply) });
     if (reply.given_back) {
       forget(id, entry.cid);
       // Given back before (`again`), it's in the draft already, or comes with a save now.
@@ -90,11 +94,11 @@ export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, se
 
   /** Try again or Add again: Rust runs the message's own command again under its id (`retry`), once its book has it. */
   async function again(run: Runner, id: string, entry: Going): Promise<void> {
-    markGoing(id, entry.cid, { stuck: undefined });
+    markGoing(id, entry.cid, { stuck: undefined, offline: undefined });
     if (entry.peer) return go(run, id, { ...entry, stuck: undefined }, null);
     const adopted = entry.booked ? { kept: true } : await adopt(run, id, entry);
     if (adopted.kept) return answered(run, id, { ...entry, booked: true }, await run(["draft", id, "retry", entry.cid]));
-    if (!adopted.ok) markGoing(id, entry.cid, { stuck: failure(adopted) });
+    if (!adopted.ok) markGoing(id, entry.cid, { stuck: failure(adopted), ...away(entry, adopted) });
   }
 
   /** Discard, Delete or Edit: Rust takes the message out wherever it waits (`drop`), now or once it answers again; Edit brings its words back at once, as a new message. */
@@ -118,7 +122,8 @@ export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, se
    * session's brief stays the app's alone: unconfirmed, with Try again under its id.
    */
   function handOver(run: Runner, id: string, mine: readonly Going[], on: unknown): void {
-    for (const each of mine.filter((one) => (!one.booked || one.removing) && asked.get(one.cid) !== on)) {
+    // One sent with no connection is `deliver`'s.
+    for (const each of mine.filter((one) => (!one.booked || one.removing) && !(one.offline && !one.removing) && asked.get(one.cid) !== on)) {
       asked.set(each.cid, on);
       if (each.peer && !each.removing) {
         if (each.stuck === undefined) markGoing(id, each.cid, { stuck: UNCONFIRMED });
@@ -128,7 +133,25 @@ export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, se
     }
   }
 
-  return { asked, keep, go, answered, adopt, again, discard, sendMessage, handOver };
+  let delivering: Promise<void> | null = null;
+  /**
+   * Every message sent with no connection, in the order typed, one at a time under its own id, so one sent again after
+   * a drop mid-way is the host's to drop; `start` sends Home's new chats. The first refused stops it: the rest wait for
+   * the next connection, or their Try again [D98].
+   */
+  function deliver(run: Runner, start: (id: string, entry: Going) => Promise<void>): Promise<void> {
+    delivering ??= (async () => {
+      for (const { id, entry } of uncertain.offline()) {
+        asked.set(entry.cid, connection());
+        await (entry.kind === "start" ? start(id, entry) : again(run, id, entry));
+        const now = keptOf(id, entry.cid);
+        if (now?.offline || now?.stuck !== undefined) return;
+      }
+    })().finally(() => (delivering = null));
+    return delivering;
+  }
+
+  return { asked, keep, go, answered, adopt, again, discard, sendMessage, handOver, deliver };
 }
 
 export const sends = (list: readonly Going[]) => list.filter((each) => each.kind === "send" && !each.removing);

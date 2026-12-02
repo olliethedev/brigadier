@@ -73,6 +73,8 @@ export const COMPOSER_WORDS = {
   couldntAttach: "Couldn't attach this file",
 } as const;
 export const sendTo = (name: string) => `Send to ${name}`;
+/** A message or new chat sent with no connection, delivered once its computer is back [D98]. */
+export const waitingFor = (computer: string) => `Waiting for ${computer || "your computer"}`;
 export const messageTo = (name: string) => `Message ${name}`;
 
 /** The queue card's lines. */
