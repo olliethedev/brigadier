@@ -103,7 +103,7 @@ function Card({ v, round, rules, annotate, onOpen }: { v: Variant; round: number
       </span>
     );
   } else if (picture && (drawn(v) || v.dismissed || picked)) {
-    face = <img src={picture} alt={`${v.letter}, Brigadier’s picture`} draggable={false} className={cx("size-full object-cover object-top select-none", dim && "opacity-disabled")} />;
+    face = <img src={picture} alt={`${v.letter}, Brigadier’s picture`} draggable={false} className={cx("size-full bg-mockup-shot object-cover object-top select-none", dim && "opacity-disabled")} />;
   } else {
     const ask = !drawn(v) && !v.pending && v.state !== "drawing" && rules.asks(round) && rules.onAsk;
     face = (
@@ -121,7 +121,7 @@ function Card({ v, round, rules, annotate, onOpen }: { v: Variant; round: number
   const pins = rules.pins(round).filter((pin) => pin.variant === v.letter);
   return (
     <div data-slot="mockup-card" className="group relative flex w-56 min-w-0 shrink-0 flex-col gap-2">
-      <div className={cx("relative aspect-16/10 overflow-hidden rounded-control border border-border bg-mockup-shot", pins.length > 0 && annotate && "outline-2 outline-mockup-pin")}>
+      <div className={cx("relative aspect-16/10 overflow-hidden rounded-control border border-border", pins.length > 0 && annotate && "outline-2 outline-mockup-pin")}>
         {/* A picture to open, while it isn't taking a pin; a drag on it pans the canvas. */}
         {takes || v.state === "failed" || !drawn(v) ? face : (
           <button type="button" data-pan aria-label={`Open ${v.letter} in Single`} className="block size-full cursor-pointer focus-visible:focus-ring" onClick={onOpen}>

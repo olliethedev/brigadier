@@ -145,8 +145,8 @@ export function MockupView({
     onNotes: changePins,
     asks: (r) => working && !isStopped && r === newest,
     onAgain: (r, letter) => actions.again(letter, r + 1),
-    onAsk: mockup && !drawingNow(mockup, rounds[newest]) && send !== "sending" ? (r, letter) => actions.send(r + 1, { draw: letter }) : undefined,
-    fixing: (r) => Boolean(mockup && drawingNow(mockup, rounds[r])),
+    onAsk: mockup && !drawingNow(mockup, mockup.rounds[newest]) && send !== "sending" ? (r, letter) => actions.send(r + 1, { draw: letter }) : undefined,
+    fixing: (r) => Boolean(mockup && drawingNow(mockup, mockup.rounds[r])),
     onClose: (r, v) => setClosing({ round: r, v }),
   };
 
@@ -339,7 +339,7 @@ export function MockupView({
                     label={shown.name ? `${shown.letter} · ${shown.name}` : shown.letter}
                     drawing={shown.state === "drawing"}
                     stopped={isStopped}
-                    fixing={drawingNow(mockup, rounds[openRound])}
+                    fixing={drawingNow(mockup, mockup.rounds[openRound])}
                     load={loads[shown.letter]}
                     zoom={zoom}
                     page={(key, url, zoom) => page(key, url, zoom, real ? 0 : openRound + 1)}
