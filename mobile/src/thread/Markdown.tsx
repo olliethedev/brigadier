@@ -65,6 +65,8 @@ function Link({ url, children }: { url: string; children: ReactNode }) {
 type Tagged = ReactElement<{ node?: Node; className?: string; children?: ReactNode; style?: TextStyle }>;
 const tagOf = (child: ReactNode) => (isValidElement(child) ? ((child as Tagged).props.node?.tagName ?? (typeof child.type === "string" ? child.type : undefined)) : undefined);
 const elements = (children: ReactNode) => Children.toArray(children).filter(isValidElement) as Tagged[];
+// A long press on selectable text always shows iOS's Copy over a link's own sheet, so text holding a link isn't selectable [D176].
+const holdsLink = (children: ReactNode): boolean => elements(children).some((child) => tagOf(child) === "a" || holdsLink(child.props.children));
 
 // markdown.css's margins, top and bottom, by block: a paragraph's gap, a heading's own, a table's, a code card's.
 const PARAGRAPH: [number, number] = [space(3.5), space(3.5)];
@@ -103,7 +105,7 @@ function Flow({ children, inItem = false, style }: { children: ReactNode; inItem
   const out: { tag: string; node: ReactNode }[] = [];
   let run: ReactNode[] = [];
   const flush = () => {
-    if (run.some((child) => typeof child !== "string" || child.trim())) out.push({ tag: "", node: <Text style={base} selectable>{run}</Text> });
+    if (run.some((child) => typeof child !== "string" || child.trim())) out.push({ tag: "", node: <Text style={base} selectable={!holdsLink(run)}>{run}</Text> });
     run = [];
   };
   for (const child of Children.toArray(children)) {
@@ -135,7 +137,7 @@ function Heading({ level, children }: { level: number; children: ReactNode }) {
   const em = (base.fontSize ?? 17) * scale;
   const size = scale ? { fontSize: em, lineHeight: em * line } : { fontSize: 15, lineHeight: 20 };
   return (
-    <Text accessibilityRole="header" style={[base, size, { fontWeight: level === 6 ? fontWeight.medium : fontWeight.semibold }]} selectable>
+    <Text accessibilityRole="header" style={[base, size, { fontWeight: level === 6 ? fontWeight.medium : fontWeight.semibold }]} selectable={!holdsLink(children)}>
       {children}
     </Text>
   );
@@ -223,7 +225,7 @@ function Table({ children }: { children: ReactNode }) {
                   setWidths((now) => ((now[c] ?? 0) >= width ? now : Object.assign([...now], { [c]: width })));
                 }}
               >
-                <Text style={[base, st.cellText, tagOf(cell) === "th" && st.strong, { textAlign: cell.props.style?.textAlign }]} selectable>
+                <Text style={[base, st.cellText, tagOf(cell) === "th" && st.strong, { textAlign: cell.props.style?.textAlign }]} selectable={!holdsLink(cell.props.children)}>
                   {cell.props.children}
                 </Text>
               </View>
@@ -237,7 +239,7 @@ function Table({ children }: { children: ReactNode }) {
 
 const Words = ({ children }: { children?: ReactNode }) => {
   const { base } = useContext(Look);
-  return <Text style={base} selectable>{children}</Text>;
+  return <Text style={base} selectable={!holdsLink(children)}>{children}</Text>;
 };
 
 /** A fence's language, code and what it draws; past `openEnd`, the text ends inside it: it's still being written [D520]. */
