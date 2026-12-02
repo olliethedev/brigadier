@@ -1,7 +1,7 @@
-// The composer footer's pills, as the desktop's composer.tsx ComposerPill and PillDivider: muted words and an icon on a
+// The composer footer's pills, as the desktop's composer.tsx ComposerPill: muted words and an icon on a
 // capsule that fills only while pressed or open, 28 tall with a reach a finger can hit.
 import type { ReactNode } from "react";
-import { Pressable, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
+import { Pressable, type StyleProp, StyleSheet, type ViewStyle } from "react-native";
 import { color, spacing, opacity, touch } from "../theme";
 
 export function Pill({ label, open, disabled, selected, style, onPress, children }: { label: string; open?: boolean; disabled?: boolean; selected?: boolean; style?: StyleProp<ViewStyle>; onPress: () => void; children: ReactNode }) {
@@ -23,10 +23,6 @@ export function Pill({ label, open, disabled, selected, style, onPress, children
 /** A pill filled and round as + and the mic beside it: the model's [D76]. */
 export const filled = { height: 36, paddingHorizontal: 12, backgroundColor: color.fill } as const;
 
-/** The hairline between the footer's pills. */
-export const PillDivider = () => <View style={st.divider} />;
-
 const st = StyleSheet.create({
   pill: { height: spacing.controlSm, flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 999, paddingHorizontal: 6, flexShrink: 1, minWidth: 0 },
-  divider: { marginHorizontal: 4, height: spacing.iconMd, width: 1, backgroundColor: color.input },
 });

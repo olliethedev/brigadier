@@ -8,16 +8,9 @@ import { ActionSheetIOS, ActivityIndicator, Alert, Animated, FlatList, Image as 
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Download, type IconProps, X } from "../../../app/ui/src/icons";
 import { Glass } from "../Glass";
-import { ask, macNow } from "../link";
+import { ask, fromBase64, macNow, toBase64 } from "../link";
 import { lists, thread } from "../mac/mac";
 import { color, fontWeight, space, touch } from "../theme";
-
-const fromBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-function toBase64(b: Uint8Array): string {
-  let s = "";
-  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-  return btoa(s);
-}
 
 // shortcut: every image read this run stays in memory as a data URI; fine for a thread's few, upgrade to a file cache if threads hold many.
 const read = new Map<string, Promise<string | null>>();

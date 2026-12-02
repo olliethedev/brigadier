@@ -36,15 +36,6 @@ export function CommandIcon({ command, sm = false }: { command: Command; sm?: bo
   return <Icon className={size} color={COMMAND_TONES[command.kind]} />;
 }
 
-/** A mention's icon: a chat, a worker's glyph, a tab, a note, a plugin, a folder or a file. */
-export function MentionIcon({ item }: { item: Mention }) {
-  if (item.type === "worker" || item.type === "direct") return <WorkerGlyph id={item.id} />;
-  if (item.type === "note") return <StickyNote className="size-icon-md text-warning" />;
-  const icons: Partial<Record<Mention["type"], typeof File>> = { chat: Chat, tab: Globe, plugin: Plugin, folder: Folder };
-  const Icon = icons[item.type] ?? File;
-  return <Icon className="size-icon-md text-muted-foreground" />;
-}
-
 /** A menu row's icon at iOS's size: Rust's own SVG mark where it has one, else CommandIcon's in its kind's colour. */
 export function CommandSymbol({ command }: { command: Command }) {
   if (command.icon?.startsWith("<svg")) return <ProviderMark mark={command.icon} size={20} />;
@@ -53,7 +44,7 @@ export function CommandSymbol({ command }: { command: Command }) {
 }
 
 const MENTION_ICONS: Partial<Record<Mention["type"], typeof File>> = { chat: Chat, tab: Globe, plugin: Plugin, folder: Folder, note: StickyNote };
-/** A mention row's icon at iOS's size: a worker's own glyph, else MentionIcon's, a note's orange. */
+/** A mention row's icon at iOS's size: a worker's own glyph, else its kind's (a chat, a tab, a note, a plugin, a folder or a file), a note's orange. */
 export function MentionSymbol({ item }: { item: Mention }) {
   if (item.type === "worker" || item.type === "direct") return <WorkerGlyph id={item.id} />;
   const Icon = MENTION_ICONS[item.type] ?? File;
