@@ -22,9 +22,9 @@ async function send() {
   const start = state.get();
   if (start.busy || !start.text.trim()) return;
   const {run} = forMac(start.mac);
-  const act = async (args: string[]) => {
+  const act = async (args: string[], ms?: number) => {
     if (macNow() !== start.mac) throw new Error("Return to this computer to finish sending.");
-    const reply = await signed(args);
+    const reply = await signed(args, ms);
     if (!reply.ok) throw new Error(refusal(reply));
     return reply;
   };
@@ -46,12 +46,13 @@ async function send() {
     const failed = start.results?.filter((r) => r.outcome === "failed");
     let reports = failed?.map((r) => r.report!);
     if (!reports?.length) {
-      const written = await act(["feedback", "write", start.text]);
+      const written = await act(["feedback", "write", start.text], 16 * 60_000);
       if (written.opened) { put({results: [{...written.opened, outcome: "opened"}], step: "Ready to post on GitHub"}); return; }
       reports = written.reports;
     }
     put({step: "Sending to GitHub…"});
-    const reply = await act(["feedback", "file", JSON.stringify(reports)]);
+    // Filing may retry once without a label: two sixty-second attempts per report.
+    const reply = await act(["feedback", "file", JSON.stringify(reports)], (2 * reports!.length + 1) * 60_000);
     const fresh = (reply.results as Result[]).map((r, i) => ({...r, report: reports![i]}));
     let at = 0;
     const results = failed?.length ? start.results!.map((r) => r.outcome === "failed" ? fresh[at++]! : r) : fresh;
