@@ -10,7 +10,7 @@ import { newProjectId, type Project } from "../../../app/shared/rows";
 import { Folder } from "../../../app/ui/src/icons";
 import { signed } from "../act/act";
 import { DialogButton } from "../Button";
-import { Input } from "../kit";
+import { Input, Segmented } from "../kit";
 import { ask } from "../link";
 import { lists } from "../mac/mac";
 import { refusal } from "../powers/powers";
@@ -119,7 +119,7 @@ export function Folders({ onClose, onPick, onStart, files = false, title = "Add 
       <View style={st.page}>
         <SheetBar title={title} onBack={ok?.up ? () => setPath(ok.up!) : undefined} onClose={onClose} />
         <Page title={title} line={read === null ? "Reading…" : undefined}>
-          {onPick ? null : <Choice segmented label="Add project from" value={mode} options={[{ value: "folder", label: "A folder" }, { value: "clone", label: "Clone a repository" }]} onChange={(next) => (setMode(next), setFailed(null))} />}
+          {onPick ? null : <Segmented label="Add project from" value={mode} options={[{ value: "folder", label: "A folder" }, { value: "clone", label: "Clone a repository" }]} onChange={(next) => (setMode(next), setFailed(null))} />}
           {here && mode === "folder" ? (
             <Section title="This folder" aside={onPick || current ? undefined : "Add it as it is, or open one below."}>
               <Row icon={icon} label={here.name} line={current ? "Already a project" : here.path} error={errorAt(here.path)}>
