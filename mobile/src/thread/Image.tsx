@@ -1,12 +1,16 @@
 // An image the thread names, read from the Mac with `attachment` in 256 KiB pieces (crates/daemon/src/remote/files.rs): a
 // session's sent and viewed images, and this phone's own unsent files. A grey square until it is in.
+import * as Clipboard from "expo-clipboard";
 import { File, Paths } from "expo-file-system";
 import * as MediaLibrary from "expo-media-library/legacy";
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { ActionSheetIOS, Alert, Image as Native, type ImageStyle, Pressable, type StyleProp, View } from "react-native";
+import { type ComponentType, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ActionSheetIOS, ActivityIndicator, Alert, Animated, FlatList, Image as Native, type ImageStyle, Modal, Pressable, ScrollView, type ScrollViewInstance, Share, type StyleProp, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { Download, type IconProps, X } from "../../../app/ui/src/icons";
+import { Glass } from "../Glass";
 import { ask, macNow } from "../link";
 import { lists, thread } from "../mac/mac";
-import { color } from "../theme";
+import { color, fontWeight, space, touch } from "../theme";
 
 const fromBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 function toBase64(b: Uint8Array): string {
@@ -53,19 +57,14 @@ export const forgetImage = (owner: string, attachment: string) => void read.dele
 /** An image this phone sent the Mac (a picked photo), drawn from its own bytes rather than read back. */
 export const keepImage = (owner: string, attachment: string, uri: string) => void read.set(keyOf(owner, attachment), Promise.resolve(uri));
 
-/** Saves a data URI's image to Photos (add only), through a file in the app's cache that goes whatever happens. */
-async function saveToPhotos(uri: string) {
+/** A data URI's bytes as a file in the app's cache, by `name` (an image's own by its kind), for `use`; the file goes whatever happens. */
+export async function asFile(uri: string, use: (file: File) => Promise<unknown>, name?: string) {
   const ext = /^data:image\/([a-z0-9.+-]+);/i.exec(uri)?.[1]?.replace("jpeg", "jpg").replace(/[^a-z0-9]/gi, "") || "png";
-  const file = new File(Paths.cache, `save-${Date.now()}.${ext}`);
+  const file = new File(Paths.cache, name ?? `image-${Date.now()}.${ext}`);
   try {
-    const { granted } = await MediaLibrary.requestPermissionsAsync(true);
-    if (!granted) return Alert.alert("Couldn't save to Photos", "Brigadier may not add to your photos. Allow it in Settings › Brigadier › Photos.");
-    file.create();
+    file.create({ overwrite: true });
     await file.write(uri.slice(uri.indexOf(",") + 1), { encoding: "base64" });
-    await MediaLibrary.saveToLibraryAsync(file.uri);
-    Alert.alert("Saved to Photos");
-  } catch (e: any) {
-    Alert.alert("Couldn't save to Photos", String(e?.message ?? e));
+    await use(file);
   } finally {
     try {
       if (file.exists) file.delete();
@@ -75,11 +74,31 @@ async function saveToPhotos(uri: string) {
   }
 }
 
-const offerSave = (uri: string) =>
-  ActionSheetIOS.showActionSheetWithOptions({ options: ["Save to Photos", "Cancel"], cancelButtonIndex: 1 }, (at) => at === 0 && void saveToPhotos(uri));
+/** Saves a data URI's image to Photos (add only), as the desktop viewer's Download. */
+async function saveToPhotos(uri: string) {
+  try {
+    const { granted } = await MediaLibrary.requestPermissionsAsync(true);
+    if (!granted) return Alert.alert("Couldn't save to Photos", "Brigadier may not add to your photos. Allow it in Settings › Brigadier › Photos.");
+    await asFile(uri, (file) => MediaLibrary.saveToLibraryAsync(file.uri));
+    Alert.alert("Saved to Photos");
+  } catch (e: any) {
+    Alert.alert("Couldn't save to Photos", String(e?.message ?? e));
+  }
+}
 
-/** An image of the open thread's session (or `owner`'s), drawn once its bytes are in. */
-export function ThreadImage({ attachment, owner, mime, rev = "", label, style, whole }: { attachment: string; owner?: string | null; mime?: string; /** Its revision, when it is redrawn under the same id. */ rev?: string; label: string; style: StyleProp<ImageStyle>; /** Fitted whole in its box, not cropped to fill it. */ whole?: boolean }) {
+/** The desktop's right-click menu on an image (Copy, Download), for a finger held on it; Share is the phone's own. */
+const offer = (uri: string) =>
+  ActionSheetIOS.showActionSheetWithOptions({ options: ["Copy", "Save to Photos", "Share…", "Cancel"], cancelButtonIndex: 3 }, (at) => {
+    if (at === 0) void Clipboard.setImageAsync(uri.slice(uri.indexOf(",") + 1)).catch(() => Alert.alert("Couldn't copy the image"));
+    else if (at === 1) void saveToPhotos(uri);
+    else if (at === 2) void asFile(uri, (file) => Share.share({ url: file.uri })).catch(() => undefined);
+  });
+
+/** One image a viewer shows, as the desktop's ViewerImage: whose it is, its id there, and its name. */
+export type Picture = { owner?: string | null; attachment: string; mime?: string; rev?: string; label: string };
+
+/** A picture's bytes once read, as a data URI; null till then, or when the Mac hasn't it. */
+function usePicture({ owner, attachment, mime, rev = "" }: Picture) {
   const open = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
   // Signed in again: a read that failed meanwhile is tried again.
   const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
@@ -95,11 +114,125 @@ export function ThreadImage({ attachment, owner, mime, rev = "", label, style, w
       live = false;
     };
   }, [key, mime, ready, uri]);
-  if (!uri) return <View accessibilityRole="image" accessibilityLabel={label} style={[style as object, { backgroundColor: color.fill }]} />;
+  return { uri, from };
+}
+
+/**
+ * An image of the open thread's session (or `owner`'s), drawn once its bytes are in. A tap opens it whole in the viewer,
+ * among `set` (its message's images) when it is one of several; held, Copy, Save to Photos and Share.
+ */
+export function ThreadImage({ set, style, whole, ...picture }: Picture & { style: StyleProp<ImageStyle>; /** Fitted whole in its box, not cropped to fill it. */ whole?: boolean; set?: readonly Picture[] }) {
+  const { uri, from } = usePicture(picture);
+  const [open, setOpen] = useState(false);
+  if (!uri) return <View accessibilityRole="image" accessibilityLabel={picture.label} style={[style as object, { backgroundColor: color.fill }]} />;
+  const images = set && set.length > 1 ? set.map((each) => ({ ...each, owner: each.owner ?? from })) : [{ ...picture, owner: from }];
   return (
-    // The box is the Pressable's, so a width in percent still has its parent's to go by.
-    <Pressable accessibilityHint="Hold to save it to Photos" onLongPress={() => offerSave(uri)} style={[style as object, { overflow: "hidden" }]}>
-      <Native accessibilityLabel={label} source={{ uri }} style={{ width: "100%", height: "100%" }} resizeMode={whole ? "contain" : "cover"} />
+    <>
+      {/* The box is the Pressable's, so a width in percent still has its parent's to go by. */}
+      <Pressable accessibilityRole="imagebutton" accessibilityLabel={picture.label} accessibilityHint="Opens it whole; hold for Copy, Save and Share" onPress={() => setOpen(true)} onLongPress={() => offer(uri)} style={[style as object, { overflow: "hidden" }]}>
+        <Native source={{ uri }} style={{ width: "100%", height: "100%" }} resizeMode={whole ? "contain" : "cover"} />
+      </Pressable>
+      {/* Beside the thumbnail, not in it, so no touch in the viewer reaches the thumbnail's own. */}
+      {open ? <Viewer images={images} index={Math.max(0, images.findIndex((each) => each.attachment === picture.attachment))} onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}
+
+/**
+ * The desktop's image viewer (components/image-viewer.tsx) for a finger, as Photos': the image whole over its near-black
+ * backdrop; pinch or a double tap zooms, a swipe across goes between a set's images ("2 of 5"), a swipe down closes
+ * it, fading the backdrop as it goes. ✕ and Download (to Photos) as the desktop's buttons; held, Copy, Save and Share.
+ */
+export function Viewer({ images, index, onClose }: { images: readonly Picture[]; index: number; onClose: () => void }) {
+  const { width, height } = useWindowDimensions();
+  const [at, setAt] = useState(index);
+  const pull = useRef(new Animated.Value(0)).current;
+  const fade = pull.interpolate({ inputRange: [-240, 0, 240], outputRange: [0, 1, 0], extrapolate: "clamp" });
+  const { uri } = usePicture(images[at] ?? images[0]!);
+  return (
+    <Modal visible transparent animationType="fade" statusBarTranslucent supportedOrientations={["portrait", "landscape"]} onRequestClose={onClose}>
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: color.imageViewer, opacity: fade }]} />
+      <FlatList
+        horizontal
+        pagingEnabled
+        data={images}
+        initialScrollIndex={index}
+        getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
+        keyExtractor={(each, i) => `${i}\n${each.attachment}`}
+        showsHorizontalScrollIndicator={false}
+        onMomentumScrollEnd={(e) => setAt(Math.round(e.nativeEvent.contentOffset.x / width))}
+        renderItem={({ item }) => <Page picture={item} width={width} height={height} pull={pull} onClose={onClose} />}
+      />
+      <SafeAreaView edges={["top", "left", "right"]} style={vs.bar} pointerEvents="box-none">
+        <Round icon={X} label="Close image preview" onPress={onClose} />
+        <Text style={vs.count}>{images.length > 1 ? `${at + 1} of ${images.length}` : ""}</Text>
+        <Round icon={Download} label="Download image" disabled={!uri} onPress={() => uri && void saveToPhotos(uri)} />
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+/** How far a drag down (or up) at full size goes before it closes the viewer, in points. */
+const DISMISS = 90;
+/** How long two taps may be apart to count as one double tap, in ms. */
+const DOUBLE_TAP = 300;
+
+/** One image of the viewer, in its own zooming scroll view, so iOS pinches, pans and bounces it as Photos does. */
+function Page({ picture, width, height, pull, onClose }: { picture: Picture; width: number; height: number; pull: Animated.Value; onClose: () => void }) {
+  const { uri } = usePicture(picture);
+  const zoom = useRef<ScrollViewInstance>(null);
+  const scale = useRef(1);
+  const tapped = useRef(0);
+  // A double tap zooms in on where it fell, or back out to the whole image.
+  const tap = (x: number, y: number) => {
+    const now = Date.now();
+    if (now - tapped.current > DOUBLE_TAP) return void (tapped.current = now);
+    tapped.current = 0;
+    const [w, h] = scale.current > 1.01 ? [width, height] : [width / 2.5, height / 2.5];
+    zoom.current?.scrollResponderZoomTo({ x: scale.current > 1.01 ? 0 : x - w / 2, y: scale.current > 1.01 ? 0 : y - h / 2, width: w, height: h, animated: true });
+  };
+  return (
+    <ScrollView
+      ref={zoom}
+      style={{ width, height }}
+      contentContainerStyle={{ width, height }}
+      minimumZoomScale={1}
+      maximumZoomScale={5}
+      centerContent
+      bouncesZoom
+      alwaysBounceVertical
+      showsHorizontalScrollIndicator={false}
+      showsVerticalScrollIndicator={false}
+      scrollEventThrottle={16}
+      onScroll={(e) => {
+        scale.current = e.nativeEvent.zoomScale ?? 1;
+        if (scale.current <= 1.01) pull.setValue(e.nativeEvent.contentOffset.y);
+      }}
+      onScrollEndDrag={(e) => {
+        if ((e.nativeEvent.zoomScale ?? 1) <= 1.01 && Math.abs(e.nativeEvent.contentOffset.y) > DISMISS) onClose();
+      }}
+    >
+      <Pressable accessibilityRole="image" accessibilityLabel={picture.label} onPress={(e) => tap(e.nativeEvent.locationX, e.nativeEvent.locationY)} onLongPress={() => uri && offer(uri)} style={vs.page}>
+        {uri ? <Native source={{ uri }} style={{ width, height }} resizeMode="contain" /> : <ActivityIndicator color={color.foreground} />}
+      </Pressable>
+    </ScrollView>
+  );
+}
+
+/** A round glass button with a desktop icon, as the Browser's bar has. */
+function Round({ icon: Icon, label, disabled, onPress }: { icon: ComponentType<IconProps>; label: string; disabled?: boolean; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}>
+      <Glass interactive style={vs.round}>
+        <Icon width={17} height={17} color={disabled ? color.placeholder : color.foreground} />
+      </Glass>
     </Pressable>
   );
 }
+
+const vs = StyleSheet.create({
+  bar: { position: "absolute", top: 0, left: 0, right: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: space(4), paddingTop: space(2) },
+  round: { width: touch, height: touch, borderRadius: touch / 2, alignItems: "center", justifyContent: "center" },
+  count: { fontSize: 15, fontWeight: fontWeight.semibold, color: color.foreground },
+  page: { flex: 1, alignItems: "center", justifyContent: "center" },
+});

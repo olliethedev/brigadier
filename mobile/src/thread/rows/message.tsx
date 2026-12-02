@@ -1,6 +1,6 @@
 // The messages, after the desktop's components/thread/message.tsx and peers/message.tsx.
 import type { ReactNode } from "react";
-import { useMemo, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { PASTE_LABEL, PR_FIX } from "../../../../app/shared/chips";
 import { UNKNOWN_SESSION, sentByCaption } from "../../../../app/shared/peers";
@@ -17,6 +17,7 @@ import { lists, thread } from "../../mac/mac";
 import { ReplyImages } from "../../powers/View";
 import { sheet } from "../../sheets/open";
 import { color, radius, space, spacing, text } from "../../theme";
+import { AttachmentSheet } from "../Attachment";
 import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
 import { AnswerRefs } from "../Refs";
@@ -61,19 +62,24 @@ function UserActions({ item }: { item: Message }) {
 
 /** A message's files, over its bubble, as the desktop's SentAttachments: images as squares, others as cards. */
 function Files({ files }: { files: readonly SentFile[] }) {
+  const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
+  const [open, setOpen] = useState<SentFile | null>(null);
+  // The viewer goes between the message's images, as the desktop's gallery.
+  const set = files.filter((file) => file.mime.startsWith("image/")).map((file) => ({ attachment: file.id, mime: file.mime, label: file.name }));
   return (
     <View style={st.files} accessibilityLabel="Attachments">
+      {open && owner ? <AttachmentSheet owner={owner} file={open} onClose={() => setOpen(null)} /> : null}
       {files.map((file) => {
         if (file.mime.startsWith("image/")) {
           return (
             <View key={file.id} style={st.image}>
-              <ThreadImage attachment={file.id} mime={file.mime} label={file.name} style={StyleSheet.absoluteFill} />
+              <ThreadImage attachment={file.id} mime={file.mime} label={file.name} set={set} style={StyleSheet.absoluteFill} />
               <View pointerEvents="none" style={st.ring} />
             </View>
           );
         }
         const kind = file.mime.startsWith("text/") || file.mime === "application/pdf" ? FileDocument : file.mime.startsWith("image/") ? FileImage : Paperclip;
-        return <Card key={file.id} icon={<RowIcon icon={kind} size={17} tint={color.foreground} />} title={file.pasted ? PASTE_LABEL : file.name} detail={kindOf(file.name, file.mime)} />;
+        return <Card key={file.id} icon={<RowIcon icon={kind} size={17} tint={color.foreground} />} title={file.pasted ? PASTE_LABEL : file.name} detail={kindOf(file.name, file.mime)} onPress={() => setOpen(file)} />;
       })}
     </View>
   );

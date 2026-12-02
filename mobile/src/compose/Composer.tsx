@@ -34,10 +34,11 @@ import { type Command, Commands, Mentions, NEW_SESSION, OVERNIGHT, useCommands }
 import { PlusButton, PlusSheet } from "./Plus";
 import { ModelPill } from "./Model";
 import { QueueCard } from "./Queue";
-import { ChipTile, MicButton, type ComposerRow, Field, Link, type Named, named, NightSky, OnItsWay, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useLatest, Viewer } from "./parts";
+import { ChipTile, MicButton, type ComposerRow, Field, Link, type Named, named, NightSky, OnItsWay, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useLatest } from "./parts";
 import { sendActions } from "./send";
 import { type Attachment, chipInto, forMac, pasteClipboard, type Picked, withWords, wordsInto } from "./state";
 import { warmHome } from "../sheets/Files";
+import { AttachmentSheet } from "../thread/Attachment";
 
 export function Composer({ id }: { id: string }) {
   const mac = forMac();
@@ -491,7 +492,7 @@ export function Composer({ id }: { id: string }) {
         </Glass>
         {/* Why Send waits: the desktop's tip for it, which a phone can't hover. */}
         {(held ?? waits ?? gone) && (!blank || held || gone) ? <Text style={st.waits}>{held ?? waits ?? gone}</Text> : null}
-        {viewing ? <Viewer owner={id} file={viewing} onClose={() => setViewing(null)} /> : null}
+        {viewing ? <AttachmentSheet owner={id} file={viewing} onClose={() => setViewing(null)} /> : null}
         {plusSheet}
       </SafeAreaView>
     </View>

@@ -2,13 +2,13 @@
 // checkout comes as asked; any other only as its own resolved path, signed with no prompt (power `paths`, D57). The
 // Mac's copy then comes through `attachment`, drawn under the reply. What each tap came to is kept apart from the reply,
 // so a reply folded away or scrolled off mid-signature loses neither.
-import { type ReactNode, useSyncExternalStore } from "react";
+import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { signed } from "../act/act";
 import { forMac } from "../compose/state";
 import { macNow } from "../link";
 import { thread } from "../mac/mac";
-import { forgetImage, ThreadImage } from "../thread/Image";
+import { forgetImage, type Picture, ThreadImage, Viewer } from "../thread/Image";
 import { ViewImage } from "../thread/view-image";
 import { color } from "../theme";
 import { refusal } from "./powers";
@@ -30,6 +30,7 @@ export function ReplyImages({ keep, children }: { keep: string; children: ReactN
   const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
   const at = `${macNow()}\n${owner}\n${keep}`;
   const shown = useSyncExternalStore(viewed.subscribe, () => viewed.get().get(at) ?? NONE);
+  const [whole, setWhole] = useState<Picture | null>(null);
   const setShown = (change: (now: readonly Viewed[]) => readonly Viewed[]) => viewed.set(new Map(viewed.get()).set(at, change(viewed.get().get(at) ?? NONE)));
   // An older ask's answer is dropped: only a path's newest counts.
   const set = (path: string, n: number, next: Omit<Viewed, "path" | "n">) => setShown((now) => now.map((each) => (each.path === path && each.n === n ? { path, n, ...next } : each)));
@@ -38,6 +39,8 @@ export function ReplyImages({ keep, children }: { keep: string; children: ReactN
     if (!(viewed.get().get(at) ?? NONE).some((each) => each.path === path && each.n === n)) return;
     if (reply.ok) {
       forgetImage(owner!, reply.id);
+      // Opened whole as it comes, as the desktop's viewer opens on the tap; it stays under the reply after.
+      setWhole({ attachment: reply.id, label: path });
       return set(path, n, { id: reply.id });
     }
     // To sign: the path the Mac resolved it to, or an absolute path already in that form.
@@ -55,6 +58,7 @@ export function ReplyImages({ keep, children }: { keep: string; children: ReactN
   return (
     <ViewImage.Provider value={owner ? view : null}>
       {children}
+      {whole ? <Viewer images={[{ ...whole, owner }]} index={0} onClose={() => setWhole(null)} /> : null}
       {shown.map((each) => (
         <View key={each.path} style={st.viewed}>
           {each.id ? (

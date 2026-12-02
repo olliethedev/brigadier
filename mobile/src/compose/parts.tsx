@@ -1,7 +1,6 @@
 // The composer's types and helpers, its field, tiles and messages on their way, and its styles.
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Animated, Modal, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { agentChipWords, COMMENT_WORDS, type Chip as PanelChip, commentAt } from "../../../app/shared/chips";
 import { type Chip, type Draft, plainText } from "../../../app/shared/draft";
 import { Comment, FileDocument, FileImage, Paperclip, Sparkles, Terminal, Warning, X } from "../../../app/ui/src/icons";
@@ -134,23 +133,24 @@ export const Remove = ({ label, onPress, image }: { label: string; onPress: () =
 );
 
 /** A card in the tiles row: an icon in its box, a title over a second line, and its ✕ where it has one. */
-export function Card({ icon, title, detail, label = detail, invalid, children }: { icon: React.ReactNode; title: string; detail: React.ReactNode; label?: React.ReactNode; invalid?: boolean; children?: React.ReactNode }) {
+export function Card({ icon, title, detail, label = detail, invalid, onPress, children }: { icon: React.ReactNode; title: string; detail: React.ReactNode; label?: React.ReactNode; invalid?: boolean; /** Opens it, as the desktop's attachment tab. */ onPress?: () => void; children?: React.ReactNode }) {
   return (
     // Read as one, but for a card with its ✕, which VoiceOver must reach on its own.
-    <View accessible={!children} accessibilityLabel={`${title}, ${label}`} style={[st.fileCard, invalid && { borderColor: color.invalid }]}>
+    <Pressable disabled={!onPress} onPress={onPress} accessibilityRole={onPress ? "button" : undefined} accessible={!children} accessibilityLabel={`${title}, ${label}`} style={[st.fileCard, invalid && { borderColor: color.invalid }]}>
       <View style={st.iconBox}>{icon}</View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={st.cardTitle} numberOfLines={1}>{title}</Text>
         <Text style={st.cardDetail} numberOfLines={1}>{detail}</Text>
       </View>
       {children}
-    </View>
+    </Pressable>
   );
 }
 
 /**
  * A file over the field: an image as a rounded thumbnail, pulsing till Rust has it with a spinner over it; any other
- * as a card with its kind, Attaching… or why it failed, red-edged then. A tap opens an image whole.
+ * as a card with its kind, Attaching… or why it failed, red-edged then. A tap opens an image in the viewer, any other
+ * file with `onOpen`.
  */
 export function Tile({ owner, file, onOpen, onRemove }: { owner: string; file: Attachment; onOpen: () => void; onRemove: () => void }) {
   const name = baseName(file.name);
@@ -161,8 +161,7 @@ export function Tile({ owner, file, onOpen, onRemove }: { owner: string; file: A
       <View style={st.thumb}>
         {file.state === "ready" ? (
           <>
-            <ThreadImage owner={owner} attachment={file.id} mime={file.mime} label={file.name} style={StyleSheet.absoluteFill} />
-            <Pressable accessibilityRole="button" accessibilityLabel={`Preview ${file.name}`} onPress={onOpen} style={StyleSheet.absoluteFill} />
+            <ThreadImage owner={owner} attachment={file.id} mime={file.mime} label={`Preview ${file.name}`} style={StyleSheet.absoluteFill} />
           </>
         ) : (
           <Pulsing />
@@ -181,7 +180,7 @@ export function Tile({ owner, file, onOpen, onRemove }: { owner: string; file: A
   const Kind = file.mime.startsWith("image/") ? FileImage : file.mime.startsWith("text/") || file.mime === "application/pdf" ? FileDocument : Paperclip;
   const icon = failed ? <View accessible accessibilityLabel="Upload failed"><Warning width={20} height={20} color={color.destructive} /></View> : file.state === "uploading" ? <ActivityIndicator accessibilityLabel="Uploading" color={color.foreground} /> : <Kind width={20} height={20} color={color.foreground} />;
   return (
-    <Card icon={icon} title={name} detail={failed ? (file.error ?? COMPOSER_WORDS.couldntAttach) : file.state === "uploading" ? COMPOSER_WORDS.attaching : kindOf(file.name, file.mime)} invalid={failed}>
+    <Card icon={icon} title={name} detail={failed ? (file.error ?? COMPOSER_WORDS.couldntAttach) : file.state === "uploading" ? COMPOSER_WORDS.attaching : kindOf(file.name, file.mime)} invalid={failed} onPress={file.state === "ready" ? onOpen : undefined}>
       {remove}
     </Card>
   );
@@ -215,20 +214,6 @@ export function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => 
     <Card icon={chip.chip.kind === "resolve" ? <Sparkles width={20} height={20} color={color.foreground} /> : <XCircle width={20} height={20} color={color.destructive} />} {...words}>
       <Remove label={`Remove ${words.title}`} onPress={onRemove} image={false} />
     </Card>
-  );
-}
-
-/** An image tile opened whole, as the desktop's viewer; held, it saves to Photos. */
-export function Viewer({ owner, file, onClose }: { owner: string; file: Attachment; onClose: () => void }) {
-  return (
-    <Modal visible animationType="fade" onRequestClose={onClose}>
-      <SafeAreaView style={st.viewer}>
-        <Pressable accessibilityRole="button" onPress={onClose} hitSlop={12} style={st.done}>
-          <Text style={st.doneText}>Done</Text>
-        </Pressable>
-        <ThreadImage owner={owner} attachment={file.id} mime={file.mime} label={file.name} style={{ flex: 1 }} whole />
-      </SafeAreaView>
-    </Modal>
   );
 }
 
@@ -309,9 +294,6 @@ export const st = StyleSheet.create({
   cardTitle: { fontSize: 15, color: color.foreground },
   cardDetail: { fontSize: 13, color: color.mutedForeground },
   remove: { position: "absolute", top: 6, right: 6, width: spacing.iconMd, height: spacing.iconMd, borderRadius: spacing.iconMd / 2, backgroundColor: color.foreground, alignItems: "center", justifyContent: "center", zIndex: 1 },
-  viewer: { flex: 1, backgroundColor: color.imageViewer },
-  done: { alignSelf: "flex-end", padding: 16 },
-  doneText: { ...text.base, fontWeight: "600", color: color.primary },
   going: { alignSelf: "flex-end", maxWidth: "85%", gap: 4, borderRadius: 16, backgroundColor: color.bubble, padding: 12 },
   goingText: { ...text.base, color: color.chatForeground },
   actions: { flexDirection: "row", gap: 16 },
