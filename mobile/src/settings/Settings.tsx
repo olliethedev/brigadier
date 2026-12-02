@@ -61,11 +61,18 @@ const tile = (Icon: (props: { width: number; height: number; color: string }) =>
 
 /** One page of Settings, pushed on the list's stack with iOS's own back, its title in the bar [phone-polish D44]. */
 export function Settings({ computers, at = { page: "home" }, inner, go }: { computers: Record<string, string>; at?: At; inner?: boolean; go: Go }) {
-  // Before any page reads, as Settings opens: the first render of each is of this Mac's answers only. They're the
-  // computer picked in the drawer's, or under All computers the one in front [D61].
-  useState(() => inner || (showing.get() !== "all" && focus(showing.get()), forget()));
+  const [ready, setReady] = useState(Boolean(inner));
+  useEffect(() => {
+    if (inner) return;
+    const computer = showing.get();
+    if (computer !== "all") focus(computer);
+    forget();
+    setReady(true);
+  }, [inner]);
   const navigation = useNavigation();
   const setTitle = useCallback((title: string) => navigation.setOptions({ title }), [navigation]);
+  // Mount pages after initialization so they read only the selected computer's settings [D61].
+  if (!ready) return <View style={{ flex: 1, backgroundColor: color.background }} />;
   return (
       <View style={{ flex: 1, backgroundColor: color.background }}>
         <Pushed.Provider value>
