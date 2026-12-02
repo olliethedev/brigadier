@@ -16,7 +16,7 @@ import { keysOf, matches, pressOf } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
 import { useInMockup } from "../mockup/store";
 import { BlankChatTab, ChatTab, CloseAllDialog, leave, noAutoscroll } from "./chat-tab";
-import { OtherTab, TabFace } from "./other-tab";
+import { OtherTab } from "./other-tab";
 import { useCommandHeld, useTabKeys } from "./tab-keys";
 import { CHAT, closeTab, foldGroup, HOME, groupOf, isFolded, moveGroup, moveTab, openTab, selectTab, type Tab, type TabGroup, tabOrder, tabsOf, useTabs, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
 import { SLIDE } from "./tab-group";
@@ -142,51 +142,10 @@ const keysAlong = (ids: string[], active: string, select: (id: string) => void, 
   focus(ids[next]!);
 };
 
-/** A sub-tab: a view of one thing, never a tab of the strip's [mockup-rebuild D13]; `closable` false for its first, All. */
-export type SubTab = { id: string; name: string; icon: ReactNode; dim?: boolean; closable: boolean };
-/** The bar's sub-tabs, the one in front, and what a click and its × do; `label` names the bar to assistive tech. */
-export type SubTabs = { label: string; tabs: SubTab[]; active: string; onSelect: (id: string) => void; onClose: (id: string) => void };
-
-/** The bar as a sub-tab bar under the strip, the Mockup tab's All · A · B · C [mockup-rebuild D16 flow 10]: the strip's
- *  tabs, rules, slides and keys over `sub`'s tabs, its first as the Chat tab's place; no "+", no drag, no toolbar. */
-function SubTabBar({ sub }: { sub: SubTabs }) {
-  const presence = useTabPresence(sub.tabs);
-  const [first, ...rest] = presence.tabs;
-  const live = rest.filter((tab) => !presence.closing.has(tab.id));
-  const ids = [first?.id ?? "", ...live.map((tab) => tab.id)];
-  const face = (tab: SubTab, next: SubTab | undefined) => {
-    const selected = tab.id === sub.active;
-    const closing = presence.closing.has(tab.id);
-    // No rule after the last: there's no "+" to stand before.
-    return <SubTabFace key={tab.id} tab={tab} selected={selected} separator={Boolean(next) && !selected && !closing && next?.id !== sub.active} closing={closing} entering={presence.entering.has(tab.id)} onSelect={() => sub.onSelect(tab.id)} onClose={() => sub.onClose(tab.id)} />;
-  };
-  return (
-    <header data-slot="sub-tabs" className="flex h-tab-bar shrink-0 items-center border-b border-divider bg-background ps-2 pe-2">
-      <div className="@container flex min-w-0 flex-1 items-center self-stretch">
-        <div role="tablist" aria-label={sub.label} tabIndex={-1} data-count={ids.length} className="session-tab-list flex h-8 min-w-0 items-center" onKeyDown={keysAlong(ids, sub.active, sub.onSelect, (id) => sub.tabs.find((tab) => tab.id === id)?.closable && sub.onClose(id), () => sub.active)}>
-          {first && face(first, live[0])}
-          <div className="tab-scroll scroll-edge-fade-x hide-scrollbar flex min-w-0 items-center self-stretch overflow-x-auto empty:hidden">
-            {rest.map((tab, at) => face(tab, rest.slice(at + 1).find((each) => !presence.closing.has(each.id))))}
-          </div>
-        </div>
-      </div>
-    </header>
-  );
-}
-
-function SubTabFace({ tab, selected, separator, closing, entering, onSelect, onClose }: { tab: SubTab; selected: boolean; separator: boolean; closing: boolean; entering: boolean; onSelect: () => void; onClose: () => void }) {
-  const [fresh, setFresh] = useState(entering);
-  return <TabFace id={tab.id} name={tab.name} icon={tab.icon} selected={selected} separator={separator} closing={closing} fresh={fresh} onFresh={() => setFresh(false)} closable={tab.closable} dim={tab.dim} onSelect={onSelect} onClose={onClose} />;
-}
-
 /** The one bar atop every page but Settings and a project's [D360 D854 D179]: the Chat tab, the tabs it opened, "+", the
  *  toolbar. Click shows, drag reorders, middle-click or Delete closes; the title, rename and ⋯ live on the Chat tab. */
-/** `title`: a draft's Chat tab's, a PR's review chat's [D162]. `sub`: the same bar as a sub-tab bar of one tab's views. */
-export function TabBar(props: { owner: string; row?: SessionRow | undefined; offline: boolean; title?: string } | { sub: SubTabs }): ReactNode {
-  return "sub" in props ? <SubTabBar sub={props.sub} /> : <StripBar {...props} />;
-}
-
-function StripBar({ owner, row, offline, title }: { owner: string; row?: SessionRow | undefined; offline: boolean; title?: string }): ReactNode {
+/** `title`: a draft's Chat tab's, a PR's review chat's [D162]. */
+export function TabBar({ owner, row, offline, title }: { owner: string; row?: SessionRow | undefined; offline: boolean; title?: string }): ReactNode {
   const tabsProject = useTabsProject();
   const project = owner === HOME ? tabsProject : (row?.project ?? null);
   const kept = useTabs(owner);

@@ -540,8 +540,6 @@
   --radius-icon-button: 0.625rem;
   /* A project's badge, initials or logo (the board's 4) [D62]. */
   --radius-badge: 0.25rem;
-  /* A note's pin on a mockup: round but for the corner that points at its place (the old app's). */
-  --radius-mockup-pin: 50% 50% 50% 0.1875rem;
   --radius-control: 0.5rem;
   --radius-surface: 0.75rem;
   /* The image the viewer shows (the old app's rounded-lg). */
@@ -1270,6 +1268,10 @@
   top: attr(data-top px, 0px);
   width: attr(data-width px, 0px);
   height: attr(data-height px, 0px);
+}
+/* A mockup tab's floating bar, moved by its handle (mockup/bar.tsx). */
+@utility mockup-moved {
+  translate: attr(data-dx px, 0px) attr(data-dy px, 0px);
 }
 /* A mockup tab's canvas, panned and zoomed (mockup/mockup.tsx); its live pages follow it. */
 @utility mockup-canvas {

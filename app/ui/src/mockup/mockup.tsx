@@ -1,31 +1,29 @@
-// A mockup's tab [mockup-rebuild D13, D16 flow 10–15]: its sub-tab bar, the strip's own TabBar, All · A · B · C; one line
-// with the feature, what its worker does and the rounds; All as Brigadier's pictures, a variant's sub-tab as its live page
-// at full size with Point · Try, Fit, More like this and Use this; the notes tray; once picked, All · B · Review [mockup-rebuild D47–D49].
-import { type PointerEvent as ReactPointerEvent, useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
+// A mockup's tab, a canvas [mockup-rebuild D78, D82, D83]: top left the Gallery · Single switch, Review once a review starts
+// [D79], and a line saying where you are; top right the zoom, and More like B · Use B in Single; the canvas pans and zooms
+// freely; bottom centre the floating bar, Annotate · Try. The Gallery holds every round, a row each [D80]; Single, one
+// variant large with its round's thumbnails.
+import { type PointerEvent as ReactPointerEvent, useEffect, useEffectEvent, useState } from "react";
 
 import { ZOOM_LEAST, ZOOM_MOST } from "../browser/keys";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
-import { type Choice, Segmented } from "../components/segmented";
+import { Segmented } from "../components/segmented";
 import { ConfirmDialog } from "../components/confirm-dialog";
-import { CheckCircle, Grid, Spinner } from "../icons";
-import { TabBar } from "../shell/tab-bar";
+import { ArrowRotateCw, CheckCircle } from "../icons";
 import { matches } from "../shortcuts";
 import { type PageOf, VariantColumn, type Zoom } from "./frame";
-import { busy, drawingNow, drawn, type Load, type Mockup, ready as allIn, slots, statusOf, stopped } from "../../../shared/mockup";
-import { AllView, RoundsMenu, ZoomMenu } from "./all";
-import { ReviewTabIcon, ReviewView } from "./review";
-import { MockupTabIcon } from "./row";
+import { drawingNow, drawn, type Load, type Mockup, ready as allIn, statusOf, stopped, type Variant } from "../../../shared/mockup";
+import { type CardRules, Gallery, listed, stateWord, Thumbs, ZoomMenu } from "./gallery";
+import { ReviewTabIcon, ReviewView, reviewWords } from "./review";
 import { showReview, useShowReview } from "./store";
-import { type MockupNote, noteCount, type Notes } from "./notes";
-import { type Send, Tray } from "./tray";
+import { type MockupNote, noteCount, NO_NOTES, type Notes } from "./notes";
+import { Bar, type Mode, type Send } from "./bar";
 
 /** The canvas's bounds for pinch or ⌘-scroll: those a live page's zoom follows. */
 const MIN_ZOOM = ZOOM_LEAST * 100;
 const MAX_ZOOM = ZOOM_MOST * 100;
 
-type Mode = "point" | "try";
 /** Where the canvas is: its pan in px and its scale; fit is none of either. */
 type Camera = { x: number; y: number; s: number };
 const FIT: Camera = { x: 0, y: 0, s: 1 };
@@ -36,24 +34,22 @@ function zoomed(camera: Camera, next: number, at: { x: number; y: number }): Cam
   return { x: at.x - ((at.x - camera.x) * s) / camera.s, y: at.y - ((at.y - camera.y) * s) / camera.s, s };
 }
 
-const MODES: readonly Choice<Mode>[] = [
-  { value: "point", label: "Point", tip: "Click anything to comment on it" },
-  { value: "try", label: "Try", tip: "Clicks reach the page" },
-];
+/** The switch's words [mockup-rebuild D83]. */
+const VIEWS = { gallery: "Gallery", one: "Single", review: "Review" } as const;
+type View = { kind: "gallery" } | { kind: "one"; round: number; letter: string } | { kind: "review" };
 
-/** Send and Use take the round shown, 1-based: the notes are on it, and the pick is its variant. */
+/** Send and Use take a round, 1-based: the notes are on it, and the pick is its variant. */
 export type MockupActions = {
   /** The notes, sent; with `from`, as new directions from that variant. */
-  send: (round: number, to?: { from?: string; only?: string; /** A variant the round lacks, asked for. */ draw?: string }) => void;
-  /** `only`: the variant its typed note is for. */
-  use: (letter: string, round: number, only?: string) => void;
+  send: (round: number, to?: { from?: string; /** A variant the round lacks, asked for. */ draw?: string }) => void;
+  use: (letter: string, round: number) => void;
   /** Loads a frame's page again: a variant's letter, or "Real"; with its round, Brigadier checks it again too. */
   retry: (key: string, round?: number) => void;
   /** A variant that failed Brigadier's check for good, asked of its worker again. */
   again: (letter: string, round: number) => void;
   /** A variant's ✕, confirmed: dismissed, or its drawing stopped; false once Rust refused it. */
   dismiss: (letter: string, round: number) => Promise<boolean>;
-  /** Its sub-tab came to the front, ready: its dot goes. */
+  /** It showed, ready, in the tab in front: its dot goes. */
   saw: (letter: string, round: number) => void;
   /** End mockup, asked first. */
   end: () => void;
@@ -71,7 +67,7 @@ export function MockupView({
   actions,
   loads = {},
 }: {
-  /** The session whose tab this is: a sub-tab's dot is its own. */
+  /** The session whose tab this is: a variant's dot is its own. */
   owner: string;
   mockup: Mockup | null;
   notes: Notes;
@@ -83,98 +79,94 @@ export function MockupView({
   actions: MockupActions;
   loads?: Record<string, Load>;
 }) {
-  const newest = (mockup?.rounds.length ?? 1) - 1;
-  // The newest round drawn: a later round draws while the one before stays up and takes notes.
-  const last = mockup?.rounds[newest];
-  // The newest drawn round when the tab last looked; when the tab opens, the round its unsent notes are on.
-  const [seen, setSeen] = useState(-1);
-  // One shown stays: its worker woken again (a dismiss, a fix) doesn't send the tab back a round.
-  const ready = Math.max(seen, newest > 0 && last && (drawingNow(mockup!, last) || !last.variants.some(drawn)) ? newest - 1 : newest);
-  // The round shown: null follows the newest drawn. A round drawn shows by itself unless notes wait, then "Show" [D2070].
-  const [pinned, setPinned] = useState<number | null>(null);
-  const [held, setHeld] = useState(false);
-  if (mockup && seen !== ready) {
-    setSeen(ready);
-    const from = seen >= 0 ? seen : (notes.round ?? ready + 1) - 1;
-    if (pinned === null && noteCount(notes) > 0 && ready > from) {
-      setPinned(from);
-      setHeld(true);
-    }
-  }
-  // Picked, the pick's round shows: All · B · Review.
-  const shownRound = Math.min(pinned ?? (mockup?.pick ? mockup.pick.round - 1 : ready), newest);
-  const [view, setView] = useState("all");
-  const [mode, setMode] = useState<Mode>("point");
-  // The frames sit on a canvas: drag or scroll pans it, pinch or ⌘-scroll zooms it, as a design canvas does.
+  // A dismissed one reads Dismissed at once, before Rust's record says so; kept by round and letter.
+  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
+  const rounds = (mockup?.rounds ?? []).map((r, i) => ({ ...r, variants: r.variants.map((v) => (dismissed.has(`${i}:${v.letter}`) ? { ...v, dismissed: true } : v)) }));
+  const newest = Math.max(0, rounds.length - 1);
+  // The newest round with a variant in; one drawing with none in yet leaves the round before it.
+  const lastDrawn = Math.max(0, rounds.findLastIndex((r) => r.variants.some(drawn)));
+  const picked = mockup?.pick ?? null;
+  const unsent = noteCount(notes);
+  // Notes wait on one round, as the record keeps them: the pick's after a pick, the one they're on while unsent, else the
+  // newest drawn [mockup-rebuild D16 flow 23, D57].
+  const noteRound = picked ? picked.round - 1 : notes.pins.length && notes.round ? Math.min(notes.round - 1, newest) : lastDrawn;
+  // A round drawn comes into view by itself, unless notes wait on an older one: then it waits behind "Round N ready · Show".
+  const [hold, setHold] = useState<number | null>(null);
+  const [seenDrawn, setSeenDrawn] = useState(-1);
   const [camera, setCamera] = useState<Camera>(FIT);
+  if (mockup && seenDrawn !== lastDrawn) {
+    setSeenDrawn(lastDrawn);
+    const from = seenDrawn >= 0 ? seenDrawn : (notes.round ?? lastDrawn + 1) - 1;
+    if (hold === null && unsent > 0 && !picked && lastDrawn > from) setHold(from);
+    else if (seenDrawn >= 0 && lastDrawn > seenDrawn) setCamera(FIT);
+  }
+  if (hold !== null && (!unsent || picked)) setHold(null);
+  const [chosen, setChosen] = useState<View | null>(null);
+  // One variant opens in Single, several in the Gallery [mockup-rebuild D78].
+  const asked: View = chosen ?? (mockup?.count === 1 ? { kind: "one", round: newest, letter: rounds[newest]?.variants[0]?.letter ?? "A" } : { kind: "gallery" });
+  const lost = (asked.kind === "review" && !mockup?.review) || (asked.kind === "one" && !rounds[asked.round]?.variants.some((v) => v.letter === asked.letter));
+  const view: View = lost ? { kind: "gallery" } : asked;
+  const [mode, setMode] = useState<Mode>(null);
+  const show = (next: View) => {
+    setChosen(next);
+    setCamera(FIT);
+    // Only the open variant is live: Try is Single's.
+    if (next.kind !== "one" && mode === "try") setMode(null);
+  };
+  // Its reviewer showed or asked on its page: Review comes to the front.
+  const wantsReview = useShowReview(mockup?.worker ?? "") && Boolean(mockup?.review);
+  useEffect(() => {
+    if (!wantsReview) return;
+    showReview(null);
+    setChosen({ kind: "review" });
+  }, [wantsReview]);
   const zoom: Zoom = camera.x === 0 && camera.y === 0 && camera.s === 1 ? "fit" : Math.round(camera.s * 100);
   // Space held: a drag anywhere pans, over the pages and pins too.
   const [space, setSpace] = useState(false);
   const [grabbing, setGrabbing] = useState(false);
-  const [confirm, setConfirm] = useState<string | null>(null);
-  // A confirm is on the round it was opened on: another shown, it closes, so Build never takes the wrong round's.
-  const [confirmOn, setConfirmOn] = useState(shownRound);
-  if (confirmOn !== shownRound) {
-    setConfirmOn(shownRound);
-    setConfirm(null);
-  }
+  const [confirm, setConfirm] = useState<{ letter: string; round: number } | null>(null);
+  const [closing, setClosing] = useState<{ round: number; v: Variant } | null>(null);
+  const [discarding, setDiscarding] = useState(false);
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
 
-  const round = mockup?.rounds[shownRound];
-  // A dismissed one goes at once, before Rust's record says so; kept by round and letter, so a later round's B stays.
-  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
-  const [closing, setClosing] = useState<string | null>(null);
-  const variants = mockup && round ? slots(mockup, round).filter((v) => !v.dismissed && !dismissed.has(`${shownRound}:${v.letter}`)) : [];
-  // The pick's round, once picked: All, the pick, and Review once its review is in the record [mockup-rebuild D47, D48].
-  const built = Boolean(mockup?.pick && shownRound === mockup.pick.round - 1);
-  const subs = built ? ["all", mockup!.pick!.letter, ...(mockup!.review ? ["review"] : [])] : ["all", ...variants.map((v) => v.letter)];
-  // A sub-tab gone, or another round shown without it: All is in front.
-  if (mockup && !subs.includes(view)) setView("all");
-  // Its reviewer showed or asked on its page: Review comes to the front.
-  const wantsReview = useShowReview(mockup?.worker ?? "") && subs.includes("review");
-  useEffect(() => {
-    if (!wantsReview) return;
-    showReview(null);
-    setView("review");
-  }, [wantsReview]);
-  // An older round only shows, its sent notes with it; one held for unsent notes still takes them.
-  const older = shownRound < ready && !held;
-  const working = Boolean(mockup && !mockup.real && !mockup.pick && !older);
-  // The pick still takes notes, before and after it's built: Point is its mockup, Try the real one [mockup-rebuild D49].
-  const takes = Boolean(mockup && !older) && !confirm;
-  const shown = view === "all" ? variants : variants.filter((v) => v.letter === view);
-  // A note typed with one variant in view is that variant's.
-  const only = !mockup?.pick && view !== "all" && variants.length > 1 ? view : undefined;
-  const pins = older ? (round?.sent ?? []) : notes.pins;
-  // Notes keep the round they're on, so the tab reopens on it.
-  const note = (next: Notes) => onNotes({ ...next, round: shownRound + 1 });
-  const changePins = (change: (pins: MockupNote[]) => MockupNote[]) => note({ ...notes, pins: change(notes.pins) });
+  const isStopped = stopped(mockup);
+  const ended = mockup?.status.kind === "ended";
+  const building = mockup?.status.kind === "building";
+  // Before a pick, its worker draws for the tab; ended, nothing is asked of it [w36: an ended mockup offered Use and ✕].
+  const working = Boolean(mockup && !mockup.real && !picked && !ended);
+  const canNote = Boolean(mockup) && !isStopped && !ended && send !== "sending";
+  const changePins = (change: (pins: MockupNote[]) => MockupNote[]) => onNotes({ ...notes, pins: change(notes.pins), round: noteRound + 1 });
+  const rules: CardRules = {
+    picked: (r) => (picked && r === picked.round - 1 ? { letter: picked.letter, built: Boolean(picked.built) || mockup?.status.kind === "built" } : null),
+    stopped: isStopped,
+    takes: (r, v) => canNote && r === noteRound && drawn(v) && !v.dismissed && (!picked || v.letter === picked.letter),
+    closable: (r, v) => working && r === newest && !v.dismissed,
+    pins: (r) => (r === noteRound ? notes.pins : (rounds[r]?.sent ?? [])),
+    onNotes: changePins,
+    asks: (r) => working && !isStopped && r === newest,
+    onAgain: (r, letter) => actions.again(letter, r + 1),
+    onAsk: mockup && !drawingNow(mockup, rounds[newest]) && send !== "sending" ? (r, letter) => actions.send(r + 1, { draw: letter }) : undefined,
+    fixing: (r) => Boolean(mockup && drawingNow(mockup, rounds[r])),
+    onClose: (r, v) => setClosing({ round: r, v }),
+  };
 
-  const showNewest = () => {
-    setPinned(null);
-    setHeld(false);
-  };
-  const build = () => {
-    if (!confirm) return;
-    actions.use(confirm, shownRound + 1, only);
-    setView(confirm);
-    setConfirm(null);
-  };
+  const openRound = view.kind === "one" ? view.round : -1;
+  const open = view.kind === "one" ? rounds[openRound]?.variants.find((v) => v.letter === view.letter) : undefined;
+  // Use and More like act on the open variant of the newest drawn round, before a pick [mockup-rebuild D16 #24, #30, D61].
+  const canPick = Boolean(open && working && !building && drawn(open) && !open.dismissed && openRound === lastDrawn);
+  const more = canPick && Boolean(mockup && allIn(mockup)) && !isStopped && send !== "sending";
+
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     const typing = event.target instanceof HTMLElement && event.target.closest("input, textarea, [contenteditable]");
-    // A control the keyboard is on keeps Space for itself: Use, the pills.
+    // A control the keyboard is on keeps Space for itself: Use, the switch.
     const control = event.target instanceof HTMLElement && event.target.tabIndex >= 0 && event.target.matches(":focus-visible");
     if (matches(event, "mockup-send")) {
       event.preventDefault();
-      if (confirm) build();
-      else if (takes && !stopped(mockup) && noteCount(notes) && send !== "sending") actions.send(shownRound + 1, { only });
+      if (canNote && unsent) actions.send(noteRound + 1);
     } else if (event.key === " " && !typing && !control) {
       event.preventDefault();
       setSpace(true);
-    } else if (event.key === "Escape" && !typing) {
-      if (confirm) setConfirm(null);
-      else setMode("point");
-    }
+    } else if (event.key === "Escape" && !typing) setMode(null);
   });
   useEffect(() => {
     if (!active) return;
@@ -189,12 +181,15 @@ export function MockupView({
       window.removeEventListener("blur", blur);
     };
   }, [active]);
-  // A ready variant's sub-tab in front, in the tab in front, is seen in this session [flow 11].
-  const seenHere = shown[0]?.seen?.includes(owner);
-  const frontReady = view !== "all" && shown[0]?.state === "ready" && shownRound === newest;
+  // A ready variant of the newest round shown in the tab in front is seen in this session [flow 11]: the open one in
+  // Single, every one in the Gallery.
+  const unseenNow = (view.kind === "gallery" ? (rounds[newest]?.variants ?? []) : openRound === newest && open ? [open] : [])
+    .filter((v) => v.state === "ready" && !v.seen?.includes(owner))
+    .map((v) => v.letter)
+    .join("");
   useEffect(() => {
-    if (active && frontReady && !seenHere) actions.saw(view, shownRound + 1);
-  }, [active, frontReady, seenHere, view, shownRound]);
+    if (active && !picked) for (const letter of unseenNow) actions.saw(letter, newest + 1);
+  }, [active, unseenNow, newest]);
   // Pinch or ⌘-scroll zooms the canvas about the pointer; a plain scroll pans it. Over a page in Try, the page scrolls.
   // On the window: the pins over a live page are drawn outside the stage (frame.tsx's OverPage).
   useEffect(() => {
@@ -212,27 +207,11 @@ export function MockupView({
     window.addEventListener("wheel", onWheel, { passive: false });
     return () => window.removeEventListener("wheel", onWheel);
   }, [stage, active]);
-  // The rounds fold into one menu once the line cuts the title or status, at the line's width then; wider, they try again [mockup-rebuild D62].
-  const [line, setLine] = useState<HTMLDivElement | null>(null);
-  const [foldAt, setFoldAt] = useState<number | null>(null);
-  const roundCount = mockup?.rounds.length ?? 0;
-  useLayoutEffect(() => {
-    if (!line) return;
-    const check = () => {
-      const cut = [...line.querySelectorAll<HTMLElement>("[data-cut]")].some((e) => e.scrollWidth > e.clientWidth);
-      if (foldAt === null) {
-        if (cut && roundCount > 1) setFoldAt(line.clientWidth);
-      } else if (line.clientWidth > foldAt) setFoldAt(null);
-    };
-    check();
-    const watch = new ResizeObserver(check);
-    watch.observe(line);
-    return () => watch.disconnect();
-  }, [line, foldAt, roundCount, mockup?.status]);
-  // A drag on the canvas's empty space pans it; with Space held or the middle button, a drag anywhere does, but on a
-  // page in Try: that page has the pointer and the wheel, which the app never sees.
+  // A drag on the canvas pans it, on a picture or an inert page too; with Space held or the middle button, a drag anywhere
+  // does, but on a page in Try: that page has the pointer and the wheel, which the app never sees.
   const startPan = (event: ReactPointerEvent) => {
-    const onCanvas = event.target instanceof Element && !event.target.closest("button, a, input, textarea, [data-slot=mockup-frame], [data-slot=mockup-over-page]");
+    const target = event.target instanceof Element ? event.target : null;
+    const onCanvas = Boolean(target?.closest("[data-pan]")) || !target?.closest("button, a, input, textarea, form, [data-slot=mockup-frame], [data-slot=mockup-over-page], [data-slot=mockup-pins]");
     if (!(space || event.button === 1 || (event.button === 0 && onCanvas))) return;
     // Captured first, so a pin isn't dropped where the drag starts.
     event.preventDefault();
@@ -272,7 +251,7 @@ export function MockupView({
     return <EmptyState variant="centered" as="div" title="No mockup here." detail="Its worker was deleted, or hasn't started drawing." className="flex-1 bg-mockup-stage p-6" />;
   }
   if (mockup.older) return <EmptyState variant="centered" as="div" title="This mockup is from an older build." detail="Ask Brigadier for a new one." className="flex-1 bg-mockup-stage p-6" />;
-  if (stopped(mockup) && !mockup.rounds.some((r) => r.variants.some(drawn))) {
+  if (isStopped && !rounds.some((r) => r.variants.some(drawn))) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-mockup-stage p-6 text-sm text-quiet-foreground">
         The mockup worker stopped before drawing anything.
@@ -282,170 +261,166 @@ export function MockupView({
       </div>
     );
   }
-  const status = statusOf(mockup);
-  // Every variant in and none picked: Use stands out on each, and the status says so.
-  const picking = allIn(mockup) && shownRound === newest;
-  const picked = mockup.pick?.letter ?? null;
-  const pickedRound = mockup.pick?.round ?? shownRound + 1;
-  const pickedVariant = (mockup.pick?.round ? (mockup.rounds[pickedRound - 1]?.variants ?? []) : variants).find((v) => v.letter === picked);
-  const drawnCount = variants.filter(drawn).length;
-  const front = view === "all" ? undefined : shown[0];
-  // With Try on, clicks reach the page: a note needs Point [flow 15, 22].
-  const trying = Boolean(front) && mode === "try";
-  const hint = trying ? (picking ? "Pick one with Use this, or switch to Point to leave a note." : "Switch to Point to leave a note.") : picking ? (front ? "Pick one with Use this, or click anything to leave a note." : "Open one to leave a note on it, or to pick it with Use this.") : !drawingNow(mockup, round) ? (front ? "Click anything to comment on it." : "Open one to comment on it.") : drawnCount ? `You can comment on ${variants.filter(drawn).map((v) => v.letter).join(", ")} now. Comments wait until you send them.` : null;
-  // Once B is built, Try is the real screen; Point stays on B's page for notes [mockup-rebuild D63].
-  const real = trying && built && front?.letter === picked && mockup.status.kind !== "building" ? mockup.real : null;
-  const columns = front ? [{ variant: real ? { ...front, url: real } : front, label: front.name ? `${front.letter} · ${front.name}` : front.letter, why: front.why, n: shownRound + 1 }] : [];
-  // The newest round's, before a pick, take ✕; dismissing the last one asks to end the mockup instead [flow 26, 27].
-  const closable = shownRound === newest && !older && !picked && !mockup.real;
-  const asked = variants.find((v) => v.letter === closing);
-  const lastOne = variants.length === 1;
-  const useThis = front && working && mockup.status.kind !== "building" && drawn(front);
-  const pickName = pickedVariant?.name ? `${picked} · ${pickedVariant.name}` : (picked ?? "");
-  // Picked: All · B · Review, none with ✕; B spins while it's built [mockup-rebuild D26, D47, D48].
-  const builtTabs = [
-    { id: "all", name: "All", icon: <Grid className="size-icon-sm shrink-0" />, closable: false },
-    { id: picked ?? "", name: pickName, icon: mockup.status.kind === "building" ? <MockupTabIcon busy failed={false} unread={false} /> : null, closable: false },
-    ...(mockup.review ? [{ id: "review", name: "Review", icon: <ReviewTabIcon review={mockup.review} />, closable: false }] : []),
-  ];
+  // Once B is built, Try is the real screen; Annotate stays on B's page [mockup-rebuild D63]. A dismissed or ended one has
+  // no page left: its picture shows.
+  const real = mode === "try" && open && picked && openRound === picked.round - 1 && open.letter === picked.letter && !building ? mockup.real : null;
+  const shown = open && (open.dismissed || ended ? { ...open, url: null } : real ? { ...open, url: real } : open);
+  const takesOpen = Boolean(open && rules.takes(openRound, open));
+  // Where you are, beside the switch [mockup-rebuild D83]: "Notes empty state · Drawing C…", "B · Big prompt · Round 3 · Ready".
+  const where =
+    view.kind === "one" && open
+      ? [`${open.letter}${open.name ? ` · ${open.name}` : ""}`, `Round ${openRound + 1}`, stateWord(open, rules.picked(openRound), isStopped)].join(" · ")
+      : view.kind === "review" && mockup.review
+        ? `${mockup.title} · ${reviewWords(mockup.review)}`
+        : [mockup.title, statusOf(mockup)].filter(Boolean).join(" · ");
+  // Single from the switch: the pick, else the newest drawn round's first one in.
+  const single = (): View => {
+    const r = picked ? picked.round - 1 : lastDrawn;
+    return { kind: "one", round: r, letter: picked?.letter ?? rounds[r]?.variants.find((v) => drawn(v) && !v.dismissed)?.letter ?? rounds[r]?.variants[0]?.letter ?? "A" };
+  };
+  const lastOne = closing ? rounds[closing.round]!.variants.filter((v) => !v.dismissed).length === 1 : false;
+  const closed = closing?.v;
+  const others = confirm ? (rounds[confirm.round]?.variants ?? []).filter((v) => v.letter !== confirm.letter && drawn(v) && !v.dismissed).map((v) => v.letter) : [];
   return (
     <section data-slot="mockup" aria-label={`Mockup: ${mockup.title}`} className="flex min-h-0 flex-1 flex-col bg-mockup-stage">
-      <TabBar
-        sub={{
-          label: "Variants",
-          active: view,
-          onSelect: setView,
-          onClose: setClosing,
-          tabs: built ? builtTabs : [
-            { id: "all", name: "All", icon: <Grid className="size-icon-sm shrink-0" />, closable: false },
-            ...variants.map((v) => ({
-              id: v.letter,
-              name: (v.name ? `${v.letter} · ${v.name}` : v.letter) + (stopped(mockup) && !drawn(v) ? " · stopped" : ""),
-              icon: <MockupTabIcon busy={v.state === "drawing" || Boolean(v.pending)} failed={v.state === "failed"} unread={shownRound === newest && v.state === "ready" && !v.seen?.includes(owner)} />,
-              dim: v.state === "waiting",
-              closable,
-            })),
-          ],
-        }}
-      />
-      {/* One line: the feature, what its worker does now, the rounds once there are two; a variant's own controls [flow 13, 15]. */}
-      <div ref={setLine} className="flex h-panel-header shrink-0 items-center gap-2 border-b border-divider bg-background px-3 text-sm">
-        <b data-cut className="min-w-0 truncate">{mockup.title}</b>
-        {status && (
-          <span data-cut role="status" className={cx("flex min-w-0 shrink items-center gap-1.5 truncate text-xs", mockup.status.kind === "built" ? "text-success" : picking ? "font-medium text-foreground" : "text-muted-foreground")}>
-            {mockup.status.kind === "built" ? <CheckCircle className="size-icon-sm shrink-0" /> : !busy(mockup) ? null : <Spinner className="size-icon-sm shrink-0 animate-spin motion-reduce:animate-none" />}
-            {status}
+      <div className="flex h-12 shrink-0 items-center gap-2 px-3">
+        <Segmented
+          label="View"
+          value={view.kind}
+          options={[
+            { value: "gallery", label: VIEWS.gallery },
+            { value: "one", label: VIEWS.one },
+            ...(mockup.review ? [{ value: "review" as const, label: <span className="flex items-center gap-1.5"><ReviewTabIcon review={mockup.review} />{VIEWS.review}</span> }] : []),
+          ]}
+          onChange={(kind) => show(kind === "one" ? single() : { kind })}
+          className="shrink-0 rounded-control bg-popover p-0.5 shadow-mockup-control"
+        />
+        <span role="status" className="min-w-0 truncate text-sm text-muted-foreground">{where}</span>
+        <span className="flex-1" />
+        {mockup.status.kind === "built" && (
+          <span className="flex shrink-0 items-center gap-1 text-xs text-success">
+            <CheckCircle className="size-icon-sm" />
+            Built into the app
           </span>
         )}
-        {mockup.rounds.length > 1 && foldAt !== null && <RoundsMenu count={mockup.rounds.length} shown={shownRound} onChange={(value) => (value === ready ? showNewest() : (setPinned(value), setHeld(false)))} />}
-        {mockup.rounds.length > 1 && foldAt === null && (
-          <Segmented
-            label="Rounds"
-            // Its width kept, as Point · Try's, so many rounds never draw over them: the title and status cut short first.
-            className="shrink-0"
-            value={String(shownRound)}
-            options={mockup.rounds.map((_, i) => ({ value: String(i), label: `Round ${i + 1}` }))}
-            onChange={(value) => (Number(value) === ready ? showNewest() : (setPinned(Number(value)), setHeld(false)))}
-          />
-        )}
-        {held && shownRound < ready && !mockup.pick && (
-          <Button variant="link-blue" size="inline" onClick={showNewest}>
-            Round {ready + 1} ready · Show
-          </Button>
-        )}
-        <span className="flex-1" />
-        {stopped(mockup) && (
+        {isStopped && (
           <Button variant="outline" size="xs" onClick={actions.askAgain}>
             Ask again
           </Button>
         )}
-        {front && (
-          <>
-            <Segmented label="Point or try" value={mode} options={MODES} onChange={setMode} className="shrink-0" />
-            <ZoomMenu zoom={zoom} onChange={zoomTo} />
-            {useThis && picking && !confirm && !stopped(mockup) && send !== "sending" && (
-              <Button variant="ghost" size="xs" onClick={() => actions.send(shownRound + 1, { from: front.letter, only })}>
-                More like this
-              </Button>
-            )}
-            {useThis && (
-              <Button variant={(confirm ? confirm === front.letter : picking) ? "default" : "soft"} size="xs" onClick={() => setConfirm(front.letter)}>
-                Use this
-              </Button>
-            )}
-          </>
+        {view.kind !== "review" && <ZoomMenu zoom={zoom} onChange={zoomTo} />}
+        {open && more && (
+          <Button variant="soft" size="xs" onClick={() => actions.send(openRound + 1, { from: open.letter })}>
+            <ArrowRotateCw />
+            More like {open.letter}
+          </Button>
+        )}
+        {open && canPick && (
+          <Button size="xs" onClick={() => setConfirm({ letter: open.letter, round: openRound })}>
+            Use {open.letter}
+          </Button>
         )}
       </div>
-      {view === "review" && mockup.review ? (
+      {view.kind === "review" && mockup.review ? (
         <ReviewView owner={owner} lead={mockup.lead === owner} worker={mockup.worker ?? ""} review={mockup.review} active={active} />
-      ) : view === "all" ? (
-        <AllView variants={built ? (round?.variants ?? []) : variants} picked={built ? picked : null} stopped={stopped(mockup)} onOpen={(letter) => subs.includes(letter) && setView(letter)} />
       ) : (
-        <div ref={setStage} data-slot="mockup-stage" className={cx("relative min-h-0 flex-1 overflow-hidden", grabbing ? "cursor-grabbing" : space && "cursor-grab")} onPointerDownCapture={startPan}>
-          <div data-slot="mockup-canvas" className="mockup-canvas flex size-full gap-2.5 p-2.5" data-pan-x={camera.x} data-pan-y={camera.y} data-scale={camera.s}>
-            {columns.map(({ variant, label, why, n }) => (
-              <VariantColumn
-                // A new page or round starts the frame afresh, its screenshot fallback off.
-                key={`${shownRound}:${variant.letter}:${variant.url ?? variant.shot ?? ""}`}
-                bare
-                variant={variant}
-                label={label}
-                why={why}
-                drawing={variant.state === "drawing"}
-                stopped={stopped(mockup)}
-                fixing={drawingNow(mockup, round)}
-                load={loads[variant.letter]}
-                zoom={zoom}
-                page={(key, url, zoom) => page(key, url, zoom, real ? 0 : n)}
-                notes={pins}
-                pointing={takes && mode === "point"}
-                onNotes={takes && !older && send !== "sending" ? changePins : undefined}
-                use={null}
-                picked={!picked && confirm === variant.letter}
-                dim={false}
-                onAsk={working && !drawingNow(mockup, round) && !stopped(mockup) && send !== "sending" && shownRound === newest ? () => actions.send(shownRound + 1, { draw: variant.letter }) : undefined}
-                onAgain={working && !stopped(mockup) && shownRound === newest ? () => actions.again(variant.letter, shownRound + 1) : undefined}
-                onRetry={() => actions.retry(variant.letter, shownRound + 1)}
-              />
-            ))}
+        <div className="flex min-h-0 flex-1">
+          {view.kind === "one" && <Thumbs round={openRound} variants={rounds[openRound]?.variants ?? []} open={view.letter} rules={rules} onOpen={(letter) => show({ kind: "one", round: openRound, letter })} />}
+          <div ref={setStage} data-slot="mockup-stage" className={cx("relative min-h-0 flex-1 overflow-hidden", grabbing ? "cursor-grabbing" : space && "cursor-grab")} onPointerDownCapture={startPan}>
+            <div data-slot="mockup-canvas" className={cx("mockup-canvas flex size-full", view.kind === "gallery" ? "flex-col-reverse" : "pe-2.5")} data-pan-x={camera.x} data-pan-y={camera.y} data-scale={camera.s}>
+              {view.kind === "gallery" ? (
+                <Gallery rounds={hold !== null ? rounds.slice(0, hold + 1) : rounds} rules={rules} annotate={mode === "annotate"} onOpen={(round, letter) => show({ kind: "one", round, letter })} />
+              ) : (
+                shown && (
+                  <VariantColumn
+                    // A new page or round starts the frame afresh, its screenshot fallback off.
+                    key={`${openRound}:${shown.letter}:${shown.url ?? shown.shot ?? ""}`}
+                    variant={shown}
+                    label={shown.name ? `${shown.letter} · ${shown.name}` : shown.letter}
+                    drawing={shown.state === "drawing"}
+                    stopped={isStopped}
+                    fixing={drawingNow(mockup, rounds[openRound])}
+                    load={loads[shown.letter]}
+                    zoom={zoom}
+                    page={(key, url, zoom) => page(key, url, zoom, real ? 0 : openRound + 1)}
+                    notes={rules.pins(openRound)}
+                    pointing={mode === "annotate" && takesOpen}
+                    cover={mode !== "try"}
+                    onNotes={takesOpen ? changePins : undefined}
+                    onAsk={rules.asks(openRound) ? () => rules.onAsk?.(openRound, shown.letter) : undefined}
+                    onAgain={rules.asks(openRound) ? () => actions.again(shown.letter, openRound + 1) : undefined}
+                    onRetry={() => actions.retry(shown.letter, openRound + 1)}
+                  />
+                )
+              )}
+            </div>
           </div>
         </div>
       )}
       {/* Review is the reviewer's real screen: notes are B's [mockup-rebuild D49]. */}
-      {view !== "review" && <Tray
-        notes={notes}
-        onNotes={note}
-        send={send}
-        round={picked ? null : ready + 2}
-        hint={hint}
-        confirm={confirm ? { letter: confirm, others: variants.filter((v) => v.letter !== confirm && drawn(v)).map((v) => v.letter) } : null}
-        stopped={stopped(mockup) || mockup.status.kind === "ended"}
-        older={older ? shownRound + 1 : null}
-        answered={!picked && ready > 0 && shownRound === ready ? (mockup.rounds[ready - 1]?.sent.length ?? 0) : 0}
-        // After a pick every note is the pick's [mockup-rebuild D57].
-        only={only ?? picked}
-        onSend={() => actions.send(shownRound + 1, { only })}
-        onBuild={build}
-        onCancel={() => setConfirm(null)}
-        onNewest={showNewest}
-        onEarlier={() => { setPinned(ready - 1); setHeld(false); }}
-      />}
+      {view.kind !== "review" && (
+        <Bar
+          mode={mode}
+          modes={[...(canNote ? (["annotate"] as const) : []), ...(view.kind === "one" ? (["try"] as const) : [])]}
+          onMode={setMode}
+          notes={notes}
+          onNotes={onNotes}
+          send={send}
+          canSend={!isStopped && !ended}
+          onSend={() => actions.send(noteRound + 1)}
+          onDiscard={() => setDiscarding(true)}
+          ready={hold !== null && lastDrawn > hold ? lastDrawn + 1 : null}
+          onShow={() => {
+            setHold(null);
+            setCamera(FIT);
+          }}
+        />
+      )}
       <ConfirmDialog
-        open={Boolean(asked)}
-        onOpenChange={(open) => !open && setClosing(null)}
-        title={!asked ? null : lastOne ? "End the mockup?" : drawn(asked) || asked.state === "failed" ? `Dismiss ${asked.letter}?` : `Stop drawing ${asked.letter}?`}
-        description={!asked ? null : lastOne ? `${asked.letter} is its last variant. Its worker stops drawing and the tab closes.` : drawn(asked) || asked.state === "failed" ? "Its page and code are removed." : "Its worker stops drawing it, and what it made of it is removed."}
-        confirm={lastOne ? "End mockup" : drawn(asked ?? { letter: "", name: "" }) || asked?.state === "failed" ? "Dismiss" : "Stop drawing"}
+        open={Boolean(confirm)}
+        onOpenChange={(open) => !open && setConfirm(null)}
+        title={confirm ? `Build ${confirm.letter} into the app?` : null}
+        // "Build B into the app? A and C are dismissed." [flow 30]
+        description={[
+          others.length ? `${listed(others)} ${others.length === 1 ? "is" : "are"} dismissed.` : "",
+          isStopped ? "Your session builds it, as its worker was stopped." : "",
+          unsent ? `${unsent === 1 ? "1 unsent note goes" : `${unsent} unsent notes go`} with it.` : "",
+        ].filter(Boolean).join(" ") || null}
+        confirm={confirm ? `Build ${confirm.letter}` : ""}
+        onConfirm={() => {
+          if (!confirm) return;
+          actions.use(confirm.letter, confirm.round + 1);
+          show({ kind: "one", round: confirm.round, letter: confirm.letter });
+          setConfirm(null);
+        }}
+      />
+      <ConfirmDialog
+        open={discarding}
+        onOpenChange={setDiscarding}
+        title={unsent === 1 ? "Discard this note?" : `Discard ${unsent} notes?`}
+        description="They go without being sent."
+        confirm="Discard"
         destructive
         onConfirm={() => {
-          if (!asked) return;
+          setDiscarding(false);
+          onNotes({ ...NO_NOTES, round: noteRound + 1 });
+        }}
+      />
+      <ConfirmDialog
+        open={Boolean(closed)}
+        onOpenChange={(open) => !open && setClosing(null)}
+        title={!closed ? null : lastOne ? "End the mockup?" : drawn(closed) || closed.state === "failed" ? `Dismiss ${closed.letter}?` : `Stop drawing ${closed.letter}?`}
+        description={!closed ? null : lastOne ? `${closed.letter} is its last variant. Its worker stops drawing and the tab closes.` : drawn(closed) || closed.state === "failed" ? "Its page and code are removed." : "Its worker stops drawing it, and what it made of it is removed."}
+        confirm={lastOne ? "End mockup" : closed && (drawn(closed) || closed.state === "failed") ? "Dismiss" : "Stop drawing"}
+        destructive
+        onConfirm={() => {
+          if (!closing) return;
           setClosing(null);
           if (lastOne) return actions.end();
-          const letter = asked.letter;
-          const key = `${shownRound}:${letter}`;
+          const { round, v } = closing;
+          const key = `${round}:${v.letter}`;
           setDismissed((now) => new Set(now).add(key));
-          if (view === letter) setView("all");
-          void actions.dismiss(letter, shownRound + 1).then((ok) => ok || setDismissed((now) => new Set([...now].filter((each) => each !== key))));
+          void actions.dismiss(v.letter, round + 1).then((ok) => ok || setDismissed((now) => new Set([...now].filter((each) => each !== key))));
         }}
       />
     </section>

@@ -55,7 +55,17 @@ function read(fx: number, fy: number) {
 /** The element's part of the page's picture, as base64 PNG. */
 async function cropOf(id: string, box: Spot["box"]): Promise<string | null> {
   const { png } = await agentCapture(id);
-  const image = await createImageBitmap(new Blob([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], { type: "image/png" }));
+  return cropImage(await createImageBitmap(new Blob([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], { type: "image/png" })), box);
+}
+
+/** A pin on a gallery picture, which has no live element: the picture's part around its point, as base64 PNG. */
+export async function cropAround(picture: string, at: { x: number; y: number }): Promise<string | null> {
+  const image = await fetch(picture).then((r) => r.blob()).then((blob) => createImageBitmap(blob)).catch(() => null);
+  return image && cropImage(image, { x: at.x - 0.15, y: at.y - 0.1, w: 0.3, h: 0.2 }).catch(() => null);
+}
+
+/** `box`, in fractions of the image's width, cut from it as base64 PNG. */
+async function cropImage(image: ImageBitmap, box: Spot["box"]): Promise<string | null> {
   const x = Math.max(0, Math.round(box.x * image.width));
   const y = Math.max(0, Math.round(box.y * image.width));
   const w = Math.min(image.width - x, Math.round(box.w * image.width));

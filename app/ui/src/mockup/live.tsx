@@ -23,7 +23,7 @@ import { markSeen, useGone, useMockup } from "./store";
 export { useMockup } from "./store";
 import { NO_NOTES, type Notes } from "./notes";
 import { MockupRow, MockupTabIcon } from "./row";
-import type { Send } from "./tray";
+import type { Send } from "./bar";
 
 /** Typing in the note for all variants saves once it pauses. */
 const DRAFT_MS = 400;
@@ -224,10 +224,10 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
       });
     },
     // The pick goes to the worker to wire in, the unsent notes with it [D2068]; to the lead if the worker was stopped.
-    use: (letter, shown, only) => {
+    use: (letter, shown) => {
       const sent = notes;
       unsaved.current = null;
-      void daemonRun(["mockup", worker, "use", letter, JSON.stringify({ ...sent, round: shown, only })]).then((reply) => {
+      void daemonRun(["mockup", worker, "use", letter, JSON.stringify({ ...sent, round: shown })]).then((reply) => {
         if (reply.ok !== true) {
           unsaved.current ??= sent;
           return showToast(failure(reply), { tone: "error" });

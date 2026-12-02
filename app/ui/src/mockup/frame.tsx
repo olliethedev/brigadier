@@ -1,5 +1,5 @@
-// One variant beside the others: its name, reason and Use, over its live frame [D2066], with the old tab's image
-// states per frame: waiting, drawing, loading, and a page that won't load with Retry and its screenshot [D2055].
+// The variant open in Single, its live frame [D2066], with the old tab's image states: waiting, drawing, loading, and a
+// page that won't load with Retry and its screenshot [D2055].
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -22,10 +22,8 @@ export type PageOf = (key: string, url: string, zoom: Zoom, round?: number) => R
 const MIDDLE = "flex size-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground";
 
 export function VariantColumn({
-  bare = false,
   variant,
   label,
-  why,
   drawing,
   stopped = false,
   fixing = false,
@@ -34,22 +32,15 @@ export function VariantColumn({
   page,
   notes,
   pointing,
+  cover,
   onNotes,
-  use,
-  picked,
-  dim,
-  onName,
-  onOpen,
   onAsk,
   onAgain,
   onRetry,
 }: {
-  /** Its sub-tab's whole page, no name row: the tab's line has its name and controls. */
-  bare?: boolean;
   variant: Variant;
-  /** "A · Roomy", or "B · Real" in the compare. */
+  /** "A · Roomy". */
   label: string;
-  why?: string | null;
   /** The variant the round draws now, of those not drawn yet. */
   drawing: boolean;
   /** Its worker was stopped: what isn't drawn reads stopped, as All's [flow 38]. */
@@ -61,15 +52,9 @@ export function VariantColumn({
   page: PageOf;
   notes: readonly MockupNote[];
   pointing: boolean;
+  /** Neither Annotate nor Try: the page shows, inert, and a drag on it pans [mockup-rebuild D78]. */
+  cover: boolean;
   onNotes?: (change: (pins: MockupNote[]) => MockupNote[]) => void;
-  /** Its Use button, where it takes one. */
-  use?: { onClick: () => void; primary: boolean; } | null;
-  picked: boolean;
-  dim: boolean;
-  /** Its name, pressed: this variant alone. */
-  onName?: () => void;
-  /** Its picture, pressed: this variant alone, live. Given, a variant with a screenshot shows it, not its page. */
-  onOpen?: () => void;
   /** Its worker's turn ended without it: Ask for it. */
   onAsk?: () => void;
   /** It failed Brigadier's check and nothing fixes it now: Ask again. */
@@ -82,12 +67,10 @@ export function VariantColumn({
     if (load === "failed") onRetry();
   }, []);
   const letter = variant.letter;
-  // A screenshot with no page to open shows as it did, not as a picture to click.
   const shotUrl = pictureOf(variant);
-  const picture = Boolean(onOpen && shotUrl && variant.url && drawn(variant));
   // A checked page that stopped loading since, in its frame or Retry's check [flow 18].
   const wontLoad = drawn(variant) && (load === "failed" || variant.live?.state === "failed");
-  const live = Boolean(variant.url && !shot && !picture && !wontLoad);
+  const live = Boolean(variant.url && !shot && !wontLoad);
   let content: ReactNode;
   if (variant.state === "failed") {
     const error = variant.checked?.errors[0];
@@ -105,12 +88,6 @@ export function VariantColumn({
           )
         )}
       </div>
-    );
-  } else if (picture) {
-    content = (
-      <button type="button" aria-label={`Open ${label} live`} className="size-full cursor-pointer bg-mockup-shot focus-visible:focus-ring" onClick={onOpen}>
-        <img src={shotUrl ?? ""} alt="" draggable={false} className="size-full object-contain object-top select-none" />
-      </button>
     );
   } else if (!drawn(variant)) {
     content = variant.pending ? (
@@ -162,25 +139,10 @@ export function VariantColumn({
       <img src={shotUrl ?? ""} alt={`${label}, its picture`} draggable={false} className="size-full object-contain object-top select-none" />
     );
   }
-  const pins = drawn(variant) && <PinLayer variant={letter} url={live ? (variant.url ?? undefined) : undefined} notes={notes} pointing={pointing && !picture} onNotes={onNotes} />;
+  const pins = drawn(variant) && <PinLayer variant={letter} url={live ? (variant.url ?? undefined) : undefined} picture={live ? undefined : (shotUrl ?? undefined)} notes={notes} pointing={pointing} cover={cover} onNotes={onNotes} />;
   return (
-    <div data-slot="mockup-variant" className="flex min-w-0 flex-1 flex-col gap-1.5">
-      {!bare && <div className="flex h-control-sm min-w-0 items-center gap-1.5 text-sm">
-        {onName ? (
-          <button type="button" className="shrink-0 cursor-pointer rounded-control font-semibold whitespace-nowrap hover:text-foreground focus-visible:focus-ring" onClick={onName}>
-            {label}
-          </button>
-        ) : (
-          <span className="shrink-0 font-semibold whitespace-nowrap">{label}</span>
-        )}
-        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{why}</span>
-        {use && (
-          <Button variant={use.primary ? "default" : "soft"} size="xs" onClick={use.onClick}>
-            Use {letter}
-          </Button>
-        )}
-      </div>}
-      <div data-slot="mockup-frame" className={cx("relative min-h-0 flex-1 overflow-hidden rounded-control border border-border bg-background", picked && "outline-2 outline-primary", dim && "opacity-40")}>
+    <div data-slot="mockup-variant" className="flex min-w-0 flex-1 flex-col">
+      <div data-slot="mockup-frame" className="relative min-h-0 flex-1 overflow-hidden rounded-control border border-border bg-background">
         {content}
         {pins && (live ? <OverPage inStage={variant.url?.startsWith("mockup:")}>{pins}</OverPage> : pins)}
       </div>

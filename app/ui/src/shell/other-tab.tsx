@@ -29,9 +29,8 @@ function TabIcon({ owner, tab }: { owner: string; tab: Tab }) {
   return <Icon className="size-icon-md shrink-0" />;
 }
 
-/** A tab's face, the strip's and a sub-tab bar's alike [mockup-rebuild D16 flow 10]: its fill, rule and slides, its icon,
- *  title and ×. `menu`, its right-click menu; `dim`, one that waits. */
-export function TabFace({ id, name, icon, after, selected, separator, closing, fresh, onFresh, keycap, closable = true, dim, italic, folded, color, sortRef, handleRef, onSelect, onClose, onDoubleClick, onKeyDown, menu }: { id: string; name: string; icon: ReactNode; after?: ReactNode; selected: boolean; separator: boolean; closing: boolean; fresh: boolean; onFresh: () => void; keycap?: string | undefined; closable?: boolean; dim?: boolean; italic?: boolean; folded?: boolean; color?: string | undefined; sortRef?: Ref<HTMLDivElement>; handleRef?: Ref<HTMLButtonElement>; onSelect: () => void; onClose: () => void; onDoubleClick?: () => void; onKeyDown?: (event: ReactKeyboardEvent) => void; menu?: ReactNode }) {
+/** A tab's face: its fill, rule and slides, its icon, title and ×. `menu`, its right-click menu. */
+function TabFace({ id, name, icon, after, selected, separator, closing, fresh, onFresh, keycap, italic, folded, color, sortRef, handleRef, onSelect, onClose, onDoubleClick, onKeyDown, menu }: { id: string; name: string; icon: ReactNode; after?: ReactNode; selected: boolean; separator: boolean; closing: boolean; fresh: boolean; onFresh: () => void; keycap?: string | undefined; italic?: boolean; folded?: boolean; color?: string | undefined; sortRef?: Ref<HTMLDivElement>; handleRef?: Ref<HTMLButtonElement>; onSelect: () => void; onClose: () => void; onDoubleClick?: () => void; onKeyDown?: (event: ReactKeyboardEvent) => void; menu?: ReactNode }) {
   const shell = (
     <div
       ref={sortRef}
@@ -46,7 +45,7 @@ export function TabFace({ id, name, icon, after, selected, separator, closing, f
       aria-hidden={closing || folded || undefined}
       inert={closing || folded}
       data-active={selected || undefined}
-      className={cx(TAB, LOOK(selected), dim && "opacity-disabled")}
+      className={cx(TAB, LOOK(selected))}
     />
   );
   const face = (
@@ -60,7 +59,7 @@ export function TabFace({ id, name, icon, after, selected, separator, closing, f
         title={name}
         onMouseDown={noAutoscroll}
         onMouseUp={(event) => {
-          if (event.button !== 1 || !closable) return;
+          if (event.button !== 1) return;
           event.preventDefault();
           onClose();
         }}
@@ -70,11 +69,11 @@ export function TabFace({ id, name, icon, after, selected, separator, closing, f
         className={BUTTON}
       >
         {icon}
-        <span className={cx(TITLE, !keycap && closable && TITLE_CLOSABLE, italic && "italic")}>{name}</span>
+        <span className={cx(TITLE, !keycap && TITLE_CLOSABLE, italic && "italic")}>{name}</span>
         {after}
         <Keycap keycap={keycap} />
       </button>
-      {!keycap && closable && (
+      {!keycap && (
         <button type="button" aria-label={`Close ${name} tab`} onClick={onClose} className={CLOSE}>
           <X className="size-icon-sm" />
         </button>

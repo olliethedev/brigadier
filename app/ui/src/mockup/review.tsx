@@ -1,4 +1,4 @@
-// A mockup's Review sub-tab [mockup-rebuild D23, D41, D16 flow 35]: the reviewer's own browser tab, 4.18's as it is (its
+// A mockup's Review view [mockup-rebuild D23, D41, D79, D16 flow 35]: the reviewer's own browser tab, 4.18's as it is (its
 // working mark, pointer, Take over and Continue), shown here and nowhere in the strip; above it the review's line, below it
 // each finding as its author triaged it, or why there was no review.
 import { BrowserTab } from "../browser/tab";
@@ -35,7 +35,7 @@ export function reviewWords(review: Review): string {
 
 export const reviewRuns = (review: Review | null | undefined) => Boolean(review && ["deciding", "reviewing", "fixing"].includes(review.state));
 
-/** Its sub-tab's icon: the reviewer's tab's, its working mark, once it has one; a spinner while it runs before that. */
+/** Its icon in the view switch: the reviewer's tab's, its working mark, once it has one; a spinner while it runs before that. */
 export function ReviewTabIcon({ review }: { review: Review }) {
   if (review.page?.id) return <BrowserTabIcon tabId={review.page.id} />;
   return reviewRuns(review) ? <Spinner className="size-icon-sm shrink-0 animate-spin motion-reduce:animate-none" /> : null;
@@ -60,7 +60,8 @@ export function ReviewView({ owner, lead, worker, review, active }: { owner: str
           as="div"
           title={reviewWords(review)}
           // Where its page is now, as the record says who holds it [mockup-rebuild D23].
-          detail={runs ? `${review.reviewer ?? "The reviewer"} hasn’t opened the screen yet. It shows here as it does.` : !review.page ? null : !lead ? "Its page is in the lead’s chat." : review.page.driver === "user" ? "You took its page: it’s with your tabs." : "Its page closed as the review ended."}
+          // Not "hasn't opened" once it has, nor while its author fixes the findings [w36].
+          detail={!review.page ? (["deciding", "reviewing"].includes(review.state) ? `${review.reviewer ?? "The reviewer"} hasn’t opened the screen yet. It shows here as it does.` : null) : !lead ? "Its page is in the lead’s chat." : review.page.driver === "user" ? "You took its page: it’s with your tabs." : runs ? "Its page is closed now. It shows here if it opens one again." : "Its page closed as the review ended."}
           className="min-h-0 flex-1 p-6"
         />
       )}

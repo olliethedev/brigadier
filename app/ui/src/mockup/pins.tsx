@@ -1,4 +1,4 @@
-// Pins on a variant's frame, the old Mockup tab's Marker, NoteBox and Surface: while pointing (Point, beside Try), the
+// Pins on a variant's frame or gallery picture, the old Mockup tab's Marker, NoteBox and Surface: with Annotate on, the
 // pointer shows a ghost pin and outlines the element under it, a click drops a numbered one with its "Add a comment…" pill, and a pin opens to edit.
 import { type PointerEvent as ReactPointerEvent, useRef, useState } from "react";
 
@@ -6,7 +6,7 @@ import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { ArrowUp, Trash } from "../icons";
 import { markerNumber, type MockupNote, notePlacement, pointIn, tokenPx } from "./notes";
-import { probeOf } from "./probe";
+import { cropAround, probeOf } from "./probe";
 import type { Spot } from "../../../shared/mockup";
 
 /** A press that moves less than this is a click (it drops a pin), not a drag. */
@@ -23,12 +23,18 @@ export function PinLayer({
   variant,
   url,
   notes,
+  picture,
   pointing,
+  cover = false,
   onNotes,
 }: {
   variant: string;
   /** Its live page's address, which can be read for the element under the pointer [4.21]. */
-  url?: string;
+  url?: string | undefined;
+  /** Brigadier's picture, when no live page is under the pins: a pin takes its crop [mockup-rebuild D82]. */
+  picture?: string | undefined;
+  /** Not pointing, it covers its live page anyway, so the page is shown inert and a drag pans the canvas [mockup-rebuild D78]. */
+  cover?: boolean;
   notes: readonly MockupNote[];
   pointing: boolean;
   onNotes?: (change: (pins: MockupNote[]) => MockupNote[]) => void;
@@ -52,7 +58,11 @@ export function PinLayer({
   latest.current = onNotes;
   const point = (at: { x: number; y: number }) => {
     const probe = url ? probeOf(url) : undefined;
-    pointed.current = probe ? probe.spot(at.x, at.y).then(async (found) => [found, found && (await probe.crop(found.box))]) : null;
+    pointed.current = probe
+      ? probe.spot(at.x, at.y).then(async (found) => [found, found && (await probe.crop(found.box))])
+      : picture
+        ? cropAround(picture, at).then((crop) => [null, crop])
+        : null;
   };
   const own = notes.filter((note) => note.variant === variant);
   const [draft, setDraft] = useState<{ x: number; y: number } | null>(null);
@@ -73,7 +83,8 @@ export function PinLayer({
   return (
     <div
       data-slot="mockup-pins"
-      className={cx("@container absolute inset-0", active ? "pointer-events-auto cursor-none" : "pointer-events-none")}
+      data-pan={(!active && cover) || undefined}
+      className={cx("@container absolute inset-0", active ? "pointer-events-auto cursor-none" : cover ? "pointer-events-auto cursor-grab" : "pointer-events-none")}
       onPointerMove={active ? (event) => { const point = local(event); setHover(pointIn(point, point)); look(pointIn(point, point)); } : undefined}
       onPointerLeave={() => (setHover(null), setSpot(null))}
       onPointerDown={active ? (event) => { down.current = local(event); } : undefined}
@@ -114,7 +125,7 @@ export function PinLayer({
             const id = crypto.randomUUID();
             onNotes((pins) => [...pins, { id, variant, ...draft, text }]);
             setDraft(null);
-            void pointed.current?.then(([found, crop]) => found && latest.current?.((pins) => pins.map((note) => (note.id === id ? { ...note, spot: found, ...(crop ? { crop } : {}) } : note))));
+            void pointed.current?.then(([found, crop]) => (found || crop) && latest.current?.((pins) => pins.map((note) => (note.id === id ? { ...note, ...(found ? { spot: found } : {}), ...(crop ? { crop } : {}) } : note))));
           }}
         />
       )}
@@ -148,14 +159,13 @@ function SpotOutline({ spot }: { spot: Spot }) {
   );
 }
 
-/** A note's pin: a numbered drop pointing at its place on the frame. */
-export function Marker({
+/** A note's pin: a numbered dot on its place on the frame. */
+function Marker({
   at: point,
   number,
   label,
   selected = false,
   ghost = false,
-  small = false,
   onClick,
 }: {
   at?: { x: number; y: number };
@@ -163,13 +173,10 @@ export function Marker({
   label: string;
   selected?: boolean;
   ghost?: boolean;
-  /** The tray's: in line with its note, not placed. */
-  small?: boolean;
   onClick?: (() => void) | undefined;
 }) {
   const className = cx(
-    "flex shrink-0 items-center justify-center rounded-mockup-pin bg-mockup-pin font-bold leading-none text-foreground shadow-mockup-pin",
-    small ? "size-4 text-2xs" : "mockup-at absolute size-mockup-marker -translate-x-1/2 -translate-y-1/2 text-2xs transition-transform duration-150 ease-enter motion-reduce:transition-none",
+    "mockup-at absolute flex size-mockup-marker shrink-0 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-mockup-pin text-2xs leading-none font-bold text-foreground shadow-mockup-pin transition-transform duration-150 ease-enter motion-reduce:transition-none",
     selected && "scale-105",
     ghost && "pointer-events-none opacity-70",
     onClick && "cursor-pointer hover:scale-105",
