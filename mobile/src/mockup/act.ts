@@ -17,6 +17,8 @@ const DRAFT_MS = 400;
 const HOLD_MS = 60_000;
 
 export type Send = "idle" | "sending" | "failed";
+/** Each worker's notes the computer hasn't saved yet, kept past the sheet: one lost offline saves on its next opening. */
+const unsavedOf = new Map<string, { current: Notes | null }>();
 
 /** Worker `worker`'s mockup as Rust pushed it with the open thread; null till it's in. */
 export const useMockupOf = (worker: string): Mockup | null =>
@@ -27,18 +29,22 @@ export const why = (reply: Record<string, any>) => (reply.error === "closed" ? "
 export function useMockupTab(worker: string) {
   const { run } = forMac();
   const mockup = useMockupOf(worker);
-  const [changed, setChanged] = useState<Notes | null>(null);
+  if (!unsavedOf.has(worker)) unsavedOf.set(worker, { current: null });
+  const unsaved = unsavedOf.get(worker)!;
+  const [changed, setChanged] = useState<Notes | null>(() => unsaved.current);
   const notes = changed ?? (mockup?.draft as Notes | null | undefined) ?? NO_NOTES;
   const [send, setSend] = useState<Send>("idle");
   const [picking, setPicking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const unsaved = useRef<Notes | null>(null);
   // A send's id, the same on its retries till one goes through.
   const cid = useRef<string | null>(null);
   const save = () => {
     const draft = unsaved.current;
-    unsaved.current = null;
-    if (draft) void run(["mockup", worker, "draft", JSON.stringify(draft)]);
+    // Kept till saved, as the Mac's: one that fails saves again with the next change, the next hold or the next opening.
+    if (draft)
+      void run(["mockup", worker, "draft", JSON.stringify(draft)]).then((reply) => {
+        if (reply.ok === true && unsaved.current === draft) unsaved.current = null;
+      });
   };
   useEffect(() => {
     if (!changed) return;
@@ -47,7 +53,7 @@ export function useMockupTab(worker: string) {
     return () => clearTimeout(timer);
   }, [worker, changed]);
   useEffect(() => {
-    const hold = () => void run(["mockup", worker, "hold"]);
+    const hold = () => (void run(["mockup", worker, "hold"]), save());
     hold();
     const timer = setInterval(hold, HOLD_MS);
     return () => (clearInterval(timer), save());
