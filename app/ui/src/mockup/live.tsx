@@ -10,9 +10,9 @@ import { store } from "../onboarding/api";
 import { useThread } from "../daemon";
 import { followLayout } from "../browser/follow";
 import { showPage } from "../browser/hole";
-import { type BrowserBounds, go, placePage } from "../browser/layer";
+import { agentPage, type BrowserBounds, go, placePage } from "../browser/layer";
 import { setProbe } from "./probe";
-import { closeBrowserPage, loadStarts, openPage, useBrowserPage, zoomPage } from "../browser/pages";
+import { closeBrowserPage, openPage, useBrowserPage, zoomPage } from "../browser/pages";
 import { daemonRun, failure } from "../session/composer";
 import { CHAT, closeTab, openTab, selectTab, type Tab } from "../shell/tab-store";
 import type { Zoom } from "./frame";
@@ -103,15 +103,16 @@ function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; ta
   // Its worker rewrites its page at the same address (a fix, a round redrawn): never a cached copy [D57].
   // Hidden till that reload is done: a page loading paints white, a flash on the dark canvas. Later loads (Try's links,
   // a fix) show where they are.
-  const [reloaded, setReloaded] = useState(false);
+  // did-finish-load, as the first load, cut short by the reload, says it stopped too.
+  const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     if (!page?.ready) return;
-    loadStarts(id);
+    const element = agentPage(id).element;
+    const done = () => setLoaded(true);
+    element?.addEventListener("did-finish-load", done, { once: true });
     go(id, "force-reload");
-    setReloaded(true);
+    return () => element?.removeEventListener("did-finish-load", done);
   }, [id, page?.ready]);
-  const [loaded, setLoaded] = useState(false);
-  if (!loaded && reloaded && page && !page.loading) setLoaded(true);
   useEffect(() => {
     if (page?.ready) zoomPage(id, zoom === "fit" ? 1 : zoom / 100);
   }, [id, zoom, page?.ready]);
