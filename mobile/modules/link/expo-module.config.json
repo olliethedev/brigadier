@@ -1,4 +1,4 @@
 {
   "platforms": ["apple"],
-  "apple": { "modules": ["LinkModule"] }
+  "apple": { "modules": ["LinkModule"], "appDelegateSubscribers": ["TextCap"] }
 }
