@@ -32,7 +32,7 @@ const SYSTEM_NOTICES =
 /** The General page's rows, for the page and for Settings search (the old app's words). */
 export const GENERAL_ROWS = {
   name: { label: "Your name", description: "What Brigadier calls you", section: "Thread" },
-  chatLayout: { label: "Chat layout", description: "Centered with your messages in bubbles, or stacked across the panel", section: "Thread" },
+  chatLayout: GENERAL_WORDS.chatLayout,
   followUp: GENERAL_WORDS.followUp,
   notifyFinished: GENERAL_WORDS.notifyFinished,
   needsYou: GENERAL_WORDS.needsYou,

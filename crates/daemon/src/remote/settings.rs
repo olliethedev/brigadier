@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 /// The keys of `settings KEY VALUE` a phone may set: not what the last notice did (the Mac's own
-/// record), nor the thread's layout (the Mac's window), nor computer use (`computer on|off`).
+/// record), nor computer use (`computer on|off`). The thread's layout uses its paired save below.
 const KEYS: [&str; 17] = [
     "follow_up",
     "default_level",
@@ -212,6 +212,10 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
             }
             write()
         }
+        // Save both layout keys together, as the desktop does [phone-polish D130, D131].
+        ("settings", 3) if a(1)? == "chat-layout" => matches!(a(2)?, "bubbles" | "stacked")
+            .then(write)
+            .ok_or(REFUSED)?,
         ("settings", 3) => {
             let (key, value) = (a(1)?, a(2)?);
             let choices = brigadier::setting_choices(key).ok_or(REFUSED)?;

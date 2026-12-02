@@ -1,13 +1,9 @@
+import { CHAT_LAYOUTS, type Settings } from "../../../shared/settings";
 import { cx } from "../components/cx";
 import { Segment, SegmentedRoot } from "../components/segmented";
 
 /** The thread's two layouts: centered with your messages as bubbles, or full width and stacked [D914, D915]. */
-type ChatLayout = "bubbles" | "stacked";
-
-const CHOICES: { mode: ChatLayout; label: string }[] = [
-  { mode: "bubbles", label: "Bubbles" },
-  { mode: "stacked", label: "Stacked" },
-];
+type ChatLayout = Settings["message_layout"];
 
 /** A tiny thread: centered with your message as a bubble on the right, or across the panel with it as a full-width block. */
 function ChatLayoutPicture({ mode }: { mode: ChatLayout }) {
@@ -29,13 +25,13 @@ function ChatLayoutPicture({ mode }: { mode: ChatLayout }) {
 export function ChatLayoutChoice({ label, value, onChange }: { label: string; value: ChatLayout; onChange: (mode: ChatLayout) => void }) {
   return (
     <SegmentedRoot aria-label={label} value={[value]} onValueChange={([next]) => onChange((next ?? value) as ChatLayout)} className="flex gap-3">
-      {CHOICES.map((choice) => (
+      {CHAT_LAYOUTS.map((choice) => (
         <Segment
-          key={choice.mode}
-          value={choice.mode}
+          key={choice.value}
+          value={choice.value}
           className="group flex cursor-pointer flex-col items-center gap-1.5 rounded-settings p-1 text-xs text-row-foreground transition-colors outline-none hover:text-foreground data-pressed:text-foreground"
         >
-          <ChatLayoutPicture mode={choice.mode} />
+          <ChatLayoutPicture mode={choice.value} />
           <span className="font-medium">{choice.label}</span>
         </Segment>
       ))}
