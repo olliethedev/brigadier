@@ -67,7 +67,7 @@ export function Rewind({ id, cid, text, draft, lost: was, onClose }: { id: strin
         going.current = false;
         // A try after a lost one stays unknown when refused ("queued" comes before Rust looks for it done): only an
         // answer that it went settles it.
-        const unknown = lost !== null || reply.error === "closed" || reply.error === "disconnected";
+        const unknown = lost !== null || ["closed", "disconnected", "uncertain", "unfinished"].includes(reply.error);
         setLost(unknown ? restore : null);
         keepLost(op, unknown ? { mac, id, cid, op, restore, text, draft } : null);
         if (!unknown) setTries((n) => n + 1);
@@ -82,14 +82,14 @@ export function Rewind({ id, cid, text, draft, lost: was, onClose }: { id: strin
     });
   };
   // Rewound: what came of it stays here, with Redo file changes after an undo (the desktop's toast).
-  const [done, setDone] = useState<{ words: string; redo: boolean } | null>(null);
+  const [done, setDone] = useState<{ words: string; redo: boolean; retry?: boolean } | null>(null);
   if (done) {
     // Redo file changes, one deep [D1196, D1246]: what came back, and what stayed as edited since.
     const redo = () => {
       setDone({ words: W.puttingBack, redo: false });
-      void run(["rewind", id, cid, "--op", op, "--undo"]).then((reply) => setDone({ words: redoneWords(reply), redo: false }));
+      void run(["rewind", id, cid, "--op", op, "--undo"]).then((reply) => setDone({ words: redoneWords(reply), redo: !reply.ok, retry: !reply.ok }));
     };
-    return <Sheet title={done.words} onClose={onClose} footer={done.redo ? <DialogButton title={W.redo} variant="secondary" size="lg" onPress={redo} /> : undefined} />;
+    return <Sheet title={done.words} onClose={onClose} footer={done.redo ? <DialogButton title={done.retry ? "Try again" : W.redo} variant="secondary" size="lg" onPress={redo} /> : undefined} />;
   }
   const { paths = [], hand = [], leftOut = [], nested = [], stale = [] } = preview ?? {};
   const chosen = lost ?? restore;
@@ -106,7 +106,7 @@ export function Rewind({ id, cid, text, draft, lost: was, onClose }: { id: strin
       footer={
         <>
           <DialogButton title="Cancel" variant="secondary" size="lg" disabled={busy} onPress={onClose} />
-          {lost !== null ? <DialogButton title="Try again" size="lg" busy={busy} onPress={() => go(lost)} /> : <DialogButton title={W.confirm} size="lg" busy={busy || (!preview && !error)} disabled={!preview || preview.error !== undefined} onPress={() => go(restore)} />}
+          {lost !== null ? <DialogButton title="Try again" size="lg" busy={busy} onPress={() => go(lost)} /> : !preview && error ? <DialogButton title="Try again" size="lg" onPress={() => { setError(null); setTries((n) => n + 1); }} /> : <DialogButton title={error ? "Try again" : W.confirm} size="lg" busy={busy || (!preview && !error)} disabled={!preview || preview.error !== undefined} onPress={() => go(restore)} />}
         </>
       }
     >
