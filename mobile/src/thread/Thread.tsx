@@ -26,6 +26,22 @@ export function Thread({ navigation, route }: NativeStackScreenProps<Screens, "t
   useEffect(() => navigation.addListener("focus", () => openThread(id, mac ?? macNow())), [id]);
   const now = useSyncExternalStore(thread.subscribe, thread.get);
   const open = now?.id === id ? now : null;
+  // iOS's band under the bar goes once the rows' list is there (and again when it's remade flat or inverted): react-native-
+  // screens hides a screen's edge effects only on the scroll view it finds when they change [D52 D91].
+  const flat = useReduceTransparency();
+  const listed = Boolean(open?.session);
+  useEffect(() => {
+    if (!listed) return;
+    let frame = 0;
+    const edgeless = () => {
+      navigation.setOptions({ scrollEdgeEffects: undefined });
+      frame = requestAnimationFrame(() => navigation.setOptions({ scrollEdgeEffects: { top: "hidden", bottom: "hidden" } }));
+    };
+    edgeless();
+    // Pushed, the list isn't the one it finds until the slide is over.
+    const off = navigation.addListener("transitionEnd", edgeless);
+    return () => (off(), cancelAnimationFrame(frame));
+  }, [listed, flat]);
   useSeen(open?.status === "missing" ? undefined : open?.id);
   const [inset, setInset] = useState(0);
   const lift = useLift();
@@ -37,7 +53,7 @@ export function Thread({ navigation, route }: NativeStackScreenProps<Screens, "t
   const problem = open.status === "missing" ? `This session is no longer on your computer.` : open.status === "error" ? "Couldn't open this session." : null;
   if (!open.session) return <Centered><Text style={styles.muted}>{problem}</Text></Centered>;
   return (
-    <View style={styles.page}>
+    <View style={styles.fill}>
       {/* Its rows as last seen stay under the reason they're no longer live. */}
       {problem && <Text style={[styles.muted, styles.banner, { paddingTop: head }]}>{problem}</Text>}
       <Rows session={open.session} inset={inset} head={problem ? 0 : head} />
@@ -189,7 +205,7 @@ export function Rows({ session, onOlder = older, inset = 0, head = 0 }: { sessio
   const newest = () => list.current?.scrollToOffset({ offset: flat ? Math.max(0, height.current - view.current) : 0, animated: true });
   return (
     // The rows ride the keyboard on the composer's own track, frame by frame, so the newest stays just over it [D48 D64].
-    <KeyboardStickyView offset={{ opened: lift }} style={styles.page}>
+    <KeyboardStickyView offset={{ opened: lift }} style={styles.fill}>
       <FlatList
         // Remade when the setting changes: an offset of one list is the other end of the other.
         key={flat ? "flat" : "inverted"}
@@ -266,6 +282,8 @@ function Centered({ children }: { children: React.ReactNode }) {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.background },
+  // A wrapper with no colour of its own, so Fabric flattens it and the list stays the screen's first native view [D91].
+  fill: { flex: 1 },
   float: { position: "absolute", left: 0, right: 0, bottom: 0 },
   jump: { position: "absolute", left: 0, right: 0, alignItems: "center" },
   round: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", overflow: "hidden" },

@@ -89,9 +89,9 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
           )}
         </Stack.Screen>
         <Stack.Screen name="thread" component={Thread} initialParams={open === "thread" ? { id: "s1", title: "Fix the failing login test" } : undefined} options={({ route, navigation }) => ({
-            // Edgeless, as Settings: the rows scroll on under the floating pills and off the top, no band [D52 D66 D77].
+            // Edgeless, as Settings: the rows scroll on under the floating pills and off the top, no band; the edge effects
+            // go once the rows are there (thread/Thread.tsx) [D52 D66 D77 D91].
             headerTransparent: true,
-            scrollEdgeEffects: { top: "hidden", bottom: "hidden" },
             title: route.params?.title ?? "",
             headerTitle: () => (route.params?.id ? <ChatTitle id={route.params.id} title={route.params.title} setOptions={navigation.setOptions} /> : null) })} listeners={{ beforeRemove: closeThread }} />
         <Stack.Screen name="start" options={{ title: "New chat", headerTransparent: true }} initialParams={open === "start" ? { project: "p1", name: "brigadier" } : undefined}>
