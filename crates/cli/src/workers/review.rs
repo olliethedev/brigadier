@@ -64,19 +64,14 @@ pub(crate) fn moves(l: &Link) -> bool {
     l.review["of"].is_null() && l.review["state"] != "sent"
 }
 
-/// After `--reviewing <id>` is reserved as `rid`: its worker is marked, so the switch never
-/// reviews it a second time; one already reviewed, or left unreviewed, is marked anew, so a mockup's
-/// Review follows the newest asked for. Only the switch's own review under way keeps its mark.
+/// After `--reviewing <id>` is reserved as `rid`: its worker is marked, so the switch never reviews
+/// it again and a mockup's Review follows the newest asked; the switch's own under way stays.
 pub(crate) fn marked(data: &Path, plan: &Plan, rid: &str) {
     let Some(of) = plan.mark["of"].as_str().filter(|o| *o != "session") else {
         return;
     };
-    let open = |r: &Value| {
-        !matches!(
-            r["state"].as_str(),
-            Some("glancing" | "running" | "sending" | "sent")
-        )
-    };
+    let busy = ["glancing", "running", "sending", "sent"];
+    let open = |r: &Value| !busy.contains(&r["state"].as_str().unwrap_or(""));
     if let Some(mut l) = link(data, of).filter(|l| open(&l.review) && plan.mark["switch"] != true) {
         l.review = json!({"state": "agent", "by": rid});
         let _ = save(data, of, &l);
