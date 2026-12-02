@@ -170,7 +170,7 @@ export function Git() {
         </Section>)}
         <Section title="Branches"><TextSetting label="Branch prefix" value={now.branch_prefix} error={git.failed.branch_prefix} onSave={(v) => git.set("branch_prefix", "Branch prefix", v, v)} /></Section>
         <Section><Row label="Omit AI co-authors" error={git.failed.omit_ai_coauthors}><Toggle label="Omit AI co-authors" on={now.omit_ai_coauthors} onChange={(v) => git.set("omit_ai_coauthors", "Omit AI co-authors", String(v), onOff(v))} /></Row></Section>
-      </> : null}
+      </> : retry ? null : <Skeleton words="Reading your computer's settings…" />}
       {sheet}{git.sheet}
     </Page>
   );
