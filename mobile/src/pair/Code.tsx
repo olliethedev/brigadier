@@ -14,7 +14,7 @@ export function Code({ onCode, onBack }: { onCode: (code: string) => void; onBac
   return (
     <Screen
       title={CONNECTION_WORDS.enterCode}
-      line="Type the 16 characters your Mac shows. Dashes and spaces don't matter."
+      line="Type the 16 characters your computer shows. Dashes and spaces don't matter."
       actions={
         <>
           <DialogButton title="Back" variant="secondary" size="lg" onPress={onBack} />

@@ -2,68 +2,45 @@
 // components/nav.tsx): Pinned projects, Projects by name, each folding its chats under it, then Chats, the sessions in
 // no project; rows by the user's last send, newest first, each with its one trailing mark [D30 D31 D63 D173]; and
 // Archived docked below the list (sessions/archived.tsx) [D198].
-import { useEffect, useLayoutEffect, useReducer, useState, useSyncExternalStore } from "react";
-import { Alert, Pressable, ScrollView, SectionList, StyleSheet, Text, View } from "react-native";
-import { useNavigation } from "@react-navigation/native";
-import { Button as UIButton, ContextMenu, Host, Menu, RNHostView, Section as UISection } from "@expo/ui/swift-ui";
-import { buttonStyle, controlSize } from "@expo/ui/swift-ui/modifiers";
-import { SymbolView } from "expo-symbols";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { Alert, Pressable, SectionList, Text, useWindowDimensions, View } from "react-native";
+import { StackActions, useNavigation } from "@react-navigation/native";
+import { Button as UIButton, Host, Image as UIImage, Menu, Section as UISection, Toggle } from "@expo/ui/swift-ui";
+import { accessibilityLabel, aspectRatio, buttonStyle, controlSize, frame, resizable } from "@expo/ui/swift-ui/modifiers";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { attentionOf, hueOf, type Hit, type Project, projectInitials, type Row, statusWords } from "../../../app/shared/rows";
-import { archivedOf, closed, deleteAsk, deleteFailed, deleting as underWay, laidOver } from "../../../app/shared/session/actions";
+import { attentionOf, type Hit, type Row } from "../../../app/shared/rows";
+import { archivedOf, deleteAsk, deleteFailed, deleting as underWay, laidOver } from "../../../app/shared/session/actions";
 import { store } from "../../../app/shared/store";
-import { CONNECTION_WORDS, newSessionIn, SIDEBAR_WORDS } from "../../../app/shared/words";
-import { Chat, SidebarSpinner } from "../../../app/ui/src/icons";
-import { Settings } from "../settings/Settings";
+import { CONNECTION_WORDS, plural, SIDEBAR_WORDS } from "../../../app/shared/words";
+import { ComposeEditSquare, Plus } from "../../../app/ui/src/icons";
+import { type At as SettingsAt } from "../settings/Settings";
+import { Folders } from "./Folders";
 import { Confirm } from "../act/Confirm";
-import { Spin } from "../compose/motion";
 import { linkOf, macNow } from "../link";
 import { computers, type Listed, type ListedProject, shown, useSessions } from "../mac/mac";
-import { color, fontWeight, radius, space, spacing, text, touch } from "../theme";
-import { actionsOf, deleting, leftWords, rowChoices, rowMenu } from "./actions";
-
-// The tiles' hues in theme.css's order, which is the desktop's TAGS (sidebar/row.tsx) [D283].
-const TILES = Object.keys(color).filter((name) => name.startsWith("tile") && name !== "tileInk").map((name) => color[name]!);
-
-/**
- * A project's badge, the desktop's ProjectBadge: an emoji picked in its settings, else its initials on its tile's hue,
- * picked or from its name; no project, the chat bubble its tab shows [D62 D214].
- * shortcut: no logo or picked image, which the desktop reads from the Mac's `/project-icon/`; initials stand in.
- */
-export function ProjectBadge({ project }: { project: Pick<Project, "name" | "icon"> | undefined }) {
-  if (!project) return <Chat className="size-icon-md" />;
-  const at = project.icon?.indexOf(":") ?? -1;
-  const [kind, value] = project.icon && at > 0 ? [project.icon.slice(0, at), project.icon.slice(at + 1)] : [];
-  if (kind === "emoji") return <View style={[st.badge, { backgroundColor: color.fill }]}><Text style={{ ...text.base, lineHeight: spacing.iconMd }}>{value}</Text></View>;
-  const hue = TILES[kind === "tag" ? Number(value) : hueOf(project.name, TILES.length)] ?? TILES[0];
-  return (
-    <View style={[st.badge, { backgroundColor: hue }]}>
-      <Text style={{ ...text.badge, color: color.tileInk }}>{projectInitials(project.name)}</Text>
-    </View>
-  );
-}
-
-/** A row's one trailing mark, the desktop's SidebarMark: a spinner while it runs, a small blue dot when it has news or needs you. */
-function SidebarMark({ mark, label }: { mark: Row["mark"]; label: string }) {
-  if (mark === "working")
-    return (
-      <View accessible accessibilityRole="progressbar" accessibilityLabel={label} style={st.slot}>
-        <Spin><SidebarSpinner className="size-icon-sm text-foreground" /></Spin>
-      </View>
-    );
-  if (mark === "needs" || mark === "amber" || mark === "unread")
-    return (
-      <View style={st.slot}>
-        <View accessible accessibilityRole="image" accessibilityLabel={label} style={st.dot} />
-      </View>
-    );
-  return null;
-}
+import { color, space, touch } from "../theme";
+import { actionsOf, archived as justArchived, archiveRows, askDelete, deleting, type Opens, projectChoices, undoArchive } from "./actions";
+import { Glass } from "../Glass";
+import { barIcon, DeskLabel } from "../desk";
+import { Connecting, Loader } from "../Loader";
+import { setView, view } from "./view";
+import { Fold, ProjectRow, SessionRow, st } from "./rows";
 
 type Line = { kind: "project"; project: ListedProject; open: boolean; dot: boolean } | { kind: "row"; row: Listed; indent: boolean; snippet?: string; badged?: boolean } | { kind: "empty"; words: string; indent: boolean; of: string };
 type Section = { key: string; title: string; open: boolean; data: Line[] };
 
 const byLastSend = (a: Row, b: Row) => b.sent - a.sent || b.id.localeCompare(a.id);
+const byActivity = (a: Row, b: Row) => b.updated - a.updated || b.id.localeCompare(a.id);
+
+/** What the list shows, picked in the drawer: every connected computer's sessions ("all") or one's [phone-polish D30]. */
+export const showing = store("all");
+/** The large heading's height: scrolled past it, the bar's title takes its words. */
+const HEADING = 36;
+/** Settings, open (at a page) or not: from the drawer, a project's menu, or a row's. */
+/** The list's large heading has scrolled under the bar: the bar's title says it instead [D55]. */
+export const headingUnder = store(false);
+
+export const settingsAsk = store<{ at?: SettingsAt } | null>(null);
 
 /**
  * The Mac's sessions, as the desktop's sidebar by projects. A tap on a section's title or a project folds it; each
@@ -71,11 +48,13 @@ const byLastSend = (a: Row, b: Row) => b.sent - a.sent || b.id.localeCompare(a.i
  * till Rust's row has it. A search, as the desktop's ⌘K, lists those whose title has the words, then
  * those whose messages do, Rust's best message under each (`search`).
  */
-export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Listed) => void; onSamples: () => void; onNew: (project: ListedProject) => void }) {
+export function Sessions({ heading, onOpen, onFork, onNew, onChat }: { heading: string; onOpen: (row: Listed) => void; onFork: (row: Listed) => void; onNew: (project: ListedProject) => void; onChat: () => void }) {
   // All the connected computers' sessions, or one computer's [phone-polish D24, D25].
-  const [pc, setPc] = useState("all");
+  const pc = useSyncExternalStore(showing.subscribe, showing.get);
+  const setPc = showing.set;
   const { rows: rust, projects, ready, pcs } = useSessions(pc);
-  // A computer whose stream ended leaves its tab: the list shows all again.
+  const tall = useWindowDimensions().height;
+  // A computer whose stream ended leaves the drawer: the list shows all again.
   useEffect(() => void (pc !== "all" && !pcs.some((each) => each.pk === pc) && setPc("all")), [pc, pcs]);
   // Rows of a computer no longer connected (shown till its next snapshot comes) are inert.
   const macOf = (row: Listed) => (pcs.some((each) => each.pk === row.mac) ? row.mac : undefined);
@@ -91,14 +70,48 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Listed) =
   const pending = new Map(pcs.flatMap((each) => [...actionsOf(each.pk).queues.get()]));
   const rows = laidOver(rust, pending)!;
   const asked = useSyncExternalStore(deleting.subscribe, deleting.get);
-  const words = asked && deleteAsk([asked.row], asked.running);
+  const words = asked && deleteAsk(asked.rows, asked.running);
   // What's folded, by the desktop's keys: "pinned", "projects", "none" and `project:<id>`.
   const [folded, setFolded] = useState<string[]>([]);
   const isOpen = (key: string) => !folded.includes(key);
   const toggle = (key: string) => (key === "archived" ? setDockOpen(!dockOpen) : setFolded(isOpen(key) ? [...folded, key] : folded.filter((each) => each !== key)));
   // The dock's fold, folded at first as the desktop's.
   const [dockOpen, setDockOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settings = useSyncExternalStore(settingsAsk.subscribe, settingsAsk.get);
+  // Settings is a page pushed on the stack, not a sheet [phone-polish D44].
+  useEffect(() => {
+    if (!settings) return;
+    settingsAsk.set(null);
+    navigation.dispatch(StackActions.push("settings", { at: settings.at }));
+  }, [settings]);
+  const setSettings = settingsAsk.set;
+  const [folders, setFolders] = useState(false);
+  // Select: the rows picked (`mac:id`), Archive for them all at the foot; null, not selecting [phone-polish D31].
+  const [picked, setPicked] = useState<Map<string, Listed> | null>(null);
+  const pick = (row: Listed) => {
+    const next = new Map(picked ?? []);
+    const key = `${row.mac}:${row.id}`;
+    if (next.has(key)) next.delete(key);
+    else next.set(key, row);
+    setPicked(next);
+  };
+  const undo = useSyncExternalStore(justArchived.subscribe, justArchived.get);
+  const archivePicked = async () => {
+    const rows = [...(picked?.values() ?? [])];
+    setPicked(null);
+    // Each computer's own, in turn: what is run goes to the one in front.
+    for (const mac of new Set(rows.map((row) => row.mac))) await archiveRows(rows.filter((row) => row.mac === mac), mac);
+  };
+  // Delete for them all: one confirm each computer, in turn, since each signs its own [phone-polish D41].
+  const deleteNext = useRef<Listed[]>([]);
+  const deletePicked = (rows = [...(picked?.values() ?? [])]) => {
+    setPicked(null);
+    const mac = rows[0]?.mac;
+    if (!mac) return;
+    deleteNext.current = rows.filter((row) => row.mac !== mac);
+    void askDelete(rows.filter((row) => row.mac === mac), mac);
+  };
+  const opensOf = (row: Listed): Opens => ({ fork: () => onFork(row), projectSettings: () => setSettings({ at: { page: "project", id: row.project! } }) });
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<{ q: string; hits: Hit[] }>({ q: "", hits: [] });
   const needle = query.trim();
@@ -118,28 +131,21 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Listed) =
   useLayoutEffect(() => {
     navigation.setOptions({
       headerSearchBarOptions: { placeholder: "Search sessions", autoCapitalize: "none", hideWhenScrolling: false, onChangeText: (e: { nativeEvent: { text: string } }) => setQuery(e.nativeEvent.text) },
-      unstable_headerRightItems: () => [
-        {
-          type: "menu",
-          label: "More",
-          icon: { type: "sfSymbol", name: "ellipsis" },
-          menu: {
-            items: [
-              { type: "action", label: "Settings", icon: { type: "sfSymbol", name: "gearshape" }, onPress: () => setSettingsOpen(true) },
-              ...(__DEV__ ? [{ type: "action" as const, label: "Samples", icon: { type: "sfSymbol" as const, name: "square.grid.2x2" as const }, onPress: onSamples }] : []),
-            ],
-          },
-        },
-      ],
     });
   }, [navigation]);
 
-  const live = rows.filter(shown).sort(byLastSend);
-  const archived = archivedOf(rows.filter((row) => !row.noteChat && !row.worker && !underWay(row)));
+  // The View menu's: the order, and the projects (and chats without one) not shown [phone-polish D33].
+  const v = useSyncExternalStore(view.subscribe, view.get);
+  const hidden = new Set(v.hidden);
   const projectOf = new Map(projects.map((project) => [`${project.mac}:${project.id}`, project]));
+  const inProject = (row: Listed) => Boolean(row.project && projectOf.has(`${row.mac}:${row.project}`));
+  const seen = (row: Listed) => (inProject(row) ? !hidden.has(`${row.mac}:${row.project}`) : !v.hideChats);
+  const live = rows.filter(shown).filter(seen).sort(v.sort === "updated" ? byActivity : byLastSend);
+  const archived = archivedOf(rows.filter((row) => !row.noteChat && !row.worker && !underWay(row)));
   const chatsIn = (project: ListedProject) => live.filter((row) => row.project === project.id && row.mac === project.mac);
-  const homeless = live.filter((row) => !row.project || !projectOf.has(`${row.mac}:${row.project}`));
-  const byName = [...projects].filter((p) => !p.removing || chatsIn(p).length > 0).sort((a, b) => a.name.localeCompare(b.name));
+  const homeless = live.filter((row) => !inProject(row));
+  const everyProject = [...projects].filter((p) => !p.removing || chatsIn(p).length > 0).sort((a, b) => a.name.localeCompare(b.name));
+  const byName = everyProject.filter((p) => !hidden.has(`${p.mac}:${p.id}`));
   const projectLines = (list: ListedProject[]) =>
     list.flatMap((project): Line[] => {
       const key = `project:${project.mac}:${project.id}`;
@@ -158,14 +164,56 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Listed) =
   const snippets = new Map((hits.q === needle ? hits.hits : []).map((hit) => [hit.id, hit.snippet]));
   const found = [...titled, ...searched.filter((row) => snippets.has(row.id) && !titled.includes(row))];
 
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      unstable_headerRightItems: () => [{ type: "button", label: "Settings", icon: barIcon("Settings"), onPress: () => settingsAsk.set({}) }],
+    });
+  }, [navigation]);
+  // The desktop's View menu as iOS's own, on the first section's row beside its +: organize, sort, and which projects
+  // show [phone-polish D33, D44].
+  const count = (key: string | null) => rows.filter((row) => shown(row) && (key === null ? !inProject(row) : `${row.mac}:${row.project}` === key)).length;
+  const viewMenu = (
+    <Host matchContents>
+      {/* The desktop's View, the size and grey of the header's words and chevron [D51 D58]. */}
+      <Menu label={<UIImage assetName="Desk/SettingsSlider" size={13} color={color.faintForeground} modifiers={[resizable(), aspectRatio({ contentMode: "fit" }), frame({ width: 13, height: 13 })]} />} modifiers={[accessibilityLabel("View")]}>
+        <UISection title="Organize">
+          <Toggle label="By projects" isOn={v.grouping === "projects"} onIsOnChange={() => setView({ grouping: "projects" })} />
+          <Toggle label="By sessions" isOn={v.grouping === "sessions"} onIsOnChange={() => setView({ grouping: "sessions" })} />
+        </UISection>
+        <UISection title="Sort by">
+          <Toggle label="Your last message" isOn={v.sort === "sent"} onIsOnChange={() => setView({ sort: "sent" })} />
+          <Toggle label="Last activity" isOn={v.sort === "updated"} onIsOnChange={() => setView({ sort: "updated" })} />
+        </UISection>
+        <Menu label={<DeskLabel title="Show" icon="Eye" />}>
+          {everyProject.map((p) => {
+            const key = `${p.mac}:${p.id}`;
+            const on = !v.hidden.includes(key);
+            return <Toggle key={key} label={`${p.name} · ${count(key)}`} isOn={on} onIsOnChange={() => setView({ hidden: on ? [...v.hidden, key] : v.hidden.filter((each) => each !== key) })} />;
+          })}
+          <Toggle label={`Chats without a project · ${count(null)}`} isOn={!v.hideChats} onIsOnChange={() => setView({ hideChats: !v.hideChats })} />
+          {v.hidden.length || v.hideChats ? <UIButton label="Show all" onPress={() => setView({ hidden: [], hideChats: false })} /> : null}
+        </Menu>
+      </Menu>
+    </Host>
+  );
+
   const sections: Section[] = needle
     ? found.length ? [{ key: "found", title: "Sessions", open: true, data: found.map((row): Line => ({ kind: "row", row, indent: false, snippet: snippets.get(row.id) })) }] : []
     : !ready && !rows.length
       ? []
       : [
-          ...(pinned.length ? [section("pinned", SIDEBAR_WORDS.pinned, projectLines(pinned))] : []),
-          ...(unpinned.length ? [section("projects", SIDEBAR_WORDS.projects, projectLines(unpinned))] : []),
-          section("none", SIDEBAR_WORDS.chats, homeless.length ? homeless.map((row): Line => ({ kind: "row", row, indent: false })) : [{ kind: "empty", words: SIDEBAR_WORDS.noChatsYet, indent: false, of: "none" }]),
+          ...(v.grouping === "sessions"
+            ? [
+                // By sessions, as the desktop's: Pinned sessions, then Recents, each with its project's badge.
+                ...(live.some((row) => row.pinned) ? [section("pinnedSessions", SIDEBAR_WORDS.pinned, live.filter((row) => row.pinned).sort((a, b) => b.pinned! - a.pinned!).map((row): Line => ({ kind: "row", row, indent: false, badged: true })))] : []),
+                section("recents", "Recents", live.some((row) => !row.pinned) ? live.filter((row) => !row.pinned).map((row): Line => ({ kind: "row", row, indent: false, badged: true })) : [{ kind: "empty", words: SIDEBAR_WORDS.noChatsYet, indent: false, of: "recents" }]),
+              ]
+            : [
+                ...(pinned.length ? [section("pinned", SIDEBAR_WORDS.pinned, projectLines(pinned))] : []),
+                // Always there, for its +: with no project yet, says so.
+                section("projects", SIDEBAR_WORDS.projects, byName.length ? projectLines(unpinned) : [{ kind: "empty", words: "No projects yet", indent: false, of: "projects" }]),
+                ...(v.hideChats ? [] : [section("none", SIDEBAR_WORDS.chats, homeless.length ? homeless.map((row): Line => ({ kind: "row", row, indent: false })) : [{ kind: "empty", words: SIDEBAR_WORDS.noChatsYet, indent: false, of: "none" }])]),
+              ]),
           // The desktop's Archived dock as the list's last section, folded at first: iOS keeps its search bar down there.
           ...(archived.length ? [{ key: "archived", title: `${SIDEBAR_WORDS.archived} · ${archived.length}`, open: dockOpen, data: dockOpen ? archived.map((row): Line => ({ kind: "row", row: row.lifecycle?.left ? { ...row, mark: "amber" } : row, indent: false, badged: true })) : [] }] : []),
         ];
@@ -175,53 +223,96 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Listed) =
       style={st.page}
       contentContainerStyle={st.list}
       contentInsetAdjustmentBehavior="automatic"
+      onScroll={({ nativeEvent: e }) => headingUnder.get() !== e.contentOffset.y + e.contentInset.top > HEADING && headingUnder.set(!headingUnder.get())}
+      scrollEventThrottle={16}
       sections={sections}
       keyExtractor={(line) => (line.kind === "project" ? `p:${line.project.mac}:${line.project.id}` : line.kind === "row" ? `${line.row.mac}:${line.row.id}` : `e:${line.of}`)}
       stickySectionHeadersEnabled={false}
       ItemSeparatorComponent={Hair}
       renderSectionHeader={({ section: { key, title, open } }) => (
-        <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ expanded: open }} disabled={key === "found"} onPress={() => toggle(key)} style={st.head}>
-          <Text style={st.sectionTitle} numberOfLines={1}>{title}</Text>
-          {key !== "found" && <Fold open={open} />}
-        </Pressable>
+        <View style={st.headRow}>
+          <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ expanded: open }} disabled={key === "found"} onPress={() => toggle(key)} style={st.head}>
+            <Text style={st.sectionTitle} numberOfLines={1}>{title}</Text>
+            {key !== "found" && <Fold open={open} />}
+          </Pressable>
+          {key === (v.grouping === "projects" ? "projects" : sections[0]?.key) && viewMenu}
+          {(key === "projects" || key === "none") && pcs.length > 0 && (
+            <Pressable accessibilityRole="button" accessibilityLabel={key === "projects" ? "Add project" : "New chat"} hitSlop={(touch - space(5)) / 2} onPress={key === "projects" ? () => setFolders(true) : onChat} style={({ pressed }) => [st.action, pressed && st.pressed]}>
+              {key === "projects" ? <Plus width={18} height={18} color={color.mutedForeground} /> : <ComposeEditSquare width={17} height={17} color={color.mutedForeground} />}
+            </Pressable>
+          )}
+        </View>
       )}
       ListHeaderComponent={
         <>
-          {/* shortcut: plain words for All and each computer; the redesign draws them as its capsule tabs. */}
-          {pcs.length > 1 && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.tabs}>
-              {[{ pk: "all", name: "All" }, ...pcs].map((each) => (
-                <Pressable key={each.pk} accessibilityRole="tab" accessibilityState={{ selected: pc === each.pk }} onPress={() => setPc(each.pk)} hitSlop={8}>
-                  <Text style={[st.faint, pc === each.pk && { color: color.foreground }]}>{each.name}</Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-          )}
+          <Text accessibilityRole="header" style={st.heading} numberOfLines={1}>{heading}</Text>
           {/* Rows of a lost stream stay but are inert: say why, under the title. */}
-          {!ready && rows.length ? <Text style={st.offline}>{CONNECTION_WORDS.connecting}</Text> : null}
+          {!ready && rows.length ? <View style={st.offline}><Connecting words={CONNECTION_WORDS.connecting} /></View> : null}
         </>
       }
       renderItem={({ item }) =>
         item.kind === "project" ? (
-          <ProjectRow project={item.project} open={item.open} dot={item.dot} onToggle={() => toggle(`project:${item.project.mac}:${item.project.id}`)} onNew={() => onNew(item.project)} />
+          <ProjectRow project={item.project} open={item.open} dot={item.dot} onToggle={() => toggle(`project:${item.project.mac}:${item.project.id}`)} onNew={() => onNew(item.project)} menu={connected.includes(item.project.mac) ? projectChoices(item.project, chatsIn(item.project), item.project.mac, { chat: () => onNew(item.project), settings: () => setSettings({ at: { page: "project", id: item.project.id } }) }) : undefined} />
         ) : item.kind === "row" ? (
-          <SessionRow row={item.row} indent={item.indent} badged={item.badged} project={item.row.project ? projectOf.get(`${item.row.mac}:${item.row.project}`) : undefined} mac={macOf(item.row)} snippet={item.snippet} onOpen={onOpen} />
+          <SessionRow
+            row={item.row}
+            indent={item.indent}
+            badged={item.badged}
+            project={item.row.project ? projectOf.get(`${item.row.mac}:${item.row.project}`) : undefined}
+            computer={pcs.length > 1 ? pcs.find((each) => each.pk === item.row.mac)?.name : undefined}
+            mac={macOf(item.row)}
+            snippet={item.snippet}
+            onOpen={onOpen}
+            opens={opensOf(item.row)}
+            picking={picked ? { on: picked.has(`${item.row.mac}:${item.row.id}`), toggle: () => pick(item.row) } : undefined}
+            onSelect={() => setPicked(new Map([[`${item.row.mac}:${item.row.id}`, item.row]]))}
+          />
         ) : (
           <Text style={[st.empty, item.indent && st.indent, !item.indent && { color: color.quietForeground }]}>{item.words}</Text>
         )
       }
-      ListEmptyComponent={<Text style={st.empty}>{needle ? `No sessions match “${needle}”` : CONNECTION_WORDS.connecting}</Text>}
+      // Nothing to show yet: the loader fills where the rows will come, as the launch screen left it.
+      ListEmptyComponent={needle ? <Text style={st.empty}>{`No sessions match “${needle}”`}</Text> : <View style={{ height: tall * 0.6 }}><Loader words={CONNECTION_WORDS.connecting} /></View>}
       // Room for the floating New chat.
       ListFooterComponent={<View style={{ height: 96 }} />}
     />
-    {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
+    {folders && <Folders onClose={() => setFolders(false)} />}
     {/* New chat floats over the list, as iOS's own apps put their main action; its menu lists the projects. */}
-    {byName.length > 0 && !needle && (
+    {picked ? (
+      // Selecting: Done, how many, and Archive for them all, where New chat floats.
+      <SafeAreaView edges={["bottom"]} pointerEvents="box-none" style={st.bottomBar}>
+        <Glass style={st.bar}>
+          <Pressable accessibilityRole="button" onPress={() => setPicked(null)} hitSlop={8}>
+            <Text style={st.barAction}>Done</Text>
+          </Pressable>
+          <Text style={st.barText}>{picked.size ? `${plural(picked.size, "session", "sessions")} selected` : "Select sessions"}</Text>
+          <View style={st.barEnd}>
+            <Pressable accessibilityRole="button" accessibilityState={{ disabled: !picked.size }} disabled={!picked.size} onPress={() => deletePicked()} hitSlop={8}>
+              <Text style={[st.barAction, { color: color.destructive }, !picked.size && { color: color.faintForeground }]}>Delete</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityState={{ disabled: !picked.size }} disabled={!picked.size} onPress={() => void archivePicked()} hitSlop={8}>
+              <Text style={[st.barAction, !picked.size && { color: color.faintForeground }]}>Archive</Text>
+            </Pressable>
+          </View>
+        </Glass>
+      </SafeAreaView>
+    ) : undo ? (
+      // Just archived: Undo a few seconds, as the desktop's toast.
+      <SafeAreaView edges={["bottom"]} pointerEvents="box-none" style={st.bottomBar}>
+        <Glass style={st.bar}>
+          <Text style={[st.barText, { textAlign: "left" }]} numberOfLines={1}>{undo.rows.length === 1 ? `Archived “${undo.rows[0]!.title || SIDEBAR_WORDS.untitled}”` : `Archived ${plural(undo.rows.length, "session", "sessions")}`}</Text>
+          <Pressable accessibilityRole="button" onPress={undoArchive} hitSlop={8}>
+            <Text style={st.barAction}>Undo</Text>
+          </Pressable>
+        </Glass>
+      </SafeAreaView>
+    ) : byName.length > 0 && !needle && (
       <SafeAreaView edges={["bottom"]} pointerEvents="box-none" style={st.float}>
         <Host matchContents>
-          <Menu label="New chat" systemImage="square.and.pencil" modifiers={[buttonStyle("glass"), controlSize("large")]}>
-            {byName.map((project) => <UIButton key={`${project.mac}:${project.id}`} label={project.name} onPress={() => onNew(project)} />)}
-          </Menu>
+          {/* The new-chat page, in the project last worked in; another, or none, is picked there [D47]. */}
+          <UIButton onPress={() => onNew(lastProject(rows, byName) ?? byName[0]!)} modifiers={[buttonStyle("glass"), controlSize("large")]}>
+            <DeskLabel title="New chat" icon="ComposeEditSquare" />
+          </UIButton>
         </Host>
       </SafeAreaView>
     )}
@@ -231,11 +322,15 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Listed) =
         title={words.title}
         body={words.description}
         confirm={words.confirm}
-        shown={asked.row.folder ?? asked.row.title ?? SIDEBAR_WORDS.untitled}
-        args={["delete", asked.row.id, "--branch", "keep"]}
-        onDone={(reply) => {
+        destructive
+        shown={asked.rows.length === 1 ? (asked.rows[0]!.folder ?? asked.rows[0]!.title ?? SIDEBAR_WORDS.untitled) : asked.rows.map((row) => row.title || SIDEBAR_WORDS.untitled).join(", ")}
+        args={asked.rows.map((row) => ["delete", row.id, "--branch", "keep"])}
+        onDone={(reply, at = 0) => {
           deleting.set(null);
-          if (reply && !reply.ok) Alert.alert(deleteFailed(asked.row, reply));
+          if (reply && !reply.ok) return Alert.alert(deleteFailed(asked.rows[at]!, reply));
+          // Cancelled, the other computers' are left too.
+          if (reply) deletePicked(deleteNext.current);
+          else deleteNext.current = [];
         }}
       />
     )}
@@ -246,110 +341,8 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Listed) =
 // Rows a hair apart, as the desktop's NavList.
 const Hair = () => <View style={{ height: 1 }} />;
 
-/** A project's row, the desktop's ProjectRow: its badge, its name, a dot while folded over a session that needs you, and its New session. */
-function ProjectRow({ project, open, dot, onToggle, onNew }: { project: Project; open: boolean; dot: boolean; onToggle: () => void; onNew: () => void }) {
-  return (
-    <View>
-      <Pressable accessibilityRole="button" accessibilityLabel={project.name} accessibilityState={{ expanded: open }} onPress={onToggle} style={({ pressed }) => [st.row, st.indent, st.projectRow, pressed && st.pressed]}>
-        <Text style={st.title} numberOfLines={1}>{project.name}</Text>
-        <Fold open={open} />
-        <View style={{ flex: 1 }} />
-        {dot && <SidebarMark mark="unread" label={SIDEBAR_WORDS.attention} />}
-      </Pressable>
-      {/* On the desktop it shows on hover; a phone has none, so it stays: beside the fold, so VoiceOver reaches it. */}
-      <View style={st.projectAction}>
-        <Pressable accessibilityRole="button" accessibilityLabel={newSessionIn(project.name)} onPress={onNew} hitSlop={(touch - space(5)) / 2} style={({ pressed }) => [st.action, pressed && st.pressed]}>
-          <SymbolView name="square.and.pencil" size={18} tintColor={color.mutedForeground} />
-        </Pressable>
-      </View>
-      <View pointerEvents="none" style={st.badgeAt}>
-        <ProjectBadge project={project} />
-      </View>
-    </View>
-  );
-}
-
-/**
- * A session on one line, the desktop's SessionRowItem: with `badged` (the dock's) its project's badge first; its title and
- * its mark; under its project, at the name's x. A search's hit has its message under the title. `mac`, the Mac its list
- * came from; none, a stale list's, it is inert.
- */
-function SessionRow({ row, badged, project, indent, snippet, mac, onOpen }: { row: Listed; badged?: boolean; project?: Project; indent: boolean; snippet?: string; mac?: string; onOpen: (row: Listed) => void }) {
-  const onPress = mac === undefined ? undefined : () => onOpen(row);
-  // VoiceOver's Actions opens them from the bottom: iOS's context menu is the RN row's host's, out of VoiceOver's reach.
-  const onActions = mac === undefined ? undefined : () => rowMenu(row, mac);
-  const title = row.title || SIDEBAR_WORDS.untitled;
-  const words = statusWords(row);
-  const line = (
-    <Pressable accessibilityRole="button" accessibilityLabel={[title, words].filter(Boolean).join(", ")} accessibilityHint={onActions && "Hold for its actions"} accessibilityActions={onActions && [{ name: "longpress", label: "Actions" }]} onAccessibilityAction={onActions} onPress={onPress} style={({ pressed }) => [st.row, indent && st.indent, pressed && st.pressed]}>
-      {badged && <ProjectBadge project={project} />}
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={[st.chatTitle, row.archived ? { color: color.markerForeground } : null]} numberOfLines={1}>{title}</Text>
-        {snippet || words ? <Text style={st.snippet} numberOfLines={1}>{snippet ?? words}</Text> : null}
-      </View>
-      <View style={!closed(row) && { marginRight: space(0.5) }}>
-        <SidebarMark mark={row.mark} label={words ?? ""} />
-      </View>
-    </Pressable>
-  );
-  if (mac === undefined) return line;
-  const items = rowChoices(row, mac).map((each) => <UIButton key={each.label} label={each.label} systemImage={each.icon} role={each.label === "Delete" ? "destructive" : "default"} onPress={each.run} />);
-  const left = leftWords(row);
-  // Held, iOS's own context menu lifts the row over its actions.
-  return (
-    <Host matchContents={{ vertical: true }}>
-      <ContextMenu>
-        <ContextMenu.Items>{left ? <UISection title={left}>{items}</UISection> : items}</ContextMenu.Items>
-        <ContextMenu.Trigger>
-          <RNHostView matchContents={{ vertical: true }}>{line}</RNHostView>
-        </ContextMenu.Trigger>
-      </ContextMenu>
-    </Host>
-  );
-}
-
-/** A fold's chevron: right while folded, down while open. */
-const Fold = ({ open }: { open: boolean }) => <SymbolView name={open ? "chevron.down" : "chevron.right"} size={13} weight="semibold" tintColor={color.faintForeground} />;
-
-const st = StyleSheet.create({
-  page: { flex: 1, backgroundColor: "#000" },
-  list: { paddingHorizontal: space(2), paddingBottom: space(2) },
-  float: { position: "absolute", right: 16, bottom: 64 },
-  // The desktop's sidebar search field (pull-requests/nav.tsx, settings/shell.tsx).
-  searchBox: { paddingTop: space(2) },
-  search: { flexDirection: "row", alignItems: "center", gap: space(2), height: spacing.navSearch, paddingHorizontal: space(3), borderRadius: radius.capsule, borderWidth: 1, borderColor: color.fillActive, backgroundColor: color.fill },
-  searchText: { ...text.sm, color: color.foreground, flex: 1, padding: 0 },
-  // NavSection's title row, a section's gap (gap-4) over it.
-  head: { flexDirection: "row", alignItems: "center", gap: space(1), minHeight: spacing.sectionTitle, marginTop: space(4), marginBottom: space(1), paddingLeft: space(2), paddingRight: space(1.5) },
-  sectionTitle: { fontSize: 15, fontWeight: "600", color: color.mutedForeground, flexShrink: 1 },
-  // NavRow: r10, ps-2 pe-1.5, gap-2; as tall as a finger needs, where the desktop's is 30.
-  row: { flexDirection: "row", alignItems: "center", gap: space(3), minHeight: 52, borderRadius: 14, paddingLeft: space(2), paddingRight: space(1.5) },
-  indent: { paddingLeft: space(8) },
-  // The project row leaves its New session room at its end; the button sits over it, a sibling.
-  projectRow: { paddingRight: space(1.5) + space(5.25) + space(2) },
-  projectAction: { position: "absolute", top: 0, bottom: 0, right: space(1.5), justifyContent: "center" },
-  pressed: { backgroundColor: color.fill },
-  title: { fontSize: 17, fontWeight: "600", color: color.foreground, flexShrink: 1 },
-  chatTitle: { fontSize: 17, color: color.foreground },
-  snippet: { fontSize: 13, color: color.mutedForeground, marginTop: 2 },
-  slot: { width: space(5.25), height: space(5), alignItems: "center", justifyContent: "center" },
-  dot: { width: space(1.5), height: space(1.5), borderRadius: radius.capsule, backgroundColor: color.link },
-  // RowAction: 21×20, its 14 glyph.
-  action: { width: space(5.25), height: space(5), borderRadius: radius.xs, alignItems: "center", justifyContent: "center" },
-  badge: { width: spacing.iconMd, height: spacing.iconMd, borderRadius: radius.badge, overflow: "hidden", alignItems: "center", justifyContent: "center" },
-  // Over the room the row leaves it, 5 in, as RowAction's 22 square there.
-  badgeAt: { position: "absolute", top: 0, bottom: 0, left: space(1.25), width: space(5.5), alignItems: "center", justifyContent: "center" },
-  offline: { fontSize: 13, color: color.mutedForeground, textAlign: "center", paddingVertical: space(2) },
-  empty: { ...text.sm, color: color.faintForeground, minHeight: spacing.navRow, paddingHorizontal: space(2), lineHeight: spacing.navRow },
-  footer: { padding: space(5), alignItems: "center", gap: space(4) },
-  settings: { flexDirection: "row", alignItems: "center", gap: space(2), minHeight: 44 },
-  settingsText: { ...text.label, color: color.quietForeground },
-  // The dock: px-2 pt-1 pb-2, at most 2/5 of the list's height; its title row has no section gap over it; rows 4 apart.
-  dock: { maxHeight: "40%", backgroundColor: "#000", paddingHorizontal: space(2), paddingTop: space(1), paddingBottom: space(2) },
-  dockHead: { marginTop: 0 },
-  dockList: { gap: space(1) },
-  // ArchivedActions' count: text-xs, faint, tabular, me-1.
-  count: { ...text.xs, color: color.faintForeground, fontVariant: ["tabular-nums"], marginLeft: "auto", marginRight: space(1) },
-  faint: { ...text.sm, color: color.faintForeground },
-  tabs: { gap: space(4), paddingHorizontal: space(2), paddingBottom: space(2) },
-});
+/** The project of the session last written to, as the desktop's Home opens in the project last used. */
+const lastProject = (rows: readonly Listed[], projects: readonly ListedProject[]) => {
+  const last = rows.filter((row) => row.project && !row.archived).sort((a, b) => b.sent - a.sent)[0];
+  return last && projects.find((each) => each.id === last.project && each.mac === last.mac);
+};

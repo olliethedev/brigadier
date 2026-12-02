@@ -1,6 +1,7 @@
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
 import { AppState, Linking } from "react-native";
+import { KeyboardProvider } from "react-native-keyboard-controller";
 import { REACH_WORDS } from "../app/shared/away";
 import { CONNECTION_WORDS } from "../app/shared/words";
 import { CheckCircle } from "../app/ui/src/icons";
@@ -11,12 +12,14 @@ import { MacScreens } from "./src/mac/MacScreens";
 import { composerSample, loadComposerSample, loadSample, loadSheets, SHEETS } from "./src/mac/sample";
 import { Confirm } from "./src/act/Confirm";
 import { FULL_ACCESS } from "./src/powers/Level";
-import { Macs, type Status } from "./src/macs/Macs";
+import type { Status } from "./src/macs/Macs";
+import { Loader } from "./src/Loader";
+import { Lock } from "./src/Lock";
 import { Notice, PROBLEMS } from "./src/Notice";
 import { Code } from "./src/pair/Code";
 import { Connect } from "./src/pair/Connect";
 import { Finishing } from "./src/pair/Finishing";
-import { cancelPairing, hello, isMac, pair, readQr, signIn, type Offer, type Problem } from "./src/pair/pair";
+import { cancelPairing, hello, pair, readQr, signIn, type Offer, type Problem } from "./src/pair/pair";
 import { Scan } from "./src/pair/Scan";
 
 /** Tailscale's 100.64/10, as "ip:port". */
@@ -38,15 +41,14 @@ type How = "open" | "launch" | "again" | "quiet";
 type Per = { busy: boolean; again: boolean; woke: boolean; reaching: number };
 
 type At =
-  | { at: "connect" | "scan" | "code" | "macs" }
+  | { at: "loading" | "connect" | "scan" | "code" }
   | { at: "finishing"; check?: string }
   | { at: "connected"; mac: Mac }
   | { at: "mac"; mac: Mac }
   | { at: "notice"; problem: Problem; retry?: () => void };
 
 // `-screen <name>` opens one screen with sample data and no network, for simulator screenshots.
-// `samples:<file>` is the Samples screen with that one sample file, for side-by-side pictures.
-const sample = Link.screen?.startsWith("samples:") ? "samples" : Link.screen;
+const sample = Link.screen;
 const SAMPLE_MAC: Mac = { pk: "sample", name: "MacBook Pro", device: "", addresses: [] };
 /** `-screen power-full`: Full access's confirm over the sample thread (`-screen powers`), with sample args. */
 const POWER_SHEETS: Record<string, { title: string; body?: string; shown: string; args: string[] }> = {
@@ -60,20 +62,21 @@ function sampleAt(): At {
     loadComposerSample(composerSample);
     return { at: "mac", mac: SAMPLE_MAC };
   }
-  if (sample === "sessions" || sample === "thread" || sample === "samples" || sample === "markdown" || powers || SHEETS.includes(sample!)) {
+  if (sample === "sessions" || sample === "thread" || sample === "markdown" || powers || SHEETS.includes(sample!)) {
     loadSample(powers, sample === "markdown");
     if (SHEETS.includes(sample!)) loadSheets(sample!);
     return { at: "mac", mac: SAMPLE_MAC };
   }
   if (sample?.startsWith("notice-")) return { at: "notice", problem: sample.slice(7) as Problem };
-  if (sample === "scan" || sample === "code" || sample === "macs") return { at: sample };
+  if (sample === "scan" || sample === "code") return { at: sample };
+  if (sample === "loading") return { at: "loading" };
   return { at: "connect" };
 }
 
 export default function App() {
   const [macs, setMacsState] = useState<Mac[] | null>(sample ? [SAMPLE_MAC] : null);
   const [status, setStatus] = useState<Record<string, Status>>(sample ? { sample: "connected" } : {});
-  const [at, setAt] = useState<At>(sample ? sampleAt() : { at: "connect" });
+  const [at, setAt] = useState<At>(sample ? sampleAt() : { at: "loading" });
   // The paired computers, every one kept linked, and what shows and how each stands: for the listeners set up once.
   const kept = useRef<Mac[]>([]);
   const setMacs = (list: Mac[]) => {
@@ -84,14 +87,18 @@ export default function App() {
   atNow.current = at;
   const statusNow = useRef(status);
   statusNow.current = status;
-  const home = (list = macs): At => ({ at: list?.length ? "macs" : "connect" });
+  // Paired, the list, whatever it has (a connected computer's first); else pairing [phone-polish D39].
+  const home = (list = macs): At => {
+    const mac = list?.find((each) => statusNow.current[each.pk] === "connected") ?? list?.[0];
+    return mac ? { at: "mac", mac } : { at: "connect" };
+  };
   // Each pairing attempt's number; Cancel moves it on, so the cancelled attempt's result is dropped.
   const attempt = useRef(0);
   // The sign-ins on opening run once; later ones are the user's Try again, or a network change.
   const opened = useRef(false);
   // Whether a computer or the list is shown, and whether the app went to the background.
   const now = useRef({ shown: false, away: false });
-  now.current.shown = at.at === "mac" || at.at === "macs";
+  now.current.shown = at.at === "mac";
   const per = useRef(new Map<string, Per>());
   // The computer the user last chose to open: only its sign-in, once in, shows it.
   const chosen = useRef("");
@@ -114,12 +121,12 @@ export default function App() {
     // The app came back while a sign-in it didn't start ran: a failure there gets the one try of its own.
     if (r !== "ok" && r !== "cancelled" && p.woke && now.current.shown) return again(mac);
     setStatus((s) => ({ ...s, [mac.pk]: r === "ok" ? "connected" : r }));
-    if (r !== "ok") {
-      const others = Object.entries(statusNow.current).some(([pk, s]) => pk !== mac.pk && s === "connected");
-      return void (how === "again" && now.current.shown && !others && setAt({ at: "macs" }));
-    }
+    // Not reached: the list stays, the drawer says so and offers Try again.
+    if (r !== "ok") return;
     start(mac.pk, mac.name);
-    if ((how === "open" && chosen.current === mac.pk) || (how === "launch" && atNow.current.at === "macs")) {
+    // On opening, the first computer in shows; one picked in the drawer shows once it is in.
+    const first = !Object.entries(statusNow.current).some(([pk, s]) => pk !== mac.pk && s === "connected");
+    if ((how === "open" && chosen.current === mac.pk) || (how === "launch" && first)) {
       focus(mac.pk);
       setAt({ at: "mac", mac });
     }
@@ -270,12 +277,34 @@ export default function App() {
     for (const mac of macs) void reach(mac, "launch");
   }, [macs, link]);
 
+  /** Opens computer `mac`, signing in to it first when it isn't. */
+  function connect(mac: Mac) {
+    chosen.current = mac.pk;
+    if (status[mac.pk] !== "connected") return void reach(mac, "open");
+    focus(mac.pk);
+    setAt({ at: "mac", mac });
+  }
+
+  /** Forgets computer `mac`: the list stays, on another computer; with none left, pairing. */
+  async function forget(mac: Mac) {
+    // A sign-in to it still running stops, and its stream closes.
+    Object.assign(of(mac.pk), { reaching: of(mac.pk).reaching + 1, busy: false, woke: false });
+    linkOf(mac.pk).close();
+    await Link.forget(mac.pk);
+    const list = await Link.macs();
+    setMacs(list);
+    setStatus(({ [mac.pk]: _, ...rest }) => rest);
+    const next = home(list);
+    if (next.at === "mac" && statusNow.current[next.mac.pk] === "connected") focus(next.mac.pk);
+    setAt(next);
+  }
+
   return (
-    <>
+    <KeyboardProvider>
       <StatusBar style="light" />
       {at.at === "connect" && (
         <Connect
-          onBack={macs?.length ? () => setAt({ at: "macs" }) : undefined}
+          onBack={macs?.length ? () => setAt(home()) : undefined}
           onScan={() => {
             // Asks for the local network now, while the camera is being aimed, not when the code is read.
             if (!sample) void Link.browse(1000);
@@ -306,7 +335,7 @@ export default function App() {
         />
       )}
       {at.at === "connected" && (
-        <Notice icon={<CheckCircle className="size-icon-lg" />} title={CONNECTION_WORDS.connected} body={`${at.mac.name} is ready on this iPhone. ${REACH_WORDS.changeOn(isMac(at.mac.pk))}`} action={CONNECTION_WORDS.done} onPress={() => setAt({ at: "mac", mac: at.mac })} />
+        <Notice icon={<CheckCircle className="size-icon-lg" />} title={CONNECTION_WORDS.connected} body={`${at.mac.name} is ready on this iPhone. ${REACH_WORDS.changeOn(false)}`} action={CONNECTION_WORDS.done} onPress={() => setAt({ at: "mac", mac: at.mac })} />
       )}
       {at.at === "notice" && (
         <Notice
@@ -315,31 +344,11 @@ export default function App() {
           onPress={at.retry ?? (() => setAt(home()))}
         />
       )}
-      {at.at === "macs" && macs && (
-        <Macs
-          macs={macs}
-          status={status}
-          onConnect={(mac) => {
-            chosen.current = mac.pk;
-            if (status[mac.pk] !== "connected") return void reach(mac, "open");
-            focus(mac.pk);
-            setAt({ at: "mac", mac });
-          }}
-          onAdd={() => setAt({ at: "connect" })}
-          onForget={async (mac) => {
-            // A sign-in to it still running stops, and its stream closes.
-            Object.assign(of(mac.pk), { reaching: of(mac.pk).reaching + 1, busy: false, woke: false });
-            linkOf(mac.pk).close();
-            await Link.forget(mac.pk);
-            const list = await Link.macs();
-            setMacs(list);
-            setStatus(({ [mac.pk]: _, ...rest }) => rest);
-            setAt(home(list));
-          }}
-        />
-      )}
-      {at.at === "mac" && <MacScreens name={at.mac.name} onMacs={() => setAt({ at: "macs" })} open={sample === "thread" || sample === "samples" ? sample : sample === "markdown" ? "thread" : sample?.startsWith("start") ? "start" : powers || composerSample || SHEETS.includes(sample!) ? "thread" : undefined} />}
+      {/* Opening, until the paired computers are read: the launch screen's black, the mark moving on it. */}
+      {at.at === "loading" && <Loader />}
+      {at.at === "mac" && <MacScreens name={at.mac.name} paired={{ macs: macs ?? [at.mac], status }} onConnect={connect} onForget={forget} onAdd={() => setAt({ at: "connect" })} open={sample === "thread" || sample === "markdown" ? "thread" : sample?.startsWith("start") ? "start" : powers || composerSample || SHEETS.includes(sample!) ? "thread" : undefined} />}
       {sample && POWER_SHEETS[sample] && <Confirm {...POWER_SHEETS[sample]} onDone={() => {}} />}
-    </>
+      <Lock />
+    </KeyboardProvider>
   );
 }

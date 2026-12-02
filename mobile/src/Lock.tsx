@@ -1,0 +1,61 @@
+// Require Face ID [phone-polish D40]: off by default, a choice of this phone's own (kept in its own file). When on,
+// Brigadier is covered and asks Face ID (or the passcode) when it opens and when it comes back from the background.
+// The phone's key still signs every action with no prompt.
+import { useEffect, useRef, useState } from "react";
+import { AppState, StyleSheet, Text, View } from "react-native";
+import { File, Paths } from "expo-file-system";
+import { store } from "../../app/shared/store";
+import { BrigadierMark } from "../../app/ui/src/onboarding/mark";
+import { DialogButton } from "./Button";
+import Link from "../modules/link";
+import { color } from "./theme";
+
+const file = new File(Paths.document, "face-id.json");
+
+export const faceId = store<boolean>((() => {
+  try {
+    return file.exists && JSON.parse(file.textSync()) === true;
+  } catch {
+    return false;
+  }
+})());
+faceId.subscribe(() => void file.write(JSON.stringify(faceId.get())));
+
+/** Turns it on only once Face ID has passed, so it is known to work here; off with no prompt. */
+export const requireFaceId = (on: boolean) => (on ? void Link.unlock("Require Face ID").then((ok) => ok && faceId.set(true)) : faceId.set(false));
+
+/** The cover over everything while locked. */
+export function Lock() {
+  const [locked, setLocked] = useState(faceId.get());
+  const [back, setBack] = useState(0);
+  const away = useRef(false);
+  const asking = useRef(false);
+  const ask = async () => {
+    if (asking.current) return;
+    asking.current = true;
+    if (await Link.unlock("Unlock Brigadier")) setLocked(false);
+    asking.current = false;
+  };
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "background" && faceId.get()) ((away.current = true), setLocked(true));
+      // Only after the background: Face ID's own sheet makes the app inactive and active again, and a cancel must not ask again.
+      if (state === "active" && away.current) ((away.current = false), setBack((n) => n + 1));
+    });
+    return () => sub.remove();
+  }, []);
+  useEffect(() => void (locked && AppState.currentState === "active" && ask()), [locked, back]);
+  if (!locked) return null;
+  return (
+    <View style={st.cover}>
+      <BrigadierMark width={56} height={56} color={color.foreground} />
+      <Text style={st.words}>Brigadier is locked</Text>
+      <DialogButton title="Unlock" variant="soft" onPress={() => void ask()} />
+    </View>
+  );
+}
+
+const st = StyleSheet.create({
+  cover: { ...StyleSheet.absoluteFill, backgroundColor: color.background, alignItems: "center", justifyContent: "center", gap: 20 },
+  words: { fontSize: 15, color: color.mutedForeground },
+});

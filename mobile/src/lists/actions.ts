@@ -1,13 +1,20 @@
-// A session row's own actions, held in the list, as the desktop's row menu by projects words them (sidebar/menu.tsx,
-// sessions/archive.tsx, sessions/archived.tsx), which pins no session there [D808]: Rename, Archive and Delete; an
-// archived row's Restore and Delete. Delete removes a worktree, so it is confirmed, then signed (remote/rows.rs).
+// A session row's and a project row's own actions, held in the list, as the desktop's menus by projects word them
+// (sidebar/menu.tsx, project-row.tsx, sessions/archive.tsx, sessions/archived.tsx), which pin no session there [D808]:
+// a session's Rename, Fork, Label, Copy, Project settings, Archive and Delete (an archived one's Restore and Delete); a
+// project's New chat, Settings, Pin, Rename, Archive chats and Remove [D28]. Not here: Reveal in Finder, a Mac's own.
+// Delete removes a worktree, so it is confirmed, then signed (remote/rows.rs); Remove too.
+import * as Clipboard from "expo-clipboard";
 import { ActionSheetIOS, Alert } from "react-native";
-import type { Row } from "../../../app/shared/rows";
+import type { Project, Row } from "../../../app/shared/rows";
 import { archiveAsk, closed, deleteFailed, type Lost, sessionActions, unchecked } from "../../../app/shared/session/actions";
 import { failure } from "../../../app/shared/session/run";
 import { store } from "../../../app/shared/store";
+import { plural } from "../../../app/shared/words";
+import { signed } from "../act/act";
 import { forMac } from "../compose/state";
+import { refusal } from "../powers/powers";
 import { focus, linkOf, macNow, onClosed } from "../link";
+import { computers } from "../mac/mac";
 
 const byMac = new Map<string, ReturnType<typeof sessionActions>>();
 /**
@@ -26,34 +33,122 @@ export function actionsOf(mac: string) {
 }
 
 /** Delete's confirm, over the list: the Mac its row came from, the row, and the workers Rust's check says it stops. */
-export const deleting = store<{ mac: string; row: Row; running: number } | null>(null);
+export const deleting = store<{ mac: string; rows: Row[]; running: number } | null>(null);
 // Any Mac's stream ending (a switch, a sign-out) takes the confirm with it: it is never shown or signed for another.
 onClosed(() => deleting.set(null));
 
-/** A held row's actions, in its menu's order, Delete last; `mac`, the Mac its list came from. */
-export function rowChoices(row: Row, mac: string) {
+/** One action of a held row: run on a pick, or a submenu (`sub`); `cut` draws a line over it; `on`, a ticked one's tick. */
+/** `icon`: the desktop menu's own icon (src/desk.tsx), none where the desktop has none. */
+export type Choice = { label: string; icon?: string; run: () => void; sub?: Choice[]; cut?: boolean; destructive?: boolean; on?: boolean };
+
+/** Rust's rows carry their labels' names [D3101]; a label lives while some session has it, so all in use are offered. */
+type Labeled = Row & { labels?: string[] };
+const labelsInUse = (mac: string) => [...new Set(((computers.get()[mac]?.rows ?? []) as Labeled[]).flatMap((each) => each.labels ?? []))].sort((a, b) => a.localeCompare(b));
+/** A row or project of another connected computer puts it in front first: what is run or signed goes there [phone-polish D25]. */
+const front = (mac: string) => mac && linkOf(mac).streamNow() >= 0 && focus(mac);
+
+/** What a row's menu opens beyond itself: its thread's Fork, its project's settings. */
+export type Opens = { fork: () => void; projectSettings: () => void };
+
+/** A held row's actions, in the desktop's menu's order, Delete last; `mac`, the Mac its list came from. */
+export function rowChoices(row: Row, mac: string, opens?: Opens, pin?: boolean): Choice[] {
   const act = (f: (m: NonNullable<ReturnType<typeof onMac>>) => void) => () => {
-    // A row of another connected computer puts it in front first [phone-polish D25].
-    if (mac && linkOf(mac).streamNow() >= 0) focus(mac);
+    front(mac);
     const m = onMac(mac);
     if (m) f(m);
   };
-  return [
-    ...(closed(row) ? [] : [
-      { label: "Rename", icon: "pencil" as const, run: act(() => rename(row, mac)) },
-      { label: "Archive", icon: "archivebox" as const, run: act(() => void archive(row, mac)) },
-    ]),
-    ...(row.archived ? [{ label: "Restore", icon: "arrow.uturn.backward" as const, run: act(({ actions }) => actions.restore(row)) }] : []),
-    { label: "Delete", icon: "trash" as const, run: act(() => void askDelete(row, mac)) },
+  const copy = [
+    { label: "ID", run: () => void Clipboard.setStringAsync(row.id) },
+    ...(row.folder ? [{ label: "Absolute path", run: () => void Clipboard.setStringAsync(row.folder!) }] : []),
   ];
+  const mine = (row as Labeled).labels ?? [];
+  const label = [
+    ...[...new Set([...labelsInUse(mac), ...mine])].map((name) => ({ label: name, on: mine.includes(name), run: act(({ actions }) => actions.label(row, name, !mine.includes(name))) })),
+    { label: "New label…", run: act(() => newLabel(row, mac)), cut: true },
+  ];
+  return [
+    // By sessions only, as the desktop's [D808].
+    ...(pin && !closed(row) ? [{ label: row.pinned ? "Unpin" : "Pin", icon: row.pinned ? "Unpin" : "Pin", run: act(({ actions }) => actions.pin(row, !row.pinned)) }] : []),
+    ...(closed(row) ? [] : [
+      { label: "Rename", icon: "Pencil", run: act(() => rename(row, mac)) },
+      ...(opens ? [{ label: "Fork", icon: "BranchAlt", run: act(() => opens.fork()) }] : []),
+    ]),
+    { label: "Label", icon: "Tag", run: () => {}, sub: label },
+    { label: "Copy", icon: "Copy", run: () => {}, sub: copy, cut: true },
+    ...(opens && row.project ? [{ label: "Project settings", icon: "Settings", run: act(() => opens.projectSettings()) }] : []),
+    ...(closed(row) ? [] : [{ label: "Archive", icon: "Archive", run: act(() => void archive(row, mac)), cut: true }]),
+    ...(row.archived ? [{ label: "Restore", icon: "Unarchive", run: act(({ actions }) => actions.restore(row)), cut: true }] : []),
+    { label: "Delete", icon: "Trash", run: act(() => void askDelete([row], mac)), destructive: true },
+  ];
+}
+
+/** A held project's actions, the desktop's project menu: its chats are `chats`, its New chat and Settings `open`. */
+export function projectChoices(project: Project, chats: Row[], mac: string, open: { chat: () => void; settings: () => void }): Choice[] {
+  const sign = (args: string[]) => () => (front(mac), void signed(args).then((reply) => reply.ok || Alert.alert(refusal(reply))));
+  return [
+    { label: "New chat", icon: "ComposeEditSquare", run: open.chat },
+    { label: "Settings", icon: "Settings", run: () => (front(mac), open.settings()), cut: true },
+    { label: project.pinned ? "Unpin" : "Pin", icon: project.pinned ? "Unpin" : "Pin", run: sign(["projects", "pin", project.id, ...(project.pinned ? ["--off"] : [])]) },
+    {
+      label: "Rename",
+      icon: "Pencil",
+      run: () =>
+        Alert.prompt("Rename project", undefined, [{ text: "Cancel", style: "cancel" }, { text: "Rename", onPress: (value) => {
+          const name = (value ?? "").trim();
+          if (!name) return Alert.alert("Name can't be empty.");
+          if (name !== project.name) sign(["projects", "set", project.id, "--name", name])();
+        } }], "plain-text", project.name),
+    },
+    ...(chats.length ? [{ label: "Archive chats", icon: "Archive", run: () => void archiveAll(project, chats, mac), cut: true }] : []),
+    { label: "Remove…", icon: "X", run: () => void askRemove(project, mac), cut: !chats.length, destructive: true },
+  ];
+}
+
+/** Remove project, as the desktop's dialog (projects/remove.tsx): Rust's preview says what goes, then it's signed [D172, D28]. */
+async function askRemove(project: Project, mac: string) {
+  front(mac);
+  const m = onMac(mac);
+  if (!m) return;
+  const check = await m.run(["projects", "remove", project.id, "--check"]);
+  if (!onMac(mac)) return;
+  if (!check.ok) return Alert.alert(`Couldn't look at what “${project.name}” has`, failure(check));
+  const titleOf = (id: string) => computers.get()[mac]?.rows.find((each) => each.id === id)?.title || "New session";
+  const working: string[] = check.working ?? [];
+  if (working.length) return Alert.alert(`Remove “${project.name}”?`, `${working.map((id) => `“${titleOf(id)}”`).join(", ")} ${working.length === 1 ? "is" : "are"} working. Stop or let ${working.length === 1 ? "it" : "them"} finish first.`);
+  const goes = [
+    check.sessions?.length && plural(check.sessions.length, "session", "sessions"),
+    check.notes && plural(check.notes, "note", "notes"),
+    check.worktrees && plural(check.worktrees, "worktree", "worktrees"),
+    check.merged && plural(check.merged, "merged branch", "merged branches"),
+  ].filter(Boolean);
+  const words = [
+    `The repository at ${project.folder} stays exactly as it is.`,
+    goes.length ? `Only what Brigadier made for it is deleted: ${goes.join(", ")}. This can't be undone.` : "",
+    check.branches?.length ? `${plural(check.branches.length, "branch has", "branches have")} work that never landed: kept.` : "",
+  ].filter(Boolean).join("\n\n");
+  Alert.alert(`Remove “${project.name}”?`, words, [
+    { text: "Cancel", style: "cancel" },
+    { text: "Remove", style: "destructive", onPress: () => (front(mac), void signed(["projects", "remove", project.id]).then((reply) => {
+      if (!reply.ok) return Alert.alert(`Couldn't remove “${project.name}”`, reply.left ? reply.left.join(" · ") : refusal(reply));
+      const kept: string[] = reply.kept_branches ?? [];
+      if (kept.length) Alert.alert(`Removed “${project.name}”`, `Kept ${plural(kept.length, "branch", "branches")} with work that never landed. Delete them on your computer if you don't need them.`);
+    })) },
+  ]);
+}
+
+function newLabel(row: Row, mac: string) {
+  Alert.prompt("New label", undefined, [{ text: "Cancel", style: "cancel" }, { text: "Add", onPress: (value) => {
+    const name = (value ?? "").trim();
+    if (name) onMac(mac)?.actions.label(row, name, true);
+  } }], "plain-text");
 }
 
 /** What a failed delete left behind, said over a held row's actions. */
 export const leftWords = (row: Row) => (row.lifecycle?.left ? `Couldn't delete everything: ${row.lifecycle.left[0]}` : undefined);
 
 /** A held row's actions from the bottom, for VoiceOver's Actions (the row's own menu is iOS's context menu). */
-export function rowMenu(row: Row, mac: string) {
-  const choices = rowChoices(row, mac);
+export function rowMenu(row: Row, mac: string, opens?: Opens, pin?: boolean) {
+  const choices = rowChoices(row, mac, opens, pin).flatMap((each) => each.sub?.map((sub) => ({ ...sub, label: `${each.label} ${sub.label}${sub.on ? " ✓" : ""}` })) ?? [each]);
   ActionSheetIOS.showActionSheetWithOptions(
     {
       title: row.title || "New session",
@@ -85,31 +180,68 @@ async function renamed(row: Row, mac: string, value: string) {
 }
 
 /** Rust's check first: with nothing to say it archives at once, else its confirm says it [D1197]. */
-async function archive(row: Row, mac: string) {
+const archive = (row: Row, mac: string) => archiveRows([row], mac);
+
+/** A project's Archive chats: as many rows' archive, the confirm naming the project. */
+const archiveAll = (project: Project, rows: Row[], mac: string) => archiveRows(rows, mac, (n) => `Archive ${n === 1 ? "1 chat" : `${n} chats`} in ${project.name}?`);
+
+/** What was just archived, with Undo over the list a few seconds, as the desktop's toast [D198]. */
+export const archived = store<{ mac: string; rows: Row[] } | null>(null);
+let undoTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Archives `rows` of computer `mac`: Rust's check of each first; with nothing to say all go at once, else one confirm
+ * says it (`title`, its own title). Then Undo shows.
+ */
+export async function archiveRows(rows: Row[], mac: string, title?: (n: number) => string) {
+  front(mac);
   const m = onMac(mac);
   if (!m) return;
-  const check = await m.run(["archive", row.id, "--check"]);
+  const checks = await Promise.all(rows.map((row) => m.run(["archive", row.id, "--check"])));
   if (!onMac(mac)) return;
-  if (check.error === "closed") return Alert.alert(unchecked(failure(check)));
-  const go = (named: string[]) => onMac(mac)?.actions.archive(row, named);
-  const running: string[] = check.running ?? [];
-  const lost: Lost[] = check.lost ?? [];
-  if (check.ok && running.length + lost.length === 0) return go(check.named ?? []);
-  const words = archiveAsk([row], running.length, lost.length > 0);
-  Alert.alert(words.title, check.ok ? words.description : `${words.description}\n\n${unchecked(failure(check))}`, [
+  const closedNow = checks.find((check) => check.error === "closed");
+  if (closedNow) return Alert.alert(unchecked(failure(closedNow)));
+  const running = checks.reduce((n, check) => n + (check.running?.length ?? 0), 0);
+  const lost = checks.some((check) => check.lost?.length);
+  const go = () => {
+    rows.forEach((row, at) => onMac(mac)?.actions.archive(row, checks[at]!.named ?? []));
+    clearTimeout(undoTimer);
+    archived.set({ mac, rows });
+    undoTimer = setTimeout(() => archived.set(null), 5000);
+  };
+  const failed = checks.find((check) => !check.ok);
+  if (!failed && running === 0 && !lost) return go();
+  const words = archiveAsk(rows, running, lost);
+  Alert.alert(title?.(rows.length) ?? words.title, failed ? `${words.description}\n\n${unchecked(failure(failed))}` : words.description, [
     { text: "Cancel", style: "cancel" },
-    { text: words.confirm, style: lost.length > 0 ? "destructive" : "default", onPress: () => go(check.named ?? []) },
+    { text: words.confirm, style: lost ? "destructive" : "default", onPress: go },
   ]);
 }
 
-/** Rust's check adds the workers delete stops; the confirm, shown and signed only while `mac` is connected, deletes. */
-async function askDelete(row: Row, mac: string) {
+/** Undo: what was just archived comes back. */
+export function undoArchive() {
+  const was = archived.get();
+  archived.set(null);
+  if (!was) return;
+  front(was.mac);
+  const m = onMac(was.mac);
+  was.rows.forEach((row) => m?.actions.restore(row));
+}
+
+/**
+ * Rust's check adds the workers delete stops; the confirm, shown and signed only while `mac` is connected, deletes.
+ * Several (Select's Delete): one confirm, then one signed delete each [phone-polish D41].
+ */
+export async function askDelete(rows: Row[], mac: string) {
+  front(mac);
   const m = onMac(mac);
   if (!m) return;
-  const check = await m.run(["delete", row.id, "--check"]);
+  const checks = await Promise.all(rows.map((row) => m.run(["delete", row.id, "--check"])));
   // A check that came back after a switch asks nothing.
   if (!onMac(mac)) return;
-  if (!check.ok) return Alert.alert(deleteFailed(row, check));
-  const running = ((check.running ?? []) as string[]).filter((id) => id !== row.id).length;
-  deleting.set({ mac, row, running });
+  const failed = checks.findIndex((check) => !check.ok);
+  if (failed >= 0) return Alert.alert(deleteFailed(rows[failed]!, checks[failed]!));
+  const ids = new Set(rows.map((row) => row.id));
+  const running = new Set(checks.flatMap((check) => (check.running ?? []) as string[]).filter((id) => !ids.has(id))).size;
+  deleting.set({ mac, rows, running });
 }

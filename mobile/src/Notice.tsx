@@ -1,13 +1,12 @@
 import type { ReactNode } from "react";
 import { KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { DialogButton } from "./Button";
-import { isMac, type Problem } from "./pair/pair";
-import { macWord } from "../../app/shared/files";
+import { type Problem } from "./pair/pair";
 import { color, fontWeight, space, text } from "./theme";
 
-/** What went wrong, in words for the computer `mac` says it is: a Mac unless its `hello` said otherwise [D146]. */
-export const problems = (mac = isMac()): Record<Problem, { title: string; body: string }> => {
-  const M = macWord(mac);
+/** What went wrong, saying "computer" whatever it runs [phone-polish D32]. */
+export const problems = (): Record<Problem, { title: string; body: string }> => {
+  const M = "computer";
   return {
     expired: { title: "This code can't be used", body: `It has expired or was already used. On your ${M}, choose Add again for a new one.` },
     reused: {
@@ -92,7 +91,7 @@ export const st = StyleSheet.create({
   line: { fontSize: 17, lineHeight: 22, color: color.mutedForeground, textAlign: "center" },
   // A warning over what the step shows (text-label text-warning).
   warning: { ...text.label, color: color.warning, textAlign: "center" },
-  // Faint as the chat list's Samples link, at the Enter code link's text-xs, side by side.
+  // Faint, at the Enter code link's text-xs, side by side.
   legal: { flexDirection: "row", justifyContent: "center", gap: space(4) },
   faint: { ...text.xs, color: color.faintForeground },
   // Full-width capsules stacked, the main one (given last) on top, as iOS's setup screens have them.

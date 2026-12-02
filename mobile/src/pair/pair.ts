@@ -74,7 +74,7 @@ export async function hello(pk: string): Promise<"ok" | Problem> {
   if (r.ok) {
     if (r.relay) await Link.relay(pk, r.relay);
     if (r.route) await keepRoute(pk, r.route);
-    void register(pk, isMac(pk));
+    void register(pk, false);
     return "ok";
   }
   if (r.error === "proto") return PROTO < r.proto_min ? "updatePhone" : "updateMac";
@@ -175,11 +175,6 @@ async function pairing(own: Own, how: { offer: Offer } | { code: string }, onChe
     }
   }
   const link = own.link!;
-  // The one Face ID in the app [D20].
-  if (!(await Link.unlock("Pair this iPhone"))) {
-    link.close(own.n);
-    return "cancelled";
-  }
   const sig = await signature(own);
   if (!sig || cancelled()) return "cancelled";
   link.send({ sig });
@@ -225,7 +220,7 @@ async function signingIn(own: Own, mac: Mac, live: () => boolean): Promise<"ok" 
     link.send({ sig });
     answer = await link.next();
   }
-  // A Mac paired before D20 holds the old U: it signs once more, with Face ID, and hands that Mac this U.
+  // A Mac paired before D20 holds the old U: it signs once more, with Face ID (that key's own lock, the only one left [D40]), and hands that Mac this U.
   if (answer?.signed === false) {
     const sig = await signature(own, Link.signOld);
     if (!sig) return sig === null ? "notPaired" : "cancelled";
