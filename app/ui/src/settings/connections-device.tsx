@@ -50,7 +50,8 @@ type Entry = { at: number; power: Power; argv: string[] };
 /** Heard from within this long: shown as connected now. */
 const LIVE_MS = 60_000;
 
-export const liveNow = (device: Device, now = Date.now()) => device.seen !== null && now - device.seen < LIVE_MS;
+/** Signed in on a way now (a phone idle on a page asks nothing), or heard from lately. */
+export const liveNow = (device: Device, now = Date.now()) => !!device.via || (device.seen !== null && now - device.seen < LIVE_MS);
 
 /** "Connected on Wi-Fi" (how, when the computer knows) or "Last connected 2 h ago". */
 const seenWords = (device: Device) =>
