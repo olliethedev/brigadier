@@ -61,8 +61,6 @@ export async function keepRoute(pk: string, route: { away?: unknown; addresses?:
 const systems = new Map<string, unknown>();
 /** Whether the computer (the one signed in to, by default) is a Mac: until its `hello` says, and from a daemon too old to say, yes [D131]. */
 export const isMac = (pk = macNow()) => (systems.get(pk) ?? "macos") === "macos";
-/** Whether each of `pks` (by default every computer heard from this run) is a Mac: the list's heading says "Macs" until one isn't [D146]. */
-export const allMacs = (pks: Iterable<string> = systems.keys()) => [...pks].every((pk) => isMac(pk));
 
 /**
  * The first request: the version check. A new relay pass replaces the one kept with the Mac; none (its relay socket
@@ -74,7 +72,7 @@ export async function hello(pk: string): Promise<"ok" | Problem> {
   if (r.ok) {
     if (r.relay) await Link.relay(pk, r.relay);
     if (r.route) await keepRoute(pk, r.route);
-    void register(pk, false);
+    void register(pk);
     return "ok";
   }
   if (r.error === "proto") return PROTO < r.proto_min ? "updatePhone" : "updateMac";
@@ -200,13 +198,21 @@ async function pairing(own: Own, how: { offer: Offer } | { code: string }, onChe
 /** `live`: false once a newer sign-in or a pairing took over, so this one never opens a stream over theirs. */
 export const signIn = (mac: Mac, live = () => true) => guarded((own) => signingIn(own, mac, live));
 
+let looking: ReturnType<typeof Link.browse> | null = null;
+/** The computers on this Wi-Fi's Bonjour after 1.5 s: one look shared by every sign-in and upgrade asking meanwhile. */
+export const look = () => (looking ??= Link.browse(1500).finally(() => (looking = null)));
+
 async function signingIn(own: Own, mac: Mac, live: () => boolean): Promise<"ok" | Problem | "cancelled" | { seen: number } | { paused: number }> {
-  const { found, denied } = await Link.browse(1500);
-  const near = found.filter((f) => f.pk === mac.pk).map((f) => `bonjour:${f.name}`);
+  const near = look();
   // The addresses and pass as the last `hello` or `route` left them, which may be newer than the record shown.
   const kept = (await Link.macs()).find((m) => m.pk === mac.pk) ?? mac;
   if (!live()) return "cancelled";
-  const r = await opened(own, "device", mac.pk, [...near, ...kept.addresses, ...socket(kept.relay)], null);
+  // The kept addresses and relay are tried while Bonjour looks, so a computer where it was is reached at once; one
+  // that moved is tried again as Bonjour found it.
+  let r = await opened(own, "device", mac.pk, [...kept.addresses, ...socket(kept.relay)], null);
+  const { found, denied } = await near;
+  const here = found.filter((f) => f.pk === mac.pk).map((f) => `bonjour:${f.name}`);
+  if (r.stream === undefined && r.error !== "closed" && r.error !== "refused" && here.length && live()) r = await opened(own, "device", mac.pk, here, null);
   const link = own.link!;
   if (r.paused !== undefined) return { paused: r.paused };
   if (r.seen !== undefined) return { seen: r.seen };
