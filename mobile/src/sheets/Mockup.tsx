@@ -4,7 +4,7 @@
 // the picture stands in for each; notes, Send and Use stay the Mac's.
 import { useSyncExternalStore } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { type Mockup as Read, pictureOf, slots, statusOf } from "../../../app/shared/mockup";
+import { type Mockup as Read, pictureOf, slots, statusOf, stopped } from "../../../app/shared/mockup";
 import { thread } from "../mac/mac";
 import { color, radius, space } from "../theme";
 import { ThreadImage } from "../thread/Image";
@@ -27,17 +27,18 @@ export function Mockup({ worker, onClose }: { worker: string; onClose: () => voi
       {rounds.map(({ round, n }) => (
         <View key={n} style={css.round}>
           {read!.rounds.length > 1 ? <Text style={st.heading}>Round {n}</Text> : null}
-          {slots(read!, round).map((variant) => {
+          {/* As the desktop's: a dismissed one goes, but in the pick's round, where it's kept as Dismissed [flow 31]. */}
+          {slots(read!, round).filter((variant) => !variant.dismissed || read!.pick?.round === n).map((variant) => {
             const shot = pictureOf(variant);
             const at = shot ? shotOf(shot) : null;
             const picked = read!.pick?.letter === variant.letter && read!.pick.round === n;
             return (
               <View key={variant.letter} style={css.variant}>
-                <Text style={st.heading}>{`${variant.letter}${variant.name ? ` · ${variant.name}` : ""}${picked ? " · Picked" : ""}`}</Text>
+                <Text style={st.heading}>{`${variant.letter}${variant.name ? ` · ${variant.name}` : ""}${picked ? " · Picked" : variant.dismissed ? " · Dismissed" : ""}`}</Text>
                 {variant.why ? <Text style={st.muted}>{variant.why}</Text> : null}
-                {at ? <ThreadImage owner={at[1]} attachment={at[2]} rev={shot ?? ""} label={`${variant.letter} ${variant.name}`} style={css.shot} whole /> : null}
-                {/* A failed check says so under its picture too, as the desktop's frame does. */}
-                {!at || variant.state === "failed" ? <Text style={st.note}>{variant.state === "failed" ? `Failed Brigadier’s check: ${variant.checked?.errors[0] ?? "it didn’t load"}` : variant.state === "ready" ? `No picture: it shows on your ${macWord(isMac())}.` : variant.pending ? "Checking…" : "Drawing…"}</Text> : null}
+                {/* A failed one shows why, not its picture, as the desktop's frame. */}
+                {at && variant.state !== "failed" ? <ThreadImage owner={at[1]} attachment={at[2]} rev={shot ?? ""} label={`${variant.letter} ${variant.name}`} style={css.shot} whole /> : null}
+                {!at || variant.state === "failed" ? <Text style={st.note}>{variant.state === "failed" ? `Failed Brigadier’s check: ${variant.checked?.errors[0] ?? "it didn’t load"}` : variant.state === "ready" ? `No picture: it shows on your ${macWord(isMac())}.` : variant.pending ? "Checking…" : variant.state === "drawing" ? "Drawing…" : stopped(read) ? "Stopped" : "Waiting"}</Text> : null}
               </View>
             );
           })}

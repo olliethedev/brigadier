@@ -292,7 +292,7 @@ export function MockupView({
   const front = view === "all" ? undefined : shown[0];
   // With Try on, clicks reach the page: a note needs Point [flow 15, 22].
   const trying = Boolean(front) && mode === "try";
-  const hint = trying ? (picking ? "Pick one with Use this, or switch to Point to leave a note." : "Switch to Point to leave a note.") : picking ? "Pick one with Use this, or click anything to leave a note." : !drawingNow(mockup, round) ? "Click anything to comment on it." : drawnCount ? `You can comment on ${variants.filter(drawn).map((v) => v.letter).join(", ")} now. Comments wait until you send them.` : null;
+  const hint = trying ? (picking ? "Pick one with Use this, or switch to Point to leave a note." : "Switch to Point to leave a note.") : picking ? (front ? "Pick one with Use this, or click anything to leave a note." : "Open one to leave a note on it, or to pick it with Use this.") : !drawingNow(mockup, round) ? (front ? "Click anything to comment on it." : "Open one to comment on it.") : drawnCount ? `You can comment on ${variants.filter(drawn).map((v) => v.letter).join(", ")} now. Comments wait until you send them.` : null;
   // Once B is built, Try is the real screen; Point stays on B's page for notes [mockup-rebuild D63].
   const real = trying && built && front?.letter === picked && mockup.status.kind !== "building" ? mockup.real : null;
   const columns = front ? [{ variant: real ? { ...front, url: real } : front, label: front.name ? `${front.letter} · ${front.name}` : front.letter, why: front.why, n: shownRound + 1 }] : [];
@@ -377,7 +377,7 @@ export function MockupView({
         )}
       </div>
       {view === "review" && mockup.review ? (
-        <ReviewView owner={owner} worker={mockup.worker ?? ""} review={mockup.review} active={active} />
+        <ReviewView owner={owner} lead={mockup.lead === owner} worker={mockup.worker ?? ""} review={mockup.review} active={active} />
       ) : view === "all" ? (
         <AllView variants={built ? (round?.variants ?? []) : variants} picked={built ? picked : null} stopped={stopped(mockup)} onOpen={(letter) => subs.includes(letter) && setView(letter)} />
       ) : (
@@ -392,6 +392,8 @@ export function MockupView({
                 label={label}
                 why={why}
                 drawing={variant.state === "drawing"}
+                stopped={stopped(mockup)}
+                fixing={drawingNow(mockup, round)}
                 load={loads[variant.letter]}
                 zoom={zoom}
                 page={(key, url, zoom) => page(key, url, zoom, real ? 0 : n)}
@@ -414,12 +416,12 @@ export function MockupView({
         notes={notes}
         onNotes={note}
         send={send}
-        round={ready + 2}
+        round={picked ? null : ready + 2}
         hint={hint}
         confirm={confirm ? { letter: confirm, others: variants.filter((v) => v.letter !== confirm && drawn(v)).map((v) => v.letter) } : null}
         stopped={stopped(mockup) || mockup.status.kind === "ended"}
         older={older ? shownRound + 1 : null}
-        answered={ready > 0 && shownRound === ready ? (mockup.rounds[ready - 1]?.sent.length ?? 0) : 0}
+        answered={!picked && ready > 0 && shownRound === ready ? (mockup.rounds[ready - 1]?.sent.length ?? 0) : 0}
         // After a pick every note is the pick's [mockup-rebuild D57].
         only={only ?? picked}
         onSend={() => actions.send(shownRound + 1, { only })}

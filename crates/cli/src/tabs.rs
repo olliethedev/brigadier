@@ -186,6 +186,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     if op == "drive" {
         crate::relay::mockup::drove(data, &args[3..]);
     }
+    // Take back on a mockup reviewer's page: its record says the user holds it [mockup-rebuild D23].
+    if let ("user", Some(tab)) = (op, args.get(3)) {
+        crate::relay::mockup::taken(data, id, tab, true);
+    }
     let _one = lock(data, id)?;
     let home = is_home(id);
     if !home {

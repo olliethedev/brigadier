@@ -54,7 +54,8 @@ const asWorker = (row: Row & { worker: WorkerRow }, mockup?: Mockup): Worker => 
   id: row.id,
   name: row.title,
   kind: row.worker.kind,
-  word: (mockup && statusOf(mockup)) || row.worker.word,
+  // A mockup's words are its record's, but while its worker waits on the user's answer, as an approval, it says so.
+  word: (mockup && row.state !== "waiting_answer" && row.state !== "sign_in" && statusOf(mockup)) || row.worker.word,
   startedAt: row.worker.started,
   // When it last said anything: its last turn's end, else its row's last change (a paused one).
   lastAt: row.worker.ended ?? row.updated,
@@ -228,7 +229,7 @@ export function SessionMockupStrip({ id }: { id: string }) {
     <RailItem label="Mockups">
       <ul data-slot="mockup-strip" className="flex flex-col px-1 py-1">
         {live.map(({ mockup, worker }) => (
-          <StripRow key={mockup.id} worker={worker} lone act={asking(mockup.lead)} icon={<ImageSquare className="size-4 shrink-0" />} onOpen={() => openTab(id, "mockup", worker.id)} />
+          <StripRow key={mockup.id} worker={worker} lone busy={busy(mockup)} act={asking(mockup.lead)} icon={<ImageSquare className="size-4 shrink-0" />} onOpen={() => openTab(id, "mockup", worker.id)} />
         ))}
       </ul>
       <ConfirmDialog

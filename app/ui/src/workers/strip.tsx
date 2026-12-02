@@ -129,9 +129,10 @@ const BRIGHTENS = "group-hover/strip-row:text-foreground group-focus-visible/str
  * state. Opens its thread. A `lone` row has no hover fill: its words brighten instead, as a thread row's do. A
  * mockup's (`onOpen`) has its own icon and Open for its tab, no time or counts [mockup-rebuild D46].
  */
-export const StripRow: FC<{ worker: Worker; lone?: boolean; act: Act; icon?: ReactNode; onOpen?: () => void }> = ({ worker, lone = false, act, icon, onOpen }) => {
+export const StripRow: FC<{ worker: Worker; lone?: boolean; act: Act; icon?: ReactNode; onOpen?: () => void; busy?: boolean }> = ({ worker, lone = false, act, icon, onOpen, busy }) => {
   const { open } = useContext(WorkersPanel);
-  const working = worker.kind === "working";
+  // A mockup's at work as its record says, as its tab's spinner [mockup-rebuild D7].
+  const working = busy ?? worker.kind === "working";
   return (
     <li>
       <div className="flex min-w-0 items-start">

@@ -103,8 +103,8 @@ export function Tray({
   send: Send;
   /** The one variant in view, whose the typed note is; null: it's for all. */
   only: string | null;
-  /** The round the notes start: the newest's next. */
-  round: number;
+  /** The round the notes start: the newest's next; null once picked, when notes fix the pick and start none. */
+  round: number | null;
   /** The line with no notes yet. */
   hint: string | null;
   /** Use's confirm: the picked variant and the others, whose code goes. */
@@ -200,7 +200,7 @@ export function Tray({
                 className="pointer-events-auto absolute inset-x-3 bottom-full mb-2 flex flex-col gap-1.5 rounded-xl bg-popover p-2 text-sm shadow-mockup-control"
               >
                 <div className={LINE}>
-                  <span className="flex-1 text-2xs tracking-wide text-muted-foreground uppercase">{count(unsent)} for round {round}</span>
+                  <span className="flex-1 text-2xs tracking-wide text-muted-foreground uppercase">{count(unsent)} {round ? `for round ${round}` : `for ${only ?? "the pick"}`}</span>
                   <Button variant="ghost" size="icon-xs" aria-label={folded ? "Show notes" : "Fold notes"} aria-expanded={!folded} onClick={() => setFolded(!folded)}>
                     <ChevronDown className={folded ? "rotate-180" : undefined} />
                   </Button>
@@ -213,7 +213,7 @@ export function Tray({
         <div className={LINE}>
           {!notes.pins.length && answered > 0 && (
             <>
-              <span className="shrink-0 text-muted-foreground">Round {round - 1} answered {count(answered)}.</span>
+              <span className="shrink-0 text-muted-foreground">Round {(round ?? 1) - 1} answered {count(answered)}.</span>
               <Button variant="link-blue" size="inline" onClick={onEarlier}>
                 See them
               </Button>
@@ -224,8 +224,8 @@ export function Tray({
           {only && notes.all.trim() && <b className="shrink-0">{only}</b>}
           <div className="w-56 min-w-0 shrink">
             <Input
-              aria-label={only ? `Note for ${only}` : "Note for all variants"}
-              placeholder={only ? `Note for ${only}…` : "Note for all variants…"}
+              aria-label={only ? `Note for ${only}` : "Note for the next round, on all variants"}
+              placeholder={only ? `Note for ${only}…` : "Note for the next round…"}
               value={notes.all}
               disabled={send === "sending"}
               onValueChange={(all) => onNotes({ ...notes, all })}

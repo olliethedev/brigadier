@@ -87,7 +87,12 @@ const openMockup = (worker: string) => {
 };
 
 export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> }) {
-  const worker = item.worker;
+  // Its worker deleted, its record gone from the thread: nothing to open, as the desktop's row.
+  const gone = useSyncExternalStore(thread.subscribe, () => {
+    const all = thread.get()?.session?.mockups;
+    return Boolean(all && !all.some((m) => m.worker === item.worker));
+  });
+  const worker = gone ? null : item.worker;
   return (
     <Line>
       <View style={s.glyphSm}><ImageSquare className="size-icon-sm shrink-0 text-row-foreground" /></View>

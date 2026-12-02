@@ -27,6 +27,8 @@ export function VariantColumn({
   label,
   why,
   drawing,
+  stopped = false,
+  fixing = false,
   load,
   zoom,
   page,
@@ -50,6 +52,10 @@ export function VariantColumn({
   why?: string | null;
   /** The variant the round draws now, of those not drawn yet. */
   drawing: boolean;
+  /** Its worker was stopped: what isn't drawn reads stopped, as All's [flow 38]. */
+  stopped?: boolean;
+  /** Its worker is at work on the round, so a failed check is being fixed. */
+  fixing?: boolean;
   load?: Load;
   zoom: Zoom;
   page: PageOf;
@@ -66,7 +72,7 @@ export function VariantColumn({
   onOpen?: () => void;
   /** Its worker's turn ended without it: Ask for it. */
   onAsk?: () => void;
-  /** It failed Brigadier's check for good: Ask again. */
+  /** It failed Brigadier's check and nothing fixes it now: Ask again. */
   onAgain?: () => void;
   onRetry: () => void;
 }) {
@@ -89,14 +95,14 @@ export function VariantColumn({
       <div role="alert" className={MIDDLE}>
         <span className="text-destructive">{letter} failed Brigadier’s check</span>
         {error && <span className="line-clamp-3 max-w-prose text-xs break-words">{error}</span>}
-        {over(variant) ? (
+        {fixing && !over(variant) ? (
+          <span className="shimmer">Its worker is fixing it…</span>
+        ) : (
           onAgain && (
             <Button variant="outline" size="sm" onClick={onAgain}>
               Ask again
             </Button>
           )
-        ) : (
-          <span className="shimmer">Its worker is fixing it…</span>
         )}
       </div>
     );
@@ -119,7 +125,7 @@ export function VariantColumn({
         </Button>
       </div>
     ) : (
-      <div className={MIDDLE}>Waiting</div>
+      <div className={MIDDLE}>{stopped ? "Stopped" : "Waiting"}</div>
     );
   } else if (variant.url && !shot && wontLoad) {
     // Its last picture stays under the line, so the user still sees what it was.

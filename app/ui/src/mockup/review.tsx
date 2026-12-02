@@ -41,7 +41,7 @@ export function ReviewTabIcon({ review }: { review: Review }) {
   return reviewRuns(review) ? <Spinner className="size-icon-sm shrink-0 animate-spin motion-reduce:animate-none" /> : null;
 }
 
-export function ReviewView({ owner, worker, review, active }: { owner: string; worker: string; review: Review; active: boolean }) {
+export function ReviewView({ owner, lead, worker, review, active }: { owner: string; lead: boolean; worker: string; review: Review; active: boolean }) {
   // The reviewer's tab, as Rust's strip keeps it; a session reusing the mockup has none of its own.
   // One it opened later and closed leaves its newest still open.
   const tabs = useTabs(owner).tabs.filter((each) => each.kind === "browser");
@@ -59,7 +59,8 @@ export function ReviewView({ owner, worker, review, active }: { owner: string; w
           variant="centered"
           as="div"
           title={reviewWords(review)}
-          detail={runs ? `${review.reviewer ?? "The reviewer"} hasn’t opened the screen yet. It shows here as it does.` : review.page ? "Its page is in the lead’s chat." : null}
+          // Where its page is now, as the record says who holds it [mockup-rebuild D23].
+          detail={runs ? `${review.reviewer ?? "The reviewer"} hasn’t opened the screen yet. It shows here as it does.` : !review.page ? null : !lead ? "Its page is in the lead’s chat." : review.page.driver === "user" ? "You took its page: it’s with your tabs." : "Its page closed as the review ended."}
           className="min-h-0 flex-1 p-6"
         />
       )}
