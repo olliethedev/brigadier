@@ -1,0 +1,106 @@
+// Two of the composer rail's items, after the desktop's: Live work (workers/strip.tsx) and the session's notices
+// (session/notices.tsx, components/composer/rail.tsx's NoticeRow) [D104].
+import { useState, useSyncExternalStore } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { failure } from "../../../app/shared/session/run";
+import type { SetupStep } from "../../../app/shared/thread";
+import { onHand } from "../../../app/shared/workers";
+import { ChevronRight, ExclamationMarkCircle, Info, Warning, X } from "../../../app/ui/src/icons";
+import { TeamGlyph } from "../../../app/ui/src/icons/worker-glyphs";
+import { thread } from "../mac/mac";
+import { sheet } from "../sheets/open";
+import { color, space, touch } from "../theme";
+import { ErrorLine } from "../thread/rows/parts";
+import { actOn, type How } from "../workers/act";
+import { useWorkers, waiting, type Worker, WorkerLine } from "../workers/Workers";
+
+/** Session `id`'s workers at work or waiting, oldest first, as the strip lists them; none, no strip. */
+export const useLiveWork = (id: string) => useWorkers(id).filter(onHand).reverse();
+
+// shortcut: a copy of the desktop's stripWords (workers/strip.tsx); move it to app/shared/workers.ts with the next main merge.
+/** "2 workers working · 1 waiting · 1 paused": the first count names them, zeros are left out. */
+function stripWords(workers: readonly Worker[]): string {
+  const held = workers.filter(waiting).length;
+  const paused = workers.filter((worker) => worker.kind === "paused").length;
+  const counts = [[workers.length - held - paused, "working"], [held, "waiting"], [paused, "paused"]] as const;
+  return counts
+    .filter(([count]) => count > 0)
+    .map(([count, word], index) => (index === 0 ? `${count} ${count === 1 ? "worker" : "workers"} ${word}` : `${count} ${word}`))
+    .join(" · ");
+}
+
+/**
+ * Live work, as the desktop's strip: a lone worker is its own row, with Pause or Resume and End; more are counted on
+ * one line. A tap opens the Workers sheet, the phone's Workers tab, with Pause all and End all.
+ */
+export function LiveWork({ id, workers }: { id: string; workers: readonly Worker[] }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const open = () => sheet.set({ id, kind: "workers" });
+  const act = (how: How, ids: readonly string[]) => {
+    setBusy(true);
+    setError(null);
+    void actOn(id, how, ids).then((reply) => {
+      setBusy(false);
+      if (!reply.ok) setError(failure(reply));
+    });
+  };
+  const lone = workers.length === 1 ? workers[0]! : null;
+  return (
+    <View accessibilityLabel="Live work">
+      {lone ? (
+        <WorkerLine worker={lone} busy={busy} onOpen={open} onAct={(how) => act(how, [lone.id])} />
+      ) : (
+        <Pressable accessibilityRole="button" accessibilityLabel={`${stripWords(workers)}, show them`} onPress={open} style={st.row}>
+          <TeamGlyph className="size-icon-md" />
+          <Text style={st.words} numberOfLines={1}>{stripWords(workers)}</Text>
+          <ChevronRight width={16} height={16} color={color.mutedForeground} />
+        </Pressable>
+      )}
+      {error ? <View style={st.error}><ErrorLine error={error} /></View> : null}
+    </View>
+  );
+}
+
+const STEP: Record<SetupStep["kind"], string> = { worktree: "the worktree", setupScript: "the setup script", background: "the background script", cli: "the agent's install" };
+const ICONS = {
+  info: <Info width={17} height={17} color={color.mutedForeground} />,
+  warning: <Warning width={17} height={17} color={color.warning} />,
+  error: <ExclamationMarkCircle width={17} height={17} color={color.destructive} />,
+};
+type Notice = { id: string; level: keyof typeof ICONS; text: string };
+
+/**
+ * The session's notices the phone can tell, as the desktop's: its link to the computer coming back, and a setup that
+ * didn't finish. The rest of the desktop's have their own place here (a load that failed, in the thread's place; a
+ * retiring model, in the model pill). ✕ hides one for this view only.
+ */
+export function useNotices(id: string, connected: boolean): (Notice & { dismiss: () => void })[] {
+  const session = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? thread.get()?.session : null));
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  const failed = session?.setup?.steps.find((step) => step.state === "failed");
+  const notices: Notice[] = [];
+  if (failed) notices.push({ id: "setup", level: "warning", text: `Setup didn’t finish: ${STEP[failed.kind]} failed. Its step above says why.` });
+  if (!connected) notices.push({ id: "offline", level: "info", text: "Reconnecting to your computer…" });
+  return notices.filter((notice) => !gone.has(notice.id)).map((notice) => ({ ...notice, dismiss: () => setGone(new Set(gone).add(notice.id)) }));
+}
+
+/** One notice, as the desktop's NoticeRow: its tinted icon, the words, ✕. */
+export function NoticeRow({ notice }: { notice: Notice & { dismiss: () => void } }) {
+  return (
+    <View style={st.row} accessibilityRole={notice.level === "info" ? undefined : "alert"}>
+      {ICONS[notice.level]}
+      <Text style={[st.words, notice.level === "error" && { color: color.destructive }]}>{notice.text}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="Dismiss notice" hitSlop={(touch - 16) / 2} onPress={notice.dismiss}>
+        <X width={16} height={16} color={color.mutedForeground} />
+      </Pressable>
+    </View>
+  );
+}
+
+// The strip's px-3.5 py-2 row, as Overnight's; iOS's 15 pt words.
+const st = StyleSheet.create({
+  row: { flexDirection: "row", alignItems: "center", gap: space(2), paddingHorizontal: space(3.5), paddingVertical: space(2), minHeight: touch },
+  words: { flex: 1, fontSize: 15, color: color.foreground },
+  error: { paddingHorizontal: space(3.5), paddingBottom: space(2) },
+});

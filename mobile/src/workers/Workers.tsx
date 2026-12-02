@@ -23,7 +23,7 @@ import { ErrorLine } from "../thread/rows/parts";
 import { useSecond } from "../thread/rows/work";
 
 type Agent = Extract<Item, { kind: "childAgent" }>;
-type Worker = { id: string; name: string; kind: WorkerRow["kind"]; word: string; startedAt: number; lastAt?: number; now?: string };
+export type Worker = { id: string; name: string; kind: WorkerRow["kind"]; word: string; startedAt: number; lastAt?: number; now?: string };
 
 /** Its call at work in words, as the desktop's nowOf. */
 const nowOf = ({ step, name, input, description }: NonNullable<WorkerRow["now"]>) =>
@@ -40,7 +40,7 @@ const asWorker = (row: ListRow & { worker: WorkerRow }): Worker => ({
 });
 
 /** Session `parent`'s own workers, newest first, as the desktop's tab lists them. */
-function useWorkers(parent: string): Worker[] {
+export function useWorkers(parent: string): Worker[] {
   const rows = useSyncExternalStore(lists.subscribe, () => lists.get().rows);
   return useMemo(() => rows.filter((row): row is ListRow & { worker: WorkerRow } => row.worker?.parent === parent).map(asWorker).sort((a, b) => b.startedAt - a.startedAt), [rows, parent]);
 }
@@ -60,7 +60,7 @@ function ago(at: number, now: number) {
   return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
 }
 
-const waiting = (worker: Worker) => worker.kind === "needsYou" || worker.kind === "limit" || worker.kind === "cliEnded";
+export const waiting = (worker: Worker) => worker.kind === "needsYou" || worker.kind === "limit" || worker.kind === "cliEnded";
 
 export function Workers({ id, agent: first, onOpen, onClose }: { id: string; /** A subagent to open at once. */ agent?: string; onOpen: (worker: string, title: string) => void; onClose: () => void }) {
   const workers = useWorkers(id);
@@ -116,7 +116,7 @@ export function Workers({ id, agent: first, onOpen, onClose }: { id: string; /**
 }
 
 /** A worker: its glyph, name and time, what it does now under them while at work; Pause or Resume and End while on hand. */
-function WorkerLine({ worker, busy = false, onOpen, onAct }: { worker: Worker; busy?: boolean; onOpen: () => void; onAct?: (how: How) => void }) {
+export function WorkerLine({ worker, busy = false, onOpen, onAct }: { worker: Worker; busy?: boolean; onOpen: () => void; onAct?: (how: How) => void }) {
   const done = finished(worker);
   const tick = useSecond(!done);
   const time = done ? (worker.lastAt ? ago(worker.lastAt, tick) : null) : duration(tick - worker.startedAt);

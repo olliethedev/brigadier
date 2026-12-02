@@ -15,14 +15,14 @@ import { inThread, JUDGED_HOLD_MS, judgedGone, liveOps, queueShown } from "../..
 import { turnState } from "../../../app/shared/session/turn";
 import { sends } from "../../../app/shared/session/sent";
 import { COMPACTION } from "../../../app/shared/words";
-import { COMPOSER_WORDS as W, messageTo, NIGHT_WORDS, nightPlaceholder, sendTo, stuckWords } from "../../../app/shared/session/composer";
+import { COMPOSER_WORDS as W, messageTo, nightPlaceholder, sendTo, stuckWords } from "../../../app/shared/session/composer";
 import { signed } from "../act/act";
 import { streamNow } from "../link";
 import { lists, thread } from "../mac/mac";
 import { followUp, loadFollowUp } from "../settings/state";
 import { color, spacing, opacity, touch } from "../theme";
 import { useLevel } from "../powers/Level";
-import { NightReady, OvernightStrip, StartNight, useNight } from "../powers/Overnight";
+import { useNight } from "../powers/Overnight";
 import { backgroundArgs, refusal, type Signing } from "../powers/powers";
 import { isEscaped, shellLine } from "../../../app/shared/shell";
 import { composerSample } from "../mac/sample";
@@ -34,6 +34,7 @@ import { type Command, Commands, Mentions, NEW_SESSION, OVERNIGHT, useCommands }
 import { PlusButton, PlusSheet } from "./Plus";
 import { ModelPill } from "./Model";
 import { QueueCard } from "./Queue";
+import { useRail } from "./Rail";
 import { ChipTile, MicButton, type ComposerRow, Field, Link, type Named, named, NightSky, OnItsWay, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useLatest } from "./parts";
 import { sendActions } from "./send";
 import { type Attachment, chipInto, forMac, pasteClipboard, type Picked, withWords, wordsInto } from "./state";
@@ -118,7 +119,7 @@ export function Composer({ id }: { id: string }) {
   };
   /** A power's refusal, shown on its own line: the queue's errors don't hide it. */
   const [powerError, setPowerError] = useState<string | null>(null);
-  /** An image tile opened whole. */
+  /** A file tile opened (an image's opens in its own viewer). */
   const [viewing, setViewing] = useState<Attachment | null>(null);
   const editing = { get: () => edits.get(id) ?? null, set: (pulled: Pulled) => void (pulled ? edits.set(id, pulled) : edits.delete(id)) };
 
@@ -342,12 +343,7 @@ export function Composer({ id }: { id: string }) {
   // Rust's queue may show a send it queued instead before its answer comes: the queue's row, never both [D30].
   const shownSends = sends(going).filter((each) => !delivered.has(each.cid) && !row?.queue?.items.some((item) => item.id === each.cid));
   const pulled = foreign && !live.some((op) => op.qid === foreign.id) ? { text: foreign.parts ? plainText(foreign.parts.parts) : foreign.text, onPutBack: () => act({ kind: "add", qid: foreign.id, text: foreign.text, slot: foreign.slot }, ["restore"]) } : null;
-  // The rail's items, in the desktop's order; each after the first ruled off from the one above.
-  const rail = [
-    night.now?.state === "night" ? <OvernightStrip key="night" night={night} connected={connected} /> : null,
-    night.now?.state === "ready" ? <NightReady key="ready" night={night} connected={connected} /> : null,
-    // Under the turn's last questions on the desktop; here they're in the thread, so it waits on the rail meanwhile.
-    night.now?.state === "asking" && asked && session?.questions?.length ? <StartNight key="start" label={NIGHT_WORDS.startNow} night={night} connected={connected} /> : null,
+  const queue =
     items.length > 0 || runningCommands.length > 0 || pulled ? (
       <QueueCard
         key="queue"
@@ -371,8 +367,9 @@ export function Composer({ id }: { id: string }) {
         onMove={move}
         pulled={pulled}
       />
-    ) : null,
-  ].filter(Boolean);
+    ) : null;
+  // The rail's items, in the desktop's order, each after the first ruled off from the one above; an approval in the card's place.
+  const { rail, approval } = useRail({ id, session, night, connected, asked, queue });
   // The night's look, but not on a command [D316].
   const look = shell ? st.shell : night.now ? st.night : null;
   const level = useLevel(id, row);
@@ -451,7 +448,9 @@ export function Composer({ id }: { id: string }) {
         ) : rail.length > 0 ? (
           <Glass style={st.rail}>{rail.map((item, at) => <View key={at} style={at > 0 && st.ruled}>{item}</View>)}</Glass>
         ) : null}
-        <Glass style={[st.card, compact && st.cardLine, look]}>
+        {approval ? <Glass style={st.card}>{approval}</Glass> : null}
+        {/* Kept, hidden, while an approval has its place, so the draft stays. */}
+        <Glass style={[st.card, compact && st.cardLine, look, approval ? { display: "none" } : null]}>
           {look === st.night ? <NightSky /> : null}
           {files.tiles.length > 0 ? (
             <View style={st.tiles}>

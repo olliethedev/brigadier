@@ -19,72 +19,71 @@ import { type IconType, RowIcon } from "./rows/parts";
 type Approval = PendingApproval & { session?: string; parent?: string };
 
 export function Cards({ approvals, questions, session }: { approvals?: PendingApproval[]; questions?: PendingQuestion[]; session?: string }) {
+  // A session's are the composer's now, on its rail and in its place, as the desktop's (useWaiting) [D104].
+  if (session) return null;
+  // Read only (the samples): every card, the approvals then the questions, none paged, as the desktop's thread demo lists them.
+  return <View style={st.listed}>{[...(approvals ?? []).map((each) => <ApprovalCard key={each.id} approval={each} />), ...(questions ?? []).map((each) => <QuestionCard key={each.id} question={each} />)]}</View>;
+}
+
+/**
+ * What session `id` waits on the user for, each one at a time as the desktop's composer shows them [D104]: the
+ * questions on its rail, ‹ 1 of 2 › between them; the approvals (its workers' too) in the composer card's place.
+ */
+export function useWaiting(id: string, approvals: readonly PendingApproval[] = [], questions: readonly PendingQuestion[] = []): { question: ReactNode; approval: ReactNode } {
+  const session = id;
   const all = useSyncExternalStore(answering.subscribe, answering.get);
   const { workers, seen } = useWorkerApprovals(session);
   const mine = (owner: string) => all.get(owner) ?? new Map();
-  const listed = new Set([...(approvals ?? []), ...(questions ?? []), ...workers].map((card) => card.id));
+  const listed = new Set([...approvals, ...questions, ...workers].map((card) => card.id));
   // A taken answer goes once Rust no longer lists its card (a worker's once its own list has been read again); one
   // refused stays, with Dismiss once nothing waits on it.
   useEffect(() => {
     for (const [owner, answers] of all)
       for (const [id, answer] of answers) if (!answer.error && !listed.has(id) && (owner === session || seen.has(owner))) forget(owner, id);
   });
-  // Read only (the samples): every card, the approvals then the questions, none paged, as the desktop's thread demo lists them.
-  if (!session) return <View style={st.listed}>{[...(approvals ?? []).map((each) => <ApprovalCard key={each.id} approval={each} />), ...(questions ?? []).map((each) => <QuestionCard key={each.id} question={each} />)]}</View>;
   const shows = (owner: string, id: string) => mine(owner).get(id)?.error !== undefined || !mine(owner).has(id);
   // Its own refused cards and its workers', those of a worker since gone included.
   const stale = [...all].flatMap(([owner, answers]) => [...answers.values()].filter((answer) => answer.error !== undefined && !listed.has(answer.card.id) && (owner === session || (answer.card as Approval).parent === session)).map((answer) => answer.card));
-  const shownApprovals: Approval[] = [...(approvals ?? []), ...workers, ...stale.filter((card): card is PendingApproval => !("items" in card))]
+  const shownApprovals: Approval[] = [...approvals, ...workers, ...stale.filter((card): card is PendingApproval => !("items" in card))]
     .filter((card) => shows((card as Approval).session ?? session, card.id))
     // A plan its review holds, or its agent revises, has nothing to answer: what can be answered shows first [D395, D401].
     .sort((a, b) => Number(Boolean(a.review || a.revising)) - Number(Boolean(b.review || b.revising)));
-  const shownQuestions = [...(questions ?? []), ...stale.filter((card): card is PendingQuestion => "items" in card)].filter((card) => shows(session, card.id));
-  return <List approvals={shownApprovals} questions={shownQuestions} session={session} listed={listed} />;
-}
-
-/** The approvals, then the questions, each one at a time as the desktop shows them: questions on the rail, approvals in the composer's place. */
-function List({ approvals, questions, session, listed }: { approvals: Approval[]; questions: PendingQuestion[]; session: string; listed: Set<string> }) {
-  const all = useSyncExternalStore(answering.subscribe, answering.get);
-  const approval = useShown(approvals);
-  const question = useShown(questions);
-  if (!approval.card && !question.card) return null;
+  const shownQuestions = [...questions, ...stale.filter((card): card is PendingQuestion => "items" in card)].filter((card) => shows(session, card.id));
+  const approval = useShown(shownApprovals);
+  const question = useShown(shownQuestions);
   const answer = (owner: string, id: string) => all.get(owner)?.get(id);
   const owner = approval.card ? (approval.card.session ?? session) : undefined;
   const approvalError = owner && approval.card ? answer(owner, approval.card.id)?.error : undefined;
-  const questionError = session && question.card ? answer(session, question.card.id)?.error : undefined;
-  return (
-    <View style={st.cards}>
-      {question.card && (
-        <View style={st.rail} accessibilityLabel={WAITING_FOR_YOU}>
-          <QuestionCard
-            key={question.card.id}
-            question={question.card}
-            session={session}
-            error={questionError}
-            onDismiss={questionError && !listed.has(question.card.id) ? () => forget(session, question.card!.id) : undefined}
-          />
-          {questions.length > 1 && (
-            <View style={st.more}>
-              <Text style={st.moreText}>{questions.length - 1 - question.at > 0 ? moreWaiting(questions.length - 1 - question.at) : ""}</Text>
-              <StepCounter noun="decision" at={question.at} count={questions.length} canBack={question.at > 0} canForward={question.at < questions.length - 1} onStep={(by) => question.show(question.at + by)} />
-            </View>
-          )}
-        </View>
-      )}
-      {approval.card && (
-        <View style={st.slot}>
-          <ApprovalCard
-            key={`${owner}:${approval.card.id}`}
-            approval={approval.card}
-            owner={owner}
-            error={approvalError}
-            onDismiss={owner && approvalError && !listed.has(approval.card.id) ? () => forget(owner, approval.card!.id) : undefined}
-            step={{ index: approval.at, total: approvals.length, onStep: approval.show }}
-          />
-        </View>
-      )}
-    </View>
-  );
+  const questionError = question.card ? answer(session, question.card.id)?.error : undefined;
+  return {
+    question: question.card ? (
+      <View accessibilityLabel={WAITING_FOR_YOU}>
+        <QuestionCard
+          key={question.card.id}
+          question={question.card}
+          session={session}
+          error={questionError}
+          onDismiss={questionError && !listed.has(question.card.id) ? () => forget(session, question.card!.id) : undefined}
+        />
+        {shownQuestions.length > 1 && (
+          <View style={st.more}>
+            <Text style={st.moreText}>{shownQuestions.length - 1 - question.at > 0 ? moreWaiting(shownQuestions.length - 1 - question.at) : ""}</Text>
+            <StepCounter noun="decision" at={question.at} count={shownQuestions.length} canBack={question.at > 0} canForward={question.at < shownQuestions.length - 1} onStep={(by) => question.show(question.at + by)} />
+          </View>
+        )}
+      </View>
+    ) : null,
+    approval: approval.card ? (
+      <ApprovalCard
+        key={`${owner}:${approval.card.id}`}
+        approval={approval.card}
+        owner={owner}
+        error={approvalError}
+        onDismiss={owner && approvalError && !listed.has(approval.card.id) ? () => forget(owner, approval.card!.id) : undefined}
+        step={{ index: approval.at, total: shownApprovals.length, onStep: approval.show }}
+      />
+    ) : null,
+  };
 }
 
 /** The card shown, by id, so another coming or going doesn't change it; where it was, for the one after it when it goes. */
@@ -99,7 +98,7 @@ function useShown<T extends { id: string }>(cards: readonly T[]) {
  * The approvals the session's workers wait on the user for, read from each with `peek` as its row changes. `seen`: the
  * workers whose list as it is now is known (read, or not asking), so a taken answer of theirs can go.
  */
-function useWorkerApprovals(session: string | undefined): { workers: Approval[]; seen: Set<string> } {
+function useWorkerApprovals(session: string): { workers: Approval[]; seen: Set<string> } {
   const rows = useSyncExternalStore(lists.subscribe, () => lists.get().rows);
   const workers = session ? rows.filter((row) => row.worker?.parent === session) : [];
   const asking = workers.filter((row) => row.worker!.kind === "needsYou");
@@ -436,13 +435,8 @@ function Action({ title, onPress, primary = false, wide = false }: { title: stri
 const OnMac = () => <Text style={st.onMac}>Answer on your computer</Text>;
 
 const st = StyleSheet.create({
-  cards: { gap: space(3), paddingTop: space(6) },
   // The desktop's SampleCards: gap-4 pt-8.
   listed: { gap: space(4), paddingTop: space(8) },
-  // The approval in the composer's place; a question on the composer's rail.
-  // Each an iOS card: rounded 20 on the composer's grey, no edge.
-  slot: { borderRadius: 20, backgroundColor: color.composer },
-  rail: { borderRadius: 20, backgroundColor: color.composer, overflow: "hidden" },
   card: { flexDirection: "column" },
   head: { gap: space(2), paddingHorizontal: space(4), paddingTop: space(3.5), paddingBottom: space(2.5) },
   kindRow: { flexDirection: "row", alignItems: "center", gap: space(2) },
