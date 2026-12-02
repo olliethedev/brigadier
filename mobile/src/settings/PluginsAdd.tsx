@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Linking } from "react-native";
 import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
+import { Spinning } from "../Loader";
 import { Folders } from "../lists/Folders";
 import { Choice, Row, Section, TextSetting, Toggle } from "./parts";
 import { change } from "./state";
@@ -55,7 +56,7 @@ export function PluginsAdd({catalog, projects, changes, onDone}: {catalog?: Cata
       {some ? projects.map((p) => <Row key={p.id} label={p.name}><Toggle label={p.name} on={selected.includes(p.id)} onChange={(on) => setSelected(on ? [...selected, p.id] : selected.filter((id) => id !== p.id))} /></Row>) : null}
       <TextSetting draft label="Search catalog and registry" value={query} onSave={setQuery} />
       <Row label="Search for"><Choice label="Search for" value={kind} options={[{value: "server", label: "MCP servers"}, {value: "skill", label: "Skills"}]} onChange={setKind} /></Row>
-      {searching ? <Row label="Searching…" /> : null}
+      {searching ? <Spinning words="Searching…" /> : null}
       {error ? <Row label="Couldn't search" error={error} /> : null}
       {catalog?.entries.filter((e) => !query || e.name.toLowerCase().includes(query.toLowerCase())).map((e) => <Row key={e.id} label={e.name} line={e.line} error={changes.failed[e.id]}><DialogButton title={e.installed ? "Installed" : "Install"} disabled={!!e.installed} size="sm" onPress={() => {setClient(""); setInstall(e);}} /></Row>)}
       {found.map((f) => <Row key={f.key} label={f.name} line={f.why || f.description}><DialogButton title={f.in_library ? "Installed" : "Add"} disabled={f.in_library || !f.form} size="sm" onPress={() => pickFound(f)} /></Row>)}

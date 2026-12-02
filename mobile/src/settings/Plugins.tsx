@@ -2,9 +2,10 @@
 import { useEffect, useState } from "react";
 import { Linking, Pressable, Text, View } from "react-native";
 import { chipOf, type Item, PLUGINS_LINE, PLUGINS_ROWS, removeLine, STATUS } from "../../../app/shared/plugins";
-import { DotsHorizontal } from "../../../app/ui/src/icons";
+import { DotsHorizontal, Plugin } from "../../../app/ui/src/icons";
 import { CopyButton, DialogButton } from "../Button";
 import { forMac } from "../compose/state";
+import { Skeleton } from "../Loader";
 import { macNow } from "../link";
 import { refusal } from "../powers/powers";
 import { MenuItem, MenuSheet, Sheet } from "../sheets/Sheet";
@@ -55,9 +56,10 @@ export function Plugins() {
     });
   };
   return (
-    <Page title="Plugins" line={PLUGINS_LINE}>
+    // Its icon over the page's words, in the pairing stills' card [D122].
+    <Page title="Plugins" line={PLUGINS_LINE} hero={{ art: <Plugin width={44} height={44} color={color.foreground} /> }}>
       {error ? <Text style={[st.rowLine, { color: color.destructive }]}>{error}</Text> : null}
-      {!library && !error ? <Text style={st.rowLine}>Reading your computer's library…</Text> : null}
+      {!library && !error ? <Skeleton words="Reading your computer's library…" /> : null}
       {library && (
         <>
           <PluginsAdd catalog={library.catalog} projects={library.projects} changes={changes} onDone={took} />
