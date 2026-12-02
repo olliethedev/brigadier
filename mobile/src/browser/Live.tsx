@@ -157,7 +157,7 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
           </View>
           {error && <Pressable accessibilityRole="button" accessibilityLabel="Retry live view" onPress={() => { stop(); start(); }}><Text style={styles.error}>{error} · Try again</Text></Pressable>}
           {held && <View style={styles.bar}>
-            <TextInput placeholderTextColor={color.placeholder} value={text} onChangeText={(value) => { setText(value); if (value) { void input("type", value); setText(""); } }} placeholder="Type on the computer" accessibilityLabel="Type on the computer" autoCorrect={false} autoCapitalize="none" onSubmitEditing={() => void input("key", "Enter")} onKeyPress={(e) => { if (e.nativeEvent.key === "Backspace") void input("key", "Backspace"); }} style={styles.input} />
+            <TextInput editable={!busy} placeholderTextColor={color.placeholder} value={text} onChangeText={(value) => { setText(value); if (value) { void input("type", value); setText(""); } }} placeholder="Type on the computer" accessibilityLabel="Type on the computer" autoCorrect={false} autoCapitalize="none" onSubmitEditing={() => void input("key", "Enter")} onKeyPress={(e) => { if (e.nativeEvent.key === "Backspace") void input("key", "Backspace"); }} style={styles.input} />
             <Pressable accessibilityRole="button" accessibilityLabel="Tab key" onPress={() => void input("key", "Tab")}><Glass interactive style={styles.pill}><Text style={styles.label}>Tab</Text></Glass></Pressable>
           </View>}
           <Text style={styles.route}>{frame ? `${wayWords(frame as unknown as Way)} · ${fps} fps` : ""}</Text>
