@@ -60,7 +60,7 @@ export function Sites({ id, onClose, onPick, onWatch }: { id: string; onClose: (
           <Text style={group.heading}>Browser tabs</Text>
           <Card>
             {tabs.map((tab) => (
-              <Line key={tab.id} icon={icon(Globe)} end={chevron} onPress={() => onWatch?.(tab.id)} label={`Live view of ${tab.url}`}>
+              <Line key={tab.id} icon={icon(Globe)} end={chevron} onPress={() => onWatch ? onWatch(tab.id) : onPick(tab.url)} label={`Live view of ${tab.url}`}>
                 <Text style={styles.server} numberOfLines={1}>{tab.url.replace(/^https?:\/\//, "")}</Text>
                 {tab.driver ? <Text style={group.detail}>Agent</Text> : null}
               </Line>
