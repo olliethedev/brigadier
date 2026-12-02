@@ -1,7 +1,7 @@
 // The computer's tab, kept at its own viewport size: fit the frame and map touches back to it.
 import { askText } from "../ask";
 import { useEffect, useRef, useState } from "react";
-import { Alert, AppState, Image, KeyboardAvoidingView, Modal, PanResponder, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, AppState, Image, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ArrowLeft, X } from "../../../app/ui/src/icons";
 import type { Frame } from "../../../app/shared/client";
@@ -37,6 +37,7 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
   const inputs = useRef(Promise.resolve());
   const handing = useRef(false);
   const editing = useRef("");
+  const resetText = () => { editing.current = ""; setText(""); };
 
   const receive = (reply: Frame, gen: number) => {
     if (!active.current || gen !== generation.current) return;
@@ -67,6 +68,8 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
   const stop = () => {
     active.current = false;
     generation.current++;
+    Keyboard.dismiss();
+    resetText();
     setHeld(false);
     try { link.send({ op: "run", args: ["screen", id, tab, "stop"] }); } catch {}
   };
@@ -78,6 +81,7 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
     setBusy(false);
     seq.current = loaded.current = -1;
     drawn.current = null;
+    resetText();
     setError(null);
     setFrame(null);
     setHeld(false);
@@ -95,6 +99,7 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
 
   const input = (kind: string, ...values: string[]): Promise<void> => {
     if (handing.current && kind !== "dialog") return Promise.resolve();
+    if (kind === "click" || kind === "key" && values[0] === "Tab") resetText();
     const gen = generation.current;
     const send = async () => {
       if (!latest.current.held || !active.current || generation.current !== gen) return;
@@ -125,7 +130,7 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
       if (!current()) return;
       const reply = await signed(args);
       if (!current()) return;
-      if (reply.ok) setHeld(!held);
+      if (reply.ok) { resetText(); setHeld(!held); }
       else setError(refusal(reply));
     } finally { if (generation.current === gen) { handing.current = false; setBusy(false); } }
   };
@@ -161,15 +166,15 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
       <SafeAreaView style={styles.page} edges={["top", "bottom"]}>
         <KeyboardAvoidingView style={styles.page} behavior="padding">
           <View style={styles.bar}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Back to Browser" onPress={() => leave(onBack)}><Glass interactive style={styles.round}><ArrowLeft width={17} height={17} color={color.foreground} /></Glass></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Back to Browser" onPressIn={Keyboard.dismiss} onPress={() => leave(onBack)}><Glass interactive style={styles.round}><ArrowLeft width={17} height={17} color={color.foreground} /></Glass></Pressable>
             <Text style={styles.title}>Live view</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close live view" onPress={() => leave(onClose)}><Glass interactive style={styles.round}><X width={17} height={17} color={color.foreground} /></Glass></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close live view" onPressIn={Keyboard.dismiss} onPress={() => leave(onClose)}><Glass interactive style={styles.round}><X width={17} height={17} color={color.foreground} /></Glass></Pressable>
           </View>
           <View style={styles.bar}>
             <Text style={styles.detail}>{held ? "You’re driving" : driver ? "Agent’s tab" : "Computer’s tab"}</Text>
-            <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy || !!error || held && !driver }} disabled={busy || !active.current || held && !driver} onPress={() => void take()}>
-              <Glass interactive style={styles.pill}><Text style={styles.label}>{busy ? "Changing…" : held ? driver ? "Give back" : "You’re driving" : "Take over"}</Text></Glass>
-            </Pressable>
+            {(!held || !!driver) && <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy || !active.current }} disabled={busy || !active.current} onPress={() => void take()}>
+              <Glass interactive style={styles.pill}><Text style={styles.label}>{busy ? "Changing…" : held ? "Give back" : "Take over"}</Text></Glass>
+            </Pressable>}
           </View>
           <View style={styles.screen} onLayout={(e) => { setWidth(e.nativeEvent.layout.width); setHeight(e.nativeEvent.layout.height); }} {...gesture.panHandlers} accessibilityLabel="Computer browser tab. Take over to tap or pan to scroll.">
             {frame ? <Image pointerEvents="none" style={StyleSheet.absoluteFill} resizeMode="contain" source={{ uri: `data:image/jpeg;base64,${frame.d}` }} onLoad={() => {
