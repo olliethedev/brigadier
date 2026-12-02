@@ -79,11 +79,27 @@ pub(super) fn working(data: &Path, wid: &str) -> bool {
         .is_ok_and(|f| !f.fold.turns.is_empty() || f.fold.cids.is_empty())
 }
 
-/// The user stopped it, and no turn runs since: one asked to go on again draws, its server with it
-/// [flow 38].
+/// The user stopped it, and no turn ran since: one asked to go on again draws, its server with it,
+/// and its turn's end reads no new stop while its result is still being written [flow 38].
 pub(super) fn stopped(data: &Path, wid: &str) -> bool {
-    workers::link(data, wid).is_some_and(|l| l.last["how"] == "stopped")
-        && core::fold(&core::session_dir(data, wid), true).is_ok_and(|f| f.fold.turns.is_empty())
+    let Some(at) = workers::link(data, wid)
+        .filter(|l| l.last["how"] == "stopped")
+        .map(|l| l.last["at"].as_u64().unwrap_or(0))
+    else {
+        return false;
+    };
+    core::fold(&core::session_dir(data, wid), true).is_ok_and(|f| {
+        f.fold.turns.is_empty() && !f.fold.ends.values().flatten().any(|e| e.began > at)
+    })
+}
+
+/// Ended while it waits on a pick, it was stopped, not finished: its card asks no more till it's
+/// asked again [flow 38], and its row says so.
+pub(super) fn ended(data: &Path, wid: &str) {
+    if let Some(mut l) = workers::link(data, wid).filter(|l| l.last["how"] == "finished") {
+        (l.last["how"], l.last["at"]) = ("stopped".into(), brigadier_frames::log::now_ms().into());
+        let _ = workers::write_json(&core::session_dir(data, wid).join("worker.json"), &l);
+    }
 }
 
 /// Its status as it is now, then kept whole; an older build's file goes once it's moved. The

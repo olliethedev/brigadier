@@ -153,6 +153,7 @@ pub(crate) fn halted(data: &Path, wid: &str) {
     {
         let _one = WRITING.lock().unwrap();
         if let Some(mut m) = state(data, wid).filter(|m| m.pick.is_none()) {
+            super::ended(data, wid);
             let rounds = m.rounds.len();
             settle_cards(&mut m, rounds, "Stopped");
             if let Some(r) = m.rounds.last_mut().filter(|r| r.asked.is_some()) {
