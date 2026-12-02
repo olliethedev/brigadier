@@ -69,7 +69,8 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   const place = project ? ["--project", project] : folder ? ["--cwd", folder] : ["--scratch"];
   const lift = useLift();
   const keyboard = useReanimatedKeyboardAnimation();
-  const rise = useAnimatedStyle(() => ({ transform: [{ translateY: (keyboard.height.value + lift * keyboard.progress.value) / 2 }] }));
+  // It fades as the keyboard comes up: under the composer's glass it only showed through blurred.
+  const rise = useAnimatedStyle(() => ({ opacity: 1 - keyboard.progress.value, transform: [{ translateY: (keyboard.height.value + lift * keyboard.progress.value) / 2 }] }));
   const { height } = useWindowDimensions();
   const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? streamNow() : -1));
   // A sample screen's canned replies stand in for the Mac.
