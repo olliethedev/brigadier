@@ -150,7 +150,8 @@ const st = StyleSheet.create({
   list: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 16, gap: 10 },
   head: { flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 6, paddingBottom: 4 },
   title: { flex: 1, fontSize: 34, fontWeight: "700", color: color.foreground },
-  close: { width: touch, height: touch, borderRadius: touch / 2, alignItems: "center", justifyContent: "center" },
+  // Glass over the flat panel shows nothing: the dock's soft fill under it makes the round.
+  close: { width: touch, height: touch, borderRadius: touch / 2, alignItems: "center", justifyContent: "center", backgroundColor: color.fillSubtle },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   add: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48, paddingHorizontal: 18, borderRadius: 20, borderWidth: 1.5, borderStyle: "dashed", borderColor: color.border },
   addOn: { backgroundColor: color.fill },

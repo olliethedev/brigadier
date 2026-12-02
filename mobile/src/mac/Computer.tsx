@@ -96,7 +96,7 @@ const c = StyleSheet.create({
   pressed: { backgroundColor: color.fillHover },
   off: { opacity: 0.55 },
   top: { flexDirection: "row", alignItems: "center", gap: 8, paddingRight: 26 },
-  more: { position: "absolute", top: 4, right: 4, width: 32, height: 32 },
+  more: { position: "absolute", top: 8, right: 8, width: 32, height: 32 },
   name: { fontSize: 15, fontWeight: "600", color: color.foreground, marginTop: 2 },
   standing: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 },
   dot: { width: 7, height: 7, borderRadius: 4 },
