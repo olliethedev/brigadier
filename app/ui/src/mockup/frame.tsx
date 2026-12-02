@@ -184,7 +184,7 @@ export function VariantColumn({
     <div data-slot="mockup-variant" className="flex min-w-0 flex-1 flex-col">
       <div ref={frame} data-slot="mockup-frame" className={cx("relative min-h-0 flex-1 overflow-hidden rounded-control border", variant.state === "failed" ? "border-destructive-border bg-destructive-wash" : "border-border bg-background")}>
         {content}
-        {pins && (live ? <OverPage inStage={variant.url?.startsWith("mockup:")}>{pins}</OverPage> : pins)}
+        {pins && <OverPage inStage={variant.url?.startsWith("mockup:")}>{pins}</OverPage>}
       </div>
     </div>
   );
