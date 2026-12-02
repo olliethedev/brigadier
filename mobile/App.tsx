@@ -7,7 +7,7 @@ import { CONNECTION_WORDS } from "../app/shared/words";
 import { CheckCircle } from "../app/ui/src/icons";
 import Link, { type Mac } from "./modules/link";
 import { focus, linkOf, onEnded, ways } from "./src/link";
-import { start, stop } from "./src/mac/mac";
+import { drop, start, stop } from "./src/mac/mac";
 import { MacScreens } from "./src/mac/MacScreens";
 import { composerSample, loadComposerSample, loadSample, loadSheets, SHEETS } from "./src/mac/sample";
 import { Confirm } from "./src/act/Confirm";
@@ -19,7 +19,7 @@ import { Notice, PROBLEMS } from "./src/Notice";
 import { Code } from "./src/pair/Code";
 import { Connect } from "./src/pair/Connect";
 import { Finishing } from "./src/pair/Finishing";
-import { cancelPairing, hello, pair, readQr, signIn, type Offer, type Problem } from "./src/pair/pair";
+import { cancelPairing, hello, look, pair, readQr, signIn, type Offer, type Problem } from "./src/pair/pair";
 import { Scan } from "./src/pair/Scan";
 
 /** Tailscale's 100.64/10, as "ip:port". */
@@ -119,16 +119,16 @@ export default function App() {
     // The network changed while this one ran: once more on the network there is now, direct first.
     if (p.again && now.current.shown) return void reach(mac, how);
     // The app came back while a sign-in it didn't start ran: a failure there gets the one try of its own.
-    if (r !== "ok" && r !== "cancelled" && p.woke && now.current.shown) return again(mac);
+    if (r !== "ok" && r !== "cancelled" && p.woke && now.current.shown) return again(mac, how);
     setStatus((s) => ({ ...s, [mac.pk]: r === "ok" ? "connected" : r }));
     // Not reached: the list stays, the drawer says so and offers Try again.
     if (r !== "ok") return;
     start(mac.pk, mac.name);
     // In through the relay: Direct is tried soon after, not at the next 30 s look [D71].
     if (ways.get()[mac.pk]?.via === "relay") setTimeout(() => AppState.currentState === "active" && void better(), 2000);
-    // On opening, the first computer in shows; one picked in the drawer shows once it is in.
+    // On opening, the first computer in shows; one picked in the drawer shows once it is in; never over a pairing.
     const first = !Object.entries(statusNow.current).some(([pk, s]) => pk !== mac.pk && s === "connected");
-    if ((how === "open" && chosen.current === mac.pk) || (how === "launch" && first)) {
+    if (atNow.current.at === "mac" && ((how === "open" && chosen.current === mac.pk) || (how === "launch" && first))) {
       focus(mac.pk);
       setAt({ at: "mac", mac });
     }
@@ -139,11 +139,11 @@ export default function App() {
    * the computer's sign-in lives, else a fresh signature. One try, its failure the list's Try again; while another
    * sign-in to it runs, that one's end decides (in `reach`).
    */
-  function again(mac: Mac) {
+  function again(mac: Mac, how: How = "again") {
     const p = of(mac.pk);
     if (!now.current.shown || p.busy) return;
     p.woke = false;
-    void reach(mac, "again");
+    void reach(mac, how);
   }
 
   /**
@@ -152,32 +152,39 @@ export default function App() {
    * its computer is said hello and subscribed to again on it; one that doesn't changes nothing [D11].
    */
   async function better() {
+    // A pairing waiting on Allow keeps its stream where it is.
+    if (atNow.current.at === "finishing") return;
     const off = (mac: Mac) => {
       const via = ways.get()[mac.pk]?.via;
       return of(mac.pk).busy || !via || via === "wifi" ? null : via;
     };
     const want = kept.current.filter(off);
     if (!want.length) return;
-    const { found } = await Link.browse(1500);
-    const saved = await Link.macs();
-    await Promise.all(want.map(async (mac) => {
-      const via = off(mac);
-      if (!via) return;
-      const kept = saved.find((m) => m.pk === mac.pk) ?? mac;
-      const local = [...found.filter((f) => f.pk === mac.pk).map((f) => `bonjour:${f.name}`), ...kept.addresses.filter((a) => !tailnet(a))];
-      const link = linkOf(mac.pk);
-      // Wi-Fi, then Tailscale, then Direct before the relay: Direct is asked for only from the relay [D71, D82].
-      const moved = (await link.upgrade(via === "relay" ? [...local, ...kept.addresses.filter(tailnet)] : local)) ??
-        (via === "relay" ? await link.upgrade(await link.directTargets()) : null);
-      if (!moved) return;
-      // Only this stream is ours to close or start on: a sign-in the user starts meanwhile replaces it.
-      const n = link.streamNow();
-      stop(mac.pk);
-      if ((await hello(mac.pk)) !== "ok") return link.close(n);
-      if (link.streamNow() !== n) return;
-      start(mac.pk, mac.name);
-      setStatus((s) => ({ ...s, [mac.pk]: "connected" }));
-    }));
+    // A native call that fails changes nothing: the streams stay as they are until the next look.
+    try {
+      const { found } = await look();
+      const saved = await Link.macs();
+      await Promise.all(want.map(async (mac) => {
+        const via = off(mac);
+        if (!via) return;
+        const kept = saved.find((m) => m.pk === mac.pk) ?? mac;
+        const local = [...found.filter((f) => f.pk === mac.pk).map((f) => `bonjour:${f.name}`), ...kept.addresses.filter((a) => !tailnet(a))];
+        const link = linkOf(mac.pk);
+        // Wi-Fi, then Tailscale, then Direct before the relay: Direct is asked for only from the relay [D71, D82].
+        const moved = (await link.upgrade(via === "relay" ? [...local, ...kept.addresses.filter(tailnet)] : local)) ??
+          (via === "relay" ? await link.upgrade(await link.directTargets()) : null);
+        if (!moved) return;
+        // Only this stream is ours to close or start on: a sign-in the user starts meanwhile replaces it.
+        const n = link.streamNow();
+        stop(mac.pk);
+        if ((await hello(mac.pk).catch(() => "lost")) !== "ok") return link.close(n);
+        if (link.streamNow() !== n) return;
+        start(mac.pk, mac.name);
+        setStatus((s) => ({ ...s, [mac.pk]: "connected" }));
+      }));
+    } catch (e) {
+      console.warn("better way:", e);
+    }
   }
 
   async function run(how: { offer: Offer } | { code: string }) {
@@ -295,12 +302,19 @@ export default function App() {
     // A sign-in to it still running stops, and its stream closes.
     Object.assign(of(mac.pk), { reaching: of(mac.pk).reaching + 1, busy: false, woke: false });
     linkOf(mac.pk).close();
-    await Link.forget(mac.pk);
-    const list = await Link.macs();
+    let list: Mac[];
+    try {
+      await Link.forget(mac.pk);
+      list = await Link.macs();
+    } catch {
+      return setAt({ at: "notice", problem: "keychain" });
+    }
+    drop(mac.pk);
     setMacs(list);
     setStatus(({ [mac.pk]: _, ...rest }) => rest);
+    // The list moves to the computer left in front, connected or not, so none of the forgotten one's rows stay.
     const next = home(list);
-    if (next.at === "mac" && statusNow.current[next.mac.pk] === "connected") focus(next.mac.pk);
+    if (next.at === "mac") focus(next.mac.pk);
     setAt(next);
   }
 
