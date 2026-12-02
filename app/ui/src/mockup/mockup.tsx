@@ -138,7 +138,8 @@ export function MockupView({
   const canNote = Boolean(mockup) && !isStopped && !ended && send !== "sending";
   const changePins = (change: (pins: MockupNote[]) => MockupNote[]) => onNotes({ ...notes, pins: change(notes.pins), round: noteRound + 1 });
   const rules: CardRules = {
-    picked: (r) => (picked && r === picked.round - 1 ? { letter: picked.letter, built: Boolean(picked.built) || mockup?.status.kind === "built" } : null),
+    // After a pick every other card, in every round, reads Dismissed [mockup-rebuild D47].
+    picked: (r) => (picked ? { letter: r === picked.round - 1 ? picked.letter : "", built: Boolean(picked.built) || mockup?.status.kind === "built" } : null),
     stopped: isStopped,
     takes: (r, v) => canNote && r === noteRound && drawn(v) && !v.dismissed && (!picked || v.letter === picked.letter),
     closable: (r, v) => working && r === newest && !v.dismissed,
