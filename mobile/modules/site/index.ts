@@ -24,7 +24,7 @@ export default requireNativeModule<Site>("Site");
 /** What the web view shows now: its address (on the stand-in host), title, whether it can go back or forward, whether it's loading, and a load's error. */
 export type Page = { url: string; title: string; back: boolean; forward?: boolean; loading?: boolean; error?: string };
 /** `forward`, `stop` and `go` need the native build of phone D67: an older one rejects them. */
-export type SiteViewHandle = { reload(): Promise<void>; back(): Promise<void>; forward(): Promise<void>; stop(): Promise<void>; go(url: string): Promise<void> };
+export type SiteViewHandle = { reload(): Promise<void>; back(): Promise<void>; forward(): Promise<void>; stop(): Promise<void>; go(url: string): Promise<void>; fit(): Promise<void> };
 /** A way to a local host the view stopped (`url` named as localhost): its port isn't granted yet. */
 export type Local = { url: string; port: number };
 /** The page's host as the web view names it: as long as "localhost", which the proxy swaps it for both ways. */
@@ -34,6 +34,10 @@ export const SiteView = requireNativeViewManager("Site") as ComponentType<
   ViewProps & {
     session: string;
     url: string;
+    /** A mockup's page at the Mac's 1280 width, shrunk to fit; `desktop` and `html` need the native build of phone D139. */
+    desktop?: boolean;
+    /** A one-file page, sealed as the Mac's `mockup://`: no network. */
+    html?: string;
     onPage?: (e: { nativeEvent: Page }) => void;
     onLocal?: (e: { nativeEvent: Local }) => void;
     ref?: Ref<SiteViewHandle>;

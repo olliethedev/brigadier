@@ -27,10 +27,16 @@ public class SiteModule: Module {
             Events("onPage", "onLocal")
             Prop("session") { (view: SiteView, session: String) in view.session = session }
             Prop("url") { (view: SiteView, url: String) in view.url = url }
+            Prop("desktop") { (view: SiteView, desktop: Bool) in view.desktop = desktop }
+            Prop("html") { (view: SiteView, html: String) in view.html = html }
             AsyncFunction("reload") { (view: SiteView) in view.web?.reload() }
             AsyncFunction("back") { (view: SiteView) in view.web?.goBack() }
             AsyncFunction("forward") { (view: SiteView) in view.web?.goForward() }
             AsyncFunction("stop") { (view: SiteView) in view.web?.stopLoading() }
+            AsyncFunction("fit") { (view: SiteView) in
+                guard let scroll = view.web?.scrollView else { return }
+                scroll.setZoomScale(scroll.minimumZoomScale, animated: true)
+            }
             AsyncFunction("go") { (view: SiteView, url: String) in
                 guard let to = URL(string: url) else { return }
                 view.allow(to)
@@ -82,11 +88,16 @@ class SiteView: ExpoView, WKNavigationDelegate, WKUIDelegate {
     let onLocal = EventDispatcher()
     var session = "" { didSet { load() } }
     var url = "" { didSet { load() } }
+    /// A mockup's page as the Mac's frame lays it out, 1280 wide, shrunk to fit and pinch-zoomed [phone-polish D139].
+    var desktop = false
+    /// A one-file mockup page, shown as the Mac's `mockup://` does: Brigadier's CSP, no network, no way out [mockup-rebuild D14].
+    var html = "" { didSet { load() } }
     private var granted = Set<Int>()
     private(set) var web: WKWebView?
     private var loaded = ""
 
     private func load() {
+        if !html.isEmpty { return show() }
         guard !session.isEmpty, URL(string: url) != nil else { return }
         guard #available(iOS 17.0, *) else { return show() }
         Proxy.shared.start { port in
@@ -100,7 +111,8 @@ class SiteView: ExpoView, WKNavigationDelegate, WKUIDelegate {
     private func show() {
         if web == nil {
             let config = WKWebViewConfiguration()
-            if #available(iOS 17.0, *) { config.websiteDataStore = Stores.of(session) } else { config.websiteDataStore = .nonPersistent() }
+            if #available(iOS 17.0, *), html.isEmpty { config.websiteDataStore = Stores.of(session) } else { config.websiteDataStore = .nonPersistent() }
+            if desktop { config.userContentController.addUserScript(Self.wide) }
             let web = WKWebView(frame: bounds, configuration: config)
             web.navigationDelegate = self
             web.uiDelegate = self
@@ -108,6 +120,10 @@ class SiteView: ExpoView, WKNavigationDelegate, WKUIDelegate {
             web.isInspectable = true
             addSubview(web)
             self.web = web
+        }
+        if !html.isEmpty {
+            if loaded != html { loaded = html; web?.loadHTMLString(Self.sealed(html), baseURL: nil) }
+            return
         }
         if loaded != url, let to = URL(string: url) {
             loaded = url
@@ -128,6 +144,18 @@ class SiteView: ExpoView, WKNavigationDelegate, WKUIDelegate {
         onPage(page)
     }
 
+    /// The page's viewport as the Mac's frame: 1280 wide, whatever it asks for.
+    static let wide = WKUserScript(source: "(function(){var d=document,m=d.querySelector('meta[name=viewport]');if(!m){m=d.createElement('meta');m.name='viewport';(d.head||d.documentElement).appendChild(m)}m.content='width=1280'})()", injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+
+    /// The Mac's CSP for a one-file page (main/browser/mockupCheck.ts), first in its head.
+    static func sealed(_ html: String) -> String {
+        let csp = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'\">"
+        guard let head = html.range(of: "<head[^>]*>", options: [.regularExpression, .caseInsensitive]) else { return csp + html }
+        var page = html
+        page.insert(contentsOf: csp, at: head.upperBound)
+        return page
+    }
+
     /// A page on the stand-in host JS loads: the computer granted its port.
     func allow(_ to: URL) {
         if to.host?.lowercased() == Proxy.host { granted.insert(to.port ?? 80) }
@@ -142,6 +170,8 @@ class SiteView: ExpoView, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let to = action.request.url, let scheme = to.scheme?.lowercased() else { return decisionHandler(.allow) }
+        // A one-file page goes nowhere: no link, form or new window leaves it.
+        if !html.isEmpty { return decisionHandler(["about", "data", "blob"].contains(scheme) ? .allow : .cancel) }
         let main = action.targetFrame?.isMainFrame ?? true
         // mailto:, tel: and an app's own links go to iOS, as Safari sends them.
         guard ["http", "https", "about", "blob", "data"].contains(scheme) else {
@@ -163,7 +193,7 @@ class SiteView: ExpoView, WKNavigationDelegate, WKUIDelegate {
 
     /// A link that opens a new window (`target=_blank`) opens here, as the phone has one page.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if action.targetFrame == nil { webView.load(action.request) }
+        if action.targetFrame == nil, html.isEmpty { webView.load(action.request) }
         return nil
     }
 
