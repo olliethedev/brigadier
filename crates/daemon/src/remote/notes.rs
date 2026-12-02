@@ -36,6 +36,8 @@ pub(super) fn row(cx: &Ctx, args: &mut Vec<String>) -> Result<Option<Need>, Fail
         let f = Flags::parse(args.get(at..).unwrap_or(&[]), rest)?;
         f.get("--project").map(|p| cx.project(p)).transpose()?;
         f.get("--q").map(text).transpose()?;
+        // No link in its folder or on the way to it, as a session's (`own_notes`).
+        brigadier::own_notes_in(cx.data, owner, args).ok_or(REFUSED)?;
         args.push("--here".into());
         return Ok(None);
     }

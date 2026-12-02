@@ -103,7 +103,12 @@ pub(crate) fn text_of(
 /// [beat-competitors D51].
 // shortcut: checked, then used; a link an agent swaps in between is followed. Walk by fd if that matters.
 pub fn own(data: &Path, owner: &str) -> Option<PathBuf> {
-    let dir = folder_of(data, owner, &[]).ok()?;
+    own_in(data, owner, &[])
+}
+
+/// As `own`, Home's with the project its command picks (`--project` in `args`) [phone D42].
+pub fn own_in(data: &Path, owner: &str, args: &[String]) -> Option<PathBuf> {
+    let dir = folder_of(data, owner, args).ok()?;
     let link = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_symlink());
     let mut at = data.to_path_buf();
     let down = dir.strip_prefix(data).ok()?.components();
