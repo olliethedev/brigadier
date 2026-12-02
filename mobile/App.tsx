@@ -5,6 +5,7 @@ import { AppState, Keyboard, Linking, Modal, View } from "react-native";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
 import Link, { type Mac } from "./modules/link";
+import { PROTO } from "../app/shared/proto";
 import { focus, linkOf, onEnded, ways } from "./src/link";
 import { forgetCache } from "./src/cache";
 import { drop, seed, start, stop } from "./src/mac/mac";
@@ -42,9 +43,9 @@ type How = "open" | "launch" | "again" | "quiet";
 /**
  * Each paired computer's sign-ins: whether one runs, whether the network changed while it ran or nothing was shown
  * (what a network change reaches again, once it can), whether the app came back and it hasn't yet signed in again for
- * that, and the latest one's number (only its result counts).
+ * that, the latest one's number (only its result counts), and when to retry a transient failure with backoff.
  */
-type Per = { busy: boolean; again: boolean; woke: boolean; reaching: number };
+type Per = { busy: boolean; again: boolean; woke: boolean; reaching: number; retryAt: number; delay: number };
 
 type At =
   | { at: "loading" | "connect" | "scan" | "code" }
@@ -104,7 +105,7 @@ export default function App() {
   };
   // Each pairing attempt's number; Cancel moves it on, so the cancelled attempt's result is dropped.
   const attempt = useRef(0);
-  // The sign-ins on opening run once; later ones are the user's Try again, or a network change.
+  // The sign-ins on opening run once; later ones also retry a lost link.
   const opened = useRef(false);
   // Whether a computer or the list is shown, and whether the app went to the background.
   const now = useRef({ shown: false, away: false });
@@ -112,16 +113,23 @@ export default function App() {
   const per = useRef(new Map<string, Per>());
   // The computer the user last chose to open: only its sign-in, once in, shows it.
   const chosen = useRef("");
-  const of = (pk: string) => per.current.get(pk) ?? per.current.set(pk, { busy: false, again: false, woke: false, reaching: 0 }).get(pk)!;
+  const of = (pk: string) => per.current.get(pk) ?? per.current.set(pk, { busy: false, again: false, woke: false, reaching: 0, retryAt: 0, delay: 1000 }).get(pk)!;
   // A brigadier.sh/p link the Camera app (or any app) opened, kept until its Macs are read;
   // undefined until the link the app was opened with (if any) is known, so the sign-in on opening waits for it.
   const [link, setLink] = useState<string | null | undefined>(sample ? null : undefined);
+
+  function retry(pk: string) {
+    const p = of(pk);
+    if (p.busy || p.retryAt) return;
+    p.retryAt = Date.now() + p.delay;
+    p.delay = Math.min(p.delay * 2, BETTER_MS);
+  }
 
   /** Signs in to computer `mac`, beside the others, which go on as they are. */
   async function reach(mac: Mac, how: How) {
     const p = of(mac.pk);
     const mine = ++p.reaching;
-    Object.assign(p, { busy: true, again: false });
+    Object.assign(p, { busy: true, again: false, retryAt: 0 });
     setStatus((s) => ({ ...s, [mac.pk]: "connecting" }));
     const r = await signIn(mac, () => mine === p.reaching);
     if (mine !== p.reaching) return;
@@ -133,8 +141,10 @@ export default function App() {
     setStatus((s) => ({ ...s, [mac.pk]: r === "ok" ? "connected" : r }));
     // It refuses this phone (revoked): what was kept of it leaves the device.
     if (r === "notPaired") forgetCache(mac.pk);
+    if (r === "lost" || r === "unreachable" || r === "localNetwork" || typeof r === "object") retry(mac.pk);
     // Not reached: the list stays, the drawer says so and offers Try again.
     if (r !== "ok") return;
+    p.delay = 1000;
     start(mac.pk, mac.name);
     warmModels(mac.pk);
     // In through the relay: Direct is tried soon after, not at the next 30 s look [D71].
@@ -149,7 +159,7 @@ export default function App() {
 
   /**
    * Back from the background, the stream iOS cut is signed in to again, as the device sign-in always is: resume while
-   * the computer's sign-in lives, else a fresh signature. One try, its failure the list's Try again; while another
+   * the computer's sign-in lives, else a fresh signature. A failure retries with backoff; while another
    * sign-in to it runs, that one's end decides (in `reach`).
    */
   function again(mac: Mac, how: How = "again") {
@@ -214,7 +224,7 @@ export default function App() {
       }
       setMacs(await Link.macs());
       // A sign-in to it still running no longer counts, and this pairing's stream is on the network there is now.
-      Object.assign(of(r.pk), { reaching: of(r.pk).reaching + 1, busy: false, again: false });
+      Object.assign(of(r.pk), { reaching: of(r.pk).reaching + 1, busy: false, again: false, retryAt: 0, delay: 1000 });
       setStatus((s) => ({ ...s, [r.pk]: "connected" }));
       start(r.pk, r.name);
       warmModels(r.pk);
@@ -295,12 +305,31 @@ export default function App() {
       }
       void better();
     });
-    const tick = setInterval(() => AppState.currentState === "active" && void better(), BETTER_MS);
+    const retries = setInterval(() => {
+      if (AppState.currentState !== "active" || !now.current.shown) return;
+      for (const mac of kept.current) {
+        const p = of(mac.pk);
+        if (!p.busy && p.retryAt && p.retryAt <= Date.now()) again(mac, "quiet");
+      }
+    }, 1000);
+    const tick = setInterval(() => {
+      if (AppState.currentState !== "active" || !now.current.shown) return;
+      // Idle sockets can silently stall too, on any route: hello's request timeout ends the dead stream.
+      for (const mac of kept.current) {
+        if (of(mac.pk).busy || statusNow.current[mac.pk] !== "connected") continue;
+        const link = linkOf(mac.pk), n = link.streamNow();
+        try {
+          link.request({ op: "hello", proto: PROTO, build: Link.build }, (r) => r.ok || link.close(n));
+        } catch {
+          link.close(n);
+        }
+      }
+      void better();
+    }, BETTER_MS);
     const unsubscribe = onEnded((pk, paused) => {
-      // The first end since the app came back (the socket's, or a request's timer on a stream left half-open): after this
-      // handler, so a Forget or Cancel that closed it has already let the computer go.
+      // Every lost stream retries, including a foreground timeout with no native network-change event.
       const mac = kept.current.find((each) => each.pk === pk);
-      if (paused === undefined && of(pk).woke && mac) queueMicrotask(() => again(mac));
+      if (mac) retry(pk);
       stop(pk);
       const ended: Status = paused === undefined ? "lost" : { paused };
       setStatus((s) => (s[pk] === "connected" ? { ...s, [pk]: ended } : s));
@@ -313,6 +342,7 @@ export default function App() {
       path.remove();
       wake.remove();
       clearInterval(tick);
+      clearInterval(retries);
       unsubscribe();
       links.remove();
     };
@@ -357,6 +387,7 @@ export default function App() {
     // A sign-in to it still running stops, and its stream closes.
     Object.assign(of(mac.pk), { reaching: of(mac.pk).reaching + 1, busy: false, woke: false });
     linkOf(mac.pk).close();
+    of(mac.pk).retryAt = 0;
     let list: Mac[];
     try {
       await Link.forget(mac.pk);

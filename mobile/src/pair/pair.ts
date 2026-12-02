@@ -233,7 +233,8 @@ async function signingIn(own: Own, mac: Mac, live: () => boolean): Promise<"ok" 
     link.send({ sig, u });
     answer = await link.next();
   }
-  if (answer?.signed !== true) return "notPaired";
+  if (!answer) return "lost";
+  if (answer.signed !== true) return "notPaired";
   // A computer from before D20 signs this phone in but keeps the old U, so every action would be refused.
   if (answer.u !== u) return "updateMac";
   return hello(mac.pk);
