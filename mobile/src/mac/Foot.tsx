@@ -28,7 +28,7 @@ function usageEntries(accounts: readonly SwitchAgent[], agents: readonly Agent[]
     const limit = inUse?.check.signed_in ? tightest(inUse.check.usage ?? []) : null;
     return limit ? [{ label: each.label, limit }] : [];
   });
-  return entries.toSorted((a, b) => (b.limit?.used ?? Infinity) - (a.limit?.used ?? Infinity));
+  return entries.sort((a, b) => (b.limit?.used ?? Infinity) - (a.limit?.used ?? Infinity));
 }
 
 /** The drawer's row, passed in: the drawer's own file holds it. */
