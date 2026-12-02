@@ -36,7 +36,7 @@ import { ModelPill } from "./Model";
 import { QueueCard } from "./Queue";
 import { ChipTile, MicButton, type ComposerRow, Field, Link, type Named, named, NightSky, OnItsWay, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useLatest, Viewer } from "./parts";
 import { sendActions } from "./send";
-import { type Attachment, chipInto, forMac, type Picked, withWords, wordsInto } from "./state";
+import { type Attachment, chipInto, forMac, pasteClipboard, type Picked, withWords, wordsInto } from "./state";
 import { sheet } from "../sheets/open";
 import { warmHome } from "../sheets/Files";
 
@@ -388,6 +388,7 @@ export function Composer({ id }: { id: string }) {
       onClose={() => setPlusOpen(false)}
       onPhotos={photos}
       onFiles={documents}
+      onPaste={() => void pasteClipboard(id, row?.backend).then((text) => text && wordsInto.set({ id, put: text }))}
       onMac={() => sheet.set({ id, kind: "files", mac: "~" })}
       level={worker ? null : level}
       night={worker ? null : { on: night.now !== null, disabled: !connected, toggle: () => night.ask(night.now ? "off" : "on") }}

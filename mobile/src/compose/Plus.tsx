@@ -5,7 +5,7 @@
 import { useRef, useState } from "react";
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { COMPOSER_WORDS, KIND_HEADINGS, NIGHT_WORDS } from "../../../app/shared/session/composer";
-import { Chat, Desktop, Moon, Paperclip, Plus } from "../../../app/ui/src/icons";
+import { Chat, Copy, Desktop, Moon, Paperclip, Plus } from "../../../app/ui/src/icons";
 import { ImageSquare } from "../../../app/ui/src/icons/tab";
 import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { Switch } from "../kit";
@@ -38,6 +38,7 @@ export function PlusSheet(props: {
   onClose: () => void;
   onPhotos: () => void;
   onFiles: () => void;
+  onPaste?: () => void;
   onMac?: () => void;
   level?: LevelState | null;
   night?: { on: boolean; disabled?: boolean; toggle: () => void } | null;
@@ -75,6 +76,7 @@ export function PlusSheet(props: {
                 <Card>
                   <ListRow icon={icon(ImageSquare)} title="Photos" onPress={() => after(props.onPhotos)} />
                   <ListRow icon={icon(Paperclip)} title="Files" onPress={() => after(props.onFiles)} />
+                  {props.onPaste ? <ListRow icon={icon(Copy)} title="Paste" onPress={() => after(props.onPaste!)} /> : null}
                   {props.onMac ? <ListRow icon={icon(Desktop)} title="This computer" end={chevron} onPress={() => after(props.onMac!)} /> : null}
                 </Card>
                 {level?.levels.length || night || to ? (
