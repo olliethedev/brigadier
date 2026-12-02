@@ -2,44 +2,39 @@ import type { ReactNode } from "react";
 import { KeyboardAvoidingView, Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import { DialogButton } from "./Button";
 import { type Problem } from "./pair/pair";
-import { color, fontWeight, space, text } from "./theme";
+import { color, space, text } from "./theme";
 
 /** What went wrong, saying "computer" whatever it runs [phone-polish D32]. */
-export const problems = (): Record<Problem, { title: string; body: string }> => {
-  const M = "computer";
-  return {
-    expired: { title: "This code can't be used", body: `It has expired or was already used. On your ${M}, choose Add again for a new one.` },
-    reused: {
-      title: "Pairing stopped",
-      body: `This code was used again, so your ${M} stopped pairing to keep it safe. On your ${M}, choose Add again for a new one.`,
-    },
-    denied: { title: `Your ${M} didn't allow this iPhone`, body: `If that was a mistake, choose Add on your ${M} and pair again.` },
-    unreachable: {
-      title: `Can't reach your ${M}`,
-      body: `Check that your ${M} is on with Brigadier open. On the same Wi-Fi, Brigadier needs the local network (Settings › Brigadier); away from it, your ${M} needs Away from home on (Settings › Connections).`,
-    },
-    noOffer: {
-      title: `No ${M} is waiting for a code`,
-      body: `On your ${M}, open Brigadier › Settings › Connections, choose Connect a phone, then Enter code manually. The first time, be on the same Wi-Fi as your ${M}.`,
-    },
-    wrongCode: { title: "That code didn't match", body: `Check the 16 characters your ${M} shows and try again.` },
-    notPaired: {
-      title: `Your ${M} doesn't know this iPhone any more`,
-      body: `Its access may have been revoked. Forget this ${M} and pair again.`,
-    },
-    localNetwork: {
-      title: "Brigadier can't use the local network",
-      body: "Allow it in Settings › Privacy & Security › Local Network, then try again.",
-    },
-    updatePhone: { title: "Update Brigadier on this iPhone", body: `Your ${M} runs a newer Brigadier than this app. Install the latest build from TestFlight.` },
-    updateMac: { title: `Update Brigadier on your ${M}`, body: `This app is newer than your ${M}'s Brigadier. Update Brigadier on your ${M}, then try again.` },
-    lost: { title: "The connection was lost", body: "Try again in a moment." },
-    keychain: { title: `Can't read your saved ${M}s`, body: "The iPhone's Keychain didn't answer. Try again; if it keeps happening, restart the iPhone." },
-    badQr: { title: "That isn't a Brigadier code", body: `Scan the code in Brigadier › Settings › Connections on your ${M}.` },
-  };
+export const PROBLEMS: Record<Problem, { title: string; body: string }> = {
+  expired: { title: "This code can't be used", body: `It has expired or was already used. On your computer, choose Add again for a new one.` },
+  reused: {
+    title: "Pairing stopped",
+    body: `This code was used again, so your computer stopped pairing to keep it safe. On your computer, choose Add again for a new one.`,
+  },
+  denied: { title: `Your computer didn't allow this iPhone`, body: `If that was a mistake, choose Add on your computer and pair again.` },
+  unreachable: {
+    title: `Can't reach your computer`,
+    body: `Check that your computer is on with Brigadier open. On the same Wi-Fi, Brigadier needs the local network (Settings › Brigadier); away from it, your computer needs Away from home on (Settings › Connections).`,
+  },
+  noOffer: {
+    title: `No computer is waiting for a code`,
+    body: `On your computer, open Brigadier › Settings › Connections, choose Connect a phone, then Enter code manually. The first time, be on the same Wi-Fi as your computer.`,
+  },
+  wrongCode: { title: "That code didn't match", body: `Check the 16 characters your computer shows and try again.` },
+  notPaired: {
+    title: `Your computer doesn't know this iPhone any more`,
+    body: `Its access may have been revoked. Forget this computer and pair again.`,
+  },
+  localNetwork: {
+    title: "Brigadier can't use the local network",
+    body: "Allow it in Settings › Privacy & Security › Local Network, then try again.",
+  },
+  updatePhone: { title: "Update Brigadier on this iPhone", body: `Your computer runs a newer Brigadier than this app. Install the latest build from TestFlight.` },
+  updateMac: { title: `Update Brigadier on your computer`, body: `This app is newer than your computer's Brigadier. Update Brigadier on your computer, then try again.` },
+  lost: { title: "The connection was lost", body: "Try again in a moment." },
+  keychain: { title: `Can't read your saved computers`, body: "The iPhone's Keychain didn't answer. Try again; if it keeps happening, restart the iPhone." },
+  badQr: { title: "That isn't a Brigadier code", body: `Scan the code in Brigadier › Settings › Connections on your computer.` },
 };
-// The screens read the computer signed in to.
-export const PROBLEMS = new Proxy({} as Record<Problem, { title: string; body: string }>, { get: (_, problem) => problems()[problem as Problem] });
 
 /**
  * A pairing step as the whole screen: the desktop's Add dialog (settings/connections.tsx) without its card, as the

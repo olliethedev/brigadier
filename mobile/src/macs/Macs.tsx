@@ -8,7 +8,7 @@ import { CONNECTION_WORDS, sentAt } from "../../../app/shared/words";
 import type { Mac } from "../../modules/link";
 import { macNow, way, ways } from "../link";
 import { Card } from "../kit";
-import { problems } from "../Notice";
+import { PROBLEMS } from "../Notice";
 import type { Problem } from "../pair/pair";
 import { color } from "../theme";
 
@@ -20,7 +20,7 @@ export type Status = "connecting" | "connected" | Problem | "cancelled" | { seen
 
 const said = (s: Status, name: string) =>
   typeof s === "object" ? ("paused" in s ? pausedLine(s.paused, name) : s.seen ? `Offline · last online ${sentAt(s.seen * 1000)}` : "Offline")
-  : s === "connected" ? CONNECTION_WORDS.ready : s === "connecting" ? CONNECTION_WORDS.connecting : s === "cancelled" ? "Not connected" : problems()[s].title;
+  : s === "connected" ? CONNECTION_WORDS.ready : s === "connecting" ? CONNECTION_WORDS.connecting : s === "cancelled" ? "Not connected" : PROBLEMS[s].title;
 
 /**
  * Each computer's name as the phone shows it: two of one name (two Macs called "MacBook Pro" is real life) get "2", "3"
@@ -63,20 +63,7 @@ export function RelayUse({ macs, status }: { macs: Mac[]; status: Record<string,
 }
 
 const st = StyleSheet.create({
-  // iOS's inset-grouped list on black: a large title, the group rounded 12 and 16 in, rows at least 44 tall.
-  page: { flex: 1, backgroundColor: color.background },
-  column: { paddingHorizontal: 16, paddingBottom: 48, gap: 20 },
-  title: { fontSize: 34, fontWeight: "700", color: color.foreground, paddingTop: 12, paddingHorizontal: 4 },
-  hair: { marginLeft: 60, height: StyleSheet.hairlineWidth, backgroundColor: color.divider },
-  // The row's laptop in a 32 slot, its state's dot on its corner.
-  icon: { width: 32, alignItems: "center", justifyContent: "center" },
-  dot: { position: "absolute", right: 0, top: 0, width: 8, height: 8, borderRadius: 4 },
-  action: { fontSize: 17, color: color.link, paddingRight: 8 },
   row: { flexDirection: "row", alignItems: "center" },
-  rowPress: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 60, paddingLeft: 12, paddingRight: 12, paddingVertical: 10 },
-  pressed: { backgroundColor: color.fill },
-  rowText: { flex: 1, gap: 2 },
-  rowTitle: { fontSize: 17, color: color.foreground },
   rowLine: { fontSize: 15, color: color.mutedForeground },
   warning: { color: color.warning },
   grow: { flexGrow: 1, flexShrink: 1 },
@@ -85,7 +72,6 @@ const st = StyleSheet.create({
   // iOS's grouped section: a grey 13 pt heading over its card, a grey 13 pt footer under it.
   section: { gap: 8 },
   sectionTitle: { fontSize: 13, color: color.mutedForeground, paddingHorizontal: 16, textTransform: "uppercase" },
-  hint: { fontSize: 13, color: color.mutedForeground, paddingHorizontal: 16 },
   bar: { width: 96, height: 6, borderRadius: 3, backgroundColor: color.divider, overflow: "hidden" },
   fill: { height: "100%", backgroundColor: color.foreground },
   fillWarning: { backgroundColor: color.warning },

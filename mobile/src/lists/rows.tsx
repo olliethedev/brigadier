@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SvgXml } from "react-native-svg";
 import { Button as UIButton, ContextMenu, Divider, Host, Menu, RNHostView, Section as UISection, Toggle } from "@expo/ui/swift-ui";
+import { disabled } from "@expo/ui/swift-ui/modifiers";
 import { hueOf, type Project, projectInitials, type Row, statusWords } from "../../../app/shared/rows";
 import { closed } from "../../../app/shared/session/actions";
 import { newSessionIn, sentAt, SIDEBAR_WORDS } from "../../../app/shared/words";
@@ -47,8 +48,13 @@ function useLogo(project: Pick<Project, "id" | "icon"> & { mac?: string } | unde
 export function ProjectBadge({ project }: { project: Pick<Project, "id" | "name" | "icon"> & { mac?: string } | undefined }) {
   const logo = useLogo(project);
   if (!project) return <Chat className="size-icon-md" />;
-  if (logo?.kind === "svg") return <View style={st.badge}><SvgXml xml={atob(logo.data)} width={spacing.iconMd} height={spacing.iconMd} /></View>;
-  if (logo) return <Image accessibilityIgnoresInvertColors source={{ uri: `data:image/${MIME[logo.kind] ?? logo.kind};base64,${logo.data}` }} style={st.badge} resizeMode="cover" />;
+  if (logo?.kind === "svg") {
+    try {
+      return <View style={st.badge}><SvgXml xml={atob(logo.data)} width={spacing.iconMd} height={spacing.iconMd} /></View>;
+    } catch {
+      // An unreadable logo falls back to the project's badge.
+    }
+  } else if (logo) return <Image accessibilityIgnoresInvertColors source={{ uri: `data:image/${MIME[logo.kind] ?? logo.kind};base64,${logo.data}` }} style={st.badge} resizeMode="cover" />;
   const at = project.icon?.indexOf(":") ?? -1;
   const [kind, value] = project.icon && at > 0 ? [project.icon.slice(0, at), project.icon.slice(at + 1)] : [];
   if (kind === "emoji") return <View style={[st.badge, { backgroundColor: color.fill }]}><Text style={{ ...text.base, lineHeight: spacing.iconMd }}>{value}</Text></View>;
@@ -111,11 +117,10 @@ export function ProjectRow({ project, open, dot, onToggle, onNew, menu }: { proj
       </View>
     </View>
   );
-  if (!menu) return line;
   return (
     <Host matchContents={{ vertical: true }}>
-      <ContextMenu>
-        <ContextMenu.Items>{menuOf(menu)}</ContextMenu.Items>
+      <ContextMenu modifiers={[disabled(!menu)]}>
+        <ContextMenu.Items>{menuOf(menu ?? [])}</ContextMenu.Items>
         <ContextMenu.Trigger>
           <RNHostView matchContents={{ vertical: true }}>{line}</RNHostView>
         </ContextMenu.Trigger>
@@ -152,14 +157,13 @@ export function SessionRow({ row, badged, project, computer, indent, snippet, ma
       </View>
     </Pressable>
   );
-  if (mac === undefined || picking) return line;
-  const items = menuOf([{ label: "Select", icon: "checkmark.circle", run: onSelect }, ...rowChoices(row, mac, opens).map((each, at) => (at === 0 ? { ...each, cut: true } : each))]);
+  const items = mac === undefined || picking ? [] : menuOf([{ label: "Select", icon: "checkmark.circle", run: onSelect }, ...rowChoices(row, mac, opens).map((each, at) => (at === 0 ? { ...each, cut: true } : each))]);
   const left = leftWords(row);
   // Held, iOS's own context menu lifts a card of the row (the desktop's hover card) over its actions.
   return (
-    <Swipe onArchive={closed(row) ? undefined : () => void archiveRows([row], mac)}>
+    <Swipe onArchive={mac === undefined || picking || closed(row) ? undefined : () => void archiveRows([row], mac)}>
       <Host matchContents={{ vertical: true }}>
-        <ContextMenu>
+        <ContextMenu modifiers={[disabled(mac === undefined || Boolean(picking))]}>
           <ContextMenu.Items>{left ? <UISection title={left}>{items}</UISection> : items}</ContextMenu.Items>
           <ContextMenu.Trigger>
             <RNHostView matchContents={{ vertical: true }}>{line}</RNHostView>
@@ -214,16 +218,20 @@ function Swipe({ onArchive, children }: { onArchive?: () => void; children: Reac
       onPanResponderTerminate: () => ((open.current = false), to(0)),
     }),
   ).current;
-  if (!onArchive) return <>{children}</>;
+  useEffect(() => {
+    if (onArchive) return;
+    open.current = false;
+    x.setValue(0);
+  }, [Boolean(onArchive)]);
   return (
     // Clipped: at rest Archive sits just past the row's end, in the list's margin.
     <View style={{ overflow: "hidden" }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
       {/* Archive follows the row's end in from the right: the rows are see-through. */}
       <Animated.View style={[st.swipeUnder, { transform: [{ translateX: x.interpolate({ inputRange: [-width, 0], outputRange: [0, width] }) }] }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Archive" onPress={() => ((open.current = false), to(0), onArchive())} style={st.swipeAction}>
+        {onArchive ? <Pressable accessibilityRole="button" accessibilityLabel="Archive" onPress={() => ((open.current = false), to(0), onArchive())} style={st.swipeAction}>
           <Archive width={20} height={20} color={color.foreground} />
           <Text style={st.swipeText}>Archive</Text>
-        </Pressable>
+        </Pressable> : null}
       </Animated.View>
       <Animated.View {...pan.panHandlers} style={{ transform: [{ translateX: x }] }}>{children}</Animated.View>
     </View>
@@ -251,10 +259,6 @@ export const st = StyleSheet.create({
   swipeUnder: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0, borderRadius: 14, backgroundColor: color.groupIndigo, alignItems: "flex-start", justifyContent: "center" },
   swipeAction: { width: ACTION, alignItems: "center", justifyContent: "center", gap: 2, alignSelf: "stretch" },
   swipeText: { fontSize: 13, fontWeight: "600", color: color.foreground },
-  // The desktop's sidebar search field (pull-requests/nav.tsx, settings/shell.tsx).
-  searchBox: { paddingTop: space(2) },
-  search: { flexDirection: "row", alignItems: "center", gap: space(2), height: spacing.navSearch, paddingHorizontal: space(3), borderRadius: radius.capsule, borderWidth: 1, borderColor: color.fillActive, backgroundColor: color.fill },
-  searchText: { ...text.sm, color: color.foreground, flex: 1, padding: 0 },
   // NavSection's title row, a section's gap (gap-4) over it.
   headRow: { flexDirection: "row", alignItems: "center", gap: space(2), marginTop: space(4), marginBottom: space(1), paddingRight: space(1.5) },
   head: { flex: 1, flexDirection: "row", alignItems: "center", gap: space(1), minHeight: spacing.sectionTitle, paddingLeft: space(2) },
@@ -280,14 +284,4 @@ export const st = StyleSheet.create({
   heading: { fontSize: 34, lineHeight: 41, fontWeight: "700", color: color.foreground, paddingLeft: space(2) },
   offline: { alignItems: "center", paddingVertical: space(1) },
   empty: { ...text.sm, color: color.faintForeground, minHeight: spacing.navRow, paddingHorizontal: space(2), lineHeight: spacing.navRow },
-  footer: { padding: space(5), alignItems: "center", gap: space(4) },
-  settings: { flexDirection: "row", alignItems: "center", gap: space(2), minHeight: 44 },
-  settingsText: { ...text.label, color: color.quietForeground },
-  // The dock: px-2 pt-1 pb-2, at most 2/5 of the list's height; its title row has no section gap over it; rows 4 apart.
-  dock: { maxHeight: "40%", backgroundColor: color.background, paddingHorizontal: space(2), paddingTop: space(1), paddingBottom: space(2) },
-  dockHead: { marginTop: 0 },
-  dockList: { gap: space(1) },
-  // ArchivedActions' count: text-xs, faint, tabular, me-1.
-  count: { ...text.xs, color: color.faintForeground, fontVariant: ["tabular-nums"], marginLeft: "auto", marginRight: space(1) },
-  faint: { ...text.sm, color: color.faintForeground },
 });

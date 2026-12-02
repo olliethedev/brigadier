@@ -172,7 +172,6 @@ export const st = StyleSheet.create({
   // The page's words over its buttons, each its own width [D87].
   header: { alignItems: "flex-start", gap: space(3), paddingHorizontal: 20 },
   pageLine: { fontSize: 15, color: color.mutedForeground },
-  largeTitle: { fontSize: 34, lineHeight: 41, fontWeight: "700", color: color.foreground, paddingHorizontal: 4, marginBottom: -12 },
   tile: { width: 29, height: 29, borderRadius: 7, alignItems: "center", justifyContent: "center" },
   bigTile: { width: 52, height: 52, borderRadius: 26 },
   // iOS 26's inset-grouped list: groups rounded 26 and 16 in, no border, bold headings over them, 17 pt rows at least 52 tall [D52 D77].
@@ -180,7 +179,6 @@ export const st = StyleSheet.create({
   sectionHead: { flexDirection: "row", alignItems: "center", gap: space(2), paddingRight: 16 },
   sectionTitle: { fontSize: 17, fontWeight: "700", color: color.foreground, paddingHorizontal: 16 },
   footer: { fontSize: 13, color: color.mutedForeground, paddingHorizontal: 16 },
-  card: { borderRadius: 26, backgroundColor: color.card, overflow: "hidden" },
   hair: { marginLeft: 16, height: StyleSheet.hairlineWidth, backgroundColor: color.divider },
   rowBox: { minHeight: 52, justifyContent: "center", paddingHorizontal: 16, paddingVertical: 11, gap: space(2) },
   row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(3) },
@@ -189,7 +187,6 @@ export const st = StyleSheet.create({
   rowLine: { fontSize: 13, color: color.mutedForeground },
   pressed: { backgroundColor: color.fill },
   mono: { ...text.xs, color: color.mutedForeground, fontFamily: mono },
-  link: { fontSize: 17, color: color.link },
 });
 
 /** A saved text value, kept locally while editing; Save sends only the user's explicit change. */
