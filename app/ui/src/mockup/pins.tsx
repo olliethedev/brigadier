@@ -159,7 +159,7 @@ function SpotOutline({ spot }: { spot: Spot }) {
   );
 }
 
-/** A note's pin: a numbered dot on its place on the frame. */
+/** A note's pin: a numbered drop pointing at its place on the frame (the look from before the canvas). */
 function Marker({
   at: point,
   number,
@@ -176,7 +176,7 @@ function Marker({
   onClick?: (() => void) | undefined;
 }) {
   const className = cx(
-    "mockup-at absolute flex size-mockup-marker shrink-0 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-mockup-pin text-2xs leading-none font-bold text-foreground shadow-mockup-pin transition-transform duration-150 ease-enter motion-reduce:transition-none",
+    "mockup-at absolute flex size-mockup-marker shrink-0 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-mockup-pin bg-mockup-pin text-2xs leading-none font-bold text-foreground shadow-mockup-pin transition-transform duration-150 ease-enter motion-reduce:transition-none",
     selected && "scale-105",
     ghost && "pointer-events-none opacity-70",
     onClick && "cursor-pointer hover:scale-105",
