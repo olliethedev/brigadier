@@ -12,6 +12,9 @@ import { Card, Input, Switch } from "../kit";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronRight } from "../../../app/ui/src/icons";
 import type { Frame } from "../../../app/shared/client";
+import type { Settings } from "../../../app/shared/settings";
+import { macNow } from "../link";
+import { readOrder, settings } from "./state";
 import { type Limit, usageTone } from "../../../app/shared/accounts";
 import { signed } from "../act/act";
 import { Confirm } from "../act/Confirm";
@@ -128,17 +131,19 @@ export function Choice<V extends string>({ label, value, options, disabled, onCh
 
 /**
  * A page's changes: `ask` signs one (after its sheet, if it has `confirm`); taken, `onDone` gets the Mac's reply, else
- * the row that asked keeps why under it (`failed[key]`).
+ * the row that asked keeps why under it (`failed[key]`). `now`, for one with no sheet, shows it at once and gives its
+ * undo, run if it's refused [D98, D21, D40].
  */
 export function useChanges() {
   const [asked, setAsked] = useState<{ key: string; power: Power; onDone?: (reply: Frame) => void } | null>(null);
   const [failed, setFailed] = useState<Record<string, string>>({});
   const took = (key: string, reply: Frame, onDone?: (reply: Frame) => void) =>
     reply.ok ? onDone?.(reply) : setFailed((all) => ({ ...all, [key]: refusal(reply) }));
-  const ask = (key: string, power: Power, onDone?: (reply: Frame) => void) => {
+  const ask = (key: string, power: Power, onDone?: (reply: Frame) => void, now?: () => () => void) => {
     setFailed(({ [key]: _, ...rest }) => rest);
-    if (power.confirm) setAsked({ key, power, onDone });
-    else void signed(power.args).then((reply) => took(key, reply, onDone));
+    if (power.confirm) return setAsked({ key, power, onDone });
+    const undo = now?.();
+    void signed(power.args).then((reply) => (reply.ok || undo?.(), took(key, reply, onDone)));
   };
   const sheet = asked && (
     <Confirm
@@ -151,6 +156,18 @@ export function useChanges() {
   );
   return { ask, failed, sheet };
 }
+
+/** Settings' `key` shows `value` at once, a read asked before never putting the old one back; returns the undo [D98]. */
+export const showSetting = <K extends keyof Settings>(key: K, value: Settings[K]) => () => {
+  const was = settings.get();
+  if (!was) return () => {};
+  readOrder(macNow(), "settings")();
+  settings.set({ ...was, [key]: value });
+  return () => {
+    const now = settings.get();
+    if (now) settings.set({ ...now, [key]: was[key] });
+  };
+};
 
 /** A limit's figure: its name, the share used, in the desktop's tone. */
 export const UsageText = ({ limit, suffix = "" }: { limit: Limit; suffix?: string }) => (

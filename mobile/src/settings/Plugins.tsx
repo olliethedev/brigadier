@@ -35,6 +35,8 @@ export function Plugins() {
       // Answered once the sign-in ends, however it ends.
       void run(["plugins", "wait", item.key]).then((done) => (done.ok ? (took(done), setSigning(null)) : setSigning((now) => now && { ...now, error: refusal(done) })));
     });
+  // A switch shows at once; refused, it's put back [D98].
+  const showOn = (key: string, on: boolean) => setLibrary((now) => now && { ...now, items: now.items.map((each) => (each.key === key ? { ...each, on } : each)) });
   const list = (kind: Item["kind"]) => (library?.items ?? []).filter((item) => item.kind === kind);
   const rows = (kind: Item["kind"]) => {
     const items = list(kind);
@@ -46,7 +48,7 @@ export function Plugins() {
           <Pressable accessibilityRole="button" accessibilityLabel={`${item.name}, actions`} hitSlop={12} onPress={() => setMenu(item)}>
             <DotsHorizontal width={22} height={22} color={color.link} />
           </Pressable>
-          <Toggle label={item.name} on={item.on} onChange={(on) => ask(item.key, { ...change(item.name, on ? "On" : "Off", ["plugins", "set", item.key, JSON.stringify({ on })]), ...(on && item.repo ? { title: `Switch on ${item.name}?`, body: `It comes from the project's own files, and runs as they say on your computer.`, confirm: "Switch on" } : {}) }, took)} />
+          <Toggle label={item.name} on={item.on} onChange={(on) => ask(item.key, { ...change(item.name, on ? "On" : "Off", ["plugins", "set", item.key, JSON.stringify({ on })]), ...(on && item.repo ? { title: `Switch on ${item.name}?`, body: `It comes from the project's own files, and runs as they say on your computer.`, confirm: "Switch on" } : {}) }, took, () => (showOn(item.key, on), () => showOn(item.key, !on)))} />
         </Row>
       );
     });

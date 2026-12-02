@@ -13,7 +13,7 @@ import { macNow } from "../link";
 import { askRemove } from "../lists/actions";
 import { Folders } from "../lists/Folders";
 import { ProjectBadge } from "../lists/rows";
-import { lists } from "../mac/mac";
+import { lists, showProject } from "../mac/mac";
 import { color, space } from "../theme";
 import { Chevron, Choice, Page, Row, Section, st, Toggle, TextSetting, useChanges } from "./parts";
 import { change, keepSettings, settings } from "./state";
@@ -73,7 +73,9 @@ export function Project({ id }: { id: string }) {
   // Which of gh's logins can see its repositories, as the desktop's asks on open.
   useEffect(() => void run(["projects", "accounts", id]), [id]);
   if (!project) return <Page title="Project" line="It's no longer on your computer.">{null}</Page>;
-  const set = (key: string, what: string, flag: string, value: string, shown = value) => ask(key, change(`${project.name}: ${what}`, shown, ["projects", "set", id, flag, value]));
+  // Shown at once in the project's own type for it, till Rust's row says [D98].
+  const typed = (key: string, value: string) => (key === "trusted" ? value === "true" : key === "include" ? value.split("\n").filter(Boolean) : key === "setup_minutes" ? Number(value) : value);
+  const set = (key: string, what: string, flag: string, value: string, shown = value) => ask(key, change(`${project.name}: ${what}`, shown, ["projects", "set", id, flag, value]), undefined, () => showProject(macNow(), id, { [key]: typed(key, value) }));
   const saveName = () => {
     const next = name?.trim();
     setName(null);
@@ -129,7 +131,7 @@ export function Project({ id }: { id: string }) {
           </Row>
         ) : null}
         <Row label="Pinned" line="Shown first in the sidebar" error={failed.pin}>
-          <Toggle label="Pinned" on={Boolean(project.pinned)} onChange={(on) => ask("pin", change(`${project.name}: pinned`, on ? "On" : "Off", ["projects", "pin", id, ...(on ? [] : ["--off"])]))} />
+          <Toggle label="Pinned" on={Boolean(project.pinned)} onChange={(on) => ask("pin", change(`${project.name}: pinned`, on ? "On" : "Off", ["projects", "pin", id, ...(on ? [] : ["--off"])]), undefined, () => showProject(macNow(), id, { pinned: on ? Date.now() : null }))} />
         </Row>
       </Section>
       <Section title={W.secrets.label} aside={W.secrets.line}>

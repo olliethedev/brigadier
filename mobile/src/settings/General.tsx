@@ -10,7 +10,7 @@ import { BROWSER_ROWS, COMPUTER_USE_ROWS, CONFIGURATION_LINE, CONFIGURATION_WORD
 import { DialogButton } from "../Button";
 import { macNow } from "../link";
 import { forMac } from "../compose/state";
-import { Choice, Page, Row, Section, Toggle, TextSetting, useChanges } from "./parts";
+import { Choice, Page, Row, Section, showSetting, Toggle, TextSetting, useChanges } from "./parts";
 import { change, keepSettings, onOff, readOrder, settings } from "./state";
 
 const SOUND = { label: "Play a sound", description: "macOS's notification sound with each notification" };
@@ -35,8 +35,10 @@ function useSettings() {
 /** One key's change, as `settings KEY VALUE` takes it: its words, its row's key. */
 function useSet() {
   const changes = useChanges();
+  // Shown at once in the value's own type, as Settings holds it [D98].
+  const typed = (was: unknown, value: string) => (typeof was === "boolean" ? value === "true" : typeof was === "number" ? Number(value) : value);
   const set = <K extends keyof Settings>(key: K, what: string, value: string, shown: string, body?: string) =>
-    changes.ask(key, change(what, shown, ["settings", key, value], body), keepSettings(macNow(), true));
+    changes.ask(key, change(what, shown, ["settings", key, value], body), keepSettings(macNow(), true), showSetting(key, typed(settings.get()?.[key], value) as Settings[K]));
   return { ...changes, set };
 }
 
@@ -52,7 +54,7 @@ export function General() {
   const W = GENERAL_WORDS;
   const setAwake = (value: string) => {
     const keep = keepSettings(macNow(), true);
-    ask("awake", change(W.keepAwake.label, labelOf(KEEP_AWAKE, value), ["awake", value]), (reply) => keep({ ...now, ...reply }));
+    ask("awake", change(W.keepAwake.label, labelOf(KEEP_AWAKE, value), ["awake", value]), (reply) => keep({ ...now, ...reply }), showSetting("awake", value as Settings["awake"]));
   };
   return (
     <Page title="General">
@@ -96,7 +98,7 @@ export function General() {
 
 export function Configuration() {
   const { now, retry } = useSettings();
-  const { set, failed, sheet } = useSet();
+  const { ask, set, failed, sheet } = useSet();
   if (!now) return <Page title="Configuration" line={retry ? undefined : "Reading your computer's settings…"}>{retry}</Page>;
   const W = CONFIGURATION_WORDS;
   const levels = LEVEL_WORDS.map((each) => ({ value: each.level, label: each.label, hint: each.detail }));
@@ -105,8 +107,8 @@ export function Configuration() {
       {retry}
       <Section>
         <Row label={W.permission.label} line={W.permission.description} error={failed.default_level}>
-          {/* Full access says what it reaches first, as the desktop's picker does. */}
-          <Choice label={W.permission.label} value={now.default_level} options={levels} onChange={(v) => set("default_level", W.permission.label, v, labelOf(levels, v), v === "full" ? FULL_ACCESS_WORDS.body : undefined)} />
+          {/* Full access says what it reaches first and is confirmed, as the desktop's picker does [D21]. */}
+          <Choice label={W.permission.label} value={now.default_level} options={levels} onChange={(v) => (v === "full" ? ask("default_level", { ...change(W.permission.label, labelOf(levels, v), ["settings", "default_level", v], FULL_ACCESS_WORDS.body), title: FULL_ACCESS_WORDS.title, confirm: FULL_ACCESS_WORDS.confirm }, keepSettings(macNow(), true)) : set("default_level", W.permission.label, v, labelOf(levels, v)))} />
         </Row>
       </Section>
       <Section title={W.workers.section}>
@@ -152,7 +154,7 @@ export function Git() {
               onChange={(key) => {
                 const at = key.indexOf("/");
                 const next = { backend: key.slice(0, at), model: key.slice(at + 1) };
-                ask("writer", change(GIT_ROWS.writer.label, models.find((each) => each.value === key)?.label ?? key, ["profile", "--git-writer", JSON.stringify(next)]), (reply) => setWriter(reply.git_writer ?? next));
+                ask("writer", change(GIT_ROWS.writer.label, models.find((each) => each.value === key)?.label ?? key, ["profile", "--git-writer", JSON.stringify(next)]), (reply) => setWriter(reply.git_writer ?? next), () => (setWriter(next), () => setWriter(writer)));
               }}
             />
           ) : null}
