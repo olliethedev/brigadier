@@ -12,7 +12,7 @@ import { refusal } from "../powers/powers";
 import { color } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
 import { chevron, Card, group, icon } from "./group";
-import { Line, Sheet } from "./Sheet";
+import { Line, Sheet, st as sheet } from "./Sheet";
 
 /** The session's Local servers and browser tabs, and an address to open; picking one opens it. */
 export function Sites({ id, onClose, onPick, onWatch }: { id: string; onClose: () => void; onPick: (url: string) => void; onWatch?: (tab: string) => void }) {
@@ -64,7 +64,11 @@ export function Sites({ id, onClose, onPick, onWatch }: { id: string; onClose: (
           <Card>
             {tabs.map((tab) => (
               <Line key={tab.id} icon={icon(Globe)} end={chevron} onPress={() => after(() => (onWatch ? onWatch(tab.id) : onPick(tab.url)))} label={`Live view of ${tab.url}`}>
-                <Text style={styles.server} numberOfLines={1}>{tab.url.replace(/^https?:\/\//, "")}</Text>
+                {/* Its host as the row's words, the rest of the address grey after it, as Safari's tab list. */}
+                <Text style={sheet.lineText} numberOfLines={1}>
+                  {tab.url.replace(/^https?:\/\//, "").replace(/\/.*/, "")}
+                  <Text style={group.detail}>{tab.url.replace(/^https?:\/\/[^/]*/, "").replace(/^\/$/, "")}</Text>
+                </Text>
                 {tab.driver ? <Text style={group.detail}>Agent</Text> : null}
               </Line>
             ))}
@@ -82,5 +86,5 @@ type Tab = { id: string; url: string; driver?: string | null };
 export { Browser as SitePreview } from "../browser/Browser";
 
 const styles = StyleSheet.create({
-  server: { fontSize: 17, color: color.foreground, flexShrink: 1, flexGrow: 1 },
+  server: { fontSize: 17, color: color.foreground },
 });
