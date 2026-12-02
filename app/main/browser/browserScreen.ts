@@ -68,7 +68,8 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
     watch.queued = undefined;
     // A new document has a new compositor; its old frame acknowledgments cannot unblock it.
     await guest.debugger.sendCommand("Emulation.setDefaultBackgroundColorOverride", { color: { r: 255, g: 255, b: 255, a: 1 } });
-    await guest.debugger.sendCommand("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth: 780 });
+    // Keep the final paint when the phone's acknowledgments fill Chromium's frame queue.
+    await guest.debugger.sendCommand("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth: 780, maxFramesInFlight: 1, sendLastFrame: true });
   });
   const navigated = () => { void start().catch(() => { void watch.end(); }); };
   const message = (_event: Electron.Event, method: string, params: Record<string, any>) => {
