@@ -4,7 +4,7 @@
 // message whole before it's confirmed: it publishes to GitHub as written, so the Mac's message writer isn't asked. A chat on its
 // base needs a new branch first, whose own remote may be another repository: that one is made on the Mac.
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Linking, StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, TextInput, View } from "react-native";
 import { pastedRef, PR_WORDS, STATE_WORDS } from "../../../app/shared/prs";
 import { ago, type Pr } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
@@ -15,7 +15,11 @@ import { lists } from "../mac/mac";
 import type { Power } from "../powers/powers";
 import { Toggle } from "../settings/parts";
 import { color, colorOf, space } from "../theme";
-import { Markdown } from "../thread/Markdown";
+import type { PullRequest } from "../../../app/shared/pull-requests";
+import { PrDetail } from "../prs/Detail";
+import { AskPr } from "../prs/Ask";
+import { openPrLink, prChat } from "../prs/open";
+import { sheet } from "./open";
 import { ErrorLine } from "../thread/rows/parts";
 import { group } from "./group";
 import { Line, Sheet, st } from "./Sheet";
@@ -68,59 +72,16 @@ export function Prs({ id, onClose, onOpen, onAttach, onCreate }: { id: string; o
   );
 }
 
-type Check = { name: string; state: string };
-type Comment = { id: string; author: string | null; body: string | null; minimized?: boolean };
-type Read = { title: string; number: number; state: string; openedBy?: string | null; branch?: string | null; base?: string | null; body?: string | null; url?: string | null; checks?: Check[]; comments?: Comment[] };
-
-/** One PR: its last read at once, then a fresh one; its words, checks and comments read only, Detach and its link. */
+/** One PR uses the same detail as the drawer's cross-project inbox. */
 export function PrView({ id, pr, onClose }: { id: string; pr: Pr; onClose: () => void }) {
-  const { run } = forMac();
-  const [read, setRead] = useState<Read | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  // Named whole by its address, as the Mac's card keeps it: a read of that repository's PR, whatever the checkout's now.
-  const ref = pr.url ? pastedRef(pr.url) : null;
-  useEffect(() => {
-    let live = true;
-    if (!ref) return void setError("This pull request has no address to read it by.");
-    const at = ref;
-    void run(["host", id, "view", at, "kept"]).then((reply) => live && reply.ok && reply.pr && setRead((now) => now ?? reply.pr));
-    void run(["host", id, "view", at]).then((reply) => live && (reply.ok ? setRead(reply.pr) : setError(failure(reply))));
-    return () => {
-      live = false;
-    };
-  }, [id, ref]);
-  const detach = () => {
-    setBusy(true);
-    void run(["host", id, "detach", ref!]).then((reply) => (setBusy(false), reply.ok ? onClose() : setError(failure(reply))));
-  };
-  const shown = read ?? pr;
-  const said = [`#${shown.number}`, STATE_WORDS[stateOf(pr)], read?.openedBy, read?.branch && read.base ? `${read.branch} → ${read.base}` : null].filter(Boolean).join(" · ");
-  return (
-    <Sheet
-      title={shown.title}
-      description={said}
-      onClose={onClose}
-      footer={
-        <View style={css.wrap}>
-          {ref ? <DialogButton title={PR_WORDS.detach} variant="secondary-destructive" size="lg" busy={busy} onPress={detach} /> : null}
-          {pr.url ? <DialogButton title="Open on GitHub" size="lg" onPress={() => void Linking.openURL(pr.url!)} /> : null}
-        </View>
-      }
-    >
-      <ErrorLine error={error} xs />
-      {read?.body ? <Markdown text={read.body} keep={`pr-${id}-${shown.number}`} /> : null}
-      {(read?.checks ?? []).map((check) => (
-        <Text key={check.name} style={st.muted}>{`${check.name} · ${check.state}`}</Text>
-      ))}
-      {(read?.comments ?? []).filter((each) => !each.minimized).map((each) => (
-        <View key={each.id} style={css.comment}>
-          <Text style={st.heading}>{each.author ?? "Someone"}</Text>
-          <Text selectable style={st.body}>{each.body ?? ""}</Text>
-        </View>
-      ))}
-    </Sheet>
-  );
+  const [asking, setAsking] = useState<PullRequest | null>(null);
+  const target = pr.url ? pastedRef(pr.url) : null;
+  return <Sheet title={pr.title} onClose={onClose}>
+    {!target ? <ErrorLine error="This pull request has no address to read it by." xs /> : asking ? <AskPr pr={asking} session={id} onCancel={() => setAsking(null)} onOpen={(chat, title) => {
+      sheet.set(null);
+      if (chat !== id) prChat.set({ id: chat, title });
+    }} /> : <PrDetail id={id} target={target} onUrl={(url) => { sheet.set(null); openPrLink(id, url); }} onAsk={setAsking} />}
+  </Sheet>;
 }
 
 /** Attach pull request: a link, owner/name#n, or #n of the session's own repository. */
