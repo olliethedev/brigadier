@@ -8,6 +8,9 @@ import { asGroups, type ModelGroup } from "../../../app/shared/session/model";
 import { refusal } from "../powers/powers";
 import { BROWSER_ROWS, COMPUTER_USE_ROWS, CONFIGURATION_LINE, CONFIGURATION_WORDS, FOLLOW_UPS, GENERAL_WORDS, GIT_ROWS, LINK_TARGETS, KEEP_AWAKE, type LidState, lidHint, NOTIFY_FINISHED, NOTICE_SOUNDS, type Settings, WORKER_COUNTS } from "../../../app/shared/settings";
 import { DialogButton } from "../Button";
+import { Skeleton } from "../Loader";
+import { SettingsSlider } from "../../../app/ui/src/icons/sidebar";
+import { color } from "../theme";
 import { macNow } from "../link";
 import { forMac } from "../compose/state";
 import { Choice, Page, Row, Section, showSetting, shown, Toggle, TextSetting, useChanges } from "./parts";
@@ -99,11 +102,11 @@ export function General() {
 export function Configuration() {
   const { now, retry } = useSettings();
   const { ask, set, failed, sheet } = useSet();
-  if (!now) return <Page title="Configuration" line={retry ? undefined : "Reading your computer's settings…"}>{retry}</Page>;
+  if (!now) return <Page title="Configuration">{retry ?? <Skeleton words="Reading your computer's settings…" />}</Page>;
   const W = CONFIGURATION_WORDS;
   const levels = LEVEL_WORDS.map((each) => ({ value: each.level, label: each.label, hint: each.detail }));
   return (
-    <Page title="Configuration" line={CONFIGURATION_LINE}>
+    <Page title="Configuration" line={CONFIGURATION_LINE} hero={{ art: <SettingsSlider width={44} height={44} color={color.foreground} /> }}>
       {retry}
       <Section>
         <Row label={W.permission.label} line={W.permission.description} error={failed.default_level}>
