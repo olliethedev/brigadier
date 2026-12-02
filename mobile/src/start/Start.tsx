@@ -31,7 +31,7 @@ import { PlusButton, PlusSheet } from "../compose/Plus";
 import { useLevel } from "../powers/Level";
 import { HOME_WORDS } from "../../../app/shared/words";
 import { Link, lostReply, st as cs, Tile } from "../compose/parts";
-import { useMic } from "../compose/Mic";
+import { spliceAt, useMic } from "../compose/Mic";
 import { filled, Pill } from "../compose/Pill";
 import { canned, forMac, newId, pasteClipboard, type Picked, startDelivery } from "../compose/state";
 import { computers, lists } from "../mac/mac";
@@ -130,6 +130,8 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   const connected = conn >= 0 || !!canned.reply;
   const [words, setWords] = useState(() => plainText(drafts.draftOf(key)?.parts ?? []));
   const words$ = useRef(words);
+  // Where the caret last was, so dictated words go in there, as the session composer's [D163].
+  const caret = useRef(words.length);
   // What the field holds beyond its words, kept through edits and sent with it (`--parts`): a draft's files and its
   // pasted or image chips. A mention reads as its words: the phone's start takes none of a file's.
   const [files, setFiles] = useState(() => filesOf(drafts.draftOf(key)));
@@ -314,8 +316,13 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   const off = blank || !choice || waits !== undefined;
   const branch = workIn === "local" ? (repo?.current ?? "No branch") : workIn === "existing" ? (others.find((each) => each.path === worktree)?.branch ?? "Pick a worktree") : (base ?? repo?.current ?? HOME_WORDS.pickBranch);
   const model = choice && found(choice);
-  // Dictated words go after what's typed, a space between [D163]; ↑ while dictating starts the chat with them.
-  const voice = useMic({ run, onText: (said) => typed(`${words$.current}${words$.current && !/\s$/.test(words$.current) ? " " : ""}${said}`), empty: blank, connected, onSend: choice && waits === undefined ? start : undefined, style: cs.waits });
+  // Dictated words go in at the caret, spaced off what's around them [D163]; ↑ while dictating starts the chat with them.
+  const dictated = (said: string) => {
+    const { next, caret: after } = spliceAt(words$.current, Math.min(caret.current, words$.current.length), said);
+    caret.current = after;
+    typed(next);
+  };
+  const voice = useMic({ run, onText: dictated, empty: blank, connected, onSend: choice && waits === undefined ? start : undefined, style: cs.waits });
   return (
     <View style={{ flex: 1, backgroundColor: color.background }}>
       {/* The composer at the bottom as the session's, the hero centred in the space above [D121]. */}
@@ -389,7 +396,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
               })}
             </View>
           ) : null}
-          <TextInput style={[cs.input, { maxHeight: height * 0.25 }, voice.up && { opacity: opacity.disabled }]} multiline autoFocus value={words} onChangeText={typed} placeholder={overnight ? "What should be done by morning?" : COMPOSER_WORDS.placeholder} placeholderTextColor={color.placeholder} accessibilityLabel="Message" />
+          <TextInput style={[cs.input, { maxHeight: height * 0.25 }, voice.up && { opacity: opacity.disabled }]} multiline autoFocus value={words} onChangeText={typed} onSelectionChange={(event) => (caret.current = event.nativeEvent.selection.end)} placeholder={overnight ? "What should be done by morning?" : COMPOSER_WORDS.placeholder} placeholderTextColor={color.placeholder} accessibilityLabel="Message" />
           <View style={cs.footer}>
             <PlusButton onPress={() => setPlusOpen(true)} />
             {choice && (

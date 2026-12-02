@@ -11,6 +11,11 @@ import type { Runner } from "../../../app/shared/session/run";
 import { useVoice } from "./voice";
 
 type Voice = ReturnType<typeof useVoice>;
+/** `text` into `now` at `at`, a space where it would touch a word on either side [D163]: the words, and the caret after it. */
+export function spliceAt(now: string, at: number, text: string) {
+  const put = `${at > 0 && !/\s$/.test(now.slice(0, at)) ? " " : ""}${text}${/^\S/.test(now.slice(at)) && !/\s$/.test(text) ? " " : ""}`;
+  return { next: now.slice(0, at) + put + now.slice(at), caret: at + put.length };
+}
 /** Recording, turning into text, or failed: the mic's row is up. */
 export const voiceUp = (voice: Voice) => voice.mode === "recording" || voice.mode === "turning" || voice.mode === "failed";
 

@@ -36,7 +36,7 @@ import { ModelPill } from "./Model";
 import { QueueCard } from "./Queue";
 import { useRail } from "./Rail";
 import { ChipTile, type ComposerRow, Field, LostTo, type Named, named, NightSky, OnItsWay, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useLatest } from "./parts";
-import { useMic } from "./Mic";
+import { spliceAt, useMic } from "./Mic";
 import { sendActions } from "./send";
 import { type Attachment, chipInto, forMac, pasteClipboard, type Picked, withWords, wordsInto } from "./state";
 import { warmHome } from "../sheets/Files";
@@ -289,12 +289,10 @@ export function Composer({ id }: { id: string }) {
   const insert = (chip: Named) => putAt(`${chip.label} `, chip);
   /** Words where the caret last was, a space before them where they'd touch a word; dictated ones too [D163]. */
   const putAt = (text: string, chip?: Named) => {
-    const now = words$.current;
-    const at = Math.min(cursor.current, now.length);
-    const put = `${at > 0 && !/\s$/.test(now.slice(0, at)) ? " " : ""}${text}${/^\S/.test(now.slice(at)) && !/\s$/.test(text) ? " " : ""}`;
+    const { next, caret } = spliceAt(words$.current, Math.min(cursor.current, words$.current.length), text);
     if (chip) named$.current = [...named$.current, chip];
-    words$.current = now.slice(0, at) + put + now.slice(at);
-    cursor.current = at + put.length;
+    words$.current = next;
+    cursor.current = caret;
     setWords(words$.current);
     keep(partsNow());
   };
