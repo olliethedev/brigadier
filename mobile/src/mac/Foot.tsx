@@ -14,7 +14,7 @@ import { forMac } from "../compose/state";
 import { settingsAsk } from "../lists/Sessions";
 import { refusal } from "../powers/powers";
 import { color } from "../theme";
-import { Chip } from "./Computer";
+import { Chip, ROW_TEXT } from "./Computer";
 import { computers } from "./mac";
 import { keepSettings, readOrder, settings as saved } from "../settings/state";
 
@@ -81,13 +81,13 @@ export function Foot({ pk, open, away }: { pk: string; open: boolean; away: (go:
     <>
       <Chip label={[top ? `${top.label} usage` : "Usage", usage, resets && `resets in ${resets}`].filter(Boolean).join(", ")} onPress={() => away(() => settingsAsk.set({ at: { page: "providers" } }))}>
         <BarChart width={16} height={16} color={alert ?? color.mutedForeground} />
-        <Text style={[f.value, f.used, alert ? { color: alert } : null]} numberOfLines={1}>{usage}</Text>
+        <Text style={[f.value, f.used, alert ? { color: alert } : null]} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{usage}</Text>
         {top?.limit ? <View style={f.bar}><View style={[f.fill, { width: `${Math.min(100, used)}%` }, alert ? { backgroundColor: alert } : null]} /></View> : null}
-        {resets ? <Text style={f.resets} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{resets}</Text> : null}
+        {resets ? <Text style={f.resets} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT} adjustsFontSizeToFit minimumFontScale={0.8}>{resets}</Text> : null}
       </Chip>
       <Chip label={["Keep awake", awake, option?.label].filter(Boolean).join(", ")} onPress={choose}>
         <Lightbulb width={16} height={16} color={on ? color.success : color.mutedForeground} />
-        <Text style={[f.value, { flex: 1 }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{awake}</Text>
+        <Text style={[f.value, { flex: 1 }]} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT} adjustsFontSizeToFit minimumFontScale={0.8}>{awake}</Text>
         {mode !== undefined ? <Switch accessibilityLabel="Keep awake" value={mode !== "off"} onValueChange={(next) => set(next ? "work" : "off")} trackColor={{ true: color.link }} style={f.switch} /> : null}
       </Chip>
     </>

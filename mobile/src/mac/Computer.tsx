@@ -8,6 +8,9 @@ import Svg, { Path, Rect } from "react-native-svg";
 import { DeskLabel } from "../desk";
 import { color } from "../theme";
 
+/** How far Larger Text grows a row's words: further, a 58 pt row's name and line shorten to a few letters. */
+export const ROW_TEXT = 1.6;
+
 type Kind = "laptop" | "box" | "desktop" | "all";
 /** The computer's shape, from its name: a laptop, a Mac mini, or a desktop. */
 // shortcut: guessed from the name (the pairing has no model); upgrade when the Mac's hello says its model.
@@ -30,7 +33,7 @@ export function RouteLine({ dot, line }: { dot: string; line: string }) {
   return (
     <View style={c.standing}>
       <View style={[c.dot, { backgroundColor: dot }]} />
-      <Text style={c.line} numberOfLines={1}>{line}</Text>
+      <Text style={c.line} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{line}</Text>
     </View>
   );
 }
@@ -61,7 +64,7 @@ export function ComputerCard({ name, kind, line, dot, width, lit, again, onPress
         <ComputerArt name={name} kind={kind} size={44} />
         <View style={c.words}>
           {/* One line, so every row is one height [D134 D135]: shrinks a little, then shortens. */}
-          <Text style={c.name} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{name}</Text>
+          <Text style={c.name} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={ROW_TEXT}>{name}</Text>
           <RouteLine dot={dot} line={line} />
         </View>
       </Pressable>

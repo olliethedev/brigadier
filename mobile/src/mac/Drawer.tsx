@@ -9,7 +9,7 @@ import { Animated, LayoutAnimation, PanResponder, Pressable, ScrollView, StyleSh
 import { SafeAreaView } from "react-native-safe-area-context";
 import { type IconProps, Plus, PullRequestOpen, Settings, StickyNote, ThumbMixed } from "../../../app/ui/src/icons";
 import { Feedback, openFeedback } from "../feedback/Feedback";
-import { ComputerCard } from "./Computer";
+import { ComputerCard, ROW_TEXT } from "./Computer";
 import { Foot } from "./Foot";
 import type { Mac } from "../../modules/link";
 import { chatAsk, notesAsk, settingsAsk, showing } from "../lists/Sessions";
@@ -97,7 +97,7 @@ export function Drawer({ open, edge, onOpen, onClose, paired, onConnect, onForge
             {/* The sheet opens over the drawer, which is still there once it shuts [D60]. */}
             <Pressable accessibilityRole="button" onPress={onAdd} style={({ pressed }) => [st.add, pressed && st.addOn]}>
               <Plus width={20} height={20} color={color.link} />
-              <Text style={st.addText}>Add a computer</Text>
+              <Text style={st.addText} maxFontSizeMultiplier={ROW_TEXT}>Add a computer</Text>
             </Pressable>
             <RelayUse macs={paired.macs} status={paired.status} />
           </ScrollView>
