@@ -30,6 +30,8 @@ import { AttachPr, CreatePr, Prs, PrView } from "./Prs";
 import { MenuItem, MenuLabel, MenuSheet } from "./Sheet";
 import { ShellOutput } from "./Shell";
 import { Sources } from "./Sources";
+import { Workers } from "../workers/Workers";
+import { TeamGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { phoneSize, TerminalScreen, Terminals } from "./Terminal";
 
 import { type Open, sheet } from "./open";
@@ -94,6 +96,7 @@ function SessionMenu({ id, rewinds }: { id: string; rewinds: boolean }) {
           <MenuItem icon={<Tasks className={ICON} />} title="Plan" onPress={() => go({ kind: "plan" })} />
           <MenuItem icon={<PullRequestOpen className={ICON} />} title="Pull requests" onPress={() => go({ kind: "prs" })} />
           <MenuItem icon={<Link className={ICON} />} title="Sources" onPress={() => go({ kind: "sources" })} />
+          <MenuItem icon={<TeamGlyph className="size-icon-md" />} title="Workers" onPress={() => go({ kind: "workers" })} />
         </>
       )}
     </MenuSheet>
@@ -188,6 +191,8 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
       );
     case "sources":
       return <Sources id={id} onClose={close} />;
+    case "workers":
+      return <Workers id={id} agent={open.agent} onOpen={onOpen} onClose={close} />;
     case "mockup":
       return <Mockup worker={open.worker} onClose={close} />;
     case "menu":

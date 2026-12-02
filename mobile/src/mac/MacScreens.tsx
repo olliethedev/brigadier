@@ -185,6 +185,7 @@ const SHEETS = [
   ["Plan", "Tasks", "plan"],
   ["Pull requests", "PullRequestOpen", "prs"],
   ["Sources", "Link", "sources"],
+  ["Workers", "", "workers"],
 ] as const;
 
 /**
@@ -203,7 +204,7 @@ function useThreadMenu(id: string, setOptions: (options: NativeStackNavigationOp
           icon: barIcon("DotsHorizontal"),
           menu: {
             items: [
-              ...SHEETS.map(([label, icon, kind]) => ({ type: "action" as const, label, icon: barIcon(icon), onPress: () => sheet.set({ kind, id }) })),
+              ...SHEETS.map(([label, icon, kind]) => ({ type: "action" as const, label, onPress: () => sheet.set({ kind, id }), ...(icon ? { icon: barIcon(icon) } : {}) })),
               ...(again.length
                 ? [{ type: "submenu" as const, label: "", inline: true, items: again.map((each) => ({ type: "action" as const, label: each.title, icon: barIcon("EditPencil"), onPress: () => sheet.set({ ...each.open, id }) })) }]
                 : []),
