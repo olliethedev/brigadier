@@ -1,0 +1,163 @@
+// The computer's tab, kept at its own viewport size: fit the frame and map touches back to it.
+import { useEffect, useRef, useState } from "react";
+import { AppState, Image, KeyboardAvoidingView, Modal, PanResponder, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { ArrowLeft, X } from "../../../app/ui/src/icons";
+import type { Frame } from "../../../app/shared/client";
+import { signed } from "../act/act";
+import { forMac } from "../compose/state";
+import { Glass } from "../Glass";
+import { linkOf, macNow, onClosed, onMoved } from "../link";
+import { refusal } from "../powers/powers";
+import { type Way, wayWords } from "../site/site";
+import { color, fontWeight, space } from "../theme";
+
+export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; onBack: () => void; onClose: () => void }) {
+  const pk = useRef(macNow()).current;
+  const link = linkOf(pk);
+  const { run } = forMac(pk);
+  const [frame, setFrame] = useState<Frame | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [held, setHeld] = useState(false);
+  const [driver, setDriver] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [text, setText] = useState("");
+  const [fps, setFps] = useState(0);
+  const [width, setWidth] = useState(0);
+  const [height, setHeight] = useState(0);
+  const active = useRef(false);
+  const generation = useRef(0);
+  const seq = useRef(-1);
+  const loaded = useRef(-1);
+  const latest = useRef({ held, frame, width, height });
+  latest.current = { held, frame, width, height };
+  const received = useRef<number[]>([]);
+
+  const receive = (reply: Frame, gen: number) => {
+    if (!active.current || gen !== generation.current) return;
+    if (!reply.ok) return void (active.current = false, setError(refusal(reply)), setHeld(false));
+    seq.current = reply.seq;
+    setDriver(reply.driver || "");
+    if (reply.idle) return ack(reply.seq, gen);
+    setFrame({ ...reply, generation: gen });
+    const now = Date.now();
+    received.current = [...received.current.filter((at) => now - at < 1000), now];
+    setFps(received.current.length);
+  };
+  const ack = (n: number, gen: number) => {
+    if (!active.current || generation.current !== gen) return;
+    try { link.request({ op: "frame_ack", tab, seq: n }, (reply) => receive(reply, gen), 60_000); }
+    catch { setError("Not connected to your computer"); }
+  };
+  const stop = () => {
+    active.current = false;
+    generation.current++;
+    setHeld(false);
+    try { link.send({ op: "run", args: ["screen", id, tab, "stop"] }); } catch {}
+  };
+  const start = () => {
+    if (active.current) return;
+    active.current = true;
+    const gen = ++generation.current;
+    seq.current = loaded.current = -1;
+    setError(null);
+    setFrame(null);
+    setHeld(false);
+    try { link.request({ op: "run", args: ["screen", id, tab, "watch"] }, (reply) => receive(reply, gen), 60_000); }
+    catch { active.current = false; setError("Not connected to your computer"); }
+  };
+  useEffect(() => {
+    start();
+    const closed = onClosed(() => { active.current = false; setHeld(false); setError("Not connected to your computer"); });
+    const moved = onMoved(() => { active.current = false; start(); });
+    const timer = setInterval(() => setFps(received.current.filter((at) => Date.now() - at < 1000).length), 1000);
+    const app = AppState.addEventListener("change", (state) => state === "active" ? start() : stop());
+    return () => { stop(); closed(); moved(); clearInterval(timer); app.remove(); };
+  }, [id, tab]);
+
+  const input = async (kind: string, ...values: string[]) => {
+    if (!latest.current.held || !active.current) return;
+    const reply = await run(["screen", id, tab, kind, ...values]);
+    if (!reply.ok) setError(refusal(reply));
+  };
+  const take = async () => {
+    if (busy || !active.current) return;
+    setBusy(true);
+    setError(null);
+    try {
+      let args = ["tabs", id, "user", tab];
+      if (held) {
+        const tabs = await run(["site", id, "tabs"]);
+        const current = (tabs.tabs as { id: string; url: string }[] | undefined)?.find((each) => each.id === tab);
+        if (!current) return void setError("This tab closed.");
+        args = ["tabs", id, "drive", tab, current.url, driver];
+      }
+      const reply = await signed(args);
+      if (reply.ok) setHeld(!held);
+      else setError(refusal(reply));
+    } finally { setBusy(false); }
+  };
+  const gesture = useRef(PanResponder.create({
+    onStartShouldSetPanResponder: () => latest.current.held,
+    onMoveShouldSetPanResponder: () => latest.current.held,
+    onPanResponderRelease: (event, move) => {
+      const { frame, width, height } = latest.current;
+      if (!frame || !width || !height) return;
+      const scale = Math.min(width / frame.w, height / frame.h);
+      if (Math.abs(move.dx) + Math.abs(move.dy) > 8) {
+        void input("scroll", String(-move.dx / scale), String(-move.dy / scale));
+      } else {
+        const x = (event.nativeEvent.locationX - (width - frame.w * scale) / 2) / scale;
+        const y = (event.nativeEvent.locationY - (height - frame.h * scale) / 2) / scale;
+        if (x >= 0 && y >= 0 && x < frame.w && y < frame.h) void input("click", String(x), String(y));
+      }
+    },
+  })).current;
+  const leave = (to: () => void) => { stop(); to(); };
+  return (
+    <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={() => leave(onBack)}>
+      <SafeAreaView style={styles.page} edges={["top", "bottom"]}>
+        <KeyboardAvoidingView style={styles.page} behavior="padding">
+          <View style={styles.bar}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Back to Browser" onPress={() => leave(onBack)}><Glass interactive style={styles.round}><ArrowLeft width={17} height={17} color={color.foreground} /></Glass></Pressable>
+            <Text style={styles.title}>Live view</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close live view" onPress={() => leave(onClose)}><Glass interactive style={styles.round}><X width={17} height={17} color={color.foreground} /></Glass></Pressable>
+          </View>
+          <View style={styles.bar}>
+            <Text style={styles.detail}>{held ? "You’re driving" : driver ? "Agent’s tab" : "Computer’s tab"}</Text>
+            <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy || !!error || held && !driver }} disabled={busy || !active.current || held && !driver} onPress={() => void take()}>
+              <Glass interactive style={styles.pill}><Text style={styles.label}>{busy ? "Changing…" : held ? driver ? "Give back" : "You’re driving" : "Take over"}</Text></Glass>
+            </Pressable>
+          </View>
+          <View style={styles.screen} onLayout={(e) => { setWidth(e.nativeEvent.layout.width); setHeight(e.nativeEvent.layout.height); }} {...gesture.panHandlers} accessibilityLabel="Computer browser tab. Take over to tap or pan to scroll.">
+            {frame ? <Image style={StyleSheet.absoluteFill} resizeMode="contain" source={{ uri: `data:image/jpeg;base64,${frame.d}` }} onLoad={() => {
+              if (loaded.current === frame.seq || seq.current !== frame.seq) return;
+              loaded.current = frame.seq;
+              ack(frame.seq, frame.generation);
+            }} onError={() => { stop(); setError("Couldn't display this frame. Try again."); }} /> : <Text style={styles.detail}>{error ? "Live view paused" : "Opening the computer’s tab…"}</Text>}
+          </View>
+          {error && <Pressable accessibilityRole="button" accessibilityLabel="Retry live view" onPress={() => { stop(); start(); }}><Text style={styles.error}>{error} · Try again</Text></Pressable>}
+          {held && <View style={styles.bar}>
+            <TextInput placeholderTextColor={color.placeholder} value={text} onChangeText={(value) => { setText(value); if (value) { void input("type", value); setText(""); } }} placeholder="Type on the computer" accessibilityLabel="Type on the computer" autoCorrect={false} autoCapitalize="none" onSubmitEditing={() => void input("key", "Enter")} onKeyPress={(e) => { if (e.nativeEvent.key === "Backspace") void input("key", "Backspace"); }} style={styles.input} />
+            <Pressable accessibilityRole="button" accessibilityLabel="Tab key" onPress={() => void input("key", "Tab")}><Glass interactive style={styles.pill}><Text style={styles.label}>Tab</Text></Glass></Pressable>
+          </View>}
+          <Text style={styles.route}>{frame ? `${wayWords(frame as unknown as Way)} · ${fps} fps` : ""}</Text>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: color.background },
+  bar: { flexDirection: "row", alignItems: "center", gap: space(2), paddingHorizontal: space(4), paddingVertical: space(2) },
+  round: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  title: { flex: 1, textAlign: "center", fontSize: 17, fontWeight: fontWeight.semibold, color: color.foreground },
+  label: { fontSize: 15, color: color.foreground },
+  pill: { minHeight: 36, paddingHorizontal: space(3), borderRadius: 18, justifyContent: "center" },
+  detail: { flex: 1, color: color.mutedForeground, fontSize: 13 },
+  screen: { flex: 1, justifyContent: "center", alignItems: "center" },
+  error: { color: color.destructive, fontSize: 13, textAlign: "center", padding: space(2) },
+  input: { flex: 1, minHeight: 36, backgroundColor: color.composer, borderRadius: 12, paddingHorizontal: space(3), color: color.foreground, fontSize: 15 },
+  route: { color: color.mutedForeground, fontSize: 12, textAlign: "center", paddingHorizontal: space(4), paddingVertical: space(2) },
+});

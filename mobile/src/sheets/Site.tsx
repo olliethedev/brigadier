@@ -15,7 +15,7 @@ import { chevron, Card, group, icon } from "./group";
 import { Line, Sheet } from "./Sheet";
 
 /** The session's Local servers and browser tabs, and an address to open; picking one opens it. */
-export function Sites({ id, onClose, onPick }: { id: string; onClose: () => void; onPick: (url: string) => void }) {
+export function Sites({ id, onClose, onPick, onWatch }: { id: string; onClose: () => void; onPick: (url: string) => void; onWatch?: (tab: string) => void }) {
   const { run } = forMac();
   const [servers, setServers] = useState<string[] | null>(null);
   const [tabs, setTabs] = useState<Tab[]>([]);
@@ -60,7 +60,7 @@ export function Sites({ id, onClose, onPick }: { id: string; onClose: () => void
           <Text style={group.heading}>Browser tabs</Text>
           <Card>
             {tabs.map((tab) => (
-              <Line key={tab.id} icon={icon(Globe)} end={chevron} onPress={() => onPick(tab.url)} label={`Open ${tab.url}`}>
+              <Line key={tab.id} icon={icon(Globe)} end={chevron} onPress={() => onWatch?.(tab.id)} label={`Live view of ${tab.url}`}>
                 <Text style={styles.server} numberOfLines={1}>{tab.url.replace(/^https?:\/\//, "")}</Text>
                 {tab.driver ? <Text style={group.detail}>Agent</Text> : null}
               </Line>
