@@ -49,7 +49,8 @@ export function useSessions(pc: "all" | string) {
       rows: keys.flatMap((pk) => (all[pk]?.rows ?? []).map((row): Listed => ({ ...row, mac: pk }))),
       projects: keys.flatMap((pk) => (all[pk]?.projects ?? []).map((project): ListedProject => ({ ...project, mac: pk }))),
     };
-  }, [all, pc]);
+    // `macNow()`: with none connected All shows the computer in front's, which moves on a Forget.
+  }, [all, pc, macNow()]);
 }
 
 export type Thread =
@@ -81,10 +82,20 @@ function send(pk: string, req: object, onReply: (f: Frame) => void): number {
 /** Computer `pk` (named `name`) signed in: its lists, and the open thread if it is on it, start again from fresh snapshots. */
 export function start(pk: string, name: string) {
   put(pk, { name });
-  linkOf(pk).onPush((frame) => onFrame(pk, frame));
+  linkOf(pk).onPush((frame) => {
+    // A push that can't be applied is asked for again whole, once per push: the list's snapshot, or the thread's.
+    try {
+      onFrame(pk, frame);
+    } catch (error) {
+      console.warn("push fault:", error);
+      const open = thread.get();
+      if (frame.thread !== undefined) open && threadMac === pk && watch(open.id, open.session, pk);
+      else subscribe(pk);
+    }
+  });
   subscribe(pk);
   const open = thread.get();
-  if (open && threadMac === pk) watch(open.id, open.session);
+  if (open && threadMac === pk) watch(open.id, open.session, pk);
 }
 
 /** Computer `pk`'s stream ended: what is shown stays, marked not live, until its next sign-in. */
@@ -95,13 +106,22 @@ export function stop(pk: string) {
   if (computers.get()[pk]) put(pk, { ready: false });
 }
 
+/** Computer `pk` was forgotten: nothing of it stays shown. */
+export function drop(pk: string) {
+  stop(pk);
+  subs.delete(pk);
+  const { [pk]: _, ...rest } = computers.get();
+  computers.set(rest);
+  if (pk === macNow()) mirror();
+}
+
 function subscribe(pk: string) {
   const sub = subOf(pk);
   sub.n = undefined;
   sub.re = send(pk, { op: "subscribe" }, (reply) => {
     if (reply.re !== sub.re || reply.ok === false) return;
-    sub.rows = new Map((reply.rows as Row[]).map((row) => [row.id, row]));
-    sub.projects = new Map((reply.projects as Project[]).map((p) => [p.id, p]));
+    sub.rows = new Map((Array.isArray(reply.rows) ? (reply.rows as Row[]) : []).map((row) => [row.id, row]));
+    sub.projects = new Map((Array.isArray(reply.projects) ? (reply.projects as Project[]) : []).map((p) => [p.id, p]));
     sub.n = reply.n;
     put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], ready: true });
   });
@@ -121,8 +141,8 @@ export function closeThread() {
   threadRe = 0;
 }
 
-function watch(id: string, held: Session | null) {
-  const mac = (threadMac = macNow());
+function watch(id: string, held: Session | null, mac = macNow()) {
+  threadMac = mac;
   threadN = undefined;
   olderRe = 0;
   // Reaching back to the rows it already holds (from the first once its whole history is in), so pages stay.
@@ -166,8 +186,9 @@ function onFrame(pk: string, frame: Frame) {
   const sub = subOf(pk);
   if (frame.re !== undefined || typeof frame.n !== "number" || sub.n === undefined) return;
   if (frame.n !== sub.n + 1) return subscribe(pk);
-  sub.n = frame.n;
+  // Applied before its number is taken: one that throws leaves the number where it was, so it is asked for again.
   applyListFrame(frame, sub.rows, sub.projects);
+  sub.n = frame.n;
   put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], ready: true });
 }
 
@@ -175,13 +196,14 @@ function applyThread(frame: Frame) {
   const open = thread.get();
   if (!open || frame.watch !== threadRe) return;
   // The session was made again under the same id.
-  if (frame.reset) return watch(open.id, null);
+  if (frame.reset) return watch(open.id, null, threadMac);
   if (frame.error) return thread.set({ id: open.id, status: frame.error === "not_found" ? "missing" : "error", session: open.session, error: frame.error });
   if (open.status !== "ready" || threadN === undefined) return;
-  if (frame.n !== threadN + 1) return watch(open.id, open.session);
+  if (frame.n !== threadN + 1) return watch(open.id, open.session, threadMac);
+  // No island here: the phone holds its newest rows. Applied before its number is taken, as the list's.
+  const session = applyThreadFrame(open.session, frame, open.session.before ?? null, null);
   threadN = frame.n;
-  // No island here: the phone holds its newest rows.
-  thread.set({ ...open, session: applyThreadFrame(open.session, frame, open.session.before ?? null, null) });
+  thread.set({ ...open, session });
 }
 
 /** The live rows the lists show: not closed (archived, or a delete under way or left unfinished: the Archived dock's), not a note's side chat, not a worker (those sit in their lead's thread). */

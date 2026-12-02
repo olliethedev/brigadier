@@ -6,9 +6,8 @@ import type { Usage } from "../../app/shared/away";
 import { client, type Frame } from "../../app/shared/client";
 import { store } from "../../app/shared/store";
 
-
-const fromBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-function toBase64(b: Uint8Array): string {
+export const fromBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+export function toBase64(b: Uint8Array): string {
   let s = "";
   for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
   return btoa(s);
@@ -26,6 +25,18 @@ const ended = new Set<(pk: string, paused?: number) => void>();
 const closed = new Set<(paused?: number) => void>();
 const moved = new Set<() => void>();
 let focused = "";
+
+/** What a request whose reply its page couldn't read is answered with: an error and Try again, not a page waiting on. */
+const BAD_REPLY = { ok: false, error: "bad_reply", message: "Couldn't read your computer's answer" };
+/** A frame that didn't parse or whose handler threw: never fatal. Pushes are recovered by whoever took them (mac.ts). */
+function fault(frame: Frame | undefined, error: unknown, reply?: (f: Frame) => void) {
+  console.warn("frame fault:", error, frame);
+  try {
+    reply?.({ re: frame?.re, ...BAD_REPLY });
+  } catch (again) {
+    console.warn("frame fault, again:", again);
+  }
+}
 
 function make(pk: string) {
   let live = false;
@@ -49,6 +60,7 @@ function make(pk: string) {
       probeWaiting = null;
       w?.(frame);
     },
+    fault,
   );
 
   // Screens whose state lives on the open stream (a terminal's grant and watch): no upgrade while any is open.
@@ -70,6 +82,7 @@ function make(pk: string) {
       waiting = null;
       w ? w(frame) : pushes ? pushes(frame) : frames.push(frame);
     },
+    fault,
   );
 
   /** The open stream's requests and frames are done with: each waiting one is told "closed". */
@@ -179,31 +192,44 @@ function make(pk: string) {
       const was = stream;
       // 0 while it opens: one upgrade at a time.
       probe = 0;
-      const r: Awaited<ReturnType<typeof Link.probe>> = await Link.probe(pk, targets).catch(() => ({ error: "unreachable" }));
-      if (probe === 0) probe = -1;
-      if (r.stream === undefined) return null;
-      const n = r.stream;
-      // A connect or close since then has ended the candidate natively.
-      if (stream !== was || !live) return null;
-      probe = n;
-      probeWire.reset();
-      const answer = new Promise<Frame | null>((done) => (probeWaiting = done));
-      const timer = setTimeout(endProbe, 10_000);
-      probeWire.send({ resume: true });
-      const said = await answer;
-      clearTimeout(timer);
-      if (said?.signed !== true || stream !== was || probe !== n || holds > 0) {
-        if (probe === n) endProbe();
-        Link.dropProbe(pk);
+      // A native call that throws (a build without it, a candidate closed under a write) leaves no upgrade stuck open.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const r: Awaited<ReturnType<typeof Link.probe>> = await Promise.resolve()
+          .then(() => Link.probe(pk, targets))
+          .catch(() => ({ error: "unreachable" }));
+        if (probe === 0) probe = -1;
+        if (r.stream === undefined) return null;
+        const n = r.stream;
+        // A connect or close since then has ended the candidate natively.
+        if (stream !== was || !live) return null;
+        probe = n;
+        probeWire.reset();
+        const answer = new Promise<Frame | null>((done) => (probeWaiting = done));
+        timer = setTimeout(endProbe, 10_000);
+        probeWire.send({ resume: true });
+        const said = await answer;
+        clearTimeout(timer);
+        if (said?.signed !== true || stream !== was || probe !== n || holds > 0) {
+          if (probe === n) endProbe();
+          Link.dropProbe(pk);
+          return null;
+        }
+        probe = -1;
+        if (!Link.promote(pk)) return null;
+        stream = n;
+        forget();
+        if (pk === focused) for (const f of moved) f();
+        setWay(pk, { via: r.via ?? null });
+        return r.via ?? null;
+      } catch {
+        clearTimeout(timer);
+        endProbe();
+        try {
+          Link.dropProbe(pk);
+        } catch {}
         return null;
       }
-      probe = -1;
-      if (!Link.promote(pk)) return null;
-      stream = n;
-      forget();
-      if (pk === focused) for (const f of moved) f();
-      setWay(pk, { via: r.via ?? null });
-      return r.via ?? null;
     },
     /**
      * Direct's targets to this computer [D71]: this phone's public addresses go to it (`direct`), and its answer's
