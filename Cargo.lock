@@ -125,6 +125,7 @@ dependencies = [
 name = "brigadier"
 version = "0.1.2"
 dependencies = [
+ "base64",
  "brigadier-browser-data",
  "brigadier-core",
  "brigadier-frames",

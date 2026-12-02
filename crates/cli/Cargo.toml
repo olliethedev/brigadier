@@ -9,6 +9,7 @@ publish = false
 brigadier-core = { path = "../core" }
 brigadier-browser-data = { path = "../browser-data" }
 brigadier-frames = { path = "../frames" }
+base64 = "=0.23.1"
 libc.workspace = true
 rusqlite = { version = "=0.41.1", features = ["bundled"] }
 serde = { version = "=1.0.229", features = ["derive"] }

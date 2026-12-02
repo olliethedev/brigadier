@@ -130,6 +130,13 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     let repo = core::worktrees::branches(data, Path::new(&folder))?;
                     return Ok(json!({"ok": true, "repo": repo}));
                 }
+                // The phone's project icon: the image the desktop shows, or null for its own tile [D27].
+                "icon" => {
+                    let icon = projects::icon::shown(data, arg(2))?.map(|(kind, bytes)| {
+                        json!({"kind": kind, "data": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes)})
+                    });
+                    return Ok(json!({"ok": true, "icon": icon}));
+                }
                 "drop-branches" => return branches::drop_branches(arg(2), args),
                 "put-branches" => return branches::put_branches(arg(2), args),
                 "reveal" => {

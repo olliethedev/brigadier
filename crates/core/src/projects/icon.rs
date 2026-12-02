@@ -97,20 +97,7 @@ fn copy(data: &Path, id: &str, from: &Path) -> io::Result<String> {
     if !fs::symlink_metadata(from)?.is_file() {
         return err(format!("{} isn't a plain file.", from.display()));
     }
-    let mut bytes = Vec::new();
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NOFOLLOW);
-    #[cfg(windows)]
-    std::os::windows::fs::OpenOptionsExt::custom_flags(
-        &mut options,
-        windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT,
-    );
-    options
-        .open(from)?
-        .take(IMAGE_BYTES + 1)
-        .read_to_end(&mut bytes)?;
+    let bytes = read(from)?;
     if bytes.len() as u64 > IMAGE_BYTES {
         return err(format!(
             "{} is over {} MB.",
@@ -144,6 +131,102 @@ fn copy(data: &Path, id: &str, from: &Path) -> io::Result<String> {
         }
     }
     unreachable!()
+}
+
+/// Up to one byte past `IMAGE_BYTES` of `from`, never through a link.
+fn read(from: &Path) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NOFOLLOW);
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::custom_flags(
+        &mut options,
+        windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT,
+    );
+    options
+        .open(from)?
+        .take(IMAGE_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// A folder's logo, as the desktop finds it (app/main/main.ts `findIcon`): the first of these
+/// names, then the shallowest, four folders down at most [D505].
+const LOGOS: [&str; 7] = [
+    "favicon.svg",
+    "favicon.png",
+    "favicon.ico",
+    "logo.svg",
+    "logo.png",
+    "icon.svg",
+    "icon.png",
+];
+const SKIP: [&str; 7] = [
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "out",
+    "vendor",
+    "Pods",
+];
+
+/// The image the desktop shows as project `id`'s icon, its kind (the file's extension) and bytes:
+/// its picked one, else its folder's logo. None: initials, a tag or an emoji, which the record says.
+pub fn shown(data: &Path, id: &str) -> io::Result<Option<(String, Vec<u8>)>> {
+    let project = super::get(data, id)?;
+    let file = match project.icon.as_deref() {
+        Some(icon) => match icon.strip_prefix("image:") {
+            Some(name) if name.starts_with("icon-") && !name.contains(['/', '\\']) => {
+                Some(dir(data, id).join(name))
+            }
+            _ => None,
+        },
+        None => logo(&fs::canonicalize(&project.folder)?),
+    };
+    let Some(file) = file else { return Ok(None) };
+    let kind = (file.extension().and_then(|e| e.to_str()))
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    // Gone since, or too big to send: its initials, as the desktop's 404.
+    Ok(read(&file)
+        .ok()
+        .filter(|b| b.len() as u64 <= IMAGE_BYTES)
+        .map(|b| (kind, b)))
+}
+
+/// `folder`'s logo: plain files and folders only, never a link, 2000 folders read at most.
+fn logo(folder: &Path) -> Option<std::path::PathBuf> {
+    let (mut found, mut rank, mut budget) = (None, LOGOS.len(), 2000);
+    let mut level = vec![folder.to_path_buf()];
+    for _ in 0..=4 {
+        if rank == 0 || level.is_empty() {
+            break;
+        }
+        let mut next = vec![];
+        for dir in level {
+            if budget == 0 {
+                return found;
+            }
+            budget -= 1;
+            for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+                let (Ok(kind), name) = (entry.file_type(), entry.file_name()) else {
+                    continue;
+                };
+                let name = name.to_string_lossy();
+                let at = LOGOS.iter().position(|n| *n == name);
+                if let Some(at) = at.filter(|at| kind.is_file() && *at < rank) {
+                    (rank, found) = (at, Some(entry.path()));
+                } else if kind.is_dir() && !name.starts_with('.') && !SKIP.contains(&&*name) {
+                    next.push(entry.path());
+                }
+            }
+        }
+        level = next;
+    }
+    found
 }
 
 /// Whether `bytes` are the image their extension says: its magic bytes, an SVG's root element.
