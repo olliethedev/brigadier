@@ -27,6 +27,7 @@ type Held = {
   queue: Promise<unknown>;
 };
 const held = new Map<number, Held>();
+const releasing = new Map<number, Promise<void>>();
 
 /** The one press or key of an agent's that is on its way into a page, not heard there yet (watchUserInput). */
 const sending = new Map<number, "mouseDown" | "keyDown">();
@@ -50,6 +51,7 @@ function tellHost(guest: WebContents, event: AgentEvent): void {
 }
 
 async function attach(guest: WebContents): Promise<void> {
+  await releasing.get(guest.id);
   if (held.has(guest.id)) return;
   if (devToolsOpen(guest)) throw new Error("devtools_open");
   if (!guest.debugger.isAttached()) guest.debugger.attach("1.3");
@@ -61,15 +63,23 @@ async function attach(guest: WebContents): Promise<void> {
 }
 
 /** Lets go of the tab, after what is under way. Ending the session clears any input state and the emulation. */
-async function release(guest: WebContents): Promise<void> {
+function release(guest: WebContents): Promise<void> {
+  const pending = releasing.get(guest.id);
+  if (pending) return pending;
   const hold = held.get(guest.id);
-  if (!hold) return;
+  if (!hold) return Promise.resolve();
   held.delete(guest.id);
-  await hold.queue.catch(() => {});
-  if (guest.isDestroyed() || !guest.debugger.isAttached()) return;
-  await showDialogs(guest);
-  await guest.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
-  if (!watching(guest.id)) guest.debugger.detach();
+  const run = (async () => {
+    await hold.queue.catch(() => {});
+    if (guest.isDestroyed() || !guest.debugger.isAttached()) return;
+    await showDialogs(guest);
+    await guest.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
+    if (!watching(guest.id)) guest.debugger.detach();
+  })();
+  releasing.set(guest.id, run);
+  const forget = () => { if (releasing.get(guest.id) === run) releasing.delete(guest.id); };
+  void run.then(forget, forget);
+  return run;
 }
 
 /**
@@ -293,7 +303,7 @@ export function installBrowserAgent(): void {
         if (devToolsOpen(guest) && call.op.op !== "screen_stop") throw new Error("Close DevTools to watch this tab.");
         return screenCall(guest, call.op, () => held.has(guest.id));
       case "screenInput":
-        return screenInput(guest, async (send) => {
+        return screenInput(guest, call.op.token, async (send) => {
           const op = call.op;
           const coordinate = (n: unknown) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= 100_000;
           if (op.kind === "click" && coordinate(op.x) && coordinate(op.y)) {

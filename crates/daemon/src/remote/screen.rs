@@ -226,7 +226,7 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
         let result = if result["ok"] == true && here() && is_tabs {
             brigadier::browser::screen(
                 &owner,
-                &json!({"op": if args[2] == "user" { "screen_take" } else { "screen_give" }, "tab": tab}),
+                &json!({"op": if args[2] == "user" { "screen_take" } else { "screen_give" }, "tab": tab, "token": token}),
                 &here,
             )
         } else if !is_tabs && here() {
@@ -236,7 +236,7 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
                     .unwrap_or(0.)
             };
             let kind = &args[3];
-            let op = json!({"op": "screen_input", "tab": tab, "kind": kind, "x": if kind == "scroll" { width / 2. } else { num(4) }, "y": if kind == "scroll" { height / 2. } else { num(5) }, "dx": num(4), "dy": num(5), "text": args.get(4), "key": args.get(4), "accept": args[4] == "true", "prompt": args.get(5).map(String::as_str).unwrap_or("")});
+            let op = json!({"op": "screen_input", "tab": tab, "token": token, "kind": kind, "x": if kind == "scroll" { width / 2. } else { num(4) }, "y": if kind == "scroll" { height / 2. } else { num(5) }, "dx": num(4), "dy": num(5), "text": args.get(4), "key": args.get(4), "accept": args[4] == "true", "prompt": args.get(5).map(String::as_str).unwrap_or("")});
             brigadier::browser::screen(&owner, &op, &here)
         } else {
             result
@@ -359,7 +359,12 @@ fn pump(
         let ack = loop {
             match from.recv_timeout(Duration::from_millis(500)) {
                 Ok(ack) => break Some(ack),
-                Err(mpsc::RecvTimeoutError::Timeout) if here() => {}
+                Err(mpsc::RecvTimeoutError::Timeout) if here() => {
+                    let s = STATE.lock().unwrap();
+                    if !live(&s, id, &token) {
+                        break None;
+                    }
+                }
                 _ => break None,
             }
         };
