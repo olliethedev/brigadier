@@ -6,8 +6,10 @@
 // And This Mac: its folders outside the project (`browse`, power (e)), a file or folder from them put in the message by
 // its path, a file attached from there, a folder started in or added as a project; each of those signed with no prompt
 // over its path as the Mac resolved it (crates/daemon/src/remote/paths.rs).
+import { Button as UIButton, Host, Image, Menu, RNHostView } from "@expo/ui/swift-ui";
+import { foregroundStyle } from "@expo/ui/swift-ui/modifiers";
 import { useNavigation } from "@react-navigation/native";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { baseName, buildTree, dirName, type FileList, FILES_WORDS, folderIn } from "../../../app/shared/files";
 import { newProjectId } from "../../../app/shared/rows";
@@ -21,6 +23,7 @@ import { Input } from "../kit";
 import { lists } from "../mac/mac";
 import { refusal } from "../powers/powers";
 import { color, opacity, radius, space, spacing, text } from "../theme";
+import { DeskLabel } from "../desk";
 import { FileBody } from "./Changes";
 import { chevron, Card, group, icon } from "./group";
 import { Line, MenuItem, MenuSheet, Sheet, st as sheet } from "./Sheet";
@@ -153,7 +156,7 @@ type Browsed = { path: string; up: string | null; entries: Entry[]; truncated: b
 const ICON = "size-icon-md text-muted-foreground";
 
 /** This Mac's folder `path` (`~`: home), its folders opening in its place; a file's tap and a folder's ⋯ say what to do with it. */
-function MacFiles({ id, path, onPath, onBack, onDone }: { id: string; path: string; onPath: (path: string) => void; /** None: opened here (the composer's This computer), so the top has no way back. */ onBack?: () => void; onDone: () => void }) {
+export function MacFiles({ id, path, onPath, onBack, onDone, stacked }: { id: string; path: string; onPath: (path: string) => void; /** None: opened here, so the top has no way back. */ onBack?: () => void; onDone: () => void; /** A page of the + sheet, its way back the sheet's ‹ [D86]. */ stacked?: boolean }) {
   const { files } = forMac();
   const navigation = useNavigation<{ popToTop: () => void; navigate: (screen: "start", params: { folder: string; name: string }) => void }>();
   // Signed in again: a read that failed meanwhile is asked again.
@@ -208,9 +211,21 @@ function MacFiles({ id, path, onPath, onBack, onDone }: { id: string; path: stri
       </>
     );
   }
+  const choices = (entry: Entry) => [
+    { title: "Add to message", Icon: Chat, asset: "Chat", run: () => mention(entry) },
+    ...(entry.folder
+      ? [{ title: "New chat here", Icon: ComposeEditSquare, asset: "ComposeEditSquare", run: () => newChat(entry) }, { title: "Add as project", Icon: FolderPlus, asset: "FolderPlus", run: () => addProject(entry) }]
+      : [{ title: "Attach to message", Icon: Paperclip, asset: "Paperclip", run: () => attach(entry) }]),
+  ];
+  // In the + sheet a row's choices pull down from it, as Files' ⋯ does: a sheet over that sheet would close it [D86].
+  const pullDown = (entry: Entry, label: ReactNode, row?: boolean) => (
+    <Host matchContents={row ? { vertical: true } : true}>
+      <Menu label={label}>{choices(entry).map((each) => <UIButton key={each.title} onPress={each.run}><DeskLabel title={each.title} icon={each.asset} /></UIButton>)}</Menu>
+    </Host>
+  );
   return (
     <>
-      {read.up ? <Back title={baseName(read.up) || "/"} onPress={() => onPath(read.up!)} /> : onBack ? <Back title="Files" onPress={onBack} /> : null}
+      {stacked ? null : read.up ? <Back title={baseName(read.up) || "/"} onPress={() => onPath(read.up!)} /> : onBack ? <Back title="Files" onPress={onBack} /> : null}
       <Text selectable style={group.heading}>{read.path}</Text>
       {error ? <Text accessibilityRole="alert" style={sheet.error}>{error}</Text> : null}
       {read.entries.length === 0 ? <Text style={group.empty}>{FILES_WORDS.none}</Text> : null}
@@ -221,7 +236,10 @@ function MacFiles({ id, path, onPath, onBack, onDone }: { id: string; path: stri
             icon={icon(Folder, color.link)}
             onPress={() => onPath(entry.path)}
             label={entry.name}
-            end={
+            end={stacked ? (
+              // Takes the touch so the row under it doesn't open the folder too.
+              <View onStartShouldSetResponder={() => true}>{pullDown(entry, <Image assetName="Desk/DotsHorizontal" modifiers={[foregroundStyle(color.mutedForeground)]} />)}</View>
+            ) :
               <Pressable accessibilityRole="button" accessibilityLabel="More" onPress={() => (setNext(null), setMenu(entry))} hitSlop={space(2)} style={({ pressed }) => [st.more, pressed && { backgroundColor: color.fill }]}>
                 {icon(DotsHorizontal)}
               </Pressable>
@@ -230,22 +248,16 @@ function MacFiles({ id, path, onPath, onBack, onDone }: { id: string; path: stri
             <Text style={sheet.lineText} numberOfLines={1}>{entry.name}</Text>
           </Line>
         ) : (
-          <FileRow key={entry.path} path={entry.path} onPress={() => (setNext(null), setMenu(entry))} />
+          stacked ? (
+            <View key={entry.path}>{pullDown(entry, <RNHostView matchContents={{ vertical: true }} boundedByHost><FileRow path={entry.path} /></RNHostView>, true)}</View>
+          ) : <FileRow key={entry.path} path={entry.path} onPress={() => (setNext(null), setMenu(entry))} />
         ),
       )}</Card> : null}
       {read.truncated ? <Text style={sheet.note}>Only the first {read.entries.length.toLocaleString()} are listed.</Text> : null}
       {menu ? (
         // A pick acts once the menu has gone: iOS shows one at a time.
         <MenuSheet visible={next === null} onClose={() => setMenu(null)} onDismiss={() => (next?.(), setMenu(null))}>
-          <MenuItem icon={icon(Chat)} title="Add to message" onPress={() => pick(() => mention(menu))} />
-          {menu.folder ? (
-            <>
-              <MenuItem icon={icon(ComposeEditSquare)} title="New chat here" onPress={() => pick(() => newChat(menu))} />
-              <MenuItem icon={icon(FolderPlus)} title="Add as project" onPress={() => pick(() => addProject(menu))} />
-            </>
-          ) : (
-            <MenuItem icon={icon(Paperclip)} title="Attach to message" onPress={() => pick(() => attach(menu))} />
-          )}
+          {choices(menu).map((each) => <MenuItem key={each.title} icon={icon(each.Icon)} title={each.title} onPress={() => pick(each.run)} />)}
         </MenuSheet>
       ) : null}
     </>

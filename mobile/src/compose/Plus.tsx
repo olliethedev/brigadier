@@ -1,11 +1,12 @@
 // The composer's + [D76]: a round button opening a sheet, as phone chat apps have it. On top what can be attached
-// (Photos, Files, This computer); under them the message's options (its permission level, Overnight, the
-// worker it goes to); then the `/` menu's kinds and chats, each a page of its own with a way back. What a pick opens
+// (the newest photos, Photos, Files, Paste, This computer's folders); under them the message's options (its permission
+// level, Overnight, the worker it goes to); then the `/` menu's kinds and chats, each a page of its own with a way back. What a pick opens
 // (a picker, a sheet) opens once this sheet has slid away: iOS shows one at a time.
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as MediaLibrary from "expo-media-library/legacy";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Animated, Easing, Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { baseName } from "../../../app/shared/files";
 import { COMPOSER_WORDS, KIND_HEADINGS, NIGHT_WORDS } from "../../../app/shared/session/composer";
 import { Chat, Copy, Desktop, Moon, Paperclip, Plus } from "../../../app/ui/src/icons";
 import { ImageSquare } from "../../../app/ui/src/icons/tab";
@@ -13,15 +14,19 @@ import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { Switch } from "../kit";
 import { LevelList, type LevelState } from "../powers/Level";
 import { SheetBar } from "../settings/parts";
+import { MacFiles } from "../sheets/Files";
 import { Card, chevron, icon, ListRow } from "../sheets/group";
 import { Native, st as sheet } from "../sheets/Sheet";
 import { color, space, touch } from "../theme";
-import { CommandSymbol, MentionSymbol } from "./KindIcons";
+import { CommandSymbol } from "./KindIcons";
 import { type Command, type Mention, tools } from "./Menus";
+import { ChatList, CommandList } from "./PlusLists";
 import type { Picked } from "./state";
 
 const KINDS = ["tool", "skill", "mcp", "prompt"] as const;
-type Page = "main" | "level" | "chats" | (typeof KINDS)[number];
+type Page = { kind: "main" | "level" | "chats" | (typeof KINDS)[number] } | { kind: "mac"; path: string };
+/** A page in the sheet's stack and where it sits across. */
+type Layer = { page: Page; x: Animated.Value; key: number };
 
 /** The round + in the composer's row, filled as the mic beside it. */
 export function PlusButton({ onPress }: { onPress: () => void }) {
@@ -34,8 +39,9 @@ export function PlusButton({ onPress }: { onPress: () => void }) {
 
 /**
  * `level`, `night`, `to`: the options this composer has (none in a worker's own tab); `listed`, `chats` with `onCommand`,
- * `onChat`: the `/` menu's and the recent chats (none on a new chat's page). Half height on its main page; a page pushed
- * in it slides in from the right and grows it to full height; its bar floats over it, ‹ and ✕ round buttons [D81].
+ * `onChat`: the `/` menu's and the recent chats (none on a new chat's page); `mac`: the session This computer's picks go
+ * to. As tall as its main page; a page pushed in it slides in from the right over the one before, as iOS's navigation
+ * does, the sheet keeping its height; its bar floats over it, ‹ and ✕ round buttons [D81 D86].
  */
 export function PlusSheet(props: {
   onClose: () => void;
@@ -44,7 +50,7 @@ export function PlusSheet(props: {
   onPhoto: (picked: Picked) => void;
   onFiles: () => void;
   onPaste?: () => void;
-  onMac?: () => void;
+  mac?: string;
   level?: LevelState | null;
   night?: { on: boolean; disabled?: boolean; toggle: () => void } | null;
   to?: { id: string; name: string; busy: boolean; clear: () => void } | null;
@@ -53,71 +59,105 @@ export function PlusSheet(props: {
   onCommand?: (command: Command) => void;
   onChat?: (chat: Mention) => void;
 }) {
-  const { level, night, to, onCommand, onChat } = props;
+  const { level, night, to, onCommand, onChat, mac } = props;
   const { width, height } = useWindowDimensions();
-  const [page, setPage] = useState<Page>("main");
   // The main page's own height, so the sheet rests as tall as its rows, none cut off [D85].
   const [rest, setRest] = useState<number>();
   // What a pick does once the sheet has gone; ✕ shuts it with nothing to do.
   const [shut, setShut] = useState(false);
   const then = useRef<(() => void) | null>(null);
   const after = (run: () => void) => ((then.current = run), setShut(true));
-  const slide = useRef(new Animated.Value(0)).current;
-  const go = (to: Page) => {
-    slide.setValue(to === "main" ? -width / 3 : width);
-    setPage(to);
-    Animated.timing(slide, { toValue: 0, duration: 280, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  // Each page moves on its own value, so none jumps as another comes or goes [D86].
+  const [stack, setStack] = useState<Layer[]>(() => [{ page: { kind: "main" }, x: new Animated.Value(0), key: 0 }]);
+  const keys = useRef(1);
+  const moving = useRef(false);
+  // The page sliding off as it's popped: the bar names the one under it from the start, as iOS's does.
+  const [leaving, setLeaving] = useState<number>();
+  const slide = (x: Animated.Value, to: number) => Animated.timing(x, { toValue: to, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true });
+  const push = (page: Page) => {
+    if (moving.current) return;
+    moving.current = true;
+    setStack((now) => [...now, { page, x: new Animated.Value(width), key: keys.current++ }]);
+  };
+  // Once on screen (just off it, right), the pushed page and the one under it slide together.
+  const entered = (layer: Layer, under: Layer) => Animated.parallel([slide(layer.x, 0), slide(under.x, -width * 0.3)]).start(() => (moving.current = false));
+  const pop = () => {
+    if (moving.current || stack.length < 2) return;
+    moving.current = true;
+    const [under, top] = stack.slice(-2) as [Layer, Layer];
+    setLeaving(top.key);
+    Animated.parallel([slide(top.x, width), slide(under.x, 0)]).start(() => ((moving.current = false), setStack((now) => now.slice(0, -1))));
   };
   const kinds = onCommand ? KINDS.map((kind) => ({ kind, of: [...tools(), ...(props.listed ?? [])].filter((command) => command.kind === kind) })).filter((each) => each.of.length > 0) : [];
-  const chats = onChat ? (props.chats ?? []).slice(0, CHAT_ROWS) : [];
-  const title = page === "main" ? "Add to message" : page === "level" ? "Permission" : page === "chats" ? "Chats" : KIND_HEADINGS[page];
+  const chats = onChat ? (props.chats ?? []) : [];
+  const titleOf = (page: Page) => (page.kind === "main" ? "Add to message" : page.kind === "level" ? "Permission" : page.kind === "chats" ? "Chats" : page.kind === "mac" ? (page.path === "~" ? "This computer" : baseName(page.path)) : KIND_HEADINGS[page.kind]);
+  const body = (page: Page) =>
+    page.kind === "main" ? (
+      <>
+        <Recent onPick={(picked) => after(() => props.onPhoto(picked))} />
+        <Card>
+          <ListRow icon={icon(ImageSquare)} title="Photos" onPress={() => after(props.onPhotos)} />
+          <ListRow icon={icon(Paperclip)} title="Files" onPress={() => after(props.onFiles)} />
+          {props.onPaste ? <ListRow icon={icon(Copy)} title="Paste" onPress={() => after(props.onPaste!)} /> : null}
+          {mac ? <ListRow icon={icon(Desktop)} title="This computer" end={chevron} onPress={() => push({ kind: "mac", path: "~" })} /> : null}
+        </Card>
+        {level?.levels.length || night || to ? (
+          <Card>
+            {level?.levels.length ? <ListRow icon={<level.shown.Icon width={17} height={17} color={level.tone} />} title="Permission" label={`Permission: ${level.shown.label}`} end={<Value words={level.shown.label} tone={level.value === "full" ? level.tone : undefined} />} onPress={() => push({ kind: "level" })} /> : null}
+            {night ? <ListRow icon={icon(Moon, night.on ? color.tileViolet : color.mutedForeground)} title={NIGHT_WORDS.pill} end={<Switch label={NIGHT_WORDS.pill} on={night.on} disabled={night.disabled} onChange={night.toggle} />} /> : null}
+            {to ? <ListRow icon={<WorkerGlyph id={to.id} />} title={`To ${to.name}`} label={`To ${to.name}: send to this session instead`} disabled={to.busy} end={<Text style={st.link}>Send here instead</Text>} onPress={() => (to.clear(), setShut(true))} /> : null}
+          </Card>
+        ) : null}
+        {level?.error ? <Text style={sheet.error}>{level.error}</Text> : null}
+        {kinds.length > 0 || chats.length > 0 ? (
+          <Card>
+            {kinds.map(({ kind, of }) => <ListRow key={kind} icon={<CommandSymbol command={of[0]!} />} title={KIND_HEADINGS[kind]} end={<Value words={String(of.length)} />} onPress={() => push({ kind })} />)}
+            {chats.length > 0 ? <ListRow icon={icon(Chat)} title="Chats" end={chevron} onPress={() => push({ kind: "chats" })} /> : null}
+          </Card>
+        ) : null}
+      </>
+    ) : page.kind === "level" ? (
+      level ? <LevelList level={level} onPick={pop} /> : null
+    ) : page.kind === "chats" ? (
+      <ChatList chats={chats} onPick={(chat) => after(() => onChat?.(chat))} />
+    ) : page.kind === "mac" ? (
+      mac ? <MacFiles id={mac} path={page.path} onPath={(path) => push({ kind: "mac", path })} onDone={() => setShut(true)} stacked /> : null
+    ) : (
+      <CommandList kind={page.kind} commands={kinds.find((each) => each.kind === page.kind)?.of ?? []} onPick={(command) => after(() => onCommand?.(command))} />
+    );
+  const shownAt = stack.length - (stack[stack.length - 1]!.key === leaving ? 2 : 1);
+  const shown = stack[shownAt]!;
   return (
-    <Native open={!shut} fill={color.background} large={page !== "main"} rest={rest} onClose={() => (props.onClose(), then.current?.())}>
+    <Native open={!shut} fill={color.background} rest={rest} onClose={() => (props.onClose(), then.current?.())}>
       <View style={st.page}>
-        <ScrollView contentContainerStyle={st.column} keyboardShouldPersistTaps="handled" onContentSizeChange={(_, tall) => page === "main" && setRest(Math.min(Math.ceil(tall), height * 0.9))}>
-          <Animated.View style={[st.stack, { transform: [{ translateX: slide }] }]}>
-            {page === "main" ? (
-              <>
-                <Recent onPick={(picked) => after(() => props.onPhoto(picked))} />
-                <Card>
-                  <ListRow icon={icon(ImageSquare)} title="Photos" onPress={() => after(props.onPhotos)} />
-                  <ListRow icon={icon(Paperclip)} title="Files" onPress={() => after(props.onFiles)} />
-                  {props.onPaste ? <ListRow icon={icon(Copy)} title="Paste" onPress={() => after(props.onPaste!)} /> : null}
-                  {props.onMac ? <ListRow icon={icon(Desktop)} title="This computer" end={chevron} onPress={() => after(props.onMac!)} /> : null}
-                </Card>
-                {level?.levels.length || night || to ? (
-                  <Card>
-                    {level?.levels.length ? <ListRow icon={<level.shown.Icon width={17} height={17} color={level.tone} />} title="Permission" label={`Permission: ${level.shown.label}`} end={<Value words={level.shown.label} tone={level.value === "full" ? level.tone : undefined} />} onPress={() => go("level")} /> : null}
-                    {night ? <ListRow icon={icon(Moon, night.on ? color.tileViolet : color.mutedForeground)} title={NIGHT_WORDS.pill} end={<Switch label={NIGHT_WORDS.pill} on={night.on} disabled={night.disabled} onChange={night.toggle} />} /> : null}
-                    {to ? <ListRow icon={<WorkerGlyph id={to.id} />} title={`To ${to.name}`} label={`To ${to.name}: send to this session instead`} disabled={to.busy} end={<Text style={st.link}>Send here instead</Text>} onPress={() => (to.clear(), setShut(true))} /> : null}
-                  </Card>
-                ) : null}
-                {level?.error ? <Text style={sheet.error}>{level.error}</Text> : null}
-                {kinds.length > 0 || chats.length > 0 ? (
-                  <Card>
-                    {kinds.map(({ kind, of }) => <ListRow key={kind} icon={<CommandSymbol command={of[0]!} />} title={KIND_HEADINGS[kind]} end={<Value words={String(of.length)} />} onPress={() => go(kind)} />)}
-                    {chats.length > 0 ? <ListRow icon={icon(Chat)} title="Chats" end={chevron} onPress={() => go("chats")} /> : null}
-                  </Card>
-                ) : null}
-              </>
-            ) : page === "level" && level ? (
-              <LevelList level={level} onPick={() => go("main")} />
-            ) : page === "chats" ? (
-              <Card>{chats.map((chat) => <ListRow key={chat.id} icon={<MentionSymbol item={chat} />} title={chat.label} onPress={() => after(() => onChat?.(chat))} />)}</Card>
-            ) : (
-              <Card>
-                {kinds.find((each) => each.kind === page)?.of.map((command) => (
-                  <ListRow key={command.id} icon={<CommandSymbol command={command} />} title={command.label} line={command.description} onPress={() => after(() => onCommand?.(command))} />
-                ))}
-              </Card>
-            )}
-          </Animated.View>
-        </ScrollView>
-        <SheetBar title={title} onBack={page === "main" ? undefined : () => go("main")} onClose={() => setShut(true)} />
+        {stack.map((layer, at) => (
+          <Sliding
+            key={layer.key}
+            x={layer.x}
+            top={at === stack.length - 1}
+            onEntered={at > 0 ? () => entered(layer, stack[at - 1]!) : undefined}
+            onTall={at === 0 ? (tall) => setRest(Math.min(Math.ceil(tall), height * 0.9)) : undefined}
+          >
+            {body(layer.page)}
+          </Sliding>
+        ))}
+        <SheetBar title={titleOf(shown.page)} onBack={shownAt > 0 ? pop : undefined} onClose={() => setShut(true)} />
       </View>
       {/* Full access asks first, over this sheet. */}
       {level?.confirm}
     </Native>
+  );
+}
+
+/** One page of the sheet, opaque over those under it, scrolling on its own; `onEntered` once it's on screen. */
+function Sliding({ x, top, onEntered, onTall, children }: { x: Animated.Value; top: boolean; onEntered?: () => void; onTall?: (tall: number) => void; children: ReactNode }) {
+  useEffect(() => onEntered?.(), []);
+  return (
+    <Animated.View accessibilityElementsHidden={!top} importantForAccessibility={top ? "auto" : "no-hide-descendants"} pointerEvents={top ? "auto" : "none"} style={[StyleSheet.absoluteFill, st.layer, { transform: [{ translateX: x }] }]}>
+      <ScrollView contentContainerStyle={st.column} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets onContentSizeChange={onTall && ((_, tall) => onTall(tall))}>
+        {children}
+      </ScrollView>
+    </Animated.View>
   );
 }
 
@@ -159,9 +199,6 @@ const READABLE = ["jpg", "jpeg", "png", "gif", "webp"];
 /** This many of the newest photos in the strip. */
 const RECENT = 24;
 
-/** Up to this many recent chats, as the menu had. */
-const CHAT_ROWS = 5;
-
 /** A row's value before its ›, grey (or its tone). */
 const Value = ({ words, tone }: { words: string; tone?: string }) => (
   <View style={st.value}>
@@ -173,9 +210,9 @@ const Value = ({ words, tone }: { words: string; tone?: string }) => (
 const st = StyleSheet.create({
   plus: { width: 36, height: 36, borderRadius: 18, backgroundColor: color.fill, alignItems: "center", justifyContent: "center" },
   page: { flex: 1 },
+  layer: { backgroundColor: color.background },
   // Under the floating bar (settings/parts.tsx SheetBar, 72 tall).
-  column: { paddingTop: 80, paddingHorizontal: 16, paddingBottom: space(8) },
-  stack: { gap: space(5) },
+  column: { paddingTop: 80, paddingHorizontal: 16, paddingBottom: space(8), gap: space(5) },
   value: { flexDirection: "row", alignItems: "center", gap: space(2), maxWidth: 160 },
   valueText: { fontSize: 15, color: color.mutedForeground, flexShrink: 1 },
   link: { fontSize: 15, color: color.link },
