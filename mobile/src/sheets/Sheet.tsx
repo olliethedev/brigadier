@@ -89,7 +89,7 @@ const Edge = ({ down }: { down: boolean }) => (
  * tall as what it holds (a confirm, a prompt); else iOS's half and full heights. `hero`: a confirm's coloured icon over
  * a big centred question instead of the small title. ✕ or a drag down cancels, so no Cancel button.
  */
-export function Sheet({ title, description, hero, footer, fit, shut, onClose, children }: { title: string; description?: ReactNode; hero?: { Icon: ComponentType<IconProps>; tone: string; tint: string }; /** Its one button. */ footer?: ReactNode; fit?: boolean; /** Slides it down, as ✕ does: `onClose` once it has gone. */ shut?: boolean; onClose: () => void; children?: ReactNode }) {
+export function Sheet({ title, description, hero, footer, fit, pin, shut, onClose, children }: { title: string; description?: ReactNode; hero?: { Icon: ComponentType<IconProps>; tone: string; tint: string }; /** Its one button. */ footer?: ReactNode; fit?: boolean; /** Its button stays in sight under what scrolls, at half height too [D166]. */ pin?: boolean; /** Slides it down, as ✕ does: `onClose` once it has gone. */ shut?: boolean; onClose: () => void; children?: ReactNode }) {
   const { width } = useWindowDimensions();
   const glassy = useGlassy();
   // ✕ slides it down as a drag does; it's gone (or kept, and shown again) once iOS says so.
@@ -103,6 +103,8 @@ export function Sheet({ title, description, hero, footer, fit, shut, onClose, ch
   useEffect(() => {
     if (inFlow && shut) inFlow.shut();
   }, [inFlow, shut]);
+  const foot = footer ? <View style={st.footer}>{footer}</View> : null;
+  const pinned = pin && !fit;
   const body = (
     <>
       {hero ? (
@@ -113,7 +115,7 @@ export function Sheet({ title, description, hero, footer, fit, shut, onClose, ch
         </View>
       ) : description ? <Text style={st.description}>{description}</Text> : null}
       {children}
-      {footer ? <View style={st.footer}>{footer}</View> : null}
+      {pinned ? null : foot}
     </>
   );
   const page = (
@@ -123,6 +125,7 @@ export function Sheet({ title, description, hero, footer, fit, shut, onClose, ch
       ) : (
         <ScrollView style={st.page} contentContainerStyle={[st.card, hero && st.cardHero]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>{body}</ScrollView>
       )}
+      {pinned && foot ? <SafeAreaView edges={["bottom"]} style={st.pinned}>{foot}</SafeAreaView> : null}
       <SheetBar title={hero ? "" : title} onClose={() => (inFlow ? inFlow.shut() : setOpen(false))} />
       {asks.Host ? <asks.Host /> : null}
     </>
@@ -265,6 +268,8 @@ export const st = StyleSheet.create({
   // Under the floating bar; a hero's icon starts level with its ✕.
   card: { paddingHorizontal: 16, paddingTop: BAR + 4, paddingBottom: 16, gap: 16 },
   cardHero: { paddingTop: 28 },
+  // Clear of the foot's fade.
+  pinned: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 24 },
   description: { fontSize: 15, lineHeight: 20, color: color.mutedForeground, textAlign: "center", marginTop: -8 },
   hero: { alignItems: "center", gap: 8, paddingHorizontal: 28 },
   badge: { width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center", marginBottom: 6 },

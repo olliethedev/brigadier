@@ -237,6 +237,7 @@ export function TerminalScreen({ id, tab, name, start, onClose, onClosed }: { id
     <Sheet
       title={name}
       onClose={onClose}
+      pin
       footer={
         <>
           <DialogButton title={TERMINAL_WORDS.close} variant="secondary-destructive" size="lg" disabled={closing} onPress={close} />
