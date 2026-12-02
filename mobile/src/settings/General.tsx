@@ -230,7 +230,7 @@ export function ComputerUse() {
 export function Browser() {
   const { now, retry } = useSettings();
   const { set, failed, sheet } = useSet();
-  if (!now) return <Page title="Browser" line={retry ? undefined : "Reading your computer's settings…"}>{retry}</Page>;
+  if (!now) return <Page title="Browser">{retry ?? <Skeleton words="Reading your computer's settings…" />}</Page>;
   const row = (key: "web_links_in" | "local_links_in", words: { label: string; description: string }) => (
     <Row label={words.label} line={words.description} error={failed[key]}>
       <Choice label={words.label} value={now[key]} options={LINK_TARGETS} onChange={(v) => set(key, words.label, v, labelOf(LINK_TARGETS, v))} />
