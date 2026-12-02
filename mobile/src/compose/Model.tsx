@@ -7,7 +7,7 @@ import { asGroups, choiceOf, effortOf, favorites, isOld as old, loadModels, type
 import { failure } from "../../../app/shared/session/run";
 import { Bolt, Check, ChevronDown, ChevronUp, MagnifyingGlassSmSearch, Star, StarFilled } from "../../../app/ui/src/icons";
 import * as Haptics from "expo-haptics";
-import { Input } from "../kit";
+import { Card, Input } from "../kit";
 import { Sheet as Frame } from "../sheets/Sheet";
 import { group as g } from "../sheets/group";
 import { color, opacity, space, spacing, text, touch } from "../theme";
@@ -186,7 +186,7 @@ function Sheet({ groups, own, value, onPick, onClose }: { groups: ModelGroup[]; 
   return (
     <Frame title={MODEL_WORDS.title} onClose={onClose}>
       {agents.length > 1 ? (
-        <View style={g.card}>
+        <Card inset={48}>
           {agents.map((each) => (
             <Pressable key={each.provider} accessibilityRole="radio" accessibilityState={{ checked: each.provider === browsed }} onPress={() => (setBrowsed(each.provider), setQuery(""))} style={({ pressed }) => [st.item, pressed && st.pressed]}>
               <ProviderMark mark={each.mark} size={20} />
@@ -194,7 +194,7 @@ function Sheet({ groups, own, value, onPick, onClose }: { groups: ModelGroup[]; 
               {each.provider === browsed ? <Check width={17} height={17} color={color.link} /> : null}
             </Pressable>
           ))}
-        </View>
+        </Card>
       ) : null}
       {!group || group.unavailable ? (
         <View style={st.notSetUp}>
@@ -205,16 +205,16 @@ function Sheet({ groups, own, value, onPick, onClose }: { groups: ModelGroup[]; 
         <>
           <Input label={MODEL_WORDS.search} icon={<MagnifyingGlassSmSearch width={17} height={17} color={color.mutedForeground} />} value={query} onChange={setQuery} autoCorrect={false} autoCapitalize="none" />
           {needle ? (
-            found.length === 0 ? <Text style={g.empty}>{noMatch(needle)}</Text> : <View style={g.card}>{found.map((model) => row(model, true))}</View>
+            found.length === 0 ? <Text style={g.empty}>{noMatch(needle)}</Text> : <Card inset={48}>{found.map((model) => row(model, true))}</Card>
           ) : (
             <>
               {starred.length > 0 ? <Text style={g.heading}>{MODEL_WORDS.favorites}</Text> : null}
-              {starred.length > 0 ? <View style={g.card}>{starred.map((model) => row(model, true))}</View> : null}
+              {starred.length > 0 ? <Card inset={48}>{starred.map((model) => row(model, true))}</Card> : null}
               {starred.length > 0 ? <Text style={g.heading}>{group.label}</Text> : null}
               {models.length === 0 ? (
                 <Text style={g.empty}>{MODEL_WORDS.noneListed}</Text>
               ) : (
-                <View style={g.card}>
+                <Card inset={48}>
                   {shown.map((model) => row(model, false))}
                   {hidden > 0 ? (
                     <Pressable accessibilityRole="button" accessibilityState={{ expanded: older }} onPress={() => setOlder(!older)} style={({ pressed }) => [st.item, pressed && st.pressed]}>
@@ -222,7 +222,7 @@ function Sheet({ groups, own, value, onPick, onClose }: { groups: ModelGroup[]; 
                       {older ? <ChevronUp width={13} height={13} color={color.mutedForeground} /> : <ChevronDown width={13} height={13} color={color.mutedForeground} />}
                     </Pressable>
                   ) : null}
-                </View>
+                </Card>
               )}
             </>
           )}
@@ -232,16 +232,16 @@ function Sheet({ groups, own, value, onPick, onClose }: { groups: ModelGroup[]; 
               {used.efforts.length === 0 ? (
                 <Text style={g.empty}>{MODEL_WORDS.noEfforts}</Text>
               ) : (
-                <View style={g.card}>
+                <Card>
                   {used.efforts.map((level) => (
                     <Pressable key={level} accessibilityRole="radio" accessibilityState={{ checked: value.effort === level }} onPress={() => pick(used, { effort: level })} style={({ pressed }) => [st.item, pressed && st.pressed]}>
                       <Text style={[st.name, { flex: 1 }]} numberOfLines={1}>{effortLabel(level)}</Text>
                       {value.effort === level ? <Check width={17} height={17} color={color.link} /> : level === used.defaultEffort ? <Text style={g.detail}>{MODEL_WORDS.defaultEffort}</Text> : null}
                     </Pressable>
                   ))}
-                </View>
+                </Card>
               )}
-              <View style={[g.card, st.item]}>
+              <Card><View style={st.item}>
                 <Bolt width={17} height={17} color={fastOn ? color.glyph5 : color.placeholder} />
                 <View style={{ flex: 1, paddingVertical: 8 }}>
                   <Text style={[st.name, !used.fast && { color: color.placeholder }]}>{MODEL_WORDS.fast}</Text>
@@ -249,7 +249,7 @@ function Sheet({ groups, own, value, onPick, onClose }: { groups: ModelGroup[]; 
                   <Text style={g.detail}>{used.fast ?? noFast(used.name)}</Text>
                 </View>
                 <Switch accessibilityLabel={MODEL_WORDS.fast} value={fastOn} disabled={!used.fast} onValueChange={(fast) => pick(used, { fast }, true)} />
-              </View>
+              </View></Card>
             </>
           ) : null}
         </>
