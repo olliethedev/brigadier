@@ -1,20 +1,35 @@
 // The cards waiting on the user, after the desktop's composer approval.tsx, question.tsx and decision-parts.tsx, answered from
 // here: one-time answers straight through, lasting ones signed with no prompt.
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { GlassView } from "expo-glass-effect";
+import { Pressable, ScrollView, type StyleProp, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { APPROVAL_WORDS, moreWaiting, type PendingApproval, type PendingQuestion, QUESTION_WORDS, WAITING_FOR_YOU } from "../../../app/shared/cards";
 import { signed } from "../act/act";
 import { answering, begin, forget, send, settle } from "../cards/answers";
 import { DialogButton } from "../Button";
+import { glass } from "../Glass";
 import { Input } from "../kit";
 import { ask } from "../link";
 import { lists } from "../mac/mac";
+import { useReduceTransparency } from "../sheets/Sheet";
 import { sheet } from "../sheets/open";
 import { color, fontWeight, opacity, radius, space, spacing, text, touch } from "../theme";
 import { ThreadImage } from "./Image";
 import { CodeSpans, describe } from "./rows/asks";
 import { ChevronRight, Commit, Cursor, Dock, Globe, Key, Pencil, PencilSquare, Sparkle, X } from "../../../app/ui/src/icons";
 import { type IconType, RowIcon } from "./rows/parts";
+
+/**
+ * A waiting card's surface in the composer's place: the system's liquid glass, as the + sheet's and the bar's [D103],
+ * tinted dark (the page's colour at 60%) so its words read over a busy thread; opaque in the composer's colour where
+ * there's no liquid glass or with Reduce Transparency [D4 D133]. Short of room, its words scroll inside it.
+ */
+export function CardSurface({ style, children }: { style?: StyleProp<ViewStyle>; children: ReactNode }) {
+  const flat = useReduceTransparency() || !glass;
+  const inside = <ScrollView alwaysBounceVertical={false} keyboardShouldPersistTaps="handled">{children}</ScrollView>;
+  if (flat) return <View style={[style, st.surface, { backgroundColor: color.composer }]}>{inside}</View>;
+  return <GlassView style={[style, st.surface]} glassEffectStyle="regular" tintColor={color.dialogBackdrop}>{inside}</GlassView>;
+}
 
 /** A worker's approval on its parent's card: the worker answers it. */
 type Approval = PendingApproval & { session?: string; parent?: string };
@@ -172,6 +187,7 @@ function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: A
   };
   const allow = () => (lastingAllow ? sign([...base, "allow"]) : once(["allow"]));
   const icon = ICONS[approval.action] ?? Key;
+  const field = useField();
   return (
     <View style={st.card} accessibilityLabel="Approval">
       <View style={st.head}>
@@ -195,7 +211,7 @@ function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: A
       {waits ? null : (
         <View style={st.actions}>
           <FreeText style={st.reason}>
-            <Input bare label={APPROVAL_WORDS.insteadLabel} placeholder={APPROVAL_WORDS.instead} value={typed} onChange={setTyped} multiline style={st.field} />
+            <Input bare label={APPROVAL_WORDS.insteadLabel} placeholder={APPROVAL_WORDS.instead} value={typed} onChange={setTyped} multiline style={field} />
           </FreeText>
           <View style={st.buttons}>
             {reason ? (
@@ -282,6 +298,7 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
   const ready = typed !== "" || state.marked.length > 0;
   const last = items.every((_, i) => i === at || state.answers[i] !== undefined);
   const pickable = item.options.length > 0;
+  const field = useField();
   return (
     <View style={st.card} accessibilityLabel="Question">
       <View style={st.question}>
@@ -325,7 +342,7 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
         })}
         {!question.held && (
           <FreeText marker={pickable}>
-            <Input bare label={QUESTION_WORDS.answer} placeholder={pickable ? QUESTION_WORDS.differently : QUESTION_WORDS.typeHere} value={state.typed} onChange={(t) => keep({ ...state, typed: t })} multiline style={st.field} />
+            <Input bare label={QUESTION_WORDS.answer} placeholder={pickable ? QUESTION_WORDS.differently : QUESTION_WORDS.typeHere} value={state.typed} onChange={(t) => keep({ ...state, typed: t })} multiline style={field} />
             <Action
               title={!ready ? QUESTION_WORDS.skip : last ? QUESTION_WORDS.submit : QUESTION_WORDS.next}
               primary={ready}
@@ -375,6 +392,12 @@ function Marker({ chosen, children }: { chosen: boolean; children: number }) {
       {chosen ? <View style={st.dot} /> : <Text style={st.markerText}>{children}</Text>}
     </View>
   );
+}
+
+/** A card's field: a few lines tall at most, as many at any text size. */
+function useField() {
+  const { fontScale } = useWindowDimensions();
+  return { ...st.field, maxHeight: space(30) * fontScale };
 }
 
 /** The desktop's ActionFreeText: ✎ (under numbered answers), the field, then its button. */
@@ -429,6 +452,7 @@ function Action({ title, onPress, primary = false, wide = false }: { title: stri
 const st = StyleSheet.create({
   // The desktop's SampleCards: gap-4 pt-8.
   card: { flexDirection: "column" },
+  surface: { flexShrink: 1, overflow: "hidden" },
   head: { gap: space(2), paddingHorizontal: space(4), paddingTop: space(3.5), paddingBottom: space(2.5) },
   kindRow: { flexDirection: "row", alignItems: "center", gap: space(2) },
   kind: { fontSize: 13, lineHeight: 18, color: color.cardKind },
@@ -444,21 +468,22 @@ const st = StyleSheet.create({
   labelRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(1.5) },
   label: { fontSize: 15, lineHeight: 20, fontWeight: fontWeight.medium, color: color.foreground, flexShrink: 1 },
   description: { fontSize: 15, lineHeight: 20, color: color.toolbarForeground },
-  badge: { height: space(5), justifyContent: "center", borderRadius: radius.capsule, backgroundColor: color.muted, paddingHorizontal: space(2) },
+  badge: { minHeight: space(5), paddingVertical: space(0.5), justifyContent: "center", borderRadius: radius.capsule, backgroundColor: color.muted, paddingHorizontal: space(2) },
   badgeText: { fontSize: 13, fontWeight: fontWeight.medium, color: color.foreground },
   shot: { width: space(24), height: space(16), borderRadius: radius.control, borderWidth: 1, borderColor: color.border, backgroundColor: color.muted },
-  marker: { width: space(5), height: space(5), alignSelf: "flex-start", alignItems: "center", justifyContent: "center", borderRadius: radius.sm, borderWidth: 1 },
-  markerText: { fontSize: 13, lineHeight: 13, fontWeight: fontWeight.medium, color: color.markerForeground },
+  marker: { minWidth: space(5), minHeight: space(5), paddingHorizontal: space(1), alignSelf: "flex-start", alignItems: "center", justifyContent: "center", borderRadius: radius.sm, borderWidth: 1 },
+  markerText: { fontSize: 13, fontWeight: fontWeight.medium, color: color.markerForeground },
   dot: { width: space(1.5), height: space(1.5), borderRadius: radius.capsule, backgroundColor: color.foreground },
-  free: { flexDirection: "row", alignItems: "center", gap: space(2), minHeight: touch, borderRadius: radius.sheet, paddingHorizontal: space(2), paddingVertical: space(1.5) },
+  free: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2), minHeight: touch, borderRadius: radius.sheet, paddingHorizontal: space(2), paddingVertical: space(1.5) },
   pencil: { width: space(5), height: space(5), alignItems: "center", justifyContent: "center" },
-  field: { flex: 1, maxHeight: space(30) },
+  // The field takes the row's rest; short of a fair width (Larger Text), its button wraps under it.
+  field: { flexGrow: 1, flexBasis: space(40), maxHeight: space(30) },
   actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2), paddingHorizontal: space(4), paddingTop: space(2), paddingBottom: space(4) },
   // The desktop's narrow card: the field on its own row above the buttons.
   reason: { marginLeft: -space(2), flexBasis: "100%" },
   buttons: { flexBasis: "100%", flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2) },
   wide: { flexGrow: 1 },
-  counter: { flexDirection: "row", alignItems: "center", gap: space(0.5), height: space(6) },
+  counter: { flexDirection: "row", alignItems: "center", gap: space(0.5), minHeight: space(6) },
   counterText: { fontSize: 13, fontVariant: ["tabular-nums"], color: color.mutedForeground },
   arrow: { padding: space(0.5), borderRadius: radius.control },
   more: { flexDirection: "row", alignItems: "flex-start" },

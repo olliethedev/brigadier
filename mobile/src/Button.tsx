@@ -21,12 +21,12 @@ const VARIANTS = {
 
 // The desktop's SIZES as minimums: capsules control-md and control-sm tall, inline words with no box; Larger Text grows them.
 const SIZES = {
-  md: { minHeight: spacing.controlMd, paddingHorizontal: space(3.5), gap: space(1.5), borderRadius: radius.capsule },
-  sm: { minHeight: spacing.controlSm, paddingHorizontal: space(2.5), gap: space(1), borderRadius: radius.capsule },
+  md: { minHeight: spacing.controlMd, paddingHorizontal: space(3.5), paddingVertical: space(1.5), gap: space(1.5), borderRadius: radius.capsule },
+  sm: { minHeight: spacing.controlSm, paddingHorizontal: space(2.5), paddingVertical: space(1), gap: space(1), borderRadius: radius.capsule },
   // h-auto: one line of its text-xs.
   inline: { minHeight: text.xs.lineHeight ?? text.xs.fontSize, gap: space(1) },
   // The phone's own: an iOS sheet's capsule, a finger tall, its words 17 semibold.
-  lg: { minHeight: touch, paddingHorizontal: space(5), gap: space(2), borderRadius: radius.capsule },
+  lg: { minHeight: touch, paddingHorizontal: space(5), paddingVertical: space(2.5), gap: space(2), borderRadius: radius.capsule },
 };
 
 /**
@@ -48,7 +48,7 @@ export function DialogButton({ title, variant = "default", size = "md", disabled
       style={({ pressed }) => [styles.button, box, { backgroundColor: (pressed && look.pressed) || look.backgroundColor }, off && { opacity: opacity.disabled }]}
     >
       {busy ? <Spin><Spinner className="size-icon-xs" color={look.color} /></Spin> : Icon ? <Icon width={15} height={15} color={look.color} /> : null}
-      <Text style={[type, { color: look.color }]}>{title}</Text>
+      <Text style={[type, styles.words, { color: look.color }]}>{title}</Text>
     </Pressable>
   );
 }
@@ -98,4 +98,6 @@ const styles = StyleSheet.create({
   lg: { fontSize: 17, fontWeight: fontWeight.semibold },
   soft: { ...text.label, fontWeight: fontWeight.normal },
   xs: { ...text.xs, fontWeight: fontWeight.medium },
+  // Too long for one line at a large text size, the words wrap inside the capsule, which grows.
+  words: { flexShrink: 1, textAlign: "center" },
 });

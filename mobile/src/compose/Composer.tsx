@@ -369,8 +369,8 @@ export function Composer({ id }: { id: string }) {
         pulled={pulled}
       />
     ) : null;
-  // The rail's items, in the desktop's order, each after the first ruled off from the one above; an approval in the card's place.
-  const { rail, approval } = useRail({ id, session, night, connected, asked, queue });
+  // The rail's items, in the desktop's order, each after the first ruled off from the one above; a question or an approval in the card's place.
+  const { rail, cards, cap } = useRail({ id, session, night, connected, asked, queue, style: st.card });
   // The night's look, but not on a command [D316].
   const look = shell ? st.shell : night.now ? st.night : null;
   const level = useLevel(id, row);
@@ -419,7 +419,7 @@ export function Composer({ id }: { id: string }) {
   const placeholder = shell ? W.shellPlaceholder : toWorker ? messageTo(toWorker.name) : (nightPlaceholder(night.now, busy, asked) ?? W.placeholder);
   return (
     <View>
-      <SafeAreaView edges={{ bottom: "maximum" }} style={st.column}>
+      <SafeAreaView edges={{ bottom: "maximum" }} style={[st.column, cap]}>
         {shownSends.map((each) => <OnItsWay key={each.cid} entry={each} id={id} />)}
         {toLost.map((lost) => (
           <View key={lost.cid} style={st.going}>
@@ -449,9 +449,9 @@ export function Composer({ id }: { id: string }) {
         ) : rail.length > 0 ? (
           <Glass style={st.rail}>{rail.map((item, at) => <View key={at} style={at > 0 && st.ruled}>{item}</View>)}</Glass>
         ) : null}
-        {approval ? <Glass style={st.card}>{approval}</Glass> : null}
-        {/* Kept, hidden, while an approval has its place, so the draft stays. */}
-        <Glass style={[st.card, compact && st.cardLine, look, approval ? { display: "none" } : null]}>
+        {cards}
+        {/* Kept, hidden, while a card has its place, so the draft stays. */}
+        <Glass style={[st.card, compact && st.cardLine, look, cards ? { display: "none" } : null]}>
           {look === st.night ? <NightSky /> : null}
           {files.tiles.length > 0 ? (
             <View style={st.tiles}>

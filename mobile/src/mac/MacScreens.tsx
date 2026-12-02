@@ -134,6 +134,8 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
  */
 // Out of the flow, centred on the one shown.
 const st = { over: { position: "absolute", left: -400, right: -400, textAlign: "center", justifyContent: "center" } } as const;
+// The bar's words grow only a little with Larger Text, as iOS's own bars, so the capsule stays a finger tall [D133].
+const BAR_SCALE = 1.2;
 
 function ListTitle({ named }: { named: string }) {
   const under = useSyncExternalStore(headingUnder.subscribe, headingUnder.get);
@@ -144,11 +146,11 @@ function ListTitle({ named }: { named: string }) {
     <Glass style={{ borderRadius: 999, paddingLeft: 14, paddingRight: 18, height: touch, justifyContent: "center", overflow: "hidden" }}>
       {/* Both on one line's place; the capsule fits the one shown, the other fading over it. */}
       <View accessible accessibilityRole="header" accessibilityLabel={under ? named : "Brigadier"} style={{ alignItems: "center" }}>
-        <Animated.View style={[{ flexDirection: "row", alignItems: "center", gap: 6, height: 20 }, under && st.over, slide(0)]}>
+        <Animated.View style={[{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 20 }, under && st.over, slide(0)]}>
           <BrigadierMark className="size-5 text-chat-title" />
-          <Text style={{ fontSize: 15, fontWeight: "600", color: color.chatTitle }}>Brigadier</Text>
+          <Text maxFontSizeMultiplier={BAR_SCALE} style={{ fontSize: 15, fontWeight: "600", color: color.chatTitle }}>Brigadier</Text>
         </Animated.View>
-        <Animated.Text style={[{ fontSize: 15, lineHeight: 20, fontWeight: "600", color: color.chatTitle }, !under && st.over, slide(1)]} numberOfLines={1}>{named}</Animated.Text>
+        <Animated.Text style={[{ fontSize: 15, lineHeight: 20, fontWeight: "600", color: color.chatTitle }, !under && st.over, slide(1)]} numberOfLines={1} maxFontSizeMultiplier={BAR_SCALE}>{named}</Animated.Text>
       </View>
     </Glass>
   );
@@ -180,7 +182,7 @@ function ChatTitle({ id, title, setOptions }: { id: string; title: string; setOp
     // A glass capsule between the bar's round buttons: its project's badge (archived or stuck, that instead) and the title on one line [D76].
     <Glass style={{ maxWidth: width - 2 * (touch + space(6)), borderRadius: 999, paddingHorizontal: 14, height: touch, flexDirection: "row", gap: space(2), alignItems: "center" }}>
       {icon}
-      <Text accessibilityRole="header" accessibilityLabel={archived ? `${named} (Archived)` : [named, working ? "Working…" : words].filter(Boolean).join(" · ")} style={{ fontSize: 15, fontWeight: "600", color: color.chatTitle, flexShrink: 1 }} numberOfLines={1}>
+      <Text accessibilityRole="header" accessibilityLabel={archived ? `${named} (Archived)` : [named, working ? "Working…" : words].filter(Boolean).join(" · ")} style={{ fontSize: 15, fontWeight: "600", color: color.chatTitle, flexShrink: 1 }} numberOfLines={1} maxFontSizeMultiplier={BAR_SCALE}>
         {named}
       </Text>
     </Glass>
