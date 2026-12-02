@@ -126,7 +126,7 @@ export function Rewind({ id, cid, text, draft, lost: was, onClose }: { id: strin
       {away ? (
         <Card>
           <View style={styles.row}>
-            {icon(Warning, color.phoneWarning)}
+            {icon(Warning, color.warning)}
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={st.lineText}>Can't reach {computers.get()[macNow()]?.name || "your computer"}</Text>
               <Text style={group.detail}>Open Brigadier on it, then try again.</Text>

@@ -68,7 +68,7 @@ export function Confirm({ title, body, confirm = "Confirm", destructive, shown =
       fit
       title={title}
       description={body}
-      hero={destructive ? { Icon: Trash, tone: color.destructive, tint: color.destructiveWashHover } : { Icon: ShieldExclamation, tone: color.phoneWarning, tint: color.warningWash }}
+      hero={destructive ? { Icon: Trash, tone: color.destructive, tint: color.destructiveWashHover } : { Icon: ShieldExclamation, tone: color.warning, tint: color.warningWash }}
       onClose={() => !busy && onDone(null)}
       footer={<DialogButton title={confirm} variant={destructive ? "destructive" : "default"} size="lg" busy={busy} onPress={go} />}
     >
