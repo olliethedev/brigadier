@@ -11,7 +11,8 @@ import { st } from "./Connect";
 import { readCode } from "./pair";
 
 /** Enter code: the 16 characters under the computer's QR, typed or pasted; all 16 in, it connects by itself. */
-export function Code({ onCode, onBack }: { onCode: (code: string) => void; onBack: () => void }) {
+/** `paused`: a pairing card is over it, so its white Connect doesn't shine through the glass [D185]. */
+export function Code({ onCode, onBack, paused }: { onCode: (code: string) => void; onBack: () => void; paused?: boolean }) {
   const [typed, setTyped] = useState("");
   const code = readCode(typed);
   const { top, bottom } = useEdges();
@@ -42,7 +43,7 @@ export function Code({ onCode, onBack }: { onCode: (code: string) => void; onBac
           <DialogButton title="Paste" Icon={Copy} variant="secondary" onPress={() => void Clipboard.getStringAsync().then(take)} />
         </View>
       </ScrollView>
-      <View style={[st.foot, { paddingBottom: bottom }]}>
+      <View style={[st.foot, { paddingBottom: bottom, opacity: paused ? 0 : 1 }]}>
         <DialogButton title="Connect" size="lg" onPress={() => code && onCode(code)} disabled={!code} />
       </View>
     </KeyboardAvoidingView>

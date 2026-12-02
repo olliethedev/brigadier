@@ -23,7 +23,7 @@ import { sessionId } from "../../../app/shared/session/side";
 import { signed } from "../act/act";
 import { macNow, streamNow } from "../link";
 import { ArrowUp, Bolt, Branch, Folder } from "../../../app/ui/src/icons";
-import { Glass } from "../Glass";
+import { Glass, useUnderSheet } from "../Glass";
 import { BrigadierMark } from "../../../app/ui/src/onboarding/mark";
 import { ProviderMark } from "../compose/KindIcons";
 import { COMPOSER_WORDS, effortLabel, type PermissionLevel, waitingFor } from "../../../app/shared/session/composer";
@@ -329,6 +329,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
     setPlaced(after);
     typed(next);
   };
+  const under = useUnderSheet();
   const voice = useMic({ run, onText: dictated, empty: blank, connected, onSend: choice && waits === undefined ? start : undefined, style: cs.waits });
   return (
     <View style={{ flex: 1, backgroundColor: color.background }}>
@@ -395,7 +396,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
           </ScrollView>
         </Glass>
         {/* The session's composer card, as the Claude app's [D45]: the field, then the model, the mic and Send. */}
-        <Glass style={cs.card}>
+        <Glass style={[cs.card, under && { opacity: 0 }]}>
           {home.tiles.length > 0 ? (
             <View style={cs.tiles}>
               {home.tiles.map((each) => {

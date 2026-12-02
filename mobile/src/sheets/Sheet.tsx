@@ -6,7 +6,8 @@
 import { BottomSheet, Button as UIButton, Group, Host, Mask, Rectangle, RNHostView, VStack, ZStack } from "@expo/ui/swift-ui";
 import { buttonBorderShape, buttonStyle, controlSize, foregroundStyle, frame, labelStyle, presentationBackground, presentationDetents, presentationDragIndicator } from "@expo/ui/swift-ui/modifiers";
 import { isGlassEffectAPIAvailable, isLiquidGlassAvailable } from "expo-glass-effect";
-import { type ComponentType, createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ComponentType, createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { store } from "../../../app/shared/store";
 import { AccessibilityInfo, type LayoutChangeEvent, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import type { IconProps } from "../../../app/ui/src/icons";
@@ -24,6 +25,7 @@ export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, 
   const under = useContext(Under);
   const wait = useRef(fit && open && !!under?.low.current);
   const [shown, setShown] = useState(open && !wait.current);
+  useEffect(() => (shown ? (sheetsUp.set(sheetsUp.get() + 1), () => sheetsUp.set(sheetsUp.get() - 1)) : undefined), [shown]);
   const [detent, setDetent] = useState<"medium" | "large">("medium");
   const [over, setOver] = useState(0);
   const low = rest ? { height: rest } : "medium";
@@ -49,9 +51,11 @@ export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, 
   const [wide, setWide] = useState<number | null>(null);
   const measure = fit ? (e: LayoutChangeEvent) => setWide(e.nativeEvent.layout.width) : undefined;
   const held = (
-    <BarSlot.Provider value={fade ? setBar : null}>
-      {fit ? <SheetWidth.Provider value={wide}>{children}</SheetWidth.Provider> : <Under.Provider value={me}>{children}</Under.Provider>}
-    </BarSlot.Provider>
+    <InSheet.Provider value>
+      <BarSlot.Provider value={fade ? setBar : null}>
+        {fit ? <SheetWidth.Provider value={wide}>{children}</SheetWidth.Provider> : <Under.Provider value={me}>{children}</Under.Provider>}
+      </BarSlot.Provider>
+    </InSheet.Provider>
   );
   return (
     <Host style={st.host} pointerEvents="none">
@@ -83,6 +87,18 @@ export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, 
       </BottomSheet>
     </Host>
   );
+}
+
+// How many sheets are up, and whether what reads it is inside one.
+const sheetsUp = store(0);
+const InSheet = createContext(false);
+/**
+ * A sheet is up over this page's control: a white one there shines through the glass as a bright blur, so it hides
+ * till the sheet has gone [phone-polish D185]. Inside a sheet, false.
+ */
+export function useUnderSheet() {
+  const inside = useContext(InSheet);
+  return useSyncExternalStore(sheetsUp.subscribe, sheetsUp.get) > 0 && !inside;
 }
 
 /** The half/full sheet a small one is opened inside, which it holds at full height while it's up. */

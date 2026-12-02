@@ -8,7 +8,7 @@ import { color, space } from "../theme";
 import { Art, Bar, BAR, Round, useEdges } from "./art";
 
 /** Pairing's first step, at first open or from the drawer's Add a computer (`onClose`): the code waits in the computer's Settings › Connections [D105 D111]. */
-export function Connect({ onScan, onCode, onHelp, onClose, found }: { onScan: () => void; onCode: () => void; onHelp: () => void; onClose?: () => void; /** A computer on this Wi-Fi showing its code now. */ found?: string }) {
+export function Connect({ onScan, onCode, onHelp, onClose, found, paused }: { onScan: () => void; onCode: () => void; onHelp: () => void; onClose?: () => void; /** A computer on this Wi-Fi showing its code now. */ found?: string; /** A pairing card is over it: its white Scan code would shine through the glass [D185]. */ paused?: boolean }) {
   const { top, bottom } = useEdges();
   const steps = [
     "Open Brigadier on your computer.",
@@ -48,7 +48,7 @@ export function Connect({ onScan, onCode, onHelp, onClose, found }: { onScan: ()
           </Card>
         </View>
       </ScrollView>
-      <View style={[st.foot, { paddingBottom: bottom }]}>
+      <View style={[st.foot, { paddingBottom: bottom, opacity: paused ? 0 : 1 }]}>
         <DialogButton title="Scan code" Icon={Camera} size="lg" onPress={onScan} />
         <DialogButton title="Enter code instead" variant="link-blue" size="lg" onPress={onCode} />
         <Legal />

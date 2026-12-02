@@ -29,7 +29,7 @@ import { composerSample } from "../mac/sample";
 import { ArrowUp, PlayTriangle, Stop } from "../../../app/ui/src/icons";
 import { Shimmer } from "./motion";
 import * as Haptics from "expo-haptics";
-import { Glass } from "../Glass";
+import { Glass, useUnderSheet } from "../Glass";
 import { type Command, Commands, Mentions, NEW_SESSION, OVERNIGHT, useCommands } from "./Menus";
 import { PlusButton, PlusSheet } from "./Plus";
 import { ModelPill } from "./Model";
@@ -407,7 +407,7 @@ export function Composer({ id }: { id: string }) {
     level.confirm
   );
   const voice = useMic({ run, onText: putAt, empty: blank, connected, onSend: blocked === undefined ? () => (tap(), submit(false)) : undefined, style: st.waits });
-  const mic = voice.mic;
+  const [mic, under] = [voice.mic, useUnderSheet()];
   // Nothing to send: the mic alone at the end, no greyed Send; Send comes with the words, the mic just left of it [D164].
   const send = state === "send" && blank ? null : (
     <Pressable
@@ -449,7 +449,7 @@ export function Composer({ id }: { id: string }) {
         ) : null}
         {cards}
         {/* Kept, hidden, while a card has its place, so the draft stays. */}
-        <Glass style={[st.card, compact && st.cardLine, look, cards ? { display: "none" } : null]}>
+        <Glass style={[st.card, compact && st.cardLine, look, cards ? { display: "none" } : under ? { opacity: 0 } : null]}>
           {look === st.night ? <NightSky /> : null}
           {files.tiles.length > 0 ? (
             <View style={st.tiles}>

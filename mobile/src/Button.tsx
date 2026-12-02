@@ -4,6 +4,7 @@ import { AccessibilityInfo, Pressable, StyleSheet, Text } from "react-native";
 import { copyWords } from "../../app/shared/code";
 import { Check, Copy, type IconProps, Spinner } from "../../app/ui/src/icons";
 import { Spin } from "./compose/motion";
+import { useUnderSheet } from "./Glass";
 import { color, fontWeight, opacity, radius, space, spacing, text, touch } from "./theme";
 
 // The desktop's VARIANTS (components/button.tsx); `pressed` is its hover fill, for a finger.
@@ -37,6 +38,7 @@ export function DialogButton({ title, variant = "default", size = "md", disabled
   const look = VARIANTS[variant];
   const box = SIZES[size];
   const off = disabled || busy;
+  const under = useUnderSheet() && look.backgroundColor === color.primary;
   const type = size === "lg" ? styles.lg : size === "inline" ? styles.xs : variant === "soft" ? styles.soft : styles.sm;
   return (
     <Pressable
@@ -45,7 +47,7 @@ export function DialogButton({ title, variant = "default", size = "md", disabled
       disabled={off}
       onPress={onPress}
       hitSlop={(touch - box.minHeight) / 2}
-      style={({ pressed }) => [styles.button, box, { backgroundColor: (pressed && look.pressed) || look.backgroundColor }, off && { opacity: opacity.disabled }]}
+      style={({ pressed }) => [styles.button, box, { backgroundColor: (pressed && look.pressed) || look.backgroundColor }, off && { opacity: opacity.disabled }, under && { opacity: 0 }]}
     >
       {busy ? <Spin><Spinner className="size-icon-xs" color={look.color} /></Spin> : Icon ? <Icon width={15} height={15} color={look.color} /> : null}
       <Text style={[type, styles.words, { color: look.color }]}>{title}</Text>

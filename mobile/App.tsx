@@ -419,6 +419,7 @@ export default function App() {
       {base === "connect" && (
         <Connect
           found={found}
+          paused={!!card}
           onClose={under.current ? close : undefined}
           onHelp={help}
           onScan={() => {
@@ -433,7 +434,7 @@ export default function App() {
         />
       )}
       {base === "scan" && <Scan key={scans.current} sample={!!sample} paused={!!card} onClose={close} onCode={() => step("code")} onScanned={scanned} />}
-      {base === "code" && <Code onBack={() => step("connect")} onCode={(code) => void run({ code })} />}
+      {base === "code" && <Code paused={!!card} onBack={() => step("connect")} onCode={(code) => void run({ code })} />}
       {at.at === "help" && <Help onBack={() => setAt(at.back)} />}
       {at.at === "notice" && !card && <Notice {...PROBLEMS[at.problem]} action={at.retry ? "Try again" : "Back"} onPress={at.retry ?? (() => setAt(home()))} />}
       {card && (

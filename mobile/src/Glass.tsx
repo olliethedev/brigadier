@@ -5,6 +5,7 @@ import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from "ex
 import type { ReactNode } from "react";
 import { type StyleProp, View, type ViewStyle } from "react-native";
 import { useReduceTransparency } from "./sheets/Sheet";
+export { useUnderSheet } from "./sheets/Sheet";
 import { color } from "./theme";
 
 export const glass = isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
