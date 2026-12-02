@@ -85,36 +85,30 @@ pub struct Live {
 
 /// One variant of a round, a slot from the round's start: named once drawn.
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+// A field missing from an older record takes its default.
+#[serde(default)]
 pub struct Variant {
     pub letter: String,
-    #[serde(default)]
     pub name: String,
     pub why: Option<String>,
     /// Its loadable page, on the dev server.
     pub url: Option<String>,
     /// Its picture, an `/attachment/…` address.
     pub shot: Option<String>,
-    #[serde(default)]
     pub state: State,
     pub checked: Option<Checked>,
     pub live: Option<Live>,
     /// The user dismissed it: its code goes, its picture stays.
-    #[serde(default)]
     pub dismissed: bool,
     /// Dismissed with its ✕, not by a pick of another: it leaves the canvas [mockup-rebuild D94, D95].
-    #[serde(default)]
     pub closed: bool,
     /// The sessions whose tab had its sub-tab in front once it was ready: its dot goes there.
-    #[serde(default)]
     pub seen: Vec<String>,
     /// Reported, its check not in yet.
-    #[serde(default)]
     pub pending: bool,
     /// Its checks that failed since it was asked for: past `FIXES` it stays failed.
-    #[serde(default)]
     pub tries: usize,
     /// Failed for good, as `over()` says it, kept so every surface reads it.
-    #[serde(default)]
     pub over: bool,
 }
 
