@@ -209,12 +209,11 @@ export function ZoomMenu({ zoom, onChange }: { zoom: Zoom; onChange: (zoom: Zoom
       <Check className={cx("size-icon-sm", !chosen && "invisible")} />
     </DropdownMenuItem>
   );
-  // Fit is the canvas at its own size: 100%.
-  const shown = zoom === "fit" ? 100 : zoom;
+  const shown = zoom === "fit" ? "Fit" : `${zoom}%`;
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="soft" size="xs" aria-label={`Zoom: ${shown}%`} />}>
-        <span className="tabular-nums">{shown}%</span>
+      <DropdownMenuTrigger render={<Button variant="soft" size="xs" aria-label={`Zoom: ${shown}`} />}>
+        <span className="tabular-nums">{shown}</span>
         <ChevronDown className="text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-mockup-menu">

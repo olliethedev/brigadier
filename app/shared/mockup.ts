@@ -1,6 +1,9 @@
 // A mockup as Rust keeps it, one record from its offer on [D2055, D2056, mockup-rebuild D7]: the rounds, each
 // with its named variants, the pick, the real screen it was built into, and every session that shows it.
 
+/** The checker's viewport (main/browser/mockupCheck.ts), fitted by the canvas so responsive layouts stay whole. */
+export const MOCKUP_VIEWPORT = { width: 1280, height: 800 } as const;
+
 /** The element a note points at, as its page names it: its tag, the component and file:line where the page's
  *  framework says (a dev build), its HTML cut short, and its box as fractions of the page's width. */
 export type Spot = { tag: string; component: string | null; source: string | null; html: string; box: { x: number; y: number; w: number; h: number } };
@@ -160,10 +163,9 @@ export function statusOf(mockup: Mockup): string | null {
     case "stopped":
       return "Stopped";
     case "building":
-      return mockup.doing ? `${mockup.doing.text.replace(/[.…]+$/, "")}…` : `Building ${status.pick} into the app…`;
+      return `Building ${status.pick} into the app…`;
     case "reviewing":
-      if (mockup.review?.waits) return mockup.review.waits;
-      return mockup.review?.reviewer ? `Reviewing · ${mockup.review.reviewer}` : "Reviewing…";
+      return [`Reviewing${picked ? ` ${picked}` : ""}`, mockup.review?.reviewer, mockup.review?.waits].filter(Boolean).join(" · ") + (mockup.review?.reviewer ? "" : "…");
     case "ready":
       return "Ready · pick one with Use, or leave a note";
     case "starting":

@@ -2,38 +2,23 @@
 // [D79], and a line saying where you are; top right the zoom, and More like B · Use B in Single; the canvas pans and zooms
 // freely; bottom centre the floating bar, Annotate · Try. The Gallery holds every round, a row each [D80]; Single, one
 // variant large with its round's thumbnails.
-import { type PointerEvent as ReactPointerEvent, useEffect, useEffectEvent, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
 
-import { ZOOM_LEAST, ZOOM_MOST } from "../browser/keys";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { Segmented } from "../components/segmented";
 import { ConfirmDialog } from "../components/confirm-dialog";
-import { ArrowRotateCw, Check, CheckCircle } from "../icons";
+import { ArrowRotateCw, Check, CheckCircle, Spinner } from "../icons";
 import { Grid, ImageSquare } from "../icons/tab";
 import { matches } from "../shortcuts";
-import { type PageOf, VariantColumn, type Zoom } from "./frame";
+import { FIT, fitCanvas, type PageOf, VariantColumn, type Zoom, zoomed, type Camera } from "./frame";
 import { drawingNow, drawn, type Load, type Mockup, ready as allIn, statusOf, stopped, type Variant } from "../../../shared/mockup";
 import { type CardRules, Gallery, listed, shown as stays, stateWord, Thumbs, ZoomMenu } from "./gallery";
-import { ReviewTabIcon, ReviewView, reviewWords } from "./review";
+import { ReviewTabIcon, ReviewView, reviewRuns, reviewWords } from "./review";
 import { showReview, useShowReview } from "./store";
 import { type MockupNote, noteCount, NO_NOTES, type Notes } from "./notes";
 import { Bar, type Mode, type Send } from "./bar";
-
-/** The canvas's bounds for pinch or ⌘-scroll: those a live page's zoom follows. */
-const MIN_ZOOM = ZOOM_LEAST * 100;
-const MAX_ZOOM = ZOOM_MOST * 100;
-
-/** Where the canvas is: its pan in px and its scale; fit is none of either. */
-type Camera = { x: number; y: number; s: number };
-const FIT: Camera = { x: 0, y: 0, s: 1 };
-
-/** The camera at scale `next`, the canvas point under `at` (in the stage) staying put. */
-function zoomed(camera: Camera, next: number, at: { x: number; y: number }): Camera {
-  const s = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next * 100)) / 100;
-  return { x: at.x - ((at.x - camera.x) * s) / camera.s, y: at.y - ((at.y - camera.y) * s) / camera.s, s };
-}
 
 /** The switch's words [mockup-rebuild D83]. */
 const VIEWS = { gallery: "Gallery", one: "Single", review: "Review" } as const;
@@ -96,6 +81,7 @@ export function MockupView({
   const [hold, setHold] = useState<number | null>(null);
   const [seenDrawn, setSeenDrawn] = useState(-1);
   const [camera, setCamera] = useState<Camera>(FIT);
+  const [fitting, setFitting] = useState(true);
   if (mockup && seenDrawn !== lastDrawn) {
     setSeenDrawn(lastDrawn);
     const from = seenDrawn >= 0 ? seenDrawn : (notes.round ?? lastDrawn + 1) - 1;
@@ -117,6 +103,7 @@ export function MockupView({
     if (next.kind === "one") setLastOpen(next);
     else if (view.kind === "one") setLastOpen(view);
     setCamera(FIT);
+    setFitting(true);
     // Only the open variant is live: Try is Single's.
     if (next.kind !== "one" && mode === "try") setMode(null);
   };
@@ -127,7 +114,7 @@ export function MockupView({
     showReview(null);
     setChosen({ kind: "review" });
   }, [wantsReview]);
-  const zoom: Zoom = camera.x === 0 && camera.y === 0 && camera.s === 1 ? "fit" : Math.round(camera.s * 100);
+  const zoom: Zoom = fitting ? "fit" : Math.round(camera.s * 100);
   // Space held: a drag anywhere pans, over the pages and pins too.
   const [space, setSpace] = useState(false);
   const [grabbing, setGrabbing] = useState(false);
@@ -135,6 +122,23 @@ export function MockupView({
   const [closing, setClosing] = useState<{ round: number; v: Variant } | null>(null);
   const [discarding, setDiscarding] = useState(false);
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
+  const refit = useEffectEvent((entries: ResizeObserverEntry[]) => {
+    if (stage && (!unsent || entries.some((entry) => entry.target === stage))) setCamera(fitCanvas(stage));
+  });
+  useLayoutEffect(() => {
+    if (!stage || !fitting) return;
+    const observer = new ResizeObserver(refit);
+    observer.observe(stage);
+    const content = stage.querySelector("[data-slot=mockup-gallery]");
+    if (content) observer.observe(content);
+    setCamera(fitCanvas(stage));
+    return () => observer.disconnect();
+  }, [stage, fitting]);
+  useEffect(() => {
+    const fit = () => setFitting(true);
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
 
   const isStopped = stopped(mockup);
   const ended = mockup?.status.kind === "ended";
@@ -212,6 +216,7 @@ export function MockupView({
       const target = event.target instanceof Element ? event.target : null;
       if (!target || !(stage.contains(target) || target.closest("[data-slot=mockup-over-page]"))) return;
       event.preventDefault();
+      setFitting(false);
       const rect = stage.getBoundingClientRect();
       const at = { x: event.clientX - rect.left, y: event.clientY - rect.top };
       setCamera((now) =>
@@ -234,6 +239,7 @@ export function MockupView({
     let moved = false;
     setGrabbing(true);
     const move = (next: PointerEvent) => {
+      setFitting(false);
       moved = true;
       const by = { x: next.clientX - last.x, y: next.clientY - last.y };
       last = { x: next.clientX, y: next.clientY };
@@ -257,7 +263,8 @@ export function MockupView({
   };
   // The menu's steps zoom about the stage's middle; Zoom to fit puts the canvas back.
   const zoomTo = (next: Zoom) => {
-    if (next === "fit" || !stage) return setCamera(FIT);
+    setFitting(next === "fit");
+    if (next === "fit" || !stage) return setCamera(stage ? fitCanvas(stage) : FIT);
     setCamera((now) => zoomed(now, next / 100, { x: stage.clientWidth / 2, y: stage.clientHeight / 2 }));
   };
 
@@ -280,10 +287,12 @@ export function MockupView({
   const real = mode === "try" && open && picked && openRound === picked.round - 1 && open.letter === picked.letter && !building ? mockup.real : null;
   const shown = open && (open.dismissed || ended ? { ...open, url: null } : real ? { ...open, url: real } : open);
   const takesOpen = Boolean(open && rules.takes(openRound, open));
+  const reviewing = mockup.status.kind === "reviewing" && reviewRuns(mockup.review);
+  const running = building || reviewing;
   // Where you are, beside the switch [mockup-rebuild D83]: "Notes empty state · Drawing C…", "B · Big prompt · Round 3 · Ready",
   // and in Try after the build, "… · the real screen, localhost:5173".
   const where =
-    view.kind === "one" && open
+    running ? statusOf(mockup) : view.kind === "one" && open
       ? [`${open.letter}${open.name ? ` · ${open.name}` : ""}`, `Round ${openRound + 1}`, stateWord(open, rules.picked(openRound), isStopped), real && `the real screen, ${URL.parse(real)?.host ?? real}`].filter(Boolean).join(" · ")
       : view.kind === "review" && mockup.review
         ? `${mockup.title} · ${reviewWords(mockup.review)}`
@@ -300,12 +309,12 @@ export function MockupView({
           options={[
             { value: "gallery", label: <span className="flex items-center gap-1.5"><Grid className="size-icon-xs" />{VIEWS.gallery}</span> },
             { value: "one", label: <span className="flex items-center gap-1.5"><ImageSquare className="size-icon-xs" />{VIEWS.one}</span> },
-            ...(mockup.review ? [{ value: "review" as const, label: <span className="flex items-center gap-1.5"><ReviewTabIcon review={mockup.review} />{VIEWS.review}</span> }] : []),
+            ...(mockup.review ? [{ value: "review" as const, label: <span className="flex items-center gap-1.5"><ReviewTabIcon review={mockup.review} />{VIEWS.review}{reviewing && <span className="rounded-capsule bg-success-wash px-1.5 text-2xs text-success">Live</span>}</span> }] : []),
           ]}
           onChange={(kind) => show(kind === "one" ? single() : { kind })}
           className="shrink-0 rounded-capsule bg-popover p-0.5 shadow-mockup-control"
         />
-        <span role="status" className="min-w-0 truncate text-sm text-muted-foreground">{where}</span>
+        <span role="status" title={where ?? undefined} className={cx("flex min-w-0 items-center gap-1.5 text-sm", running ? "text-foreground" : "text-muted-foreground")}>{running && <Spinner className="size-icon-sm shrink-0 animate-spin motion-reduce:animate-none" />}<span className="truncate">{where}</span></span>
         <span className="flex-1" />
         {mockup.status.kind === "built" && (
           <span className="flex shrink-0 items-center gap-1 text-xs text-success">
@@ -339,6 +348,7 @@ export function MockupView({
             Use {open.letter}
           </Button>
         )}
+        {building && <Button size="xs" disabled aria-busy><Spinner className="animate-spin motion-reduce:animate-none" />{statusOf(mockup)}</Button>}
       </div>
       {view.kind === "review" && mockup.review && <ReviewView owner={owner} lead={mockup.lead === owner} worker={mockup.worker ?? ""} review={mockup.review} active={active} />}
       {/* Both views keep their pictures and frames; switching only changes which is visible [mockup-rebuild D100]. */}
@@ -371,7 +381,7 @@ export function MockupView({
                             fixing={drawingNow(mockup, mockup.rounds[openRound])}
                             load={loads[one.letter]}
                             zoom={view.kind === "one" ? zoom : "fit"}
-                            page={(key, url, zoom) => page(key, url, zoom, isOpen && real ? 0 : openRound + 1, view.kind === "one" && isOpen)}
+                            page={(key, url, zoom, _round, _visible, fit) => page(key, url, zoom, isOpen && real ? 0 : openRound + 1, view.kind === "one" && isOpen, fit)}
                             notes={rules.pins(openRound)}
                             pointing={isOpen && mode === "annotate" && takesOpen}
                             cover={mode !== "try"}
@@ -408,7 +418,7 @@ export function MockupView({
             setHold(null);
             // Single on the held round moves to the drawn one, its letter if it has it.
             if (view.kind === "one") show({ kind: "one", round: lastDrawn, letter: rounds[lastDrawn]?.variants.some((v) => v.letter === view.letter && drawn(v)) ? view.letter : (rounds[lastDrawn]?.variants.find(drawn)?.letter ?? view.letter) });
-            else setCamera(FIT);
+            else zoomTo("fit");
           }}
         />
       )}

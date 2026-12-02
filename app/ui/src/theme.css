@@ -1280,6 +1280,13 @@
   transform-origin: 0 0;
   transform: translate(attr(data-pan-x px, 0px), attr(data-pan-y px, 0px)) scale(attr(data-scale type(<number>), 1));
 }
+/* A sandboxed page keeps the checked viewport while its frame fits the stage. */
+@utility mockup-page {
+  width: calc(100% / attr(data-fit type(<number>), 1));
+  height: calc(100% / attr(data-fit type(<number>), 1));
+  transform-origin: 0 0;
+  transform: scale(attr(data-fit type(<number>), 1));
+}
 /* A note's part of its tab beside its side chat (note/chat.tsx), as a share of the width. */
 @utility note-share {
   flex: 0 0 calc(attr(data-share type(<number>), 1) * 100%);

@@ -445,7 +445,7 @@ export function go(id: string, action: string): void {
 /** Sets the page's zoom (null leaves it) and says what it is. */
 export function zoom(id: string, factor: number | null): number {
   const { element } = need(id);
-  if (factor !== null) element.setZoomFactor(Math.min(ZOOM_MOST, Math.max(ZOOM_LEAST, factor)));
+  if (factor !== null) element.setZoomFactor(element.hasAttribute("data-canvas") ? factor : Math.min(ZOOM_MOST, Math.max(ZOOM_LEAST, factor)));
   return element.getZoomFactor();
 }
 

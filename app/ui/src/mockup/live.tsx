@@ -90,7 +90,7 @@ function clip(a: BrowserBounds, b: BrowserBounds): BrowserBounds | null {
 }
 
 /** One frame's live page, opened while its tab is in front and placed over its box as a Browser tab's is. */
-function LivePage({ owner, tab, url, zoom, active, visible, onLoad }: { owner: string; tab: string; url: string; zoom: Zoom; active: boolean; visible: boolean; onLoad: (load: Load | null, error?: string | null) => void }) {
+function LivePage({ owner, tab, url, zoom, fit, active, visible, onLoad }: { owner: string; tab: string; url: string; zoom: Zoom; fit: number; active: boolean; visible: boolean; onLoad: (load: Load | null, error?: string | null) => void }) {
   // Its own page each time it mounts: a frame coming in can't take the one going out's as already made.
   const [id] = useState(() => `${tab}-${crypto.randomUUID()}`);
   const box = useRef<HTMLDivElement>(null);
@@ -116,9 +116,11 @@ function LivePage({ owner, tab, url, zoom, active, visible, onLoad }: { owner: s
     go(id, "force-reload");
     return () => element?.removeEventListener("did-finish-load", done);
   }, [id, page?.ready]);
-  useEffect(() => {
-    if (page?.ready) zoomPage(id, zoom === "fit" ? 1 : zoom / 100);
-  }, [id, zoom, page?.ready]);
+  useLayoutEffect(() => {
+    if (!page?.ready || !active || (!visible && loaded)) return;
+    agentPage(id).element?.toggleAttribute("data-canvas", true);
+    zoomPage(id, fit * (zoom === "fit" ? 1 : zoom / 100));
+  }, [id, zoom, fit, page?.ready, active, visible, loaded]);
   // Point reads the element under the pointer from it [4.21].
   useEffect(() => {
     if (!page?.ready || !active || !visible) return;
@@ -160,7 +162,7 @@ function LivePage({ owner, tab, url, zoom, active, visible, onLoad }: { owner: s
  * are the tab's own, as a served page's are [mockup-rebuild D14]. Its forms run, so Try is a real page [flow 15]; main's
  * `form-action 'none'` keeps a form from sending itself anywhere.
  */
-function OneFilePage({ url, label, onLoad }: { url: string; label: string; onLoad: (load: Load | null, error?: string | null) => void }) {
+function OneFilePage({ url, label, fit, onLoad }: { url: string; label: string; fit: number; onLoad: (load: Load | null, error?: string | null) => void }) {
   const [loaded, setLoaded] = useState(false);
   // Main hears its errors and a page that's gone (404), which still fires load: failed stays failed; the first error goes on.
   const heard = useRef<{ failed: boolean; error: string | null }>({ failed: false, error: null });
@@ -172,13 +174,15 @@ function OneFilePage({ url, label, onLoad }: { url: string; label: string; onLoa
       onLoad(details.failed ? "failed" : null, details.error);
     });
   }, []);
-  return <iframe src={url} sandbox="allow-scripts allow-forms" title={label} className={cx("relative size-full border-0 bg-background", !loaded && "invisible")} onLoad={() => { setLoaded(true); if (!heard.current.failed) onLoad(null, heard.current.error); }} />;
+  return <iframe src={url} sandbox="allow-scripts allow-forms" title={label} data-fit={fit} className={cx("mockup-page relative border-0 bg-background", !loaded && "invisible")} onLoad={() => { setLoaded(true); if (!heard.current.failed) onLoad(null, heard.current.error); }} />;
 }
 
 /** A mockup's tab of `owner`'s tabs, on its worker's mockup. */
 export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
   const worker = tab.target ?? "";
   const mockup = useMockup(worker);
+  const [picking, setPicking] = useState<string | null>(null);
+  useEffect(() => { if (mockup?.pick) setPicking(null); }, [mockup?.pick]);
   // The notes as Rust keeps them till changed here; each change goes back, so they survive closing the tab [D2055].
   const [changed, setChanged] = useState<Notes | null>(null);
   const notes = changed ?? mockup?.draft ?? NO_NOTES;
@@ -241,10 +245,12 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
     },
     // The pick goes to the worker to wire in, the unsent notes with it [D2068]; to the lead if the worker was stopped.
     use: (letter, shown) => {
+      setPicking(letter);
       const sent = notes;
       unsaved.current = null;
       void daemonRun(["mockup", worker, "use", letter, JSON.stringify({ ...sent, round: shown })]).then((reply) => {
         if (reply.ok !== true) {
+          setPicking(null);
           unsaved.current ??= sent;
           return showToast(failure(reply), { tone: "error" });
         }
@@ -282,17 +288,17 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
       <ConfirmDialog open={ending.use() === worker} onOpenChange={(open) => !open && ending.set(null)} title="End this mockup?" description="Its worker stops drawing and the tab closes." confirm="End mockup" destructive onConfirm={end} />
       <MockupView
       owner={owner}
-      mockup={mockup}
+      mockup={mockup && picking && !mockup.pick ? { ...mockup, status: { kind: "building", pick: picking } } : mockup}
       notes={notes}
       onNotes={setChanged}
       send={send}
       active={active}
       loads={loads}
       actions={actions}
-      page={(key, url, zoom, n = 0, visible = true) => url.startsWith("mockup:") ? (
-        <OneFilePage key={`${key}-${url}-${tries[key] ?? 0}-${built}`} url={url} label={`Variant ${key}`} onLoad={(load, error) => (loaded(key)(load), frameState(key, n, load, error))} />
+      page={(key, url, zoom, n = 0, visible = true, fit = 1) => url.startsWith("mockup:") ? (
+        <OneFilePage key={`${key}-${url}-${tries[key] ?? 0}-${built}`} url={url} label={`Variant ${key}`} fit={fit} onLoad={(load, error) => (loaded(key)(load), frameState(key, n, load, error))} />
       ) : (
-        <LivePage key={`${key}-${url}-${tries[key] ?? 0}-${built}`} owner={owner} tab={tab.id} url={url} zoom={zoom} active={active} visible={visible} onLoad={(load, error) => (loaded(key)(load), frameState(key, n, load, error))} />
+        <LivePage key={`${key}-${url}-${tries[key] ?? 0}-${built}`} owner={owner} tab={tab.id} url={url} zoom={zoom} fit={fit} active={active} visible={visible} onLoad={(load, error) => (loaded(key)(load), frameState(key, n, load, error))} />
       )}
       />
     </>

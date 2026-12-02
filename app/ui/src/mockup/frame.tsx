@@ -1,22 +1,45 @@
 // The variant open in Single, its live frame [D2066], with the old tab's image states: waiting, drawing, loading, and a
 // page that won't load with Retry and its screenshot [D2055].
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { ZOOM_LEAST, ZOOM_MOST } from "../browser/keys";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { followLayout } from "../browser/follow";
 import { ImageSquare } from "../icons";
-import { drawn, type Load, over, pictureOf, type Variant } from "../../../shared/mockup";
+import { drawn, type Load, MOCKUP_VIEWPORT, over, pictureOf, type Variant } from "../../../shared/mockup";
 import type { MockupNote } from "./notes";
 import { PinLayer } from "./pins";
 
 /** "fit", or a zoom in percent. */
 export type Zoom = "fit" | number;
 
+/** The canvas's bounds for pinch or ⌘-scroll: those a live page's zoom follows. */
+const MIN_ZOOM = ZOOM_LEAST * 100;
+const MAX_ZOOM = ZOOM_MOST * 100;
+
+/** Where the canvas is: its pan in px and its scale; fit is none of either. */
+export type Camera = { x: number; y: number; s: number };
+export const FIT: Camera = { x: 0, y: 0, s: 1 };
+
+/** The camera at scale `next`, the canvas point under `at` (in the stage) staying put. */
+export function zoomed(camera: Camera, next: number, at: { x: number; y: number }): Camera {
+  const s = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next * 100)) / 100;
+  return { x: at.x - ((at.x - camera.x) * s) / camera.s, y: at.y - ((at.y - camera.y) * s) / camera.s, s };
+}
+
+/** Centers every Gallery row in its stage; Single fits its page inside the frame. */
+export function fitCanvas(stage: HTMLElement): Camera {
+  const content = stage.querySelector<HTMLElement>("[data-slot=mockup-gallery]");
+  if (!content || !content.offsetWidth || !content.offsetHeight) return FIT;
+  const s = Math.min(1, stage.clientWidth / content.offsetWidth, stage.clientHeight / content.offsetHeight);
+  return { x: (stage.clientWidth - content.offsetWidth * s) / 2 - content.offsetLeft * s, y: (stage.clientHeight - content.offsetHeight * s) / 2 - content.offsetTop * s, s };
+}
+
 /** Draws a variant's live page at `url`, or the real screen's (`key` "real"). */
 /** `round`: the round the column shows, 1-based; 0 for none of the record's (the real screen). */
-export type PageOf = (key: string, url: string, zoom: Zoom, round?: number, visible?: boolean) => ReactNode;
+export type PageOf = (key: string, url: string, zoom: Zoom, round?: number, visible?: boolean, fit?: number) => ReactNode;
 
 /** The center of an empty or busy frame. */
 const MIDDLE = "flex size-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground";
@@ -64,6 +87,19 @@ export function VariantColumn({
   onRetry: () => void;
 }) {
   const [shot, setShot] = useState(false);
+  const frame = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState(1);
+  useLayoutEffect(() => {
+    const element = frame.current;
+    if (!element) return;
+    const place = () => {
+      if (element.clientWidth && element.clientHeight) setFit(Math.min(element.clientWidth / MOCKUP_VIEWPORT.width, element.clientHeight / MOCKUP_VIEWPORT.height));
+    };
+    const observer = new ResizeObserver(place);
+    observer.observe(element);
+    place();
+    return () => observer.disconnect();
+  }, []);
   // Loads are kept by letter: a new page or round (this column's key) tries its page afresh, not failed from the last.
   useEffect(() => {
     if (load === "failed") onRetry();
@@ -134,7 +170,7 @@ export function VariantColumn({
     content = (
       <>
         {shotUrl && <img src={shotUrl} alt={`${label}, its picture`} draggable={false} className="absolute inset-0 size-full object-contain object-top select-none" />}
-        {page(letter, variant.url, zoom)}
+        {page(letter, variant.url, zoom, undefined, undefined, fit)}
         {!shotUrl && load === "loading" && <div role="status" className={cx(MIDDLE, "absolute inset-0 bg-background")}><span className="shimmer">Loading {letter}…</span></div>}
       </>
     );
@@ -146,7 +182,7 @@ export function VariantColumn({
   const pins = visible && drawn(variant) && <PinLayer variant={letter} url={live ? (variant.url ?? undefined) : undefined} picture={live ? undefined : (shotUrl ?? undefined)} notes={notes} pointing={pointing} cover={cover} onNotes={onNotes} />;
   return (
     <div data-slot="mockup-variant" className="flex min-w-0 flex-1 flex-col">
-      <div data-slot="mockup-frame" className={cx("relative min-h-0 flex-1 overflow-hidden rounded-control border", variant.state === "failed" ? "border-destructive-border bg-destructive-wash" : "border-border bg-background")}>
+      <div ref={frame} data-slot="mockup-frame" className={cx("relative min-h-0 flex-1 overflow-hidden rounded-control border", variant.state === "failed" ? "border-destructive-border bg-destructive-wash" : "border-border bg-background")}>
         {content}
         {pins && (live ? <OverPage inStage={variant.url?.startsWith("mockup:")}>{pins}</OverPage> : pins)}
       </div>
