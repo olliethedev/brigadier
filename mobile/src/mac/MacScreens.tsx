@@ -12,7 +12,7 @@ import { headingUnder, Sessions, showing } from "../lists/Sessions";
 import { ProjectBadge } from "../lists/rows";
 import { namesOf } from "../macs/Macs";
 import type { Mac } from "../../modules/link";
-import { Drawer, type Paired, reopen } from "./Drawer";
+import { Drawer, type Paired } from "./Drawer";
 import { rewindsOf } from "../sheets/Sheets";
 import { sheet } from "../sheets/open";
 import { lostRewinds } from "../rewind/Rewind";
@@ -30,33 +30,34 @@ import { PrInbox } from "../prs/Inbox";
 import { PrNavigation } from "../prs/Navigation";
 import { goPrChat } from "../prs/open";
 
-export type Screens = { sessions: undefined; thread: { id: string; title: string; mac?: string }; start: { project?: string; folder?: string; name: string }; settings: { at?: SettingsAt; inner?: boolean }; prs: undefined };
+export type Screens = { main: undefined; sessions: undefined; thread: { id: string; title: string; mac?: string }; start: { project?: string; folder?: string; name: string }; settings: { at?: SettingsAt; inner?: boolean }; prs: undefined };
+// The pages above the drawer's layer [D136]: `main` is the drawer and, pushed aside by it, the list (`Home`, one screen,
+// so its bar moves with it). Every other page pushes over both, so one opened from the open drawer slides in over it and
+// back (button or edge swipe) shows it again, open, in one step.
 const Stack = createNativeStackNavigator<Screens>();
+const Home = createNativeStackNavigator<Screens>();
 
 const theme = { ...DarkTheme, colors: { ...DarkTheme.colors, background: color.background, card: color.background, text: color.foreground, border: color.border, primary: color.primary } };
 
 /** A signed-in Mac: its sessions, a session's thread and a new chat. */
 /** `open`: a screen to start on (simulator screenshots only). */
 export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: { name: string; paired: Paired; onConnect: (mac: Mac) => void; onForget: (mac: Mac) => void; onAdd: () => void; open?: "thread" | "start" }) {
-  // Back from a page the drawer opened (or from Add a computer, which leaves these screens) opens it again [D60].
   const [onList, setOnList] = useState(true);
-  const [drawer, setDrawer] = useState(() => {
-    const back = reopen.get();
-    reopen.set(false);
-    return back;
-  });
+  const [drawer, setDrawer] = useState(false);
   // What the list shows, its large heading: one computer's name, or All computers once there are several [phone-polish D30, D31, D55].
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
   const names = namesOf(paired.macs);
   const named = pc !== "all" ? (names[pc] ?? name) : paired.macs.length > 1 ? `All computers` : (names[paired.macs[0]?.pk ?? ""] ?? name);
   return (
-    <Drawer open={drawer} edge={onList} onOpen={() => setDrawer(true)} onClose={() => setDrawer(false)} paired={paired} onConnect={onConnect} onForget={onForget} onAdd={onAdd}>
     <NavigationContainer theme={theme} onStateChange={(state) => setOnList(!state || state.index === 0)}>
       <PrNavigation />
-      <Stack.Navigator initialRouteName={open ?? "sessions"} screenOptions={{ headerShadowVisible: false, headerBackButtonDisplayMode: "minimal" }}>
-        <Stack.Screen
+      <Stack.Navigator initialRouteName={open ?? "main"} screenOptions={{ headerShadowVisible: false, headerBackButtonDisplayMode: "minimal" }}>
+        <Stack.Screen name="main" options={{ headerShown: false }}>
+          {() => (
+    <Drawer open={drawer} edge={onList} onOpen={() => setDrawer(true)} onClose={() => setDrawer(false)} paired={paired} onConnect={onConnect} onForget={onForget} onAdd={onAdd}>
+      <Home.Navigator screenOptions={{ headerShadowVisible: false, headerBackButtonDisplayMode: "minimal" }}>
+        <Home.Screen
           name="sessions"
-          listeners={{ focus: () => reopen.get() && (reopen.set(false), setDrawer(true)) }}
           options={{
             title: "Brigadier",
             // The app's mark and name centred, as Claude's and Codex's, what the list shows under them; the bar glass on
@@ -88,6 +89,10 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
               }}
               onChat={() => navigation.navigate("start", { name: "" })}
             />
+          )}
+        </Home.Screen>
+      </Home.Navigator>
+    </Drawer>
           )}
         </Stack.Screen>
         <Stack.Screen name="thread" initialParams={open === "thread" ? { id: "s1", title: "Fix the failing login test" } : undefined} options={({ route, navigation }) => ({
@@ -124,7 +129,6 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
         </Stack.Screen>
       </Stack.Navigator>
     </NavigationContainer>
-    </Drawer>
   );
 }
 

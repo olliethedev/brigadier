@@ -28,12 +28,12 @@ export function ComputerArt({ name, size, kind = kindOf(name), tint = color.fore
   );
 }
 
-/** How it stands: a live dot and its line (Connected · Wi-Fi, Offline · last online 2h ago). */
-export function RouteLine({ dot, line }: { dot: string; line: string }) {
+/** How it stands: a live dot and its line (Connected · Wi-Fi, Offline · last online 2h ago); `lines` it may wrap to. */
+export function RouteLine({ dot, line, lines = 1 }: { dot: string; line: string; lines?: number }) {
   return (
     <View style={c.standing}>
       <View style={[c.dot, { backgroundColor: dot }]} />
-      <Text style={c.line} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{line}</Text>
+      <Text style={c.line} numberOfLines={lines} maxFontSizeMultiplier={ROW_TEXT}>{line}</Text>
     </View>
   );
 }
@@ -65,7 +65,8 @@ export function ComputerCard({ name, kind, line, dot, width, lit, again, onPress
         <View style={c.words}>
           {/* One line, so every row is one height [D134 D135]: shrinks a little, then shortens. */}
           <Text style={c.name} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={ROW_TEXT}>{name}</Text>
-          <RouteLine dot={dot} line={line} />
+          {/* What went wrong may take two lines ("Your computer doesn't know this iPhone any more"): it isn't cut off, and a pick never changes it. */}
+          <RouteLine dot={dot} line={line} lines={again ? 2 : 1} />
         </View>
       </Pressable>
       {actions ? (
@@ -114,7 +115,7 @@ const c = StyleSheet.create({
   words: { flex: 1, gap: 2 },
   more: { width: 36, height: 44, marginRight: 6, alignItems: "center", justifyContent: "center" },
   name: { fontSize: 16, fontWeight: "600", color: color.foreground },
-  standing: { flexDirection: "row", alignItems: "center", gap: 6 },
+  standing: { flexDirection: "row", alignItems: "baseline", gap: 6 },
   dot: { width: 8, height: 8, borderRadius: 4 },
   line: { flexShrink: 1, fontSize: 13, color: color.mutedForeground },
   grown: { flexDirection: "row", flexWrap: "wrap", gap: 6, paddingHorizontal: 7, paddingBottom: 7 },

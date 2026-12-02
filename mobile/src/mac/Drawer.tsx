@@ -15,14 +15,10 @@ import type { Mac } from "../../modules/link";
 import { chatAsk, notesAsk, settingsAsk, showing } from "../lists/Sessions";
 import { prPage } from "../prs/open";
 import { namesOf, RelayUse, type Status, useStanding } from "../macs/Macs";
-import { store } from "../../../app/shared/store";
 import { focus, macNow } from "../link";
 import { color } from "../theme";
 
 export type Paired = { macs: Mac[]; status: Record<string, Status> };
-
-/** A page opened from the drawer: back from it (button or swipe) lands in the drawer, open, not on the list [D60]. */
-export const reopen = store(false);
 
 export function Drawer({ open, edge, onOpen, onClose, paired, onConnect, onForget, onAdd, children }: { open: boolean; edge: boolean; onOpen: () => void; onClose: () => void; paired: Paired; onConnect: (mac: Mac) => void; onForget: (mac: Mac) => void; onAdd: () => void; children: ReactNode }) {
   const { width } = useWindowDimensions();
@@ -36,10 +32,14 @@ export function Drawer({ open, edge, onOpen, onClose, paired, onConnect, onForge
   now.current = { open, w, onOpen, onClose };
   const drag = (opening: boolean) =>
     PanResponder.create({
+      // The page pushed aside takes every touch: a still one shuts it as a swipe does (a Pressable there kept the swipe).
+      onStartShouldSetPanResponder: () => !opening,
+      onPanResponderTerminationRequest: () => opening,
       onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) && (opening ? g.dx > 0 : g.dx < 0),
       onPanResponderMove: (_, g) => at.setValue(Math.max(0, Math.min(1, (opening ? 0 : 1) + g.dx / now.current.w))),
       onPanResponderRelease: (_, g) => {
         const { open, w, onOpen, onClose } = now.current;
+        if (!opening && Math.abs(g.dx) < 8 && Math.abs(g.dy) < 8) return (settle(false), onClose());
         const to = opening ? g.dx > w / 3 || g.vx > 0.5 : !(g.dx < -w / 3 || g.vx < -0.5);
         settle(to);
         if (to !== open) (to ? onOpen : onClose)();
@@ -58,7 +58,8 @@ export function Drawer({ open, edge, onOpen, onClose, paired, onConnect, onForge
     showing.set(key);
   };
   const connected = paired.macs.filter((mac) => paired.status[mac.pk] === "connected").length;
-  const away = (go: () => void) => (pc !== "all" && focus(pc), reopen.set(true), onClose(), go());
+  // A page from the drawer pushes over it, still open, and back shows it again as it was [D136].
+  const away = (go: () => void) => (pc !== "all" && focus(pc), go());
   // Pairing's Start a chat opens a chat on the page: the drawer left open under the sheet shuts [D112].
   const chat = useSyncExternalStore(chatAsk.subscribe, chatAsk.get);
   useEffect(() => void (chat && onClose()), [chat]);
@@ -113,7 +114,7 @@ export function Drawer({ open, edge, onOpen, onClose, paired, onConnect, onForge
       <Animated.View style={[st.page, open && st.pageOpen, { transform: [{ translateX: at.interpolate({ inputRange: [0, 1], outputRange: [0, w] }) }] }]}>
         {children}
         {/* The page pushed aside: a tap on it closes the drawer. */}
-        {open ? <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={StyleSheet.absoluteFill} {...toShut.panHandlers} /> : null}
+        {open ? <View accessible accessibilityRole="button" accessibilityLabel="Close" onAccessibilityTap={onClose} style={StyleSheet.absoluteFill} {...toShut.panHandlers} /> : null}
         {/* The list's left edge only: elsewhere that edge is the stack's swipe back. */}
         {!open && edge ? <View style={st.edge} {...fromEdge.panHandlers} /> : null}
       </Animated.View>
