@@ -671,7 +671,8 @@ async function hang() {
   r.child_killed.after = status(['h2']).h2.state
   // Kill the owner itself: nothing may run unsupervised.
   const own = owner('h3')
-  const tree = ps().filter((p) => p.pgid === agentsOf('h3')[0]?.pgid).map((p) => p.pid)
+  const g3 = agentsOf('h3')[0]?.pgid
+  const tree = ps().filter((p) => p.pgid === g3).map((p) => p.pid)
   kill(own)
   const k0 = now()
   const shown = await waitFor(() => status(['h3']).h3.state === 'interrupted', 5000, 50)
@@ -746,7 +747,8 @@ async function hang() {
   cli(['send', 'h6', `${cid()} tree:120`])
   await sleep(1500)
   r.moved_host.replaced = ownerJson('h6').pid !== h6?.pid
-  const tree6 = ps().filter((p) => p.pgid === agentsOf('h6')[0]?.pgid).map((p) => p.pid)
+  const g6 = agentsOf('h6')[0]?.pgid
+  const tree6 = ps().filter((p) => p.pgid === g6).map((p) => p.pid)
   kill(WIN ? owner('h6') : h6)
   const k6 = now()
   const freed6 = await waitFor(() => tree6.every((p) => !alive(p)), 5000, 50)
