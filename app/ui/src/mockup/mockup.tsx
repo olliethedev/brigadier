@@ -327,7 +327,7 @@ export function MockupView({
         <div className="flex min-h-0 flex-1">
           {view.kind === "one" && <Thumbs round={openRound} variants={rounds[openRound]?.variants ?? []} open={view.letter} rules={rules} onOpen={(letter) => show({ kind: "one", round: openRound, letter })} />}
           <div ref={setStage} data-slot="mockup-stage" className={cx("relative min-h-0 flex-1 overflow-hidden", grabbing ? "cursor-grabbing" : space && "cursor-grab")} onPointerDownCapture={startPan}>
-            <div data-slot="mockup-canvas" className={cx("mockup-canvas flex size-full", view.kind === "gallery" ? "flex-col-reverse" : "pe-2.5")} data-pan-x={camera.x} data-pan-y={camera.y} data-scale={camera.s}>
+            <div data-slot="mockup-canvas" className={cx("mockup-canvas flex size-full", view.kind === "gallery" ? "flex-col-reverse" : "px-12 py-8")} data-pan-x={camera.x} data-pan-y={camera.y} data-scale={camera.s}>
               {view.kind === "gallery" ? (
                 <Gallery rounds={hold !== null ? rounds.slice(0, hold + 1) : rounds} rules={rules} annotate={mode === "annotate"} onOpen={(round, letter) => show({ kind: "one", round, letter })} />
               ) : (
