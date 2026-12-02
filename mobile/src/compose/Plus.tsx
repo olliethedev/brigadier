@@ -62,7 +62,7 @@ export function PlusSheet(props: {
 }) {
   const { level, night, to, onCommand, onChat, mac } = props;
   const { width, height } = useWindowDimensions();
-  // iOS 26's glass sheet, as Claude's and ChatGPT's; the palette's fill only where there's no glass [D4 D103].
+  // iOS 26's glass sheet, as phone chat apps' are; the palette's fill only where there's no glass [D4 D103].
   const glassy = glass && !useReduceTransparency();
   // The main page's own height, so the sheet rests as tall as its rows, none cut off [D85].
   const [rest, setRest] = useState<number>();
