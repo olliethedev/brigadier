@@ -98,7 +98,7 @@ fn browser_tabs(cx: &Ctx, owner: &str) -> Vec<Value> {
 /// A plain http address on a loopback name's port, as the desktop's `localUrl` names them.
 fn local(url: &str) -> Option<u16> {
     let origin = url.strip_prefix("http://")?.split(['/', '?', '#']).next()?;
-    // Only a plain host and port: a browser reads `\\` as `/`, so `a.com\\@x.localhost` is a.com.
+    // Only a plain host and port: a browser reads `\` as `/`, so `a.com\@x.localhost` is a.com.
     let plain = |c: char| c.is_ascii_alphanumeric() || ".-:[]".contains(c);
     if url.contains('\\') || !origin.chars().all(plain) {
         return None;
@@ -157,16 +157,13 @@ pub(super) fn tabs(cx: &Ctx, args: &[String]) -> Result<Value, &'static str> {
 /// `run ["site", <session>, "open", <url>]`: a local page the phone may not reach, to open behind in
 /// a browser tab of the session on the computer, marked as the phone's so it stays unreachable.
 /// The checks pass here; `open_behind` opens it.
-pub(super) fn open(cx: &Ctx, args: &[String], signed: bool) -> Result<Vec<String>, &'static str> {
+pub(super) fn open(cx: &Ctx, args: &[String]) -> Result<Vec<String>, &'static str> {
     let [_, owner, _, url] = args else {
         return Err(REFUSED);
     };
     cx.visible(owner)?;
     if !switched_on(cx.data, cx.device) {
         return Err(fresh::OFF);
-    }
-    if !signed {
-        return Err(fresh::NEEDS);
     }
     local(url).ok_or(REFUSED)?;
     let mut n = [0u8; 8];
@@ -178,24 +175,31 @@ pub(super) fn open(cx: &Ctx, args: &[String], signed: bool) -> Result<Vec<String
 }
 
 /// Opens the tab `open` checked off `STATE`, as the session's lock it waits on may be an archive's for a
-/// while, then answers request `re` on stream `id`.
-pub(super) fn open_behind(
-    data: PathBuf,
-    device: String,
-    id: u32,
-    re: Value,
-    args: Vec<String>,
-    argv: Vec<String>,
-) {
+/// while, then answers request `re` on stream `id`, if it is still the one signed in at `signed`.
+pub(super) struct Behind {
+    pub data: PathBuf,
+    pub device: String,
+    pub id: u32,
+    pub signed: Instant,
+    pub re: Value,
+}
+
+pub(super) fn open_behind(at: Behind, args: Vec<String>, argv: Vec<String>) {
     thread::spawn(move || {
-        let answer = match brigadier::run(&data, &argv) {
+        let answer = match brigadier::run(&at.data, &argv) {
             Ok(done) => {
-                powers::log(&data, &device, "site", &args);
-                json!({"ok": done["ok"] == true, "re": re})
+                powers::log(&at.data, &at.device, "site", &args);
+                json!({"ok": done["ok"] == true, "re": at.re})
             }
-            Err(_) => json!({"ok": false, "error": "Couldn't open it on the computer", "re": re}),
+            Err(_) => {
+                json!({"ok": false, "error": "Couldn't open it on the computer", "re": at.re})
+            }
         };
-        let _ = link::reply(&mut STATE.lock().unwrap(), id, &answer);
+        let mut s = STATE.lock().unwrap();
+        // A stream id comes again after a restart: never answer another sign-in's request.
+        if super::terminal::signed_in(&s, s.streams.get(&at.id)) == Some(at.signed) {
+            let _ = link::reply(&mut s, at.id, &answer);
+        }
     });
 }
 

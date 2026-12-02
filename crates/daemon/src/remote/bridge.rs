@@ -216,13 +216,21 @@ pub(super) fn request(
         // Its browser tabs, and "Open on the computer", answered here too.
         let answer = match args.get(2).map(String::as_str) {
             Some("tabs") => super::site::tabs(&cx, &args),
-            Some("open") => match super::site::open(&cx, &args, signed.is_some()) {
-                Ok(argv) => {
-                    let device = device.to_string();
-                    super::site::open_behind(data, device, id, req["id"].clone(), args, argv);
+            Some("open") => match (super::site::open(&cx, &args), signed) {
+                (Ok(argv), Some(signed)) => {
+                    let (device, re) = (device.to_string(), req["id"].clone());
+                    let at = super::site::Behind {
+                        data,
+                        device,
+                        id,
+                        signed,
+                        re,
+                    };
+                    super::site::open_behind(at, args, argv);
                     return Ok(());
                 }
-                Err(why) => Err(why),
+                (Ok(_), None) => Err(super::fresh::NEEDS),
+                (Err(why), _) => Err(why),
             },
             _ => match super::site::port(&cx, &args) {
                 Ok(port) => {
