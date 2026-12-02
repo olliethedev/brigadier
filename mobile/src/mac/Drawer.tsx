@@ -14,6 +14,7 @@ import { notesAsk, settingsAsk, showing } from "../lists/Sessions";
 import { REACH_WORDS } from "../../../app/shared/away";
 import { namesOf, RelayUse, type Status, useStanding } from "../macs/Macs";
 import { store } from "../../../app/shared/store";
+import { focus } from "../link";
 import { color } from "../theme";
 import { DeskLabel } from "../desk";
 
@@ -47,8 +48,8 @@ export function Drawer({ open, edge, onOpen, onClose, paired, onConnect, onForge
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
   const line = useStanding();
   const names = namesOf(paired.macs);
-  const pick = (key: string) => (showing.set(key), onClose());
-  const away = (go: () => void) => (reopen.set(true), onClose(), go());
+  const pick = (key: string) => (key !== "all" && focus(key), showing.set(key), onClose());
+  const away = (go: () => void) => (pc !== "all" && focus(pc), reopen.set(true), onClose(), go());
   return (
     <View style={st.root}>
       <Animated.View pointerEvents={open ? "auto" : "none"} style={[st.panel, { width: w, opacity: at, transform: [{ translateX: at.interpolate({ inputRange: [0, 1], outputRange: [-w * 0.3, 0] }) }] }]}>

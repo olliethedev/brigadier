@@ -281,7 +281,7 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat }: { heading: 
       // Room for the floating New chat.
       ListFooterComponent={<View style={{ height: 96 }} />}
     />
-    {notesOpen ? <Notes id="@home" onClose={() => notesAsk.set(false)} onOpen={(id, title) => {openThread(id); navigation.dispatch(StackActions.push("thread", {id, title}));}} /> : null}
+    {notesOpen ? <Notes key={macNow()} id="@home" onClose={() => notesAsk.set(false)} onOpen={(id, title) => {openThread(id); navigation.dispatch(StackActions.push("thread", {id, title}));}} /> : null}
     {folders && <Folders onClose={() => setFolders(false)} />}
     {/* New chat floats over the list, as iOS's own apps put their main action; its menu lists the projects. */}
     {picked ? (

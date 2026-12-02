@@ -57,7 +57,7 @@ export function PluginsAdd({catalog, projects, changes, onDone}: {catalog?: Cata
       <Row label="Search for"><Choice label="Search for" value={kind} options={[{value: "server", label: "MCP servers"}, {value: "skill", label: "Skills"}]} onChange={setKind} /></Row>
       {searching ? <Row label="Searching…" /> : null}
       {error ? <Row label="Couldn't search" error={error} /> : null}
-      {catalog?.entries.filter((e) => !query || e.name.toLowerCase().includes(query.toLowerCase())).map((e) => <Row key={e.id} label={e.name} line={e.line} error={changes.failed[e.id]}><DialogButton title={e.installed ? "Installed" : "Install"} disabled={!!e.installed} size="sm" onPress={() => setInstall(e)} /></Row>)}
+      {catalog?.entries.filter((e) => !query || e.name.toLowerCase().includes(query.toLowerCase())).map((e) => <Row key={e.id} label={e.name} line={e.line} error={changes.failed[e.id]}><DialogButton title={e.installed ? "Installed" : "Install"} disabled={!!e.installed} size="sm" onPress={() => {setClient(""); setInstall(e);}} /></Row>)}
       {found.map((f) => <Row key={f.key} label={f.name} line={f.why || f.description}><DialogButton title={f.in_library ? "Installed" : "Add"} disabled={f.in_library || !f.form} size="sm" onPress={() => pickFound(f)} /></Row>)}
       {query && !searching && !found.length ? <Row label="No registry results" /> : null}
       <Row label="Add your own"><DialogButton title="Add" size="sm" onPress={() => {setAdding(true); setSource(null); setValues({}); setName(""); setAddress(""); setArgs(""); setClient(""); setFolder("");}} /></Row>
@@ -74,7 +74,7 @@ export function PluginsAdd({catalog, projects, changes, onDone}: {catalog?: Cata
         {addKind === "local" ? <TextSetting draft label="Arguments" line="One argument per line" multiline value={args} onSave={setArgs} /> : null}
         <TextSetting draft label="Client ID (optional)" value={client} onSave={setClient} />
         {Object.entries(values).map(([key, value]) => <TextSetting draft secure key={key} label={key} value={value} onSave={(v) => setValues({...values, [key]: v})} />)}
-        <TextSetting label={addKind === "remote" ? "Add header" : "Add environment variable"} value="" onSave={(key) => key.trim() && setValues({...values, [key.trim()]: ""})} />
+        <TextSetting key={Object.keys(values).join("\n")} label={addKind === "remote" ? "Add header" : "Add environment variable"} value="" onSave={(key) => key.trim() && !Object.hasOwn(values, key.trim()) && setValues({...values, [key.trim()]: ""})} />
       </>}
       <Row label="Add plugin" error={changes.failed.add}><DialogButton title="Cancel" variant="soft" size="sm" onPress={() => setAdding(false)} /><DialogButton title="Add" size="sm" disabled={some && !selected.length || (addKind === "skill" ? !folder && !source : !name.trim() || !address.trim())} onPress={() => {
         // shortcut: inline command arguments split on spaces, use Arguments for a value containing spaces.

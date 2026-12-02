@@ -76,7 +76,8 @@ export function Project({ id }: { id: string }) {
         </Row>
       </Section>
       <Section title="Appearance">
-        <TextSetting label="Icon" line="An emoji, tag:0–9, or empty for the default" value={project.icon?.startsWith("image:") ? "" : project.icon ?? ""} error={failed.icon} onSave={(v) => set("icon", "Icon", "--icon", v && !v.startsWith("tag:") ? `emoji:${v.replace(/^emoji:/, "")}` : v)} />
+        <Row label="Icon colour" error={failed.icon}><Choice label="Icon colour" value={project.icon?.startsWith("tag:") ? project.icon : ""} options={[{value: "", label: "Automatic"}, ...["Coral", "Mint", "Sunflower", "Violet", "Sky", "Tangerine", "Lime", "Pink", "Periwinkle", "Rose"].map((label, at) => ({value: `tag:${at}`, label}))]} onChange={(v) => set("icon", "Icon colour", "--icon", v)} /></Row>
+        <TextSetting label="Emoji icon" value={project.icon?.startsWith("emoji:") ? project.icon.slice(6) : ""} error={failed.icon} onSave={(v) => set("icon", "Emoji icon", "--icon", v ? `emoji:${v}` : "")} />
         <Row label="Image from this computer"><DialogButton title="Choose" size="sm" onPress={() => setPickPath("icon")} /></Row>
       </Section>
       <Section title="Files on this computer">
@@ -87,7 +88,7 @@ export function Project({ id }: { id: string }) {
         <Row label="Setup script file"><DialogButton title="Choose" size="sm" onPress={() => setPickPath("setup")} /></Row>
         <TextSetting label="Background script" multiline value={project.background ?? ""} error={failed.background} onSave={(v) => set("background", "Background script", "--background", v)} />
         <Row label="Background script file"><DialogButton title="Choose" size="sm" onPress={() => setPickPath("background")} /></Row>
-        <TextSetting label="Setup minutes" value={String(project.setup_minutes ?? 10)} error={failed.setup_minutes} onSave={(v) => set("setup_minutes", "Setup minutes", "--setup-minutes", v)} />
+        <TextSetting label="Setup minutes" value={String(project.setup_minutes ?? 15)} error={failed.setup_minutes} onSave={(v) => set("setup_minutes", "Setup minutes", "--setup-minutes", v)} />
       </Section>
       <Section title="Browser"><Row label="Browser profile" error={failed.browser_profile}><Choice label="Browser profile" value={project.browser_profile ?? ""} options={[{value: "", label: "Default"}, ...profiles.map((p) => ({value: p.id, label: p.name}))]} onChange={(v) => set("browser_profile", "Browser profile", "--browser-profile", v)} /></Row></Section>
       {pickPath ? <Folders title="This computer" initial={pickPath === "icon" ? "~" : project.folder} files={pickPath !== "folder"} onClose={() => setPickPath(null)} onPick={(path) => {

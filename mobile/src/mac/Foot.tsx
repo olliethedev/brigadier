@@ -5,7 +5,7 @@ import { type ComponentType, type ReactNode, useEffect, useState, useSyncExterna
 import { ActionSheetIOS, Alert } from "react-native";
 import { type Agent, type Limit, resetsWords, stateOf, type SwitchAgent, tightest } from "../../../app/shared/accounts";
 import { KEEP_AWAKE } from "../../../app/shared/settings";
-import { BarChart, type IconProps, Lightbulb, Chat } from "../../../app/ui/src/icons";
+import { BarChart, type IconProps, Lightbulb, ThumbMixed } from "../../../app/ui/src/icons";
 import { signed } from "../act/act";
 import { forMac } from "../compose/state";
 import { macNow } from "../link";
@@ -69,7 +69,7 @@ export function Foot({ open, Item, away }: { open: boolean; Item: Row; away: (go
   return (
     <>
       <Item icon={BarChart} iconTint={alert} dot={alert} label="Usage" line={usage} onPress={() => away(() => settingsAsk.set({ at: { page: "providers" } }))} />
-      <Item icon={Chat} label="Feedback" onPress={() => away(openFeedback)} />
+      <Item icon={ThumbMixed} label="Feedback" onPress={() => away(openFeedback)} />
       <Feedback />
       <Item icon={Lightbulb} dot={on ? color.foreground : undefined} label="Keep awake" line={option ? `${option.label} · ${awake}` : undefined} onPress={choose} />
     </>

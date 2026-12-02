@@ -2,6 +2,7 @@
 // chat whose finished workers' build files or archived leftovers can go, with its size; Free, signed, frees one. Not
 // here: the stacked bar of everything and the largest chats (the Mac's page draws them).
 import { Alert } from "react-native";
+import { macNow } from "../link";
 import { signed } from "../act/act";
 import { useEffect, useState } from "react";
 import { type Chat, type Group, GROUPS, gb, type Holder, PER_CHAT, STORAGE_ROWS } from "../../../app/shared/storage";
@@ -19,16 +20,17 @@ export function Storage() {
   const [error, setError] = useState<string | null>(null);
   const { ask, failed, sheet } = useChanges();
   const [freeing, setFreeing] = useState(false);
-  const freeAll = () => Alert.alert("Free up space?", "Free finished build files and archived leftovers on this computer.", [{text: "Cancel", style: "cancel"}, {text: "Free all", onPress: async () => {
+  const freeAll = () => { const computer = macNow(); Alert.alert("Free up space?", "Free finished build files and archived leftovers on this computer.", [{text: "Cancel", style: "cancel"}, {text: "Free all", onPress: async () => {
     setFreeing(true);
     const errors: string[] = [];
-    for (const {group} of GROUPS) for (const h of holders.filter((h) => sizeOf(h, group) > 0)) {
+    free: for (const {group} of GROUPS) for (const h of holders.filter((h) => sizeOf(h, group) > 0)) {
+      if (macNow() !== computer) { errors.push("Computer changed; remaining files were kept."); break free; }
       const reply = await signed(["storage", "free", group, h.id]);
       if (!reply.ok) errors.push(`${h.title}: ${refusal(reply)}`);
     }
     setFreeing(false); count();
     if (errors.length) setError(errors.join("\n"));
-  }}]);
+  }}]); };
   const count = () => {
     void run(["storage"]).then((reply) => (reply.ok ? setChats(reply.chats) : setError(refusal(reply))));
     for (const kind of PER_CHAT) void run(["storage", kind]).then((reply) => reply.ok && setSizes((all) => ({ ...all, [kind]: reply.sizes })));

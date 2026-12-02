@@ -3,12 +3,13 @@ import { File } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { ActionSheetIOS, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { decoded, headOf, type Listed, nameFor, NOTE_IMAGE, NOTE_KINDS, NOTE_WORDS, type Picture, pictureOf, splitHead, UNTITLED_NOTE, written } from "../../../app/shared/notes";
+import { decoded, EMOJI, headOf, type Listed, nameFor, NOTE_IMAGE, NOTE_KINDS, NOTE_WORDS, type Picture, pictureOf, splitHead, UNTITLED_NOTE, written } from "../../../app/shared/notes";
 import { ago } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
 import { Chat, ChevronLeft, DotsHorizontal, EditPencil, ImageSquare, Pin, Plus, StickyNote, Trash, Unpin } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { signed } from "../act/act";
+import { macNow } from "../link";
 import { lists } from "../mac/mac";
 import { Choice } from "../settings/parts";
 import { forMac, newId } from "../compose/state";
@@ -45,8 +46,10 @@ export function Notes({ id, note: first, onChat, onOpen, onClose }: { id: string
   const chat = async (note: string, name: string, kept: string | null) => {
     if (onChat) return onChat(note, name, kept);
     if (kept) {onClose(); onOpen?.(kept, name); return;}
+    const computer = macNow();
     const {run} = forMac();
     const reply = await run(["models", ...(project ? ["--project", project] : [])]);
+    if (macNow() !== computer) return Alert.alert("The computer changed. Open the note again.");
     const group = reply.groups?.find((g: {unavailable?: string; models: unknown[]}) => !g.unavailable && g.models?.length);
     if (!group) return Alert.alert("No model is available on this computer.");
     const result = await signed(["note", id, "chat", note, newId(), "--backend", group.provider, "--model", group.models[0].id, ...(project ? ["--project", project] : [])]);
@@ -219,7 +222,7 @@ function NotePage({ id, note, onBack, onChat }: { id: string; note: string; onBa
       {error ? <Text accessibilityRole="alert" style={sheet.error}>{error}</Text> : null}
       {edit ? (
         <View style={st.page}>
-          <DialogButton title={(edit.emoji ?? emoji) || "Add emoji"} size="sm" variant="soft" onPress={() => Alert.prompt("Note emoji", undefined, (value) => setEdit({...edit, emoji: value}), "plain-text", edit.emoji ?? emoji ?? undefined)} />
+          <Choice label="Note emoji" value={edit.emoji ?? emoji ?? ""} options={[{value: "", label: "No emoji"}, ...EMOJI.map((value) => ({value, label: value}))]} onChange={(value) => setEdit({...edit, emoji: value})} />
           <TextInput style={[group.field, st.name]} editable={!busy} value={edit.title} onChangeText={(next) => setEdit({ ...edit, title: next })} placeholder={read.title || UNTITLED_NOTE} accessibilityLabel="Note name" placeholderTextColor={color.placeholder} />
           <ScrollView horizontal contentContainerStyle={{gap: space(2)}}>{[["Heading", "\n## ", ""], ["Bold", "**", "**"], ["Italic", "_", "_"], ["List", "\n- ", ""], ["Checklist", "\n- [ ] ", ""], ["Quote", "\n> ", ""], ["Code", "`", "`"]].map(([label, before, after]) => <DialogButton key={label} title={label!} variant="soft" size="sm" disabled={busy} onPress={() => format(before!, after)} />)}</ScrollView>
           <TextInput onSelectionChange={(e) => setSelection(e.nativeEvent.selection)} style={[group.field, st.body]} multiline editable={!busy} autoFocus={!read.body} value={edit.body} onChangeText={(next) => setEdit({ ...edit, body: next })} accessibilityLabel={name} placeholderTextColor={color.placeholder} />

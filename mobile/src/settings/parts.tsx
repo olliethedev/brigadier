@@ -221,6 +221,6 @@ export function TextSetting({ label, value, line, error, multiline, draft, secur
   const [typed, setTyped] = useState<string | null>(null);
   return <Row label={label} line={line} error={error} below={<View style={{ gap: space(2) }}>
     <TextInput accessibilityLabel={label} value={draft ? value : typed ?? value} onChangeText={draft ? onSave : setTyped} multiline={multiline} secureTextEntry={secure} autoCapitalize="none" autoCorrect={false} style={{ color: color.foreground, fontSize: 17, paddingVertical: 8, minHeight: multiline ? 100 : 44, textAlignVertical: "top" }} />
-    {!draft && typed !== null && typed !== value ? <DialogButton title="Save" size="sm" onPress={() => { onSave(typed); setTyped(null); }} /> : null}
+    {!draft && typed !== null && typed !== value ? <DialogButton title="Save" size="sm" onPress={() => onSave(typed)} /> : null}
   </View>} />;
 }
