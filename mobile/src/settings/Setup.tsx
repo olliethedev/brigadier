@@ -3,9 +3,10 @@
 // gives one, to finish on any device; else its code page and a field for the code it shows; else, as it runs in a
 // terminal or browser on the Mac, "Finish on your Mac". Cancel, Try again, and a code sent, each signed.
 import { useState } from "react";
-import { Linking, Pressable, Text, TextInput, View } from "react-native";
+import { Linking, Pressable, Text, View } from "react-native";
 import { type Agent, type Run, runFailure, setupWords } from "../../../app/shared/accounts";
 import { CopyButton, DialogButton } from "../Button";
+import { Input } from "../kit";
 import { color, mono, radius, space, text } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
 import { st, type useChanges } from "./parts";
@@ -45,7 +46,7 @@ export function SetupBlock({ agent, run, account, changes, onRetry, onChanged }:
       ) : null}
       {run.running && signIn && page && !run.device_code ? (
         <View style={{ flexDirection: "row", gap: space(2), alignItems: "center" }}>
-          <TextInput value={code} onChangeText={setCode} placeholder="Paste the code" placeholderTextColor={color.faintForeground} autoCapitalize="none" autoCorrect={false} accessibilityLabel="The code from the code page" style={box.field} />
+          <Input label="The code from the code page" placeholder="Paste the code" value={code} onChange={setCode} autoCapitalize="none" autoCorrect={false} style={{ flex: 1 }} />
           <DialogButton title="Send" size="sm" disabled={!code.trim() || code.trim().startsWith("--")} onPress={send} />
         </View>
       ) : null}
@@ -61,5 +62,4 @@ export function SetupBlock({ agent, run, account, changes, onRetry, onChanged }:
 const box = {
   code: { flexDirection: "row", alignItems: "center", gap: space(2), alignSelf: "flex-start", paddingHorizontal: space(3), paddingVertical: space(1.5), borderRadius: radius.sm, backgroundColor: color.fillSubtle },
   digits: { ...text.base, fontFamily: mono, color: color.foreground, letterSpacing: 2 },
-  field: { flex: 1, ...text.sm, color: color.foreground, paddingHorizontal: space(3), paddingVertical: space(2), borderRadius: radius.sm, backgroundColor: color.fillSubtle },
 } as const;

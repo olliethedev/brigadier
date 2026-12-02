@@ -2,12 +2,13 @@
 import { File } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
-import { ActionSheetIOS, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActionSheetIOS, Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { decoded, EMOJI, headOf, type Listed, nameFor, NOTE_IMAGE, NOTE_KINDS, NOTE_WORDS, type Picture, pictureOf, splitHead, UNTITLED_NOTE, written } from "../../../app/shared/notes";
 import { ago } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
-import { Chat, ChevronLeft, DotsHorizontal, EditPencil, ImageSquare, Pin, Plus, StickyNote, Trash, Unpin } from "../../../app/ui/src/icons";
+import { Chat, ChevronLeft, DotsHorizontal, EditPencil, ImageSquare, MagnifyingGlassSmSearch, Pin, Plus, StickyNote, Trash, Unpin } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
+import { Input } from "../kit";
 import { signed } from "../act/act";
 import { macNow } from "../link";
 import { lists } from "../mac/mac";
@@ -95,7 +96,7 @@ function NoteList({ id, onOpen }: { id: string; onOpen: (note: string) => void }
   return (
     <>
       <View style={st.bar}>
-        <TextInput style={[group.field, st.grow]} value={query} onChangeText={setQuery} placeholder={NOTE_WORDS.search} accessibilityLabel={NOTE_WORDS.search} placeholderTextColor={color.placeholder} clearButtonMode="while-editing" />
+        <Input label={NOTE_WORDS.search} icon={<MagnifyingGlassSmSearch width={17} height={17} color={color.mutedForeground} />} value={query} onChange={setQuery} style={st.grow} />
         <Pressable accessibilityRole="button" accessibilityLabel={NOTE_WORDS.new} onPress={create} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
           <Plus width={20} height={20} color={color.link} />
         </Pressable>
@@ -223,9 +224,9 @@ function NotePage({ id, note, onBack, onChat }: { id: string; note: string; onBa
       {edit ? (
         <View style={st.page}>
           <Choice label="Note emoji" value={edit.emoji ?? emoji ?? ""} options={[{value: "", label: "No emoji"}, ...EMOJI.map((value) => ({value, label: value}))]} onChange={(value) => setEdit({...edit, emoji: value})} />
-          <TextInput style={[group.field, st.name]} editable={!busy} value={edit.title} onChangeText={(next) => setEdit({ ...edit, title: next })} placeholder={read.title || UNTITLED_NOTE} accessibilityLabel="Note name" placeholderTextColor={color.placeholder} />
+          <Input label="Note name" placeholder={read.title || UNTITLED_NOTE} editable={!busy} value={edit.title} onChange={(next) => setEdit({ ...edit, title: next })} />
           <ScrollView horizontal contentContainerStyle={{gap: space(2)}}>{[["Heading", "\n## ", ""], ["Bold", "**", "**"], ["Italic", "_", "_"], ["List", "\n- ", ""], ["Checklist", "\n- [ ] ", ""], ["Quote", "\n> ", ""], ["Code", "`", "`"]].map(([label, before, after]) => <DialogButton key={label} title={label!} variant="soft" size="sm" disabled={busy} onPress={() => format(before!, after)} />)}</ScrollView>
-          <TextInput onSelectionChange={(e) => setSelection(e.nativeEvent.selection)} style={[group.field, st.body]} multiline editable={!busy} autoFocus={!read.body} value={edit.body} onChangeText={(next) => setEdit({ ...edit, body: next })} accessibilityLabel={name} placeholderTextColor={color.placeholder} />
+          <Input label={name} placeholder="" onSelectionChange={(e) => setSelection(e.nativeEvent.selection)} multiline editable={!busy} autoFocus={!read.body} value={edit.body} onChange={(next) => setEdit({ ...edit, body: next })} />
           <View style={st.buttons}>
             <Pressable accessibilityRole="button" accessibilityLabel="Add an image" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void image()} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
               <ImageSquare width={20} height={20} color={color.link} />
@@ -301,8 +302,6 @@ const st = StyleSheet.create({
   page: { gap: space(3) },
   emoji: { fontSize: space(8), lineHeight: space(10) },
   title: { ...text.base, fontSize: space(6), lineHeight: space(8), fontWeight: fontWeight.semibold, color: color.foreground },
-  name: { fontWeight: fontWeight.semibold },
-  body: { minHeight: space(40), textAlignVertical: "top" },
   image: { width: "100%", height: space(50), borderRadius: 12 },
   banner: { gap: space(2), padding: space(4), borderRadius: 12, backgroundColor: color.warningWash },
   buttons: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: space(2) },

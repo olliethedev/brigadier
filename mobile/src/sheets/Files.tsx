@@ -8,15 +8,16 @@
 // over its path as the Mac resolved it (crates/daemon/src/remote/paths.rs).
 import { useNavigation } from "@react-navigation/native";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { baseName, buildTree, dirName, type FileList, FILES_WORDS, folderIn } from "../../../app/shared/files";
 import { newProjectId } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
-import { Chat, ChevronLeft, ComposeEditSquare, Desktop, DotsHorizontal, Folder, FolderPlus, Paperclip } from "../../../app/ui/src/icons";
+import { Chat, ChevronLeft, ComposeEditSquare, Desktop, DotsHorizontal, Folder, FolderPlus, MagnifyingGlassSmSearch, Paperclip } from "../../../app/ui/src/icons";
 import { FileIcon } from "../../../app/ui/src/icons/file-types";
 import { signed } from "../act/act";
 import { canned, chipInto, forMac, newId } from "../compose/state";
 import { ask } from "../link";
+import { Input } from "../kit";
 import { lists } from "../mac/mac";
 import { refusal } from "../powers/powers";
 import { color, opacity, radius, space, spacing, text } from "../theme";
@@ -106,7 +107,7 @@ function ProjectFiles({ id, at, onAt, onOpen, onMac }: { id: string; at: string;
   const names = folder ? [...folder.folders.keys()] : [];
   return (
     <>
-      <TextInput style={group.field} value={query} onChangeText={setQuery} placeholder={FILES_WORDS.filter} accessibilityLabel="Filter files" placeholderTextColor={color.placeholder} clearButtonMode="while-editing" autoCapitalize="none" autoCorrect={false} />
+      <Input label="Filter files" placeholder={FILES_WORDS.filter} icon={<MagnifyingGlassSmSearch width={17} height={17} color={color.mutedForeground} />} value={query} onChange={setQuery} autoCapitalize="none" autoCorrect={false} />
       {found ? (
         found.length === 0 ? <Text style={group.empty}>{FILES_WORDS.noMatch}</Text> : <View style={group.card}>{found.map((path) => <FileRow key={path} path={path} detail={dirName(path)} onPress={() => onOpen(path)} />)}</View>
       ) : !folder || !list ? null : (

@@ -1,11 +1,12 @@
 // The desktop's Feedback flow, sent by the paired computer with its own GitHub sign-in.
 import { useSyncExternalStore } from "react";
-import { Linking, Text, TextInput, View } from "react-native";
+import { Linking, Text, View } from "react-native";
 import type { Frame } from "../../../app/shared/client";
 import { store } from "../../../app/shared/store";
 import { signed } from "../act/act";
 import { CopyButton, DialogButton } from "../Button";
 import { forMac } from "../compose/state";
+import { Input } from "../kit";
 import { linkOf, macNow } from "../link";
 import { refusal } from "../powers/powers";
 import { Sheet } from "../sheets/Sheet";
@@ -69,7 +70,7 @@ export function Feedback() {
     if (now.code) { void forMac(now.mac).run(["feedback", "sign-in", "cancel"]); }
   }}>
     <View style={{gap: space(3)}}>
-      <TextInput accessibilityLabel="Feedback" placeholder="What’s wrong, or what would you like? Several things at once is fine." placeholderTextColor={color.placeholder} multiline editable={!now.busy} value={now.text} onChangeText={(text) => put({text, results: undefined})} style={{minHeight: 150, padding: 12, color: color.foreground, backgroundColor: color.fill, borderRadius: 12}} />
+      <Input label="Feedback" placeholder="What’s wrong, or what would you like? Several things at once is fine." multiline editable={!now.busy} value={now.text} onChange={(text) => put({text, results: undefined})} />
       {now.step ? <Text style={{color: color.mutedForeground}}>{now.step}</Text> : null}
       {now.error ? <Text accessibilityRole="alert" style={{color: color.destructive}}>{now.error}</Text> : null}
       {now.code ? <><Text selectable style={{color: color.foreground}}>{now.code}</Text><CopyButton text={now.code} copied="Code copied" size="code" /><DialogButton title="Open GitHub" onPress={() => void Linking.openURL(now.url!)} /></> : null}

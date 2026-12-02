@@ -3,11 +3,12 @@
 // until the phone leaves it. The Mac streams the shell's raw bytes; the desktop's own emulator (xterm, headless here)
 // draws them into the screen shown as monospace lines, with a key row for what a phone keyboard lacks.
 import { type ComponentRef, useEffect, useRef, useState } from "react";
-import { Alert, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, Text, type TextInput, useWindowDimensions, View } from "react-native";
 import type { Frame } from "../../../app/shared/client";
 import { ANSI, bytesOf, TERMINAL_WORDS } from "../../../app/shared/terminal";
 import { DialogButton } from "../Button";
 import { forMac, newId } from "../compose/state";
+import { Input } from "../kit";
 import { ask, holdStream, request, send } from "../link";
 import { termHandlers } from "../mac/mac";
 import { refusal } from "../powers/powers";
@@ -264,18 +265,16 @@ export function TerminalScreen({ id, tab, name, start, onClose, onClosed }: { id
           <DialogButton key={title} title={title} size="sm" variant="soft" disabled={!live} onPress={() => type(ctrl ? (setCtrl(false), control(bytes(xterm.current!))) : bytes(xterm.current!))} />
         ))}
       </View>
-      <TextInput
+      <Input
         ref={input}
-        style={[group.field, st.input]}
+        label={`Type into ${name}`}
+        value=""
         editable={live}
         // Each change goes at once, as a key does; the field is only where the keyboard types.
-        onChangeText={(words) => (input.current?.clear(), typed(words))}
+        onChange={(words) => (input.current?.clear(), typed(words))}
         onKeyPress={({ nativeEvent }) => nativeEvent.key === "Backspace" && type("\x7f")}
         onSubmitEditing={() => type("\r")}
         submitBehavior="submit"
-        placeholder={`Type into ${name}`}
-        accessibilityLabel={`Type into ${name}`}
-        placeholderTextColor={color.placeholder}
         autoCapitalize="none"
         autoCorrect={false}
         spellCheck={false}
@@ -293,5 +292,4 @@ const st = StyleSheet.create({
   line: { fontFamily: mono, fontSize: FONT, lineHeight: LINE, color: color.terminalForeground },
   over: { fontSize: 15, position: "absolute", top: space(4), alignSelf: "center", color: color.mutedForeground },
   keys: { flexDirection: "row", flexWrap: "wrap", gap: space(1.5) },
-  input: { fontFamily: mono },
 });

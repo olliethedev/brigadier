@@ -2,11 +2,12 @@
 // New tab lists them, and its browser tabs on the computer (the user's and its agents'), each opening in the phone's
 // browser page (src/browser/Browser.tsx). No Face ID: the computer's Site preview switch decides [D19, D20, D40].
 import { useEffect, useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { browserAddress } from "../../../app/ui/src/browser/address";
 import { Globe } from "../../../app/ui/src/icons";
 import Site from "../../modules/site";
 import { forMac } from "../compose/state";
+import { Input } from "../kit";
 import { refusal } from "../powers/powers";
 import { color } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
@@ -31,19 +32,17 @@ export function Sites({ id, onClose, onPick }: { id: string; onClose: () => void
   const typedUrl = browserAddress(typed);
   return (
     <Sheet title="Browser" description="Pages open in Brigadier's browser; this chat's own sites come through your computer." onClose={onClose}>
-      <TextInput
-            value={typed}
-            onChangeText={setTyped}
-            onSubmitEditing={() => typedUrl && onPick(typedUrl)}
-            placeholder="Search or enter address"
-            placeholderTextColor={color.placeholder}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            returnKeyType="go"
-            accessibilityLabel="Address"
-            style={group.field}
-          />
+      <Input
+        label="Address"
+        placeholder="Search or enter address"
+        value={typed}
+        onChange={setTyped}
+        onSubmitEditing={() => typedUrl && onPick(typedUrl)}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="url"
+        returnKeyType="go"
+      />
       {!supported && <Text style={group.empty}>This chat's sites need iOS 17 or later.</Text>}
       {supported && !servers && !error && <Text style={group.empty}>Looking for its sites…</Text>}
       {servers && shown.length === 0 && <Text style={group.empty}>No site is running in this session now. Ask the agent to start its dev server.</Text>}

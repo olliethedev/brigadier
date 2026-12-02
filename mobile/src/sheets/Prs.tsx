@@ -4,12 +4,13 @@
 // message whole before it's confirmed: it publishes to GitHub as written, so the Mac's message writer isn't asked. A chat on its
 // base needs a new branch first, whose own remote may be another repository: that one is made on the Mac.
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { pastedRef, PR_WORDS, STATE_WORDS } from "../../../app/shared/prs";
 import { ago, type Pr } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
 import { ChevronRight, ChevronUp, PR_LOOK } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
+import { Input } from "../kit";
 import { forMac } from "../compose/state";
 import { lists } from "../mac/mac";
 import type { Power } from "../powers/powers";
@@ -112,7 +113,7 @@ export function AttachPr({ id, onClose }: { id: string; onClose: () => void }) {
         </>
       }
     >
-      <TextInput style={group.field} autoFocus autoCapitalize="none" autoCorrect={false} editable={!busy} value={words} onChangeText={setWords} placeholder="Existing pull request" accessibilityLabel="Existing pull request" placeholderTextColor={color.placeholder} />
+      <Input label="Existing pull request" autoFocus autoCapitalize="none" autoCorrect={false} editable={!busy} value={words} onChange={setWords} />
       <ErrorLine error={error} xs />
     </Sheet>
   );
@@ -157,8 +158,8 @@ export function CreatePr({ id, onClose, onAsk }: { id: string; onClose: () => vo
       }
     >
       {at?.changed ? <Toggle label={PR_WORDS.commit} on={commit} onChange={setCommit} /> : null}
-      <TextInput style={group.field} value={title} onChangeText={setTitle} placeholder={PR_WORDS.titleField} accessibilityLabel={PR_WORDS.titleField} placeholderTextColor={color.placeholder} />
-      <TextInput style={[group.field, css.message]} multiline value={message} onChangeText={setMessage} placeholder={PR_WORDS.messageHint} accessibilityLabel={PR_WORDS.message} placeholderTextColor={color.placeholder} />
+      <Input label={PR_WORDS.titleField} value={title} onChange={setTitle} />
+      <Input label={PR_WORDS.message} placeholder={PR_WORDS.messageHint} multiline value={message} onChange={setMessage} />
       <Text style={css.mono} numberOfLines={1}>{`${at?.repo ? `${at.repo} · ` : ""}${head} → ${at?.base ?? "-"}`}</Text>
     </Sheet>
   );
@@ -167,7 +168,6 @@ export function CreatePr({ id, onClose, onAsk }: { id: string; onClose: () => vo
 const css = StyleSheet.create({
   // Two capsules too wide for one line take two.
   wrap: { flex: 1, flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: space(2) },
-  message: { minHeight: space(30), textAlignVertical: "top" },
   mono: { fontSize: 13, color: color.mutedForeground },
   comment: { gap: space(1) },
 });

@@ -1,13 +1,11 @@
 import { useState } from "react";
-import { StyleSheet, TextInput } from "react-native";
 import { codeWords, CONNECTION_WORDS } from "../../../app/shared/words";
 import { DialogButton } from "../Button";
+import { Input } from "../kit";
 import { Screen } from "../Notice";
-import { group } from "../sheets/group";
-import { color, mono, tracking } from "../theme";
 import { readCode } from "./pair";
 
-/** Enter code manually: the 16 characters the Mac shows, in the desktop's Input, typed as the Mac shows them (font-mono tracking-wider). */
+/** Enter code manually: the 16 characters the Mac shows, in the kit's Input, centred. */
 export function Code({ onCode, onBack }: { onCode: (code: string) => void; onBack: () => void }) {
   const [typed, setTyped] = useState("");
   const code = readCode(typed);
@@ -22,23 +20,17 @@ export function Code({ onCode, onBack }: { onCode: (code: string) => void; onBac
         </>
       }
     >
-      <TextInput
-        style={styles.input}
+      <Input
+        label="Code"
         value={typed}
-        onChangeText={setTyped}
+        onChange={setTyped}
+        textAlign="center"
         autoCapitalize="characters"
         autoCorrect={false}
         autoFocus
         placeholder={codeWords("XXXXXXXXXXXXXXXX")}
-        placeholderTextColor={color.mutedForeground}
         onSubmitEditing={() => code && onCode(code)}
       />
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  // iOS's rounded grey field, 17 pt (sheets/group.ts field). Its size alone: a line height moves a one-line field's
-  // words off centre on iOS.
-  input: { ...group.field, textAlign: "center", fontFamily: mono, letterSpacing: tracking.wider * 17 },
-});

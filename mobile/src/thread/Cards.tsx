@@ -1,10 +1,11 @@
 // The cards waiting on the user, after the desktop's composer approval.tsx, question.tsx and decision-parts.tsx. With a `session` they are
 // answered from here: one-time answers straight through, lasting ones signed with no prompt; without, read only.
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { APPROVAL_WORDS, moreWaiting, type PendingApproval, type PendingQuestion, QUESTION_WORDS, WAITING_FOR_YOU } from "../../../app/shared/cards";
 import { signed } from "../act/act";
 import { answering, begin, forget, send, settle } from "../cards/answers";
+import { Input } from "../kit";
 import { ask } from "../link";
 import { lists } from "../mac/mac";
 import { color, fontWeight, opacity, radius, space, spacing, text, touch } from "../theme";
@@ -202,7 +203,7 @@ function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: A
       {!owner ? <OnMac /> : waits ? null : (
         <View style={st.actions}>
           <FreeText style={st.reason}>
-            <TextInput style={st.field} value={typed} onChangeText={setTyped} placeholder={APPROVAL_WORDS.instead} placeholderTextColor={color.placeholder} multiline accessibilityLabel={APPROVAL_WORDS.insteadLabel} />
+            <Input bare label={APPROVAL_WORDS.insteadLabel} placeholder={APPROVAL_WORDS.instead} value={typed} onChange={setTyped} multiline style={st.field} />
           </FreeText>
           <View style={st.buttons}>
             {reason ? (
@@ -330,7 +331,7 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
         })}
         {session && !question.held && (
           <FreeText marker={pickable}>
-            <TextInput style={st.field} value={state.typed} onChangeText={(t) => keep({ ...state, typed: t })} placeholder={pickable ? QUESTION_WORDS.differently : QUESTION_WORDS.typeHere} placeholderTextColor={color.placeholder} multiline accessibilityLabel={QUESTION_WORDS.answer} />
+            <Input bare label={QUESTION_WORDS.answer} placeholder={pickable ? QUESTION_WORDS.differently : QUESTION_WORDS.typeHere} value={state.typed} onChange={(t) => keep({ ...state, typed: t })} multiline style={st.field} />
             <Action
               title={!ready ? QUESTION_WORDS.skip : last ? QUESTION_WORDS.submit : QUESTION_WORDS.next}
               primary={ready}
@@ -470,7 +471,7 @@ const st = StyleSheet.create({
   dot: { width: space(1.5), height: space(1.5), borderRadius: radius.capsule, backgroundColor: color.foreground },
   free: { flexDirection: "row", alignItems: "center", gap: space(2), minHeight: touch, borderRadius: radius.sheet, paddingHorizontal: space(2), paddingVertical: space(1.5) },
   pencil: { width: space(5), height: space(5), alignItems: "center", justifyContent: "center" },
-  field: { fontSize: 15, lineHeight: 20, flex: 1, color: color.foreground, padding: 0, maxHeight: space(30) },
+  field: { flex: 1, maxHeight: space(30) },
   actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2), paddingHorizontal: space(4), paddingTop: space(2), paddingBottom: space(4) },
   // The desktop's narrow card: the field on its own row above the buttons.
   reason: { marginLeft: -space(2), flexBasis: "100%" },

@@ -4,13 +4,14 @@
 // nothing else [D70]. Any other local page says so and offers to open on the computer. The bar is Safari's: the address
 // on top, the moves at the bottom, the desktop's icons in glass [D4].
 import { type ComponentType, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { browserAddress } from "../../../app/ui/src/browser/address";
 import { ArrowLeft, ArrowRight, DotsHorizontal, type IconProps, Reload, X } from "../../../app/ui/src/icons";
 import Site, { HOST, type Page, SiteView, type SiteViewHandle } from "../../modules/site";
 import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
+import { Input } from "../kit";
 import { send, streamNow } from "../link";
 import { lists } from "../mac/mac";
 import { refusal } from "../powers/powers";
@@ -98,22 +99,21 @@ export function Browser({ id, url, onClose }: { id: string; url: string; onClose
         <View style={styles.bar}>
           <Round icon={X} label="Close" onPress={onClose} />
           {typing !== null ? (
-            <Glass style={styles.field}>
-              <TextInput
-                value={typing}
-                onChangeText={setTyping}
-                onSubmitEditing={() => go(typing)}
-                onBlur={() => setTyping(null)}
-                autoFocus
-                selectTextOnFocus
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="url"
-                returnKeyType="go"
-                accessibilityLabel="Address"
-                style={styles.input}
-              />
-            </Glass>
+            <Input
+              label="Address"
+              placeholder=""
+              value={typing}
+              onChange={setTyping}
+              onSubmitEditing={() => go(typing)}
+              onBlur={() => setTyping(null)}
+              autoFocus
+              selectTextOnFocus
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              returnKeyType="go"
+              style={styles.field}
+            />
           ) : (
             <Pressable style={styles.title} accessibilityRole="button" accessibilityLabel={`Address ${shown}`} onPress={() => setTyping(shown)}>
               <Text style={styles.name} numberOfLines={1}>{page?.title || hostOf(shown)}</Text>
@@ -171,8 +171,7 @@ const styles = StyleSheet.create({
   bar: { flexDirection: "row", alignItems: "center", gap: space(2), paddingHorizontal: space(4), paddingVertical: space(2) },
   button: { width: touch, height: touch, borderRadius: touch / 2, alignItems: "center", justifyContent: "center" },
   title: { flex: 1, alignItems: "center" },
-  field: { flex: 1, height: touch, borderRadius: touch / 2, justifyContent: "center", paddingHorizontal: space(4) },
-  input: { fontSize: 15, color: color.foreground },
+  field: { flex: 1 },
   name: { fontSize: 15, fontWeight: fontWeight.semibold, color: color.foreground },
   url: { fontSize: 12, color: color.mutedForeground },
   web: { flex: 1, backgroundColor: color.background },

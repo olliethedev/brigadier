@@ -2,12 +2,12 @@
 // to take in the lines between, write in the box under them, and the comment becomes a chip above the composer; it
 // stays marked on the diff, with its delete, until it's sent.
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { COMMENT_WORDS, type DiffComment } from "../../../app/shared/chips";
 import { Comment, Trash } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
+import { Input } from "../kit";
 import { color, radius, shadow, space, touch } from "../theme";
-import { group } from "./group";
 
 /** The desktop's max-w-110, within the screen: the diff scrolls sideways under it. */
 const useWidth = () => Math.min(space(110), useWindowDimensions().width - space(8));
@@ -25,16 +25,7 @@ export function CommentBox({ start, end, initial, onText, onCancel, onSubmit }: 
   return (
     <View style={[st.box, { width: useWidth() }]}>
       <Text style={st.label}>{COMMENT_WORDS.box(start, end)}</Text>
-      <TextInput
-        style={[group.field, st.input]}
-        multiline
-        autoFocus
-        editable={!busy}
-        value={words}
-        onChangeText={(next) => (setWords(next), onText(next))}
-        accessibilityLabel={COMMENT_WORDS.box(start, end)}
-        placeholderTextColor={color.placeholder}
-      />
+      <Input label={COMMENT_WORDS.box(start, end)} placeholder="" multiline autoFocus editable={!busy} value={words} onChange={(next) => (setWords(next), onText(next))} />
       {error ? <Text accessibilityRole="alert" style={st.error}>{error}</Text> : null}
       <View style={st.buttons}>
         <DialogButton title={COMMENT_WORDS.cancel} variant="secondary" size="lg" disabled={busy} onPress={onCancel} />
@@ -64,7 +55,6 @@ const st = StyleSheet.create({
   // The desktop's popover card under the lines, rounded as iOS's, no ring.
   box: { margin: space(2), gap: space(2), padding: space(3), borderRadius: 12, backgroundColor: color.popover, boxShadow: shadow.overlay },
   label: { fontSize: 13, color: color.mutedForeground, paddingHorizontal: space(1) },
-  input: { minHeight: space(20), textAlignVertical: "top" },
   error: { fontSize: 13, color: color.destructive, paddingHorizontal: space(1) },
   buttons: { flexDirection: "row", justifyContent: "flex-end", gap: space(2) },
   note: { flexDirection: "row", alignItems: "flex-start", margin: space(2), gap: space(2), paddingHorizontal: space(3), paddingVertical: space(2.5), borderRadius: 12, backgroundColor: color.fill },

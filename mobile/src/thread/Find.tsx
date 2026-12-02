@@ -5,13 +5,14 @@
 // group that holds it, and brings its row to the middle.
 // shortcut: no wash over the matched words in a row, only the row brought into view; add marks when the rows' text can take them.
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Session } from "../../../app/shared/thread";
 import { store } from "../../../app/shared/store";
 import { ChevronLeft, ChevronRight } from "../../../app/ui/src/icons";
 import { Search } from "../../../app/ui/src/icons/tab";
 import { findLabel, lower, MAX_RESULTS, positions, words } from "../../../app/ui/src/thread/find-text";
 import { Glass } from "../Glass";
+import { Input } from "../kit";
 import { ask } from "../link";
 import { older } from "../mac/mac";
 import { color, space, touch } from "../theme";
@@ -93,14 +94,14 @@ export function FindBar({ id, session }: { id: string; session: Session }) {
   return (
     <View style={st.wrap}>
       <Glass style={st.bar}>
-        <Search width={17} height={17} color={color.mutedForeground} />
-        <TextInput
+        <Input
+          bare
+          icon={<Search width={17} height={17} color={color.mutedForeground} />}
           autoFocus
           value={query}
-          onChangeText={setQuery}
+          onChange={setQuery}
           placeholder="Search chat…"
-          placeholderTextColor={color.placeholder}
-          accessibilityLabel="Find in chat"
+          label="Find in chat"
           autoCorrect={false}
           autoCapitalize="none"
           spellCheck={false}
@@ -132,7 +133,7 @@ export function FindBar({ id, session }: { id: string; session: Session }) {
 const st = StyleSheet.create({
   wrap: { flexDirection: "row", alignItems: "center", gap: space(2), paddingHorizontal: space(3), paddingTop: space(2), paddingBottom: space(4) },
   bar: { flex: 1, flexDirection: "row", alignItems: "center", gap: space(1.5), minHeight: touch, borderRadius: 999, paddingStart: space(3.5), paddingEnd: space(1), overflow: "hidden" },
-  field: { flex: 1, minWidth: 0, fontSize: 17, color: color.foreground, paddingVertical: space(2) },
+  field: { flex: 1, minWidth: 0 },
   count: { flexShrink: 0, maxWidth: "45%", fontSize: 13, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
   icon: { width: 36, height: touch, alignItems: "center", justifyContent: "center" },
   done: { minHeight: touch, justifyContent: "center" },

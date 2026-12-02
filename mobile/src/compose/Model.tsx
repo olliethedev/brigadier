@@ -2,14 +2,15 @@
 // the session's own agent's models, and the other agents set up on the Mac, whose model asks "Switch to X?" with Face
 // ID first (switch-agent.tsx, rows.rs `set`); a worker's shown but fixed [D293].
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { asGroups, choiceOf, effortOf, favorites, isOld as old, loadModels, type Model, type ModelChoice, type ModelGroup, type ModelRow, setArgs, star } from "../../../app/shared/session/model";
 import { failure } from "../../../app/shared/session/run";
 import { Bolt, Check, ChevronDown, ChevronUp, MagnifyingGlassSmSearch, Star, StarFilled } from "../../../app/ui/src/icons";
 import * as Haptics from "expo-haptics";
+import { Input } from "../kit";
 import { Sheet as Frame } from "../sheets/Sheet";
 import { group as g } from "../sheets/group";
-import { color, opacity, radius, space, spacing, text, touch } from "../theme";
+import { color, opacity, space, spacing, text, touch } from "../theme";
 import { ProviderMark } from "./KindIcons";
 import { fuzzyMatch, MatchedText } from "./Menus";
 import { filled, Pill } from "./Pill";
@@ -202,10 +203,7 @@ function Sheet({ groups, own, value, onPick, onClose }: { groups: ModelGroup[]; 
         </View>
       ) : (
         <>
-          <View style={st.search}>
-            <MagnifyingGlassSmSearch width={17} height={17} color={color.mutedForeground} />
-            <TextInput value={query} onChangeText={setQuery} placeholder={MODEL_WORDS.search} placeholderTextColor={color.placeholder} accessibilityLabel={MODEL_WORDS.search} autoCorrect={false} autoCapitalize="none" clearButtonMode="while-editing" style={st.searchText} />
-          </View>
+          <Input label={MODEL_WORDS.search} icon={<MagnifyingGlassSmSearch width={17} height={17} color={color.mutedForeground} />} value={query} onChange={setQuery} autoCorrect={false} autoCapitalize="none" />
           {needle ? (
             found.length === 0 ? <Text style={g.empty}>{noMatch(needle)}</Text> : <View style={g.card}>{found.map((model) => row(model, true))}</View>
           ) : (
@@ -269,8 +267,6 @@ const st = StyleSheet.create({
   muted: { ...text.sm, color: color.mutedForeground, flexShrink: 1 },
   link: { ...text.sm, color: color.link },
   error: { ...text.xs, color: color.destructive, flexShrink: 1 },
-  search: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: touch, borderRadius: radius.capsule, borderWidth: 1, borderColor: color.divider, backgroundColor: color.fillFaint, paddingHorizontal: 14 },
-  searchText: { fontSize: 17, color: color.foreground, flex: 1, padding: 0 },
   item: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: touch, paddingHorizontal: 16 },
   pressed: { backgroundColor: color.fillHover },
   name: { fontSize: 17, color: color.foreground, flexShrink: 1, paddingVertical: 4 },
