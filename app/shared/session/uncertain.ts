@@ -142,9 +142,8 @@ export function uncertainState(prefix: string) {
 
   /** Every session's messages sent with no connection, Home's starts too, in the order they were typed [D98]. */
   const offline = () =>
-    Object.keys(localStorage)
-      .filter((each) => each.startsWith(prefix))
-      .flatMap((each) => of(each.slice(prefix.length)).filter((one) => one.offline && !one.removing).map((one) => ({ id: each.slice(prefix.length), entry: one })))
+    [...new Set([...all.keys(), ...Object.keys(localStorage).filter((each) => each.startsWith(prefix)).map((each) => each.slice(prefix.length))])]
+      .flatMap((id) => of(id).filter((one) => one.offline && !one.removing).map((entry) => ({ id, entry })))
       .sort((a, b) => (a.entry.at ?? 0) - (b.entry.at ?? 0));
 
   const telling = new Map<string, Promise<void>>();
