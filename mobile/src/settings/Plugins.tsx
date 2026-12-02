@@ -90,9 +90,9 @@ export function Plugins() {
                 <Text selectable style={look.digits}>{signing.code}</Text>
                 <CopyButton text={signing.code} copied="Code copied" size="code" />
               </View>
-              <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(signing.url)}>
-                <Text style={st.link}>Open its page</Text>
-              </Pressable>
+              <View style={{ alignSelf: "flex-start" }}>
+                <DialogButton title="Open its page" variant="soft" size="sm" onPress={() => void Linking.openURL(signing.url)} />
+              </View>
             </View>
           ) : null}
           <ErrorLine error={failed[signing.item.key]} xs />

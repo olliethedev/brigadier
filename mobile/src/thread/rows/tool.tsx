@@ -5,9 +5,10 @@ import type { PendingApproval } from "../../../../app/shared/cards";
 import type { Item, Progress, StepKind } from "../../../../app/shared/thread";
 import { actionWords, shellEnding, toolObject, VERBS } from "../../../../app/shared/words";
 import { running } from "../../../../app/shared/lines";
+import { DialogButton } from "../../Button";
 import { thread } from "../../mac/mac";
 import { sheet } from "../../sheets/open";
-import { color, fontWeight, radius, space, spacing, text } from "../../theme";
+import { color, fontWeight, radius, space, text } from "../../theme";
 import { Check, Mcp, Stop } from "../../../../app/ui/src/icons";
 import { Box, Capped, ErrorLine, Line, Opening, RowIcon, s, StepIcon, useKept, Words } from "./parts";
 
@@ -161,9 +162,7 @@ export function ShellRow({ item }: { item: Extract<Item, { kind: "shell" }> }) {
       <ToolRow keep={item.id} kind="run" name="" input={item.command} output={item.output} progress={item.progress} exitCode={item.exitCode} line={item.command} />
       {item.error ? <Text style={[text.sm, { color: color.destructive, paddingLeft: space(6) }]}>{item.error}</Text> : null}
       <View style={st.actions}>
-        <Pressable accessibilityRole="button" onPress={output} hitSlop={8} style={({ pressed }) => [st.ghost, pressed && { backgroundColor: color.fill }]}>
-          <Text style={st.ghostText}>{item.progress === "running" ? "Output · Stop" : "Output"}</Text>
-        </Pressable>
+        <DialogButton title={item.progress === "running" ? "Output · Stop" : "Output"} variant="ghost" size="sm" onPress={output} />
       </View>
     </View>
   );
@@ -183,6 +182,4 @@ const st = StyleSheet.create({
   toolDetail: { gap: space(1), paddingTop: space(1) },
   actions: { flexDirection: "row", gap: space(1), paddingLeft: space(5) },
   // The desktop's ghost xs button.
-  ghost: { height: spacing.controlXs, justifyContent: "center", paddingHorizontal: space(2), borderRadius: radius.capsule },
-  ghostText: { ...text.xs, fontWeight: fontWeight.medium, color: color.foreground },
 });

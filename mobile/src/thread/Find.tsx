@@ -11,6 +11,7 @@ import { store } from "../../../app/shared/store";
 import { ChevronLeft, ChevronRight } from "../../../app/ui/src/icons";
 import { Search } from "../../../app/ui/src/icons/tab";
 import { findLabel, lower, MAX_RESULTS, positions, words } from "../../../app/ui/src/thread/find-text";
+import { DialogButton } from "../Button";
 import { Glass } from "../Glass";
 import { Input } from "../kit";
 import { ask } from "../link";
@@ -123,9 +124,7 @@ export function FindBar({ id, session }: { id: string; session: Session }) {
           <ChevronRight width={17} height={17} color={none ? color.placeholder : color.foreground} />
         </Pressable>
       </Glass>
-      <Pressable accessibilityRole="button" onPress={() => finding.set(null)} hitSlop={6} style={st.done}>
-        <Text style={st.doneText}>Done</Text>
-      </Pressable>
+      <DialogButton title="Done" variant="link-blue" size="lg" onPress={() => finding.set(null)} />
     </View>
   );
 }
@@ -136,6 +135,4 @@ const st = StyleSheet.create({
   field: { flex: 1, minWidth: 0 },
   count: { flexShrink: 0, maxWidth: "45%", fontSize: 13, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
   icon: { width: 36, height: touch, alignItems: "center", justifyContent: "center" },
-  done: { minHeight: touch, justifyContent: "center" },
-  doneText: { fontSize: 17, fontWeight: "600", color: color.link },
 });

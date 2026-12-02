@@ -12,6 +12,7 @@ import { finished, onHand, subagentOf } from "../../../app/shared/workers";
 import { ChevronLeft, PauseCircle, PlayCircle, X } from "../../../app/ui/src/icons";
 import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { lineMaker } from "../../../app/shared/lines";
+import { DialogButton } from "../Button";
 import { actOn, type How } from "./act";
 import { lists, thread } from "../mac/mac";
 import { Card, group } from "../sheets/group";
@@ -147,10 +148,7 @@ const Icon = ({ label, icon: Glyph, busy, onPress }: { label: string; icon: Icon
 );
 
 const Act = ({ label, icon: Glyph, busy, onPress }: { label: string; icon: IconType; busy: boolean; onPress: () => void }) => (
-  <Pressable accessibilityRole="button" disabled={busy} onPress={onPress} style={styles.act}>
-    <Glyph width={17} height={17} color={busy ? color.placeholder : color.mutedForeground} />
-    <Text style={[st.body, busy && { color: color.placeholder }]}>{label}</Text>
-  </Pressable>
+  <DialogButton title={label} Icon={Glyph} variant="soft" disabled={busy} onPress={onPress} />
 );
 
 /** One subagent, as the desktop's SubagentView: its steps as they come, and its answer once it's in; ‹ back to the list. */
@@ -177,7 +175,6 @@ const NO_WORK = new Map();
 
 const styles = StyleSheet.create({
   all: { flexDirection: "row", gap: space(2), flexWrap: "wrap" },
-  act: { flexDirection: "row", alignItems: "center", gap: space(1.5), minHeight: touch, paddingHorizontal: space(3), borderRadius: radius.capsule, backgroundColor: color.fill },
   controls: { flexDirection: "row", alignItems: "center", marginEnd: -space(2) },
   icon: { width: touch, height: touch, alignItems: "center", justifyContent: "center", borderRadius: radius.sm },
   top: { flexDirection: "row", alignItems: "center", gap: space(2) },

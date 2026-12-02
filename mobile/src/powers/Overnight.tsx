@@ -3,14 +3,15 @@
 // Start night, which also waits under the turn's last questions. Each act is signed (power `overnight`) and shown at
 // once once the Mac takes it, till the row has it [D30].
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import type { Overnight, Row } from "../../../app/shared/rows";
 import { duration } from "../../../app/shared/words";
 import { type NightAct as Act, nightActs as taken, NIGHT_WORDS as N, nightProgress, nightShown, putNightAct as put } from "../../../app/shared/session/composer";
 import { signed } from "../act/act";
+import { DialogButton } from "../Button";
 import { Moon } from "../../../app/ui/src/icons";
 import { newId } from "../compose/state";
-import { color, opacity, radius, space, touch } from "../theme";
+import { color, space } from "../theme";
 import { refusal } from "./powers";
 
 /** What the session's overnight is, null off: the last act taken until the row has it. */
@@ -65,9 +66,7 @@ export function OvernightStrip({ night, connected }: { night: Night; connected: 
         {now.since ? `${duration(tick - now.since)} in` : N.pill}
         <Text style={st.muted}>{nightProgress(now)}</Text>
       </Text>
-      <Pressable accessibilityRole="button" disabled={!connected} onPress={() => night.ask("off")} hitSlop={(touch - 30) / 2} style={({ pressed }) => [st.soft, pressed && { backgroundColor: color.fillHover }, !connected && { opacity: opacity.disabled }]}>
-        <Text style={st.softText}>{N.imBack}</Text>
-      </Pressable>
+      <DialogButton title={N.imBack} variant="soft" size="sm" disabled={!connected} onPress={() => night.ask("off")} />
     </View>
   );
 }
@@ -77,10 +76,7 @@ export function StartNight({ label, night, connected }: { label: string; night: 
   return (
     <View style={st.actions}>
       <Text style={st.label}>{label}</Text>
-      <Pressable accessibilityRole="button" disabled={!connected} onPress={() => night.ask("start")} hitSlop={(touch - 34) / 2} style={({ pressed }) => [st.primary, pressed && { backgroundColor: color.primaryHover }, !connected && { opacity: opacity.disabled }]}>
-        <Moon width={15} height={15} color={color.primaryFg} />
-        <Text style={st.primaryText}>{N.start}</Text>
-      </Pressable>
+      <DialogButton title={N.start} Icon={Moon} disabled={!connected} onPress={() => night.ask("start")} />
     </View>
   );
 }
@@ -106,11 +102,7 @@ const st = StyleSheet.create({
   words: { fontSize: 15, color: color.foreground, flex: 1 },
   muted: { color: color.mutedForeground },
   label: { fontSize: 13, color: color.mutedForeground, flex: 1 },
-  soft: { flexDirection: "row", alignItems: "center", gap: space(1), height: 30, paddingHorizontal: 12, borderRadius: radius.capsule, backgroundColor: color.fillSubtle },
-  softText: { fontSize: 15, color: color.foreground },
   actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2), paddingHorizontal: space(4), paddingTop: space(2), paddingBottom: space(4) },
-  primary: { flexDirection: "row", alignItems: "center", gap: 6, height: 34, paddingHorizontal: 14, borderRadius: radius.capsule, backgroundColor: color.primary },
-  primaryText: { fontSize: 15, fontWeight: "600", color: color.primaryFg },
   ready: { gap: space(1), paddingHorizontal: space(4), paddingTop: space(4) },
   readyTitle: { fontSize: 15, fontWeight: "600", color: color.foreground },
   readyWords: { fontSize: 15, color: color.mutedForeground },

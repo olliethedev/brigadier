@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { APPROVAL_WORDS, moreWaiting, type PendingApproval, type PendingQuestion, QUESTION_WORDS, WAITING_FOR_YOU } from "../../../app/shared/cards";
 import { signed } from "../act/act";
 import { answering, begin, forget, send, settle } from "../cards/answers";
+import { DialogButton } from "../Button";
 import { Input } from "../kit";
 import { ask } from "../link";
 import { lists } from "../mac/mac";
@@ -417,9 +418,7 @@ function Problem({ error, onDismiss, style }: { error?: string | null; onDismiss
     <View style={[st.problem, style]}>
       <Text style={[text.xs, { color: color.destructive, flexShrink: 1 }]} accessibilityRole="alert">{error}</Text>
       {onDismiss && (
-        <Pressable accessibilityRole="button" onPress={onDismiss} hitSlop={8}>
-          <Text style={[text.xs, { color: color.link }]}>Dismiss</Text>
-        </Pressable>
+        <DialogButton title="Dismiss" variant="link-blue" size="inline" onPress={onDismiss} />
       )}
     </View>
   );
@@ -428,14 +427,11 @@ function Problem({ error, onDismiss, style }: { error?: string | null; onDismiss
 /** A button on a card, an iOS capsule: the main one white, the others grey; `wide` shares its row's width with the others. */
 function Action({ title, onPress, primary = false, wide = false }: { title: string; onPress: () => void; primary?: boolean; wide?: boolean }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} hitSlop={(touch - ACTION) / 2} style={({ pressed }) => [st.action, wide && st.wide, primary ? st.primary : st.outline, pressed && { opacity: 0.7 }]}>
-      <Text style={[st.actionText, { color: primary ? color.composer : color.foreground }]}>{title}</Text>
-    </Pressable>
+    <View style={wide && st.wide}>
+      <DialogButton title={title} variant={primary ? "default" : "secondary"} onPress={onPress} />
+    </View>
   );
 }
-
-/** An iOS capsule button's height. */
-const ACTION = 36;
 
 const OnMac = () => <Text style={st.onMac}>Answer on your computer</Text>;
 
@@ -476,11 +472,7 @@ const st = StyleSheet.create({
   // The desktop's narrow card: the field on its own row above the buttons.
   reason: { marginLeft: -space(2), flexBasis: "100%" },
   buttons: { flexBasis: "100%", flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2) },
-  action: { height: ACTION, flexDirection: "row", alignItems: "center", justifyContent: "center", borderRadius: ACTION / 2, paddingHorizontal: space(4) },
   wide: { flexGrow: 1 },
-  primary: { backgroundColor: color.foreground },
-  outline: { backgroundColor: color.fillHover },
-  actionText: { fontSize: 15, fontWeight: fontWeight.semibold },
   counter: { flexDirection: "row", alignItems: "center", gap: space(0.5), height: space(6) },
   counterText: { fontSize: 13, fontVariant: ["tabular-nums"], color: color.mutedForeground },
   arrow: { padding: space(0.5), borderRadius: radius.control },

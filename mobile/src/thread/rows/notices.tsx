@@ -1,8 +1,9 @@
 // Notices, lines across the thread, compaction and the limit's switch, after the desktop's components/thread/{body,cards,line}.tsx and accounts/limit.tsx.
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { type Account, maskEmails, OWN_LOGIN, type SwitchAgent } from "../../../../app/shared/accounts";
 import { Confirm } from "../../act/Confirm";
+import { DialogButton } from "../../Button";
 import { forMac, newId } from "../../compose/state";
 import { streamNow } from "../../link";
 import { failure } from "../../../../app/shared/session/run";
@@ -114,9 +115,7 @@ function SwitchPast({ id, change }: { id: string; change: Switch }) {
   return (
     <>
       {links.map((link) => (
-        <Pressable key={link.to} accessibilityRole="button" hitSlop={space(2)} onPress={() => setAsk(link)}>
-          <Text style={[s.row, { color: color.link }]}>{link.to}</Text>
-        </Pressable>
+        <DialogButton key={link.to} title={link.to} variant="link-blue" size="inline" onPress={() => setAsk(link)} />
       ))}
       {error ? <Text style={[s.row, { color: color.destructive }]}>{error}</Text> : null}
       {ask ? <Confirm title={`${ask.to}?`} body="This chat goes on past its limit as shown." confirm="Switch" shown={ask.to.replace(/^Switch to /, "")} args={ask.args} onDone={(reply) => (setAsk(null), setError(reply && !reply.ok ? refusal(reply) : null))} /> : null}
@@ -137,11 +136,7 @@ function useAt() {
 }
 
 /** A blue action after a line's words, the desktop's ErrorAction. */
-const Action = ({ label, disabled, onPress }: { label: string; disabled?: boolean; onPress: () => void }) => (
-  <Pressable accessibilityRole="button" disabled={disabled} hitSlop={6} onPress={onPress}>
-    <Text style={[s.row, { color: disabled ? color.placeholder : color.link }]}>{label}</Text>
-  </Pressable>
-);
+const Action = ({ label, disabled, onPress }: { label: string; disabled?: boolean; onPress: () => void }) => <DialogButton title={label} variant="link-blue" size="inline" disabled={disabled} onPress={onPress} />;
 
 /**
  * A failed turn's row, as the desktop's FailedNotice and FailedActions [D54, D339, D476]: "Reconnecting…" while Rust

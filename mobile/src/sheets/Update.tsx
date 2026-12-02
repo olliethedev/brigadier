@@ -1,9 +1,10 @@
 // The base behind its upstream, as the desktop's card (panel/card.tsx) [D6, D10]: "main is 3 behind origin/main" with
 // Update, "Updating main…" while it runs, then why it didn't rebase, with Ask the agent; Rust's refusal with Try again.
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, Text } from "react-native";
+import { ActivityIndicator, Text } from "react-native";
 import { Warning } from "../../../app/ui/src/icons";
 import { askAgentText, askAgentWords, behindLine, type Freshness, UNREBASED, type Unrebased } from "../../../app/shared/update";
+import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
 import { refusal } from "../powers/powers";
 import { color } from "../theme";
@@ -33,11 +34,7 @@ export function Update({ id, onAsked, onUpdated }: { id: string; onAsked: () => 
       if (reply.ok) onUpdated();
     });
   };
-  const link = (title: string, onPress: () => void) => (
-    <Pressable accessibilityRole="button" hitSlop={8} onPress={onPress}>
-      <Text style={st.link}>{title}</Text>
-    </Pressable>
-  );
+  const link = (title: string, onPress: () => void) => <DialogButton title={title} variant="link-blue" size="sm" onPress={onPress} />;
   const warn = <Warning width={17} height={17} color={color.warning} />;
   const why = updated && "why" in updated && updated.why ? { why: updated.why, base: updated.base } : null;
   const error = updated && "error" in updated ? updated.error : null;

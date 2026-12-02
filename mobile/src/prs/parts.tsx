@@ -1,17 +1,16 @@
 // The phone's PR controls use the same card, field and button kit as its other sheets.
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { View } from "react-native";
 import { Input } from "../kit";
 import type { Frame } from "../../../app/shared/client";
 import { DialogButton } from "../Button";
 import { space } from "../theme";
-import { st } from "../sheets/Sheet";
 
 export type Act = (verb: string, ...rest: string[]) => Promise<boolean>;
 export type Read = (args: string[]) => Promise<Frame>;
 
 export function Action({ title, disabled, onPress }: { title: string; disabled?: boolean; onPress: () => void }) {
-  return <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={{ minHeight: 44, justifyContent: "center", opacity: disabled ? 0.5 : 1 }}><Text style={st.link}>{title}</Text></Pressable>;
+  return <View style={{ alignSelf: "flex-start" }}><DialogButton title={title} variant="soft" size="sm" disabled={disabled} onPress={onPress} /></View>;
 }
 
 export function Field({ label, value, onChange, multiline = false, disabled }: { label: string; value: string; onChange: (text: string) => void; multiline?: boolean; disabled?: boolean }) {

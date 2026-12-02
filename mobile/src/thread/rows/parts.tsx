@@ -3,6 +3,7 @@ import { type ComponentType, type ReactNode, useState } from "react";
 import { Pressable, type StyleProp, StyleSheet, Text, type TextStyle, View } from "react-native";
 import type { StepKind } from "../../../../app/shared/thread";
 import { ChevronRight, ChevronRightAlt, EditPencil, File, Folder, Globe, type IconProps, Info, MagnifyingGlassSmSearch, RobotHead, Terminal, Tools, ToolsSkills } from "../../../../app/ui/src/icons";
+import { DialogButton } from "../../Button";
 import { Shimmer } from "../../compose/motion";
 import { thread } from "../../mac/mac";
 import { color, mono, space, text } from "../../theme";
@@ -138,9 +139,7 @@ export function ErrorState({ summary, details, onRetry }: { summary: string; det
       <View style={s.wrap}>
         <ErrorLine error={summary} />
         {onRetry && (
-          <Pressable accessibilityRole="button" onPress={onRetry} hitSlop={6}>
-            <Text style={[s.row, { color: color.link }]}>Try again</Text>
-          </Pressable>
+          <DialogButton title="Try again" variant="link-blue" size="inline" onPress={onRetry} />
         )}
         {words ? (
           <Pressable accessibilityRole="button" accessibilityLabel="Details" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} hitSlop={6} style={s.with}>
@@ -174,9 +173,7 @@ export function Capped({ keep, text: words, tail = false, paint, style }: { keep
   const cut = !all && lines.length > CAP;
   const shown = cut ? (tail ? lines.slice(-CAP) : lines.slice(0, CAP)) : lines;
   const more = cut && (
-    <Pressable accessibilityRole="button" accessibilityLabel={`Show all ${lines.length.toLocaleString()} lines`} onPress={() => setAll(true)} hitSlop={6}>
-      <Text style={[text.xs, { color: color.link }]}>Show all {lines.length.toLocaleString()} lines</Text>
-    </Pressable>
+    <DialogButton title={`Show all ${lines.length.toLocaleString()} lines`} variant="link-blue" size="inline" onPress={() => setAll(true)} />
   );
   return (
     <View style={{ gap: space(1) }}>

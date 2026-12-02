@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { KeyboardAvoidingView, Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import { DialogButton } from "./Button";
 import { type Problem } from "./pair/pair";
 import { color, fontWeight, space, text } from "./theme";
@@ -68,9 +68,7 @@ export function Legal() {
   return (
     <View style={st.legal}>
       {[["Privacy policy", "https://brigadier.sh/privacy"], ["Terms", "https://brigadier.sh/terms"]].map(([words, url]) => (
-        <Pressable key={url} accessibilityRole="link" hitSlop={space(3)} onPress={() => void Linking.openURL(url)}>
-          <Text style={st.faint}>{words}</Text>
-        </Pressable>
+        <DialogButton key={url} title={words!} variant="link-blue" size="inline" onPress={() => void Linking.openURL(url!)} />
       ))}
     </View>
   );
@@ -93,7 +91,6 @@ export const st = StyleSheet.create({
   warning: { ...text.label, color: color.warning, textAlign: "center" },
   // Faint, at the Enter code link's text-xs, side by side.
   legal: { flexDirection: "row", justifyContent: "center", gap: space(4) },
-  faint: { ...text.xs, color: color.faintForeground },
   // Full-width capsules stacked, the main one (given last) on top, as iOS's setup screens have them.
   actions: { flexDirection: "column-reverse", alignSelf: "stretch", gap: space(3) },
 });

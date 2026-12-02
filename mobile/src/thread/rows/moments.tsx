@@ -13,7 +13,7 @@ import { lists, thread } from "../../mac/mac";
 import { sheet } from "../../sheets/open";
 import { DialogButton } from "../../Button";
 import { forMac, wordsInto } from "../../compose/state";
-import { color, fontWeight, radius, space, spacing, text } from "../../theme";
+import { color, fontWeight, radius, space, text } from "../../theme";
 import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
 import { BranchAlt, Chat, Check, Clock, ImageSquare, Moon, Shuffle, Sun, XCircleFilled } from "../../../../app/ui/src/icons";
@@ -103,9 +103,7 @@ export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> })
       <View style={s.glyph}><RowIcon icon={ImageSquare} /></View>
       <Text style={[s.row, { color: color.foreground, fontWeight: fontWeight.medium }]}>{lead}</Text>
       <Text style={[s.row, s.shrink]} numberOfLines={1}>· {rest} ·</Text>
-      <Pressable accessibilityRole="button" hitSlop={space(3)} onPress={() => openMockup(item.worker)}>
-        <Text style={[s.row, { color: color.link }]}>Open</Text>
-      </Pressable>
+      <DialogButton title="Open" variant="link-blue" size="inline" onPress={() => openMockup(item.worker)} />
     </Line>
   );
 }
@@ -200,9 +198,7 @@ function Morning({ item }: { item: Report }) {
           </View>
           {item.url ? (
             <View style={st.facts}>
-              <Pressable accessibilityRole="link" onPress={() => openLink(item.url!)} style={st.try}>
-                <Text style={[text.sm, { fontWeight: fontWeight.medium, color: color.foreground }]}>Try it</Text>
-              </Pressable>
+              <DialogButton title="Try it" variant="soft" size="sm" onPress={() => openLink(item.url!)} />
             </View>
           ) : null}
           {item.facts.length > 0 ? <Text style={[text.xs, { color: color.mutedForeground }]}>{item.facts.join(" · ")}</Text> : null}
@@ -267,9 +263,7 @@ function HopStop({ item }: { item: Peer }) {
       <Line>
         <Glyph><RowIcon icon={Chat} /></Glyph>
         <Text style={[s.row, s.shrink]} numberOfLines={1}>{item.why === "rate" ? RATE_STOPPED : HOPS_STOPPED}</Text>
-        <Pressable accessibilityRole="button" disabled={state.busy || !owner} hitSlop={6} onPress={send}>
-          <Text style={[s.row, { color: state.busy ? color.placeholder : color.link }]}>Send anyway</Text>
-        </Pressable>
+        <DialogButton title="Send anyway" variant="link-blue" size="inline" disabled={state.busy || !owner} onPress={send} />
       </Line>
       <ErrorLine error={state.error} />
     </View>
@@ -335,7 +329,6 @@ const st = StyleSheet.create({
   card: { marginTop: space(5), paddingBottom: space(2), borderRadius: radius.overlay, backgroundColor: color.card, borderWidth: 1, borderColor: color.divider, overflow: "hidden" },
   head: { gap: space(3), paddingHorizontal: space(4), paddingTop: space(6), paddingBottom: space(4) },
   facts: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2) },
-  try: { height: spacing.controlSm, justifyContent: "center", borderRadius: radius.capsule, backgroundColor: color.fill, paddingHorizontal: space(2.5) },
   // settings-rows: a hairline under each but the last.
   rule: { height: 1, marginHorizontal: space(4), backgroundColor: color.divider },
   part: { flexDirection: "row", alignItems: "flex-start", gap: space(3), paddingHorizontal: space(4), paddingVertical: space(2.5) },

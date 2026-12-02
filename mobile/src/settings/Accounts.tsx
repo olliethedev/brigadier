@@ -2,13 +2,14 @@
 // computer's own login while signed in and each added account, its email masked, its plan and usage; a tap offers Use,
 // Sign in, Rename and Remove; then Add. Each change signed with no prompt; Remove asks first, as on the desktop.
 import { useState } from "react";
-import { Alert, Pressable, Text } from "react-native";
+import { Alert, Pressable } from "react-native";
 import { type Account, type Agent, maskEmails, OVERVIEW_ROWS, OWN_LOGIN, planName, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
 import { DotsHorizontal } from "../../../app/ui/src/icons";
+import { DialogButton } from "../Button";
 import { color } from "../theme";
 import { forMac } from "../compose/state";
 import { MenuItem, MenuSheet } from "../sheets/Sheet";
-import { Row, Section, st, Toggle, UsageText, type useChanges } from "./parts";
+import { Row, Section, Toggle, UsageText, type useChanges } from "./parts";
 import { change } from "./state";
 import { SetupBlock, SIZE } from "./Setup";
 
@@ -88,13 +89,13 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
           );
         })}
         <Row label={add} error={failed.add} below={!kept ? <SetupBlock agent={agent} run={agent.setup?.action === "sign-in" ? agent.setup : null} changes={changes} onChanged={onChanged} /> : null}>
-          <Pressable
-            accessibilityRole="button"
+          <DialogButton
+            title="Add"
+            variant="soft"
+            size="sm"
             disabled={!agent.path}
             onPress={() => (kept ? ask("add", { title: `Add a ${name} account on your computer?`, body: `${name}'s sign-in for it opens on your computer; where it gives a code, it shows here.`, shown: add, args: ["accounts", "add", agent.name, ...SIZE] }, onChanged) : onSignIn())}
-          >
-            <Text style={st.link}>Add</Text>
-          </Pressable>
+          />
         </Row>
       </Section>
       <MenuSheet visible={menu !== null} onClose={() => setMenu(null)} onDismiss={() => (next?.(), setNext(null))}>

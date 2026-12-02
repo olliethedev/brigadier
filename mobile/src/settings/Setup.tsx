@@ -3,7 +3,7 @@
 // gives one, to finish on any device; else its code page and a field for the code it shows; else, as it runs in a
 // terminal or browser on the Mac, "Finish on your Mac". Cancel, Try again, and a code sent, each signed.
 import { useState } from "react";
-import { Linking, Pressable, Text, View } from "react-native";
+import { Linking, Text, View } from "react-native";
 import { type Agent, type Run, runFailure, setupWords } from "../../../app/shared/accounts";
 import { CopyButton, DialogButton } from "../Button";
 import { Input } from "../kit";
@@ -40,9 +40,9 @@ export function SetupBlock({ agent, run, account, changes, onRetry, onChanged }:
         </View>
       ) : null}
       {run.running && signIn && page ? (
-        <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(page)}>
-          <Text style={st.link}>{run.device_code ? "Enter it on the code page" : "Open the code page"}</Text>
-        </Pressable>
+        <View style={{ alignSelf: "flex-start" }}>
+          <DialogButton title={run.device_code ? "Enter it on the code page" : "Open the code page"} variant="soft" size="sm" onPress={() => void Linking.openURL(page)} />
+        </View>
       ) : null}
       {run.running && signIn && page && !run.device_code ? (
         <View style={{ flexDirection: "row", gap: space(2), alignItems: "center" }}>

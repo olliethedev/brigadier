@@ -6,6 +6,7 @@ import type { Row, WorkerStateKind } from "../../../../app/shared/rows";
 import type { Item } from "../../../../app/shared/thread";
 import { batchNames, batchSplit, batchWords, finished, moreWords, nameJoin, outcomeWords, stillRunning, subagentOf, teamStepVerb, UNKNOWN_WORKER } from "../../../../app/shared/workers";
 import { WorkerGlyph } from "../../../../app/ui/src/icons/worker-glyphs";
+import { DialogButton } from "../../Button";
 import { lists, openThread, thread } from "../../mac/mac";
 import { sheet } from "../../sheets/open";
 import { actOn } from "../../workers/act";
@@ -99,9 +100,7 @@ function StillRow({ workers }: { workers: readonly Worker[] }) {
       <Line>
         <Glyphs workers={workers} />
         <Text style={[s.row, s.shrink]} numberOfLines={1}>{stillRunning(workers.length)}</Text>
-        <Pressable accessibilityRole="button" disabled={stopping} onPress={stop} hitSlop={6}>
-          <Text style={[s.row, { color: stopping ? color.placeholder : color.link }]}>Stop them</Text>
-        </Pressable>
+        <DialogButton title="Stop them" variant="link-blue" size="inline" disabled={stopping} onPress={stop} />
       </Line>
       <ErrorLine error={error} />
     </View>
