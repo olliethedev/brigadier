@@ -1,8 +1,8 @@
 import * as Clipboard from "expo-clipboard";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ComponentType, type ReactNode, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, Text } from "react-native";
 import { copyWords } from "../../app/shared/code";
-import { Check, Copy, Spinner } from "../../app/ui/src/icons";
+import { Check, Copy, type IconProps, Spinner } from "../../app/ui/src/icons";
 import { Spin } from "./compose/motion";
 import { color, fontWeight, opacity, radius, space, spacing, text, touch } from "./theme";
 
@@ -33,7 +33,7 @@ const SIZES = {
  * The desktop's Button (components/button.tsx) at its md, sm or inline size, its words as its typeClasses set them;
  * a finger's 44 round it. `busy`: the confirm's spinner before its words, and off.
  */
-export function DialogButton({ title, variant = "default", size = "md", disabled = false, busy = false, onPress }: { title: string; variant?: keyof typeof VARIANTS; size?: keyof typeof SIZES; disabled?: boolean; busy?: boolean; onPress?: () => void }) {
+export function DialogButton({ title, variant = "default", size = "md", disabled = false, busy = false, Icon, onPress }: { title: string; variant?: keyof typeof VARIANTS; size?: keyof typeof SIZES; disabled?: boolean; busy?: boolean; /** Before the words, as the desktop's Check again has its Reload [D87]. */ Icon?: ComponentType<IconProps>; onPress?: () => void }) {
   const look = VARIANTS[variant];
   const box = SIZES[size];
   const off = disabled || busy;
@@ -47,7 +47,7 @@ export function DialogButton({ title, variant = "default", size = "md", disabled
       hitSlop={(touch - box.minHeight) / 2}
       style={({ pressed }) => [styles.button, box, { backgroundColor: (pressed && look.pressed) || look.backgroundColor }, off && { opacity: opacity.disabled }]}
     >
-      {busy ? <Spin><Spinner className="size-icon-xs" color={look.color} /></Spin> : null}
+      {busy ? <Spin><Spinner className="size-icon-xs" color={look.color} /></Spin> : Icon ? <Icon width={15} height={15} color={look.color} /> : null}
       <Text style={[type, { color: look.color }]}>{title}</Text>
     </Pressable>
   );

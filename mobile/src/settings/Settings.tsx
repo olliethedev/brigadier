@@ -20,7 +20,7 @@ import { Plugins } from "./Plugins";
 import { Routing } from "./Routing";
 import { Chevron, Page, PageTitle, Pushed, Row, Section, st, Toggle } from "./parts";
 import { faceId, requireFaceId } from "../Lock";
-import { Agent, forget, Providers } from "./Providers";
+import { Agent, forget, Providers, reload } from "./Providers";
 import { kept, settings } from "./state";
 import { lists } from "../mac/mac";
 import { KEEP_AWAKE } from "../../../app/shared/settings";
@@ -59,6 +59,8 @@ const tile = (Icon: (props: { width: number; height: number; color: string }) =>
   </View>
 );
 
+const EDGELESS = { top: "hidden", bottom: "hidden" } as const;
+
 /** One page of Settings, pushed on the list's stack with iOS's own back, its title in the bar [phone-polish D44]. */
 export function Settings({ computers, at = { page: "home" }, inner, go }: { computers: Record<string, string>; at?: At; inner?: boolean; go: Go }) {
   const [ready, setReady] = useState(Boolean(inner));
@@ -67,10 +69,14 @@ export function Settings({ computers, at = { page: "home" }, inner, go }: { comp
     const computer = showing.get();
     if (computer !== "all") focus(computer);
     forget();
+    // Providers' agents asked now, so its page opens on them [D87].
+    reload(forMac().run, undefined, true);
     setReady(true);
   }, [inner]);
   const navigation = useNavigation();
-  const setTitle = useCallback((title: string) => navigation.setOptions({ title }), [navigation]);
+  // With the title, iOS's blurred band under the bar goes: react-native-screens hides a screen's edge effects only on
+  // the scroll view it finds when they change, and a page's rows aren't there yet when the screen is pushed [D87].
+  const setTitle = useCallback((title: string) => navigation.setOptions({ title, scrollEdgeEffects: EDGELESS } as object), [navigation]);
   // Mount pages after initialization so they read only the selected computer's settings [D61].
   if (!ready) return <View style={{ flex: 1, backgroundColor: color.background }} />;
   return (

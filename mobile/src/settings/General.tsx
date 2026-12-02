@@ -47,7 +47,9 @@ export function General() {
       </Section>
       <Section title="Composer">
         {/* The desktop's Segmented as iOS's, under the words on a phone's width. */}
-        <Row label={W.followUp.label} line={`${W.followUp.description}; holding Send does the other for one message`} error={failed.follow_up} below={<Choice segmented label={W.followUp.label} value={now.follow_up} options={FOLLOW_UPS} onChange={(v) => set("follow_up", W.followUp.label, v, labelOf(FOLLOW_UPS, v))} />} />
+        <Row label={W.followUp.label} line={`${W.followUp.description}; holding Send does the other for one message`} error={failed.follow_up}>
+          <Choice label={W.followUp.label} value={now.follow_up} options={FOLLOW_UPS} onChange={(v) => set("follow_up", W.followUp.label, v, labelOf(FOLLOW_UPS, v))} />
+        </Row>
       </Section>
       <Section title="Notifications">
         <Row label={W.notifyFinished.label} line={W.notifyFinished.description} error={failed.notify_finished}>

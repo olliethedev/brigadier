@@ -106,8 +106,9 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
             />
           )}
         </Stack.Screen>
-        {/* Edgeless: no band in the bar, the page's name its title beside the floating back, the rows fading under them [D52 D62]. */}
-        <Stack.Screen name="settings" options={{ title: "Settings", headerTransparent: true, scrollEdgeEffects: { top: "hidden", bottom: "hidden" } }}>
+        {/* Edgeless: no band in the bar, the page's name its title beside the floating back [D52 D62]; its edge effects go
+            with the title (settings/Settings.tsx), once the page's rows are there to take them [D87]. */}
+        <Stack.Screen name="settings" options={{ title: "Settings", headerTransparent: true }}>
           {({ navigation, route }) => <Settings computers={names} at={route.params?.at} inner={route.params?.inner} go={(at) => navigation.push("settings", { at, inner: true })} />}
         </Stack.Screen>
       </Stack.Navigator>

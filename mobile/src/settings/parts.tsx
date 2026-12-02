@@ -141,11 +141,11 @@ export function Row({ label, line, error, icon, children, below }: { label: stri
 /** The desktop's Switch (the kit's): its value is the Mac's until a change of it lands. */
 export const Toggle = Switch;
 
-/** The desktop's Select as iOS's own menu picker: the value and its ⌃⌄, the choices in the system menu, the picked one checked; `segmented`, iOS's segments [D77]. */
-export function Choice<V extends string>({ label, value, options, disabled, segmented, onChange }: { label: string; value: V; options: readonly { value: V; label: string; hint?: string }[]; disabled?: boolean; segmented?: boolean; onChange: (value: V) => void }) {
+/** The desktop's Select as iOS's own menu picker: the value and its ⌃⌄, the choices in the system menu, the picked one checked [D77 D87]. */
+export function Choice<V extends string>({ label, value, options, disabled, onChange }: { label: string; value: V; options: readonly { value: V; label: string; hint?: string }[]; disabled?: boolean; onChange: (value: V) => void }) {
   return (
-    <Host matchContents={!segmented} style={segmented ? { height: 32 } : undefined}>
-      <Picker<string> label={label} selection={value} onSelectionChange={(picked) => picked !== value && onChange(picked as V)} modifiers={[pickerStyle(segmented ? "segmented" : "menu"), labelsHidden(), tint(color.mutedForeground), off(Boolean(disabled))]}>
+    <Host matchContents>
+      <Picker<string> label={label} selection={value} onSelectionChange={(picked) => picked !== value && onChange(picked as V)} modifiers={[pickerStyle("menu"), labelsHidden(), tint(color.mutedForeground), off(Boolean(disabled))]}>
         {options.map((each) => <UIText key={each.value} modifiers={[tag(each.value)]}>{each.label}</UIText>)}
       </Picker>
     </Host>
@@ -195,8 +195,9 @@ export const st = StyleSheet.create({
   barSide: { width: 56 },
   barTitle: { flex: 1, textAlign: "center", fontSize: 17, fontWeight: "600", color: color.foreground },
   column: { paddingHorizontal: 16, paddingTop: BAR + 16, paddingBottom: space(12), gap: space(8) },
-  header: { flexDirection: "row", alignItems: "center", gap: space(4), paddingHorizontal: 20 },
-  pageLine: { flex: 1, fontSize: 15, color: color.mutedForeground },
+  // The page's words over its buttons, each its own width [D87].
+  header: { alignItems: "flex-start", gap: space(3), paddingHorizontal: 20 },
+  pageLine: { fontSize: 15, color: color.mutedForeground },
   largeTitle: { fontSize: 34, lineHeight: 41, fontWeight: "700", color: color.foreground, paddingHorizontal: 4, marginBottom: -12 },
   tile: { width: 29, height: 29, borderRadius: 7, alignItems: "center", justifyContent: "center" },
   bigTile: { width: 52, height: 52, borderRadius: 26 },
