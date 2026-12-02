@@ -1,6 +1,6 @@
 // A mockup's tab on Rust's mockup (`mockup <wid>`, relay/mockup.rs): each variant's page live in its frame as batch 5's
 // browser pages are [D2066], the chat row with Open, and the tab's busy icon [D2055, D560].
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
@@ -9,6 +9,8 @@ import { X } from "../icons";
 import { store } from "../onboarding/api";
 import { useThread } from "../daemon";
 import { followLayout } from "../browser/follow";
+import { agentCapture } from "../browser/hands";
+import { cx } from "../components/cx";
 import { showPage } from "../browser/hole";
 import { agentPage, type BrowserBounds, go, placePage, sizePage } from "../browser/layer";
 import { setProbe } from "./probe";
@@ -88,7 +90,7 @@ function clip(a: BrowserBounds, b: BrowserBounds): BrowserBounds | null {
 }
 
 /** One frame's live page, opened while its tab is in front and placed over its box as a Browser tab's is. */
-function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; tab: string; url: string; zoom: Zoom; active: boolean; onLoad: (load: Load | null, error?: string | null) => void }) {
+function LivePage({ owner, tab, url, zoom, active, visible, onLoad }: { owner: string; tab: string; url: string; zoom: Zoom; active: boolean; visible: boolean; onLoad: (load: Load | null, error?: string | null) => void }) {
   // Its own page each time it mounts: a frame coming in can't take the one going out's as already made.
   const [id] = useState(() => `${tab}-${crypto.randomUUID()}`);
   const box = useRef<HTMLDivElement>(null);
@@ -109,7 +111,7 @@ function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; ta
     if (!page?.ready) return;
     const element = agentPage(id).element;
     element?.toggleAttribute("data-canvas", true);
-    const done = () => setLoaded(true);
+    const done = () => void agentCapture(id).then(() => setLoaded(true), () => setFailed(true));
     element?.addEventListener("did-finish-load", done, { once: true });
     go(id, "force-reload");
     return () => element?.removeEventListener("did-finish-load", done);
@@ -119,19 +121,19 @@ function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; ta
   }, [id, zoom, page?.ready]);
   // Point reads the element under the pointer from it [4.21].
   useEffect(() => {
-    if (!page?.ready || !active) return;
+    if (!page?.ready || !active || !visible) return;
     setProbe(url, id);
     return () => setProbe(url, null);
-  }, [id, url, page?.ready, active]);
-  useEffect(() => {
+  }, [id, url, page?.ready, active, visible]);
+  useLayoutEffect(() => {
     const element = box.current;
     if (!page?.ready || !element || !active) return;
     let placed = "";
     const place = () => {
       const rect = boundsOf(element);
-      const laid = !element.closest("[inert]") && rect.width > 0 && rect.height > 0 ? rect : null;
+      const laid = rect.width > 0 && rect.height > 0 ? rect : null;
       // An unseen variant's page (Single's next ones) stays laid out at its size, drawn, so it shows at once.
-      const bounds = loaded && laid && element.checkVisibility({ visibilityProperty: true }) ? laid : null;
+      const bounds = loaded && visible && laid && !element.closest("[inert]") && element.checkVisibility({ visibilityProperty: true }) ? laid : null;
       // The page is placed whole on the canvas, and shows only where the stage does.
       const stage = element.closest("[data-slot=mockup-stage]");
       const shown = bounds && stage ? clip(bounds, boundsOf(stage as HTMLElement)) : bounds;
@@ -148,7 +150,7 @@ function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; ta
       placePage(id, null);
       showPage(id, null);
     };
-  }, [id, page?.ready, loaded, active]);
+  }, [id, page?.ready, loaded, active, visible]);
   return <div ref={box} className="size-full" />;
 }
 
@@ -159,6 +161,7 @@ function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; ta
  * `form-action 'none'` keeps a form from sending itself anywhere.
  */
 function OneFilePage({ url, label, onLoad }: { url: string; label: string; onLoad: (load: Load | null, error?: string | null) => void }) {
+  const [loaded, setLoaded] = useState(false);
   // Main hears its errors and a page that's gone (404), which still fires load: failed stays failed; the first error goes on.
   const heard = useRef<{ failed: boolean; error: string | null }>({ failed: false, error: null });
   useEffect(() => {
@@ -169,7 +172,7 @@ function OneFilePage({ url, label, onLoad }: { url: string; label: string; onLoa
       onLoad(details.failed ? "failed" : null, details.error);
     });
   }, []);
-  return <iframe src={url} sandbox="allow-scripts allow-forms" title={label} className="size-full border-0 bg-background" onLoad={() => heard.current.failed || onLoad(null, heard.current.error)} />;
+  return <iframe src={url} sandbox="allow-scripts allow-forms" title={label} className={cx("relative size-full border-0 bg-background", !loaded && "invisible")} onLoad={() => { setLoaded(true); if (!heard.current.failed) onLoad(null, heard.current.error); }} />;
 }
 
 /** A mockup's tab of `owner`'s tabs, on its worker's mockup. */
@@ -199,7 +202,7 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
     void daemonRun(["mockup", worker, "seen", owner, String(mockup.news)]);
   }, [active, unseen, owner, worker, mockup]);
   const [loads, setLoads] = useState<Record<string, Load>>({});
-  // A frame's page by letter and address, so a new address loads anew; Retry bumps its try. A round shown remounts its frames.
+  // A frame's page by letter and address, so a new address loads anew; Retry bumps its try.
   // The pick's page loads anew as a build, fix or review turn ends: its worker changed it at the same address [D57].
   const built = mockup?.pick && mockup.status.kind !== "building" && mockup.status.kind !== "reviewing" ? "built" : "";
   const [tries, setTries] = useState<Record<string, number>>({});
@@ -286,10 +289,10 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
       active={active}
       loads={loads}
       actions={actions}
-      page={(key, url, zoom, n = 0) => url.startsWith("mockup:") ? (
+      page={(key, url, zoom, n = 0, visible = true) => url.startsWith("mockup:") ? (
         <OneFilePage key={`${key}-${url}-${tries[key] ?? 0}-${built}`} url={url} label={`Variant ${key}`} onLoad={(load, error) => (loaded(key)(load), frameState(key, n, load, error))} />
       ) : (
-        <LivePage key={`${key}-${url}-${tries[key] ?? 0}-${built}`} owner={owner} tab={tab.id} url={url} zoom={zoom} active={active} onLoad={(load, error) => (loaded(key)(load), frameState(key, n, load, error))} />
+        <LivePage key={`${key}-${url}-${tries[key] ?? 0}-${built}`} owner={owner} tab={tab.id} url={url} zoom={zoom} active={active} visible={visible} onLoad={(load, error) => (loaded(key)(load), frameState(key, n, load, error))} />
       )}
       />
     </>

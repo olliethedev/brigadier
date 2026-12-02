@@ -16,7 +16,7 @@ export type Zoom = "fit" | number;
 
 /** Draws a variant's live page at `url`, or the real screen's (`key` "real"). */
 /** `round`: the round the column shows, 1-based; 0 for none of the record's (the real screen). */
-export type PageOf = (key: string, url: string, zoom: Zoom, round?: number) => ReactNode;
+export type PageOf = (key: string, url: string, zoom: Zoom, round?: number, visible?: boolean) => ReactNode;
 
 /** The center of an empty or busy frame. */
 const MIDDLE = "flex size-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground";
@@ -33,6 +33,7 @@ export function VariantColumn({
   notes,
   pointing,
   cover,
+  visible = true,
   onNotes,
   onAsk,
   onAgain,
@@ -54,6 +55,7 @@ export function VariantColumn({
   pointing: boolean;
   /** Neither Annotate nor Try: the page shows, inert, and a drag on it pans [mockup-rebuild D78]. */
   cover: boolean;
+  visible?: boolean;
   onNotes?: (change: (pins: MockupNote[]) => MockupNote[]) => void;
   /** Its worker's turn ended without it: Ask for it. */
   onAsk?: () => void;
@@ -128,11 +130,12 @@ export function VariantColumn({
       </div>
     );
   } else if (variant.url && !shot) {
-    // The page stays mounted while it loads, so it can finish; the loading line covers it.
+    // Its gallery picture stays underneath until the live page has painted [mockup-rebuild D100].
     content = (
       <>
+        {shotUrl && <img src={shotUrl} alt={`${label}, its picture`} draggable={false} className="absolute inset-0 size-full object-contain object-top select-none" />}
         {page(letter, variant.url, zoom)}
-        {load === "loading" && <div role="status" className={cx(MIDDLE, "absolute inset-0 bg-background")}><span className="shimmer">Loading {letter}…</span></div>}
+        {!shotUrl && load === "loading" && <div role="status" className={cx(MIDDLE, "absolute inset-0 bg-background")}><span className="shimmer">Loading {letter}…</span></div>}
       </>
     );
   } else {
@@ -140,7 +143,7 @@ export function VariantColumn({
       <img src={shotUrl ?? ""} alt={`${label}, its picture`} draggable={false} className="size-full object-contain object-top select-none" />
     );
   }
-  const pins = drawn(variant) && <PinLayer variant={letter} url={live ? (variant.url ?? undefined) : undefined} picture={live ? undefined : (shotUrl ?? undefined)} notes={notes} pointing={pointing} cover={cover} onNotes={onNotes} />;
+  const pins = visible && drawn(variant) && <PinLayer variant={letter} url={live ? (variant.url ?? undefined) : undefined} picture={live ? undefined : (shotUrl ?? undefined)} notes={notes} pointing={pointing} cover={cover} onNotes={onNotes} />;
   return (
     <div data-slot="mockup-variant" className="flex min-w-0 flex-1 flex-col">
       <div data-slot="mockup-frame" className={cx("relative min-h-0 flex-1 overflow-hidden rounded-control border", variant.state === "failed" ? "border-destructive-border bg-destructive-wash" : "border-border bg-background")}>

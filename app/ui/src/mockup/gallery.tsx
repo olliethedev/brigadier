@@ -67,10 +67,10 @@ export type CardRules = {
 };
 
 /** The ✕ on a card or thumbnail: stop the one drawing, dismiss the one drawn, each asked first [mockup-rebuild D13]. */
-function CloseButton({ v, className, onClick }: { v: Variant; className: string; onClick: () => void }) {
+function CloseButton({ v, className, onClick, small = false }: { v: Variant; className: string; onClick: () => void; small?: boolean }) {
   const words = drawn(v) || v.state === "failed" ? `Dismiss ${v.letter}…` : `Stop drawing ${v.letter}…`;
   return (
-    <TooltipIconButton tooltip={words} size="icon-round" variant="secondary" onClick={onClick} className={cx("absolute opacity-0 group-hover:opacity-100 focus-visible:opacity-100", className)}>
+    <TooltipIconButton tooltip={words} size={small ? "icon-xs" : "icon-round"} variant="secondary" onClick={onClick} className={cx("absolute rounded-capsule opacity-0 group-hover:opacity-100 focus-visible:opacity-100", className)}>
       <X />
     </TooltipIconButton>
   );
@@ -193,7 +193,7 @@ export function Thumbs({ round, variants, open, rules, onOpen }: { round: number
               </span>
               <span className={cx("max-w-full truncate text-2xs", v.letter === open ? "text-foreground" : "text-muted-foreground")}>{word === "Ready" ? v.letter : `${v.letter} · ${word}`}</span>
             </button>
-            {rules.closable(round, v) && <CloseButton v={v} className="end-1 top-1" onClick={() => rules.onClose(round, v)} />}
+            {rules.closable(round, v) && <CloseButton v={v} small className="-end-1 -top-1" onClick={() => rules.onClose(round, v)} />}
           </div>
         );
       })}

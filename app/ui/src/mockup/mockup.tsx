@@ -104,6 +104,7 @@ export function MockupView({
   }
   if (hold !== null && (!unsent || picked)) setHold(null);
   const [chosen, setChosen] = useState<View | null>(null);
+  const [lastOpen, setLastOpen] = useState<Extract<View, { kind: "one" }> | null>(null);
   // One variant opens in Single, several in the Gallery [mockup-rebuild D78]. Single keeps the last round that came out
   // (drawn or failed) while the next draws, or the round notes are held on [M7d].
   const settled = hold ?? Math.max(0, rounds.findLastIndex((r) => r.variants.some((v) => drawn(v) || v.state === "failed")));
@@ -113,6 +114,8 @@ export function MockupView({
   const [mode, setMode] = useState<Mode>(null);
   const show = (next: View) => {
     setChosen(next);
+    if (next.kind === "one") setLastOpen(next);
+    else if (view.kind === "one") setLastOpen(view);
     setCamera(FIT);
     // Only the open variant is live: Try is Single's.
     if (next.kind !== "one" && mode === "try") setMode(null);
@@ -155,10 +158,16 @@ export function MockupView({
     onClose: (r, v) => setClosing({ round: r, v }),
   };
 
-  const openRound = view.kind === "one" ? view.round : -1;
-  const open = view.kind === "one" ? rounds[openRound]?.variants.find((v) => v.letter === view.letter) : undefined;
+  // Single's frames stay mounted behind the Gallery, at the size they open to [mockup-rebuild D100].
+  const single = (): Extract<View, { kind: "one" }> => {
+    const r = picked ? picked.round - 1 : lastDrawn;
+    return { kind: "one", round: r, letter: picked?.letter ?? rounds[r]?.variants.find((v) => drawn(v) && !v.dismissed)?.letter ?? rounds[r]?.variants[0]?.letter ?? "A" };
+  };
+  const individual = view.kind === "one" ? view : lastOpen ?? single();
+  const openRound = individual.round;
+  const open = rounds[openRound]?.variants.find((v) => v.letter === individual.letter);
   // Use and More like act on the open variant of the newest drawn round, before a pick [mockup-rebuild D16 #24, #30, D61].
-  const canPick = Boolean(open && working && !building && drawn(open) && !open.dismissed && openRound === lastDrawn);
+  const canPick = Boolean(view.kind === "one" && open && working && !building && drawn(open) && !open.dismissed && openRound === lastDrawn);
   const more = canPick && Boolean(mockup && allIn(mockup)) && !isStopped && send !== "sending";
 
   const onKey = useEffectEvent((event: KeyboardEvent) => {
@@ -188,7 +197,7 @@ export function MockupView({
   }, [active]);
   // A ready variant of the newest round shown in the tab in front is seen in this session [flow 11]: the open one in
   // Single, every one in the Gallery.
-  const unseenNow = (view.kind === "gallery" ? (rounds[newest]?.variants ?? []) : openRound === newest && open ? [open] : [])
+  const unseenNow = (view.kind === "gallery" ? (rounds[newest]?.variants ?? []) : view.kind === "one" && openRound === newest && open ? [open] : [])
     .filter((v) => v.state === "ready" && !v.seen?.includes(owner))
     .map((v) => v.letter)
     .join("");
@@ -279,11 +288,6 @@ export function MockupView({
       : view.kind === "review" && mockup.review
         ? `${mockup.title} · ${reviewWords(mockup.review)}`
         : [mockup.title, statusOf(mockup)].filter(Boolean).join(" · ");
-  // Single from the switch: the pick, else the newest drawn round's first one in.
-  const single = (): View => {
-    const r = picked ? picked.round - 1 : lastDrawn;
-    return { kind: "one", round: r, letter: picked?.letter ?? rounds[r]?.variants.find((v) => drawn(v) && !v.dismissed)?.letter ?? rounds[r]?.variants[0]?.letter ?? "A" };
-  };
   const lastOne = closing ? rounds[closing.round]!.variants.filter((v) => !v.dismissed).length === 1 : false;
   const closed = closing?.v;
   const others = confirm ? (rounds[confirm.round]?.variants ?? []).filter((v) => v.letter !== confirm.letter && drawn(v) && !v.dismissed).map((v) => v.letter) : [];
@@ -336,18 +340,21 @@ export function MockupView({
           </Button>
         )}
       </div>
-      {view.kind === "review" && mockup.review ? (
-        <ReviewView owner={owner} lead={mockup.lead === owner} worker={mockup.worker ?? ""} review={mockup.review} active={active} />
-      ) : (
-        <div className="flex min-h-0 flex-1">
-          {view.kind === "one" && <Thumbs round={openRound} variants={rounds[openRound]?.variants ?? []} open={view.letter} rules={rules} onOpen={(letter) => show({ kind: "one", round: openRound, letter })} />}
-          <div ref={setStage} data-slot="mockup-stage" className={cx("relative min-h-0 flex-1 overflow-hidden", grabbing ? "cursor-grabbing" : space && "cursor-grab")} onPointerDownCapture={startPan}>
-            <div data-slot="mockup-canvas" className={cx("mockup-canvas flex size-full", view.kind === "gallery" ? "flex-col-reverse" : "px-12 py-8")} data-pan-x={camera.x} data-pan-y={camera.y} data-scale={camera.s}>
-              {view.kind === "gallery" ? (
-                <Gallery rounds={rounds} rules={rules} annotate={mode === "annotate"} onOpen={(round, letter) => show({ kind: "one", round, letter })} />
-              ) : (
-                shown && (
-                  // The round's other live pages stay loaded and laid out, unseen, so a switch shows one already drawn at its size, with no blank between.
+      {view.kind === "review" && mockup.review && <ReviewView owner={owner} lead={mockup.lead === owner} worker={mockup.worker ?? ""} review={mockup.review} active={active} />}
+      {/* Both views keep their pictures and frames; switching only changes which is visible [mockup-rebuild D100]. */}
+      <div className={cx("relative min-h-0 flex-1", view.kind === "review" && "hidden")}>
+        <div className={cx("absolute inset-0 flex", view.kind !== "gallery" && "invisible")} inert={view.kind !== "gallery"} aria-hidden={view.kind !== "gallery"}>
+          <div ref={view.kind === "gallery" ? setStage : undefined} data-slot="mockup-stage" className={cx("relative min-h-0 flex-1 overflow-hidden", grabbing ? "cursor-grabbing" : space && "cursor-grab")} onPointerDownCapture={startPan}>
+            <div data-slot="mockup-canvas" className="mockup-canvas flex size-full flex-col-reverse" data-pan-x={view.kind === "gallery" ? camera.x : 0} data-pan-y={view.kind === "gallery" ? camera.y : 0} data-scale={view.kind === "gallery" ? camera.s : 1}>
+              <Gallery rounds={rounds} rules={rules} annotate={mode === "annotate"} onOpen={(round, letter) => show({ kind: "one", round, letter })} />
+            </div>
+          </div>
+        </div>
+        <div className={cx("absolute inset-0 flex", view.kind !== "one" && "invisible")} inert={view.kind !== "one"} aria-hidden={view.kind !== "one"}>
+          <Thumbs round={openRound} variants={rounds[openRound]?.variants ?? []} open={individual.letter} rules={rules} onOpen={(letter) => show({ kind: "one", round: openRound, letter })} />
+          <div ref={view.kind === "one" ? setStage : undefined} data-slot="mockup-stage" className={cx("relative min-h-0 flex-1 overflow-hidden", grabbing ? "cursor-grabbing" : space && "cursor-grab")} onPointerDownCapture={startPan}>
+            <div data-slot="mockup-canvas" className="mockup-canvas flex size-full px-12 py-8" data-pan-x={view.kind === "one" ? camera.x : 0} data-pan-y={view.kind === "one" ? camera.y : 0} data-scale={view.kind === "one" ? camera.s : 1}>
+              {shown && (
                   <div className="relative min-w-0 flex-1">
                     {(rounds[openRound]?.variants ?? []).map((v) => {
                       const one = v.letter === shown.letter ? shown : !ended && !v.dismissed && v.url && drawn(v) ? v : null;
@@ -363,11 +370,12 @@ export function MockupView({
                             stopped={isStopped}
                             fixing={drawingNow(mockup, mockup.rounds[openRound])}
                             load={loads[one.letter]}
-                            zoom={zoom}
-                            page={(key, url, zoom) => page(key, url, zoom, isOpen && real ? 0 : openRound + 1)}
+                            zoom={view.kind === "one" ? zoom : "fit"}
+                            page={(key, url, zoom) => page(key, url, zoom, isOpen && real ? 0 : openRound + 1, view.kind === "one" && isOpen)}
                             notes={rules.pins(openRound)}
                             pointing={isOpen && mode === "annotate" && takesOpen}
                             cover={mode !== "try"}
+                            visible={view.kind === "one" && isOpen}
                             onNotes={isOpen && takesOpen ? changePins : undefined}
                             onAsk={rules.asks(openRound) && rules.onAsk ? () => rules.onAsk?.(openRound, one.letter) : undefined}
                             onAgain={rules.asks(openRound) ? () => actions.again(one.letter, openRound + 1) : undefined}
@@ -377,12 +385,11 @@ export function MockupView({
                       );
                     })}
                   </div>
-                )
               )}
             </div>
           </div>
         </div>
-      )}
+      </div>
       {/* Review is the reviewer's real screen: notes are B's [mockup-rebuild D49]. */}
       {view.kind !== "review" && (
         <Bar
