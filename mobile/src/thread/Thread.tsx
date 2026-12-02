@@ -19,6 +19,7 @@ import { useReduceTransparency } from "../sheets/Sheet";
 import { Sheets } from "../sheets/Sheets";
 import type { Paired } from "../mac/Drawer";
 import { useStanding } from "../macs/Macs";
+import { toldOffline } from "../compose/Live";
 import type { Mac } from "../../modules/link";
 import { color, space, text } from "../theme";
 import { type Line, lineMaker, withSetup, workKey } from "../../../app/shared/lines";
@@ -64,6 +65,7 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
   const link = paired.status[pk] ?? "cancelled";
   const down = status !== "missing" && status !== "error" && link !== "connecting" && link !== "connected" ? paired.macs.find((each) => each.pk === pk) : undefined;
   const problem = status === "missing" ? `This session is no longer on your computer.` : status === "error" ? "Couldn't open this session." : down ? line(link, down) : status === "loading" && session ? CONNECTION_WORDS.connecting : null;
+  useEffect(() => (problem ? (toldOffline.set(id), () => toldOffline.set(null)) : undefined), [problem, id]);
   const again = status === "error" ? <DialogButton title="Try again" variant="soft" onPress={() => openThread(id, pk)} /> : down ? <DialogButton title="Try again" variant="soft" onPress={() => onConnect(down)} /> : null;
   // Still opening, the composer and the ⋯ sheets are there already: what's typed waits for the computer [D98].
   return (

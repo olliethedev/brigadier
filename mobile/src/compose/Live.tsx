@@ -8,6 +8,7 @@ import { onHand } from "../../../app/shared/workers";
 import { ChevronRight, ExclamationMarkCircle, Info, Warning, X } from "../../../app/ui/src/icons";
 import { TeamGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { thread } from "../mac/mac";
+import { store } from "../../../app/shared/store";
 import { sheet } from "../sheets/open";
 import { color, space, touch } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
@@ -70,6 +71,9 @@ const ICONS = {
 };
 type Notice = { id: string; level: keyof typeof ICONS; text: string };
 
+/** The session whose page already says why its computer isn't live (Can't reach…, doesn't know this iPhone…): its strip doesn't too [D180]. */
+export const toldOffline = store<string | null>(null);
+
 /**
  * The session's notices the phone can tell, as the desktop's: its link to the computer coming back, and a setup that
  * didn't finish. The rest of the desktop's have their own place here (a load that failed, in the thread's place; a
@@ -78,10 +82,11 @@ type Notice = { id: string; level: keyof typeof ICONS; text: string };
 export function useNotices(id: string, connected: boolean): (Notice & { dismiss: () => void })[] {
   const session = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? thread.get()?.session : null));
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  const told = useSyncExternalStore(toldOffline.subscribe, toldOffline.get) === id;
   const failed = session?.setup?.steps.find((step) => step.state === "failed");
   const notices: Notice[] = [];
   if (failed) notices.push({ id: "setup", level: "warning", text: `Setup didn’t finish: ${STEP[failed.kind]} failed. Its step above says why.` });
-  if (!connected) notices.push({ id: "offline", level: "info", text: "Reconnecting to your computer…" });
+  if (!connected && !told) notices.push({ id: "offline", level: "info", text: "Reconnecting to your computer…" });
   return notices.filter((notice) => !gone.has(notice.id)).map((notice) => ({ ...notice, dismiss: () => setGone(new Set(gone).add(notice.id)) }));
 }
 
