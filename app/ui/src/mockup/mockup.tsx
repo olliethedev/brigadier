@@ -10,7 +10,8 @@ import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { Segmented } from "../components/segmented";
 import { ConfirmDialog } from "../components/confirm-dialog";
-import { ArrowRotateCw, CheckCircle } from "../icons";
+import { ArrowRotateCw, Check, CheckCircle } from "../icons";
+import { Grid, ImageSquare } from "../icons/tab";
 import { matches } from "../shortcuts";
 import { type PageOf, VariantColumn, type Zoom } from "./frame";
 import { drawingNow, drawn, type Load, type Mockup, ready as allIn, statusOf, stopped, type Variant } from "../../../shared/mockup";
@@ -293,12 +294,12 @@ export function MockupView({
           label="View"
           value={view.kind}
           options={[
-            { value: "gallery", label: VIEWS.gallery },
-            { value: "one", label: VIEWS.one },
+            { value: "gallery", label: <span className="flex items-center gap-1.5"><Grid className="size-icon-xs" />{VIEWS.gallery}</span> },
+            { value: "one", label: <span className="flex items-center gap-1.5"><ImageSquare className="size-icon-xs" />{VIEWS.one}</span> },
             ...(mockup.review ? [{ value: "review" as const, label: <span className="flex items-center gap-1.5"><ReviewTabIcon review={mockup.review} />{VIEWS.review}</span> }] : []),
           ]}
           onChange={(kind) => show(kind === "one" ? single() : { kind })}
-          className="shrink-0 rounded-control bg-popover p-0.5 shadow-mockup-control"
+          className="shrink-0 rounded-capsule bg-popover p-0.5 shadow-mockup-control"
         />
         <span role="status" className="min-w-0 truncate text-sm text-muted-foreground">{where}</span>
         <span className="flex-1" />
@@ -322,6 +323,7 @@ export function MockupView({
         )}
         {open && canPick && (
           <Button size="xs" onClick={() => setConfirm({ letter: open.letter, round: openRound })}>
+            <Check />
             Use {open.letter}
           </Button>
         )}

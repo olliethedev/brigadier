@@ -90,7 +90,7 @@ export function Bar({
   const toggles = modes.map((each) => {
     const { label, icon: Icon } = MODES[each];
     return (
-      <Button key={each} variant={mode === each ? "default" : "ghost"} size="xs" aria-pressed={mode === each} onClick={() => onMode(mode === each ? null : each)}>
+      <Button key={each} variant={mode === each ? "soft" : "ghost"} size="xs" aria-pressed={mode === each} className={mode === each ? undefined : "text-muted-foreground"} onClick={() => onMode(mode === each ? null : each)}>
         <Icon />
         {label}
       </Button>
@@ -113,7 +113,7 @@ export function Bar({
         ) : (
           <span className="px-2 text-xs text-muted-foreground">Its worker was stopped</span>
         )}
-        <TooltipIconButton tooltip="Discard these notes…" size="icon-sm" disabled={send === "sending"} onClick={onDiscard}>
+        <TooltipIconButton tooltip="Discard these notes…" size="icon-round" disabled={send === "sending"} onClick={onDiscard}>
           <X />
         </TooltipIconButton>
       </>
@@ -126,8 +126,8 @@ export function Bar({
       {edge &&
         createPortal(
           <div className="mockup-over pointer-events-none fixed z-1 flex items-center justify-center" data-left={edge.left} data-top={edge.top} data-width={edge.width} data-height={edge.height}>
-            <div data-slot="mockup-bar" data-above-page data-dx={moved.x} data-dy={moved.y} className="mockup-moved pointer-events-auto relative flex items-center gap-0.5 rounded-xl bg-popover p-1 text-sm shadow-mockup-control">
-              <span aria-hidden className="flex h-6 cursor-grab touch-none items-center px-1.5 text-faint-foreground active:cursor-grabbing" onPointerDown={grab} onPointerMove={pull} onPointerUp={() => (drag.current = null)}>
+            <div data-slot="mockup-bar" data-above-page data-dx={moved.x} data-dy={moved.y} className="mockup-moved pointer-events-auto relative flex items-center gap-0.5 rounded-capsule bg-popover p-1 text-sm shadow-mockup-control">
+              <span aria-hidden className="flex h-6 cursor-grab touch-none items-center ps-2 pe-1 text-faint-foreground active:cursor-grabbing" onPointerDown={grab} onPointerMove={pull} onPointerUp={() => (drag.current = null)}>
                 <DragDots className="h-3" />
               </span>
               {toggles}
