@@ -1,7 +1,7 @@
 // Sessions started and forked, images, mockups, Overnight and messages to other sessions, after the desktop's
 // components/thread/{started,forked-from,image}.tsx, session/{side,fork}.tsx, mockup/{live,row}.tsx,
 // sessions/overnight-row.tsx and peers/{live,rows}.tsx.
-import { type ReactNode, useSyncExternalStore } from "react";
+import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { exchangeWords, HOPS_STOPPED, peerExchange, peerOf, RATE_STOPPED, sessionSendWords, UNSURE } from "../../../../app/shared/peers";
 import { plainText } from "../../../../app/shared/draft";
@@ -252,15 +252,37 @@ function Morning({ item }: { item: Report }) {
 
 type Peer = Extract<Item, { kind: "peer" }>;
 
+/** A message a chain's 9th hop or the rate limit held [D2034]: only the user lets it through, Send anyway. */
+function HopStop({ item }: { item: Peer }) {
+  const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
+  const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
+  const send = () => {
+    if (!owner) return;
+    setState({ busy: true });
+    void forMac().run(["peers", owner, "send", item.mid]).then((reply) => setState(reply.ok ? { busy: true } : { busy: false, error: String(reply.message ?? reply.error) }));
+  };
+  return (
+    <View>
+      <Line>
+        <Glyph><RowIcon icon={Chat} /></Glyph>
+        <Text style={[s.row, s.shrink]} numberOfLines={1}>{item.why === "rate" ? RATE_STOPPED : HOPS_STOPPED}</Text>
+        <Pressable accessibilityRole="button" disabled={state.busy || !owner} hitSlop={6} onPress={send}>
+          <Text style={[s.row, { color: state.busy ? color.placeholder : color.link }]}>Send anyway</Text>
+        </Pressable>
+      </Line>
+      <ErrorLine error={state.error} />
+    </View>
+  );
+}
+
 /**
  * A message this session's agent sent another [D2034, D3014]: "Messaged Docs: …", or with a wait "Sent message to
- * Docs, waited for its reply", opening to the whole message. Send anyway, and opening a session by its name, are the Mac's.
+ * Docs, waited for its reply", opening to the whole message; one the hop or rate limit held, with Send anyway. Opening a
+ * session by its name is the Mac's.
  */
 export function PeerRow({ item }: { item: Peer }) {
   const to = peerOf(item.to, useRows());
-  if (item.state === "stopped") {
-    return <Line><Glyph><RowIcon icon={Chat} /></Glyph><Text style={[s.row, s.shrink]} numberOfLines={1}>{item.why === "rate" ? RATE_STOPPED : HOPS_STOPPED}</Text></Line>;
-  }
+  if (item.state === "stopped") return <HopStop item={item} />;
   let head: ReactNode;
   let why: string | undefined;
   if (!item.wait || item.state === "refused") {
