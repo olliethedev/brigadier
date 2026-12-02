@@ -2,7 +2,7 @@
 // (sidebar/foot.tsx UsageMenu, KeepAwakeMenu) [phone-polish D38, D53, D120, D135]: Usage the tightest limit of the
 // accounts in use with a bar and when it resets, tinted from 80%; Keep awake how it stands, its switch Off or While
 // agents work, a tap choosing when. That computer's kept values show on the tap's frame; live ones fill in place.
-import { choose as chooseOption } from "../ask";
+import { pick } from "../ask";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
 import { Switch } from "../kit";
@@ -72,7 +72,7 @@ export function Foot({ pk, open, away }: { pk: string; open: boolean; away: (go:
       if (next) (keep(pk, "settings", next), saved.set(next));
     });
   const choose = () =>
-    chooseOption("Keep awake", [...KEEP_AWAKE.map((each) => each.label), "More in Settings"], { message: option?.hint, selected: KEEP_AWAKE.findIndex((each) => each.value === mode) }).then((index) => {
+    pick({ title: "Keep awake", options: [...KEEP_AWAKE.map((each) => each.label), "More in Settings"], note: option?.hint, selected: KEEP_AWAKE.findIndex((each) => each.value === mode) }).then((index) => {
       if (index === null) return;
       if (index === KEEP_AWAKE.length) return away(() => settingsAsk.set({ at: { page: "general" } }));
       const picked = KEEP_AWAKE[index];
