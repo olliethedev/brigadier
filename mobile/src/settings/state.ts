@@ -14,10 +14,17 @@ export { readOrder };
 /** Queue or Steer, the Mac's Follow-up behaviour (Settings › General), as its composer reads it [D188]. */
 export const followUp = store<FollowUp>("queue");
 
-/** The Mac answers it with Settings and accounts off too, that one setting alone (remote/bridge.rs). */
+/** Refresh the thread's settings too; with Settings power off the Mac answers only Queue or Steer. */
 export const loadFollowUp = (run: Runner) => {
-  const current = readOrder(macNow(), "follow-up");
-  return run(["settings"]).then((reply) => current() && reply.follow_up && followUp.set(reply.follow_up === "steer" ? "steer" : "queue"));
+  const pk = macNow();
+  const current = readOrder(pk, "follow-up");
+  const keep = keepSettings(pk);
+  settings.set(keptOf(pk));
+  return run(["settings"]).then((reply) => {
+    if (!current()) return;
+    if (reply.follow_up) followUp.set(reply.follow_up === "steer" ? "steer" : "queue");
+    if (reply.message_layout === "bubbles" || reply.message_layout === "stacked") keep(reply);
+  });
 };
 
 /** Each computer's settings as it last gave them, on the device, so its pages open on them while it's asked again [D87, D98]. */

@@ -16,6 +16,7 @@ import { forMac, newId } from "../../compose/state";
 import { lists, thread } from "../../mac/mac";
 import { ReplyImages } from "../../powers/View";
 import { sheet } from "../../sheets/open";
+import { settings } from "../../settings/state";
 import { color, radius, space, spacing, text } from "../../theme";
 import { AttachmentSheet } from "../Attachment";
 import { ThreadImage } from "../Image";
@@ -62,12 +63,13 @@ function UserActions({ item }: { item: Message }) {
 
 /** A message's files, over its bubble, as the desktop's SentAttachments: images as squares, others as cards. */
 function Files({ files }: { files: readonly SentFile[] }) {
+  const stacked = useSyncExternalStore(settings.subscribe, () => settings.get()?.message_layout === "stacked");
   const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
   const [open, setOpen] = useState<SentFile | null>(null);
   // The viewer goes between the message's images, as the desktop's gallery.
   const set = files.filter((file) => file.mime.startsWith("image/")).map((file) => ({ attachment: file.id, mime: file.mime, label: file.name }));
   return (
-    <View style={st.files} accessibilityLabel="Attachments">
+    <View style={[st.files, stacked && { justifyContent: "flex-start", alignSelf: "stretch" }]} accessibilityLabel="Attachments">
       {open && owner ? <AttachmentSheet owner={owner} file={open} onClose={() => setOpen(null)} /> : null}
       {files.map((file) => {
         if (file.mime.startsWith("image/")) {
@@ -90,16 +92,17 @@ function Files({ files }: { files: readonly SentFile[] }) {
  * folding past 20 lines with Show more.
  */
 function Bubble({ keep, text: words, time, files, actions }: { keep: string; text: string; time?: number; files?: ReactNode; /** After its time: Copy, Edit. */ actions?: ReactNode }) {
+  const stacked = useSyncExternalStore(settings.subscribe, () => settings.get()?.message_layout === "stacked");
   const [more, setMore] = useKept(`${keep}:more`);
   const lines = words.split("\n");
   const folds = lines.length > FOLD_LINES;
   return (
-    <View style={st.user}>
-      <View style={st.column}>
+    <View style={[st.user, stacked && st.stacked]}>
+      <View style={[st.column, stacked && st.stacked]}>
         {files}
         {/* A message of only files (a paste, an image) has no bubble under them. */}
         {(words.trim() !== "" || !files) && (
-          <View style={st.bubble}>
+          <View style={[st.bubble, stacked && { alignSelf: "stretch" }]}>
             {/* A fold cut through a fence leaves it open, so it offers no Copy of half its code (as a reply still streaming). */}
             <Markdown bubble keep={keep} streaming={folds && !more} text={folds && !more ? lines.slice(0, FOLD_LINES).join("\n") : words} />
             {folds && (
@@ -209,6 +212,7 @@ export function ThoughtRow({ item }: { item: Extract<Item, { kind: "reasoning" }
 const st = StyleSheet.create({
   user: { alignItems: "flex-end", gap: space(1) },
   column: { maxWidth: "70%", alignItems: "flex-end", gap: space(1) },
+  stacked: { width: "100%", maxWidth: "100%", alignItems: "flex-start" },
   bubble: { maxWidth: "100%", borderRadius: 20, backgroundColor: color.bubble, paddingHorizontal: space(4), paddingVertical: space(2.5) },
   files: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "flex-end", gap: space(2) },
   image: { width: spacing.attachmentSent, height: spacing.attachmentSent, overflow: "hidden", borderRadius: radius.surface, backgroundColor: color.muted },
