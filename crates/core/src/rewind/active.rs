@@ -66,9 +66,9 @@ impl Active {
                 self.dropped.push(cid.into());
             }
         }
-        let ran = matches!(
+        let history = matches!(
             item["event"].as_str(),
-            Some("overnight" | "kept" | "summary")
+            Some("overnight" | "kept" | "summary" | "mockup" | "hold" | "left" | "worker")
         );
         // One noted after the rewind, as a night's deferred decision is, still names its turn, or
         // stands where it was made: after a dropped message, before its rewind [§8].
@@ -76,13 +76,13 @@ impl Active {
         let made = crate::archive::place(item, &seq.to_string()).1;
         let gone = turn.is_some_and(|t| self.dropped.iter().any(|d| d == t))
             || self.spans.iter().any(|(a, b)| (*a..*b).contains(&made));
-        if ran && gone {
+        if history && gone {
             return false;
         }
-        // A night's lines, the kept list's ops and a summary go with the turns they ran in; what else is noted
-        // happened all the same [D87].
+        // Work history and questions go with the rewound span, including between-turn mockup
+        // notes without a turn id. Process and configuration notes still stand [D87, D105].
         seq > self.until
-            || !ran
+            || !history
                 && matches!(
                     kind,
                     "spawned" | "exited" | "stopped" | "note" | "resume_id"
