@@ -20,15 +20,14 @@ import { ChevronRight, Commit, Cursor, Dock, Globe, Key, Pencil, PencilSquare, S
 import { type IconType, RowIcon } from "./rows/parts";
 
 /**
- * A waiting card's surface in the composer's place: the system's liquid glass, as the + sheet's and the bar's [D103],
- * tinted dark (the page's colour at 60%) so its words read over a busy thread; opaque in the composer's colour where
- * there's no liquid glass or with Reduce Transparency [D4 D133]. Short of room, its words scroll inside it.
+ * A waiting card's surface in the composer's place: the system's plain liquid glass, no tint, as the + sheet's and
+ * the bar's [D103 D141]; opaque in the composer's colour where there's no liquid glass or with Reduce Transparency [D4 D133]. Short of room, its words scroll inside it.
  */
 export function CardSurface({ style, children }: { style?: StyleProp<ViewStyle>; children: ReactNode }) {
   const flat = useReduceTransparency() || !glass;
   const inside = <ScrollView alwaysBounceVertical={false} keyboardShouldPersistTaps="handled">{children}</ScrollView>;
   if (flat) return <View style={[style, st.surface, { backgroundColor: color.composer }]}>{inside}</View>;
-  return <GlassView style={[style, st.surface]} glassEffectStyle="regular" tintColor={color.dialogBackdrop}>{inside}</GlassView>;
+  return <GlassView style={[style, st.surface]} glassEffectStyle="regular">{inside}</GlassView>;
 }
 
 /** A worker's approval on its parent's card: the worker answers it. */
