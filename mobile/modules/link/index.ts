@@ -1,4 +1,5 @@
 import { NativeModule, requireNativeModule } from "expo-modules-core";
+import type { Via } from "../../../app/shared/away";
 
 /** A pass to a Mac's room on its relay (relay-wire "A phone's socket"): `key` and `sig` base64url, `until` unix s. */
 export type Pass = { url: string; key: string; until: number; sig: string };
@@ -7,8 +8,8 @@ export type Mac = { pk: string; name: string; device: string; addresses: string[
 /** A Mac offering itself on this network: its Bonjour service name, its key, and "1" while it shows an offer. */
 export type Found = { name: string; pk: string; open: "0" | "1" };
 
-/** How a stream reaches its Mac [D11]. */
-export type Via = "wifi" | "tailscale" | "relay";
+/** How a stream reaches its Mac [D11, D71]. */
+export type { Via };
 
 /** Events carry their stream's number and its computer's key, so a superseded stream's are dropped. Each paired computer has its own stream. */
 /** `path`: the network changed (Wi-Fi joined or left). */
@@ -19,6 +20,8 @@ declare class Link extends NativeModule<{ data: (e: { b: string; n: number; mac:
   build: string;
   /** Face ID (or the passcode if Face ID is unavailable), asked once when pairing; false when cancelled. */
   unlock(reason: string): Promise<boolean>;
+  /** Direct (D71): a fresh local port and this phone's public addresses from it ("ip:port", IPv6 bracketed). */
+  gather(): Promise<{ port: number; cands: string[] }>;
   /** `denied` when this phone may not use the local network. */
   browse(ms: number): Promise<{ found: Found[]; denied: boolean }>;
   /**

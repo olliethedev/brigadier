@@ -205,6 +205,20 @@ function make(pk: string) {
       setWay(pk, { via: r.via ?? null });
       return r.via ?? null;
     },
+    /**
+     * Direct's targets to this computer [D71]: this phone's public addresses go to it (`direct`), and its answer's
+     * candidates come back as `quic:<port>:<ticket>:<pin>@<ip:port>`, dialled from the port they were learned on. None
+     * while the stream is held, the relay is off on the computer, or either side has no public address.
+     */
+    async directTargets(): Promise<string[]> {
+      if (!live || holds > 0) return [];
+      const { port, cands } = await Link.gather();
+      if (!cands.length || !live) return [];
+      const a = await new Promise<Frame>((done) => void request({ op: "direct", cands }, done));
+      const hex = (v: unknown) => typeof v === "string" && /^[0-9a-f]+$/.test(v);
+      if (a.ok !== true || !hex(a.ticket) || !hex(a.pin) || !Array.isArray(a.cands)) return [];
+      return (a.cands as unknown[]).filter((c): c is string => typeof c === "string" && !c.includes("@")).map((c) => `quic:${port}:${a.ticket}:${a.pin}@${c}`);
+    },
     close,
     /** A frame with no reply id (pairing's `sig`; the computer ignores the id the client adds). */
     send: (frame: object) => wire.send(frame),

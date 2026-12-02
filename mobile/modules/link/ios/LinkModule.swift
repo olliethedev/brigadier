@@ -44,6 +44,12 @@ public class LinkModule: Module {
 
         AsyncFunction("browse") { (ms: Int) in await Channel.browse(ms) }
 
+        // Direct (D71): a fresh local port and this phone's public addresses from it, for one computer's `direct` ask.
+        AsyncFunction("gather") { () -> [String: Any] in
+            let (port, cands) = await Direct.gather()
+            return ["port": Int(port), "cands": cands]
+        }
+
         // mode "qr" (secret: the QR's `s`), "code" (secret: the normalised code) or "device" (the saved psk). Returns
         // `check`, the 6 digits, and `stream`, or `error`: "unreachable", "refused" (a Mac answered, but not with this
         // psk, or the relay refused it), "closed" (`close` or another `connect` came first), with `seen` when the relay

@@ -164,7 +164,10 @@ export default function App() {
       const kept = saved.find((m) => m.pk === mac.pk) ?? mac;
       const local = [...found.filter((f) => f.pk === mac.pk).map((f) => `bonjour:${f.name}`), ...kept.addresses.filter((a) => !tailnet(a))];
       const link = linkOf(mac.pk);
-      if (!(await link.upgrade(via === "relay" ? [...local, ...kept.addresses.filter(tailnet)] : local))) return;
+      // Wi-Fi, then Tailscale, then Direct before the relay: Direct is asked for only from the relay [D71, D82].
+      const moved = (await link.upgrade(via === "relay" ? [...local, ...kept.addresses.filter(tailnet)] : local)) ??
+        (via === "relay" ? await link.upgrade(await link.directTargets()) : null);
+      if (!moved) return;
       // Only this stream is ours to close or start on: a sign-in the user starts meanwhile replaces it.
       const n = link.streamNow();
       stop(mac.pk);

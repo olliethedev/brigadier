@@ -1,6 +1,7 @@
 // The site preview's connections over the link [D5, D9, D12, D16]: each one the web view opens through the native
 // proxy (modules/site) goes to the computer as `tcp_*` frames, where the daemon reaches the session's port on loopback
 // (crates/daemon/src/remote/site.rs); what the site sends comes back as `{tcp, n, z|d}` and is acked once handed over.
+import type { Via } from "../../../app/shared/away";
 import type { Frame } from "../../../app/shared/client";
 import Site from "../../modules/site";
 import { onClosed, onMoved, request, send } from "../link";
@@ -47,12 +48,13 @@ export function onTcp(frame: Frame) {
 }
 
 /** How this phone reaches the computer, and the relay's month, as the daemon tells it on opening. */
-export type Way = { via: "wifi" | "tailscale" | "relay"; usage?: { used: number; ceiling: number } | null };
+export type Way = { via: Via; usage?: { used: number; ceiling: number } | null };
 
 const MB = 1_000_000;
 export function wayWords(way: Way) {
   if (way.via === "wifi") return "Wi-Fi · uses no relay data";
   if (way.via === "tailscale") return "Tailscale · uses no relay data";
+  if (way.via === "direct") return "Direct · uses no relay data";
   const usage = way.usage;
   return usage?.ceiling ? `Relay · ${Math.round(usage.used / MB)} of ${Math.round(usage.ceiling / MB)} MB used this month` : "Relay";
 }

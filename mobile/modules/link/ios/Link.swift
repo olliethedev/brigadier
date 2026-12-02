@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import Network
 
-/// One encrypted stream to a Mac: TCP, each Noise message behind a 2-byte big-endian length, or the relay's WebSocket,
+/// One encrypted stream to a Mac: TCP or Direct's QUIC stream (`Direct`), each Noise message behind a 2-byte big-endian length, or the relay's WebSocket,
 /// one binary message per Noise message (relay-wire). Above the handshake it carries plain bytes both ways; the frames
 /// inside them are the shared client's (app/shared/client.ts).
 final class Channel {
@@ -17,18 +17,20 @@ final class Channel {
     let relayed: Bool
     /// Where this stream reached the Mac, as "ip:port", for signing in again when Bonjour can't find it.
     let address: String?
-    /// How it reaches the Mac: "relay", "tailscale" (a tailnet address) or "wifi" (any other direct one).
-    var via: String { relayed ? "relay" : address.map(Self.isTailnet) == true ? "tailscale" : "wifi" }
+    /// Whether it is Direct's QUIC (D71).
+    let direct: Bool
+    /// How it reaches the Mac: "relay", "direct", "tailscale" (a tailnet address) or "wifi" (any other one).
+    var via: String { relayed ? "relay" : direct ? "direct" : address.map(Self.isTailnet) == true ? "tailscale" : "wifi" }
     private let conn: NWConnection
     private let queue: DispatchQueue
     var onData: ((Data) -> Void)?
     /// With the relay's pause, until when (unix s; 0 with no date), when that is why the stream ended.
     var onClosed: ((Int?) -> Void)?
 
-    private init(_ conn: NWConnection, _ queue: DispatchQueue, _ noise: BrigadierNoise, _ mac: [UInt8], relayed: Bool) {
-        (self.conn, self.queue, self.noise, self.mac, self.relayed) = (conn, queue, noise, mac, relayed)
-        // The relay's own address is no way to the Mac.
-        if !relayed, case let .hostPort(host, port) = conn.currentPath?.remoteEndpoint {
+    private init(_ conn: NWConnection, _ queue: DispatchQueue, _ noise: BrigadierNoise, _ mac: [UInt8], relayed: Bool, direct: Bool) {
+        (self.conn, self.queue, self.noise, self.mac, self.relayed, self.direct) = (conn, queue, noise, mac, relayed, direct)
+        // The relay's own address is no way to the Mac, nor a punched one, good only for its ticket.
+        if !relayed, !direct, case let .hostPort(host, port) = conn.currentPath?.remoteEndpoint {
             address = "\(host):\(port)"
         } else {
             address = nil
@@ -72,7 +74,7 @@ final class Channel {
                 put(conn, relayed, try noise.start(payload))
                 _ = try noise.finish(try await message(conn, relayed))
                 deadline.cancel()
-                return Channel(conn, queue, noise, mac, relayed: relayed)
+                return Channel(conn, queue, noise, mac, relayed: relayed, direct: target.hasPrefix("quic:"))
             } catch {
                 deadline.cancel()
                 conn.cancel()
@@ -158,6 +160,7 @@ final class Channel {
     }
 
     private static func connection(_ target: String) -> NWConnection? {
+        if target.hasPrefix("quic:") { return Direct.connection(target) }
         guard isRelay(target) else { return endpoint(target).map { NWConnection(to: $0, using: .tcp) } }
         guard let url = URL(string: target) else { return nil }
         // TLS is Apple's own here too (D74); plain ws:// is only the local relay's.

@@ -2,6 +2,9 @@
 import { macWord, thisMac } from "./files";
 
 /** The relay's last `usage` for this computer: bytes this month (UTC), its ceiling (0: none), when the month ends (unix s), why phones are paused. */
+/** How a phone reaches a computer now: the order it tries them in, the relay last [D11, D71]. */
+export type Via = "wifi" | "tailscale" | "direct" | "relay";
+
 export type Usage = { month: string; used: number; ceiling: number; until: number; paused: "ceiling" | "budget" | null };
 
 const day = new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", timeZone: "UTC" });
@@ -87,8 +90,9 @@ export const REACH_WORDS = {
   tailscaleLine: "Your own private network, no limit. Used before the relay when your phone is on it too.",
   tailnetAt: (address: string) => `On your tailnet as ${address}. Used before the relay when your phone is on it too.`,
   // How a phone is connected now, on its tile and on the phone [D11].
-  routeNames: { wifi: "Wi-Fi", tailscale: "Tailscale", relay: "Brigadier relay" },
-  via: (route: "wifi" | "tailscale" | "relay") => `Connected ${route === "wifi" ? "on Wi-Fi" : route === "tailscale" ? "through Tailscale" : "through Brigadier relay"}`,
+  routeNames: { wifi: "Wi-Fi", tailscale: "Tailscale", direct: "Direct", relay: "Brigadier relay" } satisfies Record<Via, string>,
+  via: (route: Via) =>
+    `Connected ${route === "wifi" ? "on Wi-Fi" : route === "tailscale" ? "through Tailscale" : route === "direct" ? "directly" : "through Brigadier relay"}`,
   // After the first pairing, the relay is offered, not turned on [D18].
   awayAsk: "Use it away from home too?",
   awayAskLine: "At home your phone always uses Wi-Fi. Away, it goes through Brigadier's free relay (150 MB a month).",
