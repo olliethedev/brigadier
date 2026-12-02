@@ -79,7 +79,7 @@ export const isWide = (part: Draft["parts"][number]) => typeof part !== "string"
  * at its top; each chip in its kind's colour. A command shows without its `!`, in mono after the Terminal icon;
  * Backspace in an empty one leaves the mode, as deleting the `!` would.
  */
-export function Field({ words, chips, shell, placeholder, night, compact, dim, onChange, onCursor, onFocus }: { words: string; chips: readonly Named[]; shell: boolean; placeholder: string; night: boolean; compact?: boolean; /** Dictating: the words grey till the new ones are in. */ dim?: boolean; onChange: (next: string) => void; onCursor: (at: number) => void; onFocus?: (focused: boolean) => void }) {
+export function Field({ words, chips, shell, placeholder, night, compact, dim, caret, onChange, onCursor, onFocus }: { words: string; chips: readonly Named[]; shell: boolean; placeholder: string; night: boolean; compact?: boolean; /** Dictating: the words grey till the new ones are in. */ dim?: boolean; /** Where to put the caret after an insert, till the field says it's there. */ caret?: number; onChange: (next: string) => void; onCursor: (at: number) => void; onFocus?: (focused: boolean) => void }) {
   const { height } = useWindowDimensions();
   const [scrolled, setScrolled] = useState(false);
   const under = night && !shell ? color.surfaceUnder : color.composer;
@@ -99,6 +99,7 @@ export function Field({ words, chips, shell, placeholder, night, compact, dim, o
         placeholderTextColor={color.placeholder}
         onChangeText={(next) => onChange(shell ? `!${next}` : next)}
         onKeyPress={(event) => shell && words === "!" && event.nativeEvent.key === "Backspace" && onChange("")}
+        selection={caret === undefined ? undefined : { start: caret, end: caret }}
         onSelectionChange={(event) => onCursor(event.nativeEvent.selection.end)}
         onScroll={(event) => setScrolled(event.nativeEvent.contentOffset.y > 0)}
         accessibilityLabel={shell ? "Shell command input" : "Message"}

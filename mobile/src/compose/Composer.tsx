@@ -249,10 +249,13 @@ export function Composer({ id }: { id: string }) {
       act({ kind: "add", qid: pulled.qid, text: pulled.text, slot: pulled.slot }, ["restore"]);
     }
   };
+  // The caret moved to the end of what putAt put in, held till the field reports it there.
+  const [placed, setPlaced] = useState<number>();
   // The `/` or `@` the caret is just after, at a word's start, and what's typed after it.
   const lookAt = (at: number) => {
     // A command's field shows it without its `!`, and has no menus.
     cursor.current = at + (shell ? 1 : 0);
+    if (at === placed) setPlaced(undefined);
     if (shell) return setMenu(null);
     const hit = /(^|\s)([@/])([^\s@/]*)$/.exec(words$.current.slice(0, at));
     // A `/` menu opening asks for the commands again: Settings › Plugins may have changed since.
@@ -293,6 +296,7 @@ export function Composer({ id }: { id: string }) {
     if (chip) named$.current = [...named$.current, chip];
     words$.current = next;
     cursor.current = caret;
+    setPlaced(caret - (shell ? 1 : 0));
     setWords(words$.current);
     keep(partsNow());
   };
@@ -460,7 +464,7 @@ export function Composer({ id }: { id: string }) {
           <View style={compact ? st.line : undefined}>
             {compact ? plus : null}
             <View style={compact ? st.grow : undefined}>
-              <Field words={words} chips={named$.current} shell={shell} placeholder={placeholder} night={night.now !== null} compact={compact} dim={voice.up} onChange={typed} onCursor={lookAt} onFocus={setFocused} />
+              <Field words={words} chips={named$.current} shell={shell} placeholder={placeholder} night={night.now !== null} compact={compact} dim={voice.up} caret={placed} onChange={typed} onCursor={lookAt} onFocus={setFocused} />
             </View>
             {compact ? <>{mic}{send}{voice.row}</> : null}
           </View>

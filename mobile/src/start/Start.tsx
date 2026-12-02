@@ -132,6 +132,8 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   const words$ = useRef(words);
   // Where the caret last was, so dictated words go in there, as the session composer's [D163].
   const caret = useRef(words.length);
+  // The caret moved to the end of dictated words, held till the field reports it there.
+  const [placed, setPlaced] = useState<number>();
   // What the field holds beyond its words, kept through edits and sent with it (`--parts`): a draft's files and its
   // pasted or image chips. A mention reads as its words: the phone's start takes none of a file's.
   const [files, setFiles] = useState(() => filesOf(drafts.draftOf(key)));
@@ -320,6 +322,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   const dictated = (said: string) => {
     const { next, caret: after } = spliceAt(words$.current, Math.min(caret.current, words$.current.length), said);
     caret.current = after;
+    setPlaced(after);
     typed(next);
   };
   const voice = useMic({ run, onText: dictated, empty: blank, connected, onSend: choice && waits === undefined ? start : undefined, style: cs.waits });
@@ -396,7 +399,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
               })}
             </View>
           ) : null}
-          <TextInput style={[cs.input, { maxHeight: height * 0.25 }, voice.up && { opacity: opacity.disabled }]} multiline autoFocus value={words} onChangeText={typed} onSelectionChange={(event) => (caret.current = event.nativeEvent.selection.end)} placeholder={overnight ? "What should be done by morning?" : COMPOSER_WORDS.placeholder} placeholderTextColor={color.placeholder} accessibilityLabel="Message" />
+          <TextInput style={[cs.input, { maxHeight: height * 0.25 }, voice.up && { opacity: opacity.disabled }]} multiline autoFocus value={words} onChangeText={typed} selection={placed === undefined ? undefined : { start: placed, end: placed }} onSelectionChange={({ nativeEvent: { selection } }) => ((caret.current = selection.end), selection.end === placed && setPlaced(undefined))} placeholder={overnight ? "What should be done by morning?" : COMPOSER_WORDS.placeholder} placeholderTextColor={color.placeholder} accessibilityLabel="Message" />
           <View style={cs.footer}>
             <PlusButton onPress={() => setPlusOpen(true)} />
             {choice && (
