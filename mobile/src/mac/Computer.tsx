@@ -1,5 +1,6 @@
-// The drawer's computer cards, drawn as the pairing stills are [D105 D120]: the picked one large, with its own Usage
-// and Keep awake under it; the others a line each. ⋯ or a touch and hold offers Try again and Forget.
+// The drawer's computer cards, two to a row [D126 D132 V3]: art, name and route line; the picked one lit white, the one in
+// front with its Usage and Keep awake chips. ⋯ or a touch and hold offers Try again and Forget. Each part is its own
+// piece so another layout (V1 rows, V2 strip) only rearranges them.
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Button as UIButton, ContextMenu, Host, Image as UIImage, Menu, RNHostView } from "../menu";
@@ -7,68 +8,68 @@ import Svg, { Path, Rect } from "react-native-svg";
 import { DeskLabel } from "../desk";
 import { color } from "../theme";
 
+type Kind = "laptop" | "box" | "desktop" | "all";
 /** The computer's shape, from its name: a laptop, a Mac mini, or a desktop. */
 // shortcut: guessed from the name (the pairing has no model); upgrade when the Mac's hello says its model.
-const kindOf = (name: string) => (/macbook|laptop/i.test(name) ? "laptop" : /mini|studio/i.test(name) ? "box" : "desktop");
+const kindOf = (name: string): Kind => (/macbook|laptop/i.test(name) ? "laptop" : /mini|studio/i.test(name) ? "box" : "desktop");
 
-/** The computer as line-art, the pairing art's stroke; `size` its width. */
-export function ComputerArt({ name, size }: { name: string; size: number }) {
-  const kind = kindOf(name);
+/** The computer as line-art, the pairing art's stroke; `size` its width. All computers is screens stacked, back to front. */
+export function ComputerArt({ name, size, kind = kindOf(name), tint = color.foreground }: { name: string; size: number; kind?: Kind; tint?: string }) {
   return (
-    <Svg width={size} height={(size * 60) / 100} viewBox="0 0 100 60" fill="none" stroke={color.foreground} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round">
+    <Svg width={size} height={(size * 60) / 100} viewBox="0 0 100 60" fill="none" stroke={tint} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round">
       {kind === "laptop" && <><Rect x={14} y={4} width={72} height={46} rx={6} /><Path d="M2 55h96M10 55l3 4h74l3-4" /></>}
       {kind === "box" && <><Rect x={6} y={22} width={88} height={26} rx={8} /><Path d="M20 54h60" /><Path d="M80 35h.01" strokeWidth={4} stroke={color.success} /></>}
       {kind === "desktop" && <><Rect x={10} y={2} width={80} height={46} rx={5} /><Path d="M10 40h80M44 48l-3 9M56 48l3 9M36 57h28" /></>}
+      {kind === "all" && <><Path d="M32 10V7a5 5 0 0 1 5-5h54a5 5 0 0 1 5 5v34a5 5 0 0 1-5 5h-5" opacity={0.45} /><Path d="M20 18v-3a5 5 0 0 1 5-5h54a5 5 0 0 1 5 5v34a5 5 0 0 1-5 5h-3" opacity={0.7} /><Rect x={4} y={18} width={68} height={40} rx={6} /></>}
     </Svg>
   );
 }
 
-/** One computer: large when picked (`children` its tiles), else a line; a tap picks it or tries it again. */
-export function ComputerCard({ name, line, dot, big, on, again, onPress, onConnect, onForget, children }: { name: string; line: string; dot: string; big: boolean; on: boolean; again: boolean; onPress: () => void; onConnect: () => void; onForget: () => void; children?: ReactNode }) {
-  const actions = (
-    <>
-      {again ? <UIButton onPress={onConnect}><DeskLabel title="Try again" icon="Reload" /></UIButton> : null}
-      <UIButton role="destructive" onPress={onForget}><DeskLabel title="Forget this computer" icon="Trash" /></UIButton>
-    </>
-  );
-  const more = (
-    <Host matchContents style={c.more}>
-      <Menu label={<UIImage systemName="ellipsis" size={15} color={color.mutedForeground} />}>{actions}</Menu>
-    </Host>
-  );
-  const words = (
-    <View style={{ flex: 1, gap: 2 }}>
-      <Text style={big ? c.nameBig : c.name} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{name}</Text>
-      <View style={c.standing}>
-        <View style={[c.dot, { backgroundColor: dot }]} />
-        <Text style={c.line} numberOfLines={1}>{line}</Text>
-      </View>
+/** How it stands: a live dot and a short line (Wi-Fi, Relay, Offline · 2h ago). */
+export function RouteLine({ dot, line, lit }: { dot: string; line: string; lit?: boolean }) {
+  return (
+    <View style={c.standing}>
+      <View style={[c.dot, { backgroundColor: dot }]} />
+      <Text style={[c.line, lit && c.litLine]} numberOfLines={1}>{line}</Text>
     </View>
   );
+}
+
+/** A computer's card: a tap picks it (or tries it again); `chips` its Usage and Keep awake. All computers has no `onForget`, so no menu. */
+export function ComputerCard({ name, kind, line, label = line, dot, width, lit, again, onPress, onConnect, onForget, chips }: { name: string; kind?: Kind; line: string; label?: string; dot: string; width: number; lit: boolean; again: boolean; onPress: () => void; onConnect?: () => void; onForget?: () => void; chips?: ReactNode }) {
+  const tint = lit ? color.primaryFg : color.foreground;
+  const actions = onForget ? (
+    <>
+      {again && onConnect ? <UIButton onPress={onConnect}><DeskLabel title="Try again" icon="Reload" /></UIButton> : null}
+      <UIButton role="destructive" onPress={onForget}><DeskLabel title="Forget this computer" icon="Trash" /></UIButton>
+    </>
+  ) : null;
+  const route = <RouteLine dot={dot} line={line} lit={lit} />;
   const card = (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ selected: on }}
-      accessibilityLabel={`${name}, ${line}`}
+      accessibilityState={{ selected: lit }}
+      accessibilityLabel={`${name}, ${label}`}
       accessibilityHint={again ? "Try again" : undefined}
-      accessibilityActions={[{ name: "forget", label: "Forget this computer" }]}
+      accessibilityActions={onForget ? [{ name: "forget", label: "Forget this computer" }] : undefined}
       onAccessibilityAction={onForget}
       onPress={onPress}
-      style={({ pressed }) => [c.card, on && c.on, pressed && c.pressed, again && !big && c.off]}
+      style={({ pressed }) => [c.card, { width }, lit && c.lit, pressed && !lit && c.pressed, again && !lit && c.off]}
     >
-      {big ? (
-        <View style={{ gap: 14 }}>
-          <View style={c.top}><ComputerArt name={name} size={84} />{more}</View>
-          {words}
-          {children}
-        </View>
-      ) : (
-        <View style={c.row}><ComputerArt name={name} size={48} />{words}{more}</View>
-      )}
+      <View style={c.top}><ComputerArt name={name} kind={kind} size={42} tint={tint} />{chips ? route : null}</View>
+      {/* Wraps to two lines at large text sizes, then shortens. */}
+      <Text style={[c.name, lit && { color: tint }]} numberOfLines={2}>{name}</Text>
+      {chips ?? route}
+      {actions ? (
+        <Host matchContents style={c.more}>
+          <Menu label={<UIImage systemName="ellipsis" size={14} color={lit ? color.primaryFg : color.faintForeground} />}>{actions}</Menu>
+        </Host>
+      ) : null}
     </Pressable>
   );
+  if (!actions) return card;
   return (
-    <Host matchContents={{ vertical: true }}>
+    <Host matchContents={{ vertical: true }} style={{ width }}>
       <ContextMenu>
         <ContextMenu.Items>{actions}</ContextMenu.Items>
         <ContextMenu.Trigger>
@@ -79,36 +80,30 @@ export function ComputerCard({ name, line, dot, big, on, again, onPress, onConne
   );
 }
 
-/** A tile in the picked card: its icon and name, what it stands at, a line, and a bar for a share. */
-export function Tile({ icon, label, value, line, tint, share, onPress }: { icon: ReactNode; label: string; value: string; line?: string; tint?: string; share?: number; onPress: () => void }) {
+/** A small control on the lit card: an icon and what it stands at; the whole chip a tap. */
+export function Chip({ icon, label, value, tint, lit, onPress }: { icon: ReactNode; label: string; value: string; tint?: string; lit: boolean; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={[label, value, line].filter(Boolean).join(", ")} onPress={onPress} style={({ pressed }) => [c.tile, pressed && c.pressed]}>
-      <View style={c.tileHead}>{icon}<Text style={c.tileLabel} numberOfLines={1}>{label}</Text></View>
-      <Text style={[c.tileValue, tint ? { color: tint } : null]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
-      {share !== undefined ? <View style={c.bar}><View style={[c.barFill, { width: `${Math.min(100, share)}%` }, tint ? { backgroundColor: tint } : null]} /></View> : null}
-      {line ? <Text style={c.tileLine} numberOfLines={2}>{line}</Text> : null}
+    <Pressable accessibilityRole="button" accessibilityLabel={`${label}, ${value}`} hitSlop={{ top: 8, bottom: 8 }} onPress={onPress} style={({ pressed }) => [c.chip, lit ? c.chipLit : c.chipDark, pressed && { opacity: 0.6 }]}>
+      {icon}
+      <Text style={[c.chipText, { color: tint ?? (lit ? color.primaryFg : color.foreground) }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{value}</Text>
     </Pressable>
   );
 }
 
 const c = StyleSheet.create({
-  card: { borderRadius: 26, padding: 16, backgroundColor: color.fillSubtle, borderWidth: 1.5, borderColor: "transparent" },
-  on: { borderColor: color.mutedForeground, backgroundColor: color.fill },
+  card: { minHeight: 104, borderRadius: 20, paddingTop: 11, paddingHorizontal: 12, paddingBottom: 10, gap: 6, backgroundColor: color.fillSubtle },
+  lit: { backgroundColor: color.primary },
   pressed: { backgroundColor: color.fillHover },
-  off: { opacity: 0.6 },
-  top: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" },
-  row: { flexDirection: "row", alignItems: "center", gap: 14 },
-  more: { width: 36, height: 36 },
-  name: { fontSize: 18, fontWeight: "600", color: color.foreground },
-  nameBig: { fontSize: 22, fontWeight: "700", color: color.foreground },
-  standing: { flexDirection: "row", alignItems: "center", gap: 6 },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  line: { flex: 1, fontSize: 14, color: color.mutedForeground },
-  tile: { flex: 1, borderRadius: 18, padding: 12, gap: 4, backgroundColor: color.fillSubtle },
-  tileHead: { flexDirection: "row", alignItems: "center", gap: 6 },
-  tileLabel: { flex: 1, fontSize: 13, color: color.mutedForeground },
-  tileValue: { fontSize: 17, fontWeight: "600", color: color.foreground },
-  tileLine: { fontSize: 12, color: color.mutedForeground },
-  bar: { height: 4, borderRadius: 2, backgroundColor: color.fill, overflow: "hidden" },
-  barFill: { height: 4, borderRadius: 2, backgroundColor: color.foreground },
+  off: { opacity: 0.55 },
+  top: { flexDirection: "row", alignItems: "center", gap: 8, paddingRight: 26 },
+  more: { position: "absolute", top: 4, right: 4, width: 32, height: 32 },
+  name: { fontSize: 15, fontWeight: "600", color: color.foreground, marginTop: 2 },
+  standing: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 },
+  dot: { width: 7, height: 7, borderRadius: 4 },
+  line: { flexShrink: 1, fontSize: 12.5, color: color.mutedForeground },
+  litLine: { color: color.primaryFg, opacity: 0.6 },
+  chip: { flexGrow: 1, flexBasis: 56, minHeight: 28, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10 },
+  chipLit: { backgroundColor: color.foreground },
+  chipDark: { backgroundColor: color.fill },
+  chipText: { flexShrink: 1, fontSize: 13, fontWeight: "500" },
 });
