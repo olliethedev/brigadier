@@ -19,7 +19,14 @@ export const faceId = store<boolean>((() => {
     return false;
   }
 })());
-faceId.subscribe(() => void file.write(JSON.stringify(faceId.get())));
+// A write that fails (a full disk) keeps the choice for this run only, never a throw inside the store's set.
+faceId.subscribe(() => {
+  try {
+    file.write(JSON.stringify(faceId.get()));
+  } catch (e) {
+    console.warn("face id:", e);
+  }
+});
 
 /** Turns it on only once Face ID has passed, so it is known to work here; off with no prompt. */
 export const requireFaceId = (on: boolean) => (on ? void Link.unlock("Require Face ID").then((ok) => ok && faceId.set(true)) : faceId.set(false));

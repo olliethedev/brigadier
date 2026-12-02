@@ -2,7 +2,7 @@
 // pushes the page right. It picks what the list shows (All, or one computer), and is the connections list too: each
 // computer's live dot and how it stands, a hold for Try again or Forget, Add a computer, the relay's use while on it,
 // and Settings at its foot [phone-polish D31].
-import { type ComponentType, type ReactNode, useEffect, useRef, useSyncExternalStore } from "react";
+import { type ComponentType, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Animated, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Button as UIButton, ContextMenu, Host, RNHostView } from "@expo/ui/swift-ui";
@@ -31,21 +31,23 @@ export function Drawer({ open, edge, onOpen, onClose, paired, onConnect, onForge
   const settle = (to: boolean) => Animated.spring(at, { toValue: to ? 1 : 0, useNativeDriver: true, bounciness: 0, speed: 16 }).start();
   useEffect(() => settle(open), [open]);
   // Dragged as iOS's own: from the list's left edge it follows the finger open; on the page pushed aside, back shut.
+  // Made once, reading the props as they are now, so a render mid-drag doesn't swap the responder under the finger.
+  const now = useRef({ open, w, onOpen, onClose });
+  now.current = { open, w, onOpen, onClose };
   const drag = (opening: boolean) =>
     PanResponder.create({
       onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) && (opening ? g.dx > 0 : g.dx < 0),
-      onPanResponderMove: (_, g) => at.setValue(Math.max(0, Math.min(1, (opening ? 0 : 1) + g.dx / w))),
+      onPanResponderMove: (_, g) => at.setValue(Math.max(0, Math.min(1, (opening ? 0 : 1) + g.dx / now.current.w))),
       onPanResponderRelease: (_, g) => {
+        const { open, w, onOpen, onClose } = now.current;
         const to = opening ? g.dx > w / 3 || g.vx > 0.5 : !(g.dx < -w / 3 || g.vx < -0.5);
         settle(to);
         if (to !== open) (to ? onOpen : onClose)();
       },
-      onPanResponderTerminate: () => settle(open),
+      onPanResponderTerminate: () => settle(now.current.open),
     });
-  const fromEdge = useRef(drag(true));
-  const toShut = useRef(drag(false));
-  fromEdge.current = drag(true);
-  toShut.current = drag(false);
+  const [fromEdge] = useState(() => drag(true));
+  const [toShut] = useState(() => drag(false));
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
   const line = useStanding();
   const names = namesOf(paired.macs);
@@ -95,9 +97,9 @@ export function Drawer({ open, edge, onOpen, onClose, paired, onConnect, onForge
       <Animated.View style={[st.page, open && st.pageOpen, { transform: [{ translateX: at.interpolate({ inputRange: [0, 1], outputRange: [0, w] }) }] }]}>
         {children}
         {/* The page pushed aside: a tap on it closes the drawer. */}
-        {open ? <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={StyleSheet.absoluteFill} {...toShut.current.panHandlers} /> : null}
+        {open ? <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={StyleSheet.absoluteFill} {...toShut.panHandlers} /> : null}
         {/* The list's left edge only: elsewhere that edge is the stack's swipe back. */}
-        {!open && edge ? <View style={st.edge} {...fromEdge.current.panHandlers} /> : null}
+        {!open && edge ? <View style={st.edge} {...fromEdge.panHandlers} /> : null}
       </Animated.View>
     </View>
   );
