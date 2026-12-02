@@ -2,19 +2,19 @@
 // [D384, D481]: Rust's preview first, then the chat back to just before the message, its files kept or the agent's changes undone, and the
 // message back in the composer; after an undo, Redo file changes puts them back.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Check } from "../../../app/ui/src/icons";
+import { ArrowCurvedLeft, Chat, Pencil, Reload, Warning } from "../../../app/ui/src/icons";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Draft } from "../../../app/shared/draft";
-import { REWIND_CANT } from "../../../app/shared/words";
-import { previewOf, redoneWords, REWIND_WORDS as W, type RewindPreview, rewoundWords, staysWords, why } from "../../../app/shared/session/rewind";
+import { plural, REWIND_CANT, sentAt } from "../../../app/shared/words";
+import { previewOf, redoneWords, REWIND_WORDS as W, type RewindPreview, rewoundWords, staysWords, unreachable, why } from "../../../app/shared/session/rewind";
 import { DialogButton } from "../Button";
 import { forMac, newId } from "../compose/state";
 import { store } from "../../../app/shared/store";
 import { macNow } from "../link";
-import { lists, thread } from "../mac/mac";
+import { computers, lists, thread } from "../mac/mac";
 import { color, space, touch } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
-import { Card, group } from "../sheets/group";
+import { Card, group, icon } from "../sheets/group";
 import { Sheet, st } from "../sheets/Sheet";
 
 /**
@@ -29,6 +29,8 @@ export function Rewind({ id, cid, text, draft, lost: was, onClose }: { id: strin
   const { run, drafts } = forMac();
   const [preview, setPreview] = useState<RewindPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The preview couldn't reach the computer: a friendly line with Try again, not its error [D144 D150].
+  const [away, setAway] = useState(false);
   const [restore, setRestore] = useState(false);
   const [busy, setBusy] = useState(false);
   // One id for all of this dialog's tries: a reply lost after the rewind landed is answered as already done.
@@ -48,7 +50,8 @@ export function Rewind({ id, cid, text, draft, lost: was, onClose }: { id: strin
     let live = true;
     setPreview(null);
     setRestore(false);
-    void run(["rewind", id, cid, "--preview"]).then((reply) => live && (reply.ok ? setPreview(previewOf(reply)) : setError(why(reply))));
+    setAway(false);
+    void run(["rewind", id, cid, "--preview"]).then((reply) => live && (reply.ok ? setPreview(previewOf(reply)) : unreachable(reply) ? setAway(true) : setError(why(reply))));
     return () => void (live = false);
   }, [turns, tries]);
   // The choice of a try whose answer was lost: Try again sends it under the same id, preview or none, as Rust answers
@@ -89,7 +92,7 @@ export function Rewind({ id, cid, text, draft, lost: was, onClose }: { id: strin
       setDone({ words: W.puttingBack, redo: false });
       void run(["rewind", id, cid, "--op", op, "--undo"]).then((reply) => setDone({ words: redoneWords(reply), redo: !reply.ok, retry: !reply.ok }));
     };
-    return <Sheet title={done.words} onClose={onClose} footer={done.redo ? <DialogButton title={done.retry ? "Try again" : W.redo} variant="secondary" size="lg" onPress={redo} /> : undefined} />;
+    return <Sheet fit title={W.confirm} description={done.words} onClose={onClose} footer={done.redo ? <DialogButton title={done.retry ? "Try again" : W.redo} variant="secondary" size="lg" onPress={redo} /> : undefined} />;
   }
   const { paths = [], hand = [], leftOut = [], nested = [], stale = [] } = preview ?? {};
   const chosen = lost ?? restore;
@@ -98,33 +101,58 @@ export function Rewind({ id, cid, text, draft, lost: was, onClose }: { id: strin
   const cant = preview?.why === undefined ? undefined : REWIND_CANT[preview.why];
   const sharer = preview?.sharer && lists.get().rows.find((row) => row.id === preview.sharer!.id)?.title;
   const stays = staysWords({ hand, big, nested, stale }).map((line) => <Note key={line}>{line}</Note>);
+  const { message, goes } = after(id, cid);
+  const reread = () => (setError(null), setTries((n) => n + 1));
   return (
     <Sheet
-      title={W.title}
-      description={`${W.back}\n${W.returns}`}
+      fit
+      title={W.confirm}
       onClose={onClose}
       footer={
-        <>
-          <DialogButton title="Cancel" variant="secondary" size="lg" disabled={busy} onPress={onClose} />
-          {lost !== null ? <DialogButton title="Try again" size="lg" busy={busy} onPress={() => go(lost)} /> : !preview && error ? <DialogButton title="Try again" size="lg" onPress={() => { setError(null); setTries((n) => n + 1); }} /> : <DialogButton title={error ? "Try again" : W.confirm} size="lg" busy={busy || (!preview && !error)} disabled={!preview || preview.error !== undefined} onPress={() => go(restore)} />}
-        </>
+        lost !== null ? <DialogButton title="Try again" size="lg" busy={busy} onPress={() => go(lost)} />
+          : !preview && error ? <DialogButton title="Try again" size="lg" onPress={reread} />
+          : <DialogButton title={error ? "Try again" : W.confirm} Icon={away ? undefined : ArrowCurvedLeft} size="lg" busy={busy || (!preview && !error && !away)} disabled={away || !preview || preview.error !== undefined} onPress={() => go(restore)} />
       }
     >
+      <View style={{ gap: 8 }}>
+        <View style={styles.quote}><Text style={st.lineText} numberOfLines={2}>{text}</Text></View>
+        <View style={styles.meta}>{icon(Chat, color.quietForeground)}<Text style={styles.metaText}>{message?.sentAt ? `Your message · ${sentAt(message.sentAt)}` : "Your message"}</Text></View>
+      </View>
+      <Text style={group.heading}>What happens</Text>
+      <Card>
+        <Row Icon={ArrowCurvedLeft} title="The chat goes back to before this message" line={goes ? `Everything after it goes away: ${goes}` : undefined} />
+        <Row Icon={Pencil} title="This message comes back to the composer" line="Change it if you like, then send it again" />
+      </Card>
+      {away ? (
+        <Card>
+          <View style={styles.row}>
+            {icon(Warning, color.phoneWarning)}
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={st.lineText}>Can't reach {computers.get()[macNow()]?.name || "your computer"}</Text>
+              <Text style={group.detail}>Open Brigadier on it, then try again.</Text>
+            </View>
+            <DialogButton title="Try again" variant="soft" Icon={Reload} onPress={reread} />
+          </View>
+        </Card>
+      ) : null}
       {/* A try whose answer was lost shows its choice, fixed: Try again sends just that. */}
       {lost !== null && !can && <Note>{lost ? W.restore : W.keep}, as chosen before.</Note>}
       {can && (
-        <View accessibilityRole="radiogroup"><Card>
-          <Choice on={!chosen} label={W.keep} onPress={() => lost === null && setRestore(false)}>
-            <Note>{W.keepNote}</Note>
-          </Choice>
-          <Choice on={chosen} label={W.restore} onPress={() => lost === null && setRestore(true)}>
-            <Note>{W.undoes(paths)}</Note>
-            <Note>{W.yours}</Note>
-            {stays}
-            <Note>{W.ignored}</Note>
-            {preview?.commits && <Note>{W.commits}</Note>}
-          </Choice>
-        </Card></View>
+        <>
+          <Text style={group.heading}>Files</Text>
+          <View accessibilityRole="radiogroup"><Card>
+            <Choice on={!chosen} label={W.keep} onPress={() => lost === null && setRestore(false)}>
+              <Note>{W.keepNote}</Note>
+            </Choice>
+            <Choice on={chosen} label={W.restore} onPress={() => lost === null && setRestore(true)}>
+              <Note>{W.undoes(paths)}</Note>
+              <Note>{W.yours}</Note>
+              {stays}
+              <Note>{W.ignored}</Note>
+              {preview?.commits && <Note>{W.commits}</Note>}
+            </Choice>
+          </Card></View>
+        </>
       )}
       {preview && !can && !preview.sharer && preview.error === undefined && (cant || (preview.why === undefined && hand.length + leftOut.length + stale.length > 0)) && (
         <View style={{ gap: space(0.5) }}>
@@ -137,23 +165,52 @@ export function Rewind({ id, cid, text, draft, lost: was, onClose }: { id: strin
   );
 }
 
+/** The message, and what goes away after it in the thread as the phone has it: its replies and the messages after. */
+function after(id: string, cid: string) {
+  const items = (thread.get()?.id === id ? thread.get()?.session?.items : undefined) ?? [];
+  const at = items.findIndex((item) => item.kind === "message" && item.cid === cid);
+  const message = at < 0 ? undefined : (items[at] as Extract<(typeof items)[number], { kind: "message" }>);
+  const later = at < 0 ? [] : items.slice(at + 1).filter((item) => item.kind === "message");
+  const replies = new Set(later.filter((item) => item.kind === "message" && item.role === "assistant").map((item) => item.turnId)).size;
+  const messages = later.filter((item) => item.kind === "message" && item.role === "user" && item.origin !== "system").length;
+  const goes = [replies && plural(replies, "reply", "replies"), messages && plural(messages, "message", "messages")].filter(Boolean).join(", ");
+  return { message, goes };
+}
+
+/** A "What happens" row: its icon, what, a grey line under; it wraps. */
+const Row = ({ Icon, title, line }: { Icon: Parameters<typeof icon>[0]; title: string; line?: string }) => (
+  <View style={styles.row}>
+    {icon(Icon)}
+    <View style={{ flex: 1, gap: 2 }}>
+      <Text style={st.lineText}>{title}</Text>
+      {line ? <Text style={group.detail}>{line}</Text> : null}
+    </View>
+  </View>
+);
+
 const Note = ({ children }: { children: React.ReactNode }) => <Text style={group.detail}>{children}</Text>;
 
-/** A choice, the desktop's Radio as an iOS list's row: its label and notes, a blue checkmark at its end when chosen. */
+/** A choice, the desktop's Radio: a ring before its label and notes, filled when chosen. */
 function Choice({ on, label, onPress, children }: { on: boolean; label: string; onPress: () => void; children: React.ReactNode }) {
   return (
     <Pressable accessibilityRole="radio" accessibilityState={{ checked: on }} onPress={onPress} style={({ pressed }) => [styles.choice, pressed && { backgroundColor: color.summaryRowHover }]}>
+      <View style={[styles.ring, on && styles.ringOn]}>{on ? <View style={styles.dot} /> : null}</View>
       <View style={{ flex: 1, gap: space(0.5) }}>
         <Text style={st.lineText}>{label}</Text>
         {children}
       </View>
-      <View style={styles.check}>{on ? <Check width={17} height={17} color={color.link} /> : null}</View>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  choice: { flexDirection: "row", alignItems: "flex-start", gap: 12, minHeight: touch, paddingHorizontal: 16, paddingVertical: 11 },
+  choice: { flexDirection: "row", alignItems: "flex-start", gap: 12, minHeight: touch, paddingHorizontal: 14, paddingVertical: 11 },
   // On the label's first line.
-  check: { width: 20, height: 22, alignItems: "center", justifyContent: "center" },
+  ring: { width: 22, height: 22, marginTop: 1, borderRadius: 11, borderWidth: 1.5, borderColor: color.mutedForeground, alignItems: "center", justifyContent: "center" },
+  ringOn: { borderColor: color.foreground, backgroundColor: color.foreground },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: color.background },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: touch, paddingHorizontal: 16, paddingVertical: 12 },
+  quote: { borderRadius: 20, backgroundColor: color.card, paddingHorizontal: 16, paddingVertical: 12 },
+  meta: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4 },
+  metaText: { fontSize: 13, color: color.quietForeground },
 });
