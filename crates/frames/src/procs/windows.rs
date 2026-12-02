@@ -173,10 +173,10 @@ pub fn exe(pid: i32) -> Option<PathBuf> {
     )))
 }
 
-/// shortcut: Windows tells a process's folder only by reading its memory; none is told until a
-/// user there loses work to a folder removed under a process.
-pub fn cwd(_pid: i32) -> Option<PathBuf> {
-    None
+/// The folder a process works in, from its own memory: the same user's processes only. Resolved as
+/// `canonical` resolves a stored path, so a junction or another case names the same folder.
+pub fn cwd(pid: i32) -> Option<PathBuf> {
+    crate::canonical(win::cwd(u32::try_from(pid).ok()?)?).ok()
 }
 
 /// The TCP ports a process listens on, one it holds on IPv4 and IPv6 once.

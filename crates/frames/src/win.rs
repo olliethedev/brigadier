@@ -157,6 +157,10 @@ fn basic(p: &Handle) -> Option<Basic> {
         .then_some(b)
 }
 
+#[path = "win_peb.rs"]
+mod peb;
+pub use peb::{cwd, environ};
+
 /// The parent's pid as the child was given it. Windows never reparents, so the caller checks the
 /// parent started first before trusting it.
 pub fn parent(p: &Handle) -> Option<u32> {
@@ -238,40 +242,6 @@ pub fn split(line: &str) -> Vec<String> {
         out.push(word);
     }
     out
-}
-
-/// The environment a process runs with, from its own memory: the same user's processes only.
-/// x64 offsets: PEB.ProcessParameters at 0x20; its Environment at 0x80 and EnvironmentSize at
-/// 0x3F0, as they have been since Vista.
-pub fn environ(pid: u32) -> Option<Vec<String>> {
-    let p = open(pid, PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ)?;
-    let peb = basic(&p)?.peb;
-    let read = |at: usize, buf: &mut [u8]| unsafe {
-        let mut n = 0;
-        let ok = ReadProcessMemory(p.0, at as _, buf.as_mut_ptr().cast(), buf.len(), &mut n);
-        (ok != 0 && n == buf.len()).then_some(())
-    };
-    let word = |at: usize| {
-        let mut b = [0u8; 8];
-        read(at, &mut b).map(|()| usize::from_ne_bytes(b))
-    };
-    let params = word(peb + 0x20)?;
-    let (env, size) = (word(params + 0x80)?, word(params + 0x3F0)?);
-    let mut bytes = vec![0u8; size.min(1 << 20)];
-    read(env, &mut bytes)?;
-    let units: Vec<u16> = bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|c| u16::from_ne_bytes(*c))
-        .collect();
-    Some(
-        units
-            .split(|u| *u == 0)
-            .take_while(|v| !v.is_empty())
-            .map(String::from_utf16_lossy)
-            .collect(),
-    )
 }
 
 /// The group jobs this process made, held open so their names stay findable while any member

@@ -30,6 +30,8 @@ pub fn index_settled(dir: &Path) {
     else {
         return;
     };
+    // As `procs::cwd` resolves a process's folder.
+    let path = brigadier_frames::canonical(&path).unwrap_or(path.into());
     let inside = |pid: i32, argv: Vec<String>| {
         let mut to = (argv.windows(2).filter(|w| w[0] == "-C")).map(|w| PathBuf::from(&w[1]));
         match (to.next_back(), procs::cwd(pid)) {
@@ -37,8 +39,7 @@ pub fn index_settled(dir: &Path) {
             _ if argv.iter().any(|a| a == "fsmonitor--daemon") => false,
             (Some(to), _) if to.is_absolute() => to.starts_with(&path),
             (to, Some(cwd)) => cwd.join(to.unwrap_or_default()).starts_with(&path),
-            // shortcut: Windows tells no process's folder (`procs::cwd`), so any git there counts;
-            // tell it once an unrelated one holds a restore up.
+            // A folder that can't be read (another user's git) may be this one.
             (_, None) => true,
         }
     };
