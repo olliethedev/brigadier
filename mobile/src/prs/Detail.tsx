@@ -85,8 +85,7 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
     } else if (value === "automerge") {
       if (pr?.autoMerge) void act("automerge", "off");
       else setMode("automerge");
-    } else if (value === "close") Alert.alert("Close pull request?", pr?.title, [{ text: "Cancel", style: "cancel" }, { text: "Close pull request", style: "destructive", onPress: () => void act("close") }]);
-    else if (value) void act(value).then((ok) => ok && value === "detach" && onDetached?.());
+    } else if (value) void act(value).then((ok) => ok && value === "detach" && onDetached?.());
   };
   const blocked = !pr || pr.state !== "open" || pr.checks.some((c) => c.state === "failed" || c.state === "running") || Boolean(pr.blockers?.conflicts) || ["dirty", "blocked", "unknown"].includes(pr.mergeState ?? "unknown");
   return <View style={{ gap: 16 }}>
@@ -148,7 +147,7 @@ function Reviewers({ id, target, pr, act, busy }: { id: string; target: string; 
   }, [id, target, login]);
   return <View style={{ gap: 8 }}>
     <Text style={group.heading}>Reviewers</Text>
-    {pr.reviewers.map((r) => <View key={r.login} style={group.card}>
+    {pr.reviewers.map((r) => <View key={r.login} style={[group.card, { paddingHorizontal: 12, paddingVertical: 8 }]}>
       <Text style={st.muted}>{r.login} · {r.state}</Text>
       {pr.canEdit ? <View style={{ flexDirection: "row", gap: 16 }}>
         <Action title="Re-request" disabled={busy} onPress={() => void act("reviewers", "rerequest", r.login)} />

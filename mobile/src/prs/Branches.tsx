@@ -50,7 +50,7 @@ export function Branches({ id, onChanged, onCompare }: { id: string; onChanged: 
   const off = busy || working || !truth || truth.missing;
   return <View style={{ gap: 12 }}>
     <View style={group.card}><Line icon={icon(BranchIcon)} onPress={() => setOpen(!open)} end={busy ? <ActivityIndicator color={color.mutedForeground} /> : <Text style={st.link}>{open ? "Done" : "Branches"}</Text>}><Text style={st.lineText}>{truth?.branch ?? (truth?.missing ? "Checkout missing" : "Branch")}</Text></Line></View>
-    {truth?.mismatch ? <View style={group.card}>
+    {truth?.mismatch ? <View style={[group.card, { paddingHorizontal: 12, paddingVertical: 8 }]}>
       <Text style={st.muted}>On {truth.branch ?? "a detached head"}, recorded as {truth.recordedBranch}</Text>
       <Action title="Use this branch" disabled={busy} onPress={() => void move("use-branch")} />
       <Action title="Switch back" disabled={busy || !truth.recordedExists} onPress={() => void move("switch-back")} />
