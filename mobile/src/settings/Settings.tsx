@@ -3,7 +3,7 @@
 // leave; and each project's settings. The sheet's bar is iOS 26's: round glass Back and Close, the page's title between. With Settings and accounts off for this iPhone (Settings › Connections, on the
 // Mac only) none is read. Not here: Connections itself (pairing and the powers stay the Mac's), Keyboard shortcuts (no
 // keyboard), Import Browser Data (other browsers on the Mac), and Archived (the sessions list's own dock).
-import { type ReactNode, useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { Branch, Cursor, Desktop, Folder, Globe, Plugin, RobotHead, SettingsCog, Shuffle, Storage as StorageIcon } from "../../../app/ui/src/icons";
 import { SettingsSlider } from "../../../app/ui/src/icons/sidebar";
 import { Lock } from "../../../app/ui/src/icons/browser";
@@ -35,27 +35,28 @@ export type Go = (at: At) => void;
 /** iOS Settings' order [D52]: the most used first, each page with the desktop's icon on its colour; the rarely used lower. */
 const GROUPS = [
   [
-    { page: "general", label: "General", Icon: SettingsCog, tone: color.groupGrey },
-    { page: "providers", label: "Providers", Icon: RobotHead, tone: color.groupPurple },
-    { page: "projects", label: "Projects", Icon: Folder, tone: color.groupBlue },
+    { page: "general", label: "General", Icon: SettingsCog },
+    { page: "providers", label: "Providers", Icon: RobotHead },
+    { page: "projects", label: "Projects", Icon: Folder },
   ],
   [
-    { page: "routing", label: "Routing", Icon: Shuffle, tone: color.groupIndigo },
-    { page: "plugins", label: "Plugins", Icon: Plugin, tone: color.groupGreen },
-    { page: "configuration", label: "Configuration", Icon: SettingsSlider, tone: color.groupGrey },
-    { page: "git", label: "Git", Icon: Branch, tone: color.groupOrange },
+    { page: "routing", label: "Routing", Icon: Shuffle },
+    { page: "plugins", label: "Plugins", Icon: Plugin },
+    { page: "configuration", label: "Configuration", Icon: SettingsSlider },
+    { page: "git", label: "Git", Icon: Branch },
   ],
   [
-    { page: "computerUse", label: "Computer use", Icon: Cursor, tone: color.groupBlue },
-    { page: "browser", label: "Browser", Icon: Globe, tone: color.groupTeal },
-    { page: "storage", label: "Storage", Icon: StorageIcon, tone: color.groupBrown },
+    { page: "computerUse", label: "Computer use", Icon: Cursor },
+    { page: "browser", label: "Browser", Icon: Globe },
+    { page: "storage", label: "Storage", Icon: StorageIcon },
   ],
 ] as const;
 /** The pages the computer signed in to has: computer use is macOS's alone, as on the desktop [D146]. */
 const shown = (group: (typeof GROUPS)[number]) => group.filter((each) => each.page !== "computerUse" || isMac());
-const tile = (Icon: (props: { width: number; height: number; color: string }) => ReactNode, tone: string) => (
-  <View style={[st.tile, { backgroundColor: tone }]}>
-    <Icon width={18} height={18} color={color.primary} />
+/** The desktop's icon as its Settings nav has it, plain and quiet, no iOS tile under it [D92]. */
+const tile = (Icon: (props: { width: number; height: number; color: string }) => ReactNode) => (
+  <View style={st.tile}>
+    <Icon width={20} height={20} color={color.quietForeground} />
   </View>
 );
 
@@ -64,7 +65,8 @@ const EDGELESS = { top: "hidden", bottom: "hidden" } as const;
 /** One page of Settings, pushed on the list's stack with iOS's own back, its title in the bar [phone-polish D44]. */
 export function Settings({ computers, at = { page: "home" }, inner, go }: { computers: Record<string, string>; at?: At; inner?: boolean; go: Go }) {
   const [ready, setReady] = useState(Boolean(inner));
-  useEffect(() => {
+  // Before the first paint, so the page slides in with its rows, not empty and then filled [D91].
+  useLayoutEffect(() => {
     if (inner) return;
     const computer = showing.get();
     if (computer !== "all") focus(computer);
@@ -74,13 +76,13 @@ export function Settings({ computers, at = { page: "home" }, inner, go }: { comp
     setReady(true);
   }, [inner]);
   const navigation = useNavigation();
-  // With the title, iOS's blurred band under the bar goes: react-native-screens hides a screen's edge effects only on
-  // the scroll view it finds when they change, and a page's rows aren't there yet when the screen is pushed [D87].
-  const setTitle = useCallback((title: string) => navigation.setOptions({ title, scrollEdgeEffects: EDGELESS } as object), [navigation]);
+  // iOS's band under the bar goes once the page's rows are on screen: react-native-screens hides a screen's edge effects
+  // only on the scroll view it finds when they change, and in the commit that mounts the rows it doesn't find it yet [D87 D91].
+  const setTitle = useCallback((title: string) => void (navigation.setOptions({ title }), requestAnimationFrame(() => navigation.setOptions({ scrollEdgeEffects: EDGELESS } as object))), [navigation]);
   // Mount pages after initialization so they read only the selected computer's settings [D61].
-  if (!ready) return <View style={{ flex: 1, backgroundColor: color.background }} />;
+  if (!ready) return null;
   return (
-      <View style={{ flex: 1, backgroundColor: color.background }}>
+      <View style={{ flex: 1 }}>
         <Pushed.Provider value>
         <PageTitle.Provider value={setTitle}>
         {at.page === "home" ? <Home computers={computers} go={go} /> : null}
@@ -153,7 +155,7 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
           <Section key={at}>
             {shown(group).map((each) => (
               <Pressable key={each.page} accessibilityRole="button" onPress={() => go({ page: each.page })} style={({ pressed }) => pressed && st.pressed}>
-                <Row label={each.label} icon={tile(each.Icon, each.tone)}>
+                <Row label={each.label} icon={tile(each.Icon)}>
                   {/* iOS Settings' value before the chevron, where the page has one at a glance [D52]. */}
                   {valueOf(each.page) ? <Text style={home.value} numberOfLines={1}>{valueOf(each.page)}</Text> : null}
                   <Chevron />
@@ -165,7 +167,7 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
       ) : null}
       {/* This phone's own, there even when the computer's Settings are off. */}
       <Section title="This iPhone">
-        <Row label="Require Face ID" line="Asks when Brigadier opens and when you come back to it." icon={tile(Lock, color.groupGreen)}>
+        <Row label="Require Face ID" line="Asks when Brigadier opens and when you come back to it." icon={tile(Lock)}>
           <Toggle label="Require Face ID" on={locks} onChange={requireFaceId} />
         </Row>
       </Section>

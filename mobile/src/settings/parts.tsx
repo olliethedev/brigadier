@@ -3,14 +3,13 @@
 // sheet's bar, inset-grouped sections (a bold heading over a rounded group of rows, a grey footer under it), a row's
 // label and line with its control at the end. A choice is iOS's own menu picker; a switch the kit's, as buttons are
 // [D77]; a change is signed with no prompt, through `<Confirm>` first only where the desktop asks.
-import { Children, createContext, Fragment, type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
+import { Children, createContext, Fragment, type ReactNode, useContext, useLayoutEffect, useState } from "react";
 import { Button as UIButton, Host, Picker, Text as UIText } from "@expo/ui/swift-ui";
 import { buttonBorderShape, buttonStyle, controlSize, disabled as off, labelStyle, labelsHidden, pickerStyle, tag, tint } from "@expo/ui/swift-ui/modifiers";
 import { ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { DialogButton } from "../Button";
 import { Switch } from "../kit";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { ChevronRight } from "../../../app/ui/src/icons";
 import type { Frame } from "../../../app/shared/client";
 import { type Limit, usageTone } from "../../../app/shared/accounts";
@@ -57,17 +56,10 @@ export function Page({ title, line, actions, children }: { title: string; line?:
   const setTitle = useContext(PageTitle);
   const pushed = useContext(Pushed);
   useLayoutEffect(() => setTitle(title), [setTitle, title]);
-  // Rows scrolled past the foot fade out there, as if going off the sheet [phone-polish D29]; at the top they scroll on
-  // under the floating bar, which they start just under, with no band [D52 D77].
-  const [below, setBelow] = useState(false);
-  const size = useRef({ y: 0, box: 0, content: 0 });
-  const measure = (part: Partial<typeof size.current>) => {
-    const m = Object.assign(size.current, part);
-    setBelow(m.y + m.box < m.content - 1);
-  };
+  // Rows scroll on under the floating bar, which they start just under, with no band and no fade [D52 D77 D91]. The
+  // ScrollView is the screen's first native view, so react-native-screens finds it to hide iOS's edge effect [D91].
   return (
-    <View style={st.page}>
-    <ScrollView style={st.page} contentInsetAdjustmentBehavior="never" contentContainerStyle={[st.column, pushed && { paddingTop: top + 52 }]} keyboardShouldPersistTaps="handled" scrollEventThrottle={32} onScroll={(e) => measure({ y: e.nativeEvent.contentOffset.y })} onLayout={(e) => measure({ box: e.nativeEvent.layout.height })} onContentSizeChange={(_, content) => measure({ content })}>
+    <ScrollView style={st.page} contentInsetAdjustmentBehavior="never" contentContainerStyle={[st.column, pushed && { paddingTop: top + 52 }]} keyboardShouldPersistTaps="handled">
       {line || actions ? (
         <View style={st.header}>
           <Text style={st.pageLine}>{line}</Text>
@@ -76,25 +68,8 @@ export function Page({ title, line, actions, children }: { title: string; line?:
       ) : null}
       {children}
     </ScrollView>
-    {below ? <Fade at="bottom" /> : null}
-    </View>
   );
 }
-
-/** The sheet's colour fading to clear over the rows at one edge. */
-const Fade = ({ at, size = 32 }: { at: "top" | "bottom"; size?: number }) => (
-  <Svg pointerEvents="none" width="100%" height={size} style={[StyleSheet.absoluteFill, at === "top" ? { bottom: undefined } : { top: undefined }]}>
-    <Defs>
-      <LinearGradient id={at} x1="0" y1={at === "top" ? "0" : "1"} x2="0" y2={at === "top" ? "1" : "0"}>
-        <Stop offset="0" stopColor={color.background} stopOpacity={1} />
-        {/* Near solid behind the floating bar, then clear. */}
-        <Stop offset="0.6" stopColor={color.background} stopOpacity={0.95} />
-        <Stop offset="1" stopColor={color.background} stopOpacity={0} />
-      </LinearGradient>
-    </Defs>
-    <Rect width="100%" height="100%" fill={`url(#${at})`} />
-  </Svg>
-);
 
 /** A heading over a group of rows, hairlines between; `aside`: the desktop's words beside the heading, here its footer. */
 export function Section({ title, aside, children }: { title?: string; aside?: string; children: ReactNode }) {
