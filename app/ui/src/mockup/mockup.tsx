@@ -366,7 +366,8 @@ export function MockupView({
       {view.kind !== "review" && (
         <Bar
           mode={mode}
-          modes={[...(canNote ? (["annotate"] as const) : []), ...(view.kind === "one" ? (["try"] as const) : [])]}
+          // A picture with no page behind it (dismissed, or ended) takes no pin and has nothing to try: no modes.
+          modes={view.kind === "one" && !shown?.url ? [] : [...(canNote ? (["annotate"] as const) : []), ...(view.kind === "one" ? (["try"] as const) : [])]}
           onMode={setMode}
           notes={notes}
           onNotes={onNotes}
