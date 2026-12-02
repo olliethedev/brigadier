@@ -18,6 +18,7 @@ import { ChatLayoutChoice } from "./chat-layout";
 import { sendNotice } from "./notices";
 import { SettingsPage, SettingsSection } from "./parts";
 import { closeSettings } from "./shell";
+import { VoiceModelRow } from "./voice";
 
 // The system's own settings app, which opens at its notifications page; Linux's desktops differ, so there the rows only say so.
 const PLATFORM = window.brigadier?.platform;
@@ -250,6 +251,7 @@ function ComposerSection({ settings }: { settings: Settings }) {
         <SettingsRow label={GENERAL_ROWS.followUp.label} description={`${GENERAL_ROWS.followUp.description}; ${keysOf("follow-up-other")[0]} does the other for one message`} error={save.error}>
           <Segmented label={GENERAL_ROWS.followUp.label} value={settings.follow_up} options={FOLLOW_UPS} onChange={(value) => save.run(() => setSetting("follow_up", value))} />
         </SettingsRow>
+        <VoiceModelRow />
       </SettingsCard>
     </SettingsSection>
   );

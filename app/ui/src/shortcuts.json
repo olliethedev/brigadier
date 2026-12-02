@@ -38,6 +38,7 @@
   { "id": "start-new", "keys": ["CmdOrCtrl+Alt+Enter"], "name": "Start as a new session", "line": "Send the message as a new session in the background, and stay here" },
   { "id": "pull-queued", "keys": ["Up"], "name": "Edit queued message", "line": "In an empty field, take back the last queued message" },
   { "id": "model", "keys": ["CmdOrCtrl+."], "name": "Model", "line": "Open or close the model picker", "where": "In the composer" },
+  { "id": "dictate", "keys": ["CmdOrCtrl+Shift+D"], "name": "Dictate", "line": "Start dictating, or stop and put the words in the message (Esc stops too)", "where": "In the composer" },
   { "id": "commands", "keys": ["/"], "name": "Commands", "line": "Open the commands menu" },
   { "id": "stop", "keys": ["Esc Esc"], "name": "Stop", "line": "Stop the reply that is running" },
 

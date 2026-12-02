@@ -19,9 +19,11 @@ use std::{process, thread};
 
 /// The commands the app runs: those that reach a host, and providers and onboarding [D45]. The
 /// rest of the CLI prints to stdout or never returns.
-const ROUTED: [&str; 55] = [
+const ROUTED: [&str; 56] = [
     // Computer use: the helper's connection lives here [D913].
     "computer",
+    // Voice input: the speech model stays loaded between clips [D151].
+    "voice",
     "plugins",
     "browser",
     "mockup",

@@ -53,7 +53,7 @@ function ComposerCard({ className, ...props }: ComponentProps<"div">) {
 
 /** The card's bottom row: tools on the left (`ComposerTools`), then a picker and Send. */
 export function ComposerFooter({ className, ...props }: ComponentProps<"div">) {
-  return <div data-slot="composer-footer" className={cx("flex items-center gap-1", className)} {...props} />;
+  return <div data-slot="composer-footer" className={cx("relative flex items-center gap-1", className)} {...props} />;
 }
 
 export function ComposerTools({ className, ...props }: ComponentProps<"div">) {
@@ -94,7 +94,7 @@ export function PillDivider() {
 /**
  * The one composer Home and a session mount [D2108]: the rail over the card, the card's tiles over
  * its field (`children`), and the footer in the old app's order: + and the permission pill side by side, then
- * `status`, the model and Send [D2106, D2111]. `above` (an approval) takes the card's place
+ * `status`, the model, the mic and Send [D2106, D2111, D152]. `above` (an approval) takes the card's place
  * while `hidden`; `after` holds its dialogs.
  */
 export function SharedComposer({
@@ -106,18 +106,19 @@ export function SharedComposer({
   level,
   status,
   model,
+  voice,
   send,
   after,
   shell,
   look,
   children,
   ...card
-}: Pick<ComponentProps<"div">, "onDragOver" | "onDrop" | "children"> & Partial<Record<"rail" | "above" | "tiles" | "plus" | "level" | "status" | "model" | "send" | "after", ReactNode>> & { hidden?: boolean; /** A shell command is typed: nothing attached, no permission or model pick. */ shell?: boolean; /** A class the whole composer wears, but as a shell command. */ look?: string }) {
+}: Pick<ComponentProps<"div">, "onDragOver" | "onDrop" | "children"> & Partial<Record<"rail" | "above" | "tiles" | "plus" | "level" | "status" | "model" | "voice" | "send" | "after", ReactNode>> & { hidden?: boolean; /** A shell command is typed: nothing attached, no permission or model pick. */ shell?: boolean; /** A class the whole composer wears, but as a shell command. */ look?: string }) {
   return (
     <Composer className={shell ? undefined : look}>
       <ComposerRail>{rail}</ComposerRail>
       {above}
-      <ComposerCard className={cx(hidden && "hidden", shell && "ring-1 ring-link")} {...card} {...(shell && { onDragOver: undefined, onDrop: undefined })}>
+      <ComposerCard className={cx(hidden && "hidden", shell && "ring-1 ring-link", "pill-only:hidden")} {...card} {...(shell && { onDragOver: undefined, onDrop: undefined })}>
         {tiles}
         {children}
         <ComposerFooter>
@@ -138,6 +139,7 @@ export function SharedComposer({
           </ComposerTools>
           {status}
           {!shell && model}
+          {!shell && voice}
           {send}
         </ComposerFooter>
       </ComposerCard>

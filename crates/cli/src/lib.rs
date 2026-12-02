@@ -48,6 +48,7 @@ mod storage;
 mod switching;
 mod tabs;
 pub mod usage;
+mod voice;
 pub mod workers;
 pub use brigadier_core::title;
 
@@ -190,9 +191,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "status" | "up" | "archive" => &args[1..],
         "index" | "awake" | "settings" | "agents" | "setup" | "profile" | "projects" | "forges"
         | "accounts" | "switching" | "models" | "title" | "feedback" | "git" | "source"
-        | "panel" | "routing" | "plugins" | "browser" | "computer" | "terminal" | "storage" => {
-            &[][..]
-        }
+        | "panel" | "routing" | "plugins" | "browser" | "computer" | "terminal" | "storage"
+        | "voice" => &[][..],
         _ => &args[1.min(args.len())..2.min(args.len())],
     };
     let home = matches!(cmd, "draft" | "tabs" | "attach" | "note" | "commands");
@@ -302,6 +302,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "tabs" | "terminal" | "shell" => tabs::run(data, args),
         "browser" => browser::run(data, args),
         "computer" => computer::run(data, args),
+        "voice" => voice::run(data, args),
         "chips" => chips::run(data, args),
         "queue" if args.get(2).is_some_and(|a| a == "add") => {
             let dir = core::session_dir(data, arg(args, 1)?);

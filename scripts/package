@@ -77,7 +77,9 @@ for ARCH in $([ -n "${PREPACKAGED:-}" ] || echo $ARCHS); do
     win-x64) TRIPLE=x86_64-pc-windows-msvc ;;
     *) echo "package: no $ARCH build on $OS" >&2; exit 1 ;;
   esac
-  BRIGADIER_BUILD=$BUILD cargo build --release --locked --target $TRIPLE
+  # Voice's ggml is tuned to the build machine unless told not to; macOS already is [D151].
+  # shortcut: x86 gets ggml's AVX2/FMA floor, so pre-2013 CPUs can't dictate; ship dynamic-backends if one asks.
+  BRIGADIER_BUILD=$BUILD TRANSCRIBE_CMAKE_ARGS=-DGGML_NATIVE=OFF cargo build --release --locked --target $TRIPLE
   RELEASE=target/$TRIPLE/release
   PKG=target/pkg/$ARCH
   rm -rf "$PKG"
@@ -270,6 +272,8 @@ await build({
       sign: (options) => signAsync({ ...options, keychain: process.env.BRIGADIER_SIGN_KEYCHAIN || options.keychain, optionsForFile }),
       extendInfo: {
         NSAppleEventsUsageDescription: "An agent in Brigadier wants to control this app for your task.",
+        // Dictation in the composer [D151], and pages you allow in Brigadier's browser.
+        NSMicrophoneUsageDescription: "Brigadier listens only while you dictate, and for web pages you allow to use the microphone.",
         // The old app's words; macOS asks with them when a page the person allowed wants a position [D516, C68].
         NSLocationUsageDescription: "Only web pages you allow in Brigadier's browser can know your location, like in any browser.",
         NSLocationWhenInUseUsageDescription: "Only web pages you allow in Brigadier's browser can know your location, like in any browser.",

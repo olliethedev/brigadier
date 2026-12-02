@@ -4,6 +4,8 @@ import {
   $getNodeByKey,
   $getRoot,
   $getSelection,
+  $isElementNode,
+  $isRangeSelection,
   $isTextNode,
   $setSelection,
   DecoratorNode,
@@ -152,11 +154,26 @@ export function $putWithSpace(node: LexicalNode, replacing: TextNode | null): vo
 
 /** `chip` where `caret` was (the end when it's gone or never was), spaced off what's around it, the caret after it. */
 export function $insertChip(chip: Chip, caret: RangeSelection | null): void {
-  if (caret && $getNodeByKey(caret.anchor.key) && $getNodeByKey(caret.focus.key)) $setSelection(caret.clone());
-  else $getRoot().selectEnd();
+  $toCaret(caret);
   const node = new ChipNode(chip);
   $getSelection()!.insertNodes([node]);
   const before = node.getPreviousSibling();
   if (before && !($isTextNode(before) && /\s$/.test(before.getTextContent()))) node.insertBefore($createTextNode(" "));
   $putWithSpace(node, null);
+}
+
+function $toCaret(caret: RangeSelection | null): void {
+  if (caret && $getNodeByKey(caret.anchor.key) && $getNodeByKey(caret.focus.key)) $setSelection(caret.clone());
+  else $getRoot().selectEnd();
+}
+
+/** Words where `caret` was (the end when it's gone), in place of what's picked, spaced off what's before [D152]. */
+export function $insertWords(text: string, caret: RangeSelection | null): void {
+  $toCaret(caret);
+  const selection = $getSelection();
+  if (!$isRangeSelection(selection)) return;
+  const { anchor } = selection;
+  const node = anchor.getNode();
+  const before = anchor.type === "text" ? node.getTextContent().slice(0, anchor.offset) : $isElementNode(node) ? (node.getChildAtIndex(anchor.offset - 1)?.getTextContent() ?? "") : "";
+  selection.insertText((before && !/\s$/.test(before) ? " " : "") + text);
 }
