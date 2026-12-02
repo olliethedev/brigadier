@@ -14,7 +14,7 @@ import { shownTitle, shownUrl } from "./browserShownUrl";
 import { stopOf } from "./browserSignIn";
 import { stopForAddress } from "./browserSignInRules";
 import { openerTab } from "./guestPopups";
-import { screenCall, watching } from "./browserScreen";
+import { screenCall, screenInput, watching } from "./browserScreen";
 
 export { watchNetwork };
 
@@ -68,6 +68,7 @@ async function release(guest: WebContents): Promise<void> {
   await hold.queue.catch(() => {});
   if (guest.isDestroyed() || !guest.debugger.isAttached()) return;
   await showDialogs(guest);
+  await guest.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
   if (!watching(guest.id)) guest.debugger.detach();
 }
 
@@ -291,7 +292,7 @@ export function installBrowserAgent(): void {
         if (devToolsOpen(guest) && call.op.op !== "screen_stop") throw new Error("Close DevTools to watch this tab.");
         return screenCall(guest, call.op, () => held.has(guest.id));
       case "screenInput":
-        return acting(guest, async (send) => {
+        return screenInput(guest, async (send) => {
           const op = call.op;
           const coordinate = (n: unknown) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= 100_000;
           if (op.kind === "click" && coordinate(op.x) && coordinate(op.y)) {
@@ -306,8 +307,11 @@ export function installBrowserAgent(): void {
             for (const each of events) guest.sendInputEvent(each);
           } else if (op.kind === "scroll" && [op.x, op.y, op.dx, op.dy].every(coordinate)) {
             await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: op.x, y: op.y, deltaX: op.dx, deltaY: op.dy });
+          } else if (op.kind === "dialog" && typeof op.accept === "boolean" && typeof op.prompt === "string" && op.prompt.length <= 65_536) {
+            await send("Page.handleJavaScriptDialog", { accept: op.accept, promptText: op.prompt });
+            setImmediate(() => guest.isDestroyed() || guest.emit("-cancel-dialogs"));
           } else throw new Error("Unknown phone input");
-        });
+        }, call.op.kind === "dialog");
       case "script":
         // A sweep's answer holds field values, and stays in this process.
         if (call.op.kind === "sweep") throw new Error("Unknown agent call");

@@ -2,11 +2,13 @@
 import type { WebContents } from "electron";
 
 type Frame = { op: "frame"; seq: number; w: number; h: number; jpeg: string };
-type Watch = { token: unknown; seq: number; delivered: number; sessions: number[]; frame?: Frame; queued?: Record<string, any>; next?: (frame: object) => void; timer?: ReturnType<typeof setTimeout>; end: () => Promise<void> };
+type Watch = { control: boolean; input: Promise<unknown>; dialog?: object; ended: boolean; token: unknown; seq: number; delivered: number; sessions: number[]; frame?: Frame; queued?: Record<string, any>; next?: (frame: object) => void; timer?: ReturnType<typeof setTimeout>; end: () => Promise<void> };
 const watches = new Map<number, Watch>();
 export const watching = (id: number) => watches.has(id);
 
 function next(watch: Watch): Promise<object> {
+  if (watch.ended) return Promise.resolve({ ended: true });
+  if (watch.control && watch.dialog) return Promise.resolve({ idle: true, seq: watch.delivered, dialog: watch.dialog });
   if (watch.next) throw new Error("A frame is already on its way.");
   if (watch.frame) { watch.delivered = watch.frame.seq; return Promise.resolve(watch.frame); }
   return new Promise((resolve) => {
@@ -20,6 +22,16 @@ function next(watch: Watch): Promise<object> {
 
 export async function screenCall(guest: WebContents, op: Record<string, unknown>, held: () => boolean): Promise<object> {
   const old = watches.get(guest.id);
+  if (op.op === "screen_hold") {
+    if (!old) throw new Error("This live view ended.");
+    old.control = op.on === true;
+    if (old.control && old.dialog && old.next) {
+      clearTimeout(old.timer);
+      old.next({ idle: true, seq: old.delivered, dialog: old.dialog });
+      old.next = undefined;
+    }
+    return { ok: true };
+  }
   if (op.op === "screen_stop") {
     if (old && old.token === op.token) await old.end();
     return { ok: true };
@@ -42,8 +54,19 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
   if (op.op !== "screen_watch" || typeof op.token !== "string") throw new Error("Unknown live view call");
   if (old) await old.end();
   if (!guest.debugger.isAttached()) guest.debugger.attach("1.3");
-  const watch: Watch = { token: op.token, seq: 0, delivered: 0, sessions: [], end: async () => {} };
+  const watch: Watch = { control: false, input: Promise.resolve(), ended: false, token: op.token, seq: 0, delivered: 0, sessions: [], end: async () => {} };
   const message = (_event: Electron.Event, method: string, params: Record<string, any>) => {
+    if (method === "Page.javascriptDialogOpening") {
+      if (held()) return;
+      watch.dialog = { type: params.type, message: String(params.message ?? "").slice(0, 500), prompt: String(params.defaultPrompt ?? "").slice(0, 500) };
+      if (watch.control && watch.next) {
+        clearTimeout(watch.timer);
+        watch.next({ idle: true, seq: watch.delivered, dialog: watch.dialog });
+        watch.next = undefined;
+      }
+      return;
+    }
+    if (method === "Page.javascriptDialogClosed") { watch.dialog = undefined; return; }
     if (method !== "Page.screencastFrame") return;
     // Chromium may produce a second frame before its first ack; keep its final state off the wire.
     if (watch.frame) { watch.queued = params; return; }
@@ -57,6 +80,7 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
   };
   let ending: Promise<void> | undefined;
   watch.end = () => ending ??= (async () => {
+    watch.ended = true;
     clearTimeout(watch.timer);
     watch.next?.({ ended: true });
     guest.debugger.removeListener("message", message);
@@ -80,4 +104,19 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
     await watch.end();
     throw error;
   }
+}
+
+/** The phone is the user: ordered trusted input, with none of the agent’s dialog answers. */
+export function screenInput(guest: WebContents, input: (send: (method: string, params: object) => Promise<unknown>) => Promise<void>, interrupt = false): Promise<object> {
+  const watch = watches.get(guest.id);
+  if (!watch || watch.ended || !watch.control) throw new Error("This live view ended.");
+  const run = (interrupt ? Promise.resolve() : watch.input).then(async () => {
+    if (watch.ended || !guest.debugger.isAttached()) throw new Error("This live view ended.");
+    const send = (method: string, params: object) => guest.debugger.sendCommand(method, params);
+    await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    try { await input(send); return { done: true }; }
+    finally { await send("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {}); }
+  });
+  if (!interrupt) watch.input = run.catch(() => {});
+  return run;
 }

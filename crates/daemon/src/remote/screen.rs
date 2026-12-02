@@ -84,6 +84,7 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
         ("watch" | "stop", 4) => {}
         ("click" | "scroll", 6) if finite(a(4)?) && finite(a(5)?) => {}
         ("type", 5) if a(4)?.len() <= 65_536 => {}
+        ("dialog", 6) if matches!(a(4)?, "true" | "false") && a(5)?.len() <= 65_536 => {}
         ("key", 5)
             if matches!(
                 a(4)?,
@@ -210,8 +211,12 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
         } else {
             json!({"ok": true})
         };
-        let result = if result["ok"] == true && here() && args[2] == "user" {
-            brigadier::browser::screen(&owner, &json!({"op": "screen_take", "tab": tab}), &here)
+        let result = if result["ok"] == true && here() && is_tabs {
+            brigadier::browser::screen(
+                &owner,
+                &json!({"op": if args[2] == "user" { "screen_take" } else { "screen_give" }, "tab": tab}),
+                &here,
+            )
         } else if !is_tabs && here() {
             let num = |i: usize| {
                 args.get(i)
@@ -219,7 +224,7 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
                     .unwrap_or(0.)
             };
             let kind = &args[3];
-            let op = json!({"op": "screen_input", "tab": tab, "kind": kind, "x": if kind == "scroll" { width / 2. } else { num(4) }, "y": if kind == "scroll" { height / 2. } else { num(5) }, "dx": num(4), "dy": num(5), "text": args.get(4), "key": args.get(4)});
+            let op = json!({"op": "screen_input", "tab": tab, "kind": kind, "x": if kind == "scroll" { width / 2. } else { num(4) }, "y": if kind == "scroll" { height / 2. } else { num(5) }, "dx": num(4), "dy": num(5), "text": args.get(4), "key": args.get(4), "accept": args[4] == "true", "prompt": args.get(5).map(String::as_str).unwrap_or("")});
             brigadier::browser::screen(&owner, &op, &here)
         } else {
             result
@@ -328,7 +333,7 @@ fn pump(
             }
             g.seq = seq;
             g.waiting = false;
-            let answer = json!({"ok": true, "frame": tab, "seq": seq, "w": frame["w"], "h": frame["h"], "d": frame["jpeg"], "idle": frame["idle"], "via": way["via"], "usage": way["usage"], "driver": g.driver, "held": g.held});
+            let answer = json!({"ok": true, "frame": tab, "seq": seq, "w": frame["w"], "h": frame["h"], "d": frame["jpeg"], "idle": frame["idle"], "dialog": frame["dialog"], "via": way["via"], "usage": way["usage"], "driver": g.driver, "held": g.held});
             awaiting = false;
             if reply(&mut s, id, &re, answer).is_err() {
                 break;
