@@ -49,6 +49,8 @@ const PICK: &str = "mockup-pick-";
 
 /// A session's newest mockup news it hasn't seen in the mockup's tab: its row's blue dot.
 pub(crate) const NEWS: &str = "mockup-news";
+/// There while a mockup it shows is at work: its row says working though its lead is idle.
+pub(crate) const BUSY: &str = "mockup-busy";
 
 /// One write of a mockup at a time: the worker's reports, the tab's ops and the daemon's pass.
 static WRITING: Mutex<()> = Mutex::new(());
@@ -246,6 +248,11 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
     if matches!(m.status, Status::Ended) {
         return;
     }
+    // Stopped, its card waits: it comes, with its row, once its worker is asked again [flow 38].
+    if kept::stopped(data, me) {
+        m.rounds[round - 1].asked = Some(false);
+        return;
+    }
     let Some(l) = workers::link(data, me) else {
         return;
     };
@@ -271,11 +278,11 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
         l.title
     );
     let new = workers::told_notice(data, &l.parent, me, &format!("mockup-ready-{round}"), &text);
-    // Each round drawn gets its row in the lead's chat [mockup-rebuild D46].
-    if matches!(new, Ok(true)) {
-        let note = json!({"event": "mockup", "phase": "ready", "id": me, "count": m.count, "ready": round});
-        m.unsent.push(note);
-    }
+    // Each round drawn gets its row in the lead's chat [mockup-rebuild D46], sent before its card so
+    // the rows keep time order; one the host didn't take waits on the record.
+    let row = matches!(new, Ok(true)).then(
+        || json!({"event": "mockup", "phase": "ready", "id": me, "count": m.count, "ready": round}),
+    );
     let asked = m.rounds[round - 1].asked;
     let id = format!("{PICK}{me}-{round}");
     // Its card still up: drawn again over its row with the variants drawn now, one back from Ask
@@ -286,6 +293,7 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
     // A round from before `asked` was kept had its card go with its notice.
     if !redraw && (asked == Some(true) || (asked.is_none() && matches!(new, Ok(false)))) {
         m.rounds[round - 1].asked = Some(true);
+        m.unsent.extend(row);
         return;
     }
     if !redraw {
@@ -326,7 +334,11 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
         note["replaces"] = id.clone().into();
     }
     // The host answers a note it couldn't log with ok false, not an error.
+    let sent = std::cell::Cell::new(false);
     let post = || {
+        if let Some(r) = &row {
+            sent.set(owner::call(data, &l.parent, json!({"op": "note", "data": r})).is_ok());
+        }
         owner::call(data, &l.parent, json!({"op": "note", "data": note}))
             .is_ok_and(|r| r["ok"] == true)
     };
@@ -341,6 +353,9 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
         Ok(s) if again || redraw => lock_held(&s.dir.join("owner.lock")) && post(),
         Ok(s) => owner::ensure(data, &s).is_ok() && post(),
     };
+    if !sent.get() {
+        m.unsent.extend(row);
+    }
     if done {
         m.rounds[round - 1].asked = Some(true);
         if !m.cards.iter().any(|c| c.id == id) {

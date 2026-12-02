@@ -146,7 +146,8 @@ pub(super) fn settle_cards(m: &mut Mockup, rounds: usize, how: &str) {
 }
 
 /// Mockup worker `wid` was stopped: its rounds' cards in its lead's chat stop asking, so they
-/// hold up no later decision; its tab still offers Use, which then goes to the lead.
+/// hold up no later decision; its tab still offers Use, which then goes to the lead. The newest
+/// round's card comes back once its worker is asked again [flow 38].
 pub(crate) fn halted(data: &Path, wid: &str) {
     // A picked one's cards already say what was used.
     {
@@ -154,6 +155,9 @@ pub(crate) fn halted(data: &Path, wid: &str) {
         if let Some(mut m) = state(data, wid).filter(|m| m.pick.is_none()) {
             let rounds = m.rounds.len();
             settle_cards(&mut m, rounds, "Stopped");
+            if let Some(r) = m.rounds.last_mut().filter(|r| r.asked.is_some()) {
+                r.asked = Some(false);
+            }
             let _ = save(data, &mut m);
         }
     }
