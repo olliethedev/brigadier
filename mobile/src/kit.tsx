@@ -3,6 +3,7 @@
 import React, { Children, Fragment, isValidElement, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { Animated, Easing, Modal, Pressable, StyleSheet, Text, TextInput, type TextInputProps, type TextStyle, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { Check, ChevronDown } from "../../app/ui/src/icons";
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { StateDot } from "./StateDot";
 import { color, opacity, radius, shadow, space } from "./theme";
 
@@ -169,6 +170,7 @@ const THUMB = 22;
 const THUMB_GAP = 3;
 
 const k = StyleSheet.create({
+  fade: { position: "absolute", top: 0, left: 0, right: 0 },
   track: { ...TRACK, borderRadius: radius.capsule, justifyContent: "center" },
   thumb: { width: THUMB, height: THUMB, borderRadius: radius.capsule, backgroundColor: color.foreground, boxShadow: shadow.thumb },
   trigger: { flexDirection: "row", alignItems: "center", gap: space(1.5), height: 34, maxWidth: 200, paddingHorizontal: space(3.5), borderRadius: radius.capsule, borderWidth: 1, borderColor: color.divider, backgroundColor: color.fillFaint },
@@ -201,3 +203,23 @@ const k = StyleSheet.create({
   liveWords: { flexGrow: 1, flexShrink: 1, fontSize: 14, lineHeight: 19, color: color.mutedForeground },
   heading: { fontSize: 15, fontWeight: "500", color: color.mutedForeground, paddingHorizontal: 4 },
 });
+
+/**
+ * The rows fading out under the status bar and the floating bar, so none shows sharp behind the clock or the glass
+ * buttons [D143]: the page's colour, whole behind the clock, gone a little under the bar. It takes no touches.
+ */
+export function TopFade({ top, head }: { top: number; head: number }) {
+  const tall = head + 16;
+  return (
+    <Svg pointerEvents="none" width="100%" height={tall} style={k.fade}>
+      <Defs>
+        <LinearGradient id="veil" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset={0} stopColor={color.background} stopOpacity={1} />
+          <Stop offset={top / tall} stopColor={color.background} stopOpacity={0.95} />
+          <Stop offset={1} stopColor={color.background} stopOpacity={0} />
+        </LinearGradient>
+      </Defs>
+      <Rect width="100%" height={tall} fill="url(#veil)" />
+    </Svg>
+  );
+}

@@ -8,7 +8,7 @@ import { Host, Picker, Text as UIText } from "@expo/ui/swift-ui";
 import { disabled as off, labelsHidden, pickerStyle, tag, tint } from "@expo/ui/swift-ui/modifiers";
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { DialogButton } from "../Button";
-import { Card, Heading, Hero, Input, Switch } from "../kit";
+import { Card, Heading, Hero, Input, Switch, TopFade } from "../kit";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronRight } from "../../../app/ui/src/icons";
 import type { Frame } from "../../../app/shared/client";
@@ -38,9 +38,11 @@ export function Page({ title, line, actions, hero, scroll = true, children }: { 
   const setTitle = useContext(PageTitle);
   const pushed = useContext(Pushed);
   useLayoutEffect(() => setTitle(title), [setTitle, title]);
-  // Rows scroll on under the floating bar, which they start just under, with no band and no fade [D52 D77 D91]. The
-  // ScrollView is the screen's first native view, so react-native-screens finds it to hide iOS's edge effect [D91].
+  // Rows scroll on under the floating bar, which they start just under, with no band, and fade out under it as the thread's
+  // do [D52 D77 D91 D165]. The ScrollView is the screen's first native view, so react-native-screens finds it to hide
+  // iOS's edge effect [D91].
   return (
+    <>
     <ScrollView style={st.page} scrollEnabled={scroll} contentInsetAdjustmentBehavior="never" contentContainerStyle={[st.column, pushed && { paddingTop: top + 52 }]} keyboardShouldPersistTaps="handled">
       {hero ? <Hero {...hero} line={line}>{actions}</Hero> : line || actions ? (
         <View style={st.header}>
@@ -50,6 +52,8 @@ export function Page({ title, line, actions, hero, scroll = true, children }: { 
       ) : null}
       {children}
     </ScrollView>
+    {pushed ? <TopFade top={top} head={top + 52} /> : null}
+    </>
   );
 }
 
