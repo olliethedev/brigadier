@@ -1,8 +1,9 @@
 // The picked computer's Usage and Keep awake tiles in the drawer, live as the desktop sidebar foot's (sidebar/foot.tsx
 // UsageMenu, KeepAwakeMenu) [phone-polish D38, D53, D120]: Usage the tightest limit of the accounts in use, tinted from
 // 80%; Keep awake how it stands, a tap choosing when.
+import { choose as chooseOption } from "../ask";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { ActionSheetIOS, Alert, View } from "react-native";
+import { Alert, View } from "react-native";
 import { type Agent, type Limit, resetsWords, stateOf, type SwitchAgent, tightest } from "../../../app/shared/accounts";
 import { KEEP_AWAKE } from "../../../app/shared/settings";
 import { BarChart, Lightbulb } from "../../../app/ui/src/icons";
@@ -64,15 +65,13 @@ export function Foot({ open, away }: { open: boolean; away: (go: () => void) => 
   const option = KEEP_AWAKE.find((each) => each.value === mode);
   const awake = on ? "Awake" : mode === "off" ? "Sleeps" : "Not working";
   const choose = () =>
-    ActionSheetIOS.showActionSheetWithOptions(
-      { title: "Keep awake", message: option?.hint, options: [...KEEP_AWAKE.map((each) => (each.value === mode ? `✓ ${each.label}` : each.label)), "More in Settings", "Cancel"], cancelButtonIndex: KEEP_AWAKE.length + 1 },
-      (index) => {
-        if (index === KEEP_AWAKE.length) return away(() => settingsAsk.set({ at: { page: "general" } }));
-        const picked = KEEP_AWAKE[index];
-        if (!picked || picked.value === mode) return;
-        void signed(["awake", picked.value]).then((reply) => (reply.ok ? settings && saved.set({ ...settings, awake: reply.awake ?? picked.value }) : Alert.alert("Couldn't change Keep awake", refusal(reply))));
-      },
-    );
+    chooseOption("Keep awake", [...KEEP_AWAKE.map((each) => each.label), "More in Settings"], { message: option?.hint, selected: KEEP_AWAKE.findIndex((each) => each.value === mode) }).then((index) => {
+      if (index === null) return;
+      if (index === KEEP_AWAKE.length) return away(() => settingsAsk.set({ at: { page: "general" } }));
+      const picked = KEEP_AWAKE[index];
+      if (!picked || picked.value === mode) return;
+      void signed(["awake", picked.value]).then((reply) => (reply.ok ? settings && saved.set({ ...settings, awake: reply.awake ?? picked.value }) : Alert.alert("Couldn't change Keep awake", refusal(reply))));
+    });
   return (
     <View style={{ flexDirection: "row", gap: 10 }}>
       <Tile icon={<BarChart width={15} height={15} color={alert ?? color.mutedForeground} />} label={top ? `${top.label} usage` : "Usage"} value={usage} line={usageLine} tint={alert} share={top?.limit ? used : undefined} onPress={() => away(() => settingsAsk.set({ at: { page: "providers" } }))} />

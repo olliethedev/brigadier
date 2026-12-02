@@ -2,8 +2,9 @@
 // browser page (a page on the computer through it, as far as the computer lets it), a PR of this chat in its sheet,
 // mail in Mail. Touch and hold: Open in Safari, Copy link, Share; a local page instead offers to open on the computer,
 // as Safari can't reach it.
+import { choose } from "../ask";
 import * as Clipboard from "expo-clipboard";
-import { ActionSheetIOS, Alert, Linking, Share } from "react-native";
+import { Alert, Linking, Share } from "react-native";
 import { pastedRef } from "../../../app/shared/prs";
 import { forMac } from "../compose/state";
 import { lists, thread } from "../mac/mac";
@@ -39,8 +40,9 @@ export function openOnComputer(url: string, id = thread.get()?.id): void {
 export function holdLink(url: string, id = thread.get()?.id): void {
   if (!/^https?:\/\//i.test(url)) return;
   const local = localUrl(url);
-  const options = local ? ["Open on the computer", "Copy link", "Share", "Cancel"] : ["Open in Safari", "Copy link", "Share", "Cancel"];
-  ActionSheetIOS.showActionSheetWithOptions({ title: url, options, cancelButtonIndex: options.length - 1 }, (at) => {
+  const options = local ? ["Open on the computer", "Copy link", "Share"] : ["Open in Safari", "Copy link", "Share"];
+  choose(url, options).then((at) => {
+    if (at === null) return;
     const picked = options[at];
     if (picked === "Open on the computer") openOnComputer(url, id);
     if (picked === "Open in Safari") void Linking.openURL(url);

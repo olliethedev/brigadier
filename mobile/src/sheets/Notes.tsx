@@ -1,9 +1,10 @@
 // Project notes, Markdown edits kept on their revision, starters and earlier note chats.
+import { askText, choose } from "../ask";
 import { Skeleton } from "../Loader";
 import { File } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
-import { ActionSheetIOS, Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { decoded, EMOJI, headOf, type Listed, nameFor, NOTE_IMAGE, NOTE_KINDS, NOTE_WORDS, type Picture, pictureOf, splitHead, UNTITLED_NOTE, written } from "../../../app/shared/notes";
 import { ago } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
@@ -85,7 +86,8 @@ function NoteList({ id, onOpen }: { id: string; onOpen: (note: string) => void }
     return () => ((live = false), clearTimeout(timer));
   }, [id, query, version]);
   const act = (args: string[]) => void run(["note", id, ...args]).then((reply) => (reply.ok ? setVersion((n) => n + 1) : Alert.alert(failure(reply))));
-  const create = () => ActionSheetIOS.showActionSheetWithOptions({title: "New note", options: [...STARTERS.map((s) => s.name), "Cancel"], cancelButtonIndex: STARTERS.length}, (at) => {
+  const create = () => choose("New note", STARTERS.map((s) => s.name)).then((at) => {
+    if (at === null) return;
     const starter = STARTERS[at];
     if (!starter) return;
     const note = newId();
@@ -94,7 +96,7 @@ function NoteList({ id, onOpen }: { id: string; onOpen: (note: string) => void }
   });
   const pick = (then: () => void) => setNext(() => then);
   const rename = (row: Listed) =>
-    Alert.prompt("Rename note", undefined, [{ text: "Cancel", style: "cancel" }, { text: "Rename", onPress: (name) => name?.trim() && name.trim() !== row.name && act(["rename", row.id, name.trim()]) }], "plain-text", row.name);
+    askText("Rename note", row.name, { confirm: "Rename" }).then((name) => name?.trim() && name.trim() !== row.name && act(["rename", row.id, name.trim()]));
   const remove = (row: Listed) =>
     Alert.alert(NOTE_WORDS.deleteTitle, `“${row.title || UNTITLED_NOTE}” ${NOTE_WORDS.deleted}`, [{ text: "Cancel", style: "cancel" }, { text: "Delete", style: "destructive", onPress: () => act(["delete", row.id]) }]);
   return (
@@ -191,7 +193,8 @@ function NotePage({ id, note, onBack, onChat }: { id: string; note: string; onBa
     await addImage(run, id, note, (md) => setEdit((was) => was && { ...was, body: `${was.body.trimEnd()}\n\n${md}\n` }), id === "@home" && project ? `@home:${project}` : id);
     setBusy(false);
   };
-  const earlier = () => ActionSheetIOS.showActionSheetWithOptions({title: "Earlier note chats", options: [...history.map((c) => rows.find((r) => r.id === c)?.title || c), "Cancel"], cancelButtonIndex: history.length}, (at) => {
+  const earlier = () => choose("Earlier note chats", history.map((c) => rows.find((r) => r.id === c)?.title || c)).then((at) => {
+    if (at === null) return;
     const chat = history[at]; if (!chat) return;
     void signed(["note", id, "chat", note, chat, "--open", ...(project ? ["--project", project] : [])]).then((r) => r.ok ? onChat(note, name, chat) : Alert.alert(failure(r)));
   });

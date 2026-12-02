@@ -1,8 +1,9 @@
 // The queue on the composer's rail, as the desktop's composer/queue.tsx: what waits for the running turn, one row each
 // in sending order (its glyph, its words, Steer, Delete and ⋯ with Edit, and Move up and Move down in place of the
 // drag), the list scrolling past 30% of the screen; over them, each `!` command they wait for, with Run in background.
+import { choose } from "../ask";
 import { type ComponentType, useState } from "react";
-import { ActionSheetIOS, ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { ArrowCurvedRight, DotsHorizontal, type IconProps, Play, QueueGlyph, Terminal, Trash } from "../../../app/ui/src/icons";
 import type { Draft } from "../../../app/shared/draft";
 import { preview, type QueuedMessage } from "../../../app/shared/session/queued";
@@ -95,10 +96,7 @@ export function QueueCard({ items, running, paused, resuming, steer, canEdit, er
               ...(movable && index > 0 ? [{ title: "Move up", go: () => move(item.id, index - 1), off: false }] : []),
               ...(movable && index < shown.length - 1 ? [{ title: "Move down", go: () => move(item.id, index + 1), off: false }] : []),
             ];
-            ActionSheetIOS.showActionSheetWithOptions(
-              { options: [...actions.map((each) => each.title), "Cancel"], cancelButtonIndex: actions.length, disabledButtonIndices: actions.flatMap((each, at) => (each.off ? [at] : [])) },
-              (at) => !actions[at]?.off && actions[at]?.go(),
-            );
+            choose(undefined, actions.map((each) => each.title), { disabledButtonIndices: actions.flatMap((each, at) => (each.off ? [at] : [])) }).then((at) => at !== null && !actions[at]?.off && actions[at]?.go());
           };
           const words = preview(item.draft);
           const files = attached(item.draft);

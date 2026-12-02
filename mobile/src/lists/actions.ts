@@ -3,8 +3,9 @@
 // a session's Rename, Fork, Label, Copy, Project settings, Archive and Delete (an archived one's Restore and Delete); a
 // project's New chat, Settings, Pin, Rename, Archive chats and Remove [D28]. Not here: Reveal in Finder, a Mac's own.
 // Delete removes a worktree, so it is confirmed, then signed (remote/rows.rs); Remove too.
+import { askText, choose } from "../ask";
 import * as Clipboard from "expo-clipboard";
-import { ActionSheetIOS, Alert } from "react-native";
+import { Alert } from "react-native";
 import type { Project, Row } from "../../../app/shared/rows";
 import { archiveAsk, closed, deleteFailed, type Lost, sessionActions, unchecked } from "../../../app/shared/session/actions";
 import { failure } from "../../../app/shared/session/run";
@@ -108,11 +109,12 @@ export function projectChoices(project: Project, chats: Row[], mac: string, open
       label: "Rename",
       icon: "Pencil",
       run: () =>
-        Alert.prompt("Rename project", undefined, [{ text: "Cancel", style: "cancel" }, { text: "Rename", onPress: (value) => {
-          const name = (value ?? "").trim();
+        askText("Rename project", project.name, { confirm: "Rename" }).then((value) => {
+          if (value === null) return;
+          const name = value.trim();
           if (!name) return Alert.alert("Name can't be empty.");
           if (name !== project.name) sign(["projects", "set", project.id, "--name", name], { name })();
-        } }], "plain-text", project.name),
+        }),
     },
     ...(chats.length ? [{ label: "Archive chats", icon: "Archive", run: () => void archiveAll(project, chats, mac), cut: true }] : []),
     { label: "Remove…", icon: "X", run: () => void askRemove(project, mac), cut: !chats.length, destructive: true },
@@ -152,10 +154,11 @@ export async function askRemove(project: Project, mac: string) {
 }
 
 function newLabel(row: Row, mac: string) {
-  Alert.prompt("New label", undefined, [{ text: "Cancel", style: "cancel" }, { text: "Add", onPress: (value) => {
-    const name = (value ?? "").trim();
+  askText("New label", undefined, { confirm: "Add" }).then((value) => {
+    if (value === null) return;
+    const name = value.trim();
     if (name) onMac(mac)?.actions.label(row, name, true);
-  } }], "plain-text");
+  });
 }
 
 /** What a failed delete left behind, said over a held row's actions. */
@@ -164,20 +167,11 @@ export const leftWords = (row: Row) => (row.lifecycle?.left ? `Couldn't delete e
 /** A held row's actions from the bottom, for VoiceOver's Actions (the row's own menu is iOS's context menu). */
 export function rowMenu(row: Row, mac: string, opens?: Opens) {
   const choices = rowChoices(row, mac, opens).flatMap((each) => each.sub?.map((sub) => ({ ...sub, label: `${each.label} ${sub.label}${sub.on ? " ✓" : ""}` })) ?? [each]);
-  ActionSheetIOS.showActionSheetWithOptions(
-    {
-      title: row.title || "New session",
-      message: leftWords(row),
-      options: [...choices.map((each) => each.label), "Cancel"],
-      cancelButtonIndex: choices.length,
-      destructiveButtonIndex: choices.length - 1,
-    },
-    (at) => choices[at]?.run(),
-  );
+  choose(row.title || "New session", choices.map((each) => each.label), { message: leftWords(row), destructiveButtonIndex: choices.length - 1 }).then((at) => at !== null && choices[at]?.run());
 }
 
 function rename(row: Row, mac: string) {
-  Alert.prompt("Rename session", undefined, [{ text: "Cancel", style: "cancel" }, { text: "Rename", onPress: (value) => void renamed(row, mac, value ?? "") }], "plain-text", row.title);
+  askText("Rename session", row.title, { confirm: "Rename" }).then((value) => value !== null && void renamed(row, mac, value));
 }
 
 /** Rust's preview names the branch a rename takes, pinned so a changed one refuses, as the desktop's form submits. */

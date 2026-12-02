@@ -1,4 +1,5 @@
 // The computer's tab, kept at its own viewport size: fit the frame and map touches back to it.
+import { askText } from "../ask";
 import { useEffect, useRef, useState } from "react";
 import { Alert, AppState, Image, KeyboardAvoidingView, Modal, PanResponder, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -46,7 +47,7 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
       const dialog = reply.dialog;
       const answer = (accept: boolean, prompt = "") => { void input("dialog", String(accept), prompt).then(() => ack(reply.seq, gen)); };
       const cancel = { text: "Cancel", style: "cancel" as const, onPress: () => answer(false) };
-      if (dialog.type === "prompt") Alert.prompt("This page asks", dialog.message, [cancel, { text: "OK", onPress: (value = "") => answer(true, value) }], "plain-text", dialog.prompt);
+      if (dialog.type === "prompt") void askText("This page asks", dialog.prompt, { message: dialog.message, confirm: "OK" }).then((value) => answer(value !== null, value ?? ""));
       else Alert.alert("This page says", dialog.message, [...(dialog.type === "confirm" ? [cancel] : []), { text: "OK", onPress: () => answer(true) }]);
       return;
     }

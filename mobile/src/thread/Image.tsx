@@ -1,10 +1,11 @@
 // An image the thread names, read from the Mac with `attachment` in 256 KiB pieces (crates/daemon/src/remote/files.rs): a
 // session's sent and viewed images, and this phone's own unsent files. A grey square until it is in.
+import { choose } from "../ask";
 import * as Clipboard from "expo-clipboard";
 import { File, Paths } from "expo-file-system";
 import * as MediaLibrary from "expo-media-library/legacy";
 import { type ComponentType, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ActionSheetIOS, ActivityIndicator, Alert, Animated, FlatList, Image as Native, type ImageStyle, Modal, Pressable, ScrollView, type ScrollViewInstance, Share, type StyleProp, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Alert, Animated, FlatList, Image as Native, type ImageStyle, Modal, Pressable, ScrollView, type ScrollViewInstance, Share, type StyleProp, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Download, type IconProps, X } from "../../../app/ui/src/icons";
 import { Glass } from "../Glass";
@@ -81,7 +82,8 @@ async function saveToPhotos(uri: string) {
 
 /** The desktop's right-click menu on an image (Copy, Download), for a finger held on it; Share is the phone's own. */
 const offer = (uri: string) =>
-  ActionSheetIOS.showActionSheetWithOptions({ options: ["Copy", "Save to Photos", "Share…", "Cancel"], cancelButtonIndex: 3 }, (at) => {
+  choose(undefined, ["Copy", "Save to Photos", "Share…"]).then((at) => {
+    if (at === null) return;
     if (at === 0) void Clipboard.setImageAsync(uri.slice(uri.indexOf(",") + 1)).catch(() => Alert.alert("Couldn't copy the image"));
     else if (at === 1) void saveToPhotos(uri);
     else if (at === 2) void asFile(uri, (file) => Share.share({ url: file.uri })).catch(() => undefined);

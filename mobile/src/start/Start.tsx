@@ -4,10 +4,11 @@
 // by itself. Or a chat with no project in a Mac folder (`--cwd`, from Files' This Mac; D388): Home's own draft, the
 // folder shown whole and signed as the Mac resolved it (power (e)), no branch. With neither, a chat of its own
 // (`--scratch`), as the desktop's New chat [D26].
+import { choose } from "../ask";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
-import { ActionSheetIOS, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { KeyboardStickyView, useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Reanimated, { useAnimatedStyle } from "react-native-reanimated";
@@ -208,7 +209,8 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   // Its words for a screen reader, as the desktop's modelWords: "GPT-5.5, Fast, High".
   const shown = (each: ModelChoice) => [found(each)?.model.name ?? each.model, each.fast ? "Fast" : null, each.effort ? effortLabel(each.effort) : null].filter(Boolean).join(", ");
   const pick = () =>
-    ActionSheetIOS.showActionSheetWithOptions({ title: "Model", options: [...offered.map(({ group, model }) => `${group.short ?? group.label} · ${model.name}`), "Cancel"], cancelButtonIndex: offered.length }, (at) => {
+    choose("Model", offered.map(({ group, model }) => `${group.short ?? group.label} · ${model.name}`)).then((at) => {
+      if (at === null) return;
       const was = offered[at];
       if (was) setPicked({ provider: was.group.provider, model: was.model.id, effort: was.model.defaultEffort ?? null });
     });
@@ -226,10 +228,10 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   const [worktree, setWorktree] = useState<string | null>(null);
   const WORK_IN = ["New worktree", "Local checkout", "Existing worktree"] as const;
   const pickWorkIn = () =>
-    ActionSheetIOS.showActionSheetWithOptions({ title: "Work in", options: [...WORK_IN, "Cancel"], cancelButtonIndex: 3 }, (at) => at < 3 && setWorkIn((["worktree", "local", "existing"] as const)[at]!));
+    choose("Work in", [...WORK_IN]).then((at) => at !== null && setWorkIn((["worktree", "local", "existing"] as const)[at]!));
   const others = (repo?.worktrees ?? []).filter((each) => each.path !== repo?.worktrees[0]?.path);
   const pickWorktree = () =>
-    ActionSheetIOS.showActionSheetWithOptions({ title: "Worktree", options: [...others.map((each) => each.branch ?? each.path.split("/").pop()!), "Cancel"], cancelButtonIndex: others.length }, (at) => others[at] && setWorktree(others[at].path));
+    choose("Worktree", others.map((each) => each.branch ?? each.path.split("/").pop()!)).then((at) => at !== null && others[at] && setWorktree(others[at].path));
   // The agent's levels for the model, the one a start there runs at, and held; a pick only goes when it differs.
   const agent = (groups as LevelGroup[] | null)?.find((group) => group.provider === choice?.provider);
   const levels = agent?.levels ? models.levelsOf(agent.levels, agent.provider, choice?.model, groups) : [];
@@ -251,12 +253,13 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   const projects = useSyncExternalStore(lists.subscribe, () => lists.get().projects);
   const byName = [...projects].sort((a, b) => a.name.localeCompare(b.name));
   const pickProject = () =>
-    ActionSheetIOS.showActionSheetWithOptions({ title: "Project", options: [...byName.map((each) => (each.id === project ? `✓ ${each.name}` : each.name)), "Don't work in a project", "Cancel"], cancelButtonIndex: byName.length + 1 }, (at) => {
+    choose("Project", [...byName.map((each) => each.name), "Don't work in a project"], { selected: byName.findIndex((each) => each.id === project) }).then((at) => {
+      if (at === null) return;
       if (at < byName.length) byName[at]!.id !== project && onProject({ id: byName[at]!.id, name: byName[at]!.name });
       else if (at === byName.length && (project || folder)) onProject(null);
     });
   const pickBase = () =>
-    ActionSheetIOS.showActionSheetWithOptions({ title: "Base branch", options: [...listed, "Cancel"], cancelButtonIndex: listed.length }, (at) => listed[at] && setBase(listed[at]));
+    choose("Base branch", listed).then((at) => at !== null && listed[at] && setBase(listed[at]));
 
   const start = () => {
     const message = words$.current.trim();
