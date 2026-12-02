@@ -35,7 +35,8 @@ import { PlusButton, PlusSheet } from "./Plus";
 import { ModelPill } from "./Model";
 import { QueueCard } from "./Queue";
 import { useRail } from "./Rail";
-import { ChipTile, MicButton, type ComposerRow, Field, Link, type Named, named, NightSky, OnItsWay, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useLatest } from "./parts";
+import { ChipTile, type ComposerRow, Field, LostTo, type Named, named, NightSky, OnItsWay, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useLatest } from "./parts";
+import { useMic } from "./Mic";
 import { sendActions } from "./send";
 import { type Attachment, chipInto, forMac, pasteClipboard, type Picked, withWords, wordsInto } from "./state";
 import { warmHome } from "../sheets/Files";
@@ -285,11 +286,13 @@ export function Composer({ id }: { id: string }) {
     put({ kind: "command", id: command.id, type: command.kind, label: command.label });
   };
   /** A chip from the + menu where the caret last was, spaced off what's around it. */
-  const insert = (chip: Named) => {
+  const insert = (chip: Named) => putAt(`${chip.label} `, chip);
+  /** Words where the caret last was, a space before them where they'd touch a word; dictated ones too [D163]. */
+  const putAt = (text: string, chip?: Named) => {
     const now = words$.current;
     const at = Math.min(cursor.current, now.length);
-    const put = `${at > 0 && !/\s$/.test(now.slice(0, at)) ? " " : ""}${chip.label} `;
-    named$.current = [...named$.current, chip];
+    const put = `${at > 0 && !/\s$/.test(now.slice(0, at)) ? " " : ""}${text}`;
+    if (chip) named$.current = [...named$.current, chip];
     words$.current = now.slice(0, at) + put + now.slice(at);
     cursor.current = at + put.length;
     setWords(words$.current);
@@ -400,7 +403,8 @@ export function Composer({ id }: { id: string }) {
   ) : worker ? null : (
     level.confirm
   );
-  const mic = <MicButton />;
+  const voice = useMic({ run, onText: putAt, empty: blank, connected, onSend: blocked === undefined ? () => (tap(), submit(false)) : undefined, style: st.waits });
+  const mic = voice.mic;
   const send = (
     <Pressable
       accessibilityRole="button"
@@ -421,17 +425,7 @@ export function Composer({ id }: { id: string }) {
     <View>
       <SafeAreaView edges={{ bottom: "maximum" }} style={[st.column, cap]}>
         {shownSends.map((each) => <OnItsWay key={each.cid} entry={each} id={id} />)}
-        {toLost.map((lost) => (
-          <View key={lost.cid} style={st.going}>
-            <Text style={st.goingText} numberOfLines={3}>{lost.text}</Text>
-            <Text style={st.error}>{lost.refused ? `Not sent to ${lost.target.name}: ${lost.error}` : `May have been sent to ${lost.target.name} · ${lost.error}`}</Text>
-            {lost.queued || lost.refused ? null : <Text style={st.muted}>If it went, it still reaches {lost.target.name}</Text>}
-            <View style={st.actions}>
-              {lost.refused ? <Link title="Edit" disabled={!empty} onPress={() => toEdit(lost)} /> : <Link title="Try again" disabled={lost.busy} onPress={() => toAgain(lost)} />}
-              <Link title={lost.queued || lost.refused ? "Discard" : "Stop showing"} disabled={lost.busy} onPress={() => toDiscard(lost)} />
-            </View>
-          </View>
-        ))}
+        {toLost.map((lost) => <LostTo key={lost.cid} lost={lost} editable={empty} onEdit={toEdit} onAgain={toAgain} onDiscard={toDiscard} />)}
         {/* A menu takes the rail's place, just over the card. */}
         {menu?.kind === "/" ? (
           <Commands listed={listed} extra={extra} query={menu.query} onPick={(command) => pickCommand(command, (chip) => replace(`${chip.label} `, chip))} />
@@ -467,9 +461,9 @@ export function Composer({ id }: { id: string }) {
           <View style={compact ? st.line : undefined}>
             {compact ? plus : null}
             <View style={compact ? st.grow : undefined}>
-              <Field words={words} chips={named$.current} shell={shell} placeholder={placeholder} night={night.now !== null} compact={compact} onChange={typed} onCursor={lookAt} onFocus={setFocused} />
+              <Field words={words} chips={named$.current} shell={shell} placeholder={placeholder} night={night.now !== null} compact={compact} dim={voice.up} onChange={typed} onCursor={lookAt} onFocus={setFocused} />
             </View>
-            {compact ? <>{mic}{send}</> : null}
+            {compact ? <>{mic}{send}{voice.row}</> : null}
           </View>
           {compact ? null : (
             <View style={st.footer}>
@@ -487,11 +481,13 @@ export function Composer({ id }: { id: string }) {
                 {mic}
                 {send}
               </View>
+              {voice.row}
             </View>
           )}
         </Glass>
         {/* Why Send waits: the desktop's tip for it, which a phone can't hover. */}
         {(held ?? waits ?? gone) && (!blank || held || gone) ? <Text style={st.waits}>{held ?? waits ?? gone}</Text> : null}
+        {voice.notice}
         {viewing ? <AttachmentSheet owner={id} file={viewing} onClose={() => setViewing(null)} /> : null}
         {plusSheet}
       </SafeAreaView>

@@ -69,7 +69,14 @@
         }
       ],
       "./plugins/notify.js",
-      "./plugins/desk-icons.js"
+      "./plugins/desk-icons.js",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Brigadier listens only while you dictate, and sends the recording to your computer to turn it into text.",
+          "recordAudioAndroid": true
+        }
+      ]
     ],
     "experiments": {
       "tsconfigPaths": false

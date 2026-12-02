@@ -5,7 +5,6 @@ import { agentChipWords, COMMENT_WORDS, type Chip as PanelChip, commentAt } from
 import { type Chip, type Draft, plainText } from "../../../app/shared/draft";
 import { Comment, FileDocument, FileImage, Paperclip, Sparkles, Terminal, Warning, X } from "../../../app/ui/src/icons";
 import { XCircle } from "../../../app/ui/src/landing/icons";
-import { Mic } from "../../../app/ui/src/icons/browser";
 import { absolute } from "../../../app/shared/files";
 import type { Going } from "../../../app/shared/session/uncertain";
 import { baseName, COMPOSER_WORDS, failedWords, kindOf, waitingFor } from "../../../app/shared/session/composer";
@@ -15,7 +14,7 @@ import { color, spacing, radius, text, shadow, opacity, mono, night, touch } fro
 import { usePulse } from "./motion";
 import { chipTone, NEW_SESSION } from "./Menus";
 import { ThreadImage } from "../thread/Image";
-import { type Attachment, forMac } from "./state";
+import { type Attachment, forMac, type ToLost } from "./state";
 
 export type { ComposerRow, Op, Sub } from "../../../app/shared/session/queued";
 export type Pulled = { qid: string; slot: number; text: string } | null;
@@ -80,7 +79,7 @@ export const isWide = (part: Draft["parts"][number]) => typeof part !== "string"
  * at its top; each chip in its kind's colour. A command shows without its `!`, in mono after the Terminal icon;
  * Backspace in an empty one leaves the mode, as deleting the `!` would.
  */
-export function Field({ words, chips, shell, placeholder, night, compact, onChange, onCursor, onFocus }: { words: string; chips: readonly Named[]; shell: boolean; placeholder: string; night: boolean; compact?: boolean; onChange: (next: string) => void; onCursor: (at: number) => void; onFocus?: (focused: boolean) => void }) {
+export function Field({ words, chips, shell, placeholder, night, compact, dim, onChange, onCursor, onFocus }: { words: string; chips: readonly Named[]; shell: boolean; placeholder: string; night: boolean; compact?: boolean; /** Dictating: the words grey till the new ones are in. */ dim?: boolean; onChange: (next: string) => void; onCursor: (at: number) => void; onFocus?: (focused: boolean) => void }) {
   const { height } = useWindowDimensions();
   const [scrolled, setScrolled] = useState(false);
   const under = night && !shell ? color.surfaceUnder : color.composer;
@@ -92,7 +91,7 @@ export function Field({ words, chips, shell, placeholder, night, compact, onChan
         </View>
       ) : null}
       <TextInput
-        style={[st.input, { maxHeight: height * 0.25 }, shell && st.mono, compact && st.inputLine]}
+        style={[st.input, { maxHeight: height * 0.25 }, shell && st.mono, compact && st.inputLine, dim && { opacity: opacity.disabled }]}
         onFocus={() => onFocus?.(true)}
         onBlur={() => onFocus?.(false)}
         multiline
@@ -111,10 +110,16 @@ export function Field({ words, chips, shell, placeholder, night, compact, onChan
   );
 }
 
-// shortcut: shown only, dictation is the keyboard's mic (D13, D46), a real one is A6's build
-export const MicButton = () => (
-  <View accessible accessibilityLabel="Microphone" style={st.round}>
-    <Mic width={18} height={18} color={color.foreground} />
+/** A message to a worker whose reply was lost: it may have gone, so it's kept, to try again (or edit) or let go. */
+export const LostTo = ({ lost, editable, onEdit, onAgain, onDiscard }: { lost: ToLost; editable: boolean; onEdit: (lost: ToLost) => void; onAgain: (lost: ToLost) => void; onDiscard: (lost: ToLost) => void }) => (
+  <View style={st.going}>
+    <Text style={st.goingText} numberOfLines={3}>{lost.text}</Text>
+    <Text style={st.error}>{lost.refused ? `Not sent to ${lost.target.name}: ${lost.error}` : `May have been sent to ${lost.target.name} · ${lost.error}`}</Text>
+    {lost.queued || lost.refused ? null : <Text style={st.muted}>If it went, it still reaches {lost.target.name}</Text>}
+    <View style={st.actions}>
+      {lost.refused ? <Link title="Edit" disabled={!editable} onPress={() => onEdit(lost)} /> : <Link title="Try again" disabled={lost.busy} onPress={() => onAgain(lost)} />}
+      <Link title={lost.queued || lost.refused ? "Discard" : "Stop showing"} disabled={lost.busy} onPress={() => onDiscard(lost)} />
+    </View>
   </View>
 );
 
@@ -270,7 +275,6 @@ export const st = StyleSheet.create({
   line: { flexDirection: "row", alignItems: "center", gap: 6 },
   grow: { flex: 1 },
   inputLine: { minHeight: 36, paddingTop: 8, paddingBottom: 8 },
-  round: { width: 36, height: 36, borderRadius: 18, backgroundColor: color.fill, alignItems: "center", justifyContent: "center" },
   night: night.card,
   shell: { boxShadow: `${shadow.composer}, 0 0 0 1px ${color.link}` },
   input: { fontSize: 17, lineHeight: 22, color: color.foreground, minHeight: spacing.composer, paddingHorizontal: 8, paddingTop: 10, paddingBottom: 10 },

@@ -30,7 +30,8 @@ import { COMPOSER_WORDS, effortLabel, type PermissionLevel, waitingFor } from ".
 import { PlusButton, PlusSheet } from "../compose/Plus";
 import { useLevel } from "../powers/Level";
 import { HOME_WORDS } from "../../../app/shared/words";
-import { Link, lostReply, MicButton, st as cs, Tile } from "../compose/parts";
+import { Link, lostReply, st as cs, Tile } from "../compose/parts";
+import { useMic } from "../compose/Mic";
 import { filled, Pill } from "../compose/Pill";
 import { canned, forMac, newId, pasteClipboard, type Picked, startDelivery } from "../compose/state";
 import { computers, lists } from "../mac/mac";
@@ -313,6 +314,8 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   const off = blank || !choice || waits !== undefined;
   const branch = workIn === "local" ? (repo?.current ?? "No branch") : workIn === "existing" ? (others.find((each) => each.path === worktree)?.branch ?? "Pick a worktree") : (base ?? repo?.current ?? HOME_WORDS.pickBranch);
   const model = choice && found(choice);
+  // Dictated words go after what's typed, a space between [D163]; ↑ while dictating starts the chat with them.
+  const voice = useMic({ run, onText: (said) => typed(`${words$.current}${words$.current && !/\s$/.test(words$.current) ? " " : ""}${said}`), empty: blank, connected, onSend: choice && waits === undefined ? start : undefined, style: cs.waits });
   return (
     <View style={{ flex: 1, backgroundColor: color.background }}>
       {/* The composer at the bottom as the session's, the hero centred in the space above [D121]. */}
@@ -386,7 +389,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
               })}
             </View>
           ) : null}
-          <TextInput style={[cs.input, { maxHeight: height * 0.25 }]} multiline autoFocus value={words} onChangeText={typed} placeholder={overnight ? "What should be done by morning?" : COMPOSER_WORDS.placeholder} placeholderTextColor={color.placeholder} accessibilityLabel="Message" />
+          <TextInput style={[cs.input, { maxHeight: height * 0.25 }, voice.up && { opacity: opacity.disabled }]} multiline autoFocus value={words} onChangeText={typed} placeholder={overnight ? "What should be done by morning?" : COMPOSER_WORDS.placeholder} placeholderTextColor={color.placeholder} accessibilityLabel="Message" />
           <View style={cs.footer}>
             <PlusButton onPress={() => setPlusOpen(true)} />
             {choice && (
@@ -399,11 +402,12 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
             )}
             <View style={cs.end}>
               {!error && groups && !choice ? <Text style={cs.status} numberOfLines={2}>{HOME_WORDS.noModel}</Text> : null}
-              <MicButton />
+              {voice.mic}
               <Pressable accessibilityRole="button" accessibilityLabel={waits ?? "Start"} accessibilityState={{ disabled: off }} disabled={off} onPress={start} hitSlop={(touch - 36) / 2} style={({ pressed }) => [cs.send, off ? { opacity: opacity.disabled } : pressed && { opacity: 0.8 }]}>
                 <ArrowUp className="size-icon-md text-primary-fg" />
               </Pressable>
             </View>
+            {voice.row}
           </View>
         </Glass>
         {plusOpen ? (
@@ -419,6 +423,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
         ) : null}
         {/* Why Start waits: the desktop's tip for its Send, which a phone can't hover. */}
         {waits && (!blank || !connected) ? <Text style={cs.waits}>{waits}</Text> : null}
+        {voice.notice}
       </SafeAreaView>
       </KeyboardStickyView>
     </View>
