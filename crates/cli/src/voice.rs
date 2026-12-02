@@ -297,7 +297,7 @@ fn decode(bytes: Vec<u8>) -> io::Result<Vec<f32>> {
 }
 
 /// The clip from its first sound to its last, by loudness per 30 ms; None when there's under
-/// 0.3 s of it, so silence never comes back as invented words.
+/// 0.3 s of it or no voice in it, so silence and room noise never come back as invented words.
 fn speech(pcm: &[f32]) -> Option<&[f32]> {
     const FRAME: usize = RATE * 30 / 1000;
     let loud: Vec<f32> = pcm
@@ -313,9 +313,33 @@ fn speech(pcm: &[f32]) -> Option<&[f32]> {
     if heard.len() < 10 {
         return None;
     }
+    // A bump or the phone's rising gain is loud too, and comes back as made-up words [D175]: a
+    // voice's pitch is the speech, so some of the loud part must have it (120 ms, a short "yes").
+    let frame = |i: usize| &pcm[i * FRAME..((i + 1) * FRAME).min(pcm.len())];
+    if heard.iter().filter(|&&i| voiced(frame(i))).take(4).count() < 4 {
+        return None;
+    }
     // A breath either side, so the first and last words aren't clipped.
     let pad = 8;
     let from = heard[0].saturating_sub(pad) * FRAME;
     let to = ((heard[heard.len() - 1] + 1 + pad) * FRAME).min(pcm.len());
     Some(&pcm[from..to])
+}
+
+/// A frame that repeats itself at a voice's pitch, 80 to 400 Hz. Pre-emphasis first, so a room's
+/// low rumble, which follows itself at every short lag, doesn't count as one.
+fn voiced(frame: &[f32]) -> bool {
+    let x: Vec<f32> = frame.windows(2).map(|w| w[1] - 0.97 * w[0]).collect();
+    // Running energy, so each lag's two halves cost one subtraction.
+    let mut e = vec![0f32; x.len() + 1];
+    for (i, s) in x.iter().enumerate() {
+        e[i + 1] = e[i] + s * s;
+    }
+    let n = x.len();
+    (RATE / 400..=RATE / 80)
+        .take_while(|&lag| lag < n)
+        .any(|lag| {
+            let ab: f32 = x[..n - lag].iter().zip(&x[lag..]).map(|(a, b)| a * b).sum();
+            ab > 0.5 * ((e[n - lag] - e[0]) * (e[n] - e[lag])).sqrt()
+        })
 }
