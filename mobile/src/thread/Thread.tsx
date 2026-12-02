@@ -17,6 +17,7 @@ import type { Screens } from "../mac/MacScreens";
 import { useReduceTransparency } from "../sheets/Sheet";
 import { Sheets } from "../sheets/Sheets";
 import type { Paired } from "../mac/Drawer";
+import { useStanding } from "../macs/Macs";
 import type { Mac } from "../../modules/link";
 import { color, space, text } from "../theme";
 import { type Line, lineMaker, withSetup, workKey } from "../../../app/shared/lines";
@@ -56,10 +57,12 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
   const find = useSyncExternalStore(finding.subscribe, finding.get) === id;
   const status = open?.status ?? "loading";
   const session = open?.session ?? null;
-  const problem = status === "missing" ? `This session is no longer on your computer.` : status === "error" ? "Couldn't open this session." : status === "loading" && session ? CONNECTION_WORDS.connecting : null;
-  // A lost link that doesn't sign in again by itself gets its Try again here too, as the list's and the drawer's.
+  // A lost link that doesn't sign in again by itself says so with its Try again here too, as the list and the drawer do.
   const pk = mac ?? macNow();
-  const down = status === "loading" && !["connecting", "connected"].includes(paired.status[pk] as string) ? paired.macs.find((each) => each.pk === pk) : undefined;
+  const line = useStanding();
+  const link = paired.status[pk] ?? "cancelled";
+  const down = status !== "missing" && status !== "error" && link !== "connecting" && link !== "connected" ? paired.macs.find((each) => each.pk === pk) : undefined;
+  const problem = status === "missing" ? `This session is no longer on your computer.` : status === "error" ? "Couldn't open this session." : down ? line(link, down) : status === "loading" && session ? CONNECTION_WORDS.connecting : null;
   const again = status === "error" ? <DialogButton title="Try again" variant="soft" onPress={() => openThread(id, pk)} /> : down ? <DialogButton title="Try again" variant="soft" onPress={() => onConnect(down)} /> : null;
   // Still opening, the composer and the ⋯ sheets are there already: what's typed waits for the computer [D98].
   return (
@@ -73,7 +76,7 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
       )}
       {session ? (
         <Rows session={session} pad={pad} head={problem ? 0 : head} />
-      ) : status === "loading" ? (
+      ) : status === "loading" && !down ? (
         <View style={[styles.fill, { paddingTop: head }]}><Skeleton words="Opening session" /></View>
       ) : (
         <Centered>
