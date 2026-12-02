@@ -201,7 +201,7 @@ export function Mockup({ worker, onClose }: { worker: string; onClose: () => voi
   }
 
   return (
-    <Native fill={glassy ? undefined : color.background} rest={height * 0.92} onClose={onClose}>
+    <Native fade fill={glassy ? undefined : color.background} rest={height * 0.92} onClose={onClose}>
       <ScrollView contentContainerStyle={st.page} keyboardShouldPersistTaps="handled">
         <View style={st.head}>
           <Text accessibilityRole="header" style={st.title} numberOfLines={2}>{mockup?.title ?? "Mockup"}</Text>

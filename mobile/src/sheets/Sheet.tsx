@@ -3,7 +3,7 @@
 // under them, its buttons full width at the end, the main one on top [phone-polish D29]. And a menu
 // (components/menu.tsx) as a bottom sheet: the desktop's menu surface, its rows a finger tall. Both see-through over a
 // blur, as the desktop's [D109].
-import { BottomSheet, Button as UIButton, Group, Host, Mask, Rectangle, RNHostView, VStack } from "@expo/ui/swift-ui";
+import { BottomSheet, Button as UIButton, Group, Host, Mask, Rectangle, RNHostView, VStack, ZStack } from "@expo/ui/swift-ui";
 import { buttonBorderShape, buttonStyle, controlSize, foregroundStyle, frame, labelStyle, presentationBackground, presentationDetents, presentationDragIndicator } from "@expo/ui/swift-ui/modifiers";
 import { isGlassEffectAPIAvailable, isLiquidGlassAvailable } from "expo-glass-effect";
 import { type ComponentType, createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -18,7 +18,7 @@ import { color, opacity, radius, space, spacing, text, touch } from "../theme";
  * for its slide down before `onClose`, so what opens next isn't run over. `fit`: as tall as what it holds. `open`
  * false slides it down. An owner that keeps it (a confirm busy signing ignores onClose) gets it shown again.
  */
-export function Native({ open = true, onClose, fit, fade, fill, rest, children }: { open?: boolean; onClose: () => void; fit?: boolean; fade?: boolean; /** The desktop palette's solid fill, not glass [phone-polish D65]; none: iOS's glass [D103]. */ fill?: string; /** Its lower height, what it holds measured, instead of half [D85]. */ rest?: number; children: ReactNode }) {
+export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, children }: { open?: boolean; onClose: () => void; fit?: boolean; fade?: boolean; /** How far down its top fade ends: a bar's bottom, so nothing reads sharp under its title [D177]. */ top?: number; /** The desktop palette's solid fill, not glass [phone-polish D65]; none: iOS's glass [D103]. */ fill?: string; /** Its lower height, what it holds measured, instead of half [D85]. */ rest?: number; children: ReactNode }) {
   // iOS hides a half-height sheet that a confirm, picker or menu comes up over; at full height it stays behind. So the
   // sheet under one goes full first, and back once it has gone [D166].
   const under = useContext(Under);
@@ -45,25 +45,29 @@ export function Native({ open = true, onClose, fit, fade, fill, rest, children }
     // Still here a moment later: the owner refused to close.
     setTimeout(() => kept.current.live && kept.current.open && setShown(true), 300);
   };
-  const held = fit ? children : <Under.Provider value={me}>{children}</Under.Provider>;
+  const [bar, setBar] = useState<ReactNode>(null);
+  const held = <BarSlot.Provider value={fade ? setBar : null}>{fit ? children : <Under.Provider value={me}>{children}</Under.Provider>}</BarSlot.Provider>;
   return (
     <Host style={st.host} pointerEvents="none">
       <BottomSheet isPresented={shown} onIsPresentedChange={setShown} onDismiss={dismissed} fitToContents={fit}>
         <Group modifiers={[...(fit ? [] : [presentationDetents([low, "large"], { selection: over || detent === "large" ? "large" : low, onSelectionChange: (to) => over || setDetent(to === "large" ? "large" : "medium") })]), presentationDragIndicator("visible"), ...(fill ? [presentationBackground(fill)] : [])]}>
           {fade ? (
             // What scrolls fades out at the sheet's top and foot, on its glass [phone-polish D31].
-            <Mask>
-              <RNHostView matchContents={fit ? { vertical: true } : false}>
-                <View style={fit ? undefined : { flex: 1 }}>{held}</View>
-              </RNHostView>
-              <Mask.Content>
-                <VStack spacing={0}>
-                  <Edge down={false} />
-                  <Rectangle modifiers={[foregroundStyle(color.foreground)]} />
-                  <Edge down />
-                </VStack>
-              </Mask.Content>
-            </Mask>
+            <ZStack alignment="top">
+              <Mask>
+                <RNHostView matchContents={fit ? { vertical: true } : false}>
+                  <View style={fit ? undefined : { flex: 1 }}>{held}</View>
+                </RNHostView>
+                <Mask.Content>
+                  <VStack spacing={0}>
+                    <Edge down={false} height={top} />
+                    <Rectangle modifiers={[foregroundStyle(color.foreground)]} />
+                    <Edge down />
+                  </VStack>
+                </Mask.Content>
+              </Mask>
+              {bar ? <RNHostView matchContents={{ vertical: true }}><View style={{ height: BAR }}>{bar}</View></RNHostView> : null}
+            </ZStack>
           ) : (
             <RNHostView matchContents={fit ? { vertical: true } : false}>
               <View style={fit ? undefined : { flex: 1 }}>{held}</View>
@@ -78,9 +82,12 @@ export function Native({ open = true, onClose, fit, fade, fill, rest, children }
 /** The half/full sheet a small one is opened inside, which it holds at full height while it's up. */
 const Under = createContext<{ low: { current: boolean }; cover: () => () => void } | null>(null);
 
-/** One edge of a sheet's fade, as a mask: clear at the sheet's edge to whole 24 in. Only its alpha counts. */
-const Edge = ({ down }: { down: boolean }) => (
-  <Rectangle modifiers={[frame({ height: 24 }), foregroundStyle({ type: "linearGradient", colors: down ? [color.foreground, "clear"] : ["clear", color.foreground], startPoint: { x: 0, y: 0 }, endPoint: { x: 0, y: 1 } })]} />
+/** Where a fading sheet's floating bar goes: over its fade, which would otherwise fade the bar too [D177]. */
+const BarSlot = createContext<((bar: ReactNode) => void) | null>(null);
+
+/** One edge of a sheet's fade, as a mask: clear at the sheet's edge, whole `height` in, over its last 24. Only its alpha counts. */
+const Edge = ({ down, height = 24 }: { down: boolean; height?: number }) => (
+  <Rectangle modifiers={[frame({ height }), foregroundStyle({ type: "linearGradient", colors: down ? [color.foreground, "clear"] : [...Array<string>(Math.round(height / 24)).fill("clear"), color.foreground], startPoint: { x: 0, y: 0 }, endPoint: { x: 0, y: 1 } })]} />
 );
 
 /**
@@ -106,7 +113,6 @@ export function Sheet({ title, description, hero, footer, fit, pin, shut, onClos
   }, [inFlow, shut]);
   const foot = footer ? <View style={st.footer}>{footer}</View> : null;
   const pinned = pin && !fit;
-  const bar = hero ? st.cardHero.paddingTop : st.card.paddingTop;
   const body = (
     <>
       {hero ? (
@@ -123,9 +129,9 @@ export function Sheet({ title, description, hero, footer, fit, pin, shut, onClos
   const page = (
     <>
       {fit ? (
-        // Taller than the screen (a small phone, Larger Text), it scrolls under the bar's room, not past both edges [D169].
-        <ScrollView style={{ width, marginTop: bar, maxHeight: height - top - 24 - bar }} alwaysBounceVertical={false} keyboardShouldPersistTaps="handled">
-          <SafeAreaView edges={["bottom"]} style={[st.card, { paddingTop: 0 }]}>{body}</SafeAreaView>
+        // Taller than the screen (a small phone, Larger Text), it scrolls under the bar, not past both edges [D169 D177].
+        <ScrollView style={{ width, maxHeight: height - top - 24 }} alwaysBounceVertical={false} keyboardShouldPersistTaps="handled">
+          <SafeAreaView edges={["bottom"]} style={[st.card, hero && st.cardHero]}>{body}</SafeAreaView>
         </ScrollView>
       ) : (
         <ScrollView style={st.page} contentContainerStyle={[st.card, hero && st.cardHero]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>{body}</ScrollView>
@@ -137,7 +143,7 @@ export function Sheet({ title, description, hero, footer, fit, pin, shut, onClos
   );
   if (inFlow) return page;
   return (
-    <Native open={open && !shut} fit={fit} fade={!fit} fill={glassy ? undefined : color.background} onClose={() => (setOpen(true), onClose())}>
+    <Native open={open && !shut} fit={fit} fade top={hero ? 24 : BAR} fill={glassy ? undefined : color.background} onClose={() => (setOpen(true), onClose())}>
       {page}
     </Native>
   );
@@ -152,7 +158,11 @@ const ROUND = [labelStyle("iconOnly"), buttonStyle("glass"), buttonBorderShape("
 /** iOS 26's bar over a sheet: a round glass Back (when there is one) and Close, the title centred between, floating over
  * the page, whose rows scroll on under it and fade out [phone-polish D31]. */
 export function SheetBar({ title, onBack, onClose }: { title: string; onBack?: () => void; onClose: () => void }) {
-  return (
+  const slot = useContext(BarSlot);
+  // Handed up every render, so its title and presses stay current; the sheet's own children don't re-render from it.
+  useLayoutEffect(() => slot?.(bar));
+  useLayoutEffect(() => (slot ? () => slot(null) : undefined), [slot]);
+  const bar = (
     <View style={st.bar}>
       <View style={st.barSide}>
         {onBack && (
@@ -169,6 +179,7 @@ export function SheetBar({ title, onBack, onClose }: { title: string; onBack?: (
       </View>
     </View>
   );
+  return slot ? null : bar;
 }
 
 /** Glass under a sheet: where iOS has Liquid Glass and Reduce Transparency is off [D103 D141]. */
@@ -187,7 +198,7 @@ export function SheetFlow({ children }: { children: ReactNode }) {
   const page = useRef<() => void>(() => {});
   const flow = useMemo(() => ({ page, shut: () => setOpen(false) }), []);
   return (
-    <Native open={open} fade fill={color.background} onClose={() => (setOpen(true), page.current())}>
+    <Native open={open} fade top={BAR} fill={color.background} onClose={() => (setOpen(true), page.current())}>
       <Flow.Provider value={flow}>{children}</Flow.Provider>
     </Native>
   );

@@ -17,7 +17,7 @@ import { SheetBar } from "../settings/parts";
 import { MacFiles } from "../sheets/Files";
 import { Card, chevron, icon, ListRow } from "../sheets/group";
 import { glass } from "../Glass";
-import { Native, st as sheet, useReduceTransparency } from "../sheets/Sheet";
+import { BAR, Native, st as sheet, useReduceTransparency } from "../sheets/Sheet";
 import { color, space, touch } from "../theme";
 import { CommandSymbol } from "./KindIcons";
 import { type Command, type Mention, tools } from "./Menus";
@@ -136,7 +136,7 @@ export function PlusSheet(props: {
   const shownAt = stack.length - (stack[stack.length - 1]!.key === leaving ? 2 : 1);
   const shown = stack[shownAt]!;
   return (
-    <Native open={!shut} fill={glassy ? undefined : color.background} rest={rest} onClose={() => (props.onClose(), then.current?.())}>
+    <Native open={!shut} fade top={BAR} fill={glassy ? undefined : color.background} rest={rest} onClose={() => (props.onClose(), then.current?.())}>
       <View style={st.page}>
         {stack.map((layer, at) => (
           <Sliding
