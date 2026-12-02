@@ -5,6 +5,7 @@ import Reanimated, { type SharedValue, useAnimatedStyle, useSharedValue } from "
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ArrowDown } from "../../../app/ui/src/icons";
 import { Skeleton, Spinning } from "../Loader";
+import { DialogButton } from "../Button";
 import { Glass } from "../Glass";
 import type { Session } from "../../../app/shared/thread";
 import { CONNECTION_WORDS, datedMessages } from "../../../app/shared/words";
@@ -51,22 +52,38 @@ export function Thread({ navigation, route }: NativeStackScreenProps<Screens, "t
   // The floating bar's height: the oldest row starts under it.
   const head = top + 52;
   const find = useSyncExternalStore(finding.subscribe, finding.get) === id;
-  if (!open || (!open.session && open.status === "loading")) return <View style={[styles.fill, { paddingTop: head }]}><Skeleton words="Opening session" /></View>;
-  const problem = open.status === "missing" ? `This session is no longer on your computer.` : open.status === "error" ? "Couldn't open this session." : open.status === "loading" ? CONNECTION_WORDS.connecting : null;
-  if (!open.session) return <Centered><Text style={styles.muted}>{problem}</Text></Centered>;
+  const status = open?.status ?? "loading";
+  const session = open?.session ?? null;
+  const problem = status === "missing" ? `This session is no longer on your computer.` : status === "error" ? "Couldn't open this session." : status === "loading" && session ? CONNECTION_WORDS.connecting : null;
+  const again = status === "error" ? <DialogButton title="Try again" variant="soft" onPress={() => openThread(id, mac ?? macNow())} /> : null;
+  // Still opening, the composer and the ⋯ sheets are there already: what's typed waits for the computer [D98].
   return (
     <View style={styles.fill}>
       {/* Its rows as last seen stay under the reason they're no longer live. */}
-      {problem && <Text style={[styles.muted, styles.banner, { paddingTop: head }]}>{problem}</Text>}
-      <Rows session={open.session} pad={pad} head={problem ? 0 : head} />
+      {session && problem && (
+        <View style={[styles.banner, { paddingTop: head }]}>
+          <Text style={styles.muted}>{problem}</Text>
+          {again}
+        </View>
+      )}
+      {session ? (
+        <Rows session={session} pad={pad} head={problem ? 0 : head} />
+      ) : status === "loading" ? (
+        <View style={[styles.fill, { paddingTop: head }]}><Skeleton words="Opening session" /></View>
+      ) : (
+        <Centered>
+          <Text style={styles.muted}>{problem}</Text>
+          {again}
+        </Centered>
+      )}
       {/* The composer floats over the thread's end, glass, the rows scrolling under it; it rides the keyboard frame by frame. */}
-      {open.status !== "missing" && (
+      {status !== "missing" && (
         <KeyboardStickyView offset={{ opened: lift }} style={styles.float} pointerEvents="box-none" onLayout={(e) => (pad.value = e.nativeEvent.layout.height)}>
           {/* Find takes the composer's place while open, as Safari's find on page; the composer stays, hidden. */}
-          {find && <FindBar id={open.id} session={open.session} />}
+          {find && session && <FindBar id={id} session={session} />}
           <View style={find ? { display: "none" } : undefined}>
             <DrawBoundary summary="The composer couldn’t be shown">
-              <Composer key={open.id} id={open.id} />
+              <Composer key={id} id={id} />
             </DrawBoundary>
           </View>
         </KeyboardStickyView>
@@ -74,7 +91,7 @@ export function Thread({ navigation, route }: NativeStackScreenProps<Screens, "t
       {/* A sheet that throws leaves the thread standing (it draws nothing of its own while shut). */}
       <DrawBoundary summary="This sheet couldn’t be shown">
         <Sheets
-          id={open.id}
+          id={id}
           onOpen={(to, title) => {
             openThread(to);
             navigation.push("thread", { id: to, title });
@@ -311,7 +328,7 @@ const setupRow = (rows: Line[], session: Session): Line[] =>
   session.setup?.after === null ? [...rows, { type: "setup", id: `${session.id}:setup`, gap: rows.length ? "turn" : "first", setup: session.setup }] : withSetup(rows, session.id, session.setup);
 
 function Centered({ children }: { children: React.ReactNode }) {
-  return <View style={[styles.page, { alignItems: "center", justifyContent: "center", padding: space(6) }]}>{children}</View>;
+  return <View style={[styles.page, { alignItems: "center", justifyContent: "center", gap: space(2), padding: space(6) }]}>{children}</View>;
 }
 
 const styles = StyleSheet.create({
@@ -327,5 +344,5 @@ const styles = StyleSheet.create({
   // Not inverted: the pb-8 under the newest row, a short thread at the bottom as the inverted one.
   flat: { paddingTop: 0, paddingBottom: space(8), flexGrow: 1, justifyContent: "flex-end" },
   muted: { ...text.sm, color: color.mutedForeground, textAlign: "center" },
-  banner: { padding: space(3), borderBottomWidth: 1, borderBottomColor: color.border },
+  banner: { padding: space(3), gap: space(2), alignItems: "center", borderBottomWidth: 1, borderBottomColor: color.border },
 });

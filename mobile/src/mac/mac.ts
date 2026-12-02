@@ -55,23 +55,22 @@ export type Listed = Row & { mac: string };
 export type ListedProject = Project & { mac: string };
 /**
  * The sessions list's view [phone-polish D24, D25]: with `pc` "all", the sessions and projects of every connected
- * computer, merged; with a computer's key, that one's (still shown, inert, once its stream ended). `pcs` are the
+ * paired computer, merged; with a computer's key, that one's (still shown, inert, once its stream ended). `pcs` are the
  * connected computers, for the tabs above the list; `ready` whether any of those shown is live.
  */
 export function useSessions(pc: "all" | string) {
   const all = useSyncExternalStore(computers.subscribe, computers.get);
   return useMemo(() => {
     const pcs = Object.entries(all).filter(([, l]) => l.ready).map(([pk, l]) => ({ pk, name: l.name }));
-    // With none connected, All keeps the computer in front's last rows, inert, as one computer's list always did.
-    const keys = pc !== "all" ? [pc] : pcs.length ? pcs.map((each) => each.pk) : [macNow()];
+    // All keeps each paired computer's rows while it's away, inert, in their places [D98 D108 D124].
+    const keys = pc !== "all" ? [pc] : Object.keys(all);
     return {
       pcs,
       ready: keys.some((pk) => all[pk]?.ready),
       rows: keys.flatMap((pk) => (all[pk]?.rows ?? []).map((row): Listed => ({ ...row, mac: pk }))),
       projects: keys.flatMap((pk) => (all[pk]?.projects ?? []).map((project): ListedProject => ({ ...project, mac: pk }))),
     };
-    // `macNow()`: with none connected All shows the computer in front's, which moves on a Forget.
-  }, [all, pc, macNow()]);
+  }, [all, pc]);
 }
 
 export type Thread =
@@ -179,6 +178,8 @@ function watch(id: string, held: Session | null, mac = macNow()) {
   const reach = held ? { from: held.before ?? 1 } : {};
   const re = send(mac, { op: "thread", session: id, ...reach }, (reply) => {
     if (re !== threadRe || threadMac !== mac || thread.get()?.id !== id) return;
+    // The stream ended first: the thread waits for its computer, and the next sign-in asks again (`start`).
+    if (reply.error === "closed") return;
     if (!reply.ok) return thread.set({ id, status: reply.error === "not_found" ? "missing" : "error", session: held ?? thread.get()!.session, error: reply.error });
     threadN = reply.n;
     thread.set({ id, status: "ready", session: reply.session });
