@@ -27,7 +27,7 @@ import { Notes } from "./Notes";
 import { Plan } from "./Plan";
 import { SitePreview, Sites } from "./Site";
 import { AttachPr, CreatePr, Prs, PrView } from "./Prs";
-import { MenuItem, MenuLabel, MenuSheet } from "./Sheet";
+import { MenuItem, MenuLabel, MenuSheet, SheetFlow } from "./Sheet";
 import { ShellOutput } from "./Shell";
 import { Sources } from "./Sources";
 import { Workers } from "../workers/Workers";
@@ -137,23 +137,26 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
       );
     case "files":
       return <Files id={id} file={open.file} mac={open.mac} onClose={close} />;
+    // A flow's pages share one sheet: moving between them doesn't drop it [D86 D114].
     case "terminals":
       return (
-        <Terminals
-          id={id}
-          onClose={close}
-          onOpen={(tab) => {
-            const size = phoneSize(Dimensions.get("window"));
-            void signed(terminalArgs(id, tab.id, size, tab.fresh)).then((reply) => {
-              if (!reply.ok) return Alert.alert("Couldn't open the terminal", refusal(reply));
-              // A new tab is granted as it is made: its shell then starts unsigned, in the terminal's sheet, which gives the grant up if left first.
-              sheet.set({ id, kind: "terminal", tab: tab.id, name: tab.name, start: tab.fresh ? terminalStart(id, tab.id, size) : undefined });
-            });
-          }}
-        />
+        <SheetFlow key="terminals">
+          <Terminals
+            id={id}
+            onClose={close}
+            onOpen={(tab) => {
+              const size = phoneSize(Dimensions.get("window"));
+              void signed(terminalArgs(id, tab.id, size, tab.fresh)).then((reply) => {
+                if (!reply.ok) return Alert.alert("Couldn't open the terminal", refusal(reply));
+                // A new tab is granted as it is made: its shell then starts unsigned, in the terminal's sheet, which gives the grant up if left first.
+                sheet.set({ id, kind: "terminal", tab: tab.id, name: tab.name, start: tab.fresh ? terminalStart(id, tab.id, size) : undefined });
+              });
+            }}
+          />
+        </SheetFlow>
       );
     case "terminal":
-      return <TerminalScreen key={open.tab} id={id} tab={open.tab} name={open.name} start={open.start} onClose={close} onClosed={() => sheet.set({ id, kind: "terminals" })} />;
+      return <SheetFlow key="terminals"><TerminalScreen key={open.tab} id={id} tab={open.tab} name={open.name} start={open.start} onClose={close} onClosed={() => sheet.set({ id, kind: "terminals" })} /></SheetFlow>;
     case "background":
       return <Background id={id} onClose={close} />;
     case "plan":
@@ -171,13 +174,13 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
     case "fork":
       return <Fork id={id} at={open.at} onForked={onOpen} onClose={close} />;
     case "prs":
-      return <Prs id={id} onClose={close} onOpen={(pr) => sheet.set({ id, kind: "pr", pr })} onAttach={() => sheet.set({ id, kind: "pr-attach" })} onCreate={() => sheet.set({ id, kind: "pr-create" })} />;
+      return <SheetFlow key="prs"><Prs id={id} onClose={close} onOpen={(pr) => sheet.set({ id, kind: "pr", pr })} onAttach={() => sheet.set({ id, kind: "pr-attach" })} onCreate={() => sheet.set({ id, kind: "pr-create" })} /></SheetFlow>;
     case "pr":
-      return <PrView id={id} pr={open.pr} onClose={() => sheet.set({ id, kind: "prs" })} />;
+      return <SheetFlow key="prs"><PrView id={id} pr={open.pr} onClose={() => sheet.set({ id, kind: "prs" })} /></SheetFlow>;
     case "pr-attach":
-      return <AttachPr id={id} onClose={() => sheet.set({ id, kind: "prs" })} />;
+      return <SheetFlow key="prs"><AttachPr id={id} onClose={() => sheet.set({ id, kind: "prs" })} /></SheetFlow>;
     case "pr-create":
-      return <CreatePr id={id} onClose={() => sheet.set({ id, kind: "prs" })} onAsk={(power) => sheet.set({ id, kind: "pr-sign", power })} />;
+      return <SheetFlow key="prs"><CreatePr id={id} onClose={() => sheet.set({ id, kind: "prs" })} onAsk={(power) => sheet.set({ id, kind: "pr-sign", power })} /></SheetFlow>;
     case "pr-sign":
     case "pr-force":
       return (
@@ -198,7 +201,7 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
     case "sources":
       return <Sources id={id} onClose={close} />;
     case "workers":
-      return <Workers id={id} agent={open.agent} onOpen={onOpen} onClose={close} />;
+      return <SheetFlow key="workers"><Workers id={id} agent={open.agent} onOpen={onOpen} onClose={close} /></SheetFlow>;
     case "mockup":
       return <Mockup worker={open.worker} onClose={close} />;
     case "menu":

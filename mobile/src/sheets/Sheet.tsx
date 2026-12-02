@@ -6,7 +6,7 @@
 import { BottomSheet, Group, Host, Mask, Rectangle, RNHostView, VStack } from "@expo/ui/swift-ui";
 import { foregroundStyle, frame, presentationBackground, presentationDetents, presentationDragIndicator } from "@expo/ui/swift-ui/modifiers";
 import { BlurView } from "expo-blur";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { X } from "../../../app/ui/src/icons";
@@ -72,6 +72,15 @@ export function Sheet({ title, description, footer, fit, shut, onClose, children
   const { width } = useWindowDimensions();
   // ✕ slides it down as a drag does; it's gone (or kept, and shown again) once iOS says so.
   const [open, setOpen] = useState(true);
+  // A page of a flow draws in the flow's sheet, which closes as this page says.
+  const flow = useContext(Flow);
+  const inFlow = fit ? null : flow;
+  useLayoutEffect(() => {
+    if (inFlow) inFlow.page.current = onClose;
+  });
+  useEffect(() => {
+    if (inFlow && shut) inFlow.shut();
+  }, [inFlow, shut]);
   const body = (
     <>
       <View style={[st.header, !fit && st.headerBesideClose]}>
@@ -82,18 +91,43 @@ export function Sheet({ title, description, footer, fit, shut, onClose, children
       {footer ? <View style={st.footer}>{footer}</View> : null}
     </>
   );
-  return (
-    <Native open={open && !shut} fit={fit} fade={!fit} fill={color.background} onClose={() => (setOpen(true), onClose())}>
+  const page = (
+    <>
       {fit ? (
         <SafeAreaView edges={["bottom"]} style={[st.card, { width }]}>{body}</SafeAreaView>
       ) : (
         <ScrollView style={st.page} contentContainerStyle={st.card} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>{body}</ScrollView>
       )}
       {fit ? null : (
-        <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setOpen(false)} style={({ pressed }) => [st.close, { opacity: pressed ? opacity.dialogClose : 1 }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => (inFlow ? inFlow.shut() : setOpen(false))} style={({ pressed }) => [st.close, { opacity: pressed ? opacity.dialogClose : 1 }]}>
           <X width={15} height={15} color={color.mutedForeground} />
         </Pressable>
       )}
+    </>
+  );
+  if (inFlow) return page;
+  return (
+    <Native open={open && !shut} fit={fit} fade={!fit} fill={color.background} onClose={() => (setOpen(true), onClose())}>
+      {page}
+    </Native>
+  );
+}
+
+/** The flow a page's Sheet is in: the page in front's close, and the slide down. */
+const Flow = createContext<{ page: { current: () => void }; shut: () => void } | null>(null);
+
+/**
+ * One sheet for pages moved between (a list and what it opens): each page's own Sheet draws inside it, so a move
+ * neither drops the sheet nor brings a new one up at half height [D86 D114]. ✕ or a drag closes as the page in front
+ * says; a page that goes back to the list there has the sheet come up again with it, as before.
+ */
+export function SheetFlow({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(true);
+  const page = useRef<() => void>(() => {});
+  const flow = useMemo(() => ({ page, shut: () => setOpen(false) }), []);
+  return (
+    <Native open={open} fade fill={color.background} onClose={() => (setOpen(true), page.current())}>
+      <Flow.Provider value={flow}>{children}</Flow.Provider>
     </Native>
   );
 }
