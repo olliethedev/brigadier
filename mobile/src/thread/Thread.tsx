@@ -15,7 +15,8 @@ import { useReduceTransparency } from "../sheets/Sheet";
 import { Sheets } from "../sheets/Sheets";
 import { color, space, text } from "../theme";
 import { Cards } from "./Cards";
-import { type Line, lineMaker, withSetup } from "../../../app/shared/lines";
+import { type Line, lineMaker, withSetup, workKey } from "../../../app/shared/lines";
+import { FindBar, findGoTo, finding } from "./Find";
 import { Row } from "./Row";
 
 /** The open session's thread, read only: its rows as the desktop draws them, its waiting cards under them. */
@@ -31,6 +32,7 @@ export function Thread({ navigation, route }: NativeStackScreenProps<Screens, "t
   const top = useSafeAreaInsets().top;
   // The floating bar's height: the oldest row starts under it.
   const head = top + 52;
+  const find = useSyncExternalStore(finding.subscribe, finding.get) === id;
   if (!open || (!open.session && open.status === "loading")) return <Centered><ActivityIndicator color={color.foreground} /></Centered>;
   const problem = open.status === "missing" ? `This session is no longer on your computer.` : open.status === "error" ? "Couldn't open this session." : null;
   if (!open.session) return <Centered><Text style={styles.muted}>{problem}</Text></Centered>;
@@ -42,7 +44,11 @@ export function Thread({ navigation, route }: NativeStackScreenProps<Screens, "t
       {/* The composer floats over the thread's end, glass, the rows scrolling under it; it rides the keyboard frame by frame. */}
       {open.status !== "missing" && (
         <KeyboardStickyView offset={{ opened: lift }} style={styles.float} pointerEvents="box-none" onLayout={(e) => setInset(e.nativeEvent.layout.height)}>
-          <Composer key={open.id} id={open.id} />
+          {/* Find takes the composer's place while open, as Safari's find on page; the composer stays, hidden. */}
+          {find && <FindBar id={open.id} session={open.session} />}
+          <View style={find ? { display: "none" } : undefined}>
+            <Composer key={open.id} id={open.id} />
+          </View>
         </KeyboardStickyView>
       )}
       <Sheets
@@ -121,6 +127,7 @@ export function Rows({ session, onOlder = older, inset = 0, head = 0 }: { sessio
   const toEnd = () => list.current?.scrollToOffset({ offset: Math.max(0, height.current - view.current), animated: false });
   // Inverted, so it opens at the newest row and stays there as rows come.
   const data = useMemo(() => (flat ? lines : lines.slice().reverse()), [lines, flat]);
+  useFindGoTo(session.id, lines, flat, list, setOpened);
   const toggle = (id: string) =>
     setOpened((was) => {
       const next = new Set(was);
@@ -193,6 +200,11 @@ export function Rows({ session, onOlder = older, inset = 0, head = 0 }: { sessio
         // A drag down takes the keyboard away, as Messages does.
         keyboardDismissMode="interactive"
         renderItem={({ item }) => <Row line={item} onToggle={toggle} dated={dated.has(item.id)} />}
+        // Find's row not measured yet: near it by the rows' average, then to it once drawn.
+        onScrollToIndexFailed={({ index, averageItemLength }) => {
+          list.current?.scrollToOffset({ offset: index * averageItemLength, animated: false });
+          setTimeout(() => list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true }), 100);
+        }}
         {...shape}
       />
       {away && (
@@ -207,6 +219,34 @@ export function Rows({ session, onOlder = older, inset = 0, head = 0 }: { sessio
     </KeyboardStickyView>
   );
 }
+
+/**
+ * Find's go-to (Find.tsx): the row that holds the item, its work fold or group opened first where it is shut away,
+ * brought to the middle of the list.
+ */
+function useFindGoTo(id: string, lines: Line[], flat: boolean, list: React.RefObject<FlatList<Line> | null>, setOpened: (open: (was: ReadonlySet<string>) => ReadonlySet<string>) => void) {
+  const target = useSyncExternalStore(findGoTo.subscribe, findGoTo.get);
+  const done = useRef(0);
+  useEffect(() => {
+    if (!target || target.id !== id || done.current === target.at) return;
+    const at = lines.findIndex((line) => holds(line, target.item));
+    const line = lines[at];
+    if (line?.type === "group" && !line.open && line.item.id !== target.item) return setOpened((was) => new Set(was).add(line.id));
+    if (!line) {
+      // In a finished turn's folded work: opened, the next lines hold it.
+      const fold = target.turn ? workKey(target.turn) : null;
+      if (fold && lines.some((each) => each.id === fold && each.type === "work" && each.open === false)) setOpened((was) => new Set(was).add(fold));
+      else done.current = target.at;
+      return;
+    }
+    done.current = target.at;
+    const index = flat ? at : lines.length - 1 - at;
+    list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
+  }, [target, lines]);
+}
+
+const holds = (line: Line, item: string) =>
+  line.type === "group" ? line.item.id === item || line.members.some((each) => each.id === item) : line.type === "item" ? line.item.id === item || Boolean(line.batch?.some((each) => each.id === item)) : false;
 
 /** The home indicator's inset the composer keeps under it, which the keyboard covers already: it lifts that much less. */
 export function useLift() {
