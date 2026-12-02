@@ -28,8 +28,11 @@ faceId.subscribe(() => {
   }
 });
 
+/** The switch's words, from this phone's hardware [D178]. */
+export const requireWords = `Require ${Link.biometry ?? "Face ID"}`;
+
 /** Turns it on only once Face ID has passed, so it is known to work here; off with no prompt. */
-export const requireFaceId = (on: boolean) => (on ? void Link.unlock("Require Face ID").then((ok) => ok && faceId.set(true)) : faceId.set(false));
+export const requireFaceId = (on: boolean) => (on ? void Link.unlock(requireWords).then((ok) => ok && faceId.set(true)) : faceId.set(false));
 
 /** Whether the cover is up: a sheet presented over the app (pairing's) hides while it is, as the cover can't be over it. */
 export const locked = store(faceId.get());

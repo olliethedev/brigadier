@@ -37,6 +37,12 @@ public class LinkModule: Module {
 
         Constant("screen") { UserDefaults.standard.string(forKey: "screen") }
         Constant("build") { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "" }
+        // biometryType is only set once canEvaluatePolicy has run.
+        Constant("biometry") { () -> String in
+            let c = LAContext()
+            _ = c.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+            return c.biometryType == .touchID ? "Touch ID" : "Face ID"
+        }
 
         AsyncFunction("unlock") { (reason: String, promise: Promise) in
             LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, _ in promise.resolve(ok) }

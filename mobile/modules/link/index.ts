@@ -18,6 +18,8 @@ declare class Link extends NativeModule<{ data: (e: { b: string; n: number; mac:
   screen: string | null;
   /** This app's build number. */
   build: string;
+  /** "Touch ID" on a Touch ID phone, else "Face ID" (undefined on a build from before it). */
+  biometry?: "Touch ID" | "Face ID";
   /** Face ID (or the passcode if Face ID is unavailable), asked once when pairing; false when cancelled. */
   unlock(reason: string): Promise<boolean>;
   /** Direct (D71): a fresh local port and this phone's public addresses from it ("ip:port", IPv6 bracketed). */

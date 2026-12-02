@@ -20,7 +20,7 @@ import { Storage } from "./Storage";
 import { Plugins } from "./Plugins";
 import { Routing, RoutingJob } from "./Routing";
 import { Chevron, Page, PageTitle, Pushed, Row, Section, st, Toggle } from "./parts";
-import { faceId, requireFaceId } from "../Lock";
+import { faceId, requireFaceId, requireWords } from "../Lock";
 import { Agent, forget, Providers, reload, useProviders } from "./Providers";
 import { keptOf, keepSettings, settings } from "./state";
 import { lists } from "../mac/mac";
@@ -188,8 +188,8 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
       ) : <Skeleton words="Reading your computer's settings…" />}
       {/* This phone's own, there even when the computer's Settings are off. */}
       <Section title="This iPhone">
-        <Row label="Require Face ID" line="Asks when Brigadier opens and when you come back to it." icon={tile(Lock)}>
-          <Toggle label="Require Face ID" on={locks} onChange={requireFaceId} />
+        <Row label={requireWords} line="Asks when Brigadier opens and when you come back to it." icon={tile(Lock)}>
+          <Toggle label={requireWords} on={locks} onChange={requireFaceId} />
         </Row>
       </Section>
     </Page>
