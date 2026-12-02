@@ -38,7 +38,32 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     }
     let call = |req| owner::call(data, id, req);
     let restore = has(args, "--restore");
-    core::rewind::apply(data, &spec, op, cid, restore, &call, &live)
+    let before = mockups(&spec.dir);
+    let done = core::rewind::apply(data, &spec, op, cid, restore, &call, &live)?;
+    drop(_queue);
+    // A mockup started after the point ends as End mockup ends it; its built code stays
+    // [mockup-rebuild D107].
+    let after = mockups(&spec.dir);
+    let own = |w: &&String| core::mockup::of_worker(&spec.dir, w).is_some();
+    for wid in before.iter().filter(|w| !after.contains(w)).filter(own) {
+        let ended = crate::relay::mockup::end(data, wid)
+            .and_then(|_| crate::tabs::gone(data, id, "mockup", wid));
+        if let Err(e) = ended {
+            eprintln!("brigadierd: rewind {id}: ending mockup {wid}: {e}");
+        }
+    }
+    Ok(done)
+}
+
+/// The mockup workers whose start still stands in session `dir`'s chat.
+fn mockups(dir: &Path) -> Vec<String> {
+    let mut wids = vec![];
+    let _ = core::rewind::read_active(dir, |i| {
+        if i["event"] == "mockup" && i["phase"] == "started" {
+            wids.extend(i["id"].as_str().map(String::from));
+        }
+    });
+    wids
 }
 
 /// Before anything else runs in a session: a rewind cut short finishes or rolls back.

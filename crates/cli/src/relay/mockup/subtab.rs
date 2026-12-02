@@ -75,7 +75,7 @@ pub(super) fn op(data: &Path, wid: &str, args: &[String]) -> io::Result<Value> {
 
 /// End mockup: it reads ended everywhere, its cards stop asking and its worker stops; its pictures
 /// stay, so it can be looked back at.
-fn end(data: &Path, wid: &str) -> io::Result<Value> {
+pub(crate) fn end(data: &Path, wid: &str) -> io::Result<Value> {
     {
         let _one = WRITING.lock().unwrap();
         let mut m = state(data, wid).ok_or_else(none)?;
