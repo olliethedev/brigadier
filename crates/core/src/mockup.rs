@@ -427,9 +427,9 @@ impl Mockup {
                     State::Dropped
                 } else if v.drawn() {
                     State::Ready
-                } else if v.refused() {
+                } else if v.over || v.refused() && !drawing {
                     State::Failed
-                } else if v.pending || drawing && first {
+                } else if v.pending || v.refused() || drawing && first {
                     first = false;
                     State::Drawing
                 } else {

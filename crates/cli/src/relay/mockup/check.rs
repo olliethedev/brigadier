@@ -83,7 +83,7 @@ pub(super) fn run(data: &Path, wid: &str, n: usize, letter: &str, url: &str) -> 
         )
     } else {
         format!(
-            "Brigadier loaded variant {letter} itself and it failed: {errors}. The user sees it as failed. Fix it and report it again ({} of {FIXES} fixes left).",
+            "Brigadier loaded variant {letter} itself and it failed: {errors}. The user still sees it as being drawn. Fix it and report it again ({} of {FIXES} fixes left).",
             FIXES + 1 - tries
         )
     })
