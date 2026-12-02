@@ -16,7 +16,8 @@ import { LevelList, type LevelState } from "../powers/Level";
 import { SheetBar } from "../settings/parts";
 import { MacFiles } from "../sheets/Files";
 import { Card, chevron, icon, ListRow } from "../sheets/group";
-import { Native, st as sheet } from "../sheets/Sheet";
+import { glass } from "../Glass";
+import { Native, st as sheet, useReduceTransparency } from "../sheets/Sheet";
 import { color, space, touch } from "../theme";
 import { CommandSymbol } from "./KindIcons";
 import { type Command, type Mention, tools } from "./Menus";
@@ -61,6 +62,8 @@ export function PlusSheet(props: {
 }) {
   const { level, night, to, onCommand, onChat, mac } = props;
   const { width, height } = useWindowDimensions();
+  // iOS 26's glass sheet, as Claude's and ChatGPT's; the palette's fill only where there's no glass [D4 D103].
+  const glassy = glass && !useReduceTransparency();
   // The main page's own height, so the sheet rests as tall as its rows, none cut off [D85].
   const [rest, setRest] = useState<number>();
   // What a pick does once the sheet has gone; ✕ shuts it with nothing to do.
@@ -128,13 +131,14 @@ export function PlusSheet(props: {
   const shownAt = stack.length - (stack[stack.length - 1]!.key === leaving ? 2 : 1);
   const shown = stack[shownAt]!;
   return (
-    <Native open={!shut} fill={color.background} rest={rest} onClose={() => (props.onClose(), then.current?.())}>
+    <Native open={!shut} fill={glassy ? undefined : color.background} rest={rest} onClose={() => (props.onClose(), then.current?.())}>
       <View style={st.page}>
         {stack.map((layer, at) => (
           <Sliding
             key={layer.key}
             x={layer.x}
             top={at === stack.length - 1}
+            glassy={glassy}
             onEntered={at > 0 ? () => entered(layer, stack[at - 1]!) : undefined}
             onTall={at === 0 ? (tall) => setRest(Math.min(Math.ceil(tall), height * 0.9)) : undefined}
           >
@@ -149,11 +153,12 @@ export function PlusSheet(props: {
   );
 }
 
-/** One page of the sheet, opaque over those under it, scrolling on its own; `onEntered` once it's on screen. */
-function Sliding({ x, top, onEntered, onTall, children }: { x: Animated.Value; top: boolean; onEntered?: () => void; onTall?: (tall: number) => void; children: ReactNode }) {
+/** One page of the sheet, scrolling on its own; `onEntered` once it's on screen. On glass the one under fades as it slides off, else it's covered. */
+function Sliding({ x, top, glassy, onEntered, onTall, children }: { x: Animated.Value; top: boolean; glassy: boolean; onEntered?: () => void; onTall?: (tall: number) => void; children: ReactNode }) {
+  const { width } = useWindowDimensions();
   useEffect(() => onEntered?.(), []);
   return (
-    <Animated.View accessibilityElementsHidden={!top} importantForAccessibility={top ? "auto" : "no-hide-descendants"} pointerEvents={top ? "auto" : "none"} style={[StyleSheet.absoluteFill, st.layer, { transform: [{ translateX: x }] }]}>
+    <Animated.View accessibilityElementsHidden={!top} importantForAccessibility={top ? "auto" : "no-hide-descendants"} pointerEvents={top ? "auto" : "none"} style={[StyleSheet.absoluteFill, glassy ? { opacity: x.interpolate({ inputRange: [-width * 0.3, 0], outputRange: [0, 1], extrapolate: "clamp" }) } : st.layer, { transform: [{ translateX: x }] }]}>
       <ScrollView contentContainerStyle={st.column} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets onContentSizeChange={onTall && ((_, tall) => onTall(tall))}>
         {children}
       </ScrollView>

@@ -7,7 +7,7 @@ import { type StyleProp, View, type ViewStyle } from "react-native";
 import { useReduceTransparency } from "./sheets/Sheet";
 import { color } from "./theme";
 
-const glass = isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
+export const glass = isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
 
 export function Glass({ style, interactive, children }: { style?: StyleProp<ViewStyle>; interactive?: boolean; children?: ReactNode }) {
   if (useReduceTransparency()) return <View style={[style, { backgroundColor: color.composer }]}>{children}</View>;
