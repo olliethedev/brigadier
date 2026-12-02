@@ -1,11 +1,12 @@
 // The desktop's Feedback flow, sent by the paired computer with its own GitHub sign-in.
 import { useSyncExternalStore } from "react";
 import { Linking, Text, TextInput, View } from "react-native";
+import type { Frame } from "../../../app/shared/client";
 import { store } from "../../../app/shared/store";
 import { signed } from "../act/act";
 import { CopyButton, DialogButton } from "../Button";
 import { forMac } from "../compose/state";
-import { macNow } from "../link";
+import { linkOf, macNow } from "../link";
 import { refusal } from "../powers/powers";
 import { Sheet } from "../sheets/Sheet";
 import { color, space } from "../theme";
@@ -36,7 +37,8 @@ async function send() {
       if (signing.state === "no-gh") throw new Error("Install the GitHub CLI on this computer, then try again.");
       if (signing.state === "code") {
         put({step: "Enter this code on GitHub, then return here.", code: signing.code, url: signing.url});
-        const done = await run(["feedback", "sign-in", "wait"]);
+        // The computer allows fifteen minutes for GitHub sign-in.
+        const done = await new Promise<Frame>((resolve) => linkOf(start.mac).request({op: "run", args: ["feedback", "sign-in", "wait"]}, resolve, 16 * 60_000));
         if (!done.ok) throw new Error(refusal(done));
       }
     }
