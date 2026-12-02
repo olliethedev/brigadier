@@ -23,7 +23,7 @@ export function CommandList({ kind, commands, onPick }: { kind: keyof typeof KIN
   const order = [...sections.keys()].sort((a, b) => (a === "" ? -1 : b === "" ? 1 : a.localeCompare(b)));
   return (
     <>
-      <SearchField value={query} onChange={setQuery} placeholder={`Search ${KIND_HEADINGS[kind].toLowerCase()}`} />
+      <SearchField value={query} onChange={setQuery} placeholder={`Search ${KIND_HEADINGS[kind].replace(/^[A-Z][a-z]/, (start) => start.toLowerCase())}`} />
       {shown.length === 0 ? <None query={q} /> : null}
       {order.map((plugin) => (
         <View key={plugin} style={st.section}>

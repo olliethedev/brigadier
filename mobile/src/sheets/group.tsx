@@ -29,7 +29,7 @@ export function ListRow({ icon, title, line, end, tone, label, disabled, onPress
       {icon !== undefined ? <View style={list.icon}>{icon}</View> : null}
       <View style={list.words}>
         <Text style={[list.title, tone !== undefined && { color: tone }]} numberOfLines={1}>{title}</Text>
-        {line ? <Text style={[list.line, tone !== undefined && { color: tone }]} numberOfLines={1}>{line}</Text> : null}
+        {line ? <Text style={[list.line, tone !== undefined && { color: tone }]} numberOfLines={2}>{line}</Text> : null}
       </View>
       {end}
     </>
