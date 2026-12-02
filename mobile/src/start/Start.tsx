@@ -356,8 +356,8 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
         )}
         {/* The desktop's NoticeRow over the composer: the whole refusal, never cut. */}
         {error ? <Text style={cs.error}>{`${HOME_WORDS.couldntStart} ${error}`}</Text> : null}
-        {/* The rail's utility bar: the branch pill, held unseen in its place until the first read. */}
-        <View style={cs.rail}>
+        {/* The project strip on the card's top edge, as the desktop's rail and the session's [D104 D157]; the branch pill held unseen in its place until the first read. */}
+        <Glass style={cs.rail}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.bar}>
             <Pill label={`Project: ${name || "None"}`} onPress={pickProject} style={{ maxWidth: space(60) }}>
               <Folder className="size-icon-md text-foreground" />
@@ -375,7 +375,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
               </Pill>
             </View>
           </ScrollView>
-        </View>
+        </Glass>
         {/* The session's composer card, as the Claude app's [D45]: the field, then the model, the mic and Send. */}
         <Glass style={cs.card}>
           {home.tiles.length > 0 ? (
