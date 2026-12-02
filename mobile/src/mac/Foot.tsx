@@ -4,7 +4,8 @@
 // agents work, a tap choosing when. That computer's kept values show on the tap's frame; live ones fill in place.
 import { choose as chooseOption } from "../ask";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Alert, StyleSheet, Switch, Text, View } from "react-native";
+import { Alert, StyleSheet, Text, View } from "react-native";
+import { Switch } from "../kit";
 import { type Agent, countdown, type Limit, stateOf, type SwitchAgent, tightest } from "../../../app/shared/accounts";
 import { KEEP_AWAKE, type Settings } from "../../../app/shared/settings";
 import { BarChart, Lightbulb } from "../../../app/ui/src/icons";
@@ -88,7 +89,7 @@ export function Foot({ pk, open, away }: { pk: string; open: boolean; away: (go:
       <Chip label={["Keep awake", awake, option?.label].filter(Boolean).join(", ")} onPress={choose}>
         <Lightbulb width={16} height={16} color={on ? color.success : color.mutedForeground} />
         <Text style={[f.value, { flex: 1 }]} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT} adjustsFontSizeToFit minimumFontScale={0.8}>{awake}</Text>
-        {mode !== undefined ? <Switch accessibilityLabel="Keep awake" value={mode !== "off"} onValueChange={(next) => set(next ? "work" : "off")} trackColor={{ true: color.link }} style={f.switch} /> : null}
+        {mode !== undefined ? <Switch label="Keep awake" on={mode !== "off"} onChange={(next) => set(next ? "work" : "off")} /> : null}
       </Chip>
     </>
   );
@@ -101,5 +102,4 @@ const f = StyleSheet.create({
   resets: { flexShrink: 1, fontSize: 13, color: color.mutedForeground },
   bar: { width: 16, height: 4, borderRadius: 2, backgroundColor: color.border, overflow: "hidden" },
   fill: { height: 4, borderRadius: 2, backgroundColor: color.foreground },
-  switch: { transform: [{ scale: 0.8 }], marginVertical: -4, marginHorizontal: -5 },
 });

@@ -118,5 +118,5 @@ const c = StyleSheet.create({
   dot: { width: 8, height: 8, borderRadius: 4 },
   line: { flexShrink: 1, fontSize: 13, color: color.mutedForeground },
   grown: { flexDirection: "row", flexWrap: "wrap", gap: 6, paddingHorizontal: 7, paddingBottom: 7 },
-  chip: { flexGrow: 1, flexBasis: "40%", minHeight: 40, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 14, backgroundColor: color.fill },
+  chip: { flexGrow: 1, flexBasis: "40%", minHeight: 40, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 14, backgroundColor: color.fill },
 });
