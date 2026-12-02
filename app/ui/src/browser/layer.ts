@@ -249,10 +249,7 @@ function place(page: Page, bounds: BrowserBounds | null): void {
     page.shown = false;
     return;
   }
-  element.dataset.left = String(bounds.x);
-  element.dataset.top = String(bounds.y);
-  element.dataset.width = String(bounds.width);
-  element.dataset.height = String(bounds.height);
+  size(element, bounds);
   element.toggleAttribute("data-shown", true);
   element.inert = false;
   page.shown = true;
@@ -392,6 +389,19 @@ export function navigatePage(id: string, url: string, bounds: BrowserBounds): vo
   const page = need(id);
   place(page, page.shown ? bounds : null);
   load(page, url);
+}
+
+function size(element: Webview, bounds: BrowserBounds): void {
+  element.dataset.left = String(bounds.x);
+  element.dataset.top = String(bounds.y);
+  element.dataset.width = String(bounds.width);
+  element.dataset.height = String(bounds.height);
+}
+
+/** Lays the tab's hidden page out at `bounds`, so it's drawn at that size before it shows (a mockup's next variant). */
+export function sizePage(id: string, bounds: BrowserBounds): void {
+  const page = pages.get(id);
+  if (page && !page.shown) size(page.element, bounds);
 }
 
 /** Shows the tab's page at `bounds`, or hides it (null). */

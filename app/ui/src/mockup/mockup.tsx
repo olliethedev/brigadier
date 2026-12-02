@@ -316,7 +316,15 @@ export function MockupView({
         )}
         {view.kind !== "review" && <ZoomMenu zoom={zoom} onChange={zoomTo} />}
         {open && more && (
-          <Button variant="soft" size="xs" onClick={() => actions.send(openRound + 1, { from: open.letter })}>
+          <Button
+            variant="soft"
+            size="xs"
+            onClick={() => {
+              actions.send(openRound + 1, { from: open.letter });
+              // Back to the Gallery, its newest row in view, to watch the new round drawn [mockup-rebuild D97].
+              show({ kind: "gallery" });
+            }}
+          >
             <ArrowRotateCw />
             More like {open.letter}
           </Button>
@@ -338,35 +346,38 @@ export function MockupView({
               {view.kind === "gallery" ? (
                 <Gallery rounds={rounds} rules={rules} annotate={mode === "annotate"} onOpen={(round, letter) => show({ kind: "one", round, letter })} />
               ) : (
-                shown &&
-                // The round's other live pages stay loaded, hidden, so switching variants shows one already drawn, with no blank between.
-                (rounds[openRound]?.variants ?? []).map((v) => {
-                  const one = v.letter === shown.letter ? shown : !ended && !v.dismissed && v.url && drawn(v) ? v : null;
-                  if (!one) return null;
-                  const isOpen = one === shown;
-                  return (
-                    <div key={`${openRound}:${one.letter}:${one.url ?? one.shot ?? ""}`} className={cx("min-w-0 flex-1", isOpen ? "flex" : "hidden")}>
-                      <VariantColumn
-                        // A new page or round starts the frame afresh, its screenshot fallback off.
-                        variant={one}
-                        label={one.name ? `${one.letter} · ${one.name}` : one.letter}
-                        drawing={one.state === "drawing"}
-                        stopped={isStopped}
-                        fixing={drawingNow(mockup, mockup.rounds[openRound])}
-                        load={loads[one.letter]}
-                        zoom={zoom}
-                        page={(key, url, zoom) => page(key, url, zoom, isOpen && real ? 0 : openRound + 1)}
-                        notes={rules.pins(openRound)}
-                        pointing={isOpen && mode === "annotate" && takesOpen}
-                        cover={mode !== "try"}
-                        onNotes={isOpen && takesOpen ? changePins : undefined}
-                        onAsk={rules.asks(openRound) && rules.onAsk ? () => rules.onAsk?.(openRound, one.letter) : undefined}
-                        onAgain={rules.asks(openRound) ? () => actions.again(one.letter, openRound + 1) : undefined}
-                        onRetry={() => actions.retry(one.letter, openRound + 1)}
-                      />
-                    </div>
-                  );
-                })
+                shown && (
+                  // The round's other live pages stay loaded and laid out, unseen, so a switch shows one already drawn at its size, with no blank between.
+                  <div className="relative min-w-0 flex-1">
+                    {(rounds[openRound]?.variants ?? []).map((v) => {
+                      const one = v.letter === shown.letter ? shown : !ended && !v.dismissed && v.url && drawn(v) ? v : null;
+                      if (!one) return null;
+                      const isOpen = one === shown;
+                      return (
+                        <div key={`${openRound}:${one.letter}:${one.url ?? one.shot ?? ""}`} className={cx("absolute inset-0 flex", !isOpen && "invisible")}>
+                          <VariantColumn
+                            // A new page or round starts the frame afresh, its screenshot fallback off.
+                            variant={one}
+                            label={one.name ? `${one.letter} · ${one.name}` : one.letter}
+                            drawing={one.state === "drawing"}
+                            stopped={isStopped}
+                            fixing={drawingNow(mockup, mockup.rounds[openRound])}
+                            load={loads[one.letter]}
+                            zoom={zoom}
+                            page={(key, url, zoom) => page(key, url, zoom, isOpen && real ? 0 : openRound + 1)}
+                            notes={rules.pins(openRound)}
+                            pointing={isOpen && mode === "annotate" && takesOpen}
+                            cover={mode !== "try"}
+                            onNotes={isOpen && takesOpen ? changePins : undefined}
+                            onAsk={rules.asks(openRound) && rules.onAsk ? () => rules.onAsk?.(openRound, one.letter) : undefined}
+                            onAgain={rules.asks(openRound) ? () => actions.again(one.letter, openRound + 1) : undefined}
+                            onRetry={() => actions.retry(one.letter, openRound + 1)}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )
               )}
             </div>
           </div>

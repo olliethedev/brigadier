@@ -10,7 +10,7 @@ import { store } from "../onboarding/api";
 import { useThread } from "../daemon";
 import { followLayout } from "../browser/follow";
 import { showPage } from "../browser/hole";
-import { agentPage, type BrowserBounds, go, placePage } from "../browser/layer";
+import { agentPage, type BrowserBounds, go, placePage, sizePage } from "../browser/layer";
 import { setProbe } from "./probe";
 import { closeBrowserPage, openPage, useBrowserPage, zoomPage } from "../browser/pages";
 import { daemonRun, failure } from "../session/composer";
@@ -108,6 +108,7 @@ function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; ta
   useEffect(() => {
     if (!page?.ready) return;
     const element = agentPage(id).element;
+    element?.toggleAttribute("data-canvas", true);
     const done = () => setLoaded(true);
     element?.addEventListener("did-finish-load", done, { once: true });
     go(id, "force-reload");
@@ -128,14 +129,17 @@ function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; ta
     let placed = "";
     const place = () => {
       const rect = boundsOf(element);
-      const bounds = loaded && !element.closest("[inert]") && rect.width > 0 && rect.height > 0 ? rect : null;
+      const laid = !element.closest("[inert]") && rect.width > 0 && rect.height > 0 ? rect : null;
+      // An unseen variant's page (Single's next ones) stays laid out at its size, drawn, so it shows at once.
+      const bounds = loaded && laid && element.checkVisibility({ visibilityProperty: true }) ? laid : null;
       // The page is placed whole on the canvas, and shows only where the stage does.
       const stage = element.closest("[data-slot=mockup-stage]");
       const shown = bounds && stage ? clip(bounds, boundsOf(stage as HTMLElement)) : bounds;
-      const key = JSON.stringify([bounds, shown]);
+      const key = JSON.stringify([bounds, shown, laid]);
       if (key === placed) return;
       placed = key;
       placePage(id, bounds);
+      if (!bounds && laid) sizePage(id, laid);
       showPage(id, shown);
     };
     const stop = followLayout(() => [element], place);

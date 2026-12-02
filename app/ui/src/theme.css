@@ -2777,6 +2777,10 @@
     opacity: 1;
     pointer-events: auto;
   }
+  /* A mockup canvas's page: where it hasn't drawn yet (opening, resized by a zoom), the canvas's dark, not white. */
+  & webview[data-canvas] {
+    background: var(--color-background);
+  }
   /* A drag or an open menu of the app: no click falls into a page. */
   &[data-locked] webview {
     pointer-events: none;
