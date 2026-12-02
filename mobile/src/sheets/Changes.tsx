@@ -27,24 +27,32 @@ import type { PrRow } from "../../../app/shared/pull-requests";
 import { Select } from "../kit";
 import { Action } from "../prs/parts";
 
-type Scope = "last" | "uncommitted" | "branch";
+/** What Changes compares, as the desktop's Review: a night's only when Good morning opens it. */
+export type Scope = "last" | "uncommitted" | "branch" | `night:${number}-${number}`;
 export type File = { path: string; from: string | null; status: string; insertions: number; deletions: number; binary?: boolean };
 type Review = { files: File[]; insertions: number; deletions: number; base?: string | null; none?: string; turn?: { before: string; after: string } };
 type Hunk = { id: string; header: string };
 
 const SCOPES: Scope[] = ["last", "uncommitted", "branch"];
+/** Last turn and a night: read between two captures. */
+const captured = (scope: Scope) => scope === "last" || scope.startsWith("night:");
 
-/** `file`: one opened from the start (a sample screen). */
-export function Changes({ id, file: opened, onClose }: { id: string; file?: File; onClose: () => void }) {
+/**
+ * `file`: the file to open on, as the desktop's Review tab opens on one: in Last turn (or `scope`), else once in
+ * Uncommitted, where older turns' changes are, else the list. `scope`: a night, from Good morning.
+ */
+export function Changes({ id, file: opened, scope: first, onClose }: { id: string; file?: File; scope?: Scope; onClose: () => void }) {
   const { run, chips } = forMac();
   const [sourcePr, setSourcePr] = useState<PrRow | null>(null);
   const [prs, setPrs] = useState<PrRow[]>([]);
   const [prSource, setPrSource] = useState(false);
-  const [scope, setScope] = useState<Scope>("last");
+  const [scope, setScope] = useState<Scope>(first ?? "last");
   const [review, setReview] = useState<Review | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [branch, setBranch] = useState<string | null>(null);
-  const [file, setFile] = useState<File | null>(opened ?? null);
+  const [file, setFile] = useState<File | null>(null);
+  // The file it opens on, till a read has it or it is sought no further.
+  const [target, setTarget] = useState(opened?.path ?? null);
   const [picking, setPicking] = useState(false);
   // Bumped once Update ran: the review and an opened file are read again, the checkout may have moved.
   const [reads, setReads] = useState(0);
@@ -59,12 +67,16 @@ export function Changes({ id, file: opened, onClose }: { id: string; file?: File
       if (!live) return;
       if (!reply.ok) return setError(failure(reply));
       setReview(reply.review);
+      const found = target === null ? undefined : (reply.review as Review).files.find((each) => each.path === target);
+      if (found) (setFile(found), setTarget(null));
+      else if (target !== null && captured(scope)) setScope("uncommitted");
+      else setTarget(null);
       // After Update, an opened file as the new read has it, or the list if it's gone from it.
       if (reads > 0) setFile((now) => now && ((reply.review as Review).files.find((each) => each.path === now.path) ?? null));
     });
     return () => void (live = false);
   }, [id, scope, reads]);
-  const label = (value: Scope) => (value === "branch" ? branchSince((scope === "branch" && review?.base) || null) : REVIEW_SCOPES[value]);
+  const label = (value: Scope) => (value === "branch" ? branchSince((scope === "branch" && review?.base) || null) : value.startsWith("night:") ? "Overnight" : REVIEW_SCOPES[value as keyof typeof REVIEW_SCOPES]);
   const open = file && review;
   const brief = review && !review.none && <Text style={group.heading}>{plural(review.files.length, "file")} · <Counts {...review} /></Text>;
   return (
@@ -108,7 +120,7 @@ export function Changes({ id, file: opened, onClose }: { id: string; file?: File
       </>}
       {picking ? (
         <MenuSheet onClose={() => setPicking(false)}>
-          {SCOPES.map((value) => (
+          {(scope.startsWith("night:") ? [scope, ...SCOPES] : SCOPES).map((value) => (
             <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: scope === value }} onPress={() => (setPicking(false), setScope(value))} style={({ pressed }) => [sheet.item, pressed && { backgroundColor: color.fill }]}>
               <Text style={sheet.itemText} numberOfLines={1}>{label(value)}</Text>
               {scope === value ? <Check width={17} height={17} color={color.link} /> : null}
@@ -156,7 +168,7 @@ function FileView({ id, scope, review, file, onBack }: { id: string; scope: Scop
   const [contents, setContents] = useState<{ before: string; after: string; hunks: Hunk[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    const where = scope === "last" ? ["last", review.turn?.before ?? "", review.turn?.after ?? ""] : [scope];
+    const where = captured(scope) ? [scope, review.turn?.before ?? "", review.turn?.after ?? ""] : [scope];
     void run(["source", id, "review-file", ...where, file.path, ...(file.from ? [file.from] : [])]).then((reply) => {
       if (!reply.ok) return setError(failure(reply));
       // No contents (an odd answer) reads as a failed read, not "Loading…" for good.

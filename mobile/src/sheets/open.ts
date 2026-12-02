@@ -4,10 +4,10 @@ import type { Pr } from "../../../app/shared/rows";
 import { store } from "../../../app/shared/store";
 import type { Power } from "../powers/powers";
 import type { Lost } from "../rewind/Rewind";
-import type { File } from "./Changes";
+import type { File, Scope } from "./Changes";
 
 export type Open =
-  | { kind: "changes"; file?: File }
+  | { kind: "changes"; file?: File; scope?: Scope }
   | { kind: "file"; path: string; shut?: boolean }
   | { kind: "notes"; note?: string }
   | { kind: "files"; file?: string; mac?: string }

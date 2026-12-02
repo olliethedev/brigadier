@@ -114,7 +114,7 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
   const close = () => sheet.set(null);
   switch (open.kind) {
     case "changes":
-      return <Changes id={id} file={open.file} onClose={close} />;
+      return <Changes id={id} file={open.file} scope={open.scope} onClose={close} />;
     case "file":
       return <FileSheet key={open.path} id={id} path={open.path} shut={open.shut} onClose={close} />;
     case "notes":

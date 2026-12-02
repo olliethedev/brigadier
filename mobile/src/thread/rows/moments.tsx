@@ -181,8 +181,14 @@ function useComposerWords() {
 
 /**
  * The morning: the outcome in a sentence, then what isn't done, the night's decisions folded into one row, and what's
- * done, each part one line opening to its proof; a decision opens to Instead and Change to this. Review changes is the Mac's.
+ * done, each part one line opening to its proof; a decision opens to Instead and Change to this.
  */
+/** The open thread's Changes on the night `item` reports. */
+const reviewNight = (item: Report) => {
+  const id = thread.get()?.id;
+  if (id) sheet.set({ id, kind: "changes", scope: `night:${item.at - item.ms}-${item.at}` });
+};
+
 function Morning({ item }: { item: Report }) {
   // What's asked for and changed is what the composer holds now: edited, sent or cleared, it's no longer.
   const { holds, flip } = useComposerWords();
@@ -196,11 +202,11 @@ function Morning({ item }: { item: Report }) {
             <Text style={[text["2xl"], { color: color.foreground }]} accessibilityRole="header">Good morning</Text>
             <Text style={[text.sm, { color: color.timelineTitle }]}>{morningOutcome(item.summary)}</Text>
           </View>
-          {item.url ? (
-            <View style={st.facts}>
-              <DialogButton title="Try it" variant="soft" size="sm" onPress={() => openLink(item.url!)} />
-            </View>
-          ) : null}
+          <View style={st.facts}>
+            {/* The night's changes in Changes, as the desktop's Review tab on its night. */}
+            <DialogButton title="Review changes" size="sm" onPress={() => reviewNight(item)} />
+            {item.url ? <DialogButton title="Try it" variant="soft" size="sm" onPress={() => openLink(item.url!)} /> : null}
+          </View>
           {item.facts.length > 0 ? <Text style={[text.xs, { color: color.mutedForeground }]}>{item.facts.join(" · ")}</Text> : null}
         </View>
         {item.left.length > 0 && (
