@@ -118,6 +118,7 @@ export const REACH_WORDS = {
   cantScan: "Can't scan?",
   showText: "Show the code as text",
   renews: "Renews by itself",
+  retry: "Try again",
   allowTitle: (phone: string) => `Allow “${phone}”?`,
   allowLine: "It just scanned your code. Check your iPhone shows the same numbers.",
   awayAskFull: (mac = true) =>

@@ -149,12 +149,13 @@ export function ConnectionsPage() {
     setWanted(next);
     save.run(() => remote(next ? "on" : "off").then(load).finally(() => setWanted(null)));
   };
-  // No phone yet: opening the page is asking for the code [D111], once per visit, so a switch turned off stays off.
+  // No phone yet: opening the page is asking for the code [D111], decided at the first status of the visit only, so a
+  // switch turned off stays off (even once its last phone is removed).
   const opening = useRef(false);
   useEffect(() => {
-    if (!status || error || !none || status.on || opening.current) return;
+    if (!status || error || opening.current) return;
     opening.current = true;
-    allow(true);
+    if (none && !status.on) allow(true);
   });
   const revoke = (id: string) => {
     setRevoked((last) => new Set(last).add(id));
@@ -199,6 +200,16 @@ export function ConnectionsPage() {
             <PairCard status={on ? status : { ...status, offer: null }} step={step} setStep={setStep} load={load} error={error ?? save.error} page />
             {/* Why no phone can reach it yet (the gateway starting, no network, a Linux reason), under the code. */}
             {tone === "needs" && glance && <p className="px-5 pb-4 text-label text-warning">{glance[1]}</p>}
+            {/* No Bonjour here (Linux without Avahi): a typed code can't find it, so the QR or the relay must. */}
+            {on && status.port !== null && status.announced === false && <p className="px-5 pb-4 text-label text-warning">{REACH_WORDS.unannounced}</p>}
+            {/* Turning on failed: the switch isn't on this card, so its own Try again. */}
+            {!on && save.error && (
+              <div className="px-5 pb-4">
+                <Button size="sm" variant="secondary" onClick={() => allow(true)}>
+                  {REACH_WORDS.retry}
+                </Button>
+              </div>
+            )}
             {firewall}
           </SettingsCard>
         )}
