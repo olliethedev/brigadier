@@ -12,7 +12,7 @@ export const noteCount = (notes: Notes) => notes.pins.length + (notes.all.trim()
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
 
 /** A point in the frame's displayed box of `size`, kept inside it: both as fractions of its width, as a page lays out
- *  by width, so a pin stays on its place when the frame's height changes (the notes tray opens). */
+ *  by width, so a pin stays on its place when the frame's height changes. */
 export function pointIn(point: { x: number; y: number }, size: { width: number; height: number }): { x: number; y: number } {
   return { x: clamp(point.x / size.width), y: Math.min(size.height / size.width, Math.max(0, point.y / size.width)) };
 }
