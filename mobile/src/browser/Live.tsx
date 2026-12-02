@@ -1,6 +1,6 @@
 // The computer's tab, kept at its own viewport size: fit the frame and map touches back to it.
 import { useEffect, useRef, useState } from "react";
-import { AppState, Image, KeyboardAvoidingView, Modal, PanResponder, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, AppState, Image, KeyboardAvoidingView, Modal, PanResponder, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ArrowLeft, X } from "../../../app/ui/src/icons";
 import type { Frame } from "../../../app/shared/client";
@@ -32,12 +32,21 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
   const latest = useRef({ held, frame, width, height });
   latest.current = { held, frame, width, height };
   const received = useRef<number[]>([]);
+  const inputs = useRef(Promise.resolve());
 
   const receive = (reply: Frame, gen: number) => {
     if (!active.current || gen !== generation.current) return;
     if (!reply.ok) return void (active.current = false, setError(refusal(reply)), setHeld(false));
     seq.current = reply.seq;
     setDriver(reply.driver || "");
+    if (reply.dialog) {
+      const dialog = reply.dialog;
+      const answer = (accept: boolean, prompt = "") => { void input("dialog", String(accept), prompt).then(() => ack(reply.seq, gen)); };
+      const cancel = { text: "Cancel", style: "cancel" as const, onPress: () => answer(false) };
+      if (dialog.type === "prompt") Alert.prompt("This page asks", dialog.message, [cancel, { text: "OK", onPress: (value = "") => answer(true, value) }], "plain-text", dialog.prompt);
+      else Alert.alert("This page says", dialog.message, [...(dialog.type === "confirm" ? [cancel] : []), { text: "OK", onPress: () => answer(true) }]);
+      return;
+    }
     if (reply.idle) return ack(reply.seq, gen);
     setFrame({ ...reply, generation: gen });
     const now = Date.now();
@@ -75,10 +84,15 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
     return () => { stop(); closed(); moved(); clearInterval(timer); app.remove(); };
   }, [id, tab]);
 
-  const input = async (kind: string, ...values: string[]) => {
-    if (!latest.current.held || !active.current) return;
-    const reply = await run(["screen", id, tab, kind, ...values]);
-    if (!reply.ok) setError(refusal(reply));
+  const input = (kind: string, ...values: string[]): Promise<void> => {
+    const gen = generation.current;
+    const send = async () => {
+      if (!latest.current.held || !active.current || generation.current !== gen) return;
+      const reply = await run(["screen", id, tab, kind, ...values]);
+      if (!reply.ok && active.current && generation.current === gen) setError(refusal(reply));
+    };
+    if (kind === "dialog") return send();
+    return inputs.current = inputs.current.then(send, send);
   };
   const take = async () => {
     if (busy || !active.current) return;
