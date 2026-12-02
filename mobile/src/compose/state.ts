@@ -11,7 +11,7 @@ import type { Runner } from "../../../app/shared/session/run";
 import { sendState } from "../../../app/shared/session/sent";
 import { type Going, uncertainState } from "../../../app/shared/session/uncertain";
 import { store } from "../../../app/shared/store";
-import { linkOf, macNow, streamNow } from "../link";
+import { linkOf, macNow, onClosed, streamNow } from "../link";
 import { computers } from "../mac/mac";
 import { keepImage } from "../thread/Image";
 
@@ -302,15 +302,20 @@ export function forMac(pk = macNow()) {
 export const startDelivery: { start: (pk: string, key: string, entry: Going) => Promise<void> } = { start: async () => {} };
 // Each computer back: what was sent to it with no connection goes, in the order it was typed [D98].
 const live = new Set<string>();
+const deliver = (pk: string) => {
+  const { sends, run } = forMac(pk);
+  void sends.deliver(run, (key, entry) => startDelivery.start(pk, key, entry));
+};
 computers.subscribe(() => {
   const all = computers.get();
   for (const pk of live) if (!all[pk]?.ready) live.delete(pk);
   for (const pk of Object.keys(all).filter((each) => all[each]!.ready && !live.has(each))) {
     live.add(pk);
-    const { sends, run } = forMac(pk);
-    void sends.deliver(run, (key, entry) => startDelivery.start(pk, key, entry));
+    deliver(pk);
   }
 });
+// A start is signed on the computer in front only: one that waited for another goes once that one comes in front.
+onClosed(() => live.has(macNow()) && deliver(macNow()));
 
 /**
  * The + menu's Paste: the clipboard's image, else its text, as a paste into session `owner`'s composer (`paste` above).

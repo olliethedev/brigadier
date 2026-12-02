@@ -5,11 +5,12 @@ import { chipOf, type Item, PLUGINS_LINE, PLUGINS_ROWS, removeLine, STATUS } fro
 import { DotsHorizontal } from "../../../app/ui/src/icons";
 import { CopyButton, DialogButton } from "../Button";
 import { forMac } from "../compose/state";
+import { macNow } from "../link";
 import { refusal } from "../powers/powers";
 import { MenuItem, MenuSheet, Sheet } from "../sheets/Sheet";
 import { color, mono, radius, space, text } from "../theme";
 import { Box, ErrorLine, s } from "../thread/rows/parts";
-import { Page, Row, Section, st, Toggle, useChanges } from "./parts";
+import { Page, Row, Section, shown, st, Toggle, useChanges } from "./parts";
 import { PluginsAdd, type Catalog } from "./PluginsAdd";
 import { change } from "./state";
 
@@ -48,7 +49,7 @@ export function Plugins() {
           <Pressable accessibilityRole="button" accessibilityLabel={`${item.name}, actions`} hitSlop={12} onPress={() => setMenu(item)}>
             <DotsHorizontal width={22} height={22} color={color.link} />
           </Pressable>
-          <Toggle label={item.name} on={item.on} onChange={(on) => ask(item.key, { ...change(item.name, on ? "On" : "Off", ["plugins", "set", item.key, JSON.stringify({ on })]), ...(on && item.repo ? { title: `Switch on ${item.name}?`, body: `It comes from the project's own files, and runs as they say on your computer.`, confirm: "Switch on" } : {}) }, took, () => (showOn(item.key, on), () => showOn(item.key, !on)))} />
+          <Toggle label={item.name} on={item.on} onChange={(on) => ask(item.key, { ...change(item.name, on ? "On" : "Off", ["plugins", "set", item.key, JSON.stringify({ on })]), ...(on && item.repo ? { title: `Switch on ${item.name}?`, body: `It comes from the project's own files, and runs as they say on your computer.`, confirm: "Switch on" } : {}) }, took, () => shown(macNow(), `plugin:${item.key}`, () => !on, (to) => showOn(item.key, to), on))} />
         </Row>
       );
     });

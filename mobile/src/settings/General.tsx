@@ -10,7 +10,7 @@ import { BROWSER_ROWS, COMPUTER_USE_ROWS, CONFIGURATION_LINE, CONFIGURATION_WORD
 import { DialogButton } from "../Button";
 import { macNow } from "../link";
 import { forMac } from "../compose/state";
-import { Choice, Page, Row, Section, showSetting, Toggle, TextSetting, useChanges } from "./parts";
+import { Choice, Page, Row, Section, showSetting, shown, Toggle, TextSetting, useChanges } from "./parts";
 import { change, keepSettings, onOff, readOrder, settings } from "./state";
 
 const SOUND = { label: "Play a sound", description: "macOS's notification sound with each notification" };
@@ -154,7 +154,7 @@ export function Git() {
               onChange={(key) => {
                 const at = key.indexOf("/");
                 const next = { backend: key.slice(0, at), model: key.slice(at + 1) };
-                ask("writer", change(GIT_ROWS.writer.label, models.find((each) => each.value === key)?.label ?? key, ["profile", "--git-writer", JSON.stringify(next)]), (reply) => setWriter(reply.git_writer ?? next), () => (setWriter(next), () => setWriter(writer)));
+                ask("writer", change(GIT_ROWS.writer.label, models.find((each) => each.value === key)?.label ?? key, ["profile", "--git-writer", JSON.stringify(next)]), (reply) => setWriter(reply.git_writer ?? next), () => shown(macNow(), "writer", () => writer, setWriter, next));
               }}
             />
           ) : null}

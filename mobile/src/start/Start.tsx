@@ -56,8 +56,8 @@ type Landed = { id: string; title: string; error: string };
 type Shown = { setError: (error: string | null) => void; setLanded: (landed: Landed) => void; onStarted: (id: string, title: string) => void };
 const landers = new Map<string, Shown>();
 /** A start's reply, read by its outcome as the desktop's `land`, never by the session merely existing; `key`, its draft's. */
-function landStart(key: string, { entry, fresh }: { entry: Going; fresh: boolean }, reply: Record<string, any> | null, shown?: Shown) {
-  const { run, drafts, uncertain } = forMac();
+function landStart(pk: string, key: string, { entry, fresh }: { entry: Going; fresh: boolean }, reply: Record<string, any> | null, shown?: Shown) {
+  const { run, drafts, uncertain } = forMac(pk);
   const { cid, op } = entry;
   // Not sent (not signed), or refused before it ran (not from the phone, turned off).
   const ran = reply && (reply.ok || reply.given_back || reply.went || reply.result !== undefined || "logged" in reply || reply.unsettled || reply.session || reply.left || reply.error === "closed");
@@ -97,7 +97,7 @@ function landStart(key: string, { entry, fresh }: { entry: Going; fresh: boolean
 startDelivery.start = async (pk, key, entry) => {
   if (pk !== macNow()) return;
   forMac(pk).uncertain.markGoing(key, entry.cid, { offline: undefined });
-  landStart(key, { entry, fresh: false }, await signed(phoneOp(entry)), landers.get(key));
+  landStart(pk, key, { entry, fresh: false }, await signed(phoneOp(entry)), landers.get(key));
 };
 
 /** A `models --project` group: the agent's levels, the one a new session there starts on, and whether it's held. */
@@ -145,10 +145,12 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   /** The start being signed and sent, till its reply lands. */
   const [asking, setAsking] = useState<{ entry: Going; fresh: boolean } | null>(null);
   const go = (asked: { entry: Going; fresh: boolean }) => {
+    // Landed on the computer it went to, whichever is in front by then.
+    const pk = macNow();
     setAsking(asked);
     // Sent now, it's no longer the one waiting for its computer.
     uncertain.markGoing(key, asked.entry.cid, { offline: undefined });
-    void signed(asked.entry.op).then((reply) => land(asked, reply));
+    void signed(asked.entry.op).then((reply) => land(pk, asked, reply));
   };
   // Starts on their way or unsettled, kept per Mac under this draft's key as the desktop keeps them (uncertain.ts),
   // Rust's book's ones coming in with the draft's read: each with Try again (the same command, the same ids) and
@@ -281,16 +283,17 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
     landers.set(key, page);
     return () => void landers.delete(key);
   });
-  const land = (asked: { entry: Going; fresh: boolean }, reply: Record<string, any> | null) => {
+  const land = (pk: string, asked: { entry: Going; fresh: boolean }, reply: Record<string, any> | null) => {
     setAsking(null);
-    landStart(key, asked, reply, page);
+    landStart(pk, key, asked, reply, page);
   };
   /** Discard: Rust takes the start back (`drop`), its words into this draft; one it never had comes back from here. */
   const discard = (entry: Going) => {
+    const pk = macNow();
     setBusy((now) => new Set(now).add(entry.cid));
     void run(["draft", key, "drop", entry.cid]).then((reply) => {
       setBusy((now) => new Set([...now].filter((each) => each !== entry.cid)));
-      if (reply.given_back || reply.went) return land({ entry, fresh: false }, reply);
+      if (reply.given_back || reply.went) return land(pk, { entry, fresh: false }, reply);
       // None to give back: its words come from here only if its session isn't on the Mac (it never landed); one that
       // is went, settled already.
       if (reply.ok && lists.get().rows.some((row) => row.id === entry.op[1])) return uncertain.forget(key, entry.cid);

@@ -12,6 +12,7 @@ import { forMac } from "../compose/state";
 import { Spin } from "../compose/motion";
 import { macNow } from "../link";
 import { type Listed } from "../mac/mac";
+import { cached } from "../cache";
 import { color, fontWeight, radius, space, spacing, text, touch } from "../theme";
 import { archiveRows, type Choice, leftWords, type Opens, rowChoices, rowMenu } from "./actions";
 import { DeskLabel } from "../desk";
@@ -137,8 +138,9 @@ export function ProjectRow({ project, open, dot, onToggle, onNew, menu }: { proj
 export function SessionRow({ row, badged, project, computer, indent, snippet, mac, onOpen, opens, picking, onSelect }: { row: Listed; badged?: boolean; project?: Project; computer?: string; indent: boolean; snippet?: string; mac?: string; onOpen: (row: Listed) => void; opens: Opens; picking?: { on: boolean; toggle: () => void }; onSelect: () => void }) {
   // Selecting, a tap picks a live row; an archived one isn't picked.
   const pickable = picking && mac !== undefined && !closed(row);
-  // A stale list's row still opens, on what the phone kept, to write into it meanwhile [D98]; its actions wait [D99].
-  const onPress = picking ? (pickable ? picking.toggle : undefined) : () => onOpen(row);
+  // A stale list's row still opens on the thread the phone kept, to write into it meanwhile [D98]; its actions wait [D99].
+  const kept = mac !== undefined || cached(row.mac, `thread:${row.id}`) !== null;
+  const onPress = picking ? (pickable ? picking.toggle : undefined) : kept ? () => onOpen(row) : undefined;
   // VoiceOver's Actions opens them from the bottom: iOS's context menu is the RN row's host's, out of VoiceOver's reach.
   const onActions = mac === undefined ? undefined : () => rowMenu(row, mac, opens);
   const title = row.title || SIDEBAR_WORDS.untitled;

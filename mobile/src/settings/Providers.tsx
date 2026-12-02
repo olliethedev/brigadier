@@ -14,7 +14,7 @@ import { macNow } from "../link";
 import { StateDot } from "../StateDot";
 import { color, space } from "../theme";
 import { Accounts } from "./Accounts";
-import { Chevron, Choice, Page, Row, Section, showSetting, st, Toggle, UsageText, useChanges } from "./parts";
+import { Chevron, Choice, Page, Row, Section, showSetting, shown, st, Toggle, UsageText, useChanges } from "./parts";
 import { change, keepSettings, keptOf, onOff, readOrder, RECHECK_MS, settings } from "./state";
 import { SetupBlock, setupArgs } from "./Setup";
 import type { Go } from "./Settings";
@@ -29,17 +29,19 @@ const keep = (pk: string, next: Read) => {
   read.set(next);
 };
 
-/** What Providers shows changes at once, a read asked before never putting it back (`asked`); returns the undo [D98]. */
-const showRead = (asked: "agents" | "accounts", change: (now: Read) => Partial<Read>) => () => {
-  readOrder(macNow(), asked)();
-  const back = change(read.get());
-  const was = Object.fromEntries(Object.keys(back).map((key) => [key, read.get()[key as keyof Read]]));
-  read.set({ ...read.get(), ...back });
-  return () => read.set({ ...read.get(), ...was });
+/** Fallback's Switch shown at once, a read of the accounts asked before never putting it back, as `shown` [D98]. */
+const showSwitch = (on: boolean) => () => {
+  const pk = macNow();
+  readOrder(pk, "accounts")();
+  return shown(pk, "switchAgents", () => read.get().switchAgents, (to) => read.set({ ...read.get(), switchAgents: to }), on);
 };
-/** Agent `name` with `change`. */
-const showAgent = (name: string, change: Partial<AgentRow>) =>
-  showRead("agents", (now) => ({ agents: now.agents?.map((each) => (each.name === name ? { ...each, ...change } : each)) ?? null }));
+/** Agent `name`'s `field` shown at once, as `shown`. */
+const showAgent = <K extends "enabled" | "models_off">(name: string, field: K, value: AgentRow[K]) => () => {
+  const pk = macNow();
+  readOrder(pk, "agents")();
+  const agent = () => read.get().agents?.find((each) => each.name === name);
+  return shown(pk, `agent:${name}:${field}`, () => agent()?.[field], (to) => read.set({ ...read.get(), agents: read.get().agents?.map((each) => (each.name === name ? { ...each, [field]: to } : each)) ?? null }), value);
+};
 
 /** As Settings opens, what the computer in front last said: nothing of one Mac is shown, or acted on, as another's. */
 export function forget() {
@@ -115,7 +117,7 @@ export function Providers({ go }: { go: Go }) {
               options={(["switch", "wait", "hold"] as const).map((value) => ({ value, ...AT_LIMIT.options[value] }))}
               onChange={(next) => {
                 if (next === "switch") return ask("agents", { title: SWITCH_ASKS.agentsTitle, body: SWITCH_ASKS.agents(others()), shown: `${AT_LIMIT.label}: ${AT_LIMIT.options.switch.label}`, args: ["switching", "--agents", "on"], confirm: "Turn on" }, again);
-                if (switchAgents) ask("agents", change(AT_LIMIT.label, AT_LIMIT.options[next].label, ["switching", "--agents", "off"]), again, showRead("accounts", () => ({ switchAgents: false })));
+                if (switchAgents) ask("agents", change(AT_LIMIT.label, AT_LIMIT.options[next].label, ["switching", "--agents", "off"]), again, showSwitch(false));
                 if (now.carry_on !== (next === "wait")) ask("carry_on", change(AT_LIMIT.label, AT_LIMIT.options[next].label, ["settings", "carry_on", String(next === "wait")]), keepSettings(macNow(), true), showSetting("carry_on", next === "wait"));
               }}
             />
@@ -192,7 +194,7 @@ export function Agent({ name }: { name: string }) {
     <Page title={agent.label} line={error ?? line} actions={<DialogButton title="Check again" Icon={Reload} variant="soft" size="sm" onPress={again} />}>
       <Section>
         <Row label="Enabled" error={failed.enabled} below={<View style={look.line}><ProviderMark mark={agent.mark} /><StateDot tone={tone} /><Text style={st.rowLine}>{agent.label}</Text></View>}>
-          <Toggle label={`Use ${agent.label}`} on={agent.enabled} onChange={(on) => ask("enabled", change(`Use ${agent.label}`, onOff(on), ["settings", "agent", name, on ? "on" : "off"]), again, showAgent(name, { enabled: on }))} />
+          <Toggle label={`Use ${agent.label}`} on={agent.enabled} onChange={(on) => ask("enabled", change(`Use ${agent.label}`, onOff(on), ["settings", "agent", name, on ? "on" : "off"]), again, showAgent(name, "enabled", on))} />
         </Row>
       </Section>
       <Section title="Installation">
@@ -210,7 +212,7 @@ export function Agent({ name }: { name: string }) {
         <Section title="Models" aside={`${models.filter((each) => !agent.models_off.includes(each.id)).length} on`}>
           {models.map((model) => (
             <Row key={model.id} label={model.name ?? model.id} line={model.id} error={failed[`model:${model.id}`]}>
-              <Toggle label={model.name ?? model.id} on={!agent.models_off.includes(model.id)} onChange={(on) => ask(`model:${model.id}`, change(`${agent.label} model ${model.name ?? model.id}`, onOff(on), ["settings", "model", name, model.id, on ? "on" : "off"]), again, showAgent(name, { models_off: on ? agent.models_off.filter((each) => each !== model.id) : [...agent.models_off, model.id] }))} />
+              <Toggle label={model.name ?? model.id} on={!agent.models_off.includes(model.id)} onChange={(on) => ask(`model:${model.id}`, change(`${agent.label} model ${model.name ?? model.id}`, onOff(on), ["settings", "model", name, model.id, on ? "on" : "off"]), again, showAgent(name, "models_off", on ? agent.models_off.filter((each) => each !== model.id) : [...agent.models_off, model.id]))} />
             </Row>
           ))}
         </Section>

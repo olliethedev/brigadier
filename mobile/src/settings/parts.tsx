@@ -131,19 +131,19 @@ export function Choice<V extends string>({ label, value, options, disabled, onCh
 
 /**
  * A page's changes: `ask` signs one (after its sheet, if it has `confirm`); taken, `onDone` gets the Mac's reply, else
- * the row that asked keeps why under it (`failed[key]`). `now`, for one with no sheet, shows it at once and gives its
- * undo, run if it's refused [D98, D21, D40].
+ * the row that asked keeps why under it (`failed[key]`). `now`, for one with no sheet, shows it at once and gives what
+ * settles it, told whether it was taken [D98, D21, D40].
  */
 export function useChanges() {
   const [asked, setAsked] = useState<{ key: string; power: Power; onDone?: (reply: Frame) => void } | null>(null);
   const [failed, setFailed] = useState<Record<string, string>>({});
   const took = (key: string, reply: Frame, onDone?: (reply: Frame) => void) =>
     reply.ok ? onDone?.(reply) : setFailed((all) => ({ ...all, [key]: refusal(reply) }));
-  const ask = (key: string, power: Power, onDone?: (reply: Frame) => void, now?: () => () => void) => {
+  const ask = (key: string, power: Power, onDone?: (reply: Frame) => void, now?: () => (ok: boolean) => void) => {
     setFailed(({ [key]: _, ...rest }) => rest);
     if (power.confirm) return setAsked({ key, power, onDone });
-    const undo = now?.();
-    void signed(power.args).then((reply) => (reply.ok || undo?.(), took(key, reply, onDone)));
+    const settle = now?.();
+    void signed(power.args).then((reply) => (settle?.(Boolean(reply.ok)), took(key, reply, onDone)));
   };
   const sheet = asked && (
     <Confirm
@@ -157,16 +157,32 @@ export function useChanges() {
   return { ask, failed, sheet };
 }
 
-/** Settings' `key` shows `value` at once, a read asked before never putting the old one back; returns the undo [D98]. */
-export const showSetting = <K extends keyof Settings>(key: K, value: Settings[K]) => () => {
-  const was = settings.get();
-  if (!was) return () => {};
-  readOrder(macNow(), "settings")();
-  settings.set({ ...was, [key]: value });
-  return () => {
-    const now = settings.get();
-    if (now) settings.set({ ...now, [key]: was[key] });
+// Changes on their way by what they change: the value last taken there, and how many are still going.
+const going = new Map<string, { base: unknown; n: number }>();
+/**
+ * Computer `pk`'s `what` shows `value` at once through `write` (a read asked before never putting the old one back);
+ * refused, it shows the value last taken, not one shown since; on another computer by then, nothing [D98].
+ */
+export function shown<T>(pk: string, what: string, read: () => T, write: (value: T) => void, value: T) {
+  const id = `${pk}\n${what}`;
+  const now = going.get(id) ?? { base: read(), n: 0 };
+  going.set(id, { ...now, n: now.n + 1 });
+  write(value);
+  return (ok: boolean) => {
+    const at = going.get(id)!;
+    if (ok) at.base = value;
+    else if (macNow() === pk) write(at.base as T);
+    if (--at.n === 0) going.delete(id);
   };
+}
+/** Settings' `key` shown at once, as `shown`. */
+export const showSetting = <K extends keyof Settings>(key: K, value: Settings[K]) => () => {
+  const pk = macNow();
+  readOrder(pk, "settings")();
+  return shown(pk, `settings:${String(key)}`, () => settings.get()?.[key], (to) => {
+    const was = settings.get();
+    if (was) settings.set({ ...was, [key]: to });
+  }, value);
 };
 
 /** A limit's figure: its name, the share used, in the desktop's tone. */
