@@ -96,7 +96,7 @@ export function useCommands(id: string, fresh: unknown, opened: number) {
     });
     try {
       request({ op: "mention", owner: id, q: "" }, (reply) => {
-        if (live && reply.ok) setChats(reply.groups.flatMap((group: MentionGroup) => group.items.filter((item) => item.type === "chat")));
+        if (live && reply.ok && Array.isArray(reply.groups)) setChats(reply.groups.flatMap((group: MentionGroup) => (group.items ?? []).filter((item) => item.type === "chat")));
       });
     } catch {
       // Not connected: no chats in the + menu.

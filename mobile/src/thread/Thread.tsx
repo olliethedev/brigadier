@@ -17,7 +17,7 @@ import { color, space, text } from "../theme";
 import { Cards } from "./Cards";
 import { type Line, lineMaker, withSetup, workKey } from "../../../app/shared/lines";
 import { FindBar, findGoTo, finding } from "./Find";
-import { Row } from "./Row";
+import { DrawBoundary, Row } from "./Row";
 
 /** The open session's thread, read only: its rows as the desktop draws them, its waiting cards under them. */
 export function Thread({ navigation, route }: NativeStackScreenProps<Screens, "thread">) {
@@ -63,17 +63,22 @@ export function Thread({ navigation, route }: NativeStackScreenProps<Screens, "t
           {/* Find takes the composer's place while open, as Safari's find on page; the composer stays, hidden. */}
           {find && <FindBar id={open.id} session={open.session} />}
           <View style={find ? { display: "none" } : undefined}>
-            <Composer key={open.id} id={open.id} />
+            <DrawBoundary summary="The composer couldn’t be shown">
+              <Composer key={open.id} id={open.id} />
+            </DrawBoundary>
           </View>
         </KeyboardStickyView>
       )}
-      <Sheets
-        id={open.id}
-        onOpen={(to, title) => {
-          openThread(to);
-          navigation.push("thread", { id: to, title });
-        }}
-      />
+      {/* A sheet that throws leaves the thread standing (it draws nothing of its own while shut). */}
+      <DrawBoundary summary="This sheet couldn’t be shown">
+        <Sheets
+          id={open.id}
+          onOpen={(to, title) => {
+            openThread(to);
+            navigation.push("thread", { id: to, title });
+          }}
+        />
+      </DrawBoundary>
     </View>
   );
 }
@@ -123,6 +128,7 @@ export function Rows({ session, onOlder = older, inset = 0, head = 0 }: { sessio
   const flat = useReduceTransparency();
   const lift = useLift();
   const list = useRef<FlatList<Line>>(null);
+  const retried = useRef(0);
   const atEnd = useRef(true);
   // The reader's distance from the end, and when the first row last changed (an older page came in above).
   const fromEnd = useRef(0);
@@ -154,7 +160,11 @@ export function Rows({ session, onOlder = older, inset = 0, head = 0 }: { sessio
       }),
     [],
   );
-  const cards = <Cards approvals={session.approvals} questions={session.questions} session={session.id} />;
+  const cards = (
+    <DrawBoundary summary="Waiting cards couldn’t be shown">
+      <Cards approvals={session.approvals} questions={session.questions} session={session.id} />
+    </DrawBoundary>
+  );
   const loading = session.before != null ? <ActivityIndicator style={{ padding: space(4) }} color={color.mutedForeground} /> : undefined;
   // shortcut: two list paths because iOS 27.2 does not draw a flipped scroll view under Reduce Transparency, move to one non-inverted path when the thread list is next reworked
   const shape = flat
@@ -219,10 +229,15 @@ export function Rows({ session, onOlder = older, inset = 0, head = 0 }: { sessio
         keyExtractor={(line) => line.id}
         // A drag down takes the keyboard away, as Messages does.
         keyboardDismissMode="interactive"
+        // Allow or Copy works on the first tap while typing; the drag still takes the keyboard away.
+        keyboardShouldPersistTaps="handled"
         renderItem={({ item }) => <Row line={item} onToggle={toggle} dated={dated.has(item.id)} />}
         // Find's row not measured yet: near it by the rows' average, then to it once drawn.
+        // Retried once: a row still not measured a moment later is left near, not retried for good.
         onScrollToIndexFailed={({ index, averageItemLength }) => {
           list.current?.scrollToOffset({ offset: index * averageItemLength, animated: false });
+          if (Date.now() - retried.current < 1000) return;
+          retried.current = Date.now();
           setTimeout(() => list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true }), 100);
         }}
         {...shape}
@@ -270,7 +285,7 @@ const holds = (line: Line, item: string) =>
 
 /** The home indicator's inset the composer keeps under it, which the keyboard covers already: it lifts that much less. */
 export function useLift() {
-  return useSafeAreaInsets().bottom - 8;
+  return Math.max(0, useSafeAreaInsets().bottom - 8);
 }
 
 /** How far from the newest row, in points, the jump back to it shows. */

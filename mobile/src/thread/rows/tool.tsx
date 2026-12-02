@@ -61,7 +61,7 @@ export function ToolRow({
   const shown = said ?? object;
   const colon = said ? ":" : "";
   const live = progress === "running" || progress === "pending";
-  const [doing, done, waiting] = VERBS[kind];
+  const [doing, done, waiting] = VERBS[kind] ?? VERBS.other; // A newer Mac's kind reads as any other tool.
   const [verb, what] =
     progress === "running" && server
       ? [`${object}:`, actionWords(name)]

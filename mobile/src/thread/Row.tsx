@@ -38,7 +38,7 @@ export const Row = memo(function Row({ line, onToggle, dated }: { line: Line; on
 });
 
 /** A row that throws while it's drawn leaves the rest of the thread standing; Try again only draws it afresh (D490). */
-class DrawBoundary extends Component<{ summary: string; children: ReactNode }, { error: Error | null }> {
+export class DrawBoundary extends Component<{ summary: string; children: ReactNode }, { error: Error | null }> {
   override state: { error: Error | null } = { error: null };
   static getDerivedStateFromError(error: unknown) {
     return { error: error instanceof Error ? error : new Error(String(error)) };

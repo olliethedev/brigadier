@@ -30,7 +30,7 @@ function FileChangeRow({ keep, change, progress, approval }: { keep: string; cha
   const { added, removed } = change;
   const live = progress === "running" || progress === "pending";
   const name = fileName(change.path);
-  const [doing, done, waiting] = FILE_VERBS[change.change];
+  const [doing, done, waiting] = FILE_VERBS[change.change] ?? FILE_VERBS.modified; // A newer Mac's change reads as an edit.
   const object = change.change === "renamed" && change.from ? `${fileName(change.from)} to ${name}` : name;
   const [verb, what] =
     progress === "pending" ? [`Waiting to ${waiting}`, object] : progress === "cancelled" ? ["Rejected", name] : [live ? doing : done, progress === "failed" ? `${object} — failed` : object];

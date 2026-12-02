@@ -79,8 +79,10 @@ export function FindBar({ id, session }: { id: string; session: Session }) {
       return findGoTo.set({ id, item: item.id, turn: item.turnId, at: Date.now() });
     }
     if (before === null) return setLoading(null);
-    // Each page in asks the next; one already on its way is let be.
-    older();
+    // Each page in asks the next. Nothing sent (offline) clears the line now; a page refused or never answered, after a while.
+    if (!older()) return setLoading(null);
+    const stop = setTimeout(() => setLoading(null), 10_000);
+    return () => clearTimeout(stop);
   }, [loading, before]);
   const step = (by: 1 | -1) => {
     const count = hits.all.length;

@@ -55,7 +55,7 @@ const ICONS: Record<StepKind, IconType> = {
 };
 
 /** A step's icon, by its kind (or any symbol), as the desktop's activity-row StepIcon. */
-export function StepIcon({ kind, icon = ICONS[kind ?? "other"] }: { kind?: StepKind; icon?: IconType }) {
+export function StepIcon({ kind, icon = ICONS[kind ?? "other"] ?? ICONS.other }: { kind?: StepKind; icon?: IconType }) {
   return <Glyph><RowIcon icon={icon} /></Glyph>;
 }
 

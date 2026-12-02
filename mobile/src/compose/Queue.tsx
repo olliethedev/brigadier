@@ -80,7 +80,7 @@ export function QueueCard({ items, running, paused, resuming, steer, canEdit, er
           <Small title="Put back" disabled={resuming} onPress={pulled.onPutBack} />
         </View>
       ) : null}
-      <ScrollView style={{ maxHeight: height * 0.3, flexGrow: 0 }} contentContainerStyle={{ padding: 4 }} accessibilityLabel={QUEUE_WORDS.list}>
+      <ScrollView style={{ maxHeight: height * 0.3, flexGrow: 0 }} contentContainerStyle={{ padding: 4 }} keyboardShouldPersistTaps="handled" accessibilityLabel={QUEUE_WORDS.list}>
         {shown.map((item, index) => {
           const local = item.state === "local";
           const unadded = item.state === "unadded";
