@@ -14,8 +14,8 @@ export const LEVEL_WORDS: { level: PermissionLevel; label: string; detail: strin
 ];
 /** The levels menu's question, and its line where the folder isn't trusted. */
 export const LEVEL_MENU = { question: "How should the agent’s actions be approved?", untrusted: "This folder isn't trusted, so sessions here ask first. Change it in the project's settings." } as const;
-/** Full Access's confirm and what it reaches. */
-export const FULL_ACCESS_WORDS = { title: "Turn on Full Access?", body: "Agents can use all of these without asking.", confirm: "Turn on Full Access", reaches: ["Files", "Commands", "Internet"] } as const;
+/** Full access's confirm and what it reaches, capitalised as its picker row. */
+export const FULL_ACCESS_WORDS = { title: "Turn on Full access?", body: "Agents can use all of these without asking.", confirm: "Turn on Full access", reaches: ["Files", "Commands", "Internet"] } as const;
 
 /** A session's row with what its next turn runs at, by the rule send uses [D129, D166, D225]. */
 export type LevelRow = ModelRow & {
