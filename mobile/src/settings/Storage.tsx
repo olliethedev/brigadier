@@ -1,7 +1,7 @@
 // Settings › Storage's Free up space, as the desktop's settings/storage.tsx: what Brigadier takes on the Mac, and each
 // chat whose finished workers' build files or archived leftovers can go, with its size; Free, signed, frees one. Not
 // here: the stacked bar of everything and the largest chats (the Mac's page draws them).
-import { Alert } from "react-native";
+import { confirm } from "../ask";
 import { macNow } from "../link";
 import { signed } from "../act/act";
 import { useEffect, useState } from "react";
@@ -21,7 +21,8 @@ export function Storage() {
   const [error, setError] = useState<string | null>(null);
   const { ask, failed, sheet } = useChanges();
   const [freeing, setFreeing] = useState(false);
-  const freeAll = () => { const computer = macNow(); Alert.alert("Free up space?", "Free finished build files and archived leftovers on this computer.", [{text: "Cancel", style: "cancel"}, {text: "Free all", onPress: async () => {
+  const freeAll = () => { const computer = macNow(); void confirm({ title: "Free up space?", body: "Free finished build files and archived leftovers on this computer.", confirm: "Free all", destructive: true }).then(async (ok) => {
+    if (!ok) return;
     setFreeing(true);
     const errors: string[] = [];
     free: for (const {group} of GROUPS) for (const h of holders.filter((h) => sizeOf(h, group) > 0)) {
@@ -31,7 +32,7 @@ export function Storage() {
     }
     setFreeing(false); count();
     if (errors.length) setError(errors.join("\n"));
-  }}]); };
+  }); };
   const count = () => {
     void run(["storage"]).then((reply) => (reply.ok ? setChats(reply.chats) : setError(refusal(reply))));
     for (const kind of PER_CHAT) void run(["storage", kind]).then((reply) => reply.ok && setSizes((all) => ({ ...all, [kind]: reply.sizes })));

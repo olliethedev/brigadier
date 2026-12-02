@@ -3,7 +3,8 @@
 // until the phone leaves it. The Mac streams the shell's raw bytes; the desktop's own emulator (xterm, headless here)
 // draws them into the screen shown as monospace lines, with a key row for what a phone keyboard lacks.
 import { type ComponentRef, useEffect, useRef, useState } from "react";
-import { Alert, ScrollView, StyleSheet, Text, type TextInput, useWindowDimensions, View } from "react-native";
+import { ScrollView, StyleSheet, Text, type TextInput, useWindowDimensions, View } from "react-native";
+import { confirm } from "../ask";
 import type { Frame } from "../../../app/shared/client";
 import { ANSI, bytesOf, TERMINAL_WORDS } from "../../../app/shared/terminal";
 import { DialogButton } from "../Button";
@@ -222,19 +223,13 @@ export function TerminalScreen({ id, tab, name, start, onClose, onClosed }: { id
     type(control(words[0] ?? "") + words.slice(1));
   };
   const close = () =>
-    Alert.alert(`${TERMINAL_WORDS.close}?`, `Its shell stops on your computer, with what is running in it.`, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Close",
-        style: "destructive",
-        onPress: () => {
-          setClosing(true);
-          void forMac()
-            .run(["tabs", id, "close", tab])
-            .then((reply) => (reply.ok ? onClosed() : (setClosing(false), setError(refusal(reply)))));
-        },
-      },
-    ]);
+    void confirm({ title: `${TERMINAL_WORDS.close}?`, body: "Its shell stops on your computer, with what is running in it.", confirm: "Close", destructive: true }).then((ok) => {
+      if (!ok) return;
+      setClosing(true);
+      void forMac()
+        .run(["tabs", id, "close", tab])
+        .then((reply) => (reply.ok ? onClosed() : (setClosing(false), setError(refusal(reply)))));
+    });
   // The new shell's start comes down the same watch, and the screen starts over with it.
   const restart = () => void forMac().run(["terminal", id, "restart", tab, String(size.cols), String(size.rows)]).then((reply) => setError(reply.ok ? null : refusal(reply)));
   const live = state === "live";

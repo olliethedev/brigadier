@@ -1,5 +1,5 @@
 // Project notes, Markdown edits kept on their revision, starters and earlier note chats.
-import { askText, choose } from "../ask";
+import { askText, choose, confirm } from "../ask";
 import { Skeleton } from "../Loader";
 import { File } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
@@ -96,9 +96,9 @@ function NoteList({ id, onOpen }: { id: string; onOpen: (note: string) => void }
   });
   const pick = (then: () => void) => setNext(() => then);
   const rename = (row: Listed) =>
-    askText("Rename note", row.name, { confirm: "Rename" }).then((name) => name?.trim() && name.trim() !== row.name && act(["rename", row.id, name.trim()]));
+    askText("Rename note", row.name).then((name) => name?.trim() && name.trim() !== row.name && act(["rename", row.id, name.trim()]));
   const remove = (row: Listed) =>
-    Alert.alert(NOTE_WORDS.deleteTitle, `“${row.title || UNTITLED_NOTE}” ${NOTE_WORDS.deleted}`, [{ text: "Cancel", style: "cancel" }, { text: "Delete", style: "destructive", onPress: () => act(["delete", row.id]) }]);
+    void confirm({ title: NOTE_WORDS.deleteTitle, body: `“${row.title || UNTITLED_NOTE}” ${NOTE_WORDS.deleted}`, confirm: "Delete", destructive: true }).then((ok) => ok && act(["delete", row.id]));
   return (
     <>
       <View style={st.bar}>

@@ -1,7 +1,8 @@
 // GitHub Actions reads and reruns use the desktop's existing host commands and structured log.
 import { Skeleton, Spinning } from "../Loader";
 import { useEffect, useState } from "react";
-import { Alert, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import { confirm } from "../ask";
 import type { Job, LogLine, Run, RunRead } from "../../../app/shared/actions";
 import { failure } from "../../../app/shared/session/run";
 import { signed } from "../act/act";
@@ -39,17 +40,15 @@ export function CI({ id, target, branch }: { id: string; target: string; branch:
   const rerun = (failed: boolean) => {
     if (!page) return;
     const runId = page.run.id;
-    Alert.alert(failed ? "Re-run failed jobs?" : "Re-run all jobs?", `${page.run.workflow} #${page.run.number}`, [
-      { text: "Cancel", style: "cancel" },
-      { text: "Re-run", onPress: () => {
+    void confirm({ title: failed ? "Re-run failed jobs?" : "Re-run all jobs?", shown: `${page.run.workflow} #${page.run.number}`, confirm: "Re-run" }).then((ok) => {
+        if (!ok) return;
         setBusy(true);
         void signed(["host", id, "rerun", String(runId), failed ? "failed" : "all", "--pr", target]).then((r) => {
           setBusy(false);
           if (!r.ok) setError(failure(r));
           else setTick((n) => n + 1);
         });
-      } },
-    ]);
+    });
   };
   return <View style={{ gap: 12 }}>
     <ErrorLine error={error} xs />

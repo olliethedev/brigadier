@@ -3,7 +3,7 @@
 // a session's Rename, Fork, Label, Copy, Project settings, Archive and Delete (an archived one's Restore and Delete); a
 // project's New chat, Settings, Pin, Rename, Archive chats and Remove [D28]. Not here: Reveal in Finder, a Mac's own.
 // Delete removes a worktree, so it is confirmed, then signed (remote/rows.rs); Remove too.
-import { askText, choose } from "../ask";
+import { askText, choose, confirm } from "../ask";
 import * as Clipboard from "expo-clipboard";
 import { Alert } from "react-native";
 import type { Project, Row } from "../../../app/shared/rows";
@@ -11,6 +11,7 @@ import { archiveAsk, closed, deleteFailed, type Lost, sessionActions, unchecked 
 import { failure } from "../../../app/shared/session/run";
 import { store } from "../../../app/shared/store";
 import { plural } from "../../../app/shared/words";
+import { Branch } from "../../../app/ui/src/icons";
 import { signed } from "../act/act";
 import { forMac } from "../compose/state";
 import { refusal } from "../powers/powers";
@@ -109,7 +110,7 @@ export function projectChoices(project: Project, chats: Row[], mac: string, open
       label: "Rename",
       icon: "Pencil",
       run: () =>
-        askText("Rename project", project.name, { confirm: "Rename" }).then((value) => {
+        askText("Rename project", project.name).then((value) => {
           if (value === null) return;
           const name = value.trim();
           if (!name) return Alert.alert("Name can't be empty.");
@@ -143,14 +144,12 @@ export async function askRemove(project: Project, mac: string) {
     goes.length ? `Only what Brigadier made for it is deleted: ${goes.join(", ")}. This can't be undone.` : "",
     check.branches?.length ? `${plural(check.branches.length, "branch has", "branches have")} work that never landed: kept.` : "",
   ].filter(Boolean).join("\n\n");
-  Alert.alert(`Remove “${project.name}”?`, words, [
-    { text: "Cancel", style: "cancel" },
-    { text: "Remove", style: "destructive", onPress: () => (front(mac), void signed(["projects", "remove", project.id]).then((reply) => {
-      if (!reply.ok) return Alert.alert(`Couldn't remove “${project.name}”`, reply.left ? reply.left.join(" · ") : refusal(reply));
-      const kept: string[] = reply.kept_branches ?? [];
-      if (kept.length) keptBranches(project, mac, kept);
-    })) },
-  ]);
+  if (!(await confirm({ title: `Remove “${project.name}”?`, body: words, confirm: "Remove", destructive: true }))) return;
+  front(mac);
+  const reply = await signed(["projects", "remove", project.id]);
+  if (!reply.ok) return Alert.alert(`Couldn't remove “${project.name}”`, reply.left ? reply.left.join(" · ") : refusal(reply));
+  const kept: string[] = reply.kept_branches ?? [];
+  if (kept.length) keptBranches(project, mac, kept);
 }
 
 function newLabel(row: Row, mac: string) {
@@ -171,7 +170,7 @@ export function rowMenu(row: Row, mac: string, opens?: Opens) {
 }
 
 function rename(row: Row, mac: string) {
-  askText("Rename session", row.title, { confirm: "Rename" }).then((value) => value !== null && void renamed(row, mac, value));
+  askText("Rename session", row.title).then((value) => value !== null && void renamed(row, mac, value));
 }
 
 /** Rust's preview names the branch a rename takes, pinned so a changed one refuses, as the desktop's form submits. */
@@ -221,10 +220,7 @@ export async function archiveRows(rows: Row[], mac: string, title?: (n: number) 
   const failed = checks.find((check) => !check.ok);
   if (!failed && running === 0 && !lost) return go();
   const words = archiveAsk(rows, running, lost);
-  Alert.alert(title?.(rows.length) ?? words.title, failed ? `${words.description}\n\n${unchecked(failure(failed))}` : words.description, [
-    { text: "Cancel", style: "cancel" },
-    { text: words.confirm, style: lost ? "destructive" : "default", onPress: go },
-  ]);
+  if (await confirm({ title: title?.(rows.length) ?? words.title, body: failed ? `${words.description}\n\n${unchecked(failure(failed))}` : words.description, confirm: words.confirm, destructive: lost })) go();
 }
 
 /** Undo: what was just archived comes back. */
@@ -263,7 +259,8 @@ function keptBranches(project: Project, mac: string, kept: string[]) {
     const repo = cut < 0 ? project.folder : `${project.folder}/${each.slice(0, cut)}`;
     repos.set(repo, [...(repos.get(repo) ?? []), each.slice(cut + 1)]);
   }
-  Alert.alert(`Removed “${project.name}”`, `Kept branches with work that never landed:\n${kept.join("\n")}`, [{text: "Keep branches", style: "cancel"}, {text: "Delete branches", style: "destructive", onPress: async () => {
+  void confirm({ title: `Removed “${project.name}”`, body: "These branches have work that never landed, so they were kept. Delete them too?", rows: kept.map((title) => ({ Icon: Branch, title })), confirm: "Delete branches", destructive: true }).then(async (ok) => {
+    if (!ok) return;
     front(mac);
     if (!onMac(mac)) return;
     const gone: {repo: string; branches: Record<string, string>}[] = [];
@@ -285,5 +282,5 @@ function keptBranches(project: Project, mac: string, kept: string[]) {
       }
       if (missed.length) Alert.alert("Couldn't restore every branch", missed.join("\n"));
     }}] : [])]);
-  }}]);
+  });
 }

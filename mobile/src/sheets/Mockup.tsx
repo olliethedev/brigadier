@@ -4,7 +4,8 @@
 // the next, with Annotate (a tap pins a note) and Try (the page takes touches; after the build, the real screen,
 // mockup-rebuild D63). Notes, Send, Use, Ask again, Dismiss and End go to the computer as the desktop's do (mockup/act.ts).
 import { type ReactNode, useState, useSyncExternalStore } from "react";
-import { Alert, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { confirm } from "../ask";
 import { drawingNow, drawn, listed, type MockupNote, ready as allIn, reviewRuns, reviewWords, shown as stays, stateWord, statusOf, stopped, type Variant } from "../../../app/shared/mockup";
 import { Check, X } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
@@ -88,44 +89,30 @@ export function Mockup({ worker, onClose }: { worker: string; onClose: () => voi
   const close = (r: number, v: Variant) => {
     const lastOne = rounds[r]!.variants.filter((each) => !each.dismissed).length === 1;
     const done = drawn(v) || v.state === "failed";
-    Alert.alert(
-      lastOne ? "End the mockup?" : done ? `Dismiss ${v.letter}?` : `Stop drawing ${v.letter}?`,
-      lastOne ? `${v.letter} is its last variant. Its worker stops drawing.` : done ? "Its page and code are removed." : "Its worker stops drawing it, and what it made of it is removed.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: lastOne ? "End mockup" : done ? "Dismiss" : "Stop drawing",
-          style: "destructive",
-          onPress: () => {
-            if (lastOne) return void tab.end().then((failed) => failed || onClose());
-            const key = `${r}:${v.letter}`;
-            setDismissed((now) => new Set(now).add(key));
-            const next = rounds[r]?.variants.find((each) => each.letter !== v.letter && stays(each));
-            if (view.kind === "one" && view.round === r && view.letter === v.letter && next) show({ kind: "one", round: r, letter: next.letter });
-            void tab.dismiss(v.letter, r + 1).then((ok) => ok || setDismissed((now) => new Set([...now].filter((each) => each !== key))));
-          },
-        },
-      ],
-    );
+    void confirm({
+      title: lastOne ? "End the mockup?" : done ? `Dismiss ${v.letter}?` : `Stop drawing ${v.letter}?`,
+      body: lastOne ? `${v.letter} is its last variant. Its worker stops drawing.` : done ? "Its page and code are removed." : "Its worker stops drawing it, and what it made of it is removed.",
+      confirm: lastOne ? "End mockup" : done ? "Dismiss" : "Stop drawing",
+      destructive: true,
+    }).then((ok) => {
+      if (!ok) return;
+      if (lastOne) return void tab.end().then((failed) => failed || onClose());
+      const key = `${r}:${v.letter}`;
+      setDismissed((now) => new Set(now).add(key));
+      const next = rounds[r]?.variants.find((each) => each.letter !== v.letter && stays(each));
+      if (view.kind === "one" && view.round === r && view.letter === v.letter && next) show({ kind: "one", round: r, letter: next.letter });
+      void tab.dismiss(v.letter, r + 1).then((ok) => ok || setDismissed((now) => new Set([...now].filter((each) => each !== key))));
+    });
   };
   const use = (letter: string, round: number) => {
     const others = (rounds[round]?.variants ?? []).filter((v) => v.letter !== letter && drawn(v) && !v.dismissed).map((v) => v.letter);
     const words = [others.length ? `${listed(others)} ${others.length === 1 ? "is" : "are"} dismissed.` : "", unsent ? `${unsent === 1 ? "1 unsent note goes" : `${unsent} unsent notes go`} with it.` : ""].filter(Boolean).join(" ");
-    Alert.alert(`Build ${letter} into the app?`, words || undefined, [
-      { text: "Cancel", style: "cancel" },
-      { text: `Build ${letter}`, onPress: () => (show({ kind: "one", round, letter }), void tab.use(letter, round + 1)) },
-    ]);
+    void confirm({ title: `Build ${letter} into the app?`, body: words || undefined, confirm: `Build ${letter}` }).then((ok) => ok && (show({ kind: "one", round, letter }), void tab.use(letter, round + 1)));
   };
   const end = () =>
-    Alert.alert("End this mockup?", "Its worker stops drawing.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "End mockup", style: "destructive", onPress: () => void tab.end().then((failed) => failed || onClose()) },
-    ]);
+    void confirm({ title: "End this mockup?", body: "Its worker stops drawing.", confirm: "End mockup", destructive: true }).then((ok) => ok && void tab.end().then((failed) => failed || onClose()));
   const discard = () =>
-    Alert.alert(unsent === 1 ? "Discard this note?" : `Discard ${unsent} notes?`, "They go without being sent.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Discard", style: "destructive", onPress: () => (setSelected(null), tab.onNotes({ ...NO_NOTES, round: noteRound + 1 })) },
-    ]);
+    void confirm({ title: unsent === 1 ? "Discard this note?" : `Discard ${unsent} notes?`, body: "They go without being sent.", confirm: "Discard", destructive: true }).then((ok) => ok && (setSelected(null), tab.onNotes({ ...NO_NOTES, round: noteRound + 1 })));
 
   const real = mode === "try" && open && picked && one.round === picked.round - 1 && open.letter === picked.letter && !building ? mockup?.real : null;
   const reviewing = mockup?.status.kind === "reviewing" && reviewRuns(mockup.review);

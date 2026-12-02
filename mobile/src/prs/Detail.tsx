@@ -1,7 +1,8 @@
 // The PR page and session sheet share the same host read, actions and content.
 import { Skeleton } from "../Loader";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Alert, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import { confirm } from "../ask";
 import type { PullRequest } from "../../../app/shared/pull-requests";
 import type { PrRow } from "../../../app/shared/pull-requests";
 import { STATE_WORDS } from "../../../app/shared/prs";
@@ -117,7 +118,7 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
           {pr.pending?.count ? <Text style={st.muted}>{pr.pending.count} pending comments, visible to you until submitted.</Text> : null}
           <Select label="Review decision" value={decision} options={[...(!pr.authored ? [{ value: "approve", label: "Approve" }, { value: "changes", label: "Request changes" }] : []), { value: "comment", label: "Comment" }]} disabled={off} onChange={setDecision} />
           <Writer label="Submit review" busy={off} optional={decision === "approve"} onSend={async (text) => { const ok = await act("review", decision, "--text", text); if (ok) setMode(""); return ok; }} />
-          {pr.pending ? <Action title="Discard pending review" disabled={off} onPress={() => Alert.alert("Discard review?", "Permanently deletes every pending comment.", [{ text: "Keep review", style: "cancel" }, { text: "Discard review", style: "destructive", onPress: () => void act("review-discard").then((ok) => ok && setMode("")) }])} /> : null}
+          {pr.pending ? <Action title="Discard pending review" disabled={off} onPress={() => void confirm({ title: "Discard review?", body: "Permanently deletes every pending comment.", confirm: "Discard review", destructive: true }).then((ok) => ok && void act("review-discard").then((done) => done && setMode("")))} /> : null}
         </> : null}
       </View> : <>
         <Segmented label="Pull request content" value={tab} options={[{ value: "summary", label: "Summary" }, { value: "files", label: "Files" }, { value: "ci", label: "Checks" }]} onChange={setTab} />

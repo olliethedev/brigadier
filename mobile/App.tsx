@@ -14,6 +14,7 @@ import { composerSample, loadComposerSample, loadSample, loadSheets, SHEETS } fr
 import { Confirm } from "./src/act/Confirm";
 import { FULL_ACCESS } from "./src/powers/Level";
 import type { Power } from "./src/powers/powers";
+import { Asks } from "./src/Asks";
 import type { Status } from "./src/macs/Macs";
 import { warmModels } from "./src/compose/Model";
 import { Loader } from "./src/Loader";
@@ -473,6 +474,7 @@ export default function App() {
         </Modal>
       ) : steps}
       {sample && POWER_SHEETS[sample] && <Confirm {...POWER_SHEETS[sample]} onDone={() => {}} />}
+      <Asks />
       <Lock />
       </View>
     </KeyboardProvider>

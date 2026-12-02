@@ -1,6 +1,7 @@
 // PR comments and threads retain their host permissions; writes are submitted through the parent's signed action.
 import { useState } from "react";
-import { Alert, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import { confirm } from "../ask";
 import type { PrComment, PrReaction, PullRequest } from "../../../app/shared/pull-requests";
 import { Select } from "../kit";
 import { Markdown } from "../thread/Markdown";
@@ -34,9 +35,7 @@ export function Conversation({ pr, busy, act }: { pr: PullRequest; busy: boolean
 function Comment({ comment: c, pr, busy, act }: { comment: PrComment; pr: PullRequest; busy: boolean; act: Act }) {
   const [editing, setEditing] = useState(false);
   const [replying, setReplying] = useState(false);
-  const remove = () => Alert.alert("Delete comment?", "This comment will be permanently deleted from the host.", [
-    { text: "Cancel", style: "cancel" }, { text: "Delete", style: "destructive", onPress: () => void act("comment-delete", c.node!) },
-  ]);
+  const remove = () => void confirm({ title: "Delete comment?", body: "This comment will be permanently deleted from the host.", confirm: "Delete", destructive: true }).then((ok) => ok && void act("comment-delete", c.node!));
   return <Card><View style={{ padding: 12, gap: 8 }}>
     <Text style={st.heading}>{c.author}{c.bot ? " · Bot" : ""}{c.pending ? " · Pending review" : ""}</Text>
     {c.path ? <Text style={st.note}>{c.path}{c.line ? `:${c.line}` : ""}{c.resolved ? " · Resolved" : ""}</Text> : null}

@@ -106,6 +106,7 @@ export function Sheet({ title, description, hero, footer, fit, shut, onClose, ch
         <ScrollView style={st.page} contentContainerStyle={[st.card, hero && st.cardHero]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>{body}</ScrollView>
       )}
       <SheetBar title={hero ? "" : title} onClose={() => (inFlow ? inFlow.shut() : setOpen(false))} />
+      {asks.Host ? <asks.Host /> : null}
     </>
   );
   if (inFlow) return page;
@@ -115,6 +116,9 @@ export function Sheet({ title, description, hero, footer, fit, shut, onClose, ch
     </Native>
   );
 }
+
+/** Asks.tsx's host, set by it: a prompt or confirm asked while this sheet is in front shows over it. */
+export const asks: { Host?: ComponentType } = {};
 
 // iOS's own sheet buttons, not the nav bar's [D85].
 const ROUND = [labelStyle("iconOnly"), buttonStyle("glass"), buttonBorderShape("circle"), controlSize("regular")];
