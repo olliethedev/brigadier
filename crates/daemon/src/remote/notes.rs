@@ -37,12 +37,12 @@ pub(super) fn row(cx: &Ctx, args: &mut Vec<String>) -> Result<Option<Need>, Fail
         f.get("--project").map(|p| cx.project(p)).transpose()?;
         f.get("--q").map(text).transpose()?;
         // No link in its folder or on the way to it, as a session's (`own_notes`).
-        brigadier::own_notes_in(cx.data, owner, args).ok_or(REFUSED)?;
+        brigadier::own_notes(cx.data, owner, args).ok_or(REFUSED)?;
         args.push("--here".into());
         return Ok(None);
     }
     cx.visible(owner)?;
-    brigadier::own_notes(cx.data, owner).ok_or(REFUSED)?;
+    brigadier::own_notes(cx.data, owner, &[]).ok_or(REFUSED)?;
     let mut need = None;
     match (a(2)?, args.len()) {
         ("list", 3) => {}

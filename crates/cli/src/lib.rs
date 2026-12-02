@@ -170,7 +170,7 @@ fn status_of(data: &Path, id: &str, all: &[procs::Proc]) -> io::Result<Value> {
 }
 
 pub use attach::book::kept_op;
-pub use attach::note::{own as own_notes, own_in as own_notes_in};
+pub use attach::note::own as own_notes;
 pub use attach::slot::forget_device;
 pub use out::heard;
 pub use settings::choices as setting_choices;

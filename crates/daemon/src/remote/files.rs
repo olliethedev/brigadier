@@ -50,7 +50,7 @@ pub(super) fn attachment(cx: &Ctx, req: &Value) -> Value {
         Some((note, name))
             if owner != "@home" && plain(note).is_ok() && notes::plain_name(name) =>
         {
-            let dir = brigadier::own_notes(&data, owner);
+            let dir = brigadier::own_notes(&data, owner, &[]);
             (dir.and_then(|d| notes::file(&d.join(format!("{note}.md")), note, name)))
                 .filter(|p| unlinked(&data, p))
         }

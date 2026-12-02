@@ -100,14 +100,9 @@ pub(crate) fn text_of(
 /// `owner`'s notes folder as a paired phone may use it: no link in it, nor on the way down to it
 /// from the data folder, so nothing read or written there leads elsewhere; None otherwise. The
 /// phone's commands carry `--here`, so a note is never looked for in another project's folder
-/// [beat-competitors D51].
+/// [beat-competitors D51]. Home's with the project its command picks (`--project` in `args`) [phone D42].
 // shortcut: checked, then used; a link an agent swaps in between is followed. Walk by fd if that matters.
-pub fn own(data: &Path, owner: &str) -> Option<PathBuf> {
-    own_in(data, owner, &[])
-}
-
-/// As `own`, Home's with the project its command picks (`--project` in `args`) [phone D42].
-pub fn own_in(data: &Path, owner: &str, args: &[String]) -> Option<PathBuf> {
+pub fn own(data: &Path, owner: &str, args: &[String]) -> Option<PathBuf> {
     let dir = folder_of(data, owner, args).ok()?;
     let link = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_symlink());
     let mut at = data.to_path_buf();

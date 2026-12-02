@@ -5,9 +5,9 @@
 //! a creating fork and a delete (it removes a worktree) need a fresh signature (§4.2); a path outside
 //! the project (an image, a file, a chat's folder, a project's) is power (e).
 
-use super::allow::{Ctx, Fail, Flags, REFUSED, draft_target, ids, json_of, number, plain, words};
+use super::allow::{Ctx, Fail, Flags, REFUSED, draft_target, ids, json_of, plain, words};
 use super::fresh::{self, Need};
-use super::paths::{outside, parts};
+use super::paths::outside;
 use super::{devices, powers};
 use brigadier_core::git::{self, Target, files};
 use brigadier_core::{projects, worktrees};
@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 pub(super) const MAX_B64: usize = (10 << 20) / 3 * 4 + 4;
 
 /// A branch or ref name: what git allows, never a flag or a way up.
-fn reference(r: &str) -> Result<(), Fail> {
+pub(super) fn reference(r: &str) -> Result<(), Fail> {
     let ok = |c: char| c.is_ascii_alphanumeric() || "._/-".contains(c);
     (!r.is_empty() && !r.starts_with('-') && !r.contains("..") && r.chars().all(ok))
         .then_some(())
@@ -170,7 +170,7 @@ fn folder_chat(cx: &Ctx, id: &str) -> bool {
 }
 
 /// A known project's local branches, read as `projects branches` reads them.
-fn branches(cx: &Ctx, p: &str) -> Result<serde_json::Value, Fail> {
+pub(super) fn branches(cx: &Ctx, p: &str) -> Result<serde_json::Value, Fail> {
     cx.project(p)?;
     let folder = projects::get(cx.data, p).map_err(|_| REFUSED)?.folder;
     worktrees::branches(cx.data, Path::new(&folder)).map_err(|_| REFUSED)
@@ -202,65 +202,8 @@ pub(super) fn row(
     let n = args.len();
     let rest = |from: usize| args.get(from..).unwrap_or(&[]);
     match a(0)? {
-        // Start in a project: the daemon picks the worktree and the project's level; the phone's
-        // draft is its own Home book (`--slot`, lane D), which needs `--draft` and `--cid`.
-        "start" => {
-            plain(a(1)?)?;
-            let f = Flags::parse(rest(2), &START)?;
-            // Or a chat with no project in a Mac folder (D388): power (e), the folder as resolved,
-            // looked at only once the power is known on; or in a folder of its own [D26].
-            // `--local`: the project's checkout, or with `--cwd` one of its own worktrees [D50].
-            let local = f.has("--local");
-            if local && f.has("--base") {
-                return Err(REFUSED);
-            }
-            let folder = match (f.get("--project"), f.get("--cwd"), f.has("--scratch")) {
-                (Some(p), None, false) => cx.project(p).map(|_| false)?,
-                (Some(p), Some(c), false) if local => {
-                    let repo = branches(cx, p)?;
-                    let listed = repo["worktrees"].as_array();
-                    (listed.is_some_and(|l| l.iter().any(|w| w["path"] == c)))
-                        .then_some(false)
-                        .ok_or(REFUSED)?
-                }
-                (None, Some(c), false) if !f.has("--base") && !local => {
-                    outside(cx, c, None)?;
-                    Path::new(c).is_dir().then_some(true).ok_or(REFUSED)?
-                }
-                (None, None, true) if !f.has("--base") && !local => false,
-                _ => return Err(REFUSED),
-            };
-            plain(f.get("--cid").ok_or(REFUSED)?)?;
-            json_of(f.get("--draft").ok_or(REFUSED)?)?;
-            f.get("--draft-rev").map(number).transpose()?;
-            words(f.get("--text").unwrap_or(""))?;
-            f.get("--backend").map(plain).transpose()?;
-            f.get("--model").map(reference).transpose()?;
-            f.get("--effort").map(plain).transpose()?;
-            // A plain ref (never an option, whatever git lets a branch be called) that the
-            // project's own branch list holds, as the desktop's pick offers.
-            if let Some(b) = f.get("--base") {
-                reference(b)?;
-                let repo = branches(cx, f.get("--project").ok_or(REFUSED)?)?;
-                if !repo["branches"]
-                    .as_array()
-                    .is_some_and(|l| l.iter().any(|x| x == b))
-                {
-                    return Err(REFUSED);
-                }
-            }
-            let parts = f.get("--parts").map(|p| parts(cx, None, p)).transpose()?;
-            // Each power the start uses, as the same change on a session needs it [D50].
-            let level = f.get("--level").map(|l| match l {
-                "ask" | "auto" | "full" => Ok("level"),
-                _ => Err(REFUSED),
-            });
-            let paths = (folder || parts == Some(true)).then_some("paths");
-            let night = f.has("--overnight").then_some("overnight");
-            let used = [paths, level.transpose()?, night].into_iter().flatten();
-            *need = fresh::powers(used.collect(), args);
-            *slot = true;
-        }
+        // Start in a project, or a chat of its own (start.rs).
+        "start" => super::start::start(cx, args, need, slot)?,
         // Send as a new session; the replay form only on the user's tap. No slot: no files.
         "side" => {
             cx.visible(a(1)?)?;
@@ -476,24 +419,6 @@ const ATTACH: [(&str, bool); 4] = [
     ("--in", true),
     ("--data", true),
     ("--path", true),
-];
-const START: [(&str, bool); 16] = [
-    ("--project", true),
-    ("--scratch", false),
-    ("--cwd", true),
-    ("--text", true),
-    ("--cid", true),
-    ("--backend", true),
-    ("--model", true),
-    ("--effort", true),
-    ("--parts", true),
-    ("--fast", false),
-    ("--base", true),
-    ("--draft", true),
-    ("--draft-rev", true),
-    ("--local", false),
-    ("--level", true),
-    ("--overnight", false),
 ];
 const SIDE: [(&str, bool); 4] = [
     ("--text", true),

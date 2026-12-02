@@ -30,6 +30,7 @@ mod rows;
 mod send;
 mod settings;
 mod site;
+mod start;
 mod terminal;
 
 use brigadier_frames::wire::Stream;
