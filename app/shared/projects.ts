@@ -18,3 +18,17 @@ export function githubWords(github: Project["github"], checking: boolean) {
   const used = `${several ? `Pull requests and sessions in ${several}` : "Its pull requests and sessions"}${on} use it`;
   return { sees, line: github?.ssh ? `${used}; pushes over SSH use your SSH key` : used };
 }
+
+// Clone, as both apps' Add project takes a repository.
+/** `owner/name` is a GitHub repository; anything else is taken as typed (the old app's). */
+export const SHORTHAND = /^[\w.-]+\/[\w.-]+$/;
+export const cloneUrl = (typed: string) => {
+  const url = typed.trim();
+  return SHORTHAND.test(url) ? `https://github.com/${url.replace(/\.git$/, "")}.git` : url;
+};
+/** The folder a clone of `url` goes in: its last path part, without `.git`. */
+export const folderFromUrl = (url: string) => (url.trim().replace(/\/+$/, "").split(/[/:]/).pop() ?? "").replace(/\.git$/, "");
+
+/** Why a new repository's name can't be its folder's, or null. */
+export const folderProblem = (folder: string) =>
+  !folder || folder === "." || folder === ".." || folder.includes("/") ? (folder ? `"${folder}" can't be a folder name.` : "Name the repository.") : null;

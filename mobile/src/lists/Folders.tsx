@@ -1,25 +1,47 @@
-// This computer browser, shared by Add project, Clone, project paths and skill folders.
-import { useEffect, useState } from "react";
-import { Alert, Modal, Pressable, Text, View } from "react-native";
-import { Button as UIButton, Host } from "@expo/ui/swift-ui";
-import { buttonStyle } from "@expo/ui/swift-ui/modifiers";
-import { baseName, FILES_WORDS } from "../../../app/shared/files";
-import { newProjectId } from "../../../app/shared/rows";
+// This computer browser, shared by Add project, Clone, project paths and skill folders. As Add project it is the
+// desktop's (projects/add-project.tsx, onboarding/sources.tsx): a folder added as it is, or a repository cloned into one,
+// each with the commands the desktop runs; then on to a chat in it, or another.
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { Modal, Pressable, View } from "react-native";
+import type { Frame } from "../../../app/shared/client";
+import { baseName, dirName, FILES_WORDS } from "../../../app/shared/files";
+import { cloneUrl, folderFromUrl, folderProblem, SHORTHAND } from "../../../app/shared/projects";
+import { newProjectId, type Project } from "../../../app/shared/rows";
+import { Folder } from "../../../app/ui/src/icons";
 import { signed } from "../act/act";
+import { DialogButton } from "../Button";
+import { Input } from "../kit";
 import { ask } from "../link";
+import { lists } from "../mac/mac";
 import { refusal } from "../powers/powers";
-import { Chevron, Page, Row, Section, SheetBar, TextSetting, st } from "../settings/parts";
+import { Chevron, Choice, Page, Row, Section, SheetBar, st } from "../settings/parts";
 import { color } from "../theme";
+import { ProjectBadge } from "./rows";
 
 type Entry = { name: string; folder: boolean; path: string };
 type Browsed = { path: string; up: string | null; entries: Entry[]; truncated: boolean };
+type Made = { id: string; name: string; folder: string };
 
-export function Folders({ onClose, onPick, files = false, title = "Add project", initial = "~" }: { onClose: () => void; onPick?: (path: string) => void; files?: boolean; title?: string; initial?: string }) {
-  const [path, setPath] = useState(initial);
-  const [cloning, setCloning] = useState(false);
-  const [source, setSource] = useState("");
-  const [destination, setDestination] = useState("");
+/** Where most of your projects are, where the desktop's clones go by default [D627]; else home. */
+const usual = (projects: readonly Project[]) => {
+  const count = new Map<string, number>();
+  for (const { folder } of projects) count.set(dirName(folder), (count.get(dirName(folder)) ?? 0) + 1);
+  return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] || "~";
+};
+const icon = <Folder width={20} height={20} color={color.mutedForeground} />;
+
+export function Folders({ onClose, onPick, onStart, files = false, title = "Add project", initial }: { onClose: () => void; onPick?: (path: string) => void; onStart?: (project: Project) => void; files?: boolean; title?: string; initial?: string }) {
+  const { projects } = useSyncExternalStore(lists.subscribe, lists.get);
+  const [path, setPath] = useState(() => initial ?? (onPick ? "~" : usual(projects)));
+  const [tries, setTries] = useState(0);
   const [read, setRead] = useState<Browsed | { error: string } | null>(null);
+  const [mode, setMode] = useState<"folder" | "clone">("folder");
+  const [repo, setRepo] = useState("");
+  const [named, setNamed] = useState<string | null>(null);
+  const [account, setAccount] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ at: string; error: string } | null>(null);
+  const [done, setDone] = useState<Made | null>(null);
   useEffect(() => {
     let live = true;
     setRead(null);
@@ -28,46 +50,131 @@ export function Folders({ onClose, onPick, files = false, title = "Add project",
       () => live && setRead({ error: "The connection was lost." }),
     );
     return () => void (live = false);
-  }, [path]);
-  const add = (entry: Entry) =>
-    void signed(["projects", "add", entry.path, "--id", newProjectId()]).then((reply) => (reply.ok ? (onClose(), Alert.alert(`Added ${reply.project?.name ?? entry.name}`)) : Alert.alert(refusal(reply))));
-  const here = read && !("error" in read) ? { name: baseName(read.path) || read.path, folder: true, path: read.path } : null;
-  const folders = read && !("error" in read) ? read.entries.filter((entry) => entry.folder || files) : [];
+  }, [path, tries]);
+
+  const ok = read && !("error" in read) ? read : null;
+  const here = ok ? { name: baseName(ok.path) || ok.path, path: ok.path } : null;
+  const listed = ok ? ok.entries.filter((entry) => entry.folder || files) : [];
+  const projectAt = (at: string) => projects.find((each) => each.folder === at && !each.removing);
+  // gh's logins as the projects last read them: GitHub's accounts the desktop clones with [D625].
+  const logins = [...new Set(projects.flatMap((each) => each.github?.logins.map((one) => one.login) ?? []))];
+  const by = logins.includes(account) ? account : (logins[0] ?? "");
+  const from = repo.trim();
+  const github = SHORTHAND.test(from) && logins.length > 0;
+  const folder = (named ?? folderFromUrl(from)).trim();
+  const dest = here ? `${here.path.replace(/\/$/, "")}/${folder}` : "";
+
+  const took = (at: string, made: Made) => (reply: Frame) => {
+    setBusy(null);
+    if (reply.ok) setDone({ ...made, name: reply.project?.name ?? made.name });
+    else setFailed({ at, error: refusal(reply) });
+  };
+  const add = (at: string) => {
+    if (busy) return;
+    const id = newProjectId();
+    setBusy(at);
+    setFailed(null);
+    void signed(["projects", "add", at, "--id", id]).then(took(at, { id, name: baseName(at), folder: at }));
+  };
+  const clone = () => {
+    if (!here || busy || !from) return;
+    const problem = folderProblem(folder);
+    if (problem) return setFailed({ at: "clone", error: problem });
+    const id = newProjectId();
+    setBusy("clone");
+    setFailed(null);
+    // An owner/name through gh with the account picked, as the desktop's list; anything else by its address.
+    const how = github ? [from.replace(/\.git$/, ""), "--github", ...(by ? ["--account", by] : [])] : [cloneUrl(from)];
+    void signed(["projects", "clone", how[0]!, "--to", dest, ...how.slice(1), "--id", id]).then(took("clone", { id, name: folder, folder: dest }));
+  };
+  const errorAt = (at: string) => (failed?.at === at ? failed.error : null);
+
+  if (done) {
+    const made = projects.find((each) => each.id === done.id);
+    return (
+      <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+        <View style={st.page}>
+          <SheetBar title={title} onClose={onClose} />
+          <Page title={title}>
+            <Section aside="It's in your sidebar now, on your computer and here.">
+              <Row icon={made ? <ProjectBadge project={made} /> : icon} label={`Added ${done.name}`} line={done.folder} />
+            </Section>
+            {made && onStart ? <DialogButton size="lg" title={`Start a chat in ${made.name}`} onPress={() => onStart(made)} /> : null}
+            <DialogButton size="lg" variant="secondary" title="Add another" onPress={() => (setDone(null), setRepo(""), setNamed(null))} />
+            <DialogButton size="lg" variant="ghost" title="Done" onPress={onClose} />
+          </Page>
+        </View>
+      </Modal>
+    );
+  }
+
+  // A folder's own action at its row's end: Choose for a picker, else Add, or nothing once it's a project.
+  const action = (at: string) =>
+    onPick ? <DialogButton title="Choose" variant="soft" size="sm" onPress={() => onPick(at)} />
+    : projectAt(at) || mode === "clone" ? null
+    : <DialogButton title="Add" variant="soft" size="sm" busy={busy === at} disabled={busy !== null} onPress={() => add(at)} />;
+  const current = here && projectAt(here.path);
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: color.background }}>
-        <SheetBar title={title} onBack={read && !("error" in read) && read.up ? () => setPath(read.up!) : undefined} onClose={onClose} />
-        <Page title={title} line={read === null ? "Reading…" : "error" in read ? read.error : read.path}>
-          {here && (
-            <Section>
-              <Row label={onPick ? "Use this folder" : "Add this folder"} line={here.name}>
-                <Host matchContents>
-                  <UIButton label={onPick ? "Choose" : "Add"} onPress={() => onPick ? onPick(here.path) : add(here)} modifiers={[buttonStyle("glassProminent")]} />
-                </Host>
+      <View style={st.page}>
+        <SheetBar title={title} onBack={ok?.up ? () => setPath(ok.up!) : undefined} onClose={onClose} />
+        <Page title={title} line={read === null ? "Reading…" : undefined}>
+          {onPick ? null : <Choice segmented label="Add project from" value={mode} options={[{ value: "folder", label: "A folder" }, { value: "clone", label: "Clone a repository" }]} onChange={(next) => (setMode(next), setFailed(null))} />}
+          {here && mode === "folder" ? (
+            <Section title="This folder" aside={onPick || current ? undefined : "Add it as it is, or open one below."}>
+              <Row icon={icon} label={here.name} line={current ? "Already a project" : here.path} error={errorAt(here.path)}>
+                {onPick ? <DialogButton title="Choose" size="sm" onPress={() => onPick(here.path)} />
+                : current ? (onStart ? <DialogButton title="New chat" variant="soft" size="sm" onPress={() => onStart(current)} /> : null)
+                : <DialogButton title={`Add ${here.name}`} size="sm" busy={busy === here.path} disabled={busy !== null} onPress={() => add(here.path)} />}
               </Row>
             </Section>
-          )}
-          {here && !onPick ? <Section title="Clone a repository" aside="Clone into a new folder inside the folder shown above.">
-            <TextSetting draft label="Repository URL or owner/name" value={source} onSave={setSource} />
-            <TextSetting draft label="New folder name" value={destination} onSave={setDestination} />
-            <Row label="Clone here"><Host matchContents><UIButton label={cloning ? "Cloning…" : "Clone"} onPress={() => {
-              if (cloning) return;
-              if (!source.trim() || !destination.trim() || /[\\/]/.test(destination) || [".", ".."].includes(destination.trim())) return Alert.alert("Enter a repository and a new folder name.");
-              setCloning(true);
-              void signed(["projects", "clone", source.trim(), "--to", `${here.path.replace(/\/$/, "")}/${destination.trim()}`, "--id", newProjectId()]).then((r) => { setCloning(false); if (r.ok) onClose(); else Alert.alert("Couldn't clone", refusal(r)); });
-            }} modifiers={[buttonStyle("glassProminent")]} /></Host></Row>
-          </Section> : null}
-          {read && !("error" in read) && (
-            <Section title="This computer" aside={read.truncated ? `Only the first ${read.entries.length.toLocaleString()} are listed.` : undefined}>
-              {folders.length ? folders.map((entry) => (
-                <Pressable key={entry.path} accessibilityRole="button" accessibilityLabel={entry.name} onPress={() => entry.folder ? setPath(entry.path) : onPick?.(entry.path)} style={({ pressed }) => pressed && st.pressed}>
-                  <Row label={entry.name}>
-                    <Chevron />
+          ) : null}
+          {here && mode === "clone" ? (
+            <>
+              <Section title="Repository" aside="A URL, or owner/name on GitHub.">
+                <View style={st.rowBox}>
+                  <Input bare label="URL or owner/name" value={repo} error={errorAt("clone")} autoCapitalize="none" autoCorrect={false} keyboardType="url" returnKeyType="go" onSubmitEditing={clone}
+                    // A pasted GitHub link is its owner/name, so it clones with the account that sees it.
+                    onChange={(text) => (setRepo(text.replace(/^\s*(https?:\/\/)?github\.com\//, "")), setFailed(null))} />
+                </View>
+                {github ? (
+                  <Row label="GitHub account" line="Clones with what this account can see">
+                    <Choice label="GitHub account" value={by} options={logins.map((login) => ({ value: login, label: login }))} onChange={setAccount} />
+                  </Row>
+                ) : null}
+              </Section>
+              <Section title="Folder" aside={`Clones into ${dest}. Open another folder below to clone there instead.`}>
+                <View style={st.rowBox}>
+                  <Input bare label="Folder name" value={named ?? folder} autoCapitalize="none" autoCorrect={false} onChange={(text) => (setNamed(text), setFailed(null))} />
+                </View>
+              </Section>
+              <DialogButton size="lg" title={busy === "clone" ? "Cloning…" : folder ? `Clone ${folder}` : "Clone"} busy={busy === "clone"} disabled={!from || busy !== null} onPress={clone} />
+            </>
+          ) : null}
+          {read && "error" in read ? (
+            <Section title="This folder">
+              <Row label="Couldn't read this folder" line={read.error}>
+                <DialogButton title="Retry" variant="soft" size="sm" onPress={() => setTries((n) => n + 1)} />
+              </Row>
+              {path !== "~" ? (
+                <Pressable accessibilityRole="button" onPress={() => setPath("~")} style={({ pressed }) => pressed && st.pressed}>
+                  <Row label="Go to your home folder"><Chevron /></Row>
+                </Pressable>
+              ) : null}
+            </Section>
+          ) : null}
+          {here ? (
+            <Section title={`In ${here.name}`} aside={ok?.truncated ? `Only the first ${ok.entries.length.toLocaleString()} are listed.` : undefined}>
+              {listed.length ? listed.map((entry) => (
+                <Pressable key={entry.path} accessibilityRole="button" accessibilityLabel={entry.name} onPress={() => (entry.folder ? setPath(entry.path) : onPick?.(entry.path))} style={({ pressed }) => pressed && st.pressed}>
+                  <Row icon={entry.folder ? icon : undefined} label={entry.name} line={!onPick && projectAt(entry.path) ? "Added" : null} error={errorAt(entry.path)}>
+                    {entry.folder ? action(entry.path) : null}
+                    {entry.folder ? <Chevron /> : null}
                   </Row>
                 </Pressable>
-              )) : <Row label={FILES_WORDS.none} />}
+              )) : <Row label={files ? FILES_WORDS.none : "No folders in here"} line={onPick ? undefined : mode === "clone" ? "It can still go here." : "Add this one above, or go back."} />}
             </Section>
-          )}
+          ) : null}
         </Page>
       </View>
     </Modal>

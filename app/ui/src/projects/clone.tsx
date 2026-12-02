@@ -1,17 +1,6 @@
 import { cx } from "../components/cx";
 
-/** `owner/name` is a GitHub repository; anything else is taken as typed (the old app's). */
-const SHORTHAND = /^[\w.-]+\/[\w.-]+$/;
-export const cloneUrl = (typed: string) => {
-  const url = typed.trim();
-  return SHORTHAND.test(url) ? `https://github.com/${url.replace(/\.git$/, "")}.git` : url;
-};
-/** The folder a clone of `url` goes in: its last path part, without `.git`. */
-export const folderFromUrl = (url: string) => (url.trim().replace(/\/+$/, "").split(/[/:]/).pop() ?? "").replace(/\.git$/, "");
-
-/** Why a new repository's name can't be its folder's, or null. */
-export const folderProblem = (folder: string) =>
-  !folder || folder === "." || folder === ".." || folder.includes("/") ? (folder ? `"${folder}" can't be a folder name.` : "Name the repository.") : null;
+export { cloneUrl, folderFromUrl, folderProblem } from "../../../shared/projects";
 
 /** A 42-high capsule for a field, in the Input's look: its icon, then its content. */
 export const BOX = cx(
