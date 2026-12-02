@@ -2,6 +2,7 @@
 // (Photos, Files, This computer); under them the message's options (its permission level, Overnight, the
 // worker it goes to); then the `/` menu's kinds and chats, each a page of its own with a way back. What a pick opens
 // (a picker, a sheet) opens once this sheet has slid away: iOS shows one at a time.
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as MediaLibrary from "expo-media-library/legacy";
 import { useEffect, useRef, useState } from "react";
 import { Animated, Easing, Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
@@ -130,13 +131,17 @@ function Recent({ onPick }: { onPick: (picked: Picked) => void }) {
       .then((page) => live && page && setShown(page.assets), () => {});
     return () => void (live = false);
   }, []);
-  // The file itself (`ph://` is only for showing it). shortcut: a HEIC photo goes as HEIC; convert to JPEG if the computer can't read it.
+  // The file itself (`ph://` is only for showing it); what the agents can't read (HEIC, a camera's photos) goes as JPEG.
   const pick = (asset: MediaLibrary.Asset) =>
-    void MediaLibrary.getAssetInfoAsync(asset).then((info) => {
-      if (!info.localUri) return;
-      const ext = asset.filename.split(".").pop()?.toLowerCase() ?? "jpg";
-      onPick({ uri: info.localUri, name: asset.filename, mime: `image/${ext === "jpg" ? "jpeg" : ext}` });
-    }, () => {});
+    void MediaLibrary.getAssetInfoAsync(asset)
+      .then(async (info) => {
+        if (!info.localUri) return;
+        const ext = asset.filename.split(".").pop()?.toLowerCase() ?? "";
+        if (READABLE.includes(ext)) return onPick({ uri: info.localUri, name: asset.filename, mime: `image/${ext === "jpg" ? "jpeg" : ext}` });
+        const saved = await (await ImageManipulator.manipulate(info.localUri).renderAsync()).saveAsync({ format: SaveFormat.JPEG, compress: 0.9 });
+        onPick({ uri: saved.uri, name: `${asset.filename.replace(/\.[^.]*$/, "")}.jpg`, mime: "image/jpeg" });
+      })
+      .catch(() => {});
   if (shown.length === 0) return null;
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={st.strip} contentContainerStyle={st.stripIn}>
@@ -149,6 +154,8 @@ function Recent({ onPick }: { onPick: (picked: Picked) => void }) {
   );
 }
 
+/** The kinds of picture the agents read as they are. */
+const READABLE = ["jpg", "jpeg", "png", "gif", "webp"];
 /** This many of the newest photos in the strip. */
 const RECENT = 24;
 
