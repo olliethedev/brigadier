@@ -8,7 +8,7 @@ import { buttonBorderShape, buttonStyle, controlSize, foregroundStyle, frame, la
 import { isGlassEffectAPIAvailable, isLiquidGlassAvailable } from "expo-glass-effect";
 import { type ComponentType, createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import type { IconProps } from "../../../app/ui/src/icons";
 import { DeskLabel } from "../desk";
 import { color, opacity, radius, space, spacing, text, touch } from "../theme";
@@ -90,7 +90,8 @@ const Edge = ({ down }: { down: boolean }) => (
  * a big centred question instead of the small title. ✕ or a drag down cancels, so no Cancel button.
  */
 export function Sheet({ title, description, hero, footer, fit, pin, shut, onClose, children }: { title: string; description?: ReactNode; hero?: { Icon: ComponentType<IconProps>; tone: string; tint: string }; /** Its one button. */ footer?: ReactNode; fit?: boolean; /** Its button stays in sight under what scrolls, at half height too [D166]. */ pin?: boolean; /** Slides it down, as ✕ does: `onClose` once it has gone. */ shut?: boolean; onClose: () => void; children?: ReactNode }) {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const top = useSafeAreaInsets().top;
   const glassy = useGlassy();
   // ✕ slides it down as a drag does; it's gone (or kept, and shown again) once iOS says so.
   const [open, setOpen] = useState(true);
@@ -105,6 +106,7 @@ export function Sheet({ title, description, hero, footer, fit, pin, shut, onClos
   }, [inFlow, shut]);
   const foot = footer ? <View style={st.footer}>{footer}</View> : null;
   const pinned = pin && !fit;
+  const bar = hero ? st.cardHero.paddingTop : st.card.paddingTop;
   const body = (
     <>
       {hero ? (
@@ -121,7 +123,10 @@ export function Sheet({ title, description, hero, footer, fit, pin, shut, onClos
   const page = (
     <>
       {fit ? (
-        <SafeAreaView edges={["bottom"]} style={[st.card, hero && st.cardHero, { width }]}>{body}</SafeAreaView>
+        // Taller than the screen (a small phone, Larger Text), it scrolls under the bar's room, not past both edges [D169].
+        <ScrollView style={{ width, marginTop: bar, maxHeight: height - top - 24 - bar }} alwaysBounceVertical={false} keyboardShouldPersistTaps="handled">
+          <SafeAreaView edges={["bottom"]} style={[st.card, { paddingTop: 0 }]}>{body}</SafeAreaView>
+        </ScrollView>
       ) : (
         <ScrollView style={st.page} contentContainerStyle={[st.card, hero && st.cardHero]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>{body}</ScrollView>
       )}
