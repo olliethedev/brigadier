@@ -95,7 +95,7 @@ fn browser_tabs(cx: &Ctx, owner: &str) -> Vec<Value> {
         .collect()
 }
 
-/// A plain http address on a loopback name's port, as the desktop's `localUrl` names them.
+/// A plain http address on a loopback name the tunnel reaches, and its port.
 fn local(url: &str) -> Option<u16> {
     let origin = url.strip_prefix("http://")?.split(['/', '?', '#']).next()?;
     // Only a plain host and port: a browser reads `\` as `/`, so `a.com\@x.localhost` is a.com.
@@ -108,13 +108,13 @@ fn local(url: &str) -> Option<u16> {
         _ => origin,
     }
     .to_ascii_lowercase();
-    let v4 = host.strip_prefix("127.").is_some_and(|rest| {
-        let parts: Vec<_> = rest.split('.').collect();
-        parts.len() == 3 && parts.iter().all(|p| p.parse::<u8>().is_ok())
-    });
-    let named =
-        host == "localhost" || host.ends_with(".localhost") || host == "[::1]" || host == "0.0.0.0";
-    (v4 || named).then(|| port_of(origin)).flatten()
+    // Only names `connect` reaches: 127.0.0.2 would be another server than 127.0.0.1's on that port.
+    let named = host == "localhost"
+        || host.ends_with(".localhost")
+        || host == "127.0.0.1"
+        || host == "[::1]"
+        || host == "0.0.0.0";
+    named.then(|| port_of(origin)).flatten()
 }
 
 /// An http origin's port; with none (`localhost`, `[::1]`), HTTP's 80.
