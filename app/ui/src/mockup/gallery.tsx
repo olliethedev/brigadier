@@ -151,6 +151,9 @@ function Card({ v, round, rules, annotate, onOpen }: { v: Variant; round: number
 }
 
 /** Every round shown, oldest first: the newest sits at the canvas's bottom, in view as the tab opens [mockup-rebuild D80]. */
+/** A variant dismissed before this round drew it has nothing to show here. */
+const shown = (v: Variant) => v.state !== "dropped" || Boolean(pictureOf(v));
+
 export function Gallery({ rounds, rules, annotate, onOpen }: { rounds: readonly Round[]; rules: CardRules; annotate: boolean; onOpen: (round: number, letter: string) => void }) {
   return (
     <div data-slot="mockup-gallery" className="my-auto flex flex-col gap-8 self-center p-6">
@@ -158,7 +161,7 @@ export function Gallery({ rounds, rules, annotate, onOpen }: { rounds: readonly 
         <section key={r} aria-label={`Round ${r + 1}`} className="flex flex-col gap-2">
           <p className="text-xs text-muted-foreground">{roundLabel(rounds, r)}</p>
           <div className="flex gap-3.5">
-            {round.variants.map((v) => (
+            {round.variants.filter(shown).map((v) => (
               <Card key={v.letter} v={v} round={r} rules={rules} annotate={annotate} onOpen={() => onOpen(r, v.letter)} />
             ))}
           </div>
@@ -173,7 +176,7 @@ export function Thumbs({ round, variants, open, rules, onOpen }: { round: number
   const picked = rules.picked(round);
   return (
     <nav aria-label={`Round ${round + 1}`} className="flex w-20 shrink-0 flex-col gap-3 overflow-y-auto px-2.5 py-1">
-      {variants.map((v) => {
+      {variants.filter(shown).map((v) => {
         const word = stateWord(v, picked, rules.stopped);
         const picture = pictureOf(v);
         return (

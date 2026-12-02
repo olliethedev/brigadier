@@ -90,7 +90,8 @@ export function MockupView({
   // Notes wait on one round, as the record keeps them: the pick's after a pick, the one they're on while unsent, else the
   // newest drawn [mockup-rebuild D16 flow 23, D57].
   const noteRound = picked ? picked.round - 1 : notes.pins.length && notes.round ? Math.min(notes.round - 1, newest) : lastDrawn;
-  // A round drawn comes into view by itself, unless notes wait on an older one: then it waits behind "Round N ready · Show".
+  // A round drawn comes into view by itself, unless notes wait on an older one: then the canvas stays and "Round N ready ·
+  // Show" brings it into view.
   const [hold, setHold] = useState<number | null>(null);
   const [seenDrawn, setSeenDrawn] = useState(-1);
   const [camera, setCamera] = useState<Camera>(FIT);
@@ -329,7 +330,7 @@ export function MockupView({
           <div ref={setStage} data-slot="mockup-stage" className={cx("relative min-h-0 flex-1 overflow-hidden", grabbing ? "cursor-grabbing" : space && "cursor-grab")} onPointerDownCapture={startPan}>
             <div data-slot="mockup-canvas" className={cx("mockup-canvas flex size-full", view.kind === "gallery" ? "flex-col-reverse" : "px-12 py-8")} data-pan-x={camera.x} data-pan-y={camera.y} data-scale={camera.s}>
               {view.kind === "gallery" ? (
-                <Gallery rounds={hold !== null ? rounds.slice(0, hold + 1) : rounds} rules={rules} annotate={mode === "annotate"} onOpen={(round, letter) => show({ kind: "one", round, letter })} />
+                <Gallery rounds={rounds} rules={rules} annotate={mode === "annotate"} onOpen={(round, letter) => show({ kind: "one", round, letter })} />
               ) : (
                 shown && (
                   <VariantColumn
