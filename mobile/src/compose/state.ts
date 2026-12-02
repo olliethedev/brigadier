@@ -1,5 +1,6 @@
 // The composer's state, one per paired Mac [D58], from the shared session logic wired as the desktop's
 // app/ui/src/session/{draft,uncertain,sent}.ts and panel/chips.ts wire it.
+import * as Clipboard from "expo-clipboard";
 import { File, Paths } from "expo-file-system";
 import { uuid } from "expo-modules-core";
 import { chipsBack, chipWrites, type CommentRange, type Chip as PanelChip } from "../../../app/shared/chips";
@@ -134,6 +135,10 @@ export type Picked = { uri: string; name: string; mime?: string | null; size?: n
 /** Rust's `MAX_BYTES` (crates/core/src/message.rs), in the CLI's words when a file is over it. */
 const MAX_BYTES = 10 * 1024 * 1024;
 const TOO_LARGE = "File is too large to upload (maximum 10 MB)";
+/** The desktop's PASTE_CHIP_CHARS (components/composer/clipboard.ts): pasted text this long goes as a file, not into the field. */
+export const PASTE_CHIP_CHARS = 800;
+/** What iOS's paste control gives: an image as a data URL's base64, or text. */
+export type Pasted = { type: "image"; data: string } | { type: "text"; text: string };
 
 /**
  * Each session's files, as the desktop's session/files.tsx keeps them: every one there (`all`) and the tiles over the
@@ -214,6 +219,30 @@ function fileState(run: Runner) {
     stores.set(id, job);
     void job.then(() => stores.delete(id));
   }
+  /**
+   * A paste, as the desktop's clipboard.ts: an image goes as "Pasted image", text of PASTE_CHIP_CHARS or more as
+   * "Pasted text.txt", each through the cache as a picked file; shorter text is the field's to put in (false).
+   */
+  function paste(owner: string, pasted: Pasted, backend: string | undefined): boolean {
+    if (pasted.type === "text" && pasted.text.length < PASTE_CHIP_CHARS) return false;
+    const image = pasted.type === "image" ? /^data:(image\/[\w.+-]+);base64,(.*)$/s.exec(pasted.data) : null;
+    const mime = image ? image[1]! : pasted.type === "image" ? "image/png" : "text/plain";
+    const name = pasted.type === "image" ? `Pasted image.${mime === "image/jpeg" ? "jpg" : mime.slice(6)}` : "Pasted text.txt";
+    const file = new File(Paths.cache, `${newId()}${name.slice(name.lastIndexOf("."))}`);
+    try {
+      if (pasted.type === "text") file.write(pasted.text);
+      else if (image) file.write(image[2]!, { encoding: "base64" });
+      else throw new Error("not an image");
+    } catch {
+      // A tile that says so, to be removed, as a file that couldn't be read.
+      const id = newId();
+      set(owner, { id, name, mime, state: "failed", error: "Couldn't read what was pasted" });
+      change(owner, (files) => ({ ...files, tiles: [...files.tiles, id] }));
+      return true;
+    }
+    attach(owner, { uri: file.uri, name, mime, size: file.size }, backend);
+    return true;
+  }
   const remove = (owner: string, id: string) => {
     change(owner, (files) => ({ ...files, tiles: files.tiles.filter((each) => each !== id) }));
     void (stores.get(id) ?? Promise.resolve()).then(() => run(["attach", owner, "remove", id]));
@@ -229,7 +258,7 @@ function fileState(run: Runner) {
   };
   /** The tiles leave with a message (`ids`: only those it took): its files are the session's now. */
   const sent = (owner: string, ids?: readonly string[]) => change(owner, (files) => ({ ...files, tiles: ids ? files.tiles.filter((each) => !ids.includes(each)) : [] }));
-  return { owners, of, load, attach, remove, restore, sent };
+  return { owners, of, load, attach, paste, remove, restore, sent };
 }
 
 function macState(pk: string) {
@@ -270,4 +299,24 @@ const macs = new Map<string, ReturnType<typeof macState>>();
 export function forMac(pk = macNow()) {
   if (!macs.has(pk)) macs.set(pk, macState(pk));
   return macs.get(pk)!;
+}
+
+/**
+ * The + menu's Paste: the clipboard's image, else its text, as a paste into session `owner`'s composer (`paste` above).
+ * Resolves with text short enough for the field to put in itself, else null; iOS asks to allow the paste first.
+ */
+export async function pasteClipboard(owner: string, backend: string | undefined): Promise<string | null> {
+  const { files } = forMac();
+  try {
+    const image = (await Clipboard.hasImageAsync()) ? await Clipboard.getImageAsync({ format: "png" }) : null;
+    if (image) {
+      files.paste(owner, { type: "image", data: image.data }, backend);
+      return null;
+    }
+    const text = await Clipboard.getStringAsync();
+    return text && !files.paste(owner, { type: "text", text }, backend) ? text : null;
+  } catch {
+    // Not allowed, or nothing iOS could read: nothing pasted.
+    return null;
+  }
 }
