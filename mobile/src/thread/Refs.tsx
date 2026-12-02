@@ -6,7 +6,8 @@
 // file (`opens`), else either says it opens on the Mac.
 import { useNavigation } from "@react-navigation/native";
 import { createContext, type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from "react";
-import { Linking, Text } from "react-native";
+import { Text } from "react-native";
+import { openLink } from "../browser/links";
 import { LINE, refPaths } from "../../../app/shared/markdown";
 import { SIDEBAR_WORDS } from "../../../app/shared/words";
 import { Chat, File, Folder, PR_LOOK } from "../../../app/ui/src/icons";
@@ -85,7 +86,7 @@ export function RefWord({ word, label, plain }: { word: string; label?: ReactNod
     const { Icon, tint } = PR_LOOK[pr.state === "open" && pr.draft ? "draft" : pr.state];
     const url = pr.url;
     return (
-      <Text style={{ color: color.link }} accessibilityRole="link" accessibilityHint={pr.title} onPress={url ? () => void Linking.openURL(url) : undefined}>
+      <Text style={{ color: color.link }} accessibilityRole="link" accessibilityHint={pr.title} onPress={url ? () => openLink(url, owner) : undefined}>
         <RowIcon icon={Icon} tint={colorOf(tint.replace("text-", ""))} />#{pr.number}
       </Text>
     );

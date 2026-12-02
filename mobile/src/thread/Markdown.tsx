@@ -1,11 +1,12 @@
 // A reply's markdown through the desktop's own pipeline (thread/markdown.tsx: react-markdown, remark-gfm, remark-breaks,
 // its refs and callouts), each element drawn as thread/markdown.css draws it, each fence as the card it is [D98, D102].
 import { Children, createContext, isValidElement, type ReactElement, type ReactNode, useContext, useState } from "react";
-import { Linking, ScrollView, StyleSheet, Text, type TextStyle, View } from "react-native";
+import { ScrollView, StyleSheet, Text, type TextStyle, View } from "react-native";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { calloutLabel, callouts, calloutWarns, codeWord, fenceOf, fenceWalk, linkPath, nestUnderItems, type Node, pathOf, remarkRefs, textOf } from "../../../app/shared/markdown";
+import { holdLink, openLink } from "../browser/links";
 import { color, fontWeight, leading, mono, radius, space, text as type } from "../theme";
 import { CodeBlock } from "./Code";
 import { Check, Eye, Info, Warning } from "../../../app/ui/src/icons";
@@ -40,7 +41,7 @@ function Code({ text }: { text: string }) {
   );
 }
 
-/** A link that opens in its app; an image's path shows it; a `#section` or any other path can't open on the phone, so it reads as text. */
+/** A link that opens in Brigadier's browser (src/browser/links.ts), mail in Mail; an image's path shows it; a `#section` or any other path can't open on the phone, so it reads as text. */
 function Link({ url, children }: { url: string; children: ReactNode }) {
   const view = useContext(ViewImage);
   const web = /^(https?:|mailto:)/i.test(url);
@@ -55,7 +56,7 @@ function Link({ url, children }: { url: string; children: ReactNode }) {
   if (url.startsWith("#")) return <Text style={st.link}>{children}</Text>;
   if (!web) return <Text style={st.inlineCode}>{children}</Text>;
   return (
-    <Text style={st.link} accessibilityRole="link" accessibilityHint={url} onPress={() => void Linking.openURL(url)}>
+    <Text style={st.link} accessibilityRole="link" accessibilityHint={url} onPress={() => openLink(url)} onLongPress={() => holdLink(url)}>
       {children}
     </Text>
   );

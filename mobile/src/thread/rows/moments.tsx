@@ -2,7 +2,8 @@
 // components/thread/{started,forked-from,image}.tsx, session/{side,fork}.tsx, mockup/{live,row}.tsx,
 // sessions/overnight-row.tsx and peers/{live,rows}.tsx.
 import { type ReactNode, useState, useSyncExternalStore } from "react";
-import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { openLink } from "../../browser/links";
 import { exchangeWords, HOPS_STOPPED, peerExchange, peerOf, RATE_STOPPED, sessionSendWords, UNSURE } from "../../../../app/shared/peers";
 import { plainText } from "../../../../app/shared/draft";
 import { changeWords, type Item, MORNING_WORDS, morningOutcome, nextWords } from "../../../../app/shared/thread";
@@ -199,7 +200,7 @@ function Morning({ item }: { item: Report }) {
           </View>
           {item.url ? (
             <View style={st.facts}>
-              <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(item.url!)} style={st.try}>
+              <Pressable accessibilityRole="link" onPress={() => openLink(item.url!)} style={st.try}>
                 <Text style={[text.sm, { fontWeight: fontWeight.medium, color: color.foreground }]}>Try it</Text>
               </Pressable>
             </View>
