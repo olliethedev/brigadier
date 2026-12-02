@@ -1,5 +1,6 @@
 // The phone's look values: the desktop's own theme (app/ui/src/theme.css), read when Metro bundles (../theme-css.js),
 // under the desktop's token names [D98, D99, D102]. The desktop is dark only, so the phone is too.
+import { Platform } from "react-native";
 import values from "./theme-values";
 
 /** A token theme.css doesn't have (a typo, or one the desktop dropped) throws where it's read. */
@@ -37,5 +38,5 @@ export const space = (n: number) => n * values.spacing.base;
 
 // The phone's own: iOS opens neither ui-monospace nor SF Mono to apps, so the mono stack's first family it ships;
 // and the least a finger needs (Apple's guidelines), made up with a hitSlop round a smaller control.
-export const mono = values.font.mono.find((family) => family === "Menlo" || family === "Courier") ?? "Menlo";
+export const mono = Platform.select({ android: "monospace", default: values.font.mono.find((family) => family === "Menlo" || family === "Courier") ?? "Menlo" });
 export const touch = 44;

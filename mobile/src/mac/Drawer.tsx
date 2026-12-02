@@ -6,8 +6,7 @@
 import { type ComponentType, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Animated, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { SymbolView } from "expo-symbols";
-import { type IconProps, Plus, PullRequestOpen, Settings, StickyNote, ThumbMixed } from "../../../app/ui/src/icons";
+import { type IconProps, Desktop, Plus, PullRequestOpen, Settings, StickyNote, ThumbMixed } from "../../../app/ui/src/icons";
 import { Feedback, openFeedback } from "../feedback/Feedback";
 import { ComputerCard } from "./Computer";
 import { Foot } from "./Foot";
@@ -65,7 +64,7 @@ export function Drawer({ open, edge, onOpen, onClose, paired, onConnect, onForge
           <ScrollView contentContainerStyle={st.list}>
             <Text accessibilityRole="header" style={st.title}>Computers</Text>
             <Pressable accessibilityRole="button" accessibilityState={{ selected: pc === "all" }} onPress={() => pick("all")} style={[st.all, pc === "all" && st.allOn]}>
-              <AllComputers color={color.foreground} />
+              <Desktop width={18} height={18} color={color.foreground} />
               <Text style={st.allText}>All computers</Text>
             </Pressable>
             {paired.macs.map((mac) => {
@@ -116,9 +115,6 @@ export function Drawer({ open, edge, onOpen, onClose, paired, onConnect, onForge
     </View>
   );
 }
-
-// The desktop has one computer, so no icon for all of them: iOS's stack stays.
-const AllComputers = ({ color: tint }: IconProps) => <SymbolView name="square.stack" size={18} tintColor={tint} />;
 
 /** One of the dock's round buttons at the drawer's foot, its name under it. */
 function Dock({ icon: Icon, label, onPress }: { icon: ComponentType<IconProps>; label: string; onPress: () => void }) {
