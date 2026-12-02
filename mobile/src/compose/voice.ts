@@ -42,7 +42,12 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
   const opening = useRef(false);
   const recording = useRef(false);
   const live = useRef(true);
-  useEffect(() => () => void ((live.current = false), recording.current && void recorder.stop()), [recorder]);
+  useEffect(() => () => void ((live.current = false), recording.current && void recorder.stop().then(drop)), [recorder]);
+  /** A clip let go is deleted, never kept on the phone. */
+  const drop = () => {
+    const uri = recorder.uri;
+    if (uri) new File(uri).delete();
+  };
 
   useEffect(() => {
     if (mode !== "recording") return;
@@ -56,7 +61,7 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
     turn.current++;
     then.current = undefined;
     clip.current = null;
-    if (recording.current) void recorder.stop().then(quiet);
+    if (recording.current) void recorder.stop().then(() => (drop(), quiet()));
     recording.current = false;
     setMode("idle");
   };
@@ -107,8 +112,15 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
       opening.current = false;
       return setNotice({ text: W.denied, settings: true });
     }
-    await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-    await recorder.prepareToRecordAsync();
+    try {
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      await recorder.prepareToRecordAsync();
+    } catch {
+      // Another app (a call) may hold the mic: say so, and the next tap tries again.
+      opening.current = false;
+      void quiet();
+      return setNotice({ text: W.denied });
+    }
     if (!live.current || !opening.current) return;
     opening.current = false;
     recorder.record();

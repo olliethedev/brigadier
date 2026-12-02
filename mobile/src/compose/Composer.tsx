@@ -291,7 +291,7 @@ export function Composer({ id }: { id: string }) {
   const putAt = (text: string, chip?: Named) => {
     const now = words$.current;
     const at = Math.min(cursor.current, now.length);
-    const put = `${at > 0 && !/\s$/.test(now.slice(0, at)) ? " " : ""}${text}`;
+    const put = `${at > 0 && !/\s$/.test(now.slice(0, at)) ? " " : ""}${text}${/^\S/.test(now.slice(at)) && !/\s$/.test(text) ? " " : ""}`;
     if (chip) named$.current = [...named$.current, chip];
     words$.current = now.slice(0, at) + put + now.slice(at);
     cursor.current = at + put.length;
