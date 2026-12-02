@@ -12,7 +12,7 @@ import { attentionOf, type Hit, type Row } from "../../../app/shared/rows";
 import { archivedOf, deleteAsk, deleteFailed, deleting as underWay, laidOver } from "../../../app/shared/session/actions";
 import { store } from "../../../app/shared/store";
 import { CONNECTION_WORDS, plural, SIDEBAR_WORDS } from "../../../app/shared/words";
-import { ComposeEditSquare, Plus } from "../../../app/ui/src/icons";
+import { Chat, ComposeEditSquare, Plus } from "../../../app/ui/src/icons";
 import { type At as SettingsAt } from "../settings/Settings";
 import { Notes } from "../sheets/Notes";
 import { openThread } from "../mac/mac";
@@ -371,7 +371,9 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
         body={words.description}
         confirm={words.confirm}
         destructive
-        shown={asked.rows.length === 1 ? (asked.rows[0]!.folder ?? asked.rows[0]!.title ?? SIDEBAR_WORDS.untitled) : asked.rows.map((row) => row.title || SIDEBAR_WORDS.untitled).join(", ")}
+        // One: the session itself as the row, its title over its project [D166].
+        shown={asked.rows.length === 1 ? undefined : asked.rows.map((row) => row.title || SIDEBAR_WORDS.untitled).join(", ")}
+        rows={asked.rows.length === 1 ? asked.rows.map((row) => ({ Icon: Chat, title: row.title || SIDEBAR_WORDS.untitled, line: row.project ? projectOf.get(`${asked.mac}:${row.project}`)?.name : undefined })) : undefined}
         args={asked.rows.map((row) => ["delete", row.id, "--branch", "keep"])}
         onDone={(reply, at = 0) => {
           deleting.set(null);
