@@ -30,6 +30,8 @@ const SIGN: Duration = Duration::from_secs(60);
 /// Per source address: handshakes not yet proven at once, and new streams a minute.
 const UNPROVEN: usize = 2;
 const PER_MINUTE: usize = 10;
+/// A device sign-in from a phone this Mac doesn't know (removed, or never paired): no Noise message 2 is this short.
+const REMOVED: &[u8] = br#"{"removed":1}"#;
 /// A tick this long after the last means this daemon was stopped (SIGSTOP, a hang) while the gateway, a
 /// process of its own, went on taking dials; they all come in at once when it goes on, and for `THAW` after.
 const FROZEN: Duration = Duration::from_secs(10);
@@ -224,7 +226,15 @@ fn first(s: &mut State, id: u32, bytes: &[u8]) -> Result<(), Fail> {
         }
         Some("device") => {
             let device = devices::id_of(&rs);
-            let known = devices::find(&s.data, &device).ok_or("not a device of this Mac")?;
+            // A list it can't read is no "removed": only one read that lacks this phone.
+            let known = devices::list(&s.data)?
+                .into_iter()
+                .find(|d| d["id"] == device);
+            let Some(known) = known else {
+                // Said in plain before the close, so the phone tells it from every other refusal [phone-polish D184].
+                gateway::send(s, id, gateway::DATA, REMOVED);
+                return Err("not a device of this Mac".into());
+            };
             (B64.decode(known["psk"].as_str().unwrap_or(""))?, device, 0)
         }
         _ => return Err("unknown mode".into()),
@@ -332,7 +342,9 @@ fn request(s: &mut State, id: u32, req: &Value) -> Result<(), Fail> {
                         "proto_max": PROTO.1, "build": brigadier_frames::wire::build(), "name": s.live.as_ref().map(|l| &l.1),
                         "relay": super::relay::hello(s), "route": route,
                         // The phone's words name the computer by it; none (an older daemon) is macOS.
-                        "os": std::env::consts::OS})
+                        "os": std::env::consts::OS,
+                        // It says REMOVED, so any other refusal is one to retry [phone-polish D184].
+                        "removed": 1})
                 }
                 _ if !hello => json!({"ok": false, "error": "proto"}),
                 _ => return Ok(bridge::request(s, id, &device, req)?),
