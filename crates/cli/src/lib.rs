@@ -48,6 +48,7 @@ mod storage;
 mod switching;
 mod tabs;
 pub mod usage;
+#[cfg(feature = "voice")]
 mod voice;
 pub mod workers;
 pub use brigadier_core::title;
@@ -302,6 +303,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "tabs" | "terminal" | "shell" => tabs::run(data, args),
         "browser" => browser::run(data, args),
         "computer" => computer::run(data, args),
+        #[cfg(feature = "voice")]
         "voice" => voice::run(data, args),
         "chips" => chips::run(data, args),
         "queue" if args.get(2).is_some_and(|a| a == "add") => {
