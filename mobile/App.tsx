@@ -13,6 +13,7 @@ import { MacScreens } from "./src/mac/MacScreens";
 import { composerSample, loadComposerSample, loadSample, loadSheets, SHEETS } from "./src/mac/sample";
 import { Confirm } from "./src/act/Confirm";
 import { FULL_ACCESS } from "./src/powers/Level";
+import type { Power } from "./src/powers/powers";
 import type { Status } from "./src/macs/Macs";
 import { warmModels } from "./src/compose/Model";
 import { Loader } from "./src/Loader";
@@ -59,7 +60,7 @@ type At =
 const sample = Link.screen;
 const SAMPLE_MAC: Mac = { pk: "sample", name: "MacBook Pro", device: "", addresses: [] };
 /** `-screen power-full`: Full access's confirm over the sample thread (`-screen powers`), with sample args. */
-const POWER_SHEETS: Record<string, { title: string; body?: string; shown: string; args: string[] }> = {
+const POWER_SHEETS: Record<string, Power> = {
   "power-full": { ...FULL_ACCESS, args: ["level", "s1", "full", "--op", "o1"] },
 };
 const powers = sample === "powers" || (sample !== null && sample in POWER_SHEETS);

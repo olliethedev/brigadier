@@ -1,9 +1,10 @@
 // The powers (D57, crates/daemon/src/remote/powers.rs): the command each signs, and the Mac's words when it refuses.
 import type { Frame } from "../../../app/shared/client";
 import { failure } from "../../../app/shared/session/run";
+import type { ConfirmRow } from "../act/Confirm";
 
 /** A power's words and the exact command signed; `confirm`, the button of the `<Confirm>` asked first where the desktop asks too. */
-export type Power = { title: string; body?: string; shown: string; args: string[]; confirm?: string; destructive?: boolean };
+export type Power = { title: string; body?: string; shown?: string; rows?: readonly ConfirmRow[]; note?: string; args: string[]; confirm?: string; destructive?: boolean };
 
 /** The Mac's refusal in its own words ("Turned off for this iPhone on your Mac", …). */
 export const refusal = (reply: Record<string, any>) =>

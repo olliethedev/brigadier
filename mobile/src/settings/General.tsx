@@ -11,6 +11,7 @@ import { DialogButton } from "../Button";
 import { Skeleton } from "../Loader";
 import { SettingsSlider } from "../../../app/ui/src/icons/sidebar";
 import { Cursor } from "../../../app/ui/src/icons";
+import { FULL_ACCESS } from "../powers/Level";
 import { Live } from "../kit";
 import { color } from "../theme";
 import { macNow } from "../link";
@@ -125,7 +126,7 @@ export function Configuration() {
       <Section>
         <Row label={W.permission.label} line={W.permission.description} error={failed.default_level}>
           {/* Full access says what it reaches first and is confirmed, as the desktop's picker does [D21]. */}
-          <Choice label={W.permission.label} value={now.default_level} options={levels} onChange={(v) => (v === "full" ? ask("default_level", { ...change(W.permission.label, labelOf(levels, v), ["settings", "default_level", v], FULL_ACCESS_WORDS.body), title: FULL_ACCESS_WORDS.title, confirm: FULL_ACCESS_WORDS.confirm }, keepSettings(macNow(), true)) : set("default_level", W.permission.label, v, labelOf(levels, v)))} />
+          <Choice label={W.permission.label} value={now.default_level} options={levels} onChange={(v) => (v === "full" ? ask("default_level", { ...change(W.permission.label, labelOf(levels, v), ["settings", "default_level", v], FULL_ACCESS_WORDS.body), ...FULL_ACCESS, shown: "", note: "New chats start at Full access. Change it back here any time." }, keepSettings(macNow(), true)) : set("default_level", W.permission.label, v, labelOf(levels, v)))} />
         </Row>
       </Section>
       <Section title={W.workers.section}>

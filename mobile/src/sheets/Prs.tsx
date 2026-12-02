@@ -105,12 +105,7 @@ export function AttachPr({ id, onClose }: { id: string; onClose: () => void }) {
     <Sheet
       title={PR_WORDS.attach}
       onClose={onClose}
-      footer={
-        <>
-          <DialogButton title="Cancel" variant="secondary" size="lg" disabled={busy} onPress={onClose} />
-          <DialogButton title="Attach" size="lg" busy={busy} disabled={!words.trim()} onPress={() => void go()} />
-        </>
-      }
+      footer={<DialogButton title="Attach" size="lg" busy={busy} disabled={!words.trim()} onPress={() => void go()} />}
     >
       <Input label="Existing pull request" autoFocus autoCapitalize="none" autoCorrect={false} editable={!busy} value={words} onChange={setWords} />
       <ErrorLine error={error} xs />

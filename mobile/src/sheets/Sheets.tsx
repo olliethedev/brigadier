@@ -49,6 +49,7 @@ function forcePower(asked: Power, reply: Frame): Power {
     shown: `git push --force-with-lease ${remote} ${branch}\n\n${asked.shown}`,
     args: [...asked.args, "--force-remote", remote, "--force-branch", branch, "--force-lease", String(reply.lease)],
     confirm: "Force push",
+    destructive: true,
   };
 }
 

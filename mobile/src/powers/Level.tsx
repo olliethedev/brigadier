@@ -9,14 +9,24 @@ import type { Frame } from "../../../app/shared/client";
 import { signed } from "../act/act";
 import { Confirm } from "../act/Confirm";
 import * as Haptics from "expo-haptics";
-import { Check, HandRaised, ShieldExclamation, ShieldTerminal } from "../../../app/ui/src/icons";
+import { Check, Code, Globe, HandRaised, ShieldExclamation, ShieldTerminal, Terminal } from "../../../app/ui/src/icons";
 import { forMac, newId } from "../compose/state";
 import { Card, ListRow } from "../sheets/group";
 import { color } from "../theme";
 import { refusal } from "./powers";
 
-/** The desktop's Full Access confirm words. */
-export const FULL_ACCESS = { title: FULL_ACCESS_WORDS.title, body: FULL_ACCESS_WORDS.body, shown: FULL_ACCESS_WORDS.reaches.join(" · "), confirm: FULL_ACCESS_WORDS.confirm };
+/** The desktop's Full Access confirm words, what it reaches as rows [D144 D150]. */
+export const FULL_ACCESS = {
+  title: FULL_ACCESS_WORDS.title,
+  body: FULL_ACCESS_WORDS.body,
+  confirm: FULL_ACCESS_WORDS.confirm,
+  rows: [
+    { Icon: Code, title: "Change and delete files", line: "Anywhere in this project" },
+    { Icon: Terminal, title: "Run any command", line: "Installs, builds, git, scripts" },
+    { Icon: Globe, title: "Use the internet", line: "Open sites and download" },
+  ],
+  note: "Switch back any time from + › Permission.",
+};
 
 /** The desktop's levels (composer/pickers.tsx), each with its icon. */
 const LEVEL_ICONS = { ask: HandRaised, auto: ShieldTerminal, full: ShieldExclamation };

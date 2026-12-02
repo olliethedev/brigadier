@@ -3,12 +3,14 @@
 // under them, its buttons full width at the end, the main one on top [phone-polish D29]. And a menu
 // (components/menu.tsx) as a bottom sheet: the desktop's menu surface, its rows a finger tall. Both see-through over a
 // blur, as the desktop's [D109].
-import { BottomSheet, Group, Host, Mask, Rectangle, RNHostView, VStack } from "@expo/ui/swift-ui";
-import { foregroundStyle, frame, presentationBackground, presentationDetents, presentationDragIndicator } from "@expo/ui/swift-ui/modifiers";
-import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { BottomSheet, Button as UIButton, Group, Host, Mask, Rectangle, RNHostView, VStack } from "@expo/ui/swift-ui";
+import { buttonBorderShape, buttonStyle, controlSize, foregroundStyle, frame, labelStyle, presentationBackground, presentationDetents, presentationDragIndicator } from "@expo/ui/swift-ui/modifiers";
+import { isGlassEffectAPIAvailable, isLiquidGlassAvailable } from "expo-glass-effect";
+import { type ComponentType, createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { X } from "../../../app/ui/src/icons";
+import type { IconProps } from "../../../app/ui/src/icons";
+import { DeskLabel } from "../desk";
 import { color, opacity, radius, space, spacing, text, touch } from "../theme";
 
 /**
@@ -64,11 +66,14 @@ const Edge = ({ down }: { down: boolean }) => (
 );
 
 /**
- * `fit`: a confirm, as tall as what it holds and closed by its own Cancel (or a drag), so no ✕. `footer`'s buttons are
- * given Cancel first, as the desktop's; they show full width, the last (its action) on top.
+ * The app's one sheet [phone-polish D144 D150]: plain glass where iOS has it, solid where it hasn't (D141, D4); a small
+ * centred title between nothing and a round ✕, both floating; under them what it shows, then its one button. `fit`: as
+ * tall as what it holds (a confirm, a prompt); else iOS's half and full heights. `hero`: a confirm's coloured icon over
+ * a big centred question instead of the small title. ✕ or a drag down cancels, so no Cancel button.
  */
-export function Sheet({ title, description, footer, fit, shut, onClose, children }: { title: string; description?: ReactNode; /** The dialog's footer: Cancel and its action. */ footer?: ReactNode; fit?: boolean; /** Slides it down, as ✕ does: `onClose` once it has gone. */ shut?: boolean; onClose: () => void; children?: ReactNode }) {
+export function Sheet({ title, description, hero, footer, fit, shut, onClose, children }: { title: string; description?: ReactNode; hero?: { Icon: ComponentType<IconProps>; tone: string; tint: string }; /** Its one button. */ footer?: ReactNode; fit?: boolean; /** Slides it down, as ✕ does: `onClose` once it has gone. */ shut?: boolean; onClose: () => void; children?: ReactNode }) {
   const { width } = useWindowDimensions();
+  const glassy = useGlassy();
   // ✕ slides it down as a drag does; it's gone (or kept, and shown again) once iOS says so.
   const [open, setOpen] = useState(true);
   // A page of a flow draws in the flow's sheet, which closes as this page says.
@@ -82,10 +87,13 @@ export function Sheet({ title, description, footer, fit, shut, onClose, children
   }, [inFlow, shut]);
   const body = (
     <>
-      <View style={[st.header, !fit && st.headerBesideClose]}>
-        <Text accessibilityRole="header" style={st.title}>{title}</Text>
-        {description ? <Text style={st.description}>{description}</Text> : null}
-      </View>
+      {hero ? (
+        <View style={st.hero}>
+          <View style={[st.badge, { backgroundColor: hero.tint }]}><hero.Icon width={28} height={28} color={hero.tone} /></View>
+          <Text accessibilityRole="header" style={st.heroTitle}>{title}</Text>
+          {description ? <Text style={st.heroLine}>{description}</Text> : null}
+        </View>
+      ) : description ? <Text style={st.description}>{description}</Text> : null}
       {children}
       {footer ? <View style={st.footer}>{footer}</View> : null}
     </>
@@ -93,24 +101,48 @@ export function Sheet({ title, description, footer, fit, shut, onClose, children
   const page = (
     <>
       {fit ? (
-        <SafeAreaView edges={["bottom"]} style={[st.card, { width }]}>{body}</SafeAreaView>
+        <SafeAreaView edges={["bottom"]} style={[st.card, hero && st.cardHero, { width }]}>{body}</SafeAreaView>
       ) : (
-        <ScrollView style={st.page} contentContainerStyle={st.card} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>{body}</ScrollView>
+        <ScrollView style={st.page} contentContainerStyle={[st.card, hero && st.cardHero]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>{body}</ScrollView>
       )}
-      {fit ? null : (
-        <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => (inFlow ? inFlow.shut() : setOpen(false))} style={({ pressed }) => [st.close, { opacity: pressed ? opacity.dialogClose : 1 }]}>
-          <X width={15} height={15} color={color.mutedForeground} />
-        </Pressable>
-      )}
+      <SheetBar title={hero ? "" : title} onClose={() => (inFlow ? inFlow.shut() : setOpen(false))} />
     </>
   );
   if (inFlow) return page;
   return (
-    <Native open={open && !shut} fit={fit} fade={!fit} fill={color.background} onClose={() => (setOpen(true), onClose())}>
+    <Native open={open && !shut} fit={fit} fade={!fit} fill={glassy ? undefined : color.background} onClose={() => (setOpen(true), onClose())}>
       {page}
     </Native>
   );
 }
+
+// iOS's own sheet buttons, not the nav bar's [D85].
+const ROUND = [labelStyle("iconOnly"), buttonStyle("glass"), buttonBorderShape("circle"), controlSize("regular")];
+
+/** iOS 26's bar over a sheet: a round glass Back (when there is one) and Close, the title centred between, floating over
+ * the page, whose rows scroll on under it and fade out [phone-polish D31]. */
+export function SheetBar({ title, onBack, onClose }: { title: string; onBack?: () => void; onClose: () => void }) {
+  return (
+    <View style={st.bar}>
+      <View style={st.barSide}>
+        {onBack && (
+          <Host matchContents>
+            <UIButton onPress={onBack} modifiers={ROUND}><DeskLabel title="Back" icon="ChevronLeft" /></UIButton>
+          </Host>
+        )}
+      </View>
+      <Text accessibilityRole="header" style={st.barTitle} numberOfLines={1}>{title}</Text>
+      <View style={[st.barSide, { alignItems: "flex-end" }]}>
+        <Host matchContents>
+          <UIButton onPress={onClose} modifiers={ROUND}><DeskLabel title="Close" icon="X" /></UIButton>
+        </Host>
+      </View>
+    </View>
+  );
+}
+
+/** Glass under a sheet: where iOS has Liquid Glass and Reduce Transparency is off [D103 D141]. */
+export const useGlassy = () => !useReduceTransparency() && isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
 
 /** The flow a page's Sheet is in: the page in front's close, and the slide down. */
 const Flow = createContext<{ page: { current: () => void }; shut: () => void } | null>(null);
@@ -201,19 +233,26 @@ export function Line({ icon, end, onPress, onPressIn, label, children }: { icon?
   );
 }
 
+/** The floating bar's height: what the sheet holds starts under it. */
+export const BAR = 72;
+
 export const st = StyleSheet.create({
   // The desktop's dialog-card from the bottom, as tall as it needs: rounded-sheet, shadow-material, bg-material over a blur.
   host: { position: "absolute", width: 0, height: 0 },
   page: { flex: 1 },
-  card: { paddingHorizontal: 20, paddingTop: 28, paddingBottom: 20, gap: 20 },
-  header: { gap: 8 },
-  // Clear of the ✕, level with the title's first line.
-  headerBesideClose: { paddingEnd: 44 },
-  title: { fontSize: 22, lineHeight: 28, fontWeight: "700", color: color.foreground },
-  description: { fontSize: 17, lineHeight: 22, color: color.mutedForeground },
-  // Full width, Cancel (given first) under the action.
-  footer: { flexDirection: "column-reverse", alignItems: "stretch", gap: space(2), paddingTop: space(1) },
-  close: { position: "absolute", top: 24, end: 16, width: 36, height: 36, borderRadius: 18, backgroundColor: color.fill, alignItems: "center", justifyContent: "center" },
+  // Under the floating bar; a hero's icon starts level with its ✕.
+  card: { paddingHorizontal: 16, paddingTop: BAR + 4, paddingBottom: 16, gap: 16 },
+  cardHero: { paddingTop: 28 },
+  description: { fontSize: 15, lineHeight: 20, color: color.mutedForeground, textAlign: "center", marginTop: -8 },
+  hero: { alignItems: "center", gap: 8, paddingHorizontal: 28 },
+  badge: { width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center", marginBottom: 6 },
+  heroTitle: { fontSize: 22, lineHeight: 28, fontWeight: "700", color: color.foreground, textAlign: "center" },
+  heroLine: { fontSize: 15, lineHeight: 20, color: color.mutedForeground, textAlign: "center" },
+  // Full width; of two, the last (the main one) on top.
+  footer: { flexDirection: "column-reverse", alignItems: "stretch", gap: space(2) },
+  bar: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 1, flexDirection: "row", alignItems: "center", height: BAR, paddingHorizontal: 16, paddingTop: 8 },
+  barSide: { width: 56 },
+  barTitle: { flex: 1, textAlign: "center", fontSize: 17, fontWeight: "600", color: color.foreground },
   // What a dialog's parts show: a section's heading, its lines, a note, a red line, blue words that act.
   heading: { fontSize: 15, fontWeight: "600", color: color.foreground },
   body: { fontSize: 15, color: color.foreground },

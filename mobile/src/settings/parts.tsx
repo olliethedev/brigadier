@@ -4,8 +4,8 @@
 // label and line with its control at the end. A choice is iOS's own menu picker; a switch the kit's, as buttons are
 // [D77]; a change is signed with no prompt, through `<Confirm>` first only where the desktop asks.
 import { createContext, type ReactNode, useContext, useLayoutEffect, useState } from "react";
-import { Button as UIButton, Host, Picker, Text as UIText } from "@expo/ui/swift-ui";
-import { buttonBorderShape, buttonStyle, controlSize, disabled as off, labelStyle, labelsHidden, pickerStyle, tag, tint } from "@expo/ui/swift-ui/modifiers";
+import { Host, Picker, Text as UIText } from "@expo/ui/swift-ui";
+import { disabled as off, labelsHidden, pickerStyle, tag, tint } from "@expo/ui/swift-ui/modifiers";
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { DialogButton } from "../Button";
 import { Card, Heading, Hero, Input, Switch } from "../kit";
@@ -22,32 +22,9 @@ import type { Power } from "../powers/powers";
 import { refusal } from "../powers/powers";
 import { color, mono, space, text } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
-import { DeskLabel } from "../desk";
 
-// iOS's own sheet buttons, not the nav bar's [D85].
-const ROUND = [labelStyle("iconOnly"), buttonStyle("glass"), buttonBorderShape("circle"), controlSize("regular")];
-
-/** iOS 26's bar over a sheet: a round glass Back (when there is one) and Close, the title centred between, floating over
- * the page, whose rows scroll on under it and fade out [phone-polish D31]. */
-export function SheetBar({ title, onBack, onClose }: { title: string; onBack?: () => void; onClose: () => void }) {
-  return (
-    <View style={st.bar}>
-      <View style={st.barSide}>
-        {onBack && (
-          <Host matchContents>
-            <UIButton onPress={onBack} modifiers={ROUND}><DeskLabel title="Back" icon="ChevronLeft" /></UIButton>
-          </Host>
-        )}
-      </View>
-      <Text accessibilityRole="header" style={st.barTitle} numberOfLines={1}>{title}</Text>
-      <View style={[st.barSide, { alignItems: "flex-end" }]}>
-        <Host matchContents>
-          <UIButton onPress={onClose} modifiers={ROUND}><DeskLabel title="Close" icon="X" /></UIButton>
-        </Host>
-      </View>
-    </View>
-  );
-}
+/** The sheet bar lives with the sheet now; Settings and the + sheet still take it from here. */
+export { SheetBar } from "../sheets/Sheet";
 
 /** Where a page puts its title: the sheet's bar, centred, as iOS's Settings has it. */
 export const PageTitle = createContext<(title: string) => void>(() => {});
@@ -199,9 +176,6 @@ const BAR = 72;
 export const st = StyleSheet.create({
   // iOS 26's inset-grouped sheet: groups rounded 26 and 16 in, bold headings over them, 17 pt rows at least 52 tall.
   page: { flex: 1, backgroundColor: color.background },
-  bar: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 1, flexDirection: "row", alignItems: "center", height: BAR, paddingHorizontal: 16, paddingTop: 8 },
-  barSide: { width: 56 },
-  barTitle: { flex: 1, textAlign: "center", fontSize: 17, fontWeight: "600", color: color.foreground },
   column: { paddingHorizontal: 16, paddingTop: BAR + 16, paddingBottom: space(12), gap: space(8) },
   // The page's words over its buttons, each its own width [D87].
   header: { alignItems: "flex-start", gap: space(3), paddingHorizontal: 20 },

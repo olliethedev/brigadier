@@ -1,6 +1,7 @@
-import { useRef, useState } from "react";
-import { Text } from "react-native";
+import { type ComponentType, useRef, useState } from "react";
+import { StyleSheet, Text, View } from "react-native";
 import type { Frame } from "../../../app/shared/client";
+import { type IconProps, ShieldExclamation, Trash } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { Card } from "../kit";
 import { Sheet } from "../sheets/Sheet";
@@ -9,19 +10,27 @@ import { color } from "../theme";
 import { macNow } from "../link";
 import { signed } from "./act";
 
+/** A row of what a confirm acts on or changes: its icon, what, and a grey line under. */
+export type ConfirmRow = { Icon?: ComponentType<IconProps>; title: string; line?: string };
+
 /**
- * The desktop's confirm dialog (components/confirm-dialog.tsx), only where the desktop asks too [phone-polish D21]: what
- * will happen, what it acts on in a grouped row, `confirm` full width over Cancel; then signed with no prompt. `onDone`
- * gets the Mac's reply, or null when cancelled here. iOS's sheet as tall as it holds [phone-polish D29].
+ * The desktop's confirm dialog (components/confirm-dialog.tsx), only where the desktop asks too [phone-polish D21]: a
+ * red bin (it deletes) or an amber shield (it turns something on) over the question, what it acts on and what changes
+ * as rows, then one button; ✕ or a drag cancels [D144 D150]. Then signed with no prompt. `onDone` gets the Mac's
+ * reply, or null when cancelled here. As tall as it holds.
  */
-export function Confirm({ title, body, confirm = "Confirm", destructive, shown, args, mac, onDone }: {
+export function Confirm({ title, body, confirm = "Confirm", destructive, shown = "", rows = [], note, args, mac, onDone }: {
   title: string;
   body?: string;
   confirm?: string;
   /** Its action deletes or removes something: red. */
   destructive?: boolean;
-  /** Shown whole and as is: the `!` line, the resolved path, or the answer. */
-  shown: string;
+  /** Shown whole and as is, the first row: the `!` line, the resolved path, or the answer. */
+  shown?: string;
+  /** What changes or stops, a row each, after `shown`. */
+  rows?: readonly ConfirmRow[];
+  /** Under the rows: how to switch it back. */
+  note?: string;
   /** Several commands: signed in turn, stopping at the first that fails; `onDone` gets its reply and its index. */
   args: string[] | string[][];
   /** The Mac it was asked on: on any other, nothing is signed or sent. */
@@ -52,27 +61,45 @@ export function Confirm({ title, body, confirm = "Confirm", destructive, shown, 
     onDone(reply, Math.min(done.current, all.length - 1));
   }
   // A switch's "<its label>: On" only says the title again; several lines are a command, kept in code.
-  const repeats = shown.toLowerCase().startsWith(title.replace(/\?$/, "").toLowerCase());
+  const repeats = !shown || shown.toLowerCase().startsWith(title.replace(/\?$/, "").toLowerCase());
   const code = shown.includes("\n");
   return (
     <Sheet
       fit
       title={title}
       description={body}
+      hero={destructive ? { Icon: Trash, tone: color.destructive, tint: color.destructiveWashHover } : { Icon: ShieldExclamation, tone: color.phoneWarning, tint: color.warningWash }}
       onClose={() => !busy && onDone(null)}
-      footer={
-        <>
-          <DialogButton title="Cancel" variant="secondary" size="lg" disabled={busy} onPress={() => onDone(null)} />
-          <DialogButton title={confirm} variant={destructive ? "destructive" : "default"} size="lg" busy={busy} onPress={go} />
-        </>
-      }
+      footer={<DialogButton title={confirm} variant={destructive ? "destructive" : "default"} size="lg" busy={busy} onPress={go} />}
     >
-      {repeats ? null : (
-        <Card style={{ paddingHorizontal: 16, paddingVertical: 14 }}>
-          <Text selectable style={code ? s.code : { fontSize: 17, color: color.foreground }}>{shown}</Text>
+      {repeats && rows.length === 0 ? null : (
+        <Card inset={52}>
+          {repeats ? null : code ? <Text selectable style={[s.code, st.code]}>{shown}</Text> : <Row title={shown} />}
+          {rows.map((row) => <Row key={row.title} {...row} />)}
         </Card>
       )}
+      {note ? <Text style={st.note}>{note}</Text> : null}
       <ErrorLine error={error} xs />
     </Sheet>
   );
 }
+
+/** A row that wraps at any text size: its icon in a fixed slot, its words over a grey line. */
+const Row = ({ Icon, title, line }: ConfirmRow) => (
+  <View style={st.row}>
+    <View style={st.icon}>{Icon ? <Icon width={18} height={18} color={color.mutedForeground} /> : null}</View>
+    <View style={{ flex: 1, gap: 2 }}>
+      <Text selectable style={st.title}>{title}</Text>
+      {line ? <Text style={st.line}>{line}</Text> : null}
+    </View>
+  </View>
+);
+
+const st = StyleSheet.create({
+  row: { flexDirection: "row", alignItems: "flex-start", gap: 12, minHeight: 52, paddingHorizontal: 16, paddingVertical: 12 },
+  icon: { width: 24, minHeight: 22, alignItems: "center", justifyContent: "center" },
+  title: { fontSize: 17, color: color.foreground },
+  line: { fontSize: 15, color: color.mutedForeground },
+  code: { paddingHorizontal: 16, paddingVertical: 14 },
+  note: { fontSize: 13, color: color.mutedForeground, textAlign: "center", paddingHorizontal: 16, marginTop: -4 },
+});
