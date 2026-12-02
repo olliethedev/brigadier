@@ -17,12 +17,13 @@ const byMac = new Map<string, ReturnType<typeof sessionActions>>();
  */
 function onMac(mac: string) {
   if (!mac || macNow() !== mac) return null;
-  const { run } = forMac();
-  if (!byMac.has(mac)) byMac.set(mac, sessionActions(run, (words) => Alert.alert(words)));
-  return { run, actions: byMac.get(mac)! };
+  return { run: forMac(mac).run, actions: actionsOf(mac) };
 }
-/** The connected Mac's queue, for what the list shows while its actions go. */
-export const actionsOf = () => onMac(macNow())?.actions ?? null;
+/** Computer `mac`'s queue, which runs on its own link whichever computer is in front [phone-polish D25]. */
+export function actionsOf(mac: string) {
+  if (!byMac.has(mac)) byMac.set(mac, sessionActions(forMac(mac).run, (words) => Alert.alert(words)));
+  return byMac.get(mac)!;
+}
 
 /** Delete's confirm, over the list: the Mac its row came from, the row, and the workers Rust's check says it stops. */
 export const deleting = store<{ mac: string; row: Row; running: number } | null>(null);

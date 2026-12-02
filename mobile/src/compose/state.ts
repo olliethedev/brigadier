@@ -10,7 +10,7 @@ import type { Runner } from "../../../app/shared/session/run";
 import { sendState } from "../../../app/shared/session/sent";
 import { uncertainState } from "../../../app/shared/session/uncertain";
 import { store } from "../../../app/shared/store";
-import { macNow, request, streamNow } from "../link";
+import { linkOf, macNow, streamNow } from "../link";
 import { keepImage } from "../thread/Image";
 import { isMac } from "../pair/pair";
 import { macWord } from "../../../app/shared/files";
@@ -48,13 +48,14 @@ export const chipInto = store<{ id: string; chip: Extract<Draft["parts"][number]
 // A plugin sign-in's wait is answered when it ends, which the Mac allows 10 min: the stream isn't dead before that.
 const boundOf = (args: string[]) => (args[0] === "plugins" && args[1] === "wait" ? 11 * 60_000 : undefined);
 
-const ask: Runner = (args) =>
+/** Runs a command on computer `pk`, over its own link. */
+const askOn = (pk: string): Runner => (args) =>
   new Promise((done) => {
     const sample = canned.reply?.(args);
     if (sample) return done(sample);
-    const closed = { ok: false, error: "closed", message: `Not connected to your ${macWord(isMac())}` };
+    const closed = { ok: false, error: "closed", message: `Not connected to your ${macWord(isMac(pk))}` };
     try {
-      request({ op: "run", args }, (reply) => done(reply.error === "closed" && !reply.message ? closed : reply), boundOf(args));
+      linkOf(pk).request({ op: "run", args }, (reply) => done(reply.error === "closed" && !reply.message ? closed : reply), boundOf(args));
     } catch {
       done(closed);
     }
@@ -236,9 +237,10 @@ function fileState(run: Runner) {
 function macState(pk: string) {
   /** The sessions whose draft couldn't be saved or read here: their composer does it again once this Mac is connected. */
   const unsaved = new Set<string>();
-  /** This Mac's commands, never another's: a save timed before a switch is refused, not sent to the Mac now connected. */
+  /** This computer's commands, over its own link, never another's, whichever computer is in front [phone-polish D25]. */
+  const ask = askOn(pk);
   const run: Runner = async (args) => {
-    const reply = macNow() === pk ? await ask(args) : { ok: false, error: "closed", message: `Not connected to this ${macWord(isMac(pk))}` };
+    const reply = await ask(args);
     if (args[0] === "draft" && reply.error === "closed") unsaved.add(args[1]);
     return reply;
   };
@@ -266,9 +268,8 @@ function macState(pk: string) {
 }
 
 const macs = new Map<string, ReturnType<typeof macState>>();
-/** The signed-in Mac's composer state. */
-export function forMac() {
-  const pk = macNow();
+/** Computer `pk`'s composer state, by default the focused computer's. */
+export function forMac(pk = macNow()) {
   if (!macs.has(pk)) macs.set(pk, macState(pk));
   return macs.get(pk)!;
 }

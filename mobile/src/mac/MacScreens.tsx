@@ -14,8 +14,8 @@ import { StateDot } from "../StateDot";
 import { color, radius, space, text, touch } from "../theme";
 import { Thread } from "../thread/Thread";
 import { allMacs } from "../pair/pair";
-import { focus } from "../link";
-import { closeThread, lists, openThread } from "./mac";
+import { focus, macNow } from "../link";
+import { closeThread, computers, lists, openThread } from "./mac";
 
 export type Screens = { sessions: undefined; thread: { id: string; title: string }; samples: undefined; start: { project?: string; folder?: string; name: string } };
 const Stack = createNativeStackNavigator<Screens>();
@@ -26,18 +26,20 @@ const theme = { ...DarkTheme, colors: { ...DarkTheme.colors, background: color.b
 /** `open`: a screen to start on (simulator screenshots only). */
 export function MacScreens({ name, onMacs, open }: { name: string; onMacs: () => void; open?: "thread" | "samples" | "start" }) {
   const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
+  // The computer in front, which a session opened from All may have changed [phone-polish D25].
+  const named = useSyncExternalStore(lists.subscribe, () => computers.get()[macNow()]?.name || name);
   return (
     <NavigationContainer theme={theme}>
       <Stack.Navigator initialRouteName={open ?? "sessions"} screenOptions={{ headerShadowVisible: false }}>
         <Stack.Screen
           name="sessions"
           options={{
-            title: name,
+            title: named,
             // The dot says whether this Mac is connected now, as the Mac list does.
             headerTitle: () => (
               <View style={{ flexDirection: "row", alignItems: "center", gap: space(2) }}>
                 <StateDot tone={ready ? "ready" : "off"} />
-                <Text style={{ ...text.lg, fontWeight: "600", color: color.foreground }}>{name}</Text>
+                <Text style={{ ...text.lg, fontWeight: "600", color: color.foreground }}>{named}</Text>
               </View>
             ),
             headerLeft: () => (

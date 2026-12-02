@@ -41,7 +41,8 @@ export function useSessions(pc: "all" | string) {
   const all = useSyncExternalStore(computers.subscribe, computers.get);
   return useMemo(() => {
     const pcs = Object.entries(all).filter(([, l]) => l.ready).map(([pk, l]) => ({ pk, name: l.name }));
-    const keys = pc === "all" ? pcs.map((each) => each.pk) : [pc];
+    // With none connected, All keeps the computer in front's last rows, inert, as one computer's list always did.
+    const keys = pc !== "all" ? [pc] : pcs.length ? pcs.map((each) => each.pk) : [macNow()];
     return {
       pcs,
       ready: keys.some((pk) => all[pk]?.ready),
@@ -140,8 +141,9 @@ export function older(): boolean {
   const open = thread.get();
   if (open?.status !== "ready" || open.session.before == null || olderRe) return false;
   const { id } = open;
-  const re = send(threadMac, { op: "thread_older", session: id, before: open.session.before }, (reply) => {
-    if (re !== olderRe) return;
+  const mac = threadMac;
+  const re = send(mac, { op: "thread_older", session: id, before: open.session.before }, (reply) => {
+    if (re !== olderRe || threadMac !== mac) return;
     olderRe = 0;
     const now = thread.get();
     if (!reply.ok || now?.id !== id || now.status !== "ready") return;

@@ -93,6 +93,8 @@ export default function App() {
   const now = useRef({ shown: false, away: false });
   now.current.shown = at.at === "mac" || at.at === "macs";
   const per = useRef(new Map<string, Per>());
+  // The computer the user last chose to open: only its sign-in, once in, shows it.
+  const chosen = useRef("");
   const of = (pk: string) => per.current.get(pk) ?? per.current.set(pk, { busy: false, again: false, woke: false, reaching: 0 }).get(pk)!;
   // A brigadier.sh/p link the Camera app (or any app) opened, kept until its Macs are read;
   // undefined until the link the app was opened with (if any) is known, so the sign-in on opening waits for it.
@@ -117,7 +119,7 @@ export default function App() {
       return void (how === "again" && now.current.shown && !others && setAt({ at: "macs" }));
     }
     start(mac.pk, mac.name);
-    if (how === "open" || (how === "launch" && atNow.current.at === "macs")) {
+    if ((how === "open" && chosen.current === mac.pk) || (how === "launch" && atNow.current.at === "macs")) {
       focus(mac.pk);
       setAt({ at: "mac", mac });
     }
@@ -316,6 +318,7 @@ export default function App() {
           macs={macs}
           status={status}
           onConnect={(mac) => {
+            chosen.current = mac.pk;
             if (status[mac.pk] !== "connected") return void reach(mac, "open");
             focus(mac.pk);
             setAt({ at: "mac", mac });

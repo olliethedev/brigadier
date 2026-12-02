@@ -2,7 +2,7 @@
 // components/nav.tsx): Pinned projects, Projects by name, each folding its chats under it, then Chats, the sessions in
 // no project; rows by the user's last send, newest first, each with its one trailing mark [D30 D31 D63 D173]; and
 // Archived docked below the list (sessions/archived.tsx) [D198].
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useReducer, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, ScrollView, SectionList, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { attentionOf, hueOf, type Hit, type Project, projectInitials, type Row, statusWords } from "../../../app/shared/rows";
@@ -14,12 +14,9 @@ import { Settings } from "../settings/Settings";
 import { Confirm } from "../act/Confirm";
 import { Spin } from "../compose/motion";
 import { linkOf, macNow } from "../link";
-import { type Listed, type ListedProject, lists, shown, useSessions } from "../mac/mac";
+import { computers, type Listed, type ListedProject, shown, useSessions } from "../mac/mac";
 import { color, fontWeight, radius, space, spacing, text, touch } from "../theme";
 import { actionsOf, deleting, rowMenu } from "./actions";
-
-/** No Mac's queue: nothing pending, nothing to catch. */
-const IDLE = { queues: store(new Map()), caught: () => {} };
 
 // The tiles' hues in theme.css's order, which is the desktop's TAGS (sidebar/row.tsx) [D283].
 const TILES = Object.keys(color).filter((name) => name.startsWith("tile") && name !== "tileInk").map((name) => color[name]!);
@@ -78,12 +75,16 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Listed) =
   useEffect(() => void (pc !== "all" && !pcs.some((each) => each.pk === pc) && setPc("all")), [pc, pcs]);
   // Rows of a computer no longer connected (shown till its next snapshot comes) are inert.
   const macOf = (row: Listed) => (pcs.some((each) => each.pk === row.mac) ? row.mac : undefined);
-  // The queue of the computer last acted on: a row's actions put its computer in front.
-  const actions = (pcs.some((each) => each.pk === macNow()) ? actionsOf() : null) ?? IDLE;
-  const pending = useSyncExternalStore(actions.queues.subscribe, actions.queues.get);
-  // Its queue waits on its own computer's rows, whichever are shown.
-  const own = useSyncExternalStore(lists.subscribe, () => lists.get().rows);
-  useEffect(() => actions.caught(own), [own, actions]);
+  // Each connected computer's queue lays its actions over its rows, and waits on its own rows, whichever are shown.
+  const all = useSyncExternalStore(computers.subscribe, computers.get);
+  const connected = pcs.map((each) => each.pk).join();
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    const offs = pcs.map((each) => actionsOf(each.pk).queues.subscribe(redraw));
+    return () => offs.forEach((off) => off());
+  }, [connected]);
+  useEffect(() => pcs.forEach((each) => actionsOf(each.pk).caught(all[each.pk]?.rows)), [all, connected]);
+  const pending = new Map(pcs.flatMap((each) => [...actionsOf(each.pk).queues.get()]));
   const rows = laidOver(rust, pending)!;
   const asked = useSyncExternalStore(deleting.subscribe, deleting.get);
   const words = asked && deleteAsk([asked.row], asked.running);
