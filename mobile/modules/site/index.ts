@@ -21,12 +21,21 @@ declare class Site extends NativeModule<{
 
 export default requireNativeModule<Site>("Site");
 
-/** What the web view shows now: its address (on the stand-in host), title, whether it can go back, and a load's error. */
-export type Page = { url: string; title: string; back: boolean; error?: string };
-export type SiteViewHandle = { reload(): Promise<void>; back(): Promise<void> };
+/** What the web view shows now: its address (on the stand-in host), title, whether it can go back or forward, whether it's loading, and a load's error. */
+export type Page = { url: string; title: string; back: boolean; forward?: boolean; loading?: boolean; error?: string };
+/** `forward`, `stop` and `go` need the native build of phone D67: an older one rejects them. */
+export type SiteViewHandle = { reload(): Promise<void>; back(): Promise<void>; forward(): Promise<void>; stop(): Promise<void>; go(url: string): Promise<void> };
+/** A way to a local host the view stopped (`url` named as localhost): its port isn't granted yet. */
+export type Local = { url: string; port: number };
 /** The page's host as the web view names it: as long as "localhost", which the proxy swaps it for both ways. */
 export const HOST = "brig.test";
 
 export const SiteView = requireNativeViewManager("Site") as ComponentType<
-  ViewProps & { session: string; url: string; onPage?: (e: { nativeEvent: Page }) => void; ref?: Ref<SiteViewHandle> }
+  ViewProps & {
+    session: string;
+    url: string;
+    onPage?: (e: { nativeEvent: Page }) => void;
+    onLocal?: (e: { nativeEvent: Local }) => void;
+    ref?: Ref<SiteViewHandle>;
+  }
 >;

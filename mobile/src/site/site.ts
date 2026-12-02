@@ -16,11 +16,12 @@ const quiet = (frame: object) => {
   }
 };
 
-Site.addListener("open", ({ cid }) => {
+Site.addListener("open", ({ cid, port }) => {
   live.add(cid);
   const refused = () => (live.delete(cid), Site.end(cid));
   try {
-    request({ op: "tcp_open", cid }, (reply) => reply.ok || refused());
+    // Each connection names its port: the computer reaches only one it granted [phone D70].
+    request({ op: "tcp_open", cid, port }, (reply) => reply.ok || refused());
   } catch {
     refused();
   }
