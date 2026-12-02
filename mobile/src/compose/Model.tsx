@@ -12,7 +12,7 @@ import { group as g } from "../sheets/group";
 import { color, opacity, radius, space, spacing, text, touch } from "../theme";
 import { ProviderMark } from "./KindIcons";
 import { fuzzyMatch, MatchedText } from "./Menus";
-import { Pill } from "./Pill";
+import { filled, Pill } from "./Pill";
 import type { Runner } from "../../../app/shared/session/run";
 import { forMac, newId } from "./state";
 import { afterTurn, couldntSwitch, effortLabel, MODEL_WORDS, noFast, noMatch, notSetUp, showOlder, switchAsk } from "../../../app/shared/session/composer";
@@ -71,7 +71,7 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
     <>
       {error ? <Text style={st.error} numberOfLines={2}>{error}</Text> : null}
       {picked && row?.running ? <SwitchAfter key={row.setup_op ?? ""} id={id} name={groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend} now={picked.now === true} onError={setError} /> : null}
-      <Pill label={`Model: ${model?.name ?? value.model}${fast ? ", Fast" : ""}${effort ? `, ${effort}` : ""}`} open={open} disabled={!connected || !groups || Boolean(row?.worker)} onPress={show} style={{ maxWidth: 200 }}>
+      <Pill label={`Model: ${model?.name ?? value.model}${fast ? ", Fast" : ""}${effort ? `, ${effort}` : ""}`} open={open} disabled={!connected || !groups || Boolean(row?.worker)} onPress={show} style={st.pill}>
         <ProviderMark mark={groups?.find((group) => group.provider === value.provider)?.mark} />
         <Text style={st.pillText} numberOfLines={1}>{model?.name ?? value.model}</Text>
         {fast ? <Bolt width={13} height={13} color={color.glyph5} /> : null}
@@ -262,6 +262,7 @@ function Sheet({ groups, own, value, onPick, onClose }: { groups: ModelGroup[]; 
 
 // iOS's inset-grouped rows: 17 pt, a finger tall, no hairlines; the pill's words 15 pt.
 const st = StyleSheet.create({
+  pill: { maxWidth: 200, ...filled },
   pillText: { fontSize: 15, color: color.foreground, flexShrink: 1 },
   effort: { fontSize: 15, color: color.mutedForeground, flexShrink: 0 },
   switch: { flexDirection: "row", alignItems: "center", gap: space(2), flexShrink: 1 },

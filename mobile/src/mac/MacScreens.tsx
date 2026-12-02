@@ -84,7 +84,7 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
           )}
         </Stack.Screen>
         <Stack.Screen name="thread" component={Thread} initialParams={open === "thread" ? { id: "s1", title: "Fix the failing login test" } : undefined} options={({ route, navigation }) => ({
-            // Edgeless, as Settings: the rows scroll on under the floating pills and off the top, fading, no band [D52 D66].
+            // Edgeless, as Settings: the rows scroll on under the floating pills and off the top, no band [D52 D66 D77].
             headerTransparent: true,
             scrollEdgeEffects: { top: "hidden", bottom: "hidden" },
             title: route.params?.title ?? "",
@@ -163,15 +163,13 @@ function ChatTitle({ id, title, setOptions }: { id: string; title: string; setOp
   ) : (
     <ProjectBadge project={projects.find((each) => each.id === row?.project)} />
   );
-  const project = projects.find((each) => each.id === row?.project);
-  const under = archived ? "Archived" : [project?.name, working ? "Working…" : row?.mark === "amber" ? words : null].filter(Boolean).join(" · ");
   return (
-    // A glass capsule between the bar's round buttons: the title, and under it its project and what it's doing.
-    <Glass style={{ maxWidth: width - 2 * (touch + space(6)), borderRadius: 999, paddingHorizontal: 16, height: touch, justifyContent: "center", alignItems: "center" }}>
-      <Text accessibilityRole="header" accessibilityLabel={archived ? `${named} (Archived)` : [named, words].filter(Boolean).join(" · ")} style={{ fontSize: 15, fontWeight: "600", color: color.foreground }} numberOfLines={1}>
+    // A glass capsule between the bar's round buttons: its project's badge (archived or stuck, that instead) and the title on one line [D76].
+    <Glass style={{ maxWidth: width - 2 * (touch + space(6)), borderRadius: 999, paddingHorizontal: 14, height: touch, flexDirection: "row", gap: space(2), alignItems: "center" }}>
+      {icon}
+      <Text accessibilityRole="header" accessibilityLabel={archived ? `${named} (Archived)` : [named, working ? "Working…" : words].filter(Boolean).join(" · ")} style={{ fontSize: 15, fontWeight: "600", color: color.foreground, flexShrink: 1 }} numberOfLines={1}>
         {named}
       </Text>
-      {under ? <Text style={{ fontSize: 12, color: color.mutedForeground }} numberOfLines={1}>{under}</Text> : null}
     </Glass>
   );
 }

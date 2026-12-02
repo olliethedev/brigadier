@@ -20,6 +20,9 @@ export function Pill({ label, open, disabled, selected, style, onPress, children
   );
 }
 
+/** A pill filled and round as + and the mic beside it: the model's [D76]. */
+export const filled = { height: 36, paddingHorizontal: 12, backgroundColor: color.fill } as const;
+
 /** The hairline between the footer's pills. */
 export const PillDivider = () => <View style={st.divider} />;
 

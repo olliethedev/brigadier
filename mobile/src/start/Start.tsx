@@ -31,7 +31,7 @@ import { LevelPill } from "../powers/Level";
 import { OvernightPill } from "../powers/Overnight";
 import { HOME_WORDS } from "../../../app/shared/words";
 import { Link, lostReply, MicButton, st as cs, Tile } from "../compose/parts";
-import { Pill } from "../compose/Pill";
+import { filled, Pill } from "../compose/Pill";
 import { canned, forMac, newId, type Picked } from "../compose/state";
 import { lists } from "../mac/mac";
 import { color, fontWeight, opacity, space, spacing, text, touch, tracking } from "../theme";
@@ -350,7 +350,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
           <View style={cs.footer}>
             <PlusMenu listed={null} chats={[]} onOpen={() => {}} onPhotos={photos} onFiles={documents} onChat={() => {}} />
             {choice && (
-              <Pill label={`Model: ${shown(choice)}`} disabled={offered.length === 0} onPress={pick}>
+              <Pill label={`Model: ${shown(choice)}`} disabled={offered.length === 0} onPress={pick} style={filled}>
                 <ProviderMark mark={model?.group.mark} />
                 <Text style={st.pillText} numberOfLines={1}>{model?.model.name ?? choice.model}</Text>
                 {choice.fast ? <Bolt className="size-icon-xs text-glyph-5" /> : null}

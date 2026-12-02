@@ -1,5 +1,5 @@
-// The session's permission pill, as the desktop's session/level.tsx and composer/pickers.tsx: its icon and label,
-// orange on Full access; its menu from the bottom asking how the agent's actions should be approved, each level with
+// The session's permission level, as the desktop's session/level.tsx and composer/pickers.tsx, a page of the composer's +
+// sheet [D76]: its icon and label, orange on Full access; its list asking how the agent's actions should be approved, each level with
 // its icon and line and a check on the one in use, Ask alone where the folder isn't trusted. Each change is signed with
 // no prompt (power `level`); Full access asks first, in the desktop's confirm words.
 import { useState } from "react";
@@ -24,12 +24,15 @@ export const FULL_ACCESS = { title: FULL_ACCESS_WORDS.title, body: FULL_ACCESS_W
 const LEVEL_ICONS = { ask: HandRaised, auto: ShieldTerminal, full: ShieldExclamation };
 const LEVELS = LEVEL_WORDS.map((each) => ({ ...each, Icon: LEVEL_ICONS[each.level] }));
 
-/** `chosen`: a new chat's pick, kept on its page and sent with its start, nothing signed meanwhile [D50]. */
-export function LevelPill({ id, row, connected, chosen }: { id: string; row: LevelRow | undefined; connected: boolean; chosen?: { levels: readonly Level[]; level: Level; held: boolean; set: (level: Level) => void } }) {
+/** A new chat's pick, kept on its page and sent with its start, nothing signed meanwhile [D50]. */
+export type Chosen = { levels: readonly Level[]; level: Level; held: boolean; set: (level: Level) => void };
+export type LevelState = ReturnType<typeof useLevel>;
+
+/** The session's level, what can be picked and the pick, signed with no prompt; Full access asks first (`confirm`, drawn by its owner). */
+export function useLevel(id: string, row: LevelRow | undefined, chosen?: Chosen) {
   const { models } = forMac();
   const [pending, setPending] = useState<{ op: string; level: Level } | null>(null);
   const [asking, setAsking] = useState<{ op: string; level: Level } | null>(null);
-  const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (pending && row?.level_op === pending.op) setPending(null);
   const levels = chosen?.levels ?? models.levelsOf(row?.levels ?? [], row?.backend, row?.model);
@@ -37,22 +40,20 @@ export function LevelPill({ id, row, connected, chosen }: { id: string; row: Lev
   const value = held ? "ask" : (chosen?.level ?? pending?.level ?? row?.level ?? levels[0] ?? "ask");
   const shown = LEVELS.find((each) => each.level === value)!;
   const offered = LEVELS.filter((each) => levels.includes(each.level));
-  const orange = value === "full" ? color.fullAccess : color.mutedForeground;
+  const tone = value === "full" ? color.fullAccess : color.mutedForeground;
   const took = (asked: { op: string; level: Level }, reply: Frame) => {
-    setOpen(false);
     if (reply.ok) chosen ? chosen.set(asked.level) : setPending(asked);
     else setError(refusal(reply));
   };
   const pick = (level: Level) => {
     void Haptics.selectionAsync();
-    if (level === value) return setOpen(false);
+    if (level === value) return;
     setError(null);
     const asked = { op: newId(), level };
     if (level === "full") setAsking(asked);
     else if (chosen) took(asked, { ok: true });
     else void signed(["level", id, level, "--op", asked.op]).then((reply) => took(asked, reply));
   };
-  // Full access asks first, as on the desktop: over the levels' sheet while it's open, else on its own.
   const confirm = asking ? (
     <Confirm
       {...FULL_ACCESS}
@@ -63,42 +64,56 @@ export function LevelPill({ id, row, connected, chosen }: { id: string; row: Lev
       }}
     />
   ) : null;
+  return { levels, held, value, shown, offered, tone, pick, confirm, error: error ?? row?.level_refused ?? null };
+}
+
+/** The levels as iOS's grouped list under the desktop's question, a check on the one in use; `onPick` after a pick. */
+export function LevelList({ level, onPick }: { level: LevelState; onPick: () => void }) {
   return (
     <>
-      {/* An agent with no levels runs as its CLI always has: no pill, though a sheet already open stays. */}
-      {levels.length > 0 ? (
-        <Pill label={`Permission level: ${shown.label}`} open={open} disabled={!connected} onPress={() => setOpen(true)} style={{ maxWidth: 160 }}>
-          <shown.Icon width={17} height={17} color={orange} />
-          {/* Its name only once it isn't the usual one: the icon says the rest, VoiceOver reads it all. */}
-          {value === "full" ? <Text style={[st.pillText, { color: orange }]} numberOfLines={1}>{shown.label}</Text> : null}
+      <Text style={st.question}>{LEVEL_MENU.question}</Text>
+      {level.held ? <Text style={st.untrusted}>{LEVEL_MENU.untrusted}</Text> : null}
+      {level.error ? <Text style={st.error}>{level.error}</Text> : null}
+      <View style={g.card}>
+        {level.offered.map((each) => {
+          const on = each.level === level.value;
+          const disabled = level.held && each.level !== "ask";
+          const tone = each.level === "full" ? color.fullAccess : undefined;
+          return (
+            <Pressable key={each.level} accessibilityRole="radio" accessibilityState={{ checked: on, disabled }} disabled={disabled} onPress={() => (level.pick(each.level), onPick())} style={({ pressed }) => [st.row, pressed && { backgroundColor: color.fillHover }, disabled && { opacity: opacity.disabled }]}>
+              <View style={st.icon}><each.Icon width={20} height={20} color={tone ?? color.mutedForeground} /></View>
+              <View style={st.words}>
+                <Text style={[st.name, tone && { color: tone }]}>{each.label}</Text>
+                <Text style={[g.detail, tone && { color: tone }]}>{each.detail}</Text>
+              </View>
+              {on ? <Check width={17} height={17} color={color.link} /> : null}
+            </Pressable>
+          );
+        })}
+      </View>
+    </>
+  );
+}
+
+/** The footer's pill and its sheet of levels (until the + sheet holds them, D76). */
+export function LevelPill({ id, row, connected, chosen }: { id: string; row: LevelRow | undefined; connected: boolean; chosen?: Chosen }) {
+  const level = useLevel(id, row, chosen);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      {level.levels.length > 0 ? (
+        <Pill label={`Permission level: ${level.shown.label}`} open={open} disabled={!connected} onPress={() => setOpen(true)} style={{ maxWidth: 160 }}>
+          <level.shown.Icon width={17} height={17} color={level.tone} />
+          {level.value === "full" ? <Text style={[st.pillText, { color: level.tone }]} numberOfLines={1}>{level.shown.label}</Text> : null}
         </Pill>
       ) : null}
-      {(error ?? row?.level_refused) ? <Text style={st.error} numberOfLines={2}>{error ?? row?.level_refused}</Text> : null}
       {open ? (
         <MenuSheet onClose={() => setOpen(false)}>
-          <Text style={st.question}>{LEVEL_MENU.question}</Text>
-          {held ? <Text style={st.untrusted}>{LEVEL_MENU.untrusted}</Text> : null}
-          <View style={g.card}>
-            {offered.map((each) => {
-              const on = each.level === value;
-              const disabled = held && each.level !== "ask";
-              const tone = each.level === "full" ? color.fullAccess : undefined;
-              return (
-                <Pressable key={each.level} accessibilityRole="radio" accessibilityState={{ checked: on, disabled }} disabled={disabled} onPress={() => pick(each.level)} style={({ pressed }) => [st.row, pressed && { backgroundColor: color.fillHover }, disabled && { opacity: opacity.disabled }]}>
-                  <View style={st.icon}><each.Icon width={20} height={20} color={tone ?? color.mutedForeground} /></View>
-                  <View style={st.words}>
-                    <Text style={[st.name, tone && { color: tone }]}>{each.label}</Text>
-                    <Text style={[g.detail, tone && { color: tone }]}>{each.detail}</Text>
-                  </View>
-                  {on ? <Check width={17} height={17} color={color.link} /> : null}
-                </Pressable>
-              );
-            })}
-          </View>
-          {confirm}
+          <LevelList level={level} onPick={() => level.value !== "full" && setOpen(false)} />
+          {level.confirm}
         </MenuSheet>
       ) : (
-        confirm
+        level.confirm
       )}
     </>
   );
@@ -107,7 +122,7 @@ export function LevelPill({ id, row, connected, chosen }: { id: string; row: Lev
 // iOS's grouped list under a 13 pt grey question: each level a finger tall or more, its line grey, a blue check at its end.
 const st = StyleSheet.create({
   pillText: { fontSize: 15, flexShrink: 1 },
-  error: { fontSize: 13, color: color.destructive, flexShrink: 1 },
+  error: { fontSize: 13, color: color.destructive, paddingHorizontal: 16, paddingBottom: 8 },
   question: { fontSize: 13, color: color.mutedForeground, paddingHorizontal: 16, paddingBottom: 8 },
   untrusted: { fontSize: 13, color: color.mutedForeground, paddingHorizontal: 16, paddingBottom: 8 },
   row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: touch, paddingHorizontal: 16, paddingVertical: 10 },

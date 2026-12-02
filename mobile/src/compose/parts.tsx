@@ -292,7 +292,8 @@ export const st = StyleSheet.create({
   footer: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 2 },
   shellWords: { ...text.sm, color: color.link, paddingHorizontal: 8, height: spacing.controlSm, lineHeight: spacing.controlSm, flexShrink: 1 },
   pillText: { ...text.sm, color: color.mutedForeground, flexShrink: 1 },
-  end: { flexDirection: "row", alignItems: "center", gap: 2, marginLeft: "auto", flexShrink: 1, minWidth: 0 },
+  // Mic and Send 6 apart, as in the idle row.
+  end: { flexDirection: "row", alignItems: "center", gap: 6, marginLeft: "auto", flexShrink: 1, minWidth: 0 },
   status: { ...text.xs, color: color.mutedForeground, flexShrink: 1, paddingHorizontal: 4 },
   send: { width: 36, height: 36, borderRadius: 18, backgroundColor: color.primary, alignItems: "center", justifyContent: "center" },
   run: { height: spacing.controlSm, borderRadius: spacing.controlSm / 2, paddingHorizontal: 12, backgroundColor: color.primary, alignItems: "center", justifyContent: "center" },
