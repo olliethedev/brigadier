@@ -265,7 +265,8 @@ fn driven(
     let done = match here() {
         true => {
             sent();
-            super::tool(data, tool, args, &|| false)
+            use crate::computer::{CALL_WAIT, waited};
+            waited(data, tool, args, CALL_WAIT, &|| !here(), true)
         }
         false => Err(Fail::NotSent("Stopped.".into())),
     };

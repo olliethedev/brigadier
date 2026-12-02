@@ -171,7 +171,16 @@ pub(super) fn test(
     let (to, answer) = mpsc::channel();
     let data = data.to_path_buf();
     thread::spawn(move || {
-        let capture = |shot| waited(&data, "get_window_state", shot, ALERT_WAIT, &|| false);
+        let capture = |shot| {
+            waited(
+                &data,
+                "get_window_state",
+                shot,
+                ALERT_WAIT,
+                &|| false,
+                false,
+            )
+        };
         let found = verbs::shot::throwaway(shot, capture);
         // Still unanswered: the driver would hold every later call behind it, so the helper goes.
         if matches!(found, Err(Fail::Unknown)) {

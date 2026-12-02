@@ -39,7 +39,7 @@ use std::time::{Duration, Instant};
 /// The longest the helper may take from launch to its driver answering.
 const START_WAIT: Duration = Duration::from_secs(10);
 /// The longest one driver call may take; a launch waits for its first window within it.
-const CALL_WAIT: Duration = Duration::from_secs(20);
+pub(crate) const CALL_WAIT: Duration = Duration::from_secs(20);
 /// macOS caches a grant's answer per process: while one is missing, the helper is started afresh
 /// at most this often, so a grant given in System Settings shows without restarting Brigadier.
 const RECHECK: Duration = Duration::from_secs(4);
@@ -234,16 +234,17 @@ pub(crate) fn tool(
     args: Value,
     cancel: &dyn Fn() -> bool,
 ) -> Result<Result<Value, String>, Fail> {
-    waited(data, name, args, CALL_WAIT, cancel)
+    waited(data, name, args, CALL_WAIT, cancel, false)
 }
 
-/// `tool`, waiting at most `wait` for the answer.
-fn waited(
+/// `tool`, waiting at most `wait` for the answer; `kept`: once sent, whatever `cancel` says.
+pub(crate) fn waited(
     data: &Path,
     name: &str,
     args: Value,
     wait: Duration,
     cancel: &dyn Fn() -> bool,
+    kept: bool,
 ) -> Result<Result<Value, String>, Fail> {
     ready(data, cancel)?;
     if let Some(session) = args.get("session").filter(|_| name != SHOW_CURSOR) {
@@ -260,7 +261,7 @@ fn waited(
         "tools/call",
         json!({"name": name, "arguments": args}),
         wait,
-        cancel,
+        if kept { &|| false } else { cancel },
     )?;
     if let Some(e) = answer.get("error") {
         return Ok(Err(e["message"]
