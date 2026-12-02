@@ -2,8 +2,10 @@
 //! and Save as note send them (`app/ui/src/note`; remote design §4.1, D51 parity) [beat-competitors
 //! D51]. Reading and writing them is no grant: only a note's chat, which starts an agent, is signed
 //! afresh (§4.2). Each goes with `--here`, so the CLI looks for its note in that folder alone, and
-//! only while no link is in it (`brigadier::own_notes`). Never Home's `--project`, an image by its
-//! Mac path (`--path`, power (e)), another note's images (`--from`) or a reopened chat (`--open`).
+//! only while no link is in it (`brigadier::own_notes`). Home's (`@home`) only to list and read, as
+//! the desktop's Notes page does one project at a time, or the notes of chats in no project [phone
+//! D42]. Never an image by its Mac path (`--path`, power (e)), another note's images (`--from`) or
+//! a reopened chat (`--open`).
 
 use super::allow::{Ctx, Fail, Flags, REFUSED, plain};
 use super::fresh::{self, Need};
@@ -22,6 +24,21 @@ fn text(s: &str) -> Result<(), Fail> {
 pub(super) fn row(cx: &Ctx, args: &mut Vec<String>) -> Result<Option<Need>, Fail> {
     let a = |i: usize| args.get(i).map(String::as_str).ok_or(REFUSED);
     let owner = a(1)?;
+    if owner == "@home" {
+        let (at, rest) = match a(2)? {
+            "list" => (3, &[("--project", true), ("--q", true)][..]),
+            "read" => (4, &[("--project", true)][..]),
+            _ => return Err(REFUSED),
+        };
+        if at == 4 {
+            plain(a(3)?)?;
+        }
+        let f = Flags::parse(args.get(at..).unwrap_or(&[]), rest)?;
+        f.get("--project").map(|p| cx.project(p)).transpose()?;
+        f.get("--q").map(text).transpose()?;
+        args.push("--here".into());
+        return Ok(None);
+    }
     cx.visible(owner)?;
     brigadier::own_notes(cx.data, owner).ok_or(REFUSED)?;
     let mut need = None;

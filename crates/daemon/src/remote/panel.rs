@@ -5,8 +5,9 @@
 //! only Brigadier's records, as the sidebar's marks do, so go unsigned. Creating one publishes to
 //! GitHub: signed afresh, its title, base, repository and branch whole in what is signed (the CLI
 //! refuses either moved since), and always as given (`--as-is`), so no message writer puts words in
-//! it after the signature. A mockup is read only: its notes, Send and Use stay the Mac's. Never the
-//! Code Review page (`@`), a project's tabs or the PR page's writes.
+//! it after the signature. A mockup is read only: its notes, Send and Use stay the Mac's. The Pull
+//! requests page (`@`) only to read, as the desktop's sends its searches and menus (`review`) [phone
+//! D42]. Never a project's tabs or the PR page's writes.
 
 use super::allow::{Ctx, Fail, Flags, REFUSED, words};
 use super::fresh::{self, Need};
@@ -61,6 +62,30 @@ const CREATE: [(&str, bool); 12] = [
     ("--head", true),
     ("--repo", true),
 ];
+
+/// `host @ search <query>… [--as <login>] [--after <cursor>] [--kept]` and `host @ scopes`, as the
+/// desktop's `pull-requests/sections.ts` and `inbox.tsx` read the page: gh's own searches, no write.
+pub(super) fn review(args: &[String]) -> Result<(), Fail> {
+    match (args.get(2).map(String::as_str), args.len()) {
+        (Some("scopes"), 3) => Ok(()),
+        (Some("search"), n) if n > 3 => {
+            let mut at = 3;
+            while at < n {
+                match args[at].as_str() {
+                    "--kept" => {}
+                    "--as" | "--after" => {
+                        at += 1;
+                        words(args.get(at).ok_or(REFUSED)?)?;
+                    }
+                    query => words(query)?,
+                }
+                at += 1;
+            }
+            Ok(())
+        }
+        _ => Err(REFUSED),
+    }
+}
 
 /// `host <id> …` and `mockup <wid>`; what its signature must name, if one is needed.
 pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {

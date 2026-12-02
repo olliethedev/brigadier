@@ -444,7 +444,19 @@ fn run(
         }
         "answer" | "level" | "overnight" => *need = fresh::row(cx, &args)?,
         "terminal" | "tabs" => *need = super::terminal::row(cx, &args)?,
+        "host" if a(1)? == "@" => super::panel::review(&args)?,
         "host" | "mockup" => *need = super::panel::row(cx, &args)?,
+        // Feedback, the desktop's form sent through this computer [phone D43]: writing it starts an
+        // agent and filing it posts as the user's own gh, so both are signed afresh. Signing in to
+        // GitHub stays the Mac's (`sign-in` opens its code flow there).
+        "feedback" => match (a(1)?, n) {
+            ("account", 2) => {}
+            ("write" | "file", 3) => {
+                words(a(2)?)?;
+                *need = fresh::signed(&args);
+            }
+            _ => return Err(REFUSED),
+        },
         // Update [D6]: the user's tap, as on the desktop's card; a session's own checkout only.
         "source" if n == 3 && a(2)? == "update" => drop(cx.visible(a(1)?)?),
         "start" | "side" | "fork" | "attach" | "source" | "set" | "command" | "projects"
