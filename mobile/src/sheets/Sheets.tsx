@@ -37,6 +37,7 @@ import { finding } from "../thread/Find";
 import { phoneSize, TerminalScreen, Terminals } from "./Terminal";
 
 import { type Open, sheet } from "./open";
+import { Live } from "../browser/Live";
 
 /** Create PR's `asked` again as a force push of the branch and remote a rebased refusal named, only while origin still has its lease. */
 function forcePower(asked: Power, reply: Frame): Power {
@@ -158,7 +159,9 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
     case "plan":
       return <Plan id={id} onClose={close} />;
     case "sites":
-      return <Sites id={id} onClose={close} onPick={(url) => sheet.set({ id, kind: "site", url, list: true })} />;
+      return <Sites id={id} onClose={close} onPick={(url) => sheet.set({ id, kind: "site", url, list: true })} onWatch={(tab) => sheet.set({ id, kind: "screen", tab })} />;
+    case "screen":
+      return <Live key={open.tab} id={id} tab={open.tab} onBack={() => sheet.set({ id, kind: "sites" })} onClose={close} />;
     case "site":
       return <SitePreview key={open.url} id={id} url={open.url} onClose={open.list ? () => sheet.set({ id, kind: "sites" }) : close} />;
     case "shell":
