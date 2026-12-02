@@ -69,11 +69,8 @@ fn listed(cx: &Ctx, owner: &str, port: u16) -> bool {
     let all = brigadier::run(cx.data, &["jobs".into(), owner.into(), "servers".into()]);
     let servers = all.ok().map(|a| a["servers"].clone()).unwrap_or_default();
     (servers.as_array().into_iter().flatten()).any(|url| {
-        let rest = url
-            .as_str()
-            .and_then(|u| u.strip_prefix("http://"))
-            .unwrap_or("");
-        port_of(rest.split('/').next().unwrap_or("")) == Some(port)
+        (url.as_str().and_then(|u| u.strip_prefix("http://")))
+            .is_some_and(|rest| port_of(rest.split('/').next().unwrap_or("")) == Some(port))
     })
 }
 
@@ -266,10 +263,16 @@ fn pump(id: u32, cid: u64, key: u64, mut tcp: TcpStream, flow: Arc<(Mutex<Flow>,
     }
 }
 
-/// The switch went off on the computer: each of the device's streams gives up its grant.
+/// The switch went off on the computer: each of the device's streams gives up its grant, and the
+/// phone hears each open connection end, so no page waits on it.
 pub(super) fn off(s: &mut State, device: &str) {
-    for stream in s.streams.values_mut().filter(|st| st.device == device) {
-        stream.site = None;
+    let ended: Vec<(u32, u64)> = (s.streams.iter_mut())
+        .filter(|(_, st)| st.device == device)
+        .filter_map(|(id, st)| Some((*id, st.site.take()?)))
+        .flat_map(|(id, grant)| grant.conns.into_keys().map(move |cid| (id, cid)))
+        .collect();
+    for (id, cid) in ended {
+        let _ = link::reply(s, id, &json!({"tcp": cid, "end": true}));
     }
 }
 
