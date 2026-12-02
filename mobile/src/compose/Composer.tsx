@@ -377,7 +377,7 @@ export function Composer({ id }: { id: string }) {
   const level = useLevel(id, row);
   const [plusOpen, setPlusOpen] = useState(false);
   const shownError = useLatest([powerError, night.error, worker ? null : level.error, items.length === 0 ? error : null]);
-  // Idle, as the Claude app's: one glass row, + · the field · mic · Send; focused or holding anything, the card opens to tiles, the field, then its footer [D45].
+  // Idle, as the Claude app's: one glass row, + · the field · mic (· Send); focused or holding anything, the card opens to tiles, the field, then its footer [D45].
   const [focused, setFocused] = useState(false);
   const compact = !focused && !words && files.tiles.length === 0 && panel.length === 0 && !toWorker && !shownError && !row?.optimizing;
   // The + and its sheet: attachments, then the level, Overnight and the worker it goes to, then the `/` menu [D76].
@@ -403,7 +403,8 @@ export function Composer({ id }: { id: string }) {
   );
   const voice = useMic({ run, onText: putAt, empty: blank, connected, onSend: blocked === undefined ? () => (tap(), submit(false)) : undefined, style: st.waits });
   const mic = voice.mic;
-  const send = (
+  // Nothing to send: the mic alone at the end, no greyed Send; Send comes with the words, the mic just left of it [D164].
+  const send = state === "send" && blank ? null : (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={tip}

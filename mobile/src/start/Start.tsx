@@ -410,9 +410,10 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
             <View style={cs.end}>
               {!error && groups && !choice ? <Text style={cs.status} numberOfLines={2}>{HOME_WORDS.noModel}</Text> : null}
               {voice.mic}
-              <Pressable accessibilityRole="button" accessibilityLabel={waits ?? "Start"} accessibilityState={{ disabled: off }} disabled={off} onPress={start} hitSlop={(touch - 36) / 2} style={({ pressed }) => [cs.send, off ? { opacity: opacity.disabled } : pressed && { opacity: 0.8 }]}>
+              {/* Nothing typed: the mic alone, as the session composer [D164]. */}
+              {blank ? null : <Pressable accessibilityRole="button" accessibilityLabel={waits ?? "Start"} accessibilityState={{ disabled: off }} disabled={off} onPress={start} hitSlop={(touch - 36) / 2} style={({ pressed }) => [cs.send, off ? { opacity: opacity.disabled } : pressed && { opacity: 0.8 }]}>
                 <ArrowUp className="size-icon-md text-primary-fg" />
-              </Pressable>
+              </Pressable>}
             </View>
             {voice.row}
           </View>
