@@ -29,6 +29,7 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
   const generation = useRef(0);
   const seq = useRef(-1);
   const loaded = useRef(-1);
+  const drawn = useRef<string | null>(null);
   const latest = useRef({ held, frame, width, height });
   latest.current = { held, frame, width, height };
   const received = useRef<number[]>([]);
@@ -51,6 +52,8 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
     }
     if (reply.idle) return ack(reply.seq, gen);
     setFrame({ ...reply, generation: gen });
+    // The native Image does not load again when a new frame has the same JPEG.
+    if (reply.d === drawn.current) { loaded.current = reply.seq; ack(reply.seq, gen); }
     const now = Date.now();
     received.current = [...received.current.filter((at) => now - at < 1000), now];
     setFps(received.current.length);
@@ -73,6 +76,7 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
     handing.current = false;
     setBusy(false);
     seq.current = loaded.current = -1;
+    drawn.current = null;
     setError(null);
     setFrame(null);
     setHeld(false);
@@ -167,15 +171,16 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
             </Pressable>
           </View>
           <View style={styles.screen} onLayout={(e) => { setWidth(e.nativeEvent.layout.width); setHeight(e.nativeEvent.layout.height); }} {...gesture.panHandlers} accessibilityLabel="Computer browser tab. Take over to tap or pan to scroll.">
-            {frame ? <Image style={StyleSheet.absoluteFill} resizeMode="contain" source={{ uri: `data:image/jpeg;base64,${frame.d}` }} onLoad={() => {
-              if (loaded.current === frame.seq || seq.current !== frame.seq) return;
+            {frame ? <Image pointerEvents="none" style={StyleSheet.absoluteFill} resizeMode="contain" source={{ uri: `data:image/jpeg;base64,${frame.d}` }} onLoad={() => {
+              if (!active.current || generation.current !== frame.generation || loaded.current === frame.seq || seq.current !== frame.seq) return;
               loaded.current = frame.seq;
+              drawn.current = frame.d;
               ack(frame.seq, frame.generation);
-            }} onError={() => { stop(); setError("Couldn't display this frame. Try again."); }} /> : <Text style={styles.detail}>{error ? "Live view paused" : "Opening the computer’s tab…"}</Text>}
+            }} onError={() => { if (active.current && generation.current === frame.generation && seq.current === frame.seq) { stop(); setError("Couldn't display this frame. Try again."); } }} /> : <Text style={styles.detail}>{error ? "Live view paused" : "Opening the computer’s tab…"}</Text>}
           </View>
           {error && <Pressable accessibilityRole="button" accessibilityLabel="Retry live view" onPress={() => { stop(); start(); }}><Text style={styles.error}>{error} · Try again</Text></Pressable>}
           {held && <View style={styles.bar}>
-            <TextInput editable={!busy} placeholderTextColor={color.placeholder} value={text} onChangeText={edit} placeholder="Type on the computer" accessibilityLabel="Type on the computer" autoCorrect={false} autoCapitalize="none" onSubmitEditing={() => void input("key", "Enter")} onKeyPress={(e) => { if (e.nativeEvent.key === "Backspace" && !editing.current) void input("key", "Backspace"); }} style={styles.input} />
+            <TextInput editable={!busy} submitBehavior="submit" placeholderTextColor={color.placeholder} value={text} onChangeText={edit} placeholder="Type on the computer" accessibilityLabel="Type on the computer" autoCorrect={false} autoCapitalize="none" onSubmitEditing={() => void input("key", "Enter")} onKeyPress={(e) => { if (e.nativeEvent.key === "Backspace" && !editing.current) void input("key", "Backspace"); }} style={styles.input} />
             <Pressable accessibilityRole="button" accessibilityLabel="Tab key" onPress={() => void input("key", "Tab")}><Glass interactive style={styles.pill}><Text style={styles.label}>Tab</Text></Glass></Pressable>
           </View>}
           <Text style={styles.route}>{frame ? `${wayWords(frame as unknown as Way)} · ${fps} fps` : ""}</Text>
