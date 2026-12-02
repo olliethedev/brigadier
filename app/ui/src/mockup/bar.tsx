@@ -1,5 +1,5 @@
 // The Mockup tab's floating bar, bottom centre with its drag handle [mockup-rebuild D78]: Annotate · Try, neither on at
-// first and one at a time; once notes wait on their pins, "N notes on B · Send · ✕" instead [D76]. A round drawn while
+// first and one at a time; once notes wait on their pins, "N notes on B · Send · ✕" beside them [D76]. A round drawn while
 // notes wait is offered beside them, "Round 3 ready · Show" [D16 flow 23].
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -86,11 +86,22 @@ export function Bar({
       Round {ready} ready · Show
     </Button>
   );
-  let body;
+  // The modes stay while notes wait, so Annotate and Try are never out of reach; the notes sit beside them.
+  const toggles = modes.map((each) => {
+    const { label, icon: Icon } = MODES[each];
+    return (
+      <Button key={each} variant={mode === each ? "default" : "ghost"} size="xs" aria-pressed={mode === each} onClick={() => onMode(mode === each ? null : each)}>
+        <Icon />
+        {label}
+      </Button>
+    );
+  });
+  let waiting;
   if (unsent) {
     const label = send === "failed" ? "Couldn’t send · Retry" : send === "sending" ? "Sending…" : "Send";
-    body = (
+    waiting = (
       <>
+        {toggles.length > 0 && <span aria-hidden className="mx-1 h-4 w-px bg-border" />}
         <Button variant="ghost" size="xs" aria-expanded={notes.all.trim() ? typed : undefined} disabled={!notes.all.trim()} className="disabled:opacity-100" onClick={() => setTyped(!typed)}>
           {count(unsent)}
           {letters.length > 0 && ` on ${listed(letters)}`}
@@ -107,17 +118,8 @@ export function Bar({
         </TooltipIconButton>
       </>
     );
-  } else if (modes.length) {
-    body = modes.map((each) => {
-      const { label, icon: Icon } = MODES[each];
-      return (
-        <Button key={each} variant={mode === each ? "default" : "ghost"} size="xs" aria-pressed={mode === each} onClick={() => onMode(mode === each ? null : each)}>
-          <Icon />
-          {label}
-        </Button>
-      );
-    });
-  } else if (!show) return <div ref={row} className="h-14 shrink-0" />;
+  }
+  if (!toggles.length && !waiting && !show) return <div ref={row} className="h-14 shrink-0" />;
   return (
     <>
       <div ref={row} className="h-14 shrink-0" />
@@ -128,7 +130,8 @@ export function Bar({
               <span aria-hidden className="flex h-6 cursor-grab touch-none items-center px-1.5 text-faint-foreground active:cursor-grabbing" onPointerDown={grab} onPointerMove={pull} onPointerUp={() => (drag.current = null)}>
                 <DragDots className="h-3" />
               </span>
-              {body}
+              {toggles}
+              {waiting}
               {show}
               {typed && unsent > 0 && notes.all.trim() && (
                 <form
