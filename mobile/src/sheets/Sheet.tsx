@@ -17,10 +17,11 @@ import { color, opacity, radius, space, spacing, text, touch } from "../theme";
  * for its slide down before `onClose`, so what opens next isn't run over. `fit`: as tall as what it holds. `open`
  * false slides it down. An owner that keeps it (a confirm busy signing ignores onClose) gets it shown again.
  */
-export function Native({ open = true, onClose, fit, fade, fill, large, children }: { open?: boolean; onClose: () => void; fit?: boolean; fade?: boolean; /** The desktop palette's solid fill, not glass [phone-polish D65]. */ fill: string; /** Grown to full height (a page pushed in it) [D81]. */ large?: boolean; children: ReactNode }) {
+export function Native({ open = true, onClose, fit, fade, fill, large, rest, children }: { open?: boolean; onClose: () => void; fit?: boolean; fade?: boolean; /** The desktop palette's solid fill, not glass [phone-polish D65]. */ fill: string; /** Grown to full height (a page pushed in it) [D81]. */ large?: boolean; /** Its lower height, what it holds measured, instead of half [D85]. */ rest?: number; children: ReactNode }) {
   const [shown, setShown] = useState(open);
   const [detent, setDetent] = useState<"medium" | "large">("medium");
   useEffect(() => void (large && setDetent("large")), [large]);
+  const low = rest ? { height: rest } : "medium";
   const kept = useRef({ open, live: true });
   kept.current.open = open;
   useEffect(() => setShown(open), [open]);
@@ -33,7 +34,7 @@ export function Native({ open = true, onClose, fit, fade, fill, large, children 
   return (
     <Host style={st.host} pointerEvents="none">
       <BottomSheet isPresented={shown} onIsPresentedChange={setShown} onDismiss={dismissed} fitToContents={fit}>
-        <Group modifiers={[...(fit ? [] : [presentationDetents(["medium", "large"], { selection: detent, onSelectionChange: (to) => setDetent(to === "large" ? "large" : "medium") })]), presentationDragIndicator("visible"), presentationBackground(fill)]}>
+        <Group modifiers={[...(fit ? [] : [presentationDetents([low, "large"], { selection: detent === "large" ? "large" : low, onSelectionChange: (to) => setDetent(to === "large" ? "large" : "medium") })]), presentationDragIndicator("visible"), presentationBackground(fill)]}>
           {fade ? (
             // What scrolls fades out at the sheet's top and foot, on its glass [phone-polish D31].
             <Mask>

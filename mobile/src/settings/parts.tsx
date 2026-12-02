@@ -5,7 +5,7 @@
 // [D77]; a change is signed with no prompt, through `<Confirm>` first only where the desktop asks.
 import { Children, createContext, Fragment, type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
 import { Button as UIButton, Host, Picker, Text as UIText } from "@expo/ui/swift-ui";
-import { buttonStyle, controlSize, disabled as off, labelStyle, labelsHidden, pickerStyle, tag, tint } from "@expo/ui/swift-ui/modifiers";
+import { buttonBorderShape, buttonStyle, controlSize, disabled as off, labelStyle, labelsHidden, pickerStyle, tag, tint } from "@expo/ui/swift-ui/modifiers";
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Switch } from "../kit";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -21,7 +21,8 @@ import { color, mono, space, text } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
 import { DeskLabel } from "../desk";
 
-const ROUND = [labelStyle("iconOnly"), buttonStyle("glass"), controlSize("large")];
+// iOS's own sheet buttons, not the nav bar's [D85].
+const ROUND = [labelStyle("iconOnly"), buttonStyle("glass"), buttonBorderShape("circle"), controlSize("regular")];
 
 /** iOS 26's bar over a sheet: a round glass Back (when there is one) and Close, the title centred between, floating over
  * the page, whose rows scroll on under it and fade out [phone-polish D31]. */

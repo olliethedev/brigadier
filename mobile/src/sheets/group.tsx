@@ -21,11 +21,11 @@ export const group = StyleSheet.create({
   backText: { fontSize: 17, color: color.link, flexShrink: 1 },
 });
 
-/** A card of rows with an inset hairline between each, as a phone app's own grouped list [D81]. */
+/** A card of rows with an inset hairline between each, iOS's own inset-grouped list: rounded 26, no border [D81 D85]. */
 export function Card({ children }: { children: ReactNode }) {
   const rows = Children.toArray(children).filter(Boolean);
   return (
-    <View style={group.card}>
+    <View style={list.card}>
       {rows.map((row, at) => (
         <Fragment key={at}>
           {at > 0 ? <View style={list.hair} /> : null}
@@ -56,10 +56,11 @@ export function ListRow({ icon, title, line, end, tone, label, disabled, onPress
 }
 
 const list = StyleSheet.create({
+  card: { borderRadius: 26, backgroundColor: color.card, overflow: "hidden" },
   row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52, paddingHorizontal: 16, paddingVertical: 10 },
   icon: { width: 24, alignItems: "center", justifyContent: "center" },
   words: { flex: 1, minWidth: 0, gap: 2 },
-  title: { fontSize: 16, color: color.foreground },
+  title: { fontSize: 17, color: color.foreground },
   line: { fontSize: 13, color: color.mutedForeground },
   // Under the words, clear of the icon's slot.
   hair: { marginLeft: 52, height: StyleSheet.hairlineWidth, backgroundColor: color.divider },

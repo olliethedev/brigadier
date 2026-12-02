@@ -48,8 +48,10 @@ export function PlusSheet(props: {
   onChat?: (chat: Mention) => void;
 }) {
   const { level, night, to, onCommand, onChat } = props;
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const [page, setPage] = useState<Page>("main");
+  // The main page's own height, so the sheet rests as tall as its rows, none cut off [D85].
+  const [rest, setRest] = useState<number>();
   // What a pick does once the sheet has gone; ✕ shuts it with nothing to do.
   const [shut, setShut] = useState(false);
   const then = useRef<(() => void) | null>(null);
@@ -64,9 +66,9 @@ export function PlusSheet(props: {
   const chats = onChat ? (props.chats ?? []).slice(0, CHAT_ROWS) : [];
   const title = page === "main" ? "Add to message" : page === "level" ? "Permission" : page === "chats" ? "Chats" : KIND_HEADINGS[page];
   return (
-    <Native open={!shut} fill={color.background} large={page !== "main"} onClose={() => (props.onClose(), then.current?.())}>
+    <Native open={!shut} fill={color.background} large={page !== "main"} rest={rest} onClose={() => (props.onClose(), then.current?.())}>
       <View style={st.page}>
-        <ScrollView contentContainerStyle={st.column} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={st.column} keyboardShouldPersistTaps="handled" onContentSizeChange={(_, tall) => page === "main" && setRest(Math.min(Math.ceil(tall), height * 0.9))}>
           <Animated.View style={[st.stack, { transform: [{ translateX: slide }] }]}>
             {page === "main" ? (
               <>
