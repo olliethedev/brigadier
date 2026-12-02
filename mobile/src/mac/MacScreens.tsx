@@ -1,7 +1,9 @@
-import { DarkTheme, NavigationContainer } from "@react-navigation/native";
+import { createDrawerNavigator } from "@react-navigation/drawer";
+import { DarkTheme, DrawerActions, NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator, type NativeStackNavigationOptions } from "@react-navigation/native-stack";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Animated, Text, useWindowDimensions, View } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { statusWords } from "../../../app/shared/rows";
 import { TERMINAL_WORDS } from "../../../app/shared/terminal";
 import { CHAT_TAB_WORDS } from "../../../app/shared/words";
@@ -12,7 +14,7 @@ import { headingUnder, Sessions, showing } from "../lists/Sessions";
 import { ProjectBadge } from "../lists/rows";
 import { namesOf } from "../macs/Macs";
 import type { Mac } from "../../modules/link";
-import { Drawer, type Paired } from "./Drawer";
+import { Drawer, drawerWidth, type Paired, Pushed } from "./Drawer";
 import { rewindsOf } from "../sheets/Sheets";
 import { sheet } from "../sheets/open";
 import { lostRewinds } from "../rewind/Rewind";
@@ -30,11 +32,12 @@ import { PrInbox } from "../prs/Inbox";
 import { PrNavigation } from "../prs/Navigation";
 import { goPrChat } from "../prs/open";
 
-export type Screens = { main: undefined; sessions: undefined; thread: { id: string; title: string; mac?: string }; start: { project?: string; folder?: string; name: string }; settings: { at?: SettingsAt; inner?: boolean }; prs: undefined };
-// The pages above the drawer's layer [D136]: `main` is the drawer and, pushed aside by it, the list (`Home`, one screen,
-// so its bar moves with it). Every other page pushes over both, so one opened from the open drawer slides in over it and
-// back (button or edge swipe) shows it again, open, in one step.
+export type Screens = { main: undefined; page: undefined; sessions: undefined; thread: { id: string; title: string; mac?: string }; start: { project?: string; folder?: string; name: string }; settings: { at?: SettingsAt; inner?: boolean }; prs: undefined };
+// The pages above the drawer [D136 D146]: `main` is React Navigation's drawer, its page the list (`Home`, a native stack
+// of one, so the list keeps iOS's own bar and it moves with the page). Every other page pushes over both, so one opened
+// from the open drawer slides in over it and back (button or edge swipe) shows it again, open, in one step.
 const Stack = createNativeStackNavigator<Screens>();
+const Side = createDrawerNavigator<Screens>();
 const Home = createNativeStackNavigator<Screens>();
 
 const theme = { ...DarkTheme, colors: { ...DarkTheme.colors, background: color.background, card: color.background, text: color.foreground, border: color.border, primary: color.primary } };
@@ -42,23 +45,30 @@ const theme = { ...DarkTheme, colors: { ...DarkTheme.colors, background: color.b
 /** A signed-in Mac: its sessions, a session's thread and a new chat. */
 /** `open`: a screen to start on (simulator screenshots only). */
 export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: { name: string; paired: Paired; onConnect: (mac: Mac) => void; onForget: (mac: Mac) => void; onAdd: () => void; open?: "thread" | "start" }) {
-  const [onList, setOnList] = useState(true);
-  const [drawer, setDrawer] = useState(false);
+  const { width } = useWindowDimensions();
   // What the list shows, its large heading: one computer's name, or All computers once there are several [phone-polish D30, D31, D55].
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
   const names = namesOf(paired.macs);
   const named = pc !== "all" ? (names[pc] ?? name) : paired.macs.length > 1 ? `All computers` : (names[paired.macs[0]?.pk ?? ""] ?? name);
   return (
-    <NavigationContainer theme={theme} onStateChange={(state) => setOnList(!state || state.index === 0)}>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+    <NavigationContainer theme={theme}>
       <PrNavigation />
       <Stack.Navigator initialRouteName={open ?? "main"} screenOptions={{ headerShadowVisible: false, headerBackButtonDisplayMode: "minimal" }}>
         <Stack.Screen name="main" options={{ headerShown: false }}>
           {() => (
-    <Drawer open={drawer} edge={onList} onOpen={() => setDrawer(true)} onClose={() => setDrawer(false)} paired={paired} onConnect={onConnect} onForget={onForget} onAdd={onAdd}>
+    // Slides in beside the page, pushing it right, undimmed, as the hand-made one did [D30 D60].
+    <Side.Navigator
+      drawerContent={(props) => <Drawer {...props} paired={paired} onConnect={onConnect} onForget={onForget} onAdd={onAdd} />}
+      screenOptions={{ headerShown: false, drawerType: "slide", overlayColor: "transparent", drawerStyle: { width: drawerWidth(width), backgroundColor: color.card }, sceneStyle: { backgroundColor: color.card } }}
+    >
+      <Side.Screen name="page">
+        {() => (
+    <Pushed>
       <Home.Navigator screenOptions={{ headerShadowVisible: false, headerBackButtonDisplayMode: "minimal" }}>
         <Home.Screen
           name="sessions"
-          options={{
+          options={({ navigation }) => ({
             title: "Brigadier",
             // The app's mark and name centred, as Claude's and Codex's, what the list shows under them; the bar glass on
             // iOS 26 (transparent, the list scrolling under it).
@@ -66,8 +76,8 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
             headerTransparent: true,
             // The desktop's Sidebar button opens and shuts the drawer (which computers the list shows, and each one's
             // connection) [D134]; the list sets the bar's right (View and Settings).
-            unstable_headerLeftItems: () => [{ type: "button", label: "Your computers", icon: barIcon("Sidebar"), onPress: () => setDrawer((now) => !now) }],
-          }}
+            unstable_headerLeftItems: () => [{ type: "button", label: "Your computers", icon: barIcon("Sidebar"), onPress: () => navigation.dispatch(DrawerActions.toggleDrawer()) }],
+          })}
         >
           {({ navigation }) => (
             <Sessions
@@ -92,7 +102,10 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
           )}
         </Home.Screen>
       </Home.Navigator>
-    </Drawer>
+    </Pushed>
+        )}
+      </Side.Screen>
+    </Side.Navigator>
           )}
         </Stack.Screen>
         <Stack.Screen name="thread" initialParams={open === "thread" ? { id: "s1", title: "Fix the failing login test" } : undefined} options={({ route, navigation }) => ({
@@ -129,6 +142,7 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
         </Stack.Screen>
       </Stack.Navigator>
     </NavigationContainer>
+    </GestureHandlerRootView>
   );
 }
 
