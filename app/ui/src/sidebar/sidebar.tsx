@@ -244,22 +244,19 @@ export function AppSidebar({
       {/* The sessions and a page's nav share the one panel and crossfade: its column, width and edge stay [D225]. */}
       <div className="grid min-h-0 flex-1 grid-rows-1">
         <div inert={Boolean(nav)} className={cx("col-start-1 row-start-1 flex min-h-0 flex-col transition-opacity duration-200", Boolean(nav) && "opacity-0")}>
-          {/* The header under the titlebar row: the mark (Home) and the name, no chevron, then View and ⌘K's search [D22 D23 D24 D59 D226]. */}
+          {/* The header under the titlebar row: the mark (Home) and the name, no chevron, then ⌘K's search [D22 D23 D24 D59 D226]. */}
+          <NavHeader
+            start={<HomeMark />}
+            title="Brigadier"
+            actions={
+              <TooltipIconButton tooltip="Search" shortcut={keysOf("search")[0]} look="head" side="bottom" onClick={openSearch}>
+                <MagnifyingGlassSearch />
+              </TooltipIconButton>
+            }
+          />
+          {/* View sits on the Projects or Recents header, before its + [phone-polish D51]. */}
           <ViewMenu grouping={grouping} onGrouping={setGrouping} sort={sort} onSort={setSort} projects={projects} rows={shown ?? []} show={show}>
-            <NavHeader
-              start={<HomeMark />}
-              title="Brigadier"
-              actions={
-                <>
-                  <ViewTrigger projects={projects} show={show} />
-                  <TooltipIconButton tooltip="Search" shortcut={keysOf("search")[0]} look="head" side="bottom" onClick={openSearch}>
-                    <MagnifyingGlassSearch />
-                  </TooltipIconButton>
-                </>
-              }
-            />
-          </ViewMenu>
-          <div ref={list} className={LIST}>
+            <div ref={list} className={LIST}>
             {/* New chat, the first row [D25], never lit: Home isn't a place in the list. */}
             <NavList>
               <li>
@@ -303,13 +300,17 @@ export function AppSidebar({
                     open={isOpen("open")}
                     onOpenChange={(open) => setOpen("open", open)}
                     steadyEnd={!isOpen("open") && attentionOf(rest, active) && <SidebarMark mark="unread" label={SIDEBAR_WORDS.attention} />}
+                    steadyActions={!show.all}
                     actions={
-                      <Tooltip>
-                        <TooltipTrigger render={<RowAction header aria-label="New session" onClick={onNewSession} />}>
-                          <Plus />
-                        </TooltipTrigger>
-                        <TooltipContent side="bottom">New session</TooltipContent>
-                      </Tooltip>
+                      <>
+                        <ViewTrigger projects={projects} show={show} />
+                        <Tooltip>
+                          <TooltipTrigger render={<RowAction header aria-label="New session" onClick={onNewSession} />}>
+                            <Plus />
+                          </TooltipTrigger>
+                          <TooltipContent side="bottom">New session</TooltipContent>
+                        </Tooltip>
+                      </>
                     }
                   >
                     <NavList>
@@ -322,13 +323,17 @@ export function AppSidebar({
                     title={SIDEBAR_WORDS.projects}
                     open={isOpen("projects")}
                     onOpenChange={(open) => setOpen("projects", open)}
+                    steadyActions={!show.all}
                     actions={
-                      <Tooltip>
-                        <TooltipTrigger render={<RowAction header aria-label="Add project" onClick={() => openAddProject()} />}>
-                          <Plus />
-                        </TooltipTrigger>
-                        <TooltipContent side="bottom">Add project</TooltipContent>
-                      </Tooltip>
+                      <>
+                        <ViewTrigger projects={projects} show={show} />
+                        <Tooltip>
+                          <TooltipTrigger render={<RowAction header aria-label="Add project" onClick={() => openAddProject()} />}>
+                            <Plus />
+                          </TooltipTrigger>
+                          <TooltipContent side="bottom">Add project</TooltipContent>
+                        </Tooltip>
+                      </>
                     }
                   >
                     <NavList>
@@ -360,7 +365,8 @@ export function AppSidebar({
                 )}
               </>
             )}
-          </div>
+            </div>
+          </ViewMenu>
           {pinsSessions && <ArchivedSection rows={archived} projects={projects} active={active} offline={offline} onOpen={onOpen} />}
         </div>
         {!navGone && (

@@ -5,8 +5,10 @@ import { Checkbox } from "../components/checkbox";
 import { cx } from "../components/cx";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger, MenuRow } from "../components/menu";
-import { TooltipIconButton } from "../components/icon-button";
-import { ArrowDownUp, Bolt, Chat, Check, ChevronRight, Comment, Eye, Folder, ListBullets, ListFilter, Plus, Sidebar } from "../icons";
+import { RowAction } from "../components/row-action";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
+import { ArrowDownUp, Bolt, Chat, Check, ChevronRight, Comment, Eye, Folder, ListBullets, Plus, Sidebar } from "../icons";
+import { SettingsSlider } from "../icons/sidebar";
 import { openAddProject } from "../projects/store";
 import { ProjectBadge } from "./row";
 import { useStored } from "./sidebar";
@@ -63,15 +65,18 @@ function ShowRow({ name, checked, onChange, mark, count }: { name: string; check
   );
 }
 
-/** The View button, Lucide's list-filter as Codex draws it [D289], in the sidebar's header before Search [D23]; before it, how many projects show while anything is left out. */
+/** The View button, on the Projects or Recents header as that row's + [phone-polish D51]; before it, how many projects show while anything is left out. */
 export function ViewTrigger({ projects, show }: { projects: Project[]; show: ShowFilter }) {
   const shown = projects.length - show.hiddenProjects.size;
   return (
     <>
       {!show.all && <span className="me-1 text-xs whitespace-nowrap text-marker-foreground">{shown === 1 ? "1 project" : `${shown} projects`}</span>}
-      <PopoverTrigger render={<TooltipIconButton tooltip="View" look="head" side="bottom" data-filtered={!show.all || undefined} className="data-filtered:bg-fill data-filtered:text-foreground" />}>
-        <ListFilter />
-      </PopoverTrigger>
+      <Tooltip>
+        <TooltipTrigger render={<PopoverTrigger render={<RowAction header aria-label="View" data-filtered={!show.all || undefined} className="data-filtered:bg-fill data-filtered:text-foreground" />} />}>
+          <SettingsSlider />
+        </TooltipTrigger>
+        <TooltipContent side="bottom">View</TooltipContent>
+      </Tooltip>
     </>
   );
 }
