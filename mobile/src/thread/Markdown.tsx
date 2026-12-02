@@ -18,7 +18,7 @@ import { Draft, MessageCard, MessageFrame, WritingCard } from "./ReplyCards";
 import { ViewImage } from "./view-image";
 const IMAGE = /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?|svg)$/i;
 /** The text a block's words take, whether they sit on the user's bubble, and where a fence still being written ends (-1: none). */
-const Look = createContext<{ base: TextStyle; bubble: boolean; openEnd: number; keep: string }>({ base: {}, bubble: false, openEnd: -1, keep: "" });
+const Look = createContext<{ base: TextStyle; bubble: boolean; openEnd: number; keep: string; onLink?: (url: string) => void }>({ base: {}, bubble: false, openEnd: -1, keep: "" });
 /** How deep a list is (a child bullet list draws circles) and the marker of the item being drawn. */
 const Depth = createContext(0);
 const Marker = createContext("");
@@ -44,6 +44,7 @@ function Code({ text }: { text: string }) {
 /** A link that opens in Brigadier's browser (src/browser/links.ts), mail in Mail; an image's path shows it; a `#section` or any other path can't open on the phone, so it reads as text. */
 function Link({ url, children }: { url: string; children: ReactNode }) {
   const view = useContext(ViewImage);
+  const { onLink } = useContext(Look);
   const web = /^(https?:|mailto:)/i.test(url);
   const path = web ? "" : pathOf(url);
   if (view && IMAGE.test(path)) {
@@ -56,7 +57,7 @@ function Link({ url, children }: { url: string; children: ReactNode }) {
   if (url.startsWith("#")) return <Text style={st.link}>{children}</Text>;
   if (!web) return <Text style={st.inlineCode}>{children}</Text>;
   return (
-    <Text style={st.link} accessibilityRole="link" accessibilityHint={url} onPress={() => openLink(url)} onLongPress={() => holdLink(url)}>
+    <Text style={st.link} accessibilityRole="link" accessibilityHint={url} onPress={() => (onLink ? onLink(url) : openLink(url))} onLongPress={() => holdLink(url)}>
       {children}
     </Text>
   );
@@ -336,14 +337,15 @@ const collapse = () => (tree: Node) => {
 const keepUrl = (url: string) => url;
 
 /** Markdown drawn in `style`'s text: an answer's, or (with `bubble`) the user's bubble's; `keep` keys its cards' folds. */
-export function Markdown({ text, keep, style, bubble = false, streaming = false }: { text: string; keep: string; style?: TextStyle; bubble?: boolean; streaming?: boolean }) {
+/** `onLink`: where a web link opens, outside a thread (a PR's description); else Brigadier's browser over the thread. */
+export function Markdown({ text, keep, style, bubble = false, streaming = false, onLink }: { text: string; keep: string; style?: TextStyle; bubble?: boolean; streaming?: boolean; onLink?: (url: string) => void }) {
   const base: TextStyle = StyleSheet.flatten([st.text, style]) ?? st.text;
   const source = nestUnderItems(text);
   // As the desktop's openFence, less a quote's next `>`: only a reply still streaming has a fence still open.
   const codeAt = fenceWalk();
   const openEnd = streaming && source.trimEnd().split("\n").map(codeAt).at(-1) !== null ? source.replace(/[\s>]+$/, "").length : -1;
   return (
-    <Look.Provider value={{ base, bubble, openEnd, keep }}>
+    <Look.Provider value={{ base, bubble, openEnd, keep, onLink }}>
       <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks, remarkRefs]} rehypePlugins={[callouts, collapse, box]} components={components} allowedElements={allowed} unwrapDisallowed urlTransform={keepUrl}>
         {source}
       </ReactMarkdown>
