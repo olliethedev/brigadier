@@ -2,7 +2,7 @@
 // [D384, D481]: Rust's preview first, then the chat back to just before the message, its files kept or the agent's changes undone, and the
 // message back in the composer; after an undo, Redo file changes puts them back.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { SymbolView } from "expo-symbols";
+import { Check } from "../../../app/ui/src/icons";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Draft } from "../../../app/shared/draft";
 import { REWIND_CANT } from "../../../app/shared/words";
@@ -147,7 +147,7 @@ function Choice({ on, label, onPress, children }: { on: boolean; label: string; 
         <Text style={st.lineText}>{label}</Text>
         {children}
       </View>
-      <View style={styles.check}>{on ? <SymbolView name="checkmark" size={17} weight="semibold" tintColor={color.link} /> : null}</View>
+      <View style={styles.check}>{on ? <Check width={17} height={17} color={color.link} /> : null}</View>
     </Pressable>
   );
 }

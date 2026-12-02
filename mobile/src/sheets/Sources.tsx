@@ -4,6 +4,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { Linking, Text, View } from "react-native";
 import { shownLink, sourcesOf } from "../../../app/shared/session/sources";
 import { thread } from "../mac/mac";
+import { Link, Mcp, ToolsSkills } from "../../../app/ui/src/icons";
 import { group, icon } from "./group";
 import { Line, Sheet, st } from "./Sheet";
 
@@ -14,11 +15,11 @@ export function Sources({ id, onClose }: { id: string; onClose: () => void }) {
     <Sheet title="Sources" description={sources.length === 0 ? "Nothing yet: links the agent reads and plugins it calls show here." : undefined} onClose={onClose}>
       {sources.length > 0 && <View style={group.card}>{sources.map((source) =>
         source.kind === "link" ? (
-          <Line key={source.url} icon={icon("link")} label={source.url} onPress={() => void Linking.openURL(source.url)}>
+          <Line key={source.url} icon={icon(Link)} label={source.url} onPress={() => void Linking.openURL(source.url)}>
             <Text style={st.lineText} numberOfLines={1}>{shownLink(source.url)}</Text>
           </Line>
         ) : (
-          <Line key={source.name} icon={icon(source.kind === "server" ? "server.rack" : "puzzlepiece.extension")}>
+          <Line key={source.name} icon={icon(source.kind === "server" ? Mcp : ToolsSkills)}>
             <Text style={st.lineText} numberOfLines={1}>{source.name}</Text>
           </Line>
         ),

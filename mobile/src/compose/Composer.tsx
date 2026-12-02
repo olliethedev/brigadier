@@ -25,22 +25,20 @@ import { NightReady, OvernightPill, OvernightStrip, StartNight, useNight } from 
 import { backgroundArgs, refusal, type Signing } from "../powers/powers";
 import { isEscaped, shellLine } from "../../../app/shared/shell";
 import { composerSample } from "../mac/sample";
-import { ArrowUp, PlayTriangle, Plus, Stop } from "../../../app/ui/src/icons";
+import { ArrowUp, PlayTriangle, Stop } from "../../../app/ui/src/icons";
 import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { Shimmer } from "./motion";
-import { SymbolView } from "expo-symbols";
 import * as Haptics from "expo-haptics";
 import { Glass } from "../Glass";
 import { type Command, Commands, Mentions, NEW_SESSION, OVERNIGHT, PlusMenu, useCommands } from "./Menus";
 import { ModelPill } from "./Model";
 import { Pill, PillDivider } from "./Pill";
 import { QueueCard } from "./Queue";
-import { ChipTile, type ComposerRow, Field, Link, type Named, named, NightSky, OnItsWay, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useLatest, Viewer } from "./parts";
+import { ChipTile, MicButton, type ComposerRow, Field, Link, type Named, named, NightSky, OnItsWay, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useLatest, Viewer } from "./parts";
 import { sendActions } from "./send";
 import { type Attachment, chipInto, forMac, type Picked, withWords, wordsInto } from "./state";
 import { sheet } from "../sheets/open";
-import { isMac } from "../pair/pair";
-import { macWord } from "../../../app/shared/files";
+import { warmHome } from "../sheets/Files";
 
 export function Composer({ id }: { id: string }) {
   const mac = forMac();
@@ -336,7 +334,7 @@ export function Composer({ id }: { id: string }) {
   const verb = running && !blank ? (follow === "steer" ? W.steer : W.queue) : W.send;
   // Why Send waits, in the desktop's words: offline it says so, as it does.
   const held = connected ? undefined : W.reconnecting;
-  const gone = toGone ? `${to.name} is no longer on your ${macWord(isMac())}` : undefined;
+  const gone = toGone ? `${to.name} is no longer on your computer` : undefined;
   const blocked = held ?? waits ?? gone ?? (toSending ? sendTo(toWorker?.name ?? "the worker") : undefined);
   const runs = state === "send" && shell;
   const tip = state === "stop" ? W.stop : state === "resume" ? W.resume : (blocked ?? (runs ? (running || commands ? W.runAfter : W.runNow) : toWorker ? sendTo(toWorker.name) : verb));
@@ -378,6 +376,37 @@ export function Composer({ id }: { id: string }) {
   // The night's look, but not on a command [D316].
   const look = shell ? st.shell : night.now ? st.night : null;
   const shownError = useLatest([powerError, night.error, items.length === 0 ? error : null]);
+  // Idle, as the Claude app's: one glass row, + · the field · mic · Send; focused or holding anything, the card opens to tiles, the field, then its footer [D45].
+  const [focused, setFocused] = useState(false);
+  const compact = !focused && !words && files.tiles.length === 0 && panel.length === 0 && !toWorker && !shownError && !row?.optimizing;
+  const plus = (
+    <PlusMenu
+      listed={listed}
+      chats={chats}
+      onOpen={() => (setMenu(null), setOpened((times) => times + 1), warmHome())}
+      onPhotos={photos}
+      onFiles={documents}
+      onMac={() => sheet.set({ id, kind: "files", mac: "~" })}
+      onCommand={(command) => pickCommand(command, insert)}
+      onChat={(chat) => insert({ kind: "mention", id: chat.id, type: "chat", label: chat.label })}
+    />
+  );
+  const mic = <MicButton />;
+  const send = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={tip}
+      accessibilityHint={steers ? (follow === "steer" ? "Hold to queue it" : "Hold to steer it into the running turn") : undefined}
+      accessibilityState={{ disabled: off }}
+      disabled={off}
+      onPress={press}
+      onLongPress={hold}
+      hitSlop={(touch - 36) / 2}
+      style={({ pressed }) => [runs ? st.run : st.send, off ? { opacity: opacity.disabled } : pressed && { opacity: 0.8 }]}
+    >
+      {state === "stop" ? <Stop width={14} height={14} color={color.primaryFg} /> : state === "resume" ? <PlayTriangle width={14} height={14} color={color.primaryFg} /> : runs ? <Text style={st.runText}>{W.run}</Text> : <ArrowUp width={17} height={17} color={color.primaryFg} />}
+    </Pressable>
+  );
   const placeholder = shell ? W.shellPlaceholder : toWorker ? messageTo(toWorker.name) : (nightPlaceholder(night.now, busy, asked) ?? W.placeholder);
   return (
     <View>
@@ -411,7 +440,7 @@ export function Composer({ id }: { id: string }) {
         ) : rail.length > 0 ? (
           <Glass style={st.rail}>{rail.map((item, at) => <View key={at} style={at > 0 && st.ruled}>{item}</View>)}</Glass>
         ) : null}
-        <Glass style={[st.card, look]}>
+        <Glass style={[st.card, compact && st.cardLine, look]}>
           {look === st.night ? <NightSky /> : null}
           {files.tiles.length > 0 ? (
             <View style={st.tiles}>
@@ -423,54 +452,43 @@ export function Composer({ id }: { id: string }) {
           ) : null}
           {/* The chips' own row after the files', as the desktop's session/composer.tsx tiles. */}
           {panel.length > 0 ? <View style={st.tiles}>{panel.map((chip) => <ChipTile key={chip.id} chip={chip} onRemove={() => waitingChips.drop(id, [chip.id])} />)}</View> : null}
-          <Field words={words} chips={named$.current} shell={shell} placeholder={placeholder} night={night.now !== null} onChange={typed} onCursor={lookAt} />
-          <View style={st.footer}>
-            {shell ? (
-              <Text style={st.shellWords} numberOfLines={1}>{W.shell}</Text>
-            ) : (
-              <>
-                <PlusMenu
-                  listed={listed}
-                  chats={chats}
-                  onOpen={() => (setMenu(null), setOpened((times) => times + 1))}
-                  onPhotos={photos}
-                  onFiles={documents}
-                  onMac={() => sheet.set({ id, kind: "files", mac: "~" })}
-                  onCommand={(command) => pickCommand(command, insert)}
-                  onChat={(chat) => insert({ kind: "mention", id: chat.id, type: "chat", label: chat.label })}
-                />
-                {!worker ? <LevelPill id={id} row={row} connected={connected} /> : null}
-                {!worker ? <OvernightPill night={night} connected={connected} /> : null}
-                {toWorker ? (
-                  <>
-                    <PillDivider />
-                    <Pill label={`To ${toWorker.name}: send to this session instead`} selected disabled={toSending} onPress={() => setTo(null)} style={{ maxWidth: 192 }}>
-                      <WorkerGlyph id={toWorker.id} />
-                      <Text style={st.pillText} numberOfLines={1}>To {toWorker.name}</Text>
-                    </Pill>
-                  </>
-                ) : null}
-              </>
-            )}
-            {/* The end's parts wrap under the tools as one, short of room. */}
-            <View style={st.end}>
-              {row?.optimizing ? <Shimmer style={st.status}>{COMPACTION.running}</Shimmer> : shownError ? <Text style={[st.status, { color: color.destructive }]} numberOfLines={2}>{shownError}</Text> : null}
-              {!shell ? <ModelPill id={id} row={row} connected={connected} open={composerSample === "composer-model"} /> : null}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={tip}
-                accessibilityHint={steers ? (follow === "steer" ? "Hold to queue it" : "Hold to steer it into the running turn") : undefined}
-                accessibilityState={{ disabled: off }}
-                disabled={off}
-                onPress={press}
-                onLongPress={hold}
-                hitSlop={(touch - spacing.controlSm) / 2}
-                style={({ pressed }) => [runs ? st.run : st.send, off ? { opacity: opacity.disabled } : pressed && { opacity: 0.8 }]}
-              >
-                {state === "stop" ? <SymbolView name="stop.fill" size={14} tintColor={color.primaryFg} /> : state === "resume" ? <SymbolView name="play.fill" size={14} tintColor={color.primaryFg} /> : runs ? <Text style={st.runText}>{W.run}</Text> : <SymbolView name="arrow.up" size={17} weight="bold" tintColor={color.primaryFg} />}
-              </Pressable>
+          {/* The field keeps its place in the tree either way, so opening the card never takes its focus. */}
+          <View style={compact ? st.line : undefined}>
+            {compact ? plus : null}
+            <View style={compact ? st.grow : undefined}>
+              <Field words={words} chips={named$.current} shell={shell} placeholder={placeholder} night={night.now !== null} compact={compact} onChange={typed} onCursor={lookAt} onFocus={setFocused} />
             </View>
+            {compact ? <>{mic}{send}</> : null}
           </View>
+          {compact ? null : (
+            <View style={st.footer}>
+              {shell ? (
+                <Text style={st.shellWords} numberOfLines={1}>{W.shell}</Text>
+              ) : (
+                <>
+                  {plus}
+                  <ModelPill id={id} row={row} connected={connected} open={composerSample === "composer-model"} />
+                  {!worker ? <LevelPill id={id} row={row} connected={connected} /> : null}
+                  {!worker ? <OvernightPill on={night.now !== null} onToggle={() => night.ask(night.now ? "off" : "on")} connected={connected} /> : null}
+                  {toWorker ? (
+                    <>
+                      <PillDivider />
+                      <Pill label={`To ${toWorker.name}: send to this session instead`} selected disabled={toSending} onPress={() => setTo(null)} style={{ maxWidth: 192 }}>
+                        <WorkerGlyph id={toWorker.id} />
+                        <Text style={st.pillText} numberOfLines={1}>To {toWorker.name}</Text>
+                      </Pill>
+                    </>
+                  ) : null}
+                </>
+              )}
+              {/* The end's parts wrap under the tools as one, short of room. */}
+              <View style={st.end}>
+                {row?.optimizing ? <Shimmer style={st.status}>{COMPACTION.running}</Shimmer> : shownError ? <Text style={[st.status, { color: color.destructive }]} numberOfLines={2}>{shownError}</Text> : null}
+                {mic}
+                {send}
+              </View>
+            </View>
+          )}
         </Glass>
         {/* Why Send waits: the desktop's tip for it, which a phone can't hover. */}
         {(held ?? waits ?? gone) && (!blank || held || gone) ? <Text style={st.waits}>{held ?? waits ?? gone}</Text> : null}

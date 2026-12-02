@@ -7,12 +7,12 @@
 // its path, a file attached from there, a folder started in or added as a project; each of those signed with no prompt
 // over its path as the Mac resolved it (crates/daemon/src/remote/paths.rs).
 import { useNavigation } from "@react-navigation/native";
-import { SymbolView } from "expo-symbols";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { baseName, buildTree, dirName, type FileList, FILES_WORDS, folderIn, thisMac } from "../../../app/shared/files";
+import { baseName, buildTree, dirName, type FileList, FILES_WORDS, folderIn } from "../../../app/shared/files";
 import { newProjectId } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
+import { Chat, ChevronLeft, ComposeEditSquare, Desktop, DotsHorizontal, Folder, FolderPlus, Paperclip } from "../../../app/ui/src/icons";
 import { FileIcon } from "../../../app/ui/src/icons/file-types";
 import { signed } from "../act/act";
 import { canned, chipInto, forMac, newId } from "../compose/state";
@@ -23,7 +23,6 @@ import { color, opacity, radius, space, spacing, text } from "../theme";
 import { FileBody } from "./Changes";
 import { chevron, group, icon } from "./group";
 import { Line, MenuItem, MenuSheet, Sheet, st as sheet } from "./Sheet";
-import { isMac } from "../pair/pair";
 
 /** Waits this long after typing before the search is asked, as Notes' does. */
 const SEARCH_AFTER_MS = 120;
@@ -36,10 +35,10 @@ export function Files({ id, file: first, mac: folder, onClose }: { id: string; f
   // The Mac folder shown (`~` to start), or none: the project's.
   const [mac, setMac] = useState<string | null>(folder ?? null);
   return (
-    <Sheet title={file ? baseName(file) : mac !== null ? thisMac(isMac()) : "Files"} description={file ?? (mac === null ? at || undefined : undefined)} onClose={onClose}>
+    <Sheet title={file ? baseName(file) : mac !== null ? "This computer" : "Files"} description={file ?? (mac === null ? at || undefined : undefined)} onClose={onClose}>
       <View style={st.tab}>
         {mac !== null ? (
-          <MacFiles id={id} path={mac} onPath={setMac} onBack={() => setMac(null)} onDone={onClose} />
+          <MacFiles id={id} path={mac} onPath={setMac} onBack={folder === undefined ? () => setMac(null) : undefined} onDone={onClose} />
         ) : file ? (
           <>
             <Back title={at || "All files"} onPress={() => setFile(null)} />
@@ -57,7 +56,7 @@ export function Files({ id, file: first, mac: folder, onClose }: { id: string; f
 export function Back({ title, onPress }: { title: string; onPress: () => void }) {
   return (
     <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [group.back, pressed && { opacity: opacity.dialogClose }]}>
-      <SymbolView name="chevron.left" size={17} weight="semibold" tintColor={color.link} />
+      <ChevronLeft width={17} height={17} color={color.link} />
       <Text style={group.backText} numberOfLines={1}>{title}</Text>
     </Pressable>
   );
@@ -66,7 +65,7 @@ export function Back({ title, onPress }: { title: string; onPress: () => void })
 /** A folder's row: its name and a chevron; `onPress` none for one that can't open. */
 export function FolderRow({ name, onPress }: { name: string; onPress?: () => void }) {
   return (
-    <Line icon={icon("folder", color.link)} end={onPress ? chevron : undefined} onPress={onPress} label={name}>
+    <Line icon={icon(Folder, color.link)} end={onPress ? chevron : undefined} onPress={onPress} label={name}>
       <Text style={sheet.lineText} numberOfLines={1}>{name}</Text>
     </Line>
   );
@@ -116,8 +115,8 @@ function ProjectFiles({ id, at, onAt, onOpen, onMac }: { id: string; at: string;
             <Back title={dirName(at) || "All files"} onPress={() => onAt(dirName(at))} />
           ) : (
             <View style={group.card}>
-              <Line icon={icon("desktopcomputer")} end={chevron} onPress={onMac} label={thisMac(isMac())}>
-                <Text style={sheet.lineText}>{thisMac(isMac())}</Text>
+              <Line icon={icon(Desktop)} end={chevron} onPress={onMac} label="This computer">
+                <Text style={sheet.lineText}>This computer</Text>
               </Line>
             </View>
           )}
@@ -136,13 +135,24 @@ function ProjectFiles({ id, at, onAt, onOpen, onMac }: { id: string; at: string;
   );
 }
 
+/** Home's listing, asked as + is touched so This computer opens with its rows, not empty while the computer answers [phone-polish D65]. */
+const browseHome = () => ask({ op: "browse", path: "~" }).catch(() => ({ ok: false as const, error: "closed" }));
+let warm: { at: number; reply: ReturnType<typeof browseHome> } | null = null;
+const WARM_MS = 30_000;
+export function warmHome() {
+  if (warm && Date.now() - warm.at < WARM_MS) return;
+  const at = Date.now();
+  const reply = browseHome();
+  warm = { at, reply };
+}
+
 /** A Mac folder's entry as `browse` gives it: `path`, its own resolved form (a link's, where it leads). */
 type Entry = { name: string; folder: boolean; path: string };
 type Browsed = { path: string; up: string | null; entries: Entry[]; truncated: boolean };
 const ICON = "size-icon-md text-muted-foreground";
 
 /** This Mac's folder `path` (`~`: home), its folders opening in its place; a file's tap and a folder's ⋯ say what to do with it. */
-function MacFiles({ id, path, onPath, onBack, onDone }: { id: string; path: string; onPath: (path: string) => void; onBack: () => void; onDone: () => void }) {
+function MacFiles({ id, path, onPath, onBack, onDone }: { id: string; path: string; onPath: (path: string) => void; /** None: opened here (the composer's This computer), so the top has no way back. */ onBack?: () => void; onDone: () => void }) {
   const { files } = forMac();
   const navigation = useNavigation<{ popToTop: () => void; navigate: (screen: "start", params: { folder: string; name: string }) => void }>();
   // Signed in again: a read that failed meanwhile is asked again.
@@ -155,8 +165,13 @@ function MacFiles({ id, path, onPath, onBack, onDone }: { id: string; path: stri
     let live = true;
     setRead(null);
     // A sample screen's canned folder, else the Mac's.
-    const asked = canned.reply?.(["browse", path]) ?? ask({ op: "browse", path }).catch(() => ({ ok: false, error: "closed" }));
-    void Promise.resolve(asked).then((reply) => live && setRead(reply.ok ? (reply as Browsed) : { error: refusal(reply) }));
+    // Taken once: a later open, or one signed in again, asks afresh.
+    const kept = path === "~" && warm && Date.now() - warm.at < WARM_MS ? warm.reply : null;
+    if (kept) warm = null;
+    const asked = canned.reply?.(["browse", path]) ?? kept ?? ask({ op: "browse", path }).catch(() => ({ ok: false, error: "closed" }));
+    void Promise.resolve(asked).then((reply) => {
+      if (live) setRead(reply.ok ? (reply as Browsed) : { error: refusal(reply) });
+    });
     return () => void (live = false);
   }, [path, ready]);
   const pick = (then: () => void) => setNext(() => then);
@@ -187,14 +202,14 @@ function MacFiles({ id, path, onPath, onBack, onDone }: { id: string; path: stri
   if ("error" in read) {
     return (
       <>
-        <Back title="Files" onPress={onBack} />
+        {onBack ? <Back title="Files" onPress={onBack} /> : null}
         <Text accessibilityRole="alert" style={sheet.error}>{read.error}</Text>
       </>
     );
   }
   return (
     <>
-      <Back title={read.up ? baseName(read.up) || "/" : "Files"} onPress={read.up ? () => onPath(read.up!) : onBack} />
+      {read.up ? <Back title={baseName(read.up) || "/"} onPress={() => onPath(read.up!)} /> : onBack ? <Back title="Files" onPress={onBack} /> : null}
       <Text selectable style={group.heading}>{read.path}</Text>
       {error ? <Text accessibilityRole="alert" style={sheet.error}>{error}</Text> : null}
       {read.entries.length === 0 ? <Text style={group.empty}>{FILES_WORDS.none}</Text> : null}
@@ -202,12 +217,12 @@ function MacFiles({ id, path, onPath, onBack, onDone }: { id: string; path: stri
         entry.folder ? (
           <Line
             key={entry.path}
-            icon={icon("folder", color.link)}
+            icon={icon(Folder, color.link)}
             onPress={() => onPath(entry.path)}
             label={entry.name}
             end={
               <Pressable accessibilityRole="button" accessibilityLabel="More" onPress={() => (setNext(null), setMenu(entry))} hitSlop={space(2)} style={({ pressed }) => [st.more, pressed && { backgroundColor: color.fill }]}>
-                {icon("ellipsis")}
+                {icon(DotsHorizontal)}
               </Pressable>
             }
           >
@@ -221,14 +236,14 @@ function MacFiles({ id, path, onPath, onBack, onDone }: { id: string; path: stri
       {menu ? (
         // A pick acts once the menu has gone: iOS shows one at a time.
         <MenuSheet visible={next === null} onClose={() => setMenu(null)} onDismiss={() => (next?.(), setMenu(null))}>
-          <MenuItem icon={icon("text.bubble")} title="Add to message" onPress={() => pick(() => mention(menu))} />
+          <MenuItem icon={icon(Chat)} title="Add to message" onPress={() => pick(() => mention(menu))} />
           {menu.folder ? (
             <>
-              <MenuItem icon={icon("square.and.pencil")} title="New chat here" onPress={() => pick(() => newChat(menu))} />
-              <MenuItem icon={icon("folder.badge.plus")} title="Add as project" onPress={() => pick(() => addProject(menu))} />
+              <MenuItem icon={icon(ComposeEditSquare)} title="New chat here" onPress={() => pick(() => newChat(menu))} />
+              <MenuItem icon={icon(FolderPlus)} title="Add as project" onPress={() => pick(() => addProject(menu))} />
             </>
           ) : (
-            <MenuItem icon={icon("paperclip")} title="Attach to message" onPress={() => pick(() => attach(menu))} />
+            <MenuItem icon={icon(Paperclip)} title="Attach to message" onPress={() => pick(() => attach(menu))} />
           )}
         </MenuSheet>
       ) : null}

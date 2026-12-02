@@ -9,14 +9,15 @@ import type { Item, Progress } from "../../../../app/shared/thread";
 import { COMPACTION, FAILED_CAUSE, lineWords, NOTICE_WORDS, switchWords, TURN_FAILED } from "../../../../app/shared/words";
 import { lists, thread } from "../../mac/mac";
 import { color, space } from "../../theme";
-import { Divider, ErrorState, Glyph, s, type Sf, SfIcon } from "./parts";
+import { ArrowRotateCw, ExclamationMarkCircle, Info, PauseCircle, Plug, ShieldExclamation, Sparkle, Stop, TextShorterConcise, Warning } from "../../../../app/ui/src/icons";
+import { Divider, ErrorState, Glyph, type IconType, RowIcon, s } from "./parts";
 
 /** Something the app or agent wants seen after its icon, the desktop's NoticeRow; an error in red, announced as it comes [D120]. */
 function NoticeRow({ level, text }: { level: "info" | "warning" | "error"; text: string }) {
   const error = level === "error";
   return (
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space(2) }} accessibilityRole={error ? "alert" : undefined}>
-      <Glyph>{error ? <SfIcon name="exclamationmark.circle" tint={color.destructive} /> : level === "warning" ? <SfIcon name="exclamationmark.triangle" tint={color.warning} /> : <SfIcon name="info.circle" />}</Glyph>
+      <Glyph>{error ? <RowIcon icon={ExclamationMarkCircle} tint={color.destructive} /> : level === "warning" ? <RowIcon icon={Warning} tint={color.warning} /> : <RowIcon icon={Info} />}</Glyph>
       <Text style={[s.row, s.shrink, error && { color: color.destructive }]}>{text}</Text>
     </View>
   );
@@ -27,36 +28,36 @@ export function NoticeItem({ item }: { item: Extract<Item, { kind: "notice" }> }
   if (!("reason" in item)) return <NoticeRow level={item.level} text={item.text} />;
   switch (item.reason) {
     case "blocked":
-      return <Divider icon="exclamationmark.shield" tip={item.text || undefined} inline>{NOTICE_WORDS.blocked}</Divider>;
+      return <Divider icon={ShieldExclamation} tip={item.text || undefined} inline>{NOTICE_WORDS.blocked}</Divider>;
     case "failed":
       // Brigadier carried it on once the network was back: a quiet line, the error's words its tip [D339].
-      if (item.resumed) return <Divider icon="arrow.clockwise" tip={item.text || undefined}>{NOTICE_WORDS.resumed}</Divider>;
+      if (item.resumed) return <Divider icon={ArrowRotateCw} tip={item.text || undefined}>{NOTICE_WORDS.resumed}</Divider>;
       return <ErrorState summary={item.cause ? FAILED_CAUSE[item.cause] : TURN_FAILED[item.why]} details={item.text} />;
     case "untrusted":
       return <NoticeRow level="info" text={NOTICE_WORDS.untrusted} />;
     case "sign-in":
       // A library server's is a quiet line; an agent's is an error.
-      return item.plugin ? <Divider icon="powerplug">{item.text}</Divider> : <NoticeRow level="error" text={item.text} />;
+      return item.plugin ? <Divider icon={Plug}>{item.text}</Divider> : <NoticeRow level="error" text={item.text} />;
   }
 }
 
 /** The agent shortening its context, as a divider across the column; one not yet started reads as under way (D186). */
 export function Compaction({ progress: reported = "done" }: { progress?: Progress }) {
   const progress = reported === "pending" ? "running" : reported;
-  return <Divider icon="arrow.down.right.and.arrow.up.left" iconGap={space(3)} live={progress === "running"}>{COMPACTION[progress]}</Divider>;
+  return <Divider icon={TextShorterConcise} iconGap={space(3)} live={progress === "running"}>{COMPACTION[progress]}</Divider>;
 }
 
 type LineItem = Extract<Item, { kind: "line" }>;
 
-const ICONS: Record<LineItem["reason"], Sf> = {
-  "limit-reset": "arrow.clockwise",
-  model: "sparkle",
-  stopped: "stop.circle",
-  paused: "pause.circle",
-  interrupted: "stop.circle",
-  "review-ended": "exclamationmark.shield",
-  stalled: "stop.circle",
-  retried: "arrow.clockwise",
+const ICONS: Record<LineItem["reason"], IconType> = {
+  "limit-reset": ArrowRotateCw,
+  model: Sparkle,
+  stopped: Stop,
+  paused: PauseCircle,
+  interrupted: Stop,
+  "review-ended": ShieldExclamation,
+  stalled: Stop,
+  retried: ArrowRotateCw,
 };
 
 const rowsNow = () => lists.get().rows;
@@ -86,7 +87,7 @@ export function SwitchRow({ item: change }: { item: Switch }) {
   const from = change.from || change.backend || (change.reason === "unresumable" ? "The agent" : "this account");
   const { status, words = "", tip } = switchWords(change, change.state, from, carries);
   const after = live && open ? <SwitchPast id={open} change={change} /> : undefined;
-  if (status !== undefined) return <Divider icon="exclamationmark.triangle" iconGap={space(1.5)} tip={tip || undefined} after={after}>{words ? `${status} ${words}` : status}</Divider>;
+  if (status !== undefined) return <Divider icon={Warning} iconGap={space(1.5)} tip={tip || undefined} after={after}>{words ? `${status} ${words}` : status}</Divider>;
   return <Divider tip={tip || undefined} live={change.state === "switching"} after={after}>{words}</Divider>;
 }
 

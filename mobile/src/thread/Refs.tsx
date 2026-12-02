@@ -9,7 +9,7 @@ import { createContext, type ReactNode, useContext, useEffect, useState, useSync
 import { Linking, Text } from "react-native";
 import { LINE, refPaths } from "../../../app/shared/markdown";
 import { SIDEBAR_WORDS } from "../../../app/shared/words";
-import { PR_LOOK } from "../../../app/ui/src/icons";
+import { Chat, File, Folder, PR_LOOK } from "../../../app/ui/src/icons";
 import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { CommandIcon } from "../compose/KindIcons";
 import { COMMAND_TONES } from "../compose/KindIcons";
@@ -19,7 +19,7 @@ import { ask } from "../link";
 import { lists, openThread, thread } from "../mac/mac";
 import { sheet } from "../sheets/open";
 import { color, colorOf } from "../theme";
-import { SfIcon } from "./rows/parts";
+import { RowIcon } from "./rows/parts";
 import { ViewImage } from "./view-image";
 
 /** A `paths` hit as the phone gets it: no Mac path but an outside one's, which only power (e) lets it see (D81). */
@@ -61,7 +61,7 @@ export function AnswerRefs({ text, done, children }: { text: string; done: boole
 /** A file the answer names: the desktop's blue link with a file icon [D113]. */
 const FileRef = ({ word, open }: { word: ReactNode; open?: () => void }) => (
   <Text style={{ color: color.chatLink }} accessibilityRole={open ? "link" : undefined} onPress={open}>
-    <SfIcon name="doc" tint={color.chatLink} />
+    <RowIcon icon={File} tint={color.chatLink} />
     {word}
   </Text>
 );
@@ -73,7 +73,7 @@ export function RefWord({ word, label, plain }: { word: string; label?: ReactNod
   const listed = useSyncExternalStore(listedOf.subscribe, () => (owner ? listedOf.get().get(owner) : undefined));
   const found = useContext(Found);
   const view = useContext(ViewImage);
-  const navigation = useNavigation<{ setParams: (params: { id: string; title: string }) => void }>();
+  const navigation = useNavigation<{ push: (screen: "thread", params: { id: string; title: string }) => void }>();
   if (!owner) return plain;
   if (/^#\d+$/.test(word)) {
     // A folder chat's bare number names no repository.
@@ -82,11 +82,11 @@ export function RefWord({ word, label, plain }: { word: string; label?: ReactNod
     const hits = folder ? [] : (row?.prs?.prs.filter((pr) => pr.number === Number(word.slice(1))) ?? []);
     const pr = hits.length === 1 ? hits[0]! : null;
     if (!pr) return plain;
-    const { tint } = PR_LOOK[pr.state === "open" && pr.draft ? "draft" : pr.state];
+    const { Icon, tint } = PR_LOOK[pr.state === "open" && pr.draft ? "draft" : pr.state];
     const url = pr.url;
     return (
       <Text style={{ color: color.link }} accessibilityRole="link" accessibilityHint={pr.title} onPress={url ? () => void Linking.openURL(url) : undefined}>
-        <SfIcon name="arrow.triangle.pull" tint={colorOf(tint.replace("text-", ""))} />#{pr.number}
+        <RowIcon icon={Icon} tint={colorOf(tint.replace("text-", ""))} />#{pr.number}
       </Text>
     );
   }
@@ -104,7 +104,7 @@ export function RefWord({ word, label, plain }: { word: string; label?: ReactNod
   if (hit?.folder && !hit.outside) {
     return (
       <Text style={{ color: color.link }}>
-        <SfIcon name="folder" />
+        <RowIcon icon={Folder} />
         {hit.path.slice(hit.path.lastIndexOf("/") + 1)}
       </Text>
     );
@@ -120,11 +120,12 @@ export function RefWord({ word, label, plain }: { word: string; label?: ReactNod
   const title = row.title || SIDEBAR_WORDS.untitled;
   const open = () => {
     openThread(row.id);
-    navigation.setParams({ id: row.id, title });
+    // Pushed, so back returns to the session it was named in [D60].
+    navigation.push("thread", { id: row.id, title });
   };
   return (
     <Text style={{ color: color.link }} accessibilityRole="link" onPress={open}>
-      {row.worker ? <WorkerGlyph id={row.id} className="size-icon-sm" /> : <SfIcon name="bubble.left" tint={color.link} />}
+      {row.worker ? <WorkerGlyph id={row.id} className="size-icon-sm" /> : <RowIcon icon={Chat} tint={color.link} />}
       {title}
     </Text>
   );

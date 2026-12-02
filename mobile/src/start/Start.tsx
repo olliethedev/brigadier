@@ -2,11 +2,16 @@
 // the project (`@home:<project>`, kept by Rust), the project's last model, and the start signed with no prompt. The Mac
 // picks the worktree and the project's level. Refused, Rust gives the words back into this draft; nothing is sent again
 // by itself. Or a chat with no project in a Mac folder (`--cwd`, from Files' This Mac; D388): Home's own draft, the
-// folder shown whole and signed as the Mac resolved it (power (e)), no branch.
+// folder shown whole and signed as the Mac resolved it (power (e)), no branch. With neither, a chat of its own
+// (`--scratch`), as the desktop's New chat [D26].
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ActionSheetIOS, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import * as DocumentPicker from "expo-document-picker";
+import * as ImagePicker from "expo-image-picker";
+import { ActionSheetIOS, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useHeaderHeight } from "@react-navigation/elements";
+import { KeyboardStickyView, useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
+import Reanimated, { useAnimatedStyle } from "react-native-reanimated";
+import { useLift } from "../thread/Thread";
 import { type Chip, type Draft, EMPTY_DRAFT, plainText } from "../../../app/shared/draft";
 import { baseBranches, type RepoInfo } from "../../../app/shared/rows";
 import { asGroups, latestOf, type ModelChoice, type ModelGroup, type ModelRow, startModel } from "../../../app/shared/session/model";
@@ -16,18 +21,20 @@ import { HOME_DRAFT } from "../../../app/shared/session/draft";
 import { sessionId } from "../../../app/shared/session/side";
 import { signed } from "../act/act";
 import { streamNow } from "../link";
-import { ArrowUp, Bolt, Branch } from "../../../app/ui/src/icons";
+import { ArrowUp, Bolt, Branch, Folder } from "../../../app/ui/src/icons";
+import { Glass } from "../Glass";
 import { BrigadierMark } from "../../../app/ui/src/onboarding/mark";
 import { ProviderMark } from "../compose/KindIcons";
-import { COMPOSER_WORDS, effortLabel } from "../../../app/shared/session/composer";
+import { COMPOSER_WORDS, effortLabel, type PermissionLevel } from "../../../app/shared/session/composer";
+import { PlusMenu } from "../compose/Menus";
+import { LevelPill } from "../powers/Level";
+import { OvernightPill } from "../powers/Overnight";
 import { HOME_WORDS } from "../../../app/shared/words";
-import { Link, lostReply, st as cs } from "../compose/parts";
+import { Link, lostReply, MicButton, st as cs, Tile } from "../compose/parts";
 import { Pill } from "../compose/Pill";
-import { canned, forMac, newId } from "../compose/state";
+import { canned, forMac, newId, type Picked } from "../compose/state";
 import { lists } from "../mac/mac";
 import { color, fontWeight, opacity, space, spacing, text, touch, tracking } from "../theme";
-import { isMac } from "../pair/pair";
-import { macWord } from "../../../app/shared/files";
 
 /**
  * A kept start as the phone sends it: one the Mac's book brought back is its stored command (`--home` or `--slot` in
@@ -43,6 +50,8 @@ function phoneOp({ op, draft, rev }: Going): string[] {
   return [...out, "--draft", JSON.stringify({ parts: draft.parts, attachmentIds: draft.attachmentIds }), ...(typeof rev === "number" ? ["--draft-rev", String(rev)] : [])];
 }
 
+/** A `models --project` group: the agent's levels, the one a new session there starts on, and whether it's held. */
+type LevelGroup = ModelGroup & { levels?: PermissionLevel[]; level?: PermissionLevel | null; held?: boolean };
 type Files = { chips: Extract<Chip, { attachmentId: string }>[]; ids: string[] };
 const NO_FILES: Files = { chips: [], ids: [] };
 const filesOf = (draft: Pick<Draft, "parts" | "attachmentIds"> | undefined): Files => ({
@@ -51,11 +60,17 @@ const filesOf = (draft: Pick<Draft, "parts" | "attachmentIds"> | undefined): Fil
 });
 
 
-export function Start({ project, folder, name, onStarted }: { project?: string; folder?: string; name: string; onStarted: (id: string, title: string) => void }) {
-  const { run, drafts, unsaved, uncertain } = forMac();
+/** `onProject`: another project picked on the page, or none (a chat of its own), as the desktop's project pill [D47]. */
+export function Start({ project, folder, name, onStarted, onProject }: { project?: string; folder?: string; name: string; onStarted: (id: string, title: string) => void; onProject: (picked: { id: string; name: string } | null) => void }) {
+  const { run, drafts, unsaved, uncertain, files: fileStore, models } = forMac();
+  // Home's files are the device's for every project, kept under bare `@home` as the desktop's [D50].
+  const home = useSyncExternalStore(fileStore.owners.subscribe, () => fileStore.of(HOME_DRAFT));
+  const readyNow = () => fileStore.of(HOME_DRAFT).tiles.filter((each) => fileStore.of(HOME_DRAFT).all.get(each)?.state === "ready");
   const key = project ? `${HOME_DRAFT}:${project}` : HOME_DRAFT;
-  const place = project ? ["--project", project] : ["--cwd", folder ?? ""];
-  const header = useHeaderHeight();
+  const place = project ? ["--project", project] : folder ? ["--cwd", folder] : ["--scratch"];
+  const lift = useLift();
+  const keyboard = useReanimatedKeyboardAnimation();
+  const rise = useAnimatedStyle(() => ({ transform: [{ translateY: (keyboard.height.value + lift * keyboard.progress.value) / 2 }] }));
   const { height } = useWindowDimensions();
   const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? streamNow() : -1));
   // A sample screen's canned replies stand in for the Mac.
@@ -72,7 +87,7 @@ export function Start({ project, folder, name, onStarted }: { project?: string; 
     setWords(next);
     setFiles(kept);
   };
-  const draftNow = (): Draft => ({ parts: [...(words$.current ? [words$.current] : []), ...files$.current.chips], attachmentIds: files$.current.ids });
+  const draftNow = (): Draft => ({ parts: [...(words$.current ? [words$.current] : []), ...files$.current.chips], attachmentIds: readyNow() });
   // A start refused while New chat was closed says why once it opens.
   const [error, setError] = useState<string | null>(() => drafts.givenError(key));
   // The start being signed, as it goes; `fresh`: from the field just now, so a cancel puts its words back there.
@@ -92,6 +107,8 @@ export function Start({ project, folder, name, onStarted }: { project?: string; 
   const [landed, setLanded] = useState<{ id: string; title: string; error: string } | null>(null);
 
   useEffect(() => {
+    fileStore.restore(HOME_DRAFT, files$.current.ids);
+    fileStore.load(HOME_DRAFT);
     void drafts.loadDraft(run, key).then((saved) => saved && !words$.current.trim() && put(plainText(saved.parts), filesOf(saved)));
   }, []);
   // A read or save refused while away goes now, as the session composer does.
@@ -105,6 +122,7 @@ export function Start({ project, folder, name, onStarted }: { project?: string; 
       const next = typed.trim() ? `${plainText(back.parts)}\n\n${typed}` : plainText(back.parts);
       const theirs = filesOf(back);
       put(next, { chips: [...theirs.chips, ...files$.current.chips], ids: [...new Set([...theirs.ids, ...files$.current.ids])] });
+      fileStore.restore(HOME_DRAFT, theirs.ids);
       if (back.error) setError(back.error);
       return draftNow();
     }),
@@ -148,6 +166,37 @@ export function Start({ project, folder, name, onStarted }: { project?: string; 
     if (connected && project) void run(["projects", "branches", project]).then((reply) => reply.ok && setRepo(reply.repo));
   }, [connected]);
   const listed = repo ? baseBranches(repo) : [];
+  // Work in, as the desktop's pill: a new worktree off a base, the project's checkout, or one of its worktrees.
+  const [workIn, setWorkIn] = useState<"worktree" | "local" | "existing">("worktree");
+  const [worktree, setWorktree] = useState<string | null>(null);
+  const WORK_IN = ["New worktree", "Local checkout", "Existing worktree"] as const;
+  const pickWorkIn = () =>
+    ActionSheetIOS.showActionSheetWithOptions({ title: "Work in", options: [...WORK_IN, "Cancel"], cancelButtonIndex: 3 }, (at) => at < 3 && setWorkIn((["worktree", "local", "existing"] as const)[at]!));
+  const others = (repo?.worktrees ?? []).filter((each) => each.path !== repo?.worktrees[0]?.path);
+  const pickWorktree = () =>
+    ActionSheetIOS.showActionSheetWithOptions({ title: "Worktree", options: [...others.map((each) => each.branch ?? each.path.split("/").pop()!), "Cancel"], cancelButtonIndex: others.length }, (at) => others[at] && setWorktree(others[at].path));
+  // The agent's levels for the model, the one a start there runs at, and held; a pick only goes when it differs.
+  const agent = (groups as LevelGroup[] | null)?.find((group) => group.provider === choice?.provider);
+  const levels = agent?.levels ? models.levelsOf(agent.levels, agent.provider, choice?.model, groups) : [];
+  const [level, setLevel] = useState<PermissionLevel | null>(null);
+  const usual = agent?.level && levels.includes(agent.level) ? agent.level : (levels[0] ?? "ask");
+  const shownLevel = level && levels.includes(level) ? level : usual;
+  const [overnight, setOvernight] = useState(false);
+  const add = (picked: Picked[]) => picked.forEach((each) => fileStore.attach(HOME_DRAFT, each, choice?.provider));
+  const photos = () => {
+    void ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true, preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible }).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.fileName || `Image.${each.mimeType?.split("/")[1] ?? "jpg"}`, mime: each.mimeType, size: each.fileSize }))), () => setError("Couldn't open your photos"));
+  };
+  const documents = () => {
+    void DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true }).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.name, mime: each.mimeType, size: each.size }))), () => setError("Couldn't open Files"));
+  };
+  // The desktop's project pill: the projects by name, then "Don't work in a project".
+  const projects = useSyncExternalStore(lists.subscribe, () => lists.get().projects);
+  const byName = [...projects].sort((a, b) => a.name.localeCompare(b.name));
+  const pickProject = () =>
+    ActionSheetIOS.showActionSheetWithOptions({ title: "Project", options: [...byName.map((each) => (each.id === project ? `✓ ${each.name}` : each.name)), "Don't work in a project", "Cancel"], cancelButtonIndex: byName.length + 1 }, (at) => {
+      if (at < byName.length) byName[at]!.id !== project && onProject({ id: byName[at]!.id, name: byName[at]!.name });
+      else if (at === byName.length && (project || folder)) onProject(null);
+    });
   const pickBase = () =>
     ActionSheetIOS.showActionSheetWithOptions({ title: "Base branch", options: [...listed, "Cancel"], cancelButtonIndex: listed.length }, (at) => listed[at] && setBase(listed[at]));
 
@@ -155,16 +204,18 @@ export function Start({ project, folder, name, onStarted }: { project?: string; 
     const message = words$.current.trim();
     const draft = draftNow();
     const withFiles = draft.attachmentIds.length > 0 || files$.current.chips.length > 0;
+    const sentFiles = readyNow();
     if ((!message && !withFiles) || !choice) return;
     // The Mac reads words that start with `--` as a flag, so it refuses them.
     if (message.startsWith("--")) return setError("A message can't start with --");
     setError(null);
     const rev = drafts.revOf(key);
     const cid = newId();
-    const op = ["start", sessionId(), ...place, "--cid", cid, "--draft", JSON.stringify(draft), "--draft-rev", String(rev), "--text", message, ...(withFiles ? ["--parts", JSON.stringify(draft)] : []), "--backend", choice.provider, "--model", choice.model, ...(choice.effort ? ["--effort", choice.effort] : []), ...(choice.fast ? ["--fast"] : []), ...(base ? ["--base", base] : [])];
+    const op = ["start", sessionId(), ...place, "--cid", cid, "--draft", JSON.stringify(draft), "--draft-rev", String(rev), "--text", message, ...(withFiles ? ["--parts", JSON.stringify(draft)] : []), "--backend", choice.provider, "--model", choice.model, ...(choice.effort ? ["--effort", choice.effort] : []), ...(choice.fast ? ["--fast"] : []), ...(!project ? [] : workIn === "local" ? ["--local"] : workIn === "existing" ? ["--local", "--cwd", worktree!] : base ? ["--base", base] : []), ...(agent && !agent.held && shownLevel !== agent.level ? ["--level", shownLevel] : []), ...(overnight ? ["--overnight"] : [])];
     // Kept before the field empties, so a give-back by any way takes this copy once, and nothing typed since.
     const entry = uncertain.keepGoing(key, { cid, kind: "start", op, draft, rev, at: Date.now() });
     put("", NO_FILES);
+    fileStore.sent(HOME_DRAFT, sentFiles);
     drafts.keepDraft(run, key, EMPTY_DRAFT);
     go({ entry, fresh: true });
   };
@@ -185,7 +236,7 @@ export function Start({ project, folder, name, onStarted }: { project?: string; 
     }
     setError(null);
     // The link closed before the Mac answered: the phone can't ask again by itself (each start is signed), so it says so.
-    if (lostReply(reply)) return uncertain.markGoing(key, cid, { stuck: `The connection to your ${macWord(isMac())} ended before it answered, so it may have started.`, booked: entry.booked || reply.unsettled === true || !!reply.session, reached: entry.reached, left: reply.left === true });
+    if (lostReply(reply)) return uncertain.markGoing(key, cid, { stuck: `The connection to your computer ended before it answered, so it may have started.`, booked: entry.booked || reply.unsettled === true || !!reply.session, reached: entry.reached, left: reply.left === true });
     switch (startOutcome(reply)) {
       case "back":
         // Its session is gone, Rust says: its words are this draft's again, above what's typed, once whichever way they come.
@@ -220,20 +271,23 @@ export function Start({ project, folder, name, onStarted }: { project?: string; 
     });
   };
 
-  const blank = words.trim() === "" && files.ids.length + files.chips.length === 0;
+  const blank = words.trim() === "" && files.ids.length + files.chips.length + home.tiles.length === 0;
   // Why Start waits, in the desktop's words for its Send.
-  const waits = !connected ? COMPOSER_WORDS.reconnecting : groups && !choice ? HOME_WORDS.pickModel : undefined;
+  const uploading = home.tiles.some((each) => home.all.get(each)?.state !== "ready" && home.all.get(each)?.state !== "failed");
+  const waits = !connected ? COMPOSER_WORDS.reconnecting : groups && !choice ? HOME_WORDS.pickModel : uploading ? COMPOSER_WORDS.uploading : project && workIn === "existing" && !worktree ? "Pick a worktree first" : undefined;
   const off = blank || !choice || waits !== undefined;
-  const branch = base ?? repo?.current ?? HOME_WORDS.pickBranch;
+  const branch = workIn === "local" ? (repo?.current ?? "No branch") : workIn === "existing" ? (others.find((each) => each.path === worktree)?.branch ?? "Pick a worktree") : (base ?? repo?.current ?? HOME_WORDS.pickBranch);
   const model = choice && found(choice);
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: color.background }} behavior="padding" keyboardVerticalOffset={header}>
+    <View style={{ flex: 1, backgroundColor: color.background }}>
       {/* The desktop's home/view.tsx: the hero ends a little above the middle, the composer sits at the bottom; each takes half. */}
-      <View style={st.hero}>
+      {/* On the keyboard's own track as the session's [D48 D64]: the composer rides it, the hero half as far, staying centred above. */}
+      <Reanimated.View style={[st.hero, rise]}>
         <BrigadierMark className="size-16 text-foreground opacity-60" />
-        <Text style={st.heroText}>{`${HOME_WORDS.buildIn} ${name}?`}</Text>
-      </View>
-      <SafeAreaView edges={{ bottom: "maximum" }} style={[cs.column, st.half]}>
+        <Text style={st.heroText}>{name ? `${HOME_WORDS.buildIn} ${name}?` : HOME_WORDS.build}</Text>
+      </Reanimated.View>
+      <KeyboardStickyView offset={{ opened: lift }} style={st.half}>
+      <SafeAreaView edges={{ bottom: "maximum" }} style={[cs.column, { flex: 1 }]}>
         {landed && (
           <View style={cs.going}>
             <Text style={cs.goingText} numberOfLines={2}>{landed.title}</Text>
@@ -254,12 +308,9 @@ export function Start({ project, folder, name, onStarted }: { project?: string; 
             </View>
           </View>
         ))}
-        {files.ids.length + files.chips.length > 0 && (
+        {files.chips.length > 0 && (
           <Text style={cs.muted}>
-            {(() => {
-              const n = new Set([...files.ids, ...files.chips.map((chip) => ("attachmentId" in chip ? chip.attachmentId : ""))]).size;
-              return n === 1 ? "1 file goes with it · " : `${n} files go with it · `;
-            })()}
+            {files.chips.length === 1 ? "1 pasted file goes with it · " : `${files.chips.length} pasted files go with it · `}
             <Text style={cs.link} accessibilityRole="button" onPress={() => typed(words$.current, NO_FILES)}>Remove</Text>
           </Text>
         )}
@@ -268,37 +319,60 @@ export function Start({ project, folder, name, onStarted }: { project?: string; 
         {/* The rail's utility bar: the branch pill, held unseen in its place until the first read. */}
         <View style={cs.rail}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.bar}>
-            <View style={!repo && { opacity: 0 }} pointerEvents={repo ? "auto" : "none"}>
-              <Pill label={`Base branch: ${branch}`} disabled={listed.length === 0} onPress={pickBase} style={{ maxWidth: space(80) }}>
+            <Pill label={`Project: ${name || "None"}`} onPress={pickProject} style={{ maxWidth: space(60) }}>
+              <Folder className="size-icon-md text-foreground" />
+              <Text style={st.pillText} numberOfLines={1}>{name || (folder ? folder.split("/").pop() : "Choose project")}</Text>
+            </Pill>
+            {project ? (
+              <Pill label={`Work in: ${WORK_IN[["worktree", "local", "existing"].indexOf(workIn)]}`} onPress={pickWorkIn} style={{ maxWidth: space(60) }}>
+                <Text style={st.pillText} numberOfLines={1}>{WORK_IN[["worktree", "local", "existing"].indexOf(workIn)]}</Text>
+              </Pill>
+            ) : null}
+            <View style={!repo && { display: project ? "flex" : "none", opacity: 0 }} pointerEvents={repo ? "auto" : "none"}>
+              <Pill label={`${workIn === "existing" ? "Worktree" : "Branch"}: ${branch}`} disabled={workIn === "local" || (workIn === "existing" ? others.length === 0 : listed.length === 0)} onPress={workIn === "existing" ? pickWorktree : pickBase} style={{ maxWidth: space(80) }}>
                 <Branch className="size-icon-md text-foreground" />
                 <Text style={st.pillText} numberOfLines={1}>{branch}</Text>
               </Pill>
             </View>
           </ScrollView>
         </View>
-        <View style={cs.card}>
-          <TextInput style={[cs.input, { maxHeight: height * 0.25 }]} multiline autoFocus value={words} onChangeText={typed} placeholder={COMPOSER_WORDS.placeholder} placeholderTextColor={color.placeholder} accessibilityLabel="Message" />
+        {/* The session's composer card, as the Claude app's [D45]: the field, then the model, the mic and Send. */}
+        <Glass style={cs.card}>
+          {home.tiles.length > 0 ? (
+            <View style={cs.tiles}>
+              {home.tiles.map((each) => {
+                const file = home.all.get(each);
+                return <Tile key={each} owner={HOME_DRAFT} file={file ?? { id: each, name: "Loading…", mime: "", state: "uploading" }} onOpen={() => {}} onRemove={() => fileStore.remove(HOME_DRAFT, each)} />;
+              })}
+            </View>
+          ) : null}
+          <TextInput style={[cs.input, { maxHeight: height * 0.25 }]} multiline autoFocus value={words} onChangeText={typed} placeholder={overnight ? "What should be done by morning?" : COMPOSER_WORDS.placeholder} placeholderTextColor={color.placeholder} accessibilityLabel="Message" />
           <View style={cs.footer}>
+            <PlusMenu listed={null} chats={[]} onOpen={() => {}} onPhotos={photos} onFiles={documents} onChat={() => {}} />
+            {choice && (
+              <Pill label={`Model: ${shown(choice)}`} disabled={offered.length === 0} onPress={pick}>
+                <ProviderMark mark={model?.group.mark} />
+                <Text style={st.pillText} numberOfLines={1}>{model?.model.name ?? choice.model}</Text>
+                {choice.fast ? <Bolt className="size-icon-xs text-glyph-5" /> : null}
+                {choice.effort ? <Text style={st.effort} numberOfLines={1}>{effortLabel(choice.effort)}</Text> : null}
+              </Pill>
+            )}
+            {agent && levels.length > 0 ? <LevelPill id="" row={undefined} connected={connected} chosen={{ levels, level: shownLevel, held: agent.held === true, set: setLevel }} /> : null}
+            <OvernightPill on={overnight} onToggle={() => setOvernight(!overnight)} connected={connected} />
             <View style={cs.end}>
               {!error && groups && !choice ? <Text style={cs.status} numberOfLines={2}>{HOME_WORDS.noModel}</Text> : null}
-              {choice && (
-                <Pill label={`Model: ${shown(choice)}`} disabled={offered.length === 0} onPress={pick}>
-                  <ProviderMark mark={model?.group.mark} />
-                  <Text style={st.pillText} numberOfLines={1}>{model?.model.name ?? choice.model}</Text>
-                  {choice.fast ? <Bolt className="size-icon-xs text-glyph-5" /> : null}
-                  {choice.effort ? <Text style={st.effort} numberOfLines={1}>{effortLabel(choice.effort)}</Text> : null}
-                </Pill>
-              )}
-              <Pressable accessibilityRole="button" accessibilityLabel={waits ?? "Start"} accessibilityState={{ disabled: off }} disabled={off} onPress={start} hitSlop={(touch - spacing.controlSm) / 2} style={({ pressed }) => [cs.send, off ? { opacity: opacity.disabled } : pressed && { opacity: 0.8 }]}>
+              <MicButton />
+              <Pressable accessibilityRole="button" accessibilityLabel={waits ?? "Start"} accessibilityState={{ disabled: off }} disabled={off} onPress={start} hitSlop={(touch - 36) / 2} style={({ pressed }) => [cs.send, off ? { opacity: opacity.disabled } : pressed && { opacity: 0.8 }]}>
                 <ArrowUp className="size-icon-md text-primary-fg" />
               </Pressable>
             </View>
           </View>
-        </View>
+        </Glass>
         {/* Why Start waits: the desktop's tip for its Send, which a phone can't hover. */}
         {waits && (!blank || !connected) ? <Text style={cs.waits}>{waits}</Text> : null}
       </SafeAreaView>
-    </KeyboardAvoidingView>
+      </KeyboardStickyView>
+    </View>
   );
 }
 

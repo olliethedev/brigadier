@@ -1,10 +1,12 @@
 // The composer's types and helpers, its field, tiles and messages on their way, and its styles.
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Modal, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
-import { SymbolView } from "expo-symbols";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { agentChipWords, COMMENT_WORDS, type Chip as PanelChip, commentAt } from "../../../app/shared/chips";
 import { type Chip, type Draft, plainText } from "../../../app/shared/draft";
+import { Comment, FileDocument, FileImage, Paperclip, Sparkles, Terminal, Warning, X } from "../../../app/ui/src/icons";
+import { XCircle } from "../../../app/ui/src/landing/icons";
+import { Mic } from "../../../app/ui/src/icons/browser";
 import { absolute } from "../../../app/shared/files";
 import type { Going } from "../../../app/shared/session/uncertain";
 import { baseName, COMPOSER_WORDS, failedWords, kindOf } from "../../../app/shared/session/composer";
@@ -77,7 +79,7 @@ export const isWide = (part: Draft["parts"][number]) => typeof part !== "string"
  * at its top; each chip in its kind's colour. A command shows without its `!`, in mono after the Terminal icon;
  * Backspace in an empty one leaves the mode, as deleting the `!` would.
  */
-export function Field({ words, chips, shell, placeholder, night, onChange, onCursor }: { words: string; chips: readonly Named[]; shell: boolean; placeholder: string; night: boolean; onChange: (next: string) => void; onCursor: (at: number) => void }) {
+export function Field({ words, chips, shell, placeholder, night, compact, onChange, onCursor, onFocus }: { words: string; chips: readonly Named[]; shell: boolean; placeholder: string; night: boolean; compact?: boolean; onChange: (next: string) => void; onCursor: (at: number) => void; onFocus?: (focused: boolean) => void }) {
   const { height } = useWindowDimensions();
   const [scrolled, setScrolled] = useState(false);
   const under = night && !shell ? color.surfaceUnder : color.composer;
@@ -85,11 +87,13 @@ export function Field({ words, chips, shell, placeholder, night, onChange, onCur
     <View>
       {shell ? (
         <View style={st.terminal} pointerEvents="none">
-          <SymbolView name="terminal" size={17} tintColor={color.link} />
+          <Terminal width={17} height={17} color={color.link} />
         </View>
       ) : null}
       <TextInput
-        style={[st.input, { maxHeight: height * 0.25 }, shell && st.mono]}
+        style={[st.input, { maxHeight: height * 0.25 }, shell && st.mono, compact && st.inputLine]}
+        onFocus={() => onFocus?.(true)}
+        onBlur={() => onFocus?.(false)}
         multiline
         placeholder={placeholder}
         placeholderTextColor={color.placeholder}
@@ -106,6 +110,13 @@ export function Field({ words, chips, shell, placeholder, night, onChange, onCur
   );
 }
 
+// shortcut: shown only, dictation is the keyboard's mic (D13, D46), a real one is A6's build
+export const MicButton = () => (
+  <View accessible accessibilityLabel="Microphone" style={st.round}>
+    <Mic width={18} height={18} color={color.foreground} />
+  </View>
+);
+
 /** The field's words cut at each chip, so a chip is drawn as one. */
 export function segments(words: string, chips: readonly Named[]): [string, Named | null][] {
   return partsOf(words, chips).map((part) => (typeof part === "string" ? [part, null] : [(part as Named).label, part as Named]));
@@ -118,7 +129,7 @@ export function segments(words: string, chips: readonly Named[]): [string, Named
  */
 export const Remove = ({ label, onPress, image }: { label: string; onPress: () => void; image: boolean }) => (
   <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={image ? { top: 6, right: 6, left: 4, bottom: 4 } : 14} style={st.remove}>
-    <SymbolView name="xmark" size={9} weight="bold" tintColor={color.background} />
+    <X width={9} height={9} color={color.background} />
   </Pressable>
 );
 
@@ -167,8 +178,8 @@ export function Tile({ owner, file, onOpen, onRemove }: { owner: string; file: A
     );
   }
   const failed = file.state === "failed";
-  const kind = file.mime.startsWith("image/") ? "photo" : file.mime.startsWith("text/") || file.mime === "application/pdf" ? "doc.text" : "paperclip";
-  const icon = failed ? <SymbolView name="exclamationmark.triangle" size={20} tintColor={color.destructive} accessibilityLabel="Upload failed" /> : file.state === "uploading" ? <ActivityIndicator accessibilityLabel="Uploading" color={color.foreground} /> : <SymbolView name={kind} size={20} tintColor={color.foreground} />;
+  const Kind = file.mime.startsWith("image/") ? FileImage : file.mime.startsWith("text/") || file.mime === "application/pdf" ? FileDocument : Paperclip;
+  const icon = failed ? <View accessible accessibilityLabel="Upload failed"><Warning width={20} height={20} color={color.destructive} /></View> : file.state === "uploading" ? <ActivityIndicator accessibilityLabel="Uploading" color={color.foreground} /> : <Kind width={20} height={20} color={color.foreground} />;
   return (
     <Card icon={icon} title={name} detail={failed ? (file.error ?? COMPOSER_WORDS.couldntAttach) : file.state === "uploading" ? COMPOSER_WORDS.attaching : kindOf(file.name, file.mime)} invalid={failed}>
       {remove}
@@ -194,14 +205,14 @@ export function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => 
       </>
     );
     return (
-      <Card icon={<SymbolView name="text.bubble" size={20} tintColor={color.foreground} />} title={chip.comment.text} detail={detail} label={`${at} ${chip.comment.excerpt}`}>
+      <Card icon={<Comment width={20} height={20} color={color.foreground} />} title={chip.comment.text} detail={detail} label={`${at} ${chip.comment.excerpt}`}>
         <Remove label={COMMENT_WORDS.remove} onPress={onRemove} image={false} />
       </Card>
     );
   }
   const words = agentChipWords(chip.chip);
   return (
-    <Card icon={chip.chip.kind === "resolve" ? <SymbolView name="sparkles" size={20} tintColor={color.foreground} /> : <SymbolView name="xmark.circle" size={20} tintColor={color.destructive} />} {...words}>
+    <Card icon={chip.chip.kind === "resolve" ? <Sparkles width={20} height={20} color={color.foreground} /> : <XCircle width={20} height={20} color={color.destructive} />} {...words}>
       <Remove label={`Remove ${words.title}`} onPress={onRemove} image={false} />
     </Card>
   );
@@ -265,7 +276,13 @@ export const st = StyleSheet.create({
   // The gap above the card is taken back, and the tuck under its top edge.
   rail: { marginHorizontal: spacing.railInset, marginBottom: -spacing.railTuck - 8, paddingBottom: spacing.railTuck, borderTopLeftRadius: radius.overlay, borderTopRightRadius: radius.overlay, overflow: "hidden" },
   ruled: { borderTopWidth: 1, borderTopColor: color.border },
-  card: { gap: 4, padding: 8, borderRadius: 26 },
+  card: { gap: 4, padding: 8, borderRadius: 28 },
+  // Idle: one row, + · the field · mic · Send.
+  cardLine: { padding: 6 },
+  line: { flexDirection: "row", alignItems: "center", gap: 6 },
+  grow: { flex: 1 },
+  inputLine: { minHeight: 36, paddingTop: 8, paddingBottom: 8 },
+  round: { width: 36, height: 36, borderRadius: 18, backgroundColor: color.fill, alignItems: "center", justifyContent: "center" },
   night: night.card,
   shell: { boxShadow: `${shadow.composer}, 0 0 0 1px ${color.link}` },
   input: { fontSize: 17, lineHeight: 22, color: color.foreground, minHeight: spacing.composer, paddingHorizontal: 8, paddingTop: 10, paddingBottom: 10 },
@@ -277,7 +294,7 @@ export const st = StyleSheet.create({
   pillText: { ...text.sm, color: color.mutedForeground, flexShrink: 1 },
   end: { flexDirection: "row", alignItems: "center", gap: 2, marginLeft: "auto", flexShrink: 1, minWidth: 0 },
   status: { ...text.xs, color: color.mutedForeground, flexShrink: 1, paddingHorizontal: 4 },
-  send: { width: 34, height: 34, borderRadius: 17, backgroundColor: color.primary, alignItems: "center", justifyContent: "center" },
+  send: { width: 36, height: 36, borderRadius: 18, backgroundColor: color.primary, alignItems: "center", justifyContent: "center" },
   run: { height: spacing.controlSm, borderRadius: spacing.controlSm / 2, paddingHorizontal: 12, backgroundColor: color.primary, alignItems: "center", justifyContent: "center" },
   runText: { ...text.sm, fontWeight: "500", color: color.primaryFg },
   waits: { ...text.xs, color: color.mutedForeground, paddingHorizontal: 8, marginTop: -4 },

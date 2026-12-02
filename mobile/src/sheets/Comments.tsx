@@ -2,9 +2,9 @@
 // to take in the lines between, write in the box under them, and the comment becomes a chip above the composer; it
 // stays marked on the diff, with its delete, until it's sent.
 import { useState } from "react";
-import { SymbolView } from "expo-symbols";
 import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { COMMENT_WORDS, type DiffComment } from "../../../app/shared/chips";
+import { Comment, Trash } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { color, radius, shadow, space, touch } from "../theme";
 import { group } from "./group";
@@ -48,13 +48,13 @@ export function CommentBox({ start, end, initial, onText, onCancel, onSubmit }: 
 export function CommentNote({ comment, onRemove }: { comment: DiffComment; onRemove: () => void }) {
   return (
     <View style={[st.note, { width: useWidth() }]}>
-      <SymbolView name="text.bubble" size={17} tintColor={color.mutedForeground} />
+      <Comment width={17} height={17} color={color.mutedForeground} />
       <View style={st.words}>
         <Text style={st.label}>{COMMENT_WORDS.mine(comment.start, comment.end)}</Text>
         <Text style={st.text}>{comment.text}</Text>
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel={COMMENT_WORDS.delete} onPress={onRemove} hitSlop={(touch - space(5)) / 2} style={({ pressed }) => [st.delete, pressed && { backgroundColor: color.fillHover }]}>
-        <SymbolView name="trash" size={15} tintColor={color.mutedForeground} />
+        <Trash width={15} height={15} color={color.mutedForeground} />
       </Pressable>
     </View>
   );

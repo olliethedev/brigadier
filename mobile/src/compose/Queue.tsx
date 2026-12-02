@@ -1,10 +1,9 @@
 // The queue on the composer's rail, as the desktop's composer/queue.tsx: what waits for the running turn, one row each
 // in sending order (its glyph, its words, Steer, Delete and ⋯ with Edit, and Move up and Move down in place of the
 // drag), the list scrolling past 30% of the screen; over them, each `!` command they wait for, with Run in background.
-import { useState } from "react";
+import { type ComponentType, useState } from "react";
 import { ActionSheetIOS, ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { SymbolView } from "expo-symbols";
-import type { SFSymbol } from "sf-symbols-typescript";
+import { ArrowCurvedRight, DotsHorizontal, type IconProps, Play, QueueGlyph, Terminal, Trash } from "../../../app/ui/src/icons";
 import type { Draft } from "../../../app/shared/draft";
 import { preview, type QueuedMessage } from "../../../app/shared/session/queued";
 import { attached, QUEUE_WORDS } from "../../../app/shared/session/composer";
@@ -62,7 +61,7 @@ export function QueueCard({ items, running, paused, resuming, steer, canEdit, er
         <View style={st.line}>
           <View style={st.dot} />
           <Text style={st.muted} numberOfLines={1}>{QUEUE_WORDS.paused}</Text>
-          {onResume ? <Small title="Resume" icon="play.fill" disabled={resuming} onPress={onResume} /> : null}
+          {onResume ? <Small title="Resume" icon={Play} disabled={resuming} onPress={onResume} /> : null}
         </View>
       ) : null}
       {running.map((command) => (
@@ -106,7 +105,7 @@ export function QueueCard({ items, running, paused, resuming, steer, canEdit, er
           return (
             <FadeIn key={item.id}>
               <View style={st.row} accessibilityState={{ busy: deciding }}>
-                <View style={st.glyph}>{deciding ? <ActivityIndicator size="small" color={color.queueGlyph} /> : item.shell ? <SymbolView name="terminal" size={15} tintColor={color.queueGlyph} accessibilityLabel="Shell command" /> : <SymbolView name="text.line.first.and.arrowtriangle.forward" size={15} tintColor={color.queueGlyph} />}</View>
+                <View style={st.glyph}>{deciding ? <ActivityIndicator size="small" color={color.queueGlyph} /> : item.shell ? <View accessible accessibilityLabel="Shell command"><Terminal width={15} height={15} color={color.queueGlyph} /></View> : <QueueGlyph width={15} height={15} color={color.queueGlyph} />}</View>
                 <Text style={[st.words, item.shell && { fontFamily: mono, fontSize: 15 }]} numberOfLines={1}>
                   {words ? (
                     <>
@@ -129,12 +128,12 @@ export function QueueCard({ items, running, paused, resuming, steer, canEdit, er
                 ) : null}
                 {lost ? <Small title={QUEUE_WORDS.addAgain} onPress={() => onAddAgain(item.id)} /> : null}
                 {/* One for a worker steers into that worker's turn, while it has one. */}
-                {(steer || item.to) && !item.to?.ended && !item.shell && !lost ? <Small title="Steer" icon="arrow.turn.down.right" accessibilityLabel="Steer: submit without interrupting the model" disabled={local} onPress={() => onSteer(item.id)} /> : null}
+                {(steer || item.to) && !item.to?.ended && !item.shell && !lost ? <Small title="Steer" icon={ArrowCurvedRight} accessibilityLabel="Steer: submit without interrupting the model" disabled={local} onPress={() => onSteer(item.id)} /> : null}
                 <Icon accessibilityLabel={item.shell ? QUEUE_WORDS.deleteCommand : QUEUE_WORDS.deleteMessage} disabled={local || (item.state === "delivered" && !item.refused)} onPress={() => onRemove(item.id)}>
-                  <SymbolView name="trash" size={17} tintColor={color.mutedForeground} />
+                  <Trash width={17} height={17} color={color.mutedForeground} />
                 </Icon>
                 <Icon accessibilityLabel={QUEUE_WORDS.actions} onPress={more}>
-                  <SymbolView name="ellipsis" size={17} tintColor={color.mutedForeground} />
+                  <DotsHorizontal width={17} height={17} color={color.mutedForeground} />
                 </Icon>
               </View>
             </FadeIn>
@@ -147,10 +146,10 @@ export function QueueCard({ items, running, paused, resuming, steer, canEdit, er
 }
 
 /** A ghost button with words, its icon first where it has one. */
-function Small({ title, icon, accessibilityLabel, disabled, onPress }: { title: string; icon?: SFSymbol; accessibilityLabel?: string; disabled?: boolean; onPress: () => void }) {
+function Small({ title, icon: Glyph, accessibilityLabel, disabled, onPress }: { title: string; icon?: ComponentType<IconProps>; accessibilityLabel?: string; disabled?: boolean; onPress: () => void }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? title} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} hitSlop={10} style={({ pressed }) => [st.small, pressed && { backgroundColor: color.fill }, disabled && { opacity: opacity.disabled }]}>
-      {icon ? <SymbolView name={icon} size={15} tintColor={color.mutedForeground} /> : null}
+      {Glyph ? <Glyph width={15} height={15} color={color.mutedForeground} /> : null}
       <Text style={st.smallText}>{title}</Text>
     </Pressable>
   );

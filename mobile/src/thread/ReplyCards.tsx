@@ -6,7 +6,8 @@ import { type Message, peek, wroteWords } from "../../../app/shared/markdown";
 import { copyWords } from "../../../app/shared/code";
 import { CopyButton } from "../Button";
 import { color, fontWeight, leading, space, text } from "../theme";
-import { SfIcon, useKept } from "./rows/parts";
+import { Chat, ChevronDown, ChevronUp } from "../../../app/ui/src/icons";
+import { RowIcon, useKept } from "./rows/parts";
 
 /** A draft folded to one row: its kind and title, its first line, Copy, a chevron; a press opens it in place, `keep` keeping it. */
 export function Draft({ keep, icon, title, text: words, live = false, children }: { keep: string; icon?: ReactNode; title: string; text: string; live?: boolean; children: ReactNode }) {
@@ -19,7 +20,7 @@ export function Draft({ keep, icon, title, text: words, live = false, children }
         {!open ? <Text style={st.peek} numberOfLines={1}>{peek(words)}</Text> : null}
         {/* Copy's place, which sits over the row. */}
         <View style={st.copyPlace} />
-        <SfIcon name={open ? "chevron.up" : "chevron.down"} size={13} />
+        <RowIcon icon={open ? ChevronUp : ChevronDown} size={13} />
       </Pressable>
       {!live ? <View style={st.copy}><CopyButton text={words} copied={copyWords(true)} size="xs" /></View> : null}
       {open ? children : null}
@@ -41,7 +42,7 @@ export const WritingCard = ({ title, text: words, base, keep, live }: { title: s
   </Draft>
 );
 
-const ChatMark = () => <SfIcon name="bubble.left" />;
+const ChatMark = () => <RowIcon icon={Chat} />;
 
 /** A message for someone else: where it goes, their words it answers, the message. */
 export const MessageCard = ({ to, text: words, quote, base, keep }: Message & { base: TextStyle; keep: string }) => (

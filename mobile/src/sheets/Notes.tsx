@@ -5,12 +5,12 @@
 // emoji picker, no Keep both, no History of earlier chats, no new chat over the one it has.
 import { File } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
-import { SymbolView } from "expo-symbols";
 import { useEffect, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { decoded, headOf, type Listed, nameFor, NOTE_IMAGE, NOTE_KINDS, NOTE_WORDS, type Picture, pictureOf, splitHead, UNTITLED_NOTE, written } from "../../../app/shared/notes";
 import { ago } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
+import { Chat, ChevronLeft, DotsHorizontal, EditPencil, ImageSquare, Pin, Plus, StickyNote, Trash, Unpin } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { forMac, newId } from "../compose/state";
 import { keepImage, ThreadImage } from "../thread/Image";
@@ -58,7 +58,7 @@ function NoteList({ id, onOpen }: { id: string; onOpen: (note: string) => void }
       <View style={st.bar}>
         <TextInput style={[group.field, st.grow]} value={query} onChangeText={setQuery} placeholder={NOTE_WORDS.search} accessibilityLabel={NOTE_WORDS.search} placeholderTextColor={color.placeholder} clearButtonMode="while-editing" />
         <Pressable accessibilityRole="button" accessibilityLabel={NOTE_WORDS.new} onPress={() => onOpen(newId())} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
-          <SymbolView name="plus" size={20} tintColor={color.link} />
+          <Plus width={20} height={20} color={color.link} />
         </Pressable>
       </View>
       {notes && !notes.length ? <Text style={group.empty}>{query ? NOTE_WORDS.noMatch : NOTE_WORDS.none}</Text> : null}
@@ -69,16 +69,16 @@ function NoteList({ id, onOpen }: { id: string; onOpen: (note: string) => void }
             key={row.id}
             label={`${row.title || UNTITLED_NOTE}${row.pinned ? ", pinned" : ""}`}
             onPress={() => onOpen(row.id)}
-            icon={emoji ? <Text style={sheet.lineText}>{emoji}</Text> : icon("note.text")}
+            icon={emoji ? <Text style={sheet.lineText}>{emoji}</Text> : icon(StickyNote)}
             end={
               <Pressable accessibilityRole="button" accessibilityLabel="More" onPress={() => (setNext(null), setMenu(row))} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
-                {icon("ellipsis")}
+                {icon(DotsHorizontal)}
               </Pressable>
             }
           >
             <View style={st.line}>
               <Text style={[sheet.lineText, st.grow]} numberOfLines={1}>{row.title || UNTITLED_NOTE}</Text>
-              {row.pinned ? <SymbolView name="pin.fill" size={13} tintColor={color.mutedForeground} /> : null}
+              {row.pinned ? <Pin width={13} height={13} color={color.mutedForeground} /> : null}
             </View>
             {/* The time leads the line under the name, as the desktop's list. */}
             <Text style={group.detail} numberOfLines={1}>{ago(row.at, Date.now())}  {row.preview}</Text>
@@ -89,9 +89,9 @@ function NoteList({ id, onOpen }: { id: string; onOpen: (note: string) => void }
       {menu ? (
         // A pick acts once the menu has gone: iOS shows one at a time.
         <MenuSheet visible={next === null} onClose={() => setMenu(null)} onDismiss={() => (next?.(), setMenu(null))}>
-          <MenuItem icon={icon("pencil")} title="Rename" onPress={() => pick(() => rename(menu))} />
-          <MenuItem icon={icon(menu.pinned ? "pin.slash" : "pin")} title={menu.pinned ? "Unpin" : "Pin"} onPress={() => pick(() => act(["pin", menu.id, menu.pinned ? "off" : "on"]))} />
-          <MenuItem icon={icon("trash")} title="Delete" onPress={() => pick(() => remove(menu))} />
+          <MenuItem icon={icon(EditPencil)} title="Rename" onPress={() => pick(() => rename(menu))} />
+          <MenuItem icon={icon(menu.pinned ? Unpin : Pin)} title={menu.pinned ? "Unpin" : "Pin"} onPress={() => pick(() => act(["pin", menu.id, menu.pinned ? "off" : "on"]))} />
+          <MenuItem icon={icon(Trash)} title="Delete" onPress={() => pick(() => remove(menu))} />
         </MenuSheet>
       ) : null}
     </>
@@ -144,7 +144,7 @@ function NotePage({ id, note, onBack, onChat }: { id: string; note: string; onBa
     <>
       <View style={st.bar}>
         <Pressable accessibilityRole="button" onPress={onBack} style={({ pressed }) => [group.back, pressed && { opacity: opacity.dialogClose }]}>
-          <SymbolView name="chevron.left" size={17} weight="semibold" tintColor={color.link} />
+          <ChevronLeft width={17} height={17} color={color.link} />
           <Text style={group.backText}>All notes</Text>
         </Pressable>
         <View style={st.grow} />
@@ -152,7 +152,7 @@ function NotePage({ id, note, onBack, onChat }: { id: string; note: string; onBa
           <>
             <DialogButton title="Edit" variant="link-blue" size="lg" onPress={() => setEdit({ title, body: read.body })} />
             <Pressable accessibilityRole="button" accessibilityLabel={NOTE_WORDS.chat} onPress={() => onChat(note, name, read.chat)} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
-              <SymbolView name="bubble.left" size={20} tintColor={color.link} />
+              <Chat width={20} height={20} color={color.link} />
             </Pressable>
           </>
         )}
@@ -174,7 +174,7 @@ function NotePage({ id, note, onBack, onChat }: { id: string; note: string; onBa
           <TextInput style={[group.field, st.body]} multiline editable={!busy} autoFocus={!read.body} value={edit.body} onChangeText={(next) => setEdit({ ...edit, body: next })} accessibilityLabel={name} placeholderTextColor={color.placeholder} />
           <View style={st.buttons}>
             <Pressable accessibilityRole="button" accessibilityLabel="Add an image" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void image()} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
-              <SymbolView name="photo" size={20} tintColor={color.link} />
+              <ImageSquare width={20} height={20} color={color.link} />
             </Pressable>
             <View style={st.grow} />
             <DialogButton title="Cancel" variant="secondary" size="lg" disabled={busy} onPress={() => (setEdit(null), setConflict(null), setError(null))} />

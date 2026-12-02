@@ -2,10 +2,10 @@
 // background-history.tsx) [D105, D200]: what its turns left running, each with its ports, how long it has run and Stop;
 // its `!` commands still running, with their output; then everything that ran, on the history's timeline.
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { SymbolView } from "expo-symbols";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { type Job, jobName, jobPorts, startedAt } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
+import { StopCircle, Terminal } from "../../../app/ui/src/icons";
 import { duration, hhmm, ranWords, RUN_OUTCOME } from "../../../app/shared/words";
 import { forMac } from "../compose/state";
 import { lists, thread } from "../mac/mac";
@@ -52,12 +52,12 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
           {jobs.map((job) => (
             <Line
               key={key(job)}
-              icon={icon("apple.terminal")}
+              icon={icon(Terminal)}
               end={
                 <View style={styles.end}>
                   <Text style={styles.ran}>{duration(tick - startedAt(job))}</Text>
                   <Pressable accessibilityRole="button" accessibilityLabel={`Stop ${jobName(job)}`} disabled={stopping.has(key(job))} onPress={() => stop(job)} style={styles.stop}>
-                    <SymbolView name="stop.circle" size={20} tintColor={stopping.has(key(job)) ? color.placeholder : color.mutedForeground} />
+                    <StopCircle width={20} height={20} color={stopping.has(key(job)) ? color.placeholder : color.mutedForeground} />
                   </Pressable>
                 </View>
               }
@@ -69,7 +69,7 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
             </Line>
           ))}
           {shells.map((item) => (
-            <Line key={item.id} icon={icon("apple.terminal")} onPress={() => setOutput(item)} end={<Text style={st.link}>Output</Text>}>
+            <Line key={item.id} icon={icon(Terminal)} onPress={() => setOutput(item)} end={<Text style={st.link}>Output</Text>}>
               <Text style={[st.lineText, { fontFamily: mono }]} numberOfLines={2}>{item.command}</Text>
             </Line>
           ))}

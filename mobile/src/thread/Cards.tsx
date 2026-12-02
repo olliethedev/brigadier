@@ -10,9 +10,8 @@ import { lists } from "../mac/mac";
 import { color, fontWeight, opacity, radius, space, spacing, text, touch } from "../theme";
 import { ThreadImage } from "./Image";
 import { CodeSpans, describe } from "./rows/asks";
-import { type Sf, SfIcon } from "./rows/parts";
-import { isMac } from "../pair/pair";
-import { macWord } from "../../../app/shared/files";
+import { ChevronRight, Commit, Cursor, Dock, Globe, Key, Pencil, PencilSquare, Sparkle, X } from "../../../app/ui/src/icons";
+import { type IconType, RowIcon } from "./rows/parts";
 
 /** A worker's approval on its parent's card: the worker answers it. */
 type Approval = PendingApproval & { session?: string; parent?: string };
@@ -135,7 +134,7 @@ function useWorkerApprovals(session: string | undefined): { workers: Approval[];
 const FLAG = "It can't start with --.";
 
 /** The card's icon by what it asks, as the desktop's describe gives it. */
-const ICONS: Partial<Record<PendingApproval["action"], Sf>> = { command: "apple.terminal", edit: "square.and.pencil", network: "globe", land: "arrow.triangle.merge", plan: "checklist", message: "sparkle", browser: "globe", computer: "cursorarrow" };
+const ICONS: Partial<Record<PendingApproval["action"], IconType>> = { command: Dock, edit: PencilSquare, network: Globe, land: Commit, plan: Sparkle, message: Sparkle, browser: Globe, computer: Cursor };
 
 /** Where a card stands among those waiting: "1 of 3", with ‹ › to step between them. */
 type Step = { index: number; total: number; onStep: (index: number) => void };
@@ -179,12 +178,12 @@ function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: A
     void signed(args).then((reply) => settle(owner, approval, reply));
   };
   const allow = () => (lastingAllow ? sign([...base, "allow"]) : once(["allow"]));
-  const icon = ICONS[approval.action] ?? "key";
+  const icon = ICONS[approval.action] ?? Key;
   return (
     <View style={st.card} accessibilityLabel="Approval">
       <View style={st.head}>
         <View style={st.kindRow}>
-          <SfIcon name={icon} size={13} tint={color.cardKind} />
+          <RowIcon icon={icon} size={13} tint={color.cardKind} />
           <Text style={st.kind}>{shown.kind}</Text>
           {approval.agent ? <Text style={[st.kind, st.shrink]} numberOfLines={1}>· {approval.agent}</Text> : null}
           {step && step.total > 1 && (
@@ -300,7 +299,7 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
         {items.length > 1 && <StepCounter noun="question" at={at} count={items.length} canBack={reachable(at - 1)} canForward={reachable(at + 1)} onStep={(by) => page(at + by)} />}
         {session && !question.held && (
           <Pressable accessibilityRole="button" accessibilityLabel={QUESTION_WORDS.skip} onPress={() => go(items.map((_, i) => state.answers[i] ?? null))} hitSlop={(touch - spacing.controlXs) / 2} style={st.close}>
-            <SfIcon name="xmark" size={15} tint={color.toolbarForeground} />
+            <RowIcon icon={X} size={15} tint={color.toolbarForeground} />
           </Pressable>
         )}
       </View>
@@ -388,7 +387,7 @@ function Marker({ chosen, children }: { chosen: boolean; children: number }) {
 function FreeText({ marker = true, style, children }: { marker?: boolean; style?: object; children: ReactNode }) {
   return (
     <View style={[st.free, style]}>
-      {marker && <View style={st.pencil}><SfIcon name="pencil" tint={color.toolbarForeground} /></View>}
+      {marker && <View style={st.pencil}><RowIcon icon={Pencil} tint={color.toolbarForeground} /></View>}
       {children}
     </View>
   );
@@ -398,7 +397,7 @@ function FreeText({ marker = true, style, children }: { marker?: boolean; style?
 function StepCounter({ noun, at, count, canBack, canForward, onStep }: { noun: string; at: number; count: number; canBack: boolean; canForward: boolean; onStep: (step: -1 | 1) => void }) {
   const arrow = (step: -1 | 1, can: boolean) => (
     <Pressable accessibilityRole="button" accessibilityLabel={`${step < 0 ? "Previous" : "Next"} ${noun}`} accessibilityState={{ disabled: !can }} disabled={!can} onPress={() => onStep(step)} hitSlop={space(3)} style={[st.arrow, !can && { opacity: opacity.disabled }, step < 0 && { transform: [{ rotate: "180deg" }] }]}>
-      <SfIcon name="chevron.right" size={13} />
+      <RowIcon icon={ChevronRight} size={13} />
     </Pressable>
   );
   return (
@@ -437,7 +436,7 @@ function Action({ title, onPress, primary = false, wide = false }: { title: stri
 /** An iOS capsule button's height. */
 const ACTION = 36;
 
-const OnMac = () => <Text style={st.onMac}>Answer on your {macWord(isMac())}</Text>;
+const OnMac = () => <Text style={st.onMac}>Answer on your computer</Text>;
 
 const st = StyleSheet.create({
   cards: { gap: space(3), paddingTop: space(6) },

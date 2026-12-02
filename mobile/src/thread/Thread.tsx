@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useHeaderHeight } from "@react-navigation/elements";
-import { ActivityIndicator, FlatList, Keyboard, KeyboardAvoidingView, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, StyleSheet, Text, View } from "react-native";
-import { SymbolView } from "expo-symbols";
+import { ActivityIndicator, FlatList, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, StyleSheet, Text, View } from "react-native";
+import { KeyboardStickyView } from "react-native-keyboard-controller";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ArrowDown } from "../../../app/ui/src/icons";
 import { Glass } from "../Glass";
 import type { Session } from "../../../app/shared/thread";
 import { datedMessages } from "../../../app/shared/words";
 import { lists, older, openThread, thread } from "../mac/mac";
-import { request, streamNow } from "../link";
+import { macNow, request, streamNow } from "../link";
 import { Composer } from "../compose/Composer";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { Screens } from "../mac/MacScreens";
@@ -16,35 +17,36 @@ import { color, space, text } from "../theme";
 import { Cards } from "./Cards";
 import { type Line, lineMaker, withSetup } from "../../../app/shared/lines";
 import { Row } from "./Row";
-import { isMac } from "../pair/pair";
-import { macWord } from "../../../app/shared/files";
 
 /** The open session's thread, read only: its rows as the desktop draws them, its waiting cards under them. */
-export function Thread({ navigation }: NativeStackScreenProps<Screens, "thread">) {
-  const open = useSyncExternalStore(thread.subscribe, thread.get);
+export function Thread({ navigation, route }: NativeStackScreenProps<Screens, "thread">) {
+  const { id, mac } = route.params;
+  // The computer follows one thread: a page come back to (from a session it opened) asks for its own again [D60].
+  useEffect(() => navigation.addListener("focus", () => openThread(id, mac ?? macNow())), [id]);
+  const now = useSyncExternalStore(thread.subscribe, thread.get);
+  const open = now?.id === id ? now : null;
   useSeen(open?.status === "missing" ? undefined : open?.id);
   const [inset, setInset] = useState(0);
-  const header = useHeaderHeight();
+  const lift = useLift();
   if (!open || (!open.session && open.status === "loading")) return <Centered><ActivityIndicator color={color.foreground} /></Centered>;
-  const problem = open.status === "missing" ? `This session is no longer on your ${macWord(isMac())}.` : open.status === "error" ? "Couldn't open this session." : null;
+  const problem = open.status === "missing" ? `This session is no longer on your computer.` : open.status === "error" ? "Couldn't open this session." : null;
   if (!open.session) return <Centered><Text style={styles.muted}>{problem}</Text></Centered>;
   return (
     <View style={styles.page}>
       {/* Its rows as last seen stay under the reason they're no longer live. */}
       {problem && <Text style={[styles.muted, styles.banner]}>{problem}</Text>}
       <Rows session={open.session} inset={inset} />
-      {/* The composer floats over the thread's end, glass, the rows scrolling under it. The keyboard lifts this
-          wrapper, not the composer: a keyboard is measured against a frame in the page, and the composer's is in here. */}
+      {/* The composer floats over the thread's end, glass, the rows scrolling under it; it rides the keyboard frame by frame. */}
       {open.status !== "missing" && (
-        <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={header} style={styles.float} pointerEvents="box-none" onLayout={(e) => setInset(e.nativeEvent.layout.height)}>
+        <KeyboardStickyView offset={{ opened: lift }} style={styles.float} pointerEvents="box-none" onLayout={(e) => setInset(e.nativeEvent.layout.height)}>
           <Composer key={open.id} id={open.id} />
-        </KeyboardAvoidingView>
+        </KeyboardStickyView>
       )}
       <Sheets
         id={open.id}
-        onOpen={(id, title) => {
-          openThread(id);
-          navigation.setParams({ id, title });
+        onOpen={(to, title) => {
+          openThread(to);
+          navigation.push("thread", { id: to, title });
         }}
       />
     </View>
@@ -94,6 +96,7 @@ export function Rows({ session, onOlder = older, inset = 0 }: { session: Session
   const lines = setupRow(make(session.items, turns, work, opened), session);
   const dated = useMemo(() => datedMessages(session.items), [session.items]);
   const flat = useReduceTransparency();
+  const lift = useLift();
   const list = useRef<FlatList<Line>>(null);
   const atEnd = useRef(true);
   // The reader's distance from the end, and when the first row last changed (an older page came in above).
@@ -113,12 +116,6 @@ export function Rows({ session, onOlder = older, inset = 0 }: { session: Session
   }, [flat]);
   // From the measured heights: scrollToEnd reckons from its rows' measurements, none yet as the list opens.
   const toEnd = () => list.current?.scrollToOffset({ offset: Math.max(0, height.current - view.current), animated: false });
-  // The keyboard shortens the list over its animation, so its end is only reachable once the keyboard is up.
-  useEffect(() => {
-    if (!flat) return;
-    const up = Keyboard.addListener("keyboardDidShow", () => atEnd.current && toEnd());
-    return () => up.remove();
-  }, [flat]);
   // Inverted, so it opens at the newest row and stays there as rows come.
   const data = useMemo(() => (flat ? lines : lines.slice().reverse()), [lines, flat]);
   const toggle = (id: string) =>
@@ -181,7 +178,8 @@ export function Rows({ session, onOlder = older, inset = 0 }: { session: Session
       };
   const newest = () => list.current?.scrollToOffset({ offset: flat ? Math.max(0, height.current - view.current) : 0, animated: true });
   return (
-    <View style={styles.page}>
+    // The rows ride the keyboard on the composer's own track, frame by frame, so the newest stays just over it [D48 D64].
+    <KeyboardStickyView offset={{ opened: lift }} style={styles.page}>
       <FlatList
         // Remade when the setting changes: an offset of one list is the other end of the other.
         key={flat ? "flat" : "inverted"}
@@ -189,6 +187,8 @@ export function Rows({ session, onOlder = older, inset = 0 }: { session: Session
         style={styles.page}
         data={data}
         keyExtractor={(line) => line.id}
+        // A drag down takes the keyboard away, as Messages does.
+        keyboardDismissMode="interactive"
         renderItem={({ item }) => <Row line={item} onToggle={toggle} dated={dated.has(item.id)} />}
         {...shape}
       />
@@ -196,13 +196,18 @@ export function Rows({ session, onOlder = older, inset = 0 }: { session: Session
         <View style={[styles.jump, { bottom: inset + space(2) }]} pointerEvents="box-none">
           <Pressable accessibilityRole="button" accessibilityLabel="Jump to the newest" onPress={newest}>
             <Glass interactive style={styles.round}>
-              <SymbolView name="arrow.down" size={17} weight="semibold" tintColor={color.foreground} />
+              <ArrowDown width={17} height={17} color={color.foreground} />
             </Glass>
           </Pressable>
         </View>
       )}
-    </View>
+    </KeyboardStickyView>
   );
+}
+
+/** The home indicator's inset the composer keeps under it, which the keyboard covers already: it lifts that much less. */
+export function useLift() {
+  return useSafeAreaInsets().bottom - 8;
 }
 
 /** How far from the newest row, in points, the jump back to it shows. */
@@ -217,7 +222,7 @@ function Centered({ children }: { children: React.ReactNode }) {
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: "#000" },
+  page: { flex: 1, backgroundColor: color.background },
   float: { position: "absolute", left: 0, right: 0, bottom: 0 },
   jump: { position: "absolute", left: 0, right: 0, alignItems: "center" },
   round: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", overflow: "hidden" },

@@ -5,15 +5,15 @@
 // it back to the list; no Open in or diff options.
 // And a file a reply names or Files opens, read whole (FileSheet, FileBody), as the desktop's preview tab.
 import { Fragment, useEffect, useState, useSyncExternalStore } from "react";
-import { SymbolView } from "expo-symbols";
 import { ActivityIndicator, Animated, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { type CommentRange, newComment } from "../../../app/shared/chips";
 import { failure } from "../../../app/shared/session/run";
 import { branchSince, couldntReadDiff, NO_TURN_WORDS, plural, REVIEW_SCOPES, REVIEW_WORDS } from "../../../app/shared/words";
+import { Check, ChevronDown, ChevronLeft } from "../../../app/ui/src/icons";
 import { FileIcon } from "../../../app/ui/src/icons/file-types";
 import { usePulse } from "../compose/motion";
 import { forMac } from "../compose/state";
-import { baseName, IMAGE_FILE, macWord } from "../../../app/shared/files";
+import { baseName, IMAGE_FILE } from "../../../app/shared/files";
 import { CodeBlock } from "../thread/Code";
 import { forgetImage, ThreadImage } from "../thread/Image";
 import { color, mono, opacity, space, touch } from "../theme";
@@ -21,7 +21,6 @@ import { CommentBox, CommentNote } from "./Comments";
 import { group } from "./group";
 import { MenuSheet, Sheet, st as sheet } from "./Sheet";
 import { Update } from "./Update";
-import { isMac } from "../pair/pair";
 
 type Scope = "last" | "uncommitted" | "branch";
 export type File = { path: string; from: string | null; status: string; insertions: number; deletions: number; binary?: boolean };
@@ -66,9 +65,9 @@ export function Changes({ id, file: opened, onClose }: { id: string; file?: File
       <Update id={id} onAsked={onClose} onUpdated={() => setReads((n) => n + 1)} />
       <View style={st.tab}>
         <Pressable accessibilityRole="button" accessibilityState={{ expanded: open ? undefined : picking }} onPress={() => (open ? setFile(null) : setPicking(true))} style={({ pressed }) => [group.back, pressed && { opacity: opacity.dialogClose }]}>
-          {open ? <SymbolView name="chevron.left" size={17} weight="semibold" tintColor={color.link} /> : null}
+          {open ? <ChevronLeft width={17} height={17} color={color.link} /> : null}
           <Text style={group.backText}>{open ? "All files" : label(scope)}</Text>
-          {open ? null : <SymbolView name="chevron.down" size={13} weight="semibold" tintColor={color.link} />}
+          {open ? null : <ChevronDown width={13} height={13} color={color.link} />}
         </Pressable>
         {error ? <Text accessibilityRole="alert" style={st.error}>{error}</Text> : null}
         {open ? (
@@ -92,7 +91,7 @@ export function Changes({ id, file: opened, onClose }: { id: string; file?: File
           {SCOPES.map((value) => (
             <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: scope === value }} onPress={() => (setPicking(false), setScope(value))} style={({ pressed }) => [sheet.item, pressed && { backgroundColor: color.fill }]}>
               <Text style={sheet.itemText} numberOfLines={1}>{label(value)}</Text>
-              {scope === value ? <SymbolView name="checkmark" size={17} weight="semibold" tintColor={color.link} /> : null}
+              {scope === value ? <Check width={17} height={17} color={color.link} /> : null}
             </Pressable>
           ))}
         </MenuSheet>
@@ -181,7 +180,7 @@ export function FileSheet({ id, path, shut, onClose }: { id: string; path: strin
  * read as that same file (`shut`: a plain folder, a worker's edit folder) only says so. */
 export function FileBody({ id, path, shut }: { id: string; path: string; shut?: boolean }) {
   const { run } = forMac();
-  const [got, setGot] = useState<{ code?: string; image?: string; error?: string } | null>(shut ? { error: `This file opens only on the ${macWord(isMac())}.` } : null);
+  const [got, setGot] = useState<{ code?: string; image?: string; error?: string } | null>(shut ? { error: `This file opens only on the computer.` } : null);
   useEffect(() => {
     if (shut) return;
     let live = true;

@@ -1,13 +1,11 @@
 // The thread rows' shared pieces, after the desktop's activity-row, line, labeled-divider, tip, error-line and error-state.
-import { type ReactNode, useState } from "react";
-import { type ColorValue, Pressable, type StyleProp, StyleSheet, Text, type TextStyle, View } from "react-native";
-import { SymbolView, type SymbolViewProps } from "expo-symbols";
+import { type ComponentType, type ReactNode, useState } from "react";
+import { Pressable, type StyleProp, StyleSheet, Text, type TextStyle, View } from "react-native";
 import type { StepKind } from "../../../../app/shared/thread";
+import { ChevronRight, ChevronRightAlt, EditPencil, File, Folder, Globe, type IconProps, Info, MagnifyingGlassSmSearch, RobotHead, Terminal, Tools, ToolsSkills } from "../../../../app/ui/src/icons";
 import { Shimmer } from "../../compose/motion";
 import { thread } from "../../mac/mac";
 import { color, mono, space, text } from "../../theme";
-import { isMac } from "../../pair/pair";
-import { macWord } from "../../../../app/shared/files";
 
 // What the user opened stays open while its row scrolls out of the list and back, as the desktop's useKept;
 // keyed by the open session too, since row ids (i2) repeat from one session to the next.
@@ -37,27 +35,27 @@ export function Glyph({ children }: { children: ReactNode }) {
   return <View style={s.glyph} accessible={false}>{children}</View>;
 }
 
-/** An SF Symbol's name. */
-export type Sf = Extract<SymbolViewProps["name"], string>;
+/** One of the desktop's icons. */
+export type IconType = ComponentType<IconProps>;
 
-/** An SF Symbol at the rows' 15 pt, in their grey unless tinted. */
-export const SfIcon = ({ name, size = 15, tint = color.mutedForeground }: { name: Sf; size?: number; tint?: ColorValue }) => <SymbolView name={name} size={size} weight="regular" tintColor={tint} />;
+/** A desktop icon at the rows' 15 pt, in their grey unless tinted. */
+export const RowIcon = ({ icon: Icon, size = 15, tint = color.mutedForeground }: { icon: IconType; size?: number; tint?: string }) => <Icon width={size} height={size} color={tint} />;
 
-const ICONS: Record<StepKind, Sf> = {
-  read: "doc.text",
-  edit: "pencil",
-  list: "folder",
-  search: "magnifyingglass",
-  run: "apple.terminal",
-  web: "globe",
-  agent: "person.2",
-  skill: "puzzlepiece.extension",
-  other: "wrench.and.screwdriver",
+const ICONS: Record<StepKind, IconType> = {
+  read: File,
+  edit: EditPencil,
+  list: Folder,
+  search: MagnifyingGlassSmSearch,
+  run: Terminal,
+  web: Globe,
+  agent: RobotHead,
+  skill: ToolsSkills,
+  other: Tools,
 };
 
 /** A step's icon, by its kind (or any symbol), as the desktop's activity-row StepIcon. */
-export function StepIcon({ kind, icon = ICONS[kind ?? "other"] }: { kind?: StepKind; icon?: Sf }) {
-  return <Glyph><SfIcon name={icon} /></Glyph>;
+export function StepIcon({ kind, icon = ICONS[kind ?? "other"] }: { kind?: StepKind; icon?: IconType }) {
+  return <Glyph><RowIcon icon={icon} /></Glyph>;
 }
 
 /** Turned a quarter while open, as the desktop's chevrons. */
@@ -71,7 +69,7 @@ export function Line({ children }: { children: ReactNode }) {
 /** The desktop's Chevron, in the row's colour; always shown here, the phone having no hover to show it on. */
 export const Chevron = ({ open, faint = false }: { open: boolean; faint?: boolean }) => (
   <View style={[s.chevron, turned(open)]} accessible={false}>
-    <SfIcon name="chevron.right" size={11} tint={faint ? color.faintForeground : color.mutedForeground} />
+    <RowIcon icon={ChevronRightAlt} size={11} tint={faint ? color.faintForeground : color.mutedForeground} />
   </View>
 );
 
@@ -103,7 +101,7 @@ export function Opening({ keep, label, children, detail, trail, initial }: { kee
 function Tip({ tip, shown, onPress }: { tip: string; shown: boolean; onPress: () => void }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={tip} accessibilityState={{ expanded: shown }} onPress={onPress} hitSlop={8} style={[s.glyphSm, { marginLeft: space(1.5) }]}>
-      <SfIcon name="info.circle" size={13} />
+      <RowIcon icon={Info} size={13} />
     </Pressable>
   );
 }
@@ -112,14 +110,14 @@ function Tip({ tip, shown, onPress }: { tip: string; shown: boolean; onPress: ()
  * A line across the thread between two hairlines, the desktop's ThreadLine (or InlineStatus, `inline`): its icon held to
  * the first line, the words, an ⓘ showing the rest under it; `live` shimmers.
  */
-export function Divider({ icon, children, tip, live = false, inline = false, after, iconGap = space(2) }: { icon?: Sf; children: ReactNode; tip?: string | null; live?: boolean; inline?: boolean; after?: ReactNode; /** After the icon: a ThreadLine's 8, a compaction's 12, a switch's 6. */ iconGap?: number }) {
+export function Divider({ icon, children, tip, live = false, inline = false, after, iconGap = space(2) }: { icon?: IconType; children: ReactNode; tip?: string | null; live?: boolean; inline?: boolean; after?: ReactNode; /** After the icon: a ThreadLine's 8, a compaction's 12, a switch's 6. */ iconGap?: number }) {
   const [shown, setShown] = useState(false);
   return (
     <View>
       <View style={s.divider}>
         <View style={s.hair} />
         <View style={[s.middle, inline && { maxWidth: "80%" }]}>
-          {icon && <View style={[s.glyphSm, { marginRight: iconGap }]}><SfIcon name={icon} size={13} /></View>}
+          {icon && <View style={[s.glyphSm, { marginRight: iconGap }]}><RowIcon icon={icon} size={13} /></View>}
           {live && typeof children === "string" ? <Live style={[s.label, s.center]}>{children}</Live> : <Text style={[s.row, s.label, s.center]}>{children}</Text>}
           {tip ? <Tip tip={tip} shown={shown} onPress={() => setShown(!shown)} /> : null}
           {after}
@@ -147,7 +145,7 @@ export function ErrorState({ summary, details, onRetry }: { summary: string; det
         {words ? (
           <Pressable accessibilityRole="button" accessibilityLabel="Details" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} hitSlop={6} style={s.with}>
             <Text style={[s.row, { color: color.mutedForeground }]}>Details</Text>
-            <View style={turned(open)}><SfIcon name="chevron.right" size={11} /></View>
+            <View style={turned(open)}><RowIcon icon={ChevronRight} size={11} /></View>
           </Pressable>
         ) : null}
       </View>
@@ -161,7 +159,7 @@ export const ErrorLine = ({ error, xs = false }: { error: string | null | undefi
   error ? <Text style={[xs ? text.xs : s.row, { color: color.destructive }]} accessibilityRole="alert">{error}</Text> : null;
 
 /** What the phone can't draw yet: one quiet row. */
-export const OnMac = () => <Text style={[s.row, s.object]}>Shown on your {macWord(isMac())}</Text>;
+export const OnMac = () => <Text style={[s.row, s.object]}>Shown on your computer</Text>;
 
 /** Lines shown before "Show all" on a long output. */
 const CAP = 12;

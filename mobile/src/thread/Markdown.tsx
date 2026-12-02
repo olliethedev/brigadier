@@ -8,7 +8,8 @@ import remarkGfm from "remark-gfm";
 import { calloutLabel, callouts, calloutWarns, codeWord, fenceOf, fenceWalk, linkPath, nestUnderItems, type Node, pathOf, remarkRefs, textOf } from "../../../app/shared/markdown";
 import { color, fontWeight, leading, mono, radius, space, text as type } from "../theme";
 import { CodeBlock } from "./Code";
-import { SfIcon } from "./rows/parts";
+import { Check, Eye, Info, Warning } from "../../../app/ui/src/icons";
+import { RowIcon } from "./rows/parts";
 import { RefWord } from "./Refs";
 import { Draft, MessageCard, MessageFrame, WritingCard } from "./ReplyCards";
 
@@ -190,7 +191,7 @@ function Quote({ node, children }: { node?: Node; children: ReactNode }) {
     <View style={[st.quote, st.callout]}>
       {bar}
       <View style={{ height: look.base.lineHeight, justifyContent: "center" }} accessible accessibilityLabel={calloutLabel(warn)}>
-        <SfIcon name={warn ? "exclamationmark.triangle" : "info.circle"} size={17} tint={warn ? color.warning : color.mutedForeground} />
+        <RowIcon icon={warn ? Warning : Info} size={17} tint={warn ? color.warning : color.mutedForeground} />
       </View>
       <Flow style={st.grow}>{children}</Flow>
     </View>
@@ -255,7 +256,7 @@ function Pre({ node }: { node?: Node }) {
   const at = `${keep}:${node.position?.start.offset ?? 0}`;
   if (fence.kind === "preview") {
     return (
-      <Draft keep={at} icon={<SfIcon name="eye" />} title={fence.title} text={said} live={live}>
+      <Draft keep={at} icon={<RowIcon icon={Eye} />} title={fence.title} text={said} live={live}>
         <View style={st.preview}>
           <Markdown text={said} style={base} keep={at} streaming={live} />
         </View>
@@ -304,7 +305,7 @@ const components: Components = {
   del: ({ children }) => <Text style={st.del}>{children}</Text>,
   sup: ({ children }) => <Text style={st.sup}>{children}</Text>,
   br: () => "\n",
-  input: ({ checked }) => <View style={[st.check, checked && st.checked]}>{checked ? <SfIcon name="checkmark" size={10} tint={color.background} /> : null}</View>,
+  input: ({ checked }) => <View style={[st.check, checked && st.checked]}>{checked ? <RowIcon icon={Check} size={10} tint={color.background} /> : null}</View>,
 };
 const allowed = [...Object.keys(components), "thead", "tbody", "tr", "th", "td"];
 /** One box for the reply's blocks, so the words between them never land outside a text. */

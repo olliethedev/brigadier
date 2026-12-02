@@ -1,14 +1,15 @@
-// A sheet over the thread: the desktop's dialog card (components/dialog.tsx, confirm-dialog.tsx) as a phone's bottom
-// sheet: its title and line, what it shows scrolling under them, its buttons at the end, ✕ in the corner. And a menu
+// A sheet over the thread: the desktop's dialog card (components/dialog.tsx, confirm-dialog.tsx) as iOS's own bottom
+// sheet, laid out as Maps' and Find My's: its bold title and line from the left, ✕ level with the title, what it shows
+// under them, its buttons full width at the end, the main one on top [phone-polish D29]. And a menu
 // (components/menu.tsx) as a bottom sheet: the desktop's menu surface, its rows a finger tall. Both see-through over a
 // blur, as the desktop's [D109].
-import { BottomSheet, Group, Host, RNHostView } from "@expo/ui/swift-ui";
-import { presentationDetents, presentationDragIndicator } from "@expo/ui/swift-ui/modifiers";
+import { BottomSheet, Group, Host, Mask, Rectangle, RNHostView, VStack } from "@expo/ui/swift-ui";
+import { foregroundStyle, frame, presentationBackground, presentationDetents, presentationDragIndicator } from "@expo/ui/swift-ui/modifiers";
 import { BlurView } from "expo-blur";
-import { SymbolView } from "expo-symbols";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { X } from "../../../app/ui/src/icons";
 import { color, opacity, radius, space, spacing, text, touch } from "../theme";
 
 /**
@@ -16,7 +17,7 @@ import { color, opacity, radius, space, spacing, text, touch } from "../theme";
  * for its slide down before `onClose`, so what opens next isn't run over. `fit`: as tall as what it holds. `open`
  * false slides it down. An owner that keeps it (a confirm busy signing ignores onClose) gets it shown again.
  */
-function Native({ open = true, onClose, fit, children }: { open?: boolean; onClose: () => void; fit?: boolean; children: ReactNode }) {
+function Native({ open = true, onClose, fit, fade, fill, children }: { open?: boolean; onClose: () => void; fit?: boolean; fade?: boolean; /** The desktop palette's solid fill, not glass [phone-polish D65]. */ fill: string; children: ReactNode }) {
   const [shown, setShown] = useState(open);
   const kept = useRef({ open, live: true });
   kept.current.open = open;
@@ -30,30 +31,67 @@ function Native({ open = true, onClose, fit, children }: { open?: boolean; onClo
   return (
     <Host style={st.host} pointerEvents="none">
       <BottomSheet isPresented={shown} onIsPresentedChange={setShown} onDismiss={dismissed} fitToContents={fit}>
-        <Group modifiers={[...(fit ? [] : [presentationDetents(["medium", "large"])]), presentationDragIndicator("visible")]}>
-          <RNHostView matchContents={fit ? { vertical: true } : false}>
-            <View style={fit ? undefined : { flex: 1 }}>{children}</View>
-          </RNHostView>
+        <Group modifiers={[...(fit ? [] : [presentationDetents(["medium", "large"])]), presentationDragIndicator("visible"), presentationBackground(fill)]}>
+          {fade ? (
+            // What scrolls fades out at the sheet's top and foot, on its glass [phone-polish D31].
+            <Mask>
+              <RNHostView matchContents={fit ? { vertical: true } : false}>
+                <View style={fit ? undefined : { flex: 1 }}>{children}</View>
+              </RNHostView>
+              <Mask.Content>
+                <VStack spacing={0}>
+                  <Edge down={false} />
+                  <Rectangle modifiers={[foregroundStyle(color.foreground)]} />
+                  <Edge down />
+                </VStack>
+              </Mask.Content>
+            </Mask>
+          ) : (
+            <RNHostView matchContents={fit ? { vertical: true } : false}>
+              <View style={fit ? undefined : { flex: 1 }}>{children}</View>
+            </RNHostView>
+          )}
         </Group>
       </BottomSheet>
     </Host>
   );
 }
 
-export function Sheet({ title, description, footer, onClose, children }: { title: string; description?: ReactNode; /** The dialog's footer: Cancel and its action. */ footer?: ReactNode; onClose: () => void; children?: ReactNode }) {
+/** One edge of a sheet's fade, as a mask: clear at the sheet's edge to whole 24 in. Only its alpha counts. */
+const Edge = ({ down }: { down: boolean }) => (
+  <Rectangle modifiers={[frame({ height: 24 }), foregroundStyle({ type: "linearGradient", colors: down ? [color.foreground, "clear"] : ["clear", color.foreground], startPoint: { x: 0, y: 0 }, endPoint: { x: 0, y: 1 } })]} />
+);
+
+/**
+ * `fit`: a confirm, as tall as what it holds and closed by its own Cancel (or a drag), so no ✕. `footer`'s buttons are
+ * given Cancel first, as the desktop's; they show full width, the last (its action) on top.
+ */
+export function Sheet({ title, description, footer, fit, onClose, children }: { title: string; description?: ReactNode; /** The dialog's footer: Cancel and its action. */ footer?: ReactNode; fit?: boolean; onClose: () => void; children?: ReactNode }) {
+  const { width } = useWindowDimensions();
+  // ✕ slides it down as a drag does; it's gone (or kept, and shown again) once iOS says so.
+  const [open, setOpen] = useState(true);
+  const body = (
+    <>
+      <View style={[st.header, !fit && st.headerBesideClose]}>
+        <Text accessibilityRole="header" style={st.title}>{title}</Text>
+        {description ? <Text style={st.description}>{description}</Text> : null}
+      </View>
+      {children}
+      {footer ? <View style={st.footer}>{footer}</View> : null}
+    </>
+  );
   return (
-    <Native onClose={onClose}>
-      <ScrollView style={st.page} contentContainerStyle={st.card} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
-        <View style={st.header}>
-          <Text style={st.title}>{title}</Text>
-          {description ? <Text style={st.description}>{description}</Text> : null}
-        </View>
-        {children}
-        {footer ? <View style={st.footer}>{footer}</View> : null}
-      </ScrollView>
-      <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={({ pressed }) => [st.close, { opacity: pressed ? opacity.dialogClose : 1 }]}>
-        <SymbolView name="xmark" size={15} weight="semibold" tintColor={color.mutedForeground} />
-      </Pressable>
+    <Native open={open} fit={fit} fade={!fit} fill={color.background} onClose={() => (setOpen(true), onClose())}>
+      {fit ? (
+        <SafeAreaView edges={["bottom"]} style={[st.card, { width }]}>{body}</SafeAreaView>
+      ) : (
+        <ScrollView style={st.page} contentContainerStyle={st.card} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>{body}</ScrollView>
+      )}
+      {fit ? null : (
+        <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setOpen(false)} style={({ pressed }) => [st.close, { opacity: pressed ? opacity.dialogClose : 1 }]}>
+          <X width={15} height={15} color={color.mutedForeground} />
+        </Pressable>
+      )}
     </Native>
   );
 }
@@ -70,7 +108,7 @@ export function MenuSheet({ visible = true, onClose, onDismiss, children }: { vi
   }, [visible]);
   if (gone) return null;
   return (
-    <Native fit open={visible} onClose={() => (setGone(true), visible ? onClose() : onDismiss?.())}>
+    <Native fit fade fill={color.popover} open={visible} onClose={() => (setGone(true), visible ? onClose() : onDismiss?.())}>
       {/* Sized to its rows, the sheet gives no width: the screen's, so long rows wrap; past 0.8 of the screen they scroll. */}
       <SafeAreaView edges={["bottom"]} style={{ width }}>
         <ScrollView style={{ maxHeight: height * 0.8 }} contentContainerStyle={st.menuIn} bounces={false}>{children}</ScrollView>
@@ -143,12 +181,15 @@ export const st = StyleSheet.create({
   // The desktop's dialog-card from the bottom, as tall as it needs: rounded-sheet, shadow-material, bg-material over a blur.
   host: { position: "absolute", width: 0, height: 0 },
   page: { flex: 1 },
-  card: { paddingHorizontal: 20, paddingTop: 24, paddingBottom: 32, gap: 16 },
-  header: { gap: 6, paddingHorizontal: touch, alignItems: "center" },
-  title: { fontSize: 17, fontWeight: "600", color: color.foreground, textAlign: "center" },
-  description: { fontSize: 15, color: color.mutedForeground, textAlign: "center" },
-  footer: { flexDirection: "row", justifyContent: "flex-end", gap: space(2) },
-  close: { position: "absolute", top: 14, end: 14, width: 32, height: 32, borderRadius: 16, backgroundColor: color.fill, alignItems: "center", justifyContent: "center" },
+  card: { paddingHorizontal: 20, paddingTop: 28, paddingBottom: 20, gap: 20 },
+  header: { gap: 8 },
+  // Clear of the ✕, level with the title's first line.
+  headerBesideClose: { paddingEnd: 44 },
+  title: { fontSize: 22, lineHeight: 28, fontWeight: "700", color: color.foreground },
+  description: { fontSize: 17, lineHeight: 22, color: color.mutedForeground },
+  // Full width, Cancel (given first) under the action.
+  footer: { flexDirection: "column-reverse", alignItems: "stretch", gap: space(2), paddingTop: space(1) },
+  close: { position: "absolute", top: 24, end: 16, width: 36, height: 36, borderRadius: 18, backgroundColor: color.fill, alignItems: "center", justifyContent: "center" },
   // What a dialog's parts show: a section's heading, its lines, a note, a red line, blue words that act.
   heading: { fontSize: 15, fontWeight: "600", color: color.foreground },
   body: { fontSize: 15, color: color.foreground },

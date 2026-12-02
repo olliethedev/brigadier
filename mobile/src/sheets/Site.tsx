@@ -1,10 +1,10 @@
 // A session's site, live on the phone [D5, D9, D12, D16]: its Local servers as the desktop's New tab lists them, and
 // the one picked in a web view whose traffic rides the link (src/site/site.ts). No Face ID: the computer's Site
-// preview switch decides [D19, D20]. In iOS's look: an inset-grouped list, then a bar of SF Symbols in glass [D4].
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+// preview switch decides [D19, D20]. In iOS's look: an inset-grouped list, then a bar of the desktop's icons in glass [D4].
+import { type ComponentType, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { type SFSymbol, SymbolView } from "expo-symbols";
+import { ArrowLeft, Globe, type IconProps, Reload, X } from "../../../app/ui/src/icons";
 import Site, { HOST, type Page, SiteView, type SiteViewHandle } from "../../modules/site";
 import { forMac } from "../compose/state";
 import { send, streamNow } from "../link";
@@ -35,7 +35,7 @@ export function Sites({ id, onClose, onPick }: { id: string; onClose: () => void
       {shown.length > 0 && (
         <View style={group.card}>
           {shown.map((url) => (
-            <Line key={url} icon={icon("globe")} end={chevron} onPress={() => onPick(url)} label={`Open ${url}`}>
+            <Line key={url} icon={icon(Globe)} end={chevron} onPress={() => onPick(url)} label={`Open ${url}`}>
               <Text style={styles.server} numberOfLines={1}>{url.replace(/^http:\/\//, "")}</Text>
             </Line>
           ))}
@@ -77,13 +77,13 @@ export function SitePreview({ id, url, onClose }: { id: string; url: string; onC
     <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
       <SafeAreaView style={styles.page} edges={["top", "bottom"]}>
         <View style={styles.bar}>
-          <Round name="xmark" label="Close" onPress={onClose} />
-          <Round name="chevron.backward" label="Back" disabled={!page?.back} onPress={() => void view.current?.back()} />
+          <Round icon={X} label="Close" onPress={onClose} />
+          <Round icon={ArrowLeft} label="Back" disabled={!page?.back} onPress={() => void view.current?.back()} />
           <View style={styles.title}>
             <Text style={styles.name} numberOfLines={1}>{page?.title || at.host}</Text>
             <Text style={styles.url} numberOfLines={1}>{shownUrl.replace(/^http:\/\//, "")}</Text>
           </View>
-          <Round name="arrow.clockwise" label="Reload" disabled={!way} onPress={() => void view.current?.reload()} />
+          <Round icon={Reload} label="Reload" disabled={!way} onPress={() => void view.current?.reload()} />
         </View>
         <View style={styles.web}>
           {way && <SiteView ref={view} style={StyleSheet.absoluteFill} session={id} url={`http://${HOST}:${at.port || "80"}${at.pathname}${at.search}`} onPage={(e) => setPage(e.nativeEvent)} />}
@@ -100,12 +100,12 @@ export function SitePreview({ id, url, onClose }: { id: string; url: string; onC
   );
 }
 
-/** A round glass button with an SF Symbol, as Safari's bar has. */
-function Round({ name, label, disabled, onPress }: { name: SFSymbol; label: string; disabled?: boolean; onPress: () => void }) {
+/** A round glass button with a desktop icon, as Safari's bar has. */
+function Round({ icon: Icon, label, disabled, onPress }: { icon: ComponentType<IconProps>; label: string; disabled?: boolean; onPress: () => void }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress}>
       <Glass interactive style={styles.button}>
-        <SymbolView name={name} size={17} weight="medium" tintColor={disabled ? color.placeholder : color.foreground} />
+        <Icon width={17} height={17} color={disabled ? color.placeholder : color.foreground} />
       </Glass>
     </Pressable>
   );

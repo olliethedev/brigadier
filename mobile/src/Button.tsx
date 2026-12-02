@@ -2,8 +2,7 @@ import * as Clipboard from "expo-clipboard";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, Text } from "react-native";
 import { copyWords } from "../../app/shared/code";
-import { SymbolView } from "expo-symbols";
-import { Spinner } from "../../app/ui/src/icons";
+import { Check, Copy, Spinner } from "../../app/ui/src/icons";
 import { Spin } from "./compose/motion";
 import { color, fontWeight, opacity, radius, space, spacing, text, touch } from "./theme";
 
@@ -88,7 +87,7 @@ export function CopyButton({ text: words, copied: said, size }: { text: string; 
     }, () => {});
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={copied ? said : copyWords(false)} onPress={() => void copy()} hitSlop={(touch - box.height) / 2} style={({ pressed }) => [styles.button, box, pressed && { backgroundColor: color.fill }]}>
-      <SymbolView name={copied ? "checkmark" : "doc.on.doc"} size={icon} tintColor={color.chatForeground} />
+      {copied ? <Check width={icon} height={icon} color={color.chatForeground} /> : <Copy width={icon} height={icon} color={color.chatForeground} />}
     </Pressable>
   );
 }

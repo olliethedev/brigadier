@@ -8,13 +8,13 @@ import { accessibilityLabel, contentShape, frame, shapes } from "@expo/ui/swift-
 import { request } from "../link";
 import { color, fontWeight, mono, opacity, space, touch } from "../theme";
 import { Glass } from "../Glass";
-import { thisMac } from "../../../app/shared/files";
 import { COMMAND_TONES, CommandSymbol, commandSymbol, KIND_SYMBOLS, MentionSymbol } from "./KindIcons";
 import { forMac } from "./state";
 import { COMPOSER_WORDS, KIND_HEADINGS, MENU_NOTES, NEW_SESSION_WORDS, OVERNIGHT_WORDS, TOOL_LINES } from "../../../app/shared/session/composer";
 import { store } from "../../../app/shared/store";
 import { commandMatches, type CommandKind, fuzzyMatch, listedCommand, type Mention, type MentionGroup } from "../../../app/shared/menus";
 import { isMac } from "../pair/pair";
+import { DeskLabel } from "../desk";
 export { fuzzyMatch };
 export type { Mention };
 
@@ -177,26 +177,27 @@ const CHAT_ROWS = 5;
  * tools, skills, MCP servers and prompts, and up to five chats, each a menu of its own, picked in at the end of the text.
  * `onOpen`, a touch on it: the commands are asked again, as the menu says nothing as it opens.
  */
-export function PlusMenu({ listed, chats, onOpen, onPhotos, onFiles, onMac, onCommand, onChat }: { listed: Command[] | null; chats: readonly Mention[]; onOpen: () => void; onPhotos: () => void; onFiles: () => void; /** This Mac's folders (Files, power (e)). */ onMac: () => void; onCommand: (command: Command) => void; onChat: (chat: Mention) => void }) {
-  const kinds = (["tool", "skill", "mcp", "prompt"] as const).map((kind) => ({ kind, of: [...tools(), ...(listed ?? [])].filter((command) => command.kind === kind) })).filter((each) => each.of.length > 0);
+export function PlusMenu({ listed, chats, onOpen, onPhotos, onFiles, onMac, onCommand, onChat }: { listed: Command[] | null; chats: readonly Mention[]; onOpen: () => void; onPhotos: () => void; onFiles: () => void; /** This Mac's folders (Files, power (e)). */ onMac?: () => void; /** None: files only, as a new chat's. */ onCommand?: (command: Command) => void; onChat: (chat: Mention) => void }) {
+  const kinds = !onCommand ? [] : (["tool", "skill", "mcp", "prompt"] as const).map((kind) => ({ kind, of: [...tools(), ...(listed ?? [])].filter((command) => command.kind === kind) })).filter((each) => each.of.length > 0);
   return (
     <View onTouchStart={onOpen} style={st.plus}>
+      <View style={st.disc} pointerEvents="none" />
       <Host matchContents>
-        <Menu label={<Image systemName="plus" size={20} color={color.foreground} modifiers={[frame({ width: touch, height: touch }), contentShape(shapes.circle())]} />} modifiers={[accessibilityLabel(COMPOSER_WORDS.add)]}>
+        <Menu label={<Image assetName="Desk/Plus" size={20} color={color.foreground} modifiers={[frame({ width: touch, height: touch }), contentShape(shapes.circle())]} />} modifiers={[accessibilityLabel(COMPOSER_WORDS.add)]}>
           <Section>
-            <Button label="Photo Library" systemImage="photo.on.rectangle" onPress={onPhotos} />
-            <Button label="Files" systemImage="folder" onPress={onFiles} />
-            <Button label={thisMac(isMac())} systemImage="desktopcomputer" onPress={onMac} />
+            <Button onPress={onPhotos}><DeskLabel title="Photo Library" icon="ImageSquare" /></Button>
+            <Button onPress={onFiles}><DeskLabel title="Files" icon="Paperclip" /></Button>
+            {onMac ? <Button onPress={onMac}><DeskLabel title="This computer" icon="Desktop" /></Button> : null}
           </Section>
           <Section>
             {kinds.map(({ kind, of }) => (
-              <Menu key={kind} label={KIND_HEADINGS[kind]} systemImage={KIND_SYMBOLS[kind]}>
-                {of.map((command) => <Button key={command.id} label={command.label} systemImage={commandSymbol(command)} onPress={() => onCommand(command)} />)}
+              <Menu key={kind} label={<DeskLabel title={KIND_HEADINGS[kind]} icon={KIND_SYMBOLS[kind]} />}>
+                {of.map((command) => <Button key={command.id} onPress={() => onCommand?.(command)}><DeskLabel title={command.label} icon={commandSymbol(command)} /></Button>)}
               </Menu>
             ))}
             {chats.length > 0 ? (
-              <Menu label="Chats" systemImage="bubble.left">
-                {chats.slice(0, CHAT_ROWS).map((chat) => <Button key={chat.id} label={chat.label} systemImage="bubble.left" onPress={() => onChat(chat)} />)}
+              <Menu label={<DeskLabel title="Chats" icon="Chat" />}>
+                {chats.slice(0, CHAT_ROWS).map((chat) => <Button key={chat.id} onPress={() => onChat(chat)}><DeskLabel title={chat.label} icon="Chat" /></Button>)}
               </Menu>
             ) : null}
           </Section>
@@ -220,5 +221,7 @@ const st = StyleSheet.create({
   detail: { fontSize: 15, color: color.mutedForeground },
   hint: { fontSize: 13, color: color.mutedForeground, flexShrink: 0, marginStart: "auto" },
   // A finger's reach, taking 34 across in the footer.
-  plus: { width: touch, height: touch, margin: -(touch - 34) / 2, alignItems: "center", justifyContent: "center" },
+  plus: { width: touch, height: touch, margin: -(touch - 36) / 2, alignItems: "center", justifyContent: "center" },
+  // The round grey button under the +, as the Claude app's [D45].
+  disc: { position: "absolute", width: 36, height: 36, borderRadius: 18, backgroundColor: color.fill },
 });

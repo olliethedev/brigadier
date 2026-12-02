@@ -12,8 +12,6 @@ import { uncertainState } from "../../../app/shared/session/uncertain";
 import { store } from "../../../app/shared/store";
 import { linkOf, macNow, streamNow } from "../link";
 import { keepImage } from "../thread/Image";
-import { isMac } from "../pair/pair";
-import { macWord } from "../../../app/shared/files";
 
 // What the shared logic takes from a browser: an id maker and a store for messages on their way.
 const g = globalThis as any;
@@ -53,7 +51,7 @@ const askOn = (pk: string): Runner => (args) =>
   new Promise((done) => {
     const sample = canned.reply?.(args);
     if (sample) return done(sample);
-    const closed = { ok: false, error: "closed", message: `Not connected to your ${macWord(isMac(pk))}` };
+    const closed = { ok: false, error: "closed", message: `Not connected to your computer` };
     try {
       linkOf(pk).request({ op: "run", args }, (reply) => done(reply.error === "closed" && !reply.message ? closed : reply), boundOf(args));
     } catch {
@@ -169,7 +167,7 @@ function fileState(run: Runner) {
         const listed = there.get(id);
         if (listed) set(owner, { id, name: now?.name ?? listed.name, mime: now?.mime ?? listed.mime, state: "ready" });
         // One that failed here keeps its own why (too large, refused).
-        else if (now?.state !== "failed") set(owner, { id, name: now?.name ?? "File", mime: now?.mime ?? "application/octet-stream", state: "failed", error: `This file is no longer on your ${macWord(isMac())}` });
+        else if (now?.state !== "failed") set(owner, { id, name: now?.name ?? "File", mime: now?.mime ?? "application/octet-stream", state: "failed", error: `This file is no longer on your computer` });
       }
     });
   }

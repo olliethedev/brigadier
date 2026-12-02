@@ -9,6 +9,7 @@ import { AssistantMessage, PeerBubble, ThinkingLine, ThoughtRow, UserBubble } fr
 import { ForkedLine, ImageRow, MockupRow, OvernightRow, PeerRow, StartedLine } from "./moments";
 import { ChangeLine, Compaction, NoticeItem, SwitchRow } from "./notices";
 import { groupWords, ORDER, UNKNOWN_STEP } from "../../../../app/shared/words";
+import { Info, Lightbulb, Mcp } from "../../../../app/ui/src/icons";
 import { Box, Capped, Opening, s, StepIcon, Toggle, useKept, Words } from "./parts";
 import { SubagentRow, TeamRow } from "./team";
 import { ShellRow, ToolRow } from "./tool";
@@ -75,7 +76,7 @@ export function Body({ item, turn, step, actions = true, batch }: { item: Item; 
 function UnknownRow({ keep, raw }: { keep: string; raw: unknown }) {
   return (
     <Opening keep={keep} label={UNKNOWN_STEP} detail={<Box title="Event"><Capped keep={keep} text={JSON.stringify(raw, null, 2)} /></Box>}>
-      <StepIcon icon="info.circle" />
+      <StepIcon icon={Info} />
       <Words verb={UNKNOWN_STEP} />
     </Opening>
   );
@@ -97,7 +98,7 @@ export function GroupLine({ item, turn, open, steps, live, members, onToggle }: 
       {now || (
         <Toggle open={open} label={words} onPress={() => onToggle(item.id)}>
           {/* Only MCP tools: the MCP glyph, as their own rows [D666]; only thoughts, the thought's. */}
-          <StepIcon kind={kind} icon={!kind ? "lightbulb" : kind === "other" && item.steps.every((step) => step.server) ? "server.rack" : undefined} />
+          <StepIcon kind={kind} icon={!kind ? Lightbulb : kind === "other" && item.steps.every((step) => step.server) ? Mcp : undefined} />
           <Words verb={words} />
         </Toggle>
       )}

@@ -7,7 +7,8 @@ import { batchNames, batchSplit, batchWords, finished, moreWords, nameJoin, outc
 import { WorkerGlyph } from "../../../../app/ui/src/icons/worker-glyphs";
 import { lists } from "../../mac/mac";
 import { color, radius, space, text } from "../../theme";
-import { Glyph, Line, Opening, s, SfIcon, Toggle, useKept } from "./parts";
+import { Chat, PauseCircle, PlayCircle, StopCircle } from "../../../../app/ui/src/icons";
+import { Glyph, Line, Opening, RowIcon, s, Toggle, useKept } from "./parts";
 
 type Agent = Extract<Item, { kind: "childAgent" }>;
 type Worker = { id: string; name: string; kind: WorkerStateKind; word: string };
@@ -81,7 +82,7 @@ function Names({ workers }: { workers: readonly Worker[] }) {
 
 type Team = Extract<Item, { kind: "team" | "team_step" | "team_still" }>;
 
-const STEP_ICONS = { messaged: "bubble.left", stopped: "stop.circle", paused: "pause.circle", resumed: "play.circle" } as const;
+const STEP_ICONS = { messaged: Chat, stopped: StopCircle, paused: PauseCircle, resumed: PlayCircle };
 
 /**
  * The parent's rows of its workers [D3009, D3010]: a batch's start, what the lead did to them, and those Stop left
@@ -98,7 +99,7 @@ export function TeamRow({ item }: { item: Team }) {
   const icon = STEP_ICONS[item.type];
   const head = (
     <>
-      <Glyph><SfIcon name={icon} /></Glyph>
+      <Glyph><RowIcon icon={icon} /></Glyph>
       <View style={st.words}>
         <Text style={s.row}>{teamStepVerb(item)}</Text>
         <Names workers={item.type === "messaged" ? workers.slice(0, 1) : workers} />

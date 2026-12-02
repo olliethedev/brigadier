@@ -4,12 +4,11 @@
 // message whole before it's confirmed: it publishes to GitHub as written, so the Mac's message writer isn't asked. A chat on its
 // base needs a new branch first, whose own remote may be another repository: that one is made on the Mac.
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { SymbolView } from "expo-symbols";
 import { Linking, StyleSheet, Text, TextInput, View } from "react-native";
 import { pastedRef, PR_WORDS, STATE_WORDS } from "../../../app/shared/prs";
 import { ago, type Pr } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
-import { PR_LOOK } from "../../../app/ui/src/icons";
+import { ChevronRight, ChevronUp, PR_LOOK } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
 import { lists } from "../mac/mac";
@@ -20,15 +19,13 @@ import { Markdown } from "../thread/Markdown";
 import { ErrorLine } from "../thread/rows/parts";
 import { group } from "./group";
 import { Line, Sheet, st } from "./Sheet";
-import { isMac } from "../pair/pair";
 
 const stateOf = (pr: Pick<Pr, "state" | "draft">) => (pr.state === "open" && pr.draft ? "draft" : pr.state);
 
 function PrLine({ pr, onPress }: { pr: Pr; onPress: () => void }) {
-  // The desktop's tint for its state, on iOS's own branch arrows.
-  const tint = colorOf(PR_LOOK[stateOf(pr)].tint.replace("text-", ""));
+  const { Icon, tint } = PR_LOOK[stateOf(pr)];
   return (
-    <Line icon={<SymbolView name={pr.state === "merged" ? "arrow.triangle.merge" : "arrow.triangle.pull"} size={17} tintColor={tint} />} onPress={onPress} end={<Text style={st.muted}>{STATE_WORDS[stateOf(pr)]}</Text>}>
+    <Line icon={<Icon width={17} height={17} color={colorOf(tint.replace("text-", ""))} />} onPress={onPress} end={<Text style={st.muted}>{STATE_WORDS[stateOf(pr)]}</Text>}>
       <Text style={st.lineText} numberOfLines={2}>
         PR #{pr.number} <Text style={{ color: color.mutedForeground }}>{pr.title}</Text>
       </Text>
@@ -60,7 +57,7 @@ export function Prs({ id, onClose, onOpen, onAttach, onCreate }: { id: string; o
         {done.length > 0 && (
           <>
             {merged && done.map(line)}
-            <Line icon={<SymbolView name={merged ? "chevron.up" : "chevron.right"} size={13} weight="semibold" tintColor={color.mutedForeground} />} onPress={() => setMerged(!merged)}>
+            <Line icon={merged ? <ChevronUp width={13} height={13} color={color.mutedForeground} /> : <ChevronRight width={13} height={13} color={color.mutedForeground} />} onPress={() => setMerged(!merged)}>
               <Text style={st.muted}>{merged ? PR_WORDS.hideMerged : PR_WORDS.merged}</Text>
             </Line>
           </>
@@ -189,7 +186,7 @@ export function CreatePr({ id, onClose, onAsk }: { id: string; onClose: () => vo
   return (
     <Sheet
       title={PR_WORDS.create}
-      description={at === null ? "Couldn't read this chat's branch." : at && !at.base ? PR_WORDS.noBase(isMac()) : at && onBase ? PR_WORDS.onBase(isMac()) : undefined}
+      description={at === null ? "Couldn't read this chat's branch." : at && !at.base ? PR_WORDS.noBase(false) : at && onBase ? PR_WORDS.onBase(false) : undefined}
       onClose={onClose}
       footer={
         <>

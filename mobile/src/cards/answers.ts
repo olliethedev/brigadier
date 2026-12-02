@@ -4,8 +4,6 @@ import { type PendingApproval, type PendingQuestion, refusalWords } from "../../
 import type { Frame } from "../../../app/shared/client";
 import { store } from "../../../app/shared/store";
 import { ask } from "../link";
-import { isMac } from "../pair/pair";
-import { macWord } from "../../../app/shared/files";
 
 export type Card = PendingApproval | PendingQuestion;
 export type Answer = { card: Card; error?: string };
@@ -25,7 +23,7 @@ function refusal(reply: Frame): string {
   // The phone's allowlist refuses an answer to a request that no longer waits before the answer is read.
   if (reply.error === "Not from the phone") return "Nothing is waiting for this answer";
   // The stream ended before the Mac's reply: it may have been taken. Check before answering again.
-  if (reply.error === "closed") return `Your answer may not have reached your ${macWord(isMac())}`;
+  if (reply.error === "closed") return `Your answer may not have reached your computer`;
   return refusalWords(reply);
 }
 

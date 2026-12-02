@@ -4,10 +4,8 @@ import { copyWords, FOLDED_LINES, foldWords, isProse, languageName, LONG_LINES, 
 import { highlight } from "../../../app/shared/highlight";
 import { CopyButton, ToggleIconButton } from "../Button";
 import { color, fontWeight, mono, space, spacing, syntax } from "../theme";
-import { type Sf, SfIcon, useKept } from "./rows/parts";
-
-/** A titled fence's icon by its language, as the desktop's FENCE_ICONS. */
-const FENCE_ICONS: Record<string, Sf> = { sh: "apple.terminal", bash: "apple.terminal", zsh: "apple.terminal", shell: "apple.terminal", diff: "plus.forwardslash.minus" };
+import { ArrowCurvedLeft, ChevronDown, ChevronUp, Code, FENCE_ICONS } from "../../../app/ui/src/icons";
+import { RowIcon, useKept } from "./rows/parts";
 
 /**
  * A reply's code block, as the desktop's thread/code.tsx draws it: its language (or `title`, the words after it, by
@@ -23,17 +21,17 @@ export function CodeBlock({ code, language, title, keep, live }: { code: string;
   const shown = long && !open ? code.split("\n", FOLDED_LINES).join("\n") : code;
   const html = useHighlight(shown, language);
   const body = <Text style={st.code} selectable>{html === null ? shown : draw(runs(html))}</Text>;
-  const icon = (title && FENCE_ICONS[language]) || "chevron.left.forwardslash.chevron.right";
+  const icon = (title && FENCE_ICONS[language]) || Code;
   return (
     <View style={st.card}>
       <View style={st.head}>
-        <SfIcon name={icon} tint={color.chatForeground} />
+        <RowIcon icon={icon} tint={color.chatForeground} />
         <Text style={[st.name, title ? { color: color.foreground } : null]} numberOfLines={1}>{title ?? languageName(language)}</Text>
         {long ? <Text style={st.lines}>{linesWords(count)}</Text> : null}
         <View style={[st.end, st.buttons]}>
           {!prose ? (
             <ToggleIconButton label={wrapWords(wrap)} on={wrap} size="code" onPress={() => setWrap(!wrap)}>
-              <SfIcon name="return" tint={wrap ? color.foreground : color.chatForeground} />
+              <RowIcon icon={ArrowCurvedLeft} tint={wrap ? color.foreground : color.chatForeground} />
             </ToggleIconButton>
           ) : null}
           {!live ? <CopyButton text={code} copied={copyWords(true, long ? count : undefined)} size="code" /> : null}
@@ -45,7 +43,7 @@ export function CodeBlock({ code, language, title, keep, live }: { code: string;
       </View>
       {long ? (
         <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={st.fold}>
-          <SfIcon name={open ? "chevron.up" : "chevron.down"} size={13} />
+          <RowIcon icon={open ? ChevronUp : ChevronDown} size={13} />
           <Text style={st.foldWords}>{foldWords(open, count)}</Text>
         </Pressable>
       ) : null}

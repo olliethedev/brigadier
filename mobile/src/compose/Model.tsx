@@ -5,11 +5,11 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { asGroups, choiceOf, effortOf, favorites, isOld as old, loadModels, type Model, type ModelChoice, type ModelGroup, type ModelRow, setArgs, star } from "../../../app/shared/session/model";
 import { failure } from "../../../app/shared/session/run";
-import { SymbolView } from "expo-symbols";
+import { Bolt, Check, ChevronDown, ChevronUp, MagnifyingGlassSmSearch, Star, StarFilled } from "../../../app/ui/src/icons";
 import * as Haptics from "expo-haptics";
 import { Sheet as Frame } from "../sheets/Sheet";
 import { group as g } from "../sheets/group";
-import { color, opacity, space, spacing, text, touch } from "../theme";
+import { color, opacity, radius, space, spacing, text, touch } from "../theme";
 import { ProviderMark } from "./KindIcons";
 import { fuzzyMatch, MatchedText } from "./Menus";
 import { Pill } from "./Pill";
@@ -74,7 +74,7 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
       <Pill label={`Model: ${model?.name ?? value.model}${fast ? ", Fast" : ""}${effort ? `, ${effort}` : ""}`} open={open} disabled={!connected || !groups || Boolean(row?.worker)} onPress={show} style={{ maxWidth: 200 }}>
         <ProviderMark mark={groups?.find((group) => group.provider === value.provider)?.mark} />
         <Text style={st.pillText} numberOfLines={1}>{model?.name ?? value.model}</Text>
-        {fast ? <SymbolView name="bolt.fill" size={13} tintColor={color.glyph5} /> : null}
+        {fast ? <Bolt width={13} height={13} color={color.glyph5} /> : null}
         {effort ? <Text style={st.effort} numberOfLines={1}>{effort}</Text> : null}
       </Pill>
       {open && groups ? <Sheet groups={groups} own={row?.backend} value={value} onPick={change} onClose={() => setOpen(false)} /> : null}
@@ -174,9 +174,9 @@ function Sheet({ groups, own, value, onPick, onClose }: { groups: ModelGroup[]; 
           </Text>
           {model.legacy && mixed ? <Text style={g.detail}>{MODEL_WORDS.older}</Text> : null}
         </View>
-        {inUse(model) ? <SymbolView name="checkmark" size={17} weight="semibold" tintColor={color.link} accessibilityLabel={MODEL_WORDS.inUse} /> : null}
+        {inUse(model) ? <View accessible accessibilityLabel={MODEL_WORDS.inUse}><Check width={17} height={17} color={color.link} /></View> : null}
         <Pressable accessibilityRole="button" accessibilityLabel={on ? MODEL_WORDS.unstar : MODEL_WORDS.star} accessibilityState={{ selected: on }} onPress={() => star(keyOf(model))} hitSlop={space(3)}>
-          <SymbolView name={on ? "star.fill" : "star"} size={17} tintColor={on ? color.glyph5 : color.mutedForeground} />
+          {on ? <StarFilled width={17} height={17} color={color.glyph5} /> : <Star width={17} height={17} color={color.mutedForeground} />}
         </Pressable>
       </Pressable>
     );
@@ -190,7 +190,7 @@ function Sheet({ groups, own, value, onPick, onClose }: { groups: ModelGroup[]; 
             <Pressable key={each.provider} accessibilityRole="radio" accessibilityState={{ checked: each.provider === browsed }} onPress={() => (setBrowsed(each.provider), setQuery(""))} style={({ pressed }) => [st.item, pressed && st.pressed]}>
               <ProviderMark mark={each.mark} size={20} />
               <Text style={[st.name, { flex: 1 }]} numberOfLines={1}>{each.label}</Text>
-              {each.provider === browsed ? <SymbolView name="checkmark" size={17} weight="semibold" tintColor={color.link} /> : null}
+              {each.provider === browsed ? <Check width={17} height={17} color={color.link} /> : null}
             </Pressable>
           ))}
         </View>
@@ -203,7 +203,7 @@ function Sheet({ groups, own, value, onPick, onClose }: { groups: ModelGroup[]; 
       ) : (
         <>
           <View style={st.search}>
-            <SymbolView name="magnifyingglass" size={17} tintColor={color.mutedForeground} />
+            <MagnifyingGlassSmSearch width={17} height={17} color={color.mutedForeground} />
             <TextInput value={query} onChangeText={setQuery} placeholder={MODEL_WORDS.search} placeholderTextColor={color.placeholder} accessibilityLabel={MODEL_WORDS.search} autoCorrect={false} autoCapitalize="none" clearButtonMode="while-editing" style={st.searchText} />
           </View>
           {needle ? (
@@ -221,7 +221,7 @@ function Sheet({ groups, own, value, onPick, onClose }: { groups: ModelGroup[]; 
                   {hidden > 0 ? (
                     <Pressable accessibilityRole="button" accessibilityState={{ expanded: older }} onPress={() => setOlder(!older)} style={({ pressed }) => [st.item, pressed && st.pressed]}>
                       <Text style={[st.name, { flex: 1, color: color.link }]}>{showOlder(hidden)}</Text>
-                      <SymbolView name={older ? "chevron.up" : "chevron.down"} size={13} weight="semibold" tintColor={color.mutedForeground} />
+                      {older ? <ChevronUp width={13} height={13} color={color.mutedForeground} /> : <ChevronDown width={13} height={13} color={color.mutedForeground} />}
                     </Pressable>
                   ) : null}
                 </View>
@@ -238,13 +238,13 @@ function Sheet({ groups, own, value, onPick, onClose }: { groups: ModelGroup[]; 
                   {used.efforts.map((level) => (
                     <Pressable key={level} accessibilityRole="radio" accessibilityState={{ checked: value.effort === level }} onPress={() => pick(used, { effort: level })} style={({ pressed }) => [st.item, pressed && st.pressed]}>
                       <Text style={[st.name, { flex: 1 }]} numberOfLines={1}>{effortLabel(level)}</Text>
-                      {value.effort === level ? <SymbolView name="checkmark" size={17} weight="semibold" tintColor={color.link} /> : level === used.defaultEffort ? <Text style={g.detail}>{MODEL_WORDS.defaultEffort}</Text> : null}
+                      {value.effort === level ? <Check width={17} height={17} color={color.link} /> : level === used.defaultEffort ? <Text style={g.detail}>{MODEL_WORDS.defaultEffort}</Text> : null}
                     </Pressable>
                   ))}
                 </View>
               )}
               <View style={[g.card, st.item]}>
-                <SymbolView name="bolt.fill" size={17} tintColor={fastOn ? color.glyph5 : color.placeholder} />
+                <Bolt width={17} height={17} color={fastOn ? color.glyph5 : color.placeholder} />
                 <View style={{ flex: 1, paddingVertical: 8 }}>
                   <Text style={[st.name, !used.fast && { color: color.placeholder }]}>{MODEL_WORDS.fast}</Text>
                   {/* The desktop's tip on Fast, which a phone has no hover for. */}
@@ -268,7 +268,7 @@ const st = StyleSheet.create({
   muted: { ...text.sm, color: color.mutedForeground, flexShrink: 1 },
   link: { ...text.sm, color: color.link },
   error: { ...text.xs, color: color.destructive, flexShrink: 1 },
-  search: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: touch, borderRadius: 10, backgroundColor: color.fill, paddingHorizontal: 10 },
+  search: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: touch, borderRadius: radius.capsule, borderWidth: 1, borderColor: color.divider, backgroundColor: color.fillFaint, paddingHorizontal: 14 },
   searchText: { fontSize: 17, color: color.foreground, flex: 1, padding: 0 },
   item: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: touch, paddingHorizontal: 16 },
   pressed: { backgroundColor: color.fillHover },

@@ -16,8 +16,6 @@ import { refusal, shellArgs, type Signing } from "../powers/powers";
 import { shellLine } from "../../../app/shared/shell";
 import { type ComposerRow, isNew, isWide, lostReply, type Op, type Pulled, type Sub, type To, unsigned, unsure } from "./parts";
 import { type forMac, newId, type ToLost } from "./state";
-import { isMac } from "../pair/pair";
-import { macWord } from "../../../app/shared/files";
 
 /** What the composer's actions read from its render, each render's own. */
 type Scope = {
@@ -154,7 +152,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     }
     if (waitsFor()) return;
     // A file or folder named by its Mac path goes signed, to this session only.
-    if (parts.some(isWide)) return toWorker || to || parts.some(isNew) ? setError(`A file or folder from your ${macWord(isMac())} goes only to this session from iPhone, with no To: or /new`) : submitWide(parts, tiles);
+    if (parts.some(isWide)) return toWorker || to || parts.some(isNew) ? setError(`A file or folder from your computer goes only to this session from iPhone, with no To: or /new`) : submitWide(parts, tiles);
     if (toWorker && !isEmpty({ parts, attachmentIds: tiles })) return sendTo(toWorker, parts, tiles, other);
     // With a To:, nothing falls to this session's own send: what waits above the field is this session's.
     if (to) return void (sent.length > 0 && setError("Clear the To: to send what waits to this session"));

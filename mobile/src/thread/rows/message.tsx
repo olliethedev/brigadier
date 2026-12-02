@@ -20,7 +20,8 @@ import { color, radius, space, spacing, text } from "../../theme";
 import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
 import { AnswerRefs } from "../Refs";
-import { Live, Opening, StepIcon, SfIcon, useKept, Words } from "./parts";
+import { Chat, ChevronRightAlt, FileDocument, FileImage, Lightbulb, Paperclip, StickyNote } from "../../../../app/ui/src/icons";
+import { Live, Opening, RowIcon, StepIcon, useKept, Words } from "./parts";
 
 type Message = Extract<Item, { kind: "message" }>;
 
@@ -55,8 +56,8 @@ function Files({ files }: { files: readonly SentFile[] }) {
             </View>
           );
         }
-        const kind = file.mime.startsWith("text/") || file.mime === "application/pdf" ? "doc.text" : file.mime.startsWith("image/") ? "photo" : "paperclip";
-        return <Card key={file.id} icon={<SfIcon name={kind} size={17} tint={color.foreground} />} title={file.pasted ? PASTE_LABEL : file.name} detail={kindOf(file.name, file.mime)} />;
+        const kind = file.mime.startsWith("text/") || file.mime === "application/pdf" ? FileDocument : file.mime.startsWith("image/") ? FileImage : Paperclip;
+        return <Card key={file.id} icon={<RowIcon icon={kind} size={17} tint={color.foreground} />} title={file.pasted ? PASTE_LABEL : file.name} detail={kindOf(file.name, file.mime)} />;
       })}
     </View>
   );
@@ -82,7 +83,7 @@ function Bubble({ keep, text: words, time, files }: { keep: string; text: string
             {folds && (
               <Pressable accessibilityRole="button" accessibilityState={{ expanded: more }} onPress={() => setMore(!more)} hitSlop={6} style={st.more}>
                 <Text style={st.time}>{more ? "Show less" : "Show more"}</Text>
-                <SfIcon name={more ? "chevron.up" : "chevron.down"} size={11} />
+                <View style={{ transform: [{ rotate: more ? "-90deg" : "90deg" }] }}><RowIcon icon={ChevronRightAlt} size={11} /></View>
               </Pressable>
             )}
           </View>
@@ -101,7 +102,7 @@ export function PeerBubble({ item }: { item: Message }) {
   const title = from ? from.title || "New session" : UNKNOWN_SESSION;
   const caption = (
     <View style={st.caption}>
-      <SfIcon name="bubble.left" size={13} />
+      <RowIcon icon={Chat} size={13} />
       <Text style={[text.peerCaption, st.captionText]} numberOfLines={1}>{sentByCaption(title, worker)}</Text>
     </View>
   );
@@ -149,7 +150,7 @@ function SaveAsNote({ text: words }: { text: string }) {
   };
   return (
     <ToggleIconButton label={NOTE_WORDS.save} on={false} size="xs" onPress={save}>
-      <SfIcon name="note.text" size={15} />
+      <RowIcon icon={StickyNote} size={15} />
     </ToggleIconButton>
   );
 }
@@ -164,7 +165,7 @@ export function ThoughtRow({ item }: { item: Extract<Item, { kind: "reasoning" }
   const words = item.heading || item.text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim() || "Thought";
   return (
     <Opening keep={item.id} label={words} detail={<View style={{ paddingLeft: space(6) }}><Markdown text={item.text} keep={item.id} style={{ fontSize: 15, lineHeight: 20, color: color.mutedForeground }} /></View>}>
-      <StepIcon icon="lightbulb" />
+      <StepIcon icon={Lightbulb} />
       <Words verb={words} />
     </Opening>
   );

@@ -8,7 +8,8 @@ import { running } from "../../../../app/shared/lines";
 import { thread } from "../../mac/mac";
 import { sheet } from "../../sheets/open";
 import { color, fontWeight, radius, space, spacing, text } from "../../theme";
-import { Box, Capped, ErrorLine, Line, Opening, s, StepIcon, SfIcon, useKept, Words } from "./parts";
+import { Check, Mcp, Stop } from "../../../../app/ui/src/icons";
+import { Box, Capped, ErrorLine, Line, Opening, RowIcon, s, StepIcon, useKept, Words } from "./parts";
 
 /** Inside the step it allowed: "Allowed by you", and the agent's reason when it gave one [D173]. */
 export function Allowed({ approval }: { approval: PendingApproval }) {
@@ -73,7 +74,7 @@ export function ToolRow({
   const label = what ? `${verb} ${what}` : verb;
   const head = (
     <>
-      <StepIcon kind={bare && command ? "run" : kind} icon={progress === "cancelled" ? "stop.circle" : server ? "server.rack" : undefined} />
+      <StepIcon kind={bare && command ? "run" : kind} icon={progress === "cancelled" ? Stop : server ? Mcp : undefined} />
       <Words verb={verb} object={what} live={progress === "running"} />
     </>
   );
@@ -130,7 +131,7 @@ export function ShellBox({ keep, command, output, progress, exitCode }: { keep: 
       </View>
       {ending && (
         <View style={st.ending}>
-          {ending === "Success" && <SfIcon name="checkmark" size={13} />}
+          {ending === "Success" && <RowIcon icon={Check} size={13} />}
           <Text style={[s.small]}>{ending}</Text>
         </View>
       )}

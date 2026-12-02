@@ -13,11 +13,10 @@ import { termHandlers } from "../mac/mac";
 import { refusal } from "../powers/powers";
 import { color, colorOf, fontWeight, mono, space } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
+import { Dock } from "../../../app/ui/src/icons";
 import { chevron, group, icon } from "./group";
 import { Line, Sheet, st as sheet } from "./Sheet";
 import type { IBufferCell, Terminal as Term } from "@xterm/headless";
-import { isMac } from "../pair/pair";
-import { macWord } from "../../../app/shared/files";
 
 // xterm reads the browser's name as it loads; React Native has none.
 const nav = globalThis.navigator as { userAgent?: string; platform?: string };
@@ -58,7 +57,7 @@ export function Terminals({ id, onOpen, onClose }: { id: string; onOpen: (tab: T
       {tabs?.length ? (
         <View style={group.card}>
           {tabs.map((tab) => (
-            <Line key={tab.id} icon={icon("apple.terminal")} end={chevron} onPress={() => onOpen(tab)} label={tab.name}>
+            <Line key={tab.id} icon={icon(Dock)} end={chevron} onPress={() => onOpen(tab)} label={tab.name}>
               <Text style={sheet.lineText}>{tab.name}</Text>
             </Line>
           ))}
@@ -217,7 +216,7 @@ export function TerminalScreen({ id, tab, name, start, onClose, onClosed }: { id
     type(control(words[0] ?? "") + words.slice(1));
   };
   const close = () =>
-    Alert.alert(`${TERMINAL_WORDS.close}?`, `Its shell stops on your ${macWord(isMac())}, with what is running in it.`, [
+    Alert.alert(`${TERMINAL_WORDS.close}?`, `Its shell stops on your computer, with what is running in it.`, [
       { text: "Cancel", style: "cancel" },
       {
         text: "Close",
