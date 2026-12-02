@@ -4,8 +4,11 @@
 export type Frame = Record<string, any>;
 type Reply = (frame: Frame) => void;
 
-/** `post` sends one whole frame; `onFrame` gets every frame that isn't a reply someone waits for. */
-export function client(post: (frame: Uint8Array) => void, onFrame: (frame: Frame) => void) {
+/**
+ * `post` sends one whole frame; `onFrame` gets every frame that isn't a reply someone waits for. `onFault` gets a frame
+ * that didn't parse (undefined) or whose handler threw, with that handler if it was a reply's; without it the throw goes on.
+ */
+export function client(post: (frame: Uint8Array) => void, onFrame: (frame: Frame) => void, onFault?: (frame: Frame | undefined, error: unknown, reply?: Reply) => void) {
   let nextId = 0;
   let bytes = new Uint8Array();
   // Chunks come after `bytes`; `held` counts both.
@@ -37,13 +40,6 @@ export function client(post: (frame: Uint8Array) => void, onFrame: (frame: Frame
     chunks = [];
   }
 
-  function dispatch(frame: Frame): void {
-    const reply = replies.get(frame.re);
-    if (!reply) return onFrame(frame);
-    replies.delete(frame.re);
-    reply(frame);
-  }
-
   return {
     send,
     /** Sends a request; `onReply` gets its answer, or what `drop` gives it. */
@@ -61,9 +57,24 @@ export function client(post: (frame: Uint8Array) => void, onFrame: (frame: Frame
         const end = 4 + new DataView(bytes.buffer, bytes.byteOffset).getUint32(0);
         if (held < end) return;
         if (bytes.length < end) join();
-        dispatch(JSON.parse(new TextDecoder().decode(bytes.subarray(4, end))));
+        const text = new TextDecoder().decode(bytes.subarray(4, end));
+        // Past the frame first: one whose handler throws is never handled again with the next chunk.
         bytes = bytes.subarray(end);
         held -= end;
+        let frame: Frame | undefined;
+        let reply: Reply | undefined;
+        try {
+          frame = JSON.parse(text) as Frame;
+          reply = replies.get(frame.re);
+          if (!reply) onFrame(frame);
+          else {
+            replies.delete(frame.re);
+            reply(frame);
+          }
+        } catch (error) {
+          if (!onFault) throw error;
+          onFault(frame, error, reply);
+        }
       }
     },
     /** A new or lost connection: no half frame is kept. */
