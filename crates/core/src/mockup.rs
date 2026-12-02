@@ -445,6 +445,18 @@ impl Mockup {
             && (self.last().into_iter().flat_map(|r| &r.variants))
                 .any(|v| v.state == State::Ready && !v.seen.iter().any(|s| s == id))
     }
+
+    /// Each session that shows it has seen all of it, news and variants: no tab can show it now.
+    pub fn all_seen(&mut self) {
+        for s in &mut self.sessions {
+            s.seen = s.seen.max(self.news);
+            for v in self.rounds.iter_mut().flat_map(|r| &mut r.variants) {
+                if !v.seen.contains(&s.id) {
+                    v.seen.push(s.id.clone());
+                }
+            }
+        }
+    }
 }
 
 /// The folder of session `dir`'s mockups.

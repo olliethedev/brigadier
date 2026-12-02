@@ -112,9 +112,7 @@ pub(crate) fn deleted(data: &Path, lead: &str, wid: &str) {
         m.status = Status::Stopped {
             why: "Its worker was deleted.".into(),
         };
-        for s in &mut m.sessions {
-            s.seen = s.seen.max(m.news);
-        }
+        m.all_seen();
         if core::mockup::write(&keep, &m).is_ok() {
             m.sessions
                 .iter()
