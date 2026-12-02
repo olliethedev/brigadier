@@ -291,13 +291,22 @@ pub(super) fn phone(data: &Path, wid: &str, args: &[String]) -> io::Result<Value
     Ok(json!({"ok": true, "html": html.map_err(|_| none())?}))
 }
 
-/// A tab's notes as JSON: an object, or null for none; any other shape is refused before it's read,
-/// so no write panics on it with the record's lock held.
+/// A tab's notes as JSON, null for none, else as every tab reads them (`app/shared/mockup.ts` Notes):
+/// its pins, each with its id, variant, x, y and text, and the note for all. Any other shape is
+/// refused before it's read, so no write panics with the record's lock held, and no saved draft
+/// breaks a tab that shows it.
 pub(super) fn notes(given: Option<&String>) -> io::Result<Value> {
     let notes: Value = serde_json::from_str(given.map_or("", String::as_str))
         .map_err(|e| io::Error::other(format!("notes: {e}")))?;
-    match notes.is_object() || notes.is_null() {
+    let pin = |p: &Value| {
+        ["id", "variant", "text"].iter().all(|k| p[k].is_string())
+            && ["x", "y"].iter().all(|k| p[k].is_number())
+    };
+    let pins = notes["pins"]
+        .as_array()
+        .is_some_and(|all| all.iter().all(pin));
+    match notes.is_null() || (pins && notes["all"].is_string()) {
         true => Ok(notes),
-        false => Err(io::Error::other("notes: not an object")),
+        false => Err(io::Error::other("notes: not a tab's notes")),
     }
 }
