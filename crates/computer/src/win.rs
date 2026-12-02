@@ -189,6 +189,14 @@ pub fn handle(method: &str, p: &Value) -> Result<Value, String> {
     }
 }
 
+/// Whether the user's input holds back a driver call: a begun action's click or typing, once they
+/// stirred since its begin [D40].
+pub fn held(rpc: &Value) -> bool {
+    rpc["method"] == "tools/call"
+        && ["click", "type_text"].contains(&rpc["params"]["name"].as_str().unwrap_or(""))
+        && actions::stirred()
+}
+
 /// The process whose window is in front now, and that window.
 fn front() -> (Option<u32>, usize) {
     let window = unsafe { GetForegroundWindow() };

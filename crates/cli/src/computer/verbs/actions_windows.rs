@@ -253,39 +253,57 @@ fn driven(
     here: &dyn Fn() -> bool,
 ) -> Result<Value, Value> {
     let target = json!({"kind": "begin", "pid": s.pid, "window_id": s.window});
-    while own(data, "action", target.clone(), here)?["effect"] == "busy" {
-        if start.elapsed() >= PAUSE_WAIT {
-            return Err(user_busy(s));
-        }
-        thread::sleep(Duration::from_millis(100));
-        wait(data, s, start, here)?;
-    }
     (args["pid"], args["window_id"], args["session"]) = (s.pid.into(), s.window.into(), me.into());
-    // Its answer is awaited even once the turn stops, so the watch outlasts the click or typing.
-    let done = match here() {
-        true => {
-            sent();
-            use crate::computer::{CALL_WAIT, waited};
-            waited(data, tool, args, CALL_WAIT, &|| !here(), true)
+    loop {
+        while own(data, "action", target.clone(), here)?["effect"] == "busy" {
+            if start.elapsed() >= PAUSE_WAIT {
+                return Err(user_busy(s));
+            }
+            thread::sleep(Duration::from_millis(100));
+            wait(data, s, start, here)?;
         }
-        false => Err(Fail::NotSent("Stopped.".into())),
-    };
-    // Unanswered, it may land after any watch: the helper and its driver go, as for a stuck capture.
-    if matches!(done, Err(Fail::Unknown)) {
-        crate::computer::stop_helper();
-        return Err(said(Fail::Unknown));
+        // Its answer is awaited even once the turn stops, so the watch outlasts the click or typing.
+        let done = match here() {
+            true => {
+                sent();
+                use crate::computer::{CALL_WAIT, waited};
+                waited(data, tool, args.clone(), CALL_WAIT, &|| !here(), true)
+            }
+            false => Err(Fail::NotSent("Stopped.".into())),
+        };
+        // Unanswered, it may land after any watch: the helper and its driver go, as for a stuck
+        // capture.
+        if matches!(done, Err(Fail::Unknown)) {
+            crate::computer::stop_helper();
+            return Err(said(Fail::Unknown));
+        }
+        // The helper held it back: the user stirred between the begin and the driver [D40].
+        let withheld = matches!(&done, Ok(Ok(d)) if d["effect"] == "busy");
+        let end = own(
+            data,
+            "action",
+            json!({"kind": "end", "withheld": withheld}),
+            &|| true,
+        )?;
+        if let Some(note) = end["foreground"].as_str() {
+            return Err(refuse(&format!("{line}: {note}")));
+        }
+        let done = done.map_err(said)?.map_err(|e| refuse(&cap(&ours(&e))))?;
+        if withheld {
+            if start.elapsed() >= PAUSE_WAIT {
+                return Err(user_busy(s));
+            }
+            thread::sleep(Duration::from_millis(100));
+            wait(data, s, start, here)?;
+            continue;
+        }
+        if done["effect"] == "refused" {
+            return Err(refuse(&format!(
+                "{line}: the app refused it in the background. Ask the user."
+            )));
+        }
+        return Ok(end);
     }
-    let end = own(data, "action", json!({"kind": "end"}), &|| true)?;
-    if let Some(note) = end["foreground"].as_str() {
-        return Err(refuse(&format!("{line}: {note}")));
-    }
-    let done = done.map_err(said)?.map_err(|e| refuse(&cap(&ours(&e))))?;
-    if done["effect"] == "refused" {
-        return Err(refuse(&format!(
-            "{line}: the app refused it in the background. Ask the user."
-        )));
-    }
-    Ok(end)
 }
 
 fn user_busy(s: &Sess) -> Value {

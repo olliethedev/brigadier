@@ -162,6 +162,13 @@ fn main() {
                 });
                 continue;
             }
+            // Right before the driver gets it, so no input slips in after the check [D40].
+            #[cfg(windows)]
+            if ax::held(rpc) {
+                let busy = json!({"content": [], "structuredContent": {"effect": "busy"}});
+                send(json!({"jsonrpc": "2.0", "id": id, "result": busy}));
+                continue;
+            }
             let line = match (private, rpc["method"].as_str(), id.as_u64()) {
                 (false, ..) => rpc.to_string(),
                 // A notification (`notifications/initialized`) needs nothing from the worker.

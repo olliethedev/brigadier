@@ -89,7 +89,10 @@ pub(super) fn act(p: &Value) -> Result<Value, String> {
     if p["kind"] == "end" {
         let (pid, before, epoch, _) =
             (ARMED.lock().unwrap().take()).ok_or("No action was begun.")?;
-        let foreground = settle(pid, before, epoch, true);
+        // Held back by `stirred`, nothing was sent: no foreground change is the action's.
+        let sent = p["withheld"] != true;
+        WATCH_PID.store(if sent { pid } else { 0 }, Relaxed);
+        let foreground = sent.then(|| settle(pid, before, epoch, true)).flatten();
         return Ok(json!({"effect": "unverifiable", "hint": null, "foreground": foreground}));
     }
     // A begun action holds the watch until its end, as ACTION holds it for the rest.
@@ -140,6 +143,19 @@ pub(super) fn act(p: &Value) -> Result<Value, String> {
         Err(why) => ("refused", Some(why)),
     };
     Ok(json!({"effect": effect, "hint": hint, "foreground": foreground}))
+}
+
+/// Whether a begun action's UI Automation click or typing waits, checked right before the driver
+/// gets it [D40]: the front changed since its begin, or the user gave input with the target in
+/// front. Input to another app in front is no use of the target.
+pub(super) fn stirred() -> bool {
+    let Some((pid, before, epoch, _)) = *ARMED.lock().unwrap() else {
+        return false;
+    };
+    let now = front();
+    BLIND.load(Relaxed)
+        || now != before
+        || (now.0 == Some(pid) && INPUT_EPOCH.load(Acquire) != epoch)
 }
 
 /// Ends an action's foreground watch: why it's refused if the target took the front, else None.
