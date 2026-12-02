@@ -21,8 +21,9 @@ export function Sites({ id, onClose, onPick, onWatch }: { id: string; onClose: (
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
-  // The live view is a full-screen modal: iOS shows it only once this sheet has slid down.
-  const [watching, setWatching] = useState<string>();
+  // The live view and the browser are full-screen modals: iOS shows one only once this sheet has slid down [D86].
+  const [then, setThen] = useState<() => void>();
+  const after = (go: () => void) => setThen(() => go);
   const supported = Site.supported();
   useEffect(() => {
     if (!supported) return;
@@ -33,13 +34,13 @@ export function Sites({ id, onClose, onPick, onWatch }: { id: string; onClose: (
   const shown = (servers ?? []).filter((url) => url.startsWith("http://"));
   const typedUrl = browserAddress(typed);
   return (
-    <Sheet title="Browser" description="Pages open in Brigadier's browser; this chat's own sites come through your computer." shut={watching !== undefined} onClose={watching !== undefined && onWatch ? () => onWatch(watching) : onClose}>
+    <Sheet title="Browser" description="Pages open in Brigadier's browser; this chat's own sites come through your computer." shut={then !== undefined} onClose={then ?? onClose}>
       <Input
         label="Address"
         placeholder="Search or enter address"
         value={typed}
         onChange={setTyped}
-        onSubmitEditing={() => typedUrl && onPick(typedUrl)}
+        onSubmitEditing={() => typedUrl && after(() => onPick(typedUrl))}
         autoCapitalize="none"
         autoCorrect={false}
         keyboardType="url"
@@ -51,7 +52,7 @@ export function Sites({ id, onClose, onPick, onWatch }: { id: string; onClose: (
       {shown.length > 0 && (
         <Card>
           {shown.map((url) => (
-            <Line key={url} icon={icon(Globe)} end={chevron} onPress={() => onPick(url)} label={`Open ${url}`}>
+            <Line key={url} icon={icon(Globe)} end={chevron} onPress={() => after(() => onPick(url))} label={`Open ${url}`}>
               <Text style={styles.server} numberOfLines={1}>{url.replace(/^http:\/\//, "")}</Text>
             </Line>
           ))}
@@ -62,7 +63,7 @@ export function Sites({ id, onClose, onPick, onWatch }: { id: string; onClose: (
           <Text style={group.heading}>Browser tabs</Text>
           <Card>
             {tabs.map((tab) => (
-              <Line key={tab.id} icon={icon(Globe)} end={chevron} onPress={() => onWatch ? setWatching(tab.id) : onPick(tab.url)} label={`Live view of ${tab.url}`}>
+              <Line key={tab.id} icon={icon(Globe)} end={chevron} onPress={() => after(() => (onWatch ? onWatch(tab.id) : onPick(tab.url)))} label={`Live view of ${tab.url}`}>
                 <Text style={styles.server} numberOfLines={1}>{tab.url.replace(/^https?:\/\//, "")}</Text>
                 {tab.driver ? <Text style={group.detail}>Agent</Text> : null}
               </Line>
