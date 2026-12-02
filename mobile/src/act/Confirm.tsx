@@ -77,7 +77,7 @@ export function Confirm({ title, body, confirm = "Confirm", destructive, disable
       {repeats && rows.length === 0 ? null : (
         <Card inset={52}>
           {repeats ? null : code ? <Text selectable style={[s.code, st.code]}>{shown}</Text> : <Row title={shown} />}
-          {rows.map((row) => <Row key={row.title} {...row} />)}
+          {rows.map((row, at) => <Row key={at} {...row} />)}
         </Card>
       )}
       {note ? <Text style={st.note}>{note}</Text> : null}
