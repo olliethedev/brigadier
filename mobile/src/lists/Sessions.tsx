@@ -3,6 +3,7 @@
 // no project; rows by the user's last send, newest first, each with its one trailing mark [D30 D31 D63 D173]; and
 // Archived docked below the list (sessions/archived.tsx) [D198].
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { useHeaderHeight } from "@react-navigation/elements";
 import { Alert, Pressable, SectionList, Text, useWindowDimensions, View } from "react-native";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { Button as UIButton, Host, Image as UIImage, Menu, Section as UISection, Toggle } from "@expo/ui/swift-ui";
@@ -39,8 +40,8 @@ const byActivity = (a: Row, b: Row) => b.updated - a.updated || b.id.localeCompa
 
 /** What the list shows, picked in the drawer: every connected computer's sessions ("all") or one's [phone-polish D30]. */
 export const showing = store("all");
-/** The large heading's height: scrolled past it, the bar's title takes its words. */
-const HEADING = 36;
+/** The space over the heading's letters inside its line (41 tall, 34 type): scrolled that far past its top, they touch the bar. */
+const LEADING = 7;
 /** Settings, open (at a page) or not: from the drawer, a project's menu, or a row's. */
 /** The list's large heading has scrolled under the bar: the bar's title says it instead [D55]. */
 export const headingUnder = store(false);
@@ -124,6 +125,10 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
   };
   // Delete for them all: one confirm each computer, in turn, since each signs its own [phone-polish D41].
   const deleteNext = useRef<Listed[]>([]);
+  // How far the list scrolls before the heading's letters reach the bar's foot: then the bar's title takes its words.
+  const headingTop = useRef(LEADING);
+  // The offset counts from under the see-through bar, which iOS insets the list by (not in the event's contentInset).
+  const bar = useHeaderHeight();
   const deletePicked = (rows = [...(picked?.values() ?? [])]) => {
     setPicked(null);
     const mac = rows[0]?.mac;
@@ -241,9 +246,12 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
     <>
     <SectionList
       style={st.page}
+      // iOS's own indicator insets put the scroll bar about 330 in from the right edge here [D115], so ours.
+      automaticallyAdjustsScrollIndicatorInsets={false}
+      scrollIndicatorInsets={{ top: bar }}
       contentContainerStyle={st.list}
       contentInsetAdjustmentBehavior="automatic"
-      onScroll={({ nativeEvent: e }) => headingUnder.get() !== e.contentOffset.y + e.contentInset.top > HEADING && headingUnder.set(!headingUnder.get())}
+      onScroll={({ nativeEvent: e }) => headingUnder.get() !== e.contentOffset.y + bar > headingTop.current && headingUnder.set(!headingUnder.get())}
       scrollEventThrottle={16}
       sections={sections}
       keyExtractor={(line) => (line.kind === "project" ? `p:${line.project.mac}:${line.project.id}` : line.kind === "row" ? `${line.row.mac}:${line.row.id}` : `e:${line.of}`)}
@@ -265,7 +273,7 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
       )}
       ListHeaderComponent={
         <>
-          <Text accessibilityRole="header" style={st.heading} numberOfLines={1}>{heading}</Text>
+          <Text accessibilityRole="header" style={st.heading} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} onLayout={(e) => headingTop.current = e.nativeEvent.layout.y + LEADING}>{heading}</Text>
           {/* Rows of a lost stream stay but are inert: say why, under the title. */}
           {!ready && rows.length ? (standing ?? <View style={st.offline}><Connecting words={CONNECTION_WORDS.connecting} /></View>) : null}
         </>
