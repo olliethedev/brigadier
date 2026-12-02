@@ -7,7 +7,7 @@ import { BottomSheet, Button as UIButton, Group, Host, Mask, Rectangle, RNHostVi
 import { buttonBorderShape, buttonStyle, controlSize, foregroundStyle, frame, labelStyle, presentationBackground, presentationDetents, presentationDragIndicator } from "@expo/ui/swift-ui/modifiers";
 import { isGlassEffectAPIAvailable, isLiquidGlassAvailable } from "expo-glass-effect";
 import { type ComponentType, createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { AccessibilityInfo, type LayoutChangeEvent, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import type { IconProps } from "../../../app/ui/src/icons";
 import { DeskLabel } from "../desk";
@@ -46,7 +46,13 @@ export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, 
     setTimeout(() => kept.current.live && kept.current.open && setShown(true), 300);
   };
   const [bar, setBar] = useState<ReactNode>(null);
-  const held = <BarSlot.Provider value={fade ? setBar : null}>{fit ? children : <Under.Provider value={me}>{children}</Under.Provider>}</BarSlot.Provider>;
+  const [wide, setWide] = useState<number | null>(null);
+  const measure = fit ? (e: LayoutChangeEvent) => setWide(e.nativeEvent.layout.width) : undefined;
+  const held = (
+    <BarSlot.Provider value={fade ? setBar : null}>
+      {fit ? <SheetWidth.Provider value={wide}>{children}</SheetWidth.Provider> : <Under.Provider value={me}>{children}</Under.Provider>}
+    </BarSlot.Provider>
+  );
   return (
     <Host style={st.host} pointerEvents="none">
       <BottomSheet isPresented={shown} onIsPresentedChange={setShown} onDismiss={dismissed} fitToContents={fit}>
@@ -55,7 +61,7 @@ export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, 
             // What scrolls fades out at the sheet's top and foot, on its glass [phone-polish D31].
             <ZStack alignment="top">
               <Mask>
-                <RNHostView matchContents={fit ? { vertical: true } : false}>
+                <RNHostView matchContents={fit ? { vertical: true } : false} onLayout={measure}>
                   <View style={fit ? undefined : { flex: 1 }}>{held}</View>
                 </RNHostView>
                 <Mask.Content>
@@ -69,7 +75,7 @@ export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, 
               {bar ? <RNHostView matchContents={{ vertical: true }}><View style={{ height: BAR }}>{bar}</View></RNHostView> : null}
             </ZStack>
           ) : (
-            <RNHostView matchContents={fit ? { vertical: true } : false}>
+            <RNHostView matchContents={fit ? { vertical: true } : false} onLayout={measure}>
               <View style={fit ? undefined : { flex: 1 }}>{held}</View>
             </RNHostView>
           )}
@@ -81,6 +87,14 @@ export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, 
 
 /** The half/full sheet a small one is opened inside, which it holds at full height while it's up. */
 const Under = createContext<{ low: { current: boolean }; cover: () => () => void } | null>(null);
+
+/** A fit sheet's own width once iOS has laid it out: an iPad's is narrower than the window [D168]. */
+const SheetWidth = createContext<number | null>(null);
+/** As wide as the fit sheet it's in, so long lines wrap there; the window's until it is known. */
+function Wide({ children }: { children: ReactNode }) {
+  const screen = useWindowDimensions().width;
+  return <View style={{ width: useContext(SheetWidth) ?? screen }}>{children}</View>;
+}
 
 /** Where a fading sheet's floating bar goes: over its fade, which would otherwise fade the bar too [D177]. */
 const BarSlot = createContext<((bar: ReactNode) => void) | null>(null);
@@ -97,7 +111,7 @@ const Edge = ({ down, height = 24 }: { down: boolean; height?: number }) => (
  * a big centred question instead of the small title. ✕ or a drag down cancels, so no Cancel button.
  */
 export function Sheet({ title, description, hero, footer, fit, pin, shut, onClose, children }: { title: string; description?: ReactNode; hero?: { Icon: ComponentType<IconProps>; tone: string; tint: string }; /** Its one button. */ footer?: ReactNode; fit?: boolean; /** Its button stays in sight under what scrolls, at half height too [D166]. */ pin?: boolean; /** Slides it down, as ✕ does: `onClose` once it has gone. */ shut?: boolean; onClose: () => void; children?: ReactNode }) {
-  const { width, height } = useWindowDimensions();
+  const { height } = useWindowDimensions();
   const top = useSafeAreaInsets().top;
   const glassy = useGlassy();
   // ✕ slides it down as a drag does; it's gone (or kept, and shown again) once iOS says so.
@@ -130,9 +144,11 @@ export function Sheet({ title, description, hero, footer, fit, pin, shut, onClos
     <>
       {fit ? (
         // Taller than the screen (a small phone, Larger Text), it scrolls under the bar, not past both edges [D169 D177].
-        <ScrollView style={{ width, maxHeight: height - top - 24 }} alwaysBounceVertical={false} keyboardShouldPersistTaps="handled">
-          <SafeAreaView edges={["bottom"]} style={[st.card, hero && st.cardHero]}>{body}</SafeAreaView>
-        </ScrollView>
+        <Wide>
+          <ScrollView style={{ maxHeight: height - top - 24 }} alwaysBounceVertical={false} keyboardShouldPersistTaps="handled">
+            <SafeAreaView edges={["bottom"]} style={[st.card, hero && st.cardHero]}>{body}</SafeAreaView>
+          </ScrollView>
+        </Wide>
       ) : (
         <ScrollView style={st.page} contentContainerStyle={[st.card, hero && st.cardHero]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>{body}</ScrollView>
       )}
@@ -210,17 +226,19 @@ export function SheetFlow({ children }: { children: ReactNode }) {
  */
 export function MenuSheet({ visible = true, onClose, onDismiss, children }: { visible?: boolean; onClose: () => void; onDismiss?: () => void; children: ReactNode }) {
   const [gone, setGone] = useState(!visible);
-  const { width, height } = useWindowDimensions();
+  const { height } = useWindowDimensions();
   useEffect(() => {
     if (visible) setGone(false);
   }, [visible]);
   if (gone) return null;
   return (
     <Native fit fade fill={color.popover} open={visible} onClose={() => (setGone(true), visible ? onClose() : onDismiss?.())}>
-      {/* Sized to its rows, the sheet gives no width: the screen's, so long rows wrap; past 0.8 of the screen they scroll. */}
-      <SafeAreaView edges={["bottom"]} style={{ width }}>
-        <ScrollView style={{ maxHeight: height * 0.8 }} contentContainerStyle={st.menuIn} bounces={false}>{children}</ScrollView>
-      </SafeAreaView>
+      {/* Sized to its rows, the sheet gives no width: its own, so long rows wrap; past 0.8 of the screen they scroll. */}
+      <Wide>
+        <SafeAreaView edges={["bottom"]}>
+          <ScrollView style={{ maxHeight: height * 0.8 }} contentContainerStyle={st.menuIn} bounces={false}>{children}</ScrollView>
+        </SafeAreaView>
+      </Wide>
     </Native>
   );
 }
