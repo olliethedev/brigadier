@@ -2,7 +2,7 @@
 // and Keep awake under it; the others a line each. ⋯ or a touch and hold offers Try again and Forget.
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { Button as UIButton, ContextMenu, Host, Image as UIImage, Menu, RNHostView } from "@expo/ui/swift-ui";
+import { Button as UIButton, ContextMenu, Host, Image as UIImage, Menu, RNHostView } from "../menu";
 import Svg, { Path, Rect } from "react-native-svg";
 import { DeskLabel } from "../desk";
 import { color } from "../theme";

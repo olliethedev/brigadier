@@ -2,8 +2,8 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SvgXml } from "react-native-svg";
-import { Button as UIButton, ContextMenu, Divider, Host, Menu, RNHostView, Section as UISection, Toggle } from "@expo/ui/swift-ui";
-import { disabled } from "@expo/ui/swift-ui/modifiers";
+import { ContextMenu, Host, menuOf, RNHostView, Section as UISection } from "../menu";
+import { disabled } from "../menu";
 import { hueOf, type Project, projectInitials, type Row, statusWords } from "../../../app/shared/rows";
 import { closed } from "../../../app/shared/session/actions";
 import { newSessionIn, sentAt, SIDEBAR_WORDS } from "../../../app/shared/words";
@@ -15,7 +15,6 @@ import { type Listed } from "../mac/mac";
 import { cached } from "../cache";
 import { color, fontWeight, radius, space, spacing, text, touch } from "../theme";
 import { archiveRows, type Choice, leftWords, type Opens, rowChoices, rowMenu } from "./actions";
-import { DeskLabel } from "../desk";
 
 // The tiles' hues in theme.css's order, which is the desktop's TAGS (sidebar/row.tsx) [D283].
 const TILES = Object.keys(color).filter((name) => name.startsWith("tile") && name !== "tileInk").map((name) => color[name]!);
@@ -83,19 +82,6 @@ function SidebarMark({ mark, label }: { mark: Row["mark"]; label: string }) {
     );
   return null;
 }
-
-/** A held row's menu in iOS's own: its actions, a line over each `cut`, a submenu for each `sub`. */
-const menuOf = (choices: Choice[]) =>
-  choices.flatMap((each) => [
-    ...(each.cut ? [<Divider key={`cut:${each.label}`} />] : []),
-    each.sub ? (
-      <Menu key={each.label} label={<DeskLabel title={each.label} icon={each.icon} />}>{menuOf(each.sub)}</Menu>
-    ) : each.on !== undefined ? (
-      <Toggle key={each.label} label={each.label} isOn={each.on} onIsOnChange={each.run} />
-    ) : (
-      <UIButton key={each.label} role={each.destructive ? "destructive" : "default"} onPress={each.run} ><DeskLabel title={each.label} icon={each.icon} /></UIButton>
-    ),
-  ]);
 
 /** A project's row, the desktop's ProjectRow: its badge, its name, a dot while folded over a session that needs you, and its New session; held, the desktop's project menu. */
 export function ProjectRow({ project, open, dot, onToggle, onNew, menu }: { project: Project; open: boolean; dot: boolean; onToggle: () => void; onNew: () => void; menu?: Choice[] }) {
