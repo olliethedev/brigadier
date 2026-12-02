@@ -1,6 +1,7 @@
+import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
-import { AppState, Linking } from "react-native";
+import { AppState, Linking, View } from "react-native";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { REACH_WORDS } from "../app/shared/away";
 import { CONNECTION_WORDS } from "../app/shared/words";
@@ -15,6 +16,7 @@ import { Confirm } from "./src/act/Confirm";
 import { FULL_ACCESS } from "./src/powers/Level";
 import type { Status } from "./src/macs/Macs";
 import { Loader } from "./src/Loader";
+import { color } from "./src/theme";
 import { Lock } from "./src/Lock";
 import { Notice, PROBLEMS } from "./src/Notice";
 import { Code } from "./src/pair/Code";
@@ -76,6 +78,7 @@ function sampleAt(): At {
 }
 
 export default function App() {
+  const [ready, setReady] = useState(!!sample);
   const [macs, setMacsState] = useState<Mac[] | null>(sample ? [SAMPLE_MAC] : null);
   const [status, setStatus] = useState<Record<string, Status>>(sample ? { sample: "connected" } : {});
   const [at, setAt] = useState<At>(sample ? sampleAt() : { at: "loading" });
@@ -224,13 +227,21 @@ export default function App() {
   useEffect(() => {
     if (sample) return;
     // The saved Macs live in the Keychain: if it can't be read, say so rather than look unpaired.
-    const load = () => Link.macs().then((list) => {
-      setMacs(list);
-      // The computer in front's saved list shows at once, under "Connecting…" [D108].
-      const next = home(list);
-      if (next.at === "mac") focus(next.mac.pk);
-      setAt(next);
-    }, () => setAt({ at: "notice", problem: "keychain", retry: load }));
+    const load = async () => {
+      try {
+        const list = await Link.macs();
+        setMacs(list);
+        // The computer in front's saved list shows at once, under "Connecting…" [D108].
+        const next = home(list);
+        if (next.at === "mac") focus(next.mac.pk);
+        setAt(next);
+      } catch {
+        setAt({ at: "notice", problem: "keychain", retry: load });
+      } finally {
+        // Even a failed cache read releases the splash when the error screen has laid out.
+        setReady(true);
+      }
+    };
     void load();
     // Joining Wi-Fi or leaving it: every computer signs in again, the direct path first, so the relay is used only
     // while it must be.
@@ -327,8 +338,10 @@ export default function App() {
     setAt(next);
   }
 
+  if (!ready) return null;
   return (
     <KeyboardProvider>
+      <View style={{ flex: 1, backgroundColor: color.background }} onLayout={() => void SplashScreen.hideAsync().catch(() => {})}>
       <StatusBar style="light" />
       {at.at === "connect" && (
         <Connect
@@ -378,6 +391,7 @@ export default function App() {
       {at.at === "mac" && <DrawBoundary summary="This screen couldn’t be shown"><MacScreens name={at.mac.name} paired={{ macs: macs ?? [at.mac], status }} onConnect={connect} onForget={forget} onAdd={() => setAt({ at: "connect" })} open={sample === "thread" || sample === "markdown" ? "thread" : sample?.startsWith("start") ? "start" : powers || composerSample || SHEETS.includes(sample!) ? "thread" : undefined} /></DrawBoundary>}
       {sample && POWER_SHEETS[sample] && <Confirm {...POWER_SHEETS[sample]} onDone={() => {}} />}
       <Lock />
+      </View>
     </KeyboardProvider>
   );
 }

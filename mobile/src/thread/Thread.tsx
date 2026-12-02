@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, FlatList, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, StyleSheet, Text, View } from "react-native";
+import { FlatList, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, StyleSheet, Text, View } from "react-native";
 import { KeyboardChatScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
 import Reanimated, { type SharedValue, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ArrowDown } from "../../../app/ui/src/icons";
+import { Skeleton, Spinning } from "../Loader";
 import { Glass } from "../Glass";
 import type { Session } from "../../../app/shared/thread";
-import { datedMessages } from "../../../app/shared/words";
+import { CONNECTION_WORDS, datedMessages } from "../../../app/shared/words";
 import { lists, older, openThread, thread } from "../mac/mac";
 import { macNow, request, streamNow } from "../link";
 import { Composer } from "../compose/Composer";
@@ -50,8 +51,8 @@ export function Thread({ navigation, route }: NativeStackScreenProps<Screens, "t
   // The floating bar's height: the oldest row starts under it.
   const head = top + 52;
   const find = useSyncExternalStore(finding.subscribe, finding.get) === id;
-  if (!open || (!open.session && open.status === "loading")) return <Centered><ActivityIndicator color={color.foreground} /></Centered>;
-  const problem = open.status === "missing" ? `This session is no longer on your computer.` : open.status === "error" ? "Couldn't open this session." : null;
+  if (!open || (!open.session && open.status === "loading")) return <View style={[styles.fill, { paddingTop: head }]}><Skeleton words="Opening session" /></View>;
+  const problem = open.status === "missing" ? `This session is no longer on your computer.` : open.status === "error" ? "Couldn't open this session." : open.status === "loading" ? CONNECTION_WORDS.connecting : null;
   if (!open.session) return <Centered><Text style={styles.muted}>{problem}</Text></Centered>;
   return (
     <View style={styles.fill}>
@@ -169,7 +170,7 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
       }),
     [],
   );
-  const loading = session.before != null ? <ActivityIndicator style={{ padding: space(4) }} color={color.mutedForeground} /> : undefined;
+  const loading = session.before != null ? <Spinning style={{ padding: space(4) }} words="Loading older messages…" /> : undefined;
   // shortcut: two list paths because iOS 27.2 does not draw a flipped scroll view under Reduce Transparency, move to one non-inverted path when the thread list is next reworked
   const shape = flat
     ? {
