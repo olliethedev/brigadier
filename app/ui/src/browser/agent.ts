@@ -11,6 +11,7 @@ import { browserPage, closeBrowserPage, loadStarts, openPage } from "./pages";
 import { askedOf, devToolsOpen, driverOf, handBack, isPaused, onPauseChanged, pausedFor, type SignInStop } from "./pause";
 import { onProfileChanged } from "./profiles";
 import { signInCleared, signInStopOf, stopAgent, stoppedWords } from "./sign-in";
+import { screenCall } from "./screen";
 import { isWindow, tabOf, windowOf, windowsOf } from "./windows";
 
 /**
@@ -32,6 +33,10 @@ export function installBrowserAgent(): void {
   const begun = new Map<string, number>();
   setBrowserHandler((frame) => {
     const call = frame as Call;
+    if (call.op.op.startsWith("screen_")) {
+      void screenCall(call.owner, call.op, (tab) => { takenBack(tab); if (isPaused(tab)) handBack(tab); }).then((result) => run(["browser", "answer", call.id, JSON.stringify(result)]), (error) => run(["browser", "answer", call.id, JSON.stringify({ result: "failed", message: String(error) })])).catch(holdChangeFailed);
+      return;
+    }
     const before = ending.get(call.driver) ?? Promise.resolve();
     if (call.op.op === "gone") return unseenOf(call.driver).forEach(closeUnseen);
     if (call.op.op === "end") return void ending.set(call.driver, before.then(() => Promise.race([endTurn(call, begun), wait(2000)])).catch(holdChangeFailed));

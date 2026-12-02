@@ -388,6 +388,7 @@ fn pump(id: u32, cid: u64, key: u64, mut tcp: TcpStream, flow: Arc<(Mutex<Flow>,
 /// The switch went off on the computer: each of the device's streams gives up its grant, and the
 /// phone hears each open connection end, so no page waits on it.
 pub(super) fn off(s: &mut State, device: &str) {
+    super::screen::off(s, device);
     let ended: Vec<(u32, u64)> = (s.streams.iter_mut())
         .filter(|(_, st)| st.device == device)
         .filter_map(|(id, st)| Some((*id, st.site.take()?)))

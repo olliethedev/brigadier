@@ -1,0 +1,382 @@
+//! One chat browser tab on one phone stream; CDP is acknowledged only after the phone draws it.
+use super::allow::{Ctx, Fail, REFUSED, plain};
+use super::fresh::{self, Need};
+use super::{STATE, State, devices, link, powers};
+use serde_json::{Value, json};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, SyncSender};
+use std::thread;
+use std::time::{Duration, Instant};
+
+pub(super) struct Grant {
+    owner: String,
+    tab: String,
+    token: String,
+    signed: Instant,
+    live: Arc<AtomicBool>,
+    to: SyncSender<(u64, Value)>,
+    seq: u64,
+    waiting: bool,
+    width: f64,
+    height: f64,
+    held: bool,
+    driver: String,
+}
+impl Drop for Grant {
+    fn drop(&mut self) {
+        self.live.store(false, Ordering::Relaxed);
+    }
+}
+
+pub(super) fn ours(args: &[String]) -> bool {
+    args.first().is_some_and(|a| a == "screen")
+        || args.first().is_some_and(|a| a == "tabs")
+            && args
+                .get(2)
+                .is_some_and(|a| matches!(a.as_str(), "user" | "drive"))
+}
+pub(super) fn ours_req(req: &Value) -> bool {
+    req["args"][0] == "screen"
+        || req["args"][0] == "tabs" && matches!(req["args"][2].as_str(), Some("user" | "drive"))
+}
+fn on(data: &std::path::Path, device: &str) -> bool {
+    devices::find(data, device).is_some_and(|d| powers::on(&d, "site"))
+}
+fn tab(cx: &Ctx, owner: &str, id: &str) -> Result<Value, Fail> {
+    cx.visible(owner)?;
+    plain(id)?;
+    if id.starts_with("phone-") {
+        return Err(REFUSED);
+    }
+    let tabs = brigadier::run(cx.data, &["tabs".into(), owner.into()]).map_err(|_| REFUSED)?;
+    tabs["tabs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|t| t["id"] == id && t["kind"] == "browser")
+        .cloned()
+        .ok_or(REFUSED)
+}
+fn finite(s: &str) -> bool {
+    s.parse::<f64>()
+        .is_ok_and(|n| n.is_finite() && n.abs() <= 100_000.)
+}
+
+pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
+    if !on(cx.data, cx.device) {
+        return Err(fresh::OFF);
+    }
+    let a = |i: usize| args.get(i).map(String::as_str).ok_or(REFUSED);
+    let is_tabs = a(0)? == "tabs";
+    let found = tab(cx, a(1)?, a(if is_tabs { 3 } else { 2 })?)?;
+    if is_tabs {
+        match (a(2)?, args.len()) {
+            ("user", 4) => {}
+            ("drive", 6) if found["target"] == a(4)? => {
+                plain(a(5)?)?;
+            }
+            _ => return Err(REFUSED),
+        }
+        return Ok(fresh::power("site", args));
+    }
+    match (a(3)?, args.len()) {
+        ("watch" | "stop", 4) => {}
+        ("click" | "scroll", 6) if finite(a(4)?) && finite(a(5)?) => {}
+        ("type", 5) if a(4)?.len() <= 65_536 => {}
+        ("key", 5)
+            if matches!(
+                a(4)?,
+                "Enter"
+                    | "Escape"
+                    | "Tab"
+                    | "Backspace"
+                    | "Delete"
+                    | "Space"
+                    | "ArrowUp"
+                    | "ArrowDown"
+                    | "ArrowLeft"
+                    | "ArrowRight"
+                    | "Home"
+                    | "End"
+                    | "PageUp"
+                    | "PageDown"
+            ) => {}
+        _ => return Err(REFUSED),
+    }
+    Ok(None)
+}
+
+fn reply(s: &mut State, id: u32, re: &Value, mut answer: Value) -> Result<(), String> {
+    answer["re"] = re.clone();
+    link::reply(s, id, &answer).map_err(|e| e.to_string())
+}
+fn fail(s: &mut State, id: u32, re: &Value, why: &str) -> Result<(), String> {
+    reply(s, id, re, json!({"ok": false, "error": why}))
+}
+fn live(s: &State, id: u32, token: &str) -> bool {
+    let st = s.streams.get(&id);
+    st.and_then(|st| st.screen.as_ref()).is_some_and(|g| {
+        g.token == token
+            && super::terminal::signed_in(s, st) == Some(g.signed)
+            && on(&s.data, &st.unwrap().device)
+    })
+}
+
+pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String> {
+    let args: Vec<String> =
+        serde_json::from_value(req["args"].clone()).map_err(|e| e.to_string())?;
+    let re = req["id"].clone();
+    let is_tabs = args[0] == "tabs";
+    let owner = args[1].clone();
+    let tab = args[if is_tabs { 3 } else { 2 }].clone();
+    let verb = args[if is_tabs { 2 } else { 3 }].as_str();
+    if verb == "watch" {
+        if s.streams
+            .iter()
+            .any(|(other, st)| *other != id && st.screen.as_ref().is_some_and(|g| g.tab == tab))
+        {
+            return fail(s, id, &re, "This tab is open on another phone.");
+        }
+        let Some(signed) = super::terminal::signed_in(s, s.streams.get(&id)) else {
+            return fail(s, id, &re, fresh::NEEDS);
+        };
+        s.streams.get_mut(&id).unwrap().screen = None;
+        let token = brigadier_core::adapters::uuid();
+        let live = Arc::new(AtomicBool::new(true));
+        let (to, from) = mpsc::sync_channel(1);
+        let tabs = brigadier::run(&s.data, &["tabs".into(), owner.clone()]).unwrap_or_default();
+        let driver = tabs["tabs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|t| t["id"] == tab)
+            .and_then(|t| t["driver"].as_str())
+            .unwrap_or("")
+            .to_string();
+        let grant = Grant {
+            owner: owner.clone(),
+            tab: tab.clone(),
+            token: token.clone(),
+            signed,
+            live: Arc::clone(&live),
+            to,
+            seq: 0,
+            waiting: true,
+            width: 0.,
+            height: 0.,
+            held: false,
+            driver,
+        };
+        s.streams.get_mut(&id).unwrap().screen = Some(grant);
+        thread::spawn(move || pump((id, signed), owner, tab, token, live, from, re));
+        return Ok(());
+    }
+    let Some(g) = s.streams.get(&id).and_then(|st| st.screen.as_ref()) else {
+        return fail(s, id, &re, "Open the live view first.");
+    };
+    if g.owner != owner || g.tab != tab || !live(s, id, &g.token) {
+        return fail(s, id, &re, REFUSED);
+    }
+    if verb == "stop" {
+        s.streams.get_mut(&id).unwrap().screen = None;
+        return reply(s, id, &re, json!({"ok": true}));
+    }
+    if is_tabs && verb == "drive" && (args[5] != g.driver || g.driver.is_empty() || !g.held) {
+        return fail(s, id, &re, REFUSED);
+    }
+    if !is_tabs && !g.held {
+        return fail(s, id, &re, "Take over this tab first.");
+    }
+    if verb == "click" {
+        let x = args[4].parse::<f64>().unwrap_or(-1.);
+        let y = args[5].parse::<f64>().unwrap_or(-1.);
+        if x < 0. || y < 0. || x >= g.width || y >= g.height {
+            return fail(s, id, &re, REFUSED);
+        }
+    }
+    let (width, height) = (g.width, g.height);
+    let token = g.token.clone();
+    let data = s.data.clone();
+    let alive = Arc::clone(&g.live);
+    let signed = g.signed;
+    thread::spawn(move || {
+        let here = || alive.load(Ordering::Relaxed);
+        let result = if !here() {
+            json!({"ok": false, "error": "This live view ended."})
+        } else if is_tabs {
+            brigadier::run(&data, &args)
+                .unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()}))
+        } else {
+            json!({"ok": true})
+        };
+        let result = if result["ok"] == true && here() && args[2] == "user" {
+            brigadier::browser::screen(&owner, &json!({"op": "screen_take", "tab": tab}), &here)
+        } else if !is_tabs && here() {
+            let num = |i: usize| {
+                args.get(i)
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .unwrap_or(0.)
+            };
+            let kind = &args[3];
+            let op = json!({"op": "screen_input", "tab": tab, "kind": kind, "x": if kind == "scroll" { width / 2. } else { num(4) }, "y": if kind == "scroll" { height / 2. } else { num(5) }, "dx": num(4), "dy": num(5), "text": args.get(4), "key": args.get(4)});
+            brigadier::browser::screen(&owner, &op, &here)
+        } else {
+            result
+        };
+        let mut s = STATE.lock().unwrap();
+        if !live(&s, id, &token) {
+            if super::terminal::signed_in(&s, s.streams.get(&id)) == Some(signed) {
+                let _ = fail(&mut s, id, &re, "This live view ended.");
+            }
+            return;
+        }
+        let ok = result["ok"] == true || result["done"] == true;
+        if is_tabs && args[2] == "user" && ok {
+            s.streams
+                .get_mut(&id)
+                .unwrap()
+                .screen
+                .as_mut()
+                .unwrap()
+                .held = true;
+        }
+        if is_tabs && args[2] == "drive" && ok {
+            s.streams
+                .get_mut(&id)
+                .unwrap()
+                .screen
+                .as_mut()
+                .unwrap()
+                .held = false;
+        }
+        let answer = if ok {
+            json!({"ok": true})
+        } else {
+            json!({"ok": false, "error": result["message"].as_str().or(result["error"].as_str()).unwrap_or("Couldn't use this tab.")})
+        };
+        let _ = reply(&mut s, id, &re, answer);
+    });
+    Ok(())
+}
+
+pub(super) fn ack(s: &mut State, id: u32, req: &Value) -> Result<(), String> {
+    if !req["id"].is_u64()
+        || req.as_object().is_none_or(|obj| {
+            obj.keys()
+                .any(|k| !["id", "op", "tab", "seq"].contains(&k.as_str()))
+        })
+    {
+        return fail(s, id, &req["id"], REFUSED);
+    }
+    let Some(g) = s.streams.get(&id).and_then(|st| st.screen.as_ref()) else {
+        return fail(s, id, &req["id"], "This live view ended.");
+    };
+    let valid = live(s, id, &g.token)
+        && req["tab"] == g.tab
+        && req["seq"].as_u64() == Some(g.seq)
+        && !g.waiting;
+    if !valid {
+        return fail(s, id, &req["id"], REFUSED);
+    }
+    let g = s.streams.get_mut(&id).unwrap().screen.as_mut().unwrap();
+    g.waiting = true;
+    if g.to.try_send((g.seq, req["id"].clone())).is_err() {
+        return fail(s, id, &req["id"], REFUSED);
+    }
+    Ok(())
+}
+
+fn pump(
+    at: (u32, Instant),
+    owner: String,
+    tab: String,
+    token: String,
+    alive: Arc<AtomicBool>,
+    from: mpsc::Receiver<(u64, Value)>,
+    mut re: Value,
+) {
+    let (id, signed) = at;
+    let mut awaiting = true;
+    let here = || alive.load(Ordering::Relaxed);
+    let mut op = json!({"op": "screen_watch", "tab": tab, "token": token});
+    while here() {
+        let frame = brigadier::browser::screen(&owner, &op, &here);
+        let sent = Instant::now();
+        let relay;
+        {
+            let mut s = STATE.lock().unwrap();
+            if !live(&s, id, &token) {
+                break;
+            }
+            let way = super::site::shown(&s, id);
+            relay = way["via"] == "relay";
+            let Some(seq) = frame["seq"].as_u64() else {
+                let _ = fail(
+                    &mut s,
+                    id,
+                    &re,
+                    frame["message"].as_str().unwrap_or("This live view ended."),
+                );
+                awaiting = false;
+                break;
+            };
+            let g = s.streams.get_mut(&id).unwrap().screen.as_mut().unwrap();
+            if frame["op"] == "frame" {
+                g.width = frame["w"].as_f64().unwrap_or(0.);
+                g.height = frame["h"].as_f64().unwrap_or(0.);
+            }
+            g.seq = seq;
+            g.waiting = false;
+            let answer = json!({"ok": true, "frame": tab, "seq": seq, "w": frame["w"], "h": frame["h"], "d": frame["jpeg"], "idle": frame["idle"], "via": way["via"], "usage": way["usage"], "driver": g.driver, "held": g.held});
+            awaiting = false;
+            if reply(&mut s, id, &re, answer).is_err() {
+                break;
+            }
+        }
+        let ack = loop {
+            match from.recv_timeout(Duration::from_millis(500)) {
+                Ok(ack) => break Some(ack),
+                Err(mpsc::RecvTimeoutError::Timeout)
+                    if here() && sent.elapsed() < Duration::from_secs(60) => {}
+                _ => break None,
+            }
+        };
+        let Some((seq, next)) = ack else {
+            break;
+        };
+        re = next;
+        awaiting = true;
+        // Delay the CDP ack, so relay-only fallback never queues a full-rate stream.
+        if relay && frame["op"] == "frame" {
+            thread::sleep(Duration::from_secs(1).saturating_sub(sent.elapsed()));
+        }
+        op = json!({"op": "screen_ack", "tab": tab, "token": token, "seq": seq});
+    }
+    alive.store(false, Ordering::Relaxed);
+    if awaiting {
+        let mut s = STATE.lock().unwrap();
+        if super::terminal::signed_in(&s, s.streams.get(&id)) == Some(signed) {
+            let _ = fail(&mut s, id, &re, "This live view ended.");
+        }
+    }
+    let _ = brigadier::browser::screen(
+        &owner,
+        &json!({"op": "screen_stop", "tab": tab, "token": token}),
+        &|| true,
+    );
+    let mut s = STATE.lock().unwrap();
+    if s.streams
+        .get(&id)
+        .and_then(|st| st.screen.as_ref())
+        .is_some_and(|g| g.token == token)
+    {
+        s.streams.get_mut(&id).unwrap().screen = None;
+    }
+}
+
+pub(super) fn off(s: &mut State, device: &str) {
+    for st in s.streams.values_mut().filter(|st| st.device == device) {
+        st.screen = None;
+    }
+}

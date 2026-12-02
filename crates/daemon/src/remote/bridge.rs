@@ -256,6 +256,9 @@ pub(super) fn request(
         answer["re"] = req["id"].as_u64().into();
         return link::reply(s, id, &answer).map_err(|e| e.to_string());
     }
+    if req["op"] == "frame_ack" {
+        return super::screen::ack(s, id, req);
+    }
     if req["op"] == "browse" {
         let mut answer = super::paths::browse(&cx, req);
         answer["re"] = req["id"].as_u64().into();
@@ -301,6 +304,9 @@ pub(super) fn request(
     {
         let refused = serde_json::json!({"re": req["id"], "ok": false, "error": why});
         return link::reply(s, id, &refused).map_err(|e| e.to_string());
+    }
+    if super::screen::ours_req(checked.value()) {
+        return super::screen::request(s, id, checked.value());
     }
     let (key, stop) = super::terminal::mark(stream, checked.value(), &req["id"], signed);
     let bridge = stream.bridge.as_mut().ok_or("no bridge")?;

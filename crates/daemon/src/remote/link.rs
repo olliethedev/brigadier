@@ -73,6 +73,7 @@ pub(super) struct Stream {
     pub(super) term: Option<super::terminal::Grant>,
     /// The session's site it may reach, and its connections there (`site`).
     pub(super) site: Option<super::site::Grant>,
+    pub(super) screen: Option<super::screen::Grant>,
 }
 
 impl Stream {
@@ -145,6 +146,7 @@ fn open(s: &mut State, id: u32, peer: &str) {
         pieces: vec![],
         term: None,
         site: None,
+        screen: None,
     };
     s.streams.insert(id, stream);
 }

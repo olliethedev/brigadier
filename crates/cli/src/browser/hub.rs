@@ -3,6 +3,8 @@
 //! page, which runs it on the tab's page and answers it back (app/ui/src/browser/agent.ts). A tab
 //! the user took over holds its calls; an action that asks the user first waits on its card.
 
+mod screen;
+pub use screen::screen;
 mod asks;
 mod cards;
 mod keys;

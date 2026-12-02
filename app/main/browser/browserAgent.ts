@@ -14,6 +14,7 @@ import { shownTitle, shownUrl } from "./browserShownUrl";
 import { stopOf } from "./browserSignIn";
 import { stopForAddress } from "./browserSignInRules";
 import { openerTab } from "./guestPopups";
+import { screenCall, watching } from "./browserScreen";
 
 export { watchNetwork };
 
@@ -51,7 +52,7 @@ function tellHost(guest: WebContents, event: AgentEvent): void {
 async function attach(guest: WebContents): Promise<void> {
   if (held.has(guest.id)) return;
   if (devToolsOpen(guest)) throw new Error("devtools_open");
-  guest.debugger.attach("1.3");
+  if (!guest.debugger.isAttached()) guest.debugger.attach("1.3");
   held.set(guest.id, { queue: Promise.resolve() });
   // A page behind its tab takes input and keeps its timers, and the user's focus going back blurs nothing. The same
   // use as Orca's enablePageFocusEmulation (MIT, stablyai/orca). What this changes goes with the session.
@@ -67,7 +68,7 @@ async function release(guest: WebContents): Promise<void> {
   await hold.queue.catch(() => {});
   if (guest.isDestroyed() || !guest.debugger.isAttached()) return;
   await showDialogs(guest);
-  guest.debugger.detach();
+  if (!watching(guest.id)) guest.debugger.detach();
 }
 
 /**
@@ -256,6 +257,8 @@ export function watchGuest(guest: WebContents): void {
 type Call =
   | { call: "shown"; guest?: number; url: string; title: string; query: boolean }
   | { call: "script"; guest: number; op: Record<string, unknown> }
+  | { call: "screen"; guest: number; op: Record<string, unknown> }
+  | { call: "screenInput"; guest: number; op: Record<string, any> }
   | { call: "attach"; guest: number }
   | { call: "release"; guest: number }
   | { call: "click"; guest: number; x: number; y: number; look: Look; confirm?: boolean }
@@ -284,6 +287,27 @@ export function installBrowserAgent(): void {
     }
     const guest = guestFor(event.sender, call.guest);
     switch (call.call) {
+      case "screen":
+        if (devToolsOpen(guest) && call.op.op !== "screen_stop") throw new Error("Close DevTools to watch this tab.");
+        return screenCall(guest, call.op, () => held.has(guest.id));
+      case "screenInput":
+        return acting(guest, async (send) => {
+          const op = call.op;
+          const coordinate = (n: unknown) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= 100_000;
+          if (op.kind === "click" && coordinate(op.x) && coordinate(op.y)) {
+            sending.set(guest.id, "mouseDown");
+            await send("Input.dispatchMouseEvent", mouse("mousePressed", op.x, op.y, 1));
+            await send("Input.dispatchMouseEvent", mouse("mouseReleased", op.x, op.y, 0));
+          } else if (op.kind === "type" && typeof op.text === "string" && op.text.length <= 65_536) {
+            await send("Input.insertText", { text: op.text });
+          } else if (op.kind === "key" && typeof op.key === "string") {
+            const events = keyEvents(op.key, []);
+            sending.set(guest.id, "keyDown");
+            for (const each of events) guest.sendInputEvent(each);
+          } else if (op.kind === "scroll" && [op.x, op.y, op.dx, op.dy].every(coordinate)) {
+            await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: op.x, y: op.y, deltaX: op.dx, deltaY: op.dy });
+          } else throw new Error("Unknown phone input");
+        });
       case "script":
         // A sweep's answer holds field values, and stays in this process.
         if (call.op.kind === "sweep") throw new Error("Unknown agent call");
