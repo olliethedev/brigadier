@@ -312,7 +312,7 @@ pub(super) fn row(
             plain(repo)?;
             cx.visible(session)?;
             match (a(2)?, n) {
-                ("status" | "truth" | "since", 3) => {}
+                ("status" | "truth" | "since" | "branches", 3) => {}
                 // The Files tree and its filename search, from git's listing alone (`--listed`: what
                 // it ignores left out, D115). A folder chat's stay the Mac's: a repo it hasn't claimed
                 // is the project's own folder.
@@ -321,6 +321,23 @@ pub(super) fn row(
                     if n == 3 {
                         args.push("--listed".into());
                     }
+                }
+                ("use-branch" | "switch-back" | "restore-checkout", 3) if target == session => {
+                    *need = fresh::signed(args);
+                }
+                ("switch", 4 | 5) if n == 4 || a(4)? == "--remote" => {
+                    reference(a(3)?)?;
+                    *need = fresh::signed(args);
+                }
+                ("create", 4 | 6) => {
+                    reference(a(3)?)?;
+                    if n == 6 {
+                        if a(4)? != "--from" {
+                            return Err(REFUSED);
+                        }
+                        reference(a(5)?)?;
+                    }
+                    *need = fresh::signed(args);
                 }
                 ("review", 4) => reference(a(3)?)?,
                 ("review-file", 5 | 6) if a(3)? != "last" => {

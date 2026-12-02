@@ -439,6 +439,15 @@ fn lease(args: &[String]) -> io::Result<Option<(&str, &str, &str)>> {
 /// page (`kept`: its last read), a finished job's log, and a re-run; None for any other.
 fn actions(data: &Path, id: &str, args: &[String]) -> io::Result<Option<Value>> {
     let dir = || host::dir(data, id);
+    // The phone's inbox can open CI for a repository without a session checkout.
+    let pr = || match super::flag(args, "--pr") {
+        Some(target) => {
+            let (repo, _) = host::qualified(target)
+                .ok_or_else(|| io::Error::other("A PR is named host/owner/name#n."))?;
+            host::named(data, id, &repo)
+        }
+        None => host::pr(data, id),
+    };
     let run = || {
         arg(args, 3)?
             .parse::<u64>()
@@ -446,26 +455,33 @@ fn actions(data: &Path, id: &str, args: &[String]) -> io::Result<Option<Value>> 
     };
     let mut done = match arg(args, 2)? {
         "runs" => {
-            let queries: Vec<&str> = (args[3..].iter().map(String::as_str))
-                .filter(|a| *a != "--kept")
+            let at = args.iter().position(|a| a == "--pr");
+            let queries: Vec<&str> = args
+                .iter()
+                .enumerate()
+                .skip(3)
+                .filter(|(i, a)| {
+                    a.as_str() != "--kept" && !at.is_some_and(|at| *i == at || *i == at + 1)
+                })
+                .map(|(_, a)| a.as_str())
                 .collect();
             match args.iter().any(|a| a == "--kept") {
                 true => host::kept_runs(&dir(), &queries),
-                false => host::pr(data, id)?.runs(&queries)?,
+                false => pr()?.runs(&queries)?,
             }
         }
         "run" if args.get(4).is_some_and(|a| a == "kept") => {
             json!({"run": host::kept_run(&dir(), run()?)})
         }
-        "run" => json!({"run": host::pr(data, id)?.run(run()?)?}),
-        "job-log" => json!({"log": host::pr(data, id)?.job_log(run()?)?}),
+        "run" => json!({"run": pr()?.run(run()?)?}),
+        "job-log" => json!({"log": pr()?.job_log(run()?)?}),
         "rerun" => {
             let failed = match arg(args, 4)? {
                 "all" => false,
                 "failed" => true,
                 _ => return Err(io::Error::other(super::USAGE)),
             };
-            host::pr(data, id)?.rerun(run()?, failed)?;
+            pr()?.rerun(run()?, failed)?;
             json!({})
         }
         _ => return Ok(None),

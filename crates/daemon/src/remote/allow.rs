@@ -441,7 +441,6 @@ fn run(
         }
         "answer" | "level" | "overnight" => *need = fresh::row(cx, &args)?,
         "terminal" | "tabs" => *need = super::terminal::row(cx, &args)?,
-        "host" if a(1)? == "@" => super::panel::review(&args)?,
         "host" | "mockup" => *need = super::panel::row(cx, &args)?,
         "workers" | "peers" => *need = super::workers::row(cx, &args)?,
         // Feedback, the desktop's form sent through this computer [phone D43]: writing it starts an
