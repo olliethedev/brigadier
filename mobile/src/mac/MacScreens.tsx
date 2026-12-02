@@ -145,10 +145,10 @@ function ListTitle({ named }: { named: string }) {
       {/* Both on one line's place; the capsule fits the one shown, the other fading over it. */}
       <View accessible accessibilityRole="header" accessibilityLabel={under ? named : "Brigadier"} style={{ alignItems: "center" }}>
         <Animated.View style={[{ flexDirection: "row", alignItems: "center", gap: 6, height: 20 }, under && st.over, slide(0)]}>
-          <BrigadierMark className="size-5 text-foreground" />
-          <Text style={{ fontSize: 15, fontWeight: "600", color: color.foreground }}>Brigadier</Text>
+          <BrigadierMark className="size-5 text-chat-title" />
+          <Text style={{ fontSize: 15, fontWeight: "600", color: color.chatTitle }}>Brigadier</Text>
         </Animated.View>
-        <Animated.Text style={[{ fontSize: 15, lineHeight: 20, fontWeight: "600", color: color.foreground }, !under && st.over, slide(1)]} numberOfLines={1}>{named}</Animated.Text>
+        <Animated.Text style={[{ fontSize: 15, lineHeight: 20, fontWeight: "600", color: color.chatTitle }, !under && st.over, slide(1)]} numberOfLines={1}>{named}</Animated.Text>
       </View>
     </Glass>
   );
@@ -180,7 +180,7 @@ function ChatTitle({ id, title, setOptions }: { id: string; title: string; setOp
     // A glass capsule between the bar's round buttons: its project's badge (archived or stuck, that instead) and the title on one line [D76].
     <Glass style={{ maxWidth: width - 2 * (touch + space(6)), borderRadius: 999, paddingHorizontal: 14, height: touch, flexDirection: "row", gap: space(2), alignItems: "center" }}>
       {icon}
-      <Text accessibilityRole="header" accessibilityLabel={archived ? `${named} (Archived)` : [named, working ? "Working…" : words].filter(Boolean).join(" · ")} style={{ fontSize: 15, fontWeight: "600", color: color.foreground, flexShrink: 1 }} numberOfLines={1}>
+      <Text accessibilityRole="header" accessibilityLabel={archived ? `${named} (Archived)` : [named, working ? "Working…" : words].filter(Boolean).join(" · ")} style={{ fontSize: 15, fontWeight: "600", color: color.chatTitle, flexShrink: 1 }} numberOfLines={1}>
         {named}
       </Text>
     </Glass>
