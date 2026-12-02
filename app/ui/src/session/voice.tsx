@@ -63,25 +63,29 @@ export function VoiceInput({ onText }: { onText: (text: string) => void }) {
       }
     });
   };
-  const finish = () => {
-    const wav = rec.current?.stop();
+  const finish = async () => {
+    const was = rec.current;
     rec.current = null;
-    if (!wav) return;
+    if (!was) return;
+    setMode("turning");
+    const wav = await was.stop();
+    if (!live.current) return;
     clip.current = base64(wav.buffer as ArrayBuffer);
     send();
   };
   const record = async () => {
-    opening.current = true;
+    let opened: Recorder;
     try {
-      rec.current = await recorder();
+      opened = await recorder();
     } catch (cause) {
       opening.current = false;
       const denied = cause instanceof DOMException && cause.name === "NotAllowedError";
       showToast(denied ? W.denied : String(cause), { tone: "error", actions: denied ? [{ label: W.openSettings, run: () => void window.brigadierShell.openPermissionSettings("microphone") }] : [] });
       return setMode("idle");
     }
-    if (!live.current || !opening.current) return void (rec.current.end(), (rec.current = null));
+    if (!live.current || !opening.current) return opened.end();
     opening.current = false;
+    rec.current = opened;
     const started = performance.now();
     setMs(0);
     setMode("recording");
@@ -89,7 +93,8 @@ export function VoiceInput({ onText }: { onText: (text: string) => void }) {
       const now = performance.now() - started;
       setMs(now);
       setLevels((was) => [...was.slice(1), rec.current?.level() ?? 0]);
-      if (now >= VOICE_LIMIT_MS) finish();
+      // Past the limit, or its composer hidden (an approval took its place): the words so far go in.
+      if (now >= VOICE_LIMIT_MS || !box.current?.querySelector("[data-slot=voice-bar]")?.checkVisibility()) void finish();
     });
   };
   // The model's download, shown in the bar until it's whole; the mic is then ready for a tap.
@@ -108,10 +113,14 @@ export function VoiceInput({ onText }: { onText: (text: string) => void }) {
     tick();
   };
   const tap = async () => {
+    // One start at a time: a second tap or shortcut while the mic opens is dropped.
+    if (opening.current) return;
+    opening.current = true;
     const model = await call<VoiceModel>(VOICE.status);
-    if (!live.current) return;
+    if (!live.current || !opening.current) return;
+    if (model.ok && model.state === "ready") return void record();
+    opening.current = false;
     if (!model.ok) return void (setMode("idle"), showToast(model.error ?? W.failed, { tone: "error" }));
-    if (model.state === "ready") return void record();
     if (model.state === "downloading") return getting();
     setMode("asking");
   };
@@ -128,10 +137,10 @@ export function VoiceInput({ onText }: { onText: (text: string) => void }) {
       if (!matches(event, "dictate") || !own?.checkVisibility() || own.closest("[inert]")) return;
       // The composer being typed in; else the first on screen.
       const focused = document.activeElement?.closest("[data-slot=composer]");
-      const first = [...document.querySelectorAll("[data-slot=voice]")].map((el) => el.querySelector("button")).find((el) => el?.checkVisibility());
+      const first = [...document.querySelectorAll("[data-slot=voice]")].map((el) => el.querySelector("button")).find((el) => el?.checkVisibility() && !el.closest("[inert]"));
       if (focused ? focused !== own.closest("[data-slot=composer]") : first !== own) return;
       event.preventDefault();
-      if (mode === "recording") finish();
+      if (mode === "recording") void finish();
       else if (mode === "idle") void tap();
     };
     window.addEventListener("keydown", press, true);
@@ -208,7 +217,8 @@ async function recorder() {
   // shortcut: ScriptProcessor is deprecated, but the page's CSP leaves no blob: worklet; an AudioWorklet file if Chromium drops it.
   const tap = context.createScriptProcessor(4096, 1, 1);
   const chunks: Float32Array[] = [];
-  tap.onaudioprocess = (event) => chunks.push(event.inputBuffer.getChannelData(0).slice());
+  let drained: (() => void) | undefined;
+  tap.onaudioprocess = (event) => (chunks.push(event.inputBuffer.getChannelData(0).slice()), drained?.());
   source.connect(meter);
   source.connect(tap);
   tap.connect(context.destination);
@@ -226,7 +236,13 @@ async function recorder() {
       return Math.min(1, Math.sqrt(wave.reduce((sum, v) => sum + v * v, 0) / wave.length) * 8);
     },
     end,
-    stop: () => (end(), wav(chunks, context.sampleRate)),
+    // The buffer being filled comes with the next callback, so the last word isn't cut; a stalled context waits no more than 0.5 s.
+    stop: () =>
+      new Promise<Uint8Array>((done) => {
+        let once = false;
+        drained = () => void (once || ((once = true), end(), done(wav(chunks, context.sampleRate))));
+        setTimeout(drained, 500);
+      }),
   };
 }
 
