@@ -124,6 +124,8 @@ export default function App() {
     // Not reached: the list stays, the drawer says so and offers Try again.
     if (r !== "ok") return;
     start(mac.pk, mac.name);
+    // In through the relay: Direct is tried soon after, not at the next 30 s look [D71].
+    if (ways.get()[mac.pk]?.via === "relay") setTimeout(() => AppState.currentState === "active" && void better(), 2000);
     // On opening, the first computer in shows; one picked in the drawer shows once it is in.
     const first = !Object.entries(statusNow.current).some(([pk, s]) => pk !== mac.pk && s === "connected");
     if ((how === "open" && chosen.current === mac.pk) || (how === "launch" && first)) {
