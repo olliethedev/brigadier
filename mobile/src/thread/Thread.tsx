@@ -3,6 +3,7 @@ import { FlatList, type LayoutChangeEvent, type NativeScrollEvent, type NativeSy
 import { KeyboardChatScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
 import Reanimated, { type SharedValue, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { ArrowDown } from "../../../app/ui/src/icons";
 import { Skeleton, Spinning } from "../Loader";
 import { DialogButton } from "../Button";
@@ -23,6 +24,26 @@ import { color, space, text } from "../theme";
 import { type Line, lineMaker, withSetup, workKey } from "../../../app/shared/lines";
 import { FindBar, findGoTo, finding } from "./Find";
 import { DrawBoundary, Row } from "./Row";
+
+/**
+ * The rows fading out under the status bar and the floating bar, so none shows sharp behind the clock or the glass
+ * buttons [D143]: the page's colour, whole behind the clock, gone a little under the bar. It takes no touches.
+ */
+function TopFade({ top, head }: { top: number; head: number }) {
+  const tall = head + 16;
+  return (
+    <Svg pointerEvents="none" width="100%" height={tall} style={styles.fade}>
+      <Defs>
+        <LinearGradient id="veil" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset={0} stopColor={color.background} stopOpacity={1} />
+          <Stop offset={top / tall} stopColor={color.background} stopOpacity={0.95} />
+          <Stop offset={1} stopColor={color.background} stopOpacity={0} />
+        </LinearGradient>
+      </Defs>
+      <Rect width="100%" height={tall} fill="url(#veil)" />
+    </Svg>
+  );
+}
 
 /** The open session's thread, read only: its rows as the desktop draws them; what waits on you is in the composer's place [D104]. */
 export function Thread({ navigation, route, paired, onConnect }: NativeStackScreenProps<Screens, "thread"> & { paired: Paired; onConnect: (mac: Mac) => void }) {
@@ -75,7 +96,10 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
         </View>
       )}
       {session ? (
-        <Rows session={session} pad={pad} head={problem ? 0 : head} />
+        <>
+          <Rows session={session} pad={pad} head={problem ? 0 : head} />
+          {problem ? null : <TopFade top={top} head={head} />}
+        </>
       ) : status === "loading" && !down ? (
         <View style={[styles.fill, { paddingTop: head }]}><Skeleton words="Opening session" /></View>
       ) : (
@@ -340,6 +364,7 @@ function Centered({ children }: { children: React.ReactNode }) {
 }
 
 const styles = StyleSheet.create({
+  fade: { position: "absolute", top: 0, left: 0, right: 0 },
   page: { flex: 1, backgroundColor: color.background },
   // A wrapper with no colour of its own, so Fabric flattens it and the list stays the screen's first native view [D91].
   fill: { flex: 1 },
