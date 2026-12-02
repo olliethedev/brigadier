@@ -17,8 +17,8 @@ public class LinkModule: Module {
     private var serial = 0
     private let lock = NSLock()
     private let monitor = NWPathMonitor()
-    /// The network interfaces last seen, only on the monitor's queue.
-    private var interfaces: [String]?
+    /// The network interfaces last seen, only on the monitor's queue: a set, as iOS reorders them (Wi-Fi Assist) with no change.
+    private var interfaces: Set<String>?
 
     public func definition() -> ModuleDefinition {
         Name("Link")
@@ -27,7 +27,7 @@ public class LinkModule: Module {
         // A network change (joining Wi-Fi, leaving it): JS then tries the Mac again, the direct path first.
         OnCreate {
             self.monitor.pathUpdateHandler = { path in
-                let now = path.status == .satisfied ? path.availableInterfaces.map(\.name) : []
+                let now: Set<String> = path.status == .satisfied ? Set(path.availableInterfaces.map(\.name)) : []
                 if let was = self.interfaces, was != now, !now.isEmpty { self.sendEvent("path", [:]) }
                 self.interfaces = now
             }
