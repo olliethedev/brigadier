@@ -6,8 +6,7 @@
 // And This Mac: its folders outside the project (`browse`, power (e)), a file or folder from them put in the message by
 // its path, a file attached from there, a folder started in or added as a project; each of those signed with no prompt
 // over its path as the Mac resolved it (crates/daemon/src/remote/paths.rs).
-import { Button as UIButton, Host, Image, Menu, RNHostView } from "@expo/ui/swift-ui";
-import { foregroundStyle } from "@expo/ui/swift-ui/modifiers";
+import { Button as UIButton, foregroundStyle, Host, Image, Menu, RNHostView } from "../menu";
 import { useNavigation } from "@react-navigation/native";
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
