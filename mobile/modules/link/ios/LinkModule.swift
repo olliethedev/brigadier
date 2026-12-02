@@ -22,7 +22,7 @@ public class LinkModule: Module {
 
     public func definition() -> ModuleDefinition {
         Name("Link")
-        Events("data", "closed", "path")
+        Events("data", "closed", "path", "unlockTap")
 
         // A network change (joining Wi-Fi, leaving it): JS then tries the Mac again, the direct path first.
         OnCreate {
@@ -32,6 +32,8 @@ public class LinkModule: Module {
                 self.interfaces = now
             }
             self.monitor.start(queue: DispatchQueue(label: "sh.brigadier.path"))
+            Cover.watch()
+            Cover.onUnlock = { self.sendEvent("unlockTap", [:]) }
         }
         OnDestroy { self.monitor.cancel() }
 
@@ -46,6 +48,13 @@ public class LinkModule: Module {
 
         AsyncFunction("unlock") { (reason: String, promise: Promise) in
             LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, _ in promise.resolve(ok) }
+        }
+
+        Function("cover") { (shown: Bool, armed: Bool) in
+            DispatchQueue.main.async {
+                Cover.armed = armed
+                Cover.show(shown)
+            }
         }
 
         AsyncFunction("browse") { (ms: Int) in await Channel.browse(ms) }

@@ -41,6 +41,7 @@ const setLocked = locked.set;
 /** The cover over everything while locked. */
 export function Lock() {
   const isLocked = useSyncExternalStore(locked.subscribe, locked.get);
+  const armed = useSyncExternalStore(faceId.subscribe, faceId.get);
   const [back, setBack] = useState(0);
   const away = useRef(false);
   const asking = useRef(false);
@@ -56,8 +57,11 @@ export function Lock() {
       // Only after the background: Face ID's own sheet makes the app inactive and active again, and a cancel must not ask again.
       if (state === "active" && away.current) ((away.current = false), setBack((n) => n + 1));
     });
-    return () => sub.remove();
+    const tap = Link.addListener("unlockTap", () => void ask());
+    return () => (sub.remove(), tap.remove());
   }, []);
+  // The native cover is over sheets and alerts this one can't be over; this one stays for a build without it [D190].
+  useEffect(() => Link.cover?.(isLocked, armed), [isLocked, armed]);
   useEffect(() => void (isLocked && AppState.currentState === "active" && ask()), [isLocked, back]);
   if (!isLocked) return null;
   return (

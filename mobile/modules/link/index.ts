@@ -12,8 +12,8 @@ export type Found = { name: string; pk: string; open: "0" | "1" };
 export type { Via };
 
 /** Events carry their stream's number and its computer's key, so a superseded stream's are dropped. Each paired computer has its own stream. */
-/** `path`: the network changed (Wi-Fi joined or left). */
-declare class Link extends NativeModule<{ data: (e: { b: string; n: number; mac: string }) => void; closed: (e: { n: number; mac: string; paused?: number }) => void; path: () => void }> {
+/** `path`: the network changed (Wi-Fi joined or left). `unlockTap`: the native lock cover's Unlock was tapped. */
+declare class Link extends NativeModule<{ data: (e: { b: string; n: number; mac: string }) => void; closed: (e: { n: number; mac: string; paused?: number }) => void; path: () => void; unlockTap: () => void }> {
   /** A screen to open at launch, from the `-screen` launch argument (simulator screenshots only). */
   screen: string | null;
   /** This app's build number. */
@@ -22,6 +22,8 @@ declare class Link extends NativeModule<{ data: (e: { b: string; n: number; mac:
   biometry?: "Touch ID" | "Face ID";
   /** Face ID (or the passcode if Face ID is unavailable), asked once when pairing; false when cancelled. */
   unlock(reason: string): Promise<boolean>;
+  /** Require Face ID's cover in its own window above every sheet and alert [D190]; `armed`: it goes up as the app leaves. Undefined off iOS and on older builds. */
+  cover?(shown: boolean, armed: boolean): void;
   /** Direct (D71): a fresh local port and this phone's public addresses from it ("ip:port", IPv6 bracketed). */
   gather(): Promise<{ port: number; cands: string[] }>;
   /** `denied` when this phone may not use the local network. */
