@@ -261,3 +261,32 @@ pub(super) fn built_lines(m: &Mockup, round: usize, letter: &str) -> (&'static s
         ),
     }
 }
+
+/// The phone's Mockup sheet open on worker `wid`: it says so each minute (`hold`), and its server is
+/// held as for an open tab while one is under this old [phone-polish D142].
+const PHONE_HELD: &str = "mockup-phone";
+const PHONE_HOLDS: Duration = Duration::from_secs(150);
+
+pub(crate) fn phone_holds(data: &Path, wid: &str) -> bool {
+    let at = fs::metadata(core::session_dir(data, wid).join(PHONE_HELD)).and_then(|m| m.modified());
+    at.is_ok_and(|at| at.elapsed().is_ok_and(|e| e < PHONE_HOLDS))
+}
+
+/// `mockup <wid> hold`, the phone's sheet open; `page <round> <letter>`, a one-file variant's page
+/// for its sandboxed view, as the Mac's `mockup://` serves it.
+pub(super) fn phone(data: &Path, wid: &str, args: &[String]) -> io::Result<Value> {
+    state(data, wid).ok_or_else(none)?;
+    let dir = core::session_dir(data, wid);
+    if args.get(2).map(String::as_str) == Some("hold") {
+        fs::write(dir.join(PHONE_HELD), "")?;
+        super::kept::pass(data, wid);
+        return Ok(json!({"ok": true}));
+    }
+    let round: usize = args.get(3).and_then(|r| r.parse().ok()).ok_or_else(none)?;
+    let letter = args.get(4).map_or("", String::as_str);
+    if !LETTERS.contains(&letter) {
+        return Err(none());
+    }
+    let html = fs::read_to_string(dir.join("mockup").join(format!("{round}-{letter}.html")));
+    Ok(json!({"ok": true, "html": html.map_err(|_| none())?}))
+}

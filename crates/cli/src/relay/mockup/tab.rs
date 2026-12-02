@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
 
-/// `mockup <wid> [draft '<notes>' | send '<notes>' | use <letter> '<notes>' | seen <session> <news>]`, the notes as the tab keeps them:
+/// `mockup <wid> [draft '<notes>' | send '<notes>' | use <letter> '<notes>' | seen <session> <news> | hold | page …]`, the notes as the tab keeps them:
 /// `{"pins": [{variant, x, y, text}], "all": "<a note for all variants>", "round": <the round shown, 1-based>,
 /// "cid": "<a send's id, the same on its retries>"}`.
 pub(crate) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
@@ -39,6 +39,7 @@ pub(crate) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             Ok(json!({"ok": true}))
         }
         Some("send") => send(data, wid, &notes(3)?),
+        Some("hold" | "page") => super::subtab::phone(data, wid, args),
         Some("use") => pick(
             data,
             wid,
