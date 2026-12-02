@@ -10,6 +10,8 @@ import { BROWSER_ROWS, COMPUTER_USE_ROWS, CONFIGURATION_LINE, CONFIGURATION_WORD
 import { DialogButton } from "../Button";
 import { Skeleton } from "../Loader";
 import { SettingsSlider } from "../../../app/ui/src/icons/sidebar";
+import { Cursor } from "../../../app/ui/src/icons";
+import { Live } from "../kit";
 import { color } from "../theme";
 import { macNow } from "../link";
 import { forMac } from "../compose/state";
@@ -196,11 +198,13 @@ export function ComputerUse() {
   };
   const statusRetry = statusError ? <Section><Row label={statusError}><DialogButton title="Try again" variant="soft" size="sm" onPress={() => (reload(), read())} /></Row></Section> : null;
   useEffect(read, []);
-  if (!now || !status) return <Page title="Computer use" line={retry || statusRetry ? undefined : "Reading your computer's settings…"}>{retry}{statusRetry}</Page>;
+  if (!now || !status) return <Page title="Computer use">{retry}{statusRetry}{retry || statusRetry ? null : <Skeleton words="Reading your computer's settings…" />}</Page>;
   const W = COMPUTER_USE_ROWS;
   const state = (s: string) => (s === "granted" ? "Granted" : s === "notGranted" ? "Not granted: grant it on your computer" : "Unknown");
+  const tone = (s: string): "ready" | "needs" | "off" => (s === "granted" ? "ready" : s === "notGranted" ? "needs" : "off");
   return (
-    <Page title="Computer use">
+    // Its cursor and whether it's on in the pairing stills' card; each permission's state a live line [D122].
+    <Page title="Computer use" hero={{ art: <Cursor width={44} height={44} color={color.foreground} />, live: <Live center tone={status.on ? "ready" : "off"} words={status.on ? "On" : "Off"} /> }}>
       {retry}{statusRetry}
       <Section title={W.enable.section}>
         <Row label={W.enable.label} line={W.enable.description} error={failed.computer}>
@@ -214,8 +218,8 @@ export function ComputerUse() {
         </Row>
       </Section>
       <Section title={W.accessibility.section}>
-        <Row label={W.accessibility.label} line={`${W.accessibility.description} · ${state(status.accessibility)}`} />
-        <Row label={W.screenRecording.label} line={`${W.screenRecording.description} · ${state(status.screenRecording)}`} />
+        <Row label={W.accessibility.label} line={W.accessibility.description} below={<Live tone={tone(status.accessibility)} words={state(status.accessibility)} />} />
+        <Row label={W.screenRecording.label} line={W.screenRecording.description} below={<Live tone={tone(status.screenRecording)} words={state(status.screenRecording)} />} />
       </Section>
       {sheet}
     </Page>
