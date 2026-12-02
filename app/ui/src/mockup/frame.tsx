@@ -77,7 +77,7 @@ export function VariantColumn({
     content = (
       <div role="alert" className={MIDDLE}>
         <span className="text-destructive">{letter} failed Brigadier’s check</span>
-        {error && <span className="line-clamp-3 max-w-prose text-xs break-words">{error}</span>}
+        {error && <code className="line-clamp-3 max-w-prose font-mono text-xs break-words">{error}</code>}
         {fixing && !over(variant) ? (
           <span className="shimmer">Its worker is fixing it…</span>
         ) : (
@@ -142,7 +142,7 @@ export function VariantColumn({
   const pins = drawn(variant) && <PinLayer variant={letter} url={live ? (variant.url ?? undefined) : undefined} picture={live ? undefined : (shotUrl ?? undefined)} notes={notes} pointing={pointing} cover={cover} onNotes={onNotes} />;
   return (
     <div data-slot="mockup-variant" className="flex min-w-0 flex-1 flex-col">
-      <div data-slot="mockup-frame" className="relative min-h-0 flex-1 overflow-hidden rounded-control border border-border bg-background">
+      <div data-slot="mockup-frame" className={cx("relative min-h-0 flex-1 overflow-hidden rounded-control border", variant.state === "failed" ? "border-destructive-border bg-destructive-wash" : "border-border bg-background")}>
         {content}
         {pins && (live ? <OverPage inStage={variant.url?.startsWith("mockup:")}>{pins}</OverPage> : pins)}
       </div>
