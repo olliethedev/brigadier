@@ -387,6 +387,7 @@ export function Composer({ id }: { id: string }) {
     <PlusSheet
       onClose={() => setPlusOpen(false)}
       onPhotos={photos}
+      onPhoto={(picked) => add([picked])}
       onFiles={documents}
       onPaste={() => void pasteClipboard(id, row?.backend).then((text) => text && wordsInto.set({ id, put: text }))}
       onMac={() => sheet.set({ id, kind: "files", mac: "~" })}

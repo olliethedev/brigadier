@@ -2,8 +2,9 @@
 // (Photos, Files, This computer); under them the message's options (its permission level, Overnight, the
 // worker it goes to); then the `/` menu's kinds and chats, each a page of its own with a way back. What a pick opens
 // (a picker, a sheet) opens once this sheet has slid away: iOS shows one at a time.
-import { useRef, useState } from "react";
-import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import * as MediaLibrary from "expo-media-library/legacy";
+import { useEffect, useRef, useState } from "react";
+import { Animated, Easing, Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { COMPOSER_WORDS, KIND_HEADINGS, NIGHT_WORDS } from "../../../app/shared/session/composer";
 import { Chat, Copy, Desktop, Moon, Paperclip, Plus } from "../../../app/ui/src/icons";
 import { ImageSquare } from "../../../app/ui/src/icons/tab";
@@ -16,6 +17,7 @@ import { Native, st as sheet } from "../sheets/Sheet";
 import { color, space, touch } from "../theme";
 import { CommandSymbol, MentionSymbol } from "./KindIcons";
 import { type Command, type Mention, tools } from "./Menus";
+import type { Picked } from "./state";
 
 const KINDS = ["tool", "skill", "mcp", "prompt"] as const;
 type Page = "main" | "level" | "chats" | (typeof KINDS)[number];
@@ -37,6 +39,8 @@ export function PlusButton({ onPress }: { onPress: () => void }) {
 export function PlusSheet(props: {
   onClose: () => void;
   onPhotos: () => void;
+  /** One of the recent photos in the strip on top, as Claude's app has it [D84]. */
+  onPhoto: (picked: Picked) => void;
   onFiles: () => void;
   onPaste?: () => void;
   onMac?: () => void;
@@ -73,6 +77,7 @@ export function PlusSheet(props: {
           <Animated.View style={[st.stack, { transform: [{ translateX: slide }] }]}>
             {page === "main" ? (
               <>
+                <Recent onPick={(picked) => after(() => props.onPhoto(picked))} />
                 <Card>
                   <ListRow icon={icon(ImageSquare)} title="Photos" onPress={() => after(props.onPhotos)} />
                   <ListRow icon={icon(Paperclip)} title="Files" onPress={() => after(props.onFiles)} />
@@ -115,6 +120,38 @@ export function PlusSheet(props: {
   );
 }
 
+/** The newest photos, a row scrolled sideways; none (or no access to them) and it isn't there. iOS asks once. */
+function Recent({ onPick }: { onPick: (picked: Picked) => void }) {
+  const [shown, setShown] = useState<MediaLibrary.Asset[]>([]);
+  useEffect(() => {
+    let live = true;
+    void MediaLibrary.requestPermissionsAsync(false)
+      .then(({ granted }) => (granted ? MediaLibrary.getAssetsAsync({ first: RECENT, mediaType: "photo", sortBy: [["creationTime", false]] }) : null))
+      .then((page) => live && page && setShown(page.assets), () => {});
+    return () => void (live = false);
+  }, []);
+  // The file itself (`ph://` is only for showing it). shortcut: a HEIC photo goes as HEIC; convert to JPEG if the computer can't read it.
+  const pick = (asset: MediaLibrary.Asset) =>
+    void MediaLibrary.getAssetInfoAsync(asset).then((info) => {
+      if (!info.localUri) return;
+      const ext = asset.filename.split(".").pop()?.toLowerCase() ?? "jpg";
+      onPick({ uri: info.localUri, name: asset.filename, mime: `image/${ext === "jpg" ? "jpeg" : ext}` });
+    }, () => {});
+  if (shown.length === 0) return null;
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={st.strip} contentContainerStyle={st.stripIn}>
+      {shown.map((asset) => (
+        <Pressable key={asset.id} accessibilityRole="button" accessibilityLabel={`Attach ${asset.filename}`} onPress={() => pick(asset)} style={({ pressed }) => pressed && { opacity: 0.7 }}>
+          <Image source={{ uri: asset.uri }} style={st.thumb} />
+        </Pressable>
+      ))}
+    </ScrollView>
+  );
+}
+
+/** This many of the newest photos in the strip. */
+const RECENT = 24;
+
 /** Up to this many recent chats, as the menu had. */
 const CHAT_ROWS = 5;
 
@@ -135,4 +172,8 @@ const st = StyleSheet.create({
   value: { flexDirection: "row", alignItems: "center", gap: space(2), maxWidth: 160 },
   valueText: { fontSize: 15, color: color.mutedForeground, flexShrink: 1 },
   link: { fontSize: 15, color: color.link },
+  // Edge to edge past the column's 16, its first photo in line with the cards.
+  strip: { marginHorizontal: -16 },
+  stripIn: { paddingHorizontal: 16, gap: 8 },
+  thumb: { width: 104, height: 104, borderRadius: 16, backgroundColor: color.fill },
 });

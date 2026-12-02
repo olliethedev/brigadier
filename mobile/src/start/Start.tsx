@@ -31,7 +31,7 @@ import { useLevel } from "../powers/Level";
 import { HOME_WORDS } from "../../../app/shared/words";
 import { Link, lostReply, MicButton, st as cs, Tile } from "../compose/parts";
 import { filled, Pill } from "../compose/Pill";
-import { canned, forMac, newId, type Picked } from "../compose/state";
+import { canned, forMac, newId, pasteClipboard, type Picked } from "../compose/state";
 import { lists } from "../mac/mac";
 import { color, fontWeight, opacity, space, spacing, text, touch, tracking } from "../theme";
 
@@ -373,7 +373,9 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
           <PlusSheet
             onClose={() => setPlusOpen(false)}
             onPhotos={photos}
+            onPhoto={(picked) => add([picked])}
             onFiles={documents}
+            onPaste={() => void pasteClipboard(HOME_DRAFT, choice?.provider).then((text) => text && put(words$.current + text))}
             level={agent && levels.length > 0 ? levelOf : null}
             night={{ on: overnight, disabled: !connected, toggle: () => setOvernight(!overnight) }}
           />
