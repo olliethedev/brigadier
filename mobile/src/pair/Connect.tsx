@@ -1,29 +1,77 @@
-import { Text, View } from "react-native";
-import { REACH_WORDS } from "../../../app/shared/away";
-import { Phone } from "../../../app/ui/src/icons";
-import { CONNECTION_WORDS } from "../../../app/shared/words";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Desktop, X } from "../../../app/ui/src/icons";
+import { Camera } from "../../../app/ui/src/icons/browser";
 import { DialogButton } from "../Button";
-import { Legal, Screen, st } from "../Notice";
-import { color } from "../theme";
+import { Card } from "../kit";
+import { Legal } from "../Notice";
+import { color, space } from "../theme";
+import { Art, Bar, BAR, Round, useEdges } from "./art";
 
-/** The first screen: pairing starts on the Mac, in Settings › Connections, the first time on its Wi-Fi [D2]; Enter code manually last, as the Mac's QR step has it. */
-export function Connect({ onScan, onCode, onBack }: { onScan?: () => void; onCode?: () => void; onBack?: () => void }) {
+/** Pairing's first step, at first open or from the drawer's Add a computer (`onClose`): the code waits in the computer's Settings › Connections [D105 D111]. */
+export function Connect({ onScan, onCode, onHelp, onClose, found }: { onScan: () => void; onCode: () => void; onHelp: () => void; onClose?: () => void; /** A computer on this Wi-Fi showing its code now. */ found?: string }) {
+  const { top, bottom } = useEdges();
+  const steps = [
+    "Open Brigadier on your computer.",
+    onClose ? "Go to Settings › Connections and click Add phone." : "Go to Settings › Connections. The code is already there.",
+    "Tap Scan code and point this iPhone at it.",
+  ];
   return (
-    <Screen icon={<Phone width={56} height={56} color={color.foreground} />} title="Connect your computer">
-      <View style={st.head}>
-        {REACH_WORDS.phoneSteps(false).map((line, at) => (
-          <Text key={line} style={st.line}>{`${at + 1}. ${line}`}</Text>
-        ))}
-        <Text style={st.line}>{REACH_WORDS.firstWifi(false)}</Text>
+    <View style={st.fill}>
+      <Bar
+        left={onClose ? <Round Icon={X} label="Close" onPress={onClose} /> : null}
+        title={onClose ? "Add a computer" : undefined}
+        right={<Round label="Help" onPress={onHelp} />}
+      />
+      <ScrollView contentContainerStyle={[st.page, { paddingTop: top + BAR + space(6) }]}>
+        {found ? (
+          <Pressable accessibilityRole="button" onPress={onScan} style={st.found}>
+            <Desktop width={24} height={24} color={color.foreground} />
+            <View style={{ flex: 1 }}>
+              <Text style={st.foundName}>{found}</Text>
+              <Text style={st.small}>On this Wi-Fi, showing its code now</Text>
+            </View>
+            <View style={st.live} />
+          </Pressable>
+        ) : null}
+        <View style={st.art}><Art /></View>
+        <Text accessibilityRole="header" style={st.title}>Connect your computer</Text>
+        <Text style={st.line}>Pair once, and Brigadier finds your computer by itself after that.</Text>
+        <View style={{ gap: space(2) }}>
+          <Text style={st.section}>Here’s how</Text>
+          <Card inset={50}>
+            {steps.map((step, at) => (
+              <View key={step} style={st.step}>
+                <View style={st.n}><Text style={st.nText}>{at + 1}</Text></View>
+                <Text style={st.stepText}>{step}</Text>
+              </View>
+            ))}
+          </Card>
+        </View>
+      </ScrollView>
+      <View style={[st.foot, { paddingBottom: bottom }]}>
+        <DialogButton title="Scan code" Icon={Camera} size="lg" onPress={onScan} />
+        <DialogButton title="Enter code instead" variant="link-blue" size="lg" onPress={onCode} />
+        <Legal />
       </View>
-      <View style={st.actions}>
-        {onBack && <DialogButton title="Back" variant="secondary" size="lg" onPress={onBack} />}
-        <DialogButton title="Scan QR code" size="lg" onPress={onScan} />
-      </View>
-      <View style={st.actions}>
-        <DialogButton title={CONNECTION_WORDS.enterCode} variant="link-blue" size="lg" onPress={onCode} />
-      </View>
-      <Legal />
-    </Screen>
+    </View>
   );
 }
+
+export const st = StyleSheet.create({
+  fill: { flex: 1, backgroundColor: color.background },
+  page: { paddingHorizontal: space(5), paddingBottom: space(6), gap: space(3) },
+  art: { alignItems: "center", marginBottom: space(2) },
+  // iOS's setup screens: a 34 pt bold title over 17 pt grey words.
+  title: { fontSize: 34, lineHeight: 41, fontWeight: "700", color: color.foreground, textAlign: "center" },
+  line: { fontSize: 17, lineHeight: 22, color: color.mutedForeground, textAlign: "center", marginBottom: space(4) },
+  section: { fontSize: 15, fontWeight: "500", color: color.mutedForeground, marginHorizontal: space(1) },
+  step: { flexDirection: "row", alignItems: "center", gap: space(3), paddingHorizontal: space(4), paddingVertical: 13 },
+  n: { width: 22, height: 22, borderRadius: 11, backgroundColor: color.muted, alignItems: "center", justifyContent: "center" },
+  nText: { fontSize: 13, fontWeight: "600", color: color.foreground },
+  stepText: { flex: 1, fontSize: 15, lineHeight: 20, color: color.foreground },
+  found: { flexDirection: "row", alignItems: "center", gap: space(3), padding: space(3), borderRadius: 20, backgroundColor: color.pickedRow, borderWidth: 1, borderColor: color.picked, marginBottom: space(2) },
+  foundName: { fontSize: 15, fontWeight: "600", color: color.foreground },
+  small: { fontSize: 13, color: color.mutedForeground },
+  live: { width: 8, height: 8, borderRadius: 4, backgroundColor: color.success },
+  foot: { paddingHorizontal: space(5), paddingTop: space(3), gap: space(1), backgroundColor: color.background },
+});

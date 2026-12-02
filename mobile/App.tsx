@@ -1,11 +1,9 @@
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
-import { AppState, Linking, View } from "react-native";
+import { AppState, Keyboard, Linking, Modal, View } from "react-native";
 import { KeyboardProvider } from "react-native-keyboard-controller";
-import { REACH_WORDS } from "../app/shared/away";
-import { CONNECTION_WORDS } from "../app/shared/words";
-import { CheckCircle } from "../app/ui/src/icons";
+import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
 import Link, { type Mac } from "./modules/link";
 import { focus, linkOf, onEnded, ways } from "./src/link";
 import { forgetCache } from "./src/cache";
@@ -19,9 +17,12 @@ import { Loader } from "./src/Loader";
 import { color } from "./src/theme";
 import { Lock } from "./src/Lock";
 import { Notice, PROBLEMS } from "./src/Notice";
+import { Sheeted } from "./src/pair/art";
 import { Code } from "./src/pair/Code";
 import { Connect } from "./src/pair/Connect";
-import { Finishing } from "./src/pair/Finishing";
+import { Help } from "./src/pair/Help";
+import { type Card, PairCard } from "./src/pair/PairCard";
+import { chatAsk } from "./src/lists/Sessions";
 import { cancelPairing, hello, look, pair, readQr, signIn, type Offer, type Problem } from "./src/pair/pair";
 import { Scan } from "./src/pair/Scan";
 import { DrawBoundary } from "./src/thread/Row";
@@ -46,6 +47,7 @@ type Per = { busy: boolean; again: boolean; woke: boolean; reaching: number };
 
 type At =
   | { at: "loading" | "connect" | "scan" | "code" }
+  | { at: "help"; back: At }
   | { at: "finishing"; check?: string }
   | { at: "connected"; mac: Mac }
   | { at: "mac"; mac: Mac }
@@ -73,6 +75,7 @@ function sampleAt(): At {
   }
   if (sample?.startsWith("notice-")) return { at: "notice", problem: sample.slice(7) as Problem };
   if (sample === "scan" || sample === "code") return { at: sample };
+  if (sample === "help") return { at: "help", back: { at: "connect" } };
   if (sample === "loading") return { at: "loading" };
   return { at: "connect" };
 }
@@ -197,6 +200,7 @@ export default function App() {
 
   async function run(how: { offer: Offer } | { code: string }) {
     const mine = ++attempt.current;
+    Keyboard.dismiss();
     setAt({ at: "finishing" });
     const r = await pair(how, (check) => mine === attempt.current && setAt({ at: "finishing", check }));
     if (mine !== attempt.current) return;
@@ -218,11 +222,38 @@ export default function App() {
     }
   }
 
-  /** A QR's text, from the scanner or a link: paired only by an offer `readQr` takes, as the scanner always was. */
+  /** A QR's text, from the scanner or a link: paired only by an offer `readQr` takes; whether it was one. */
   function scanned(url: string) {
     const offer = readQr(url);
-    offer ? void run({ offer }) : setAt({ at: "notice", problem: "badQr" });
+    if (offer) void run({ offer });
+    return !!offer;
   }
+
+  // The pairing step a card is over (the scanner, the code, or the first step), and each scan's own scanner.
+  const behind = useRef<"connect" | "scan" | "code">("connect");
+  const scans = useRef(0);
+  const step = (next: "connect" | "scan" | "code") => {
+    if (next === "scan") scans.current++;
+    behind.current = next;
+    setAt({ at: next });
+  };
+  // The computer shown last: pairing from it is a sheet over it, which stays as it was under the sheet [D105].
+  const under = useRef<Mac | null>(null);
+  if (at.at === "mac") under.current = at.mac;
+  /** Leaves pairing (✕, a swipe down): a pairing under way stops. */
+  function close() {
+    attempt.current++;
+    if (atNow.current.at === "finishing") cancelPairing();
+    setAt(home());
+  }
+  // A computer on this Wi-Fi showing its code now, offered on Add a computer (the local network is allowed by then).
+  const [found, setFound] = useState<string>();
+  useEffect(() => {
+    if (sample || at.at !== "connect" || !under.current) return setFound(undefined);
+    let live = true;
+    Link.browse(1500).then(({ found }) => live && setFound(found.find((f) => f.open === "1" && !kept.current.some((m) => m.pk === f.pk))?.name), () => {});
+    return () => void (live = false);
+  }, [at.at]);
 
   useEffect(() => {
     if (sample) return;
@@ -292,7 +323,7 @@ export default function App() {
     setLink(null);
     if (at.at === "finishing" || !link.startsWith("https://brigadier.sh/p")) return;
     opened.current = true;
-    scanned(link);
+    if (!scanned(link)) setAt({ at: "notice", problem: "badQr" });
   }, [link, macs]);
 
   // A network change kept while pairing or signing in: acted on once a computer or the list shows.
@@ -330,6 +361,7 @@ export default function App() {
     }
     drop(mac.pk);
     forgetCache(mac.pk);
+    if (!list.length) under.current = null;
     setMacs(list);
     setStatus(({ [mac.pk]: _, ...rest }) => rest);
     // The list moves to the computer left in front, connected or not, so none of the forgotten one's rows stay.
@@ -338,60 +370,74 @@ export default function App() {
     setAt(next);
   }
 
-  if (!ready) return null;
-  return (
-    <KeyboardProvider>
-      <View style={{ flex: 1, backgroundColor: color.background }} onLayout={() => void SplashScreen.hideAsync().catch(() => {})}>
-      <StatusBar style="light" />
-      {at.at === "connect" && (
+  // Pairing: its step, and a card over it once a code was read [D105].
+  const card: Card | null = at.at === "finishing" || at.at === "connected" ? at : at.at === "notice" && at.problem !== "keychain" ? { at: "problem", problem: at.problem } : null;
+  const base = card ? behind.current : at.at;
+  const help = () => setAt({ at: "help", back: at });
+  const shownMac = at.at === "mac" ? at.mac : under.current;
+  const steps = (
+    <>
+      {base === "connect" && (
         <Connect
-          onBack={macs?.length ? () => setAt(home()) : undefined}
+          found={found}
+          onClose={under.current ? close : undefined}
+          onHelp={help}
           onScan={() => {
             // Asks for the local network now, while the camera is being aimed, not when the code is read.
             if (!sample) void Link.browse(1000);
-            setAt({ at: "scan" });
+            step("scan");
           }}
           onCode={() => {
             if (!sample) void Link.browse(1000);
-            setAt({ at: "code" });
+            step("code");
           }}
         />
       )}
-      {at.at === "scan" && (
-        <Scan
-          sample={!!sample}
-          onBack={() => setAt(home())}
-          onScanned={scanned}
-        />
-      )}
-      {at.at === "code" && <Code onBack={() => setAt(home())} onCode={(code) => void run({ code })} />}
-      {at.at === "finishing" && (
-        <Finishing
-          check={at.check}
-          onCancel={() => {
-            attempt.current++;
-            cancelPairing();
+      {base === "scan" && <Scan key={scans.current} sample={!!sample} paused={!!card} onClose={close} onCode={() => step("code")} onScanned={scanned} />}
+      {base === "code" && <Code onBack={() => step("connect")} onCode={(code) => void run({ code })} />}
+      {at.at === "help" && <Help onBack={() => setAt(at.back)} />}
+      {at.at === "notice" && !card && <Notice {...PROBLEMS[at.problem]} action={at.retry ? "Try again" : "Back"} onPress={at.retry ?? (() => setAt(home()))} />}
+      {card && (
+        <PairCard
+          card={card}
+          onClose={card.at === "connected" ? () => setAt({ at: "mac", mac: card.mac }) : close}
+          onHelp={help}
+          onChat={() => {
+            if (card.at !== "connected") return;
+            chatAsk.set(true);
+            setAt({ at: "mac", mac: card.mac });
+          }}
+          onFix={(fix) => {
+            const retry = at.at === "notice" ? at.retry : undefined;
+            if (fix === "again" && retry) return retry();
+            if (fix === "scan" || fix === "code") return step(fix);
+            if (fix === "again") return step(behind.current);
             setAt(home());
           }}
         />
       )}
-      {at.at === "connected" && (
-        <Notice icon={<CheckCircle className="size-icon-lg" />} title={CONNECTION_WORDS.connected} body={`${at.mac.name} is ready on this iPhone. ${REACH_WORDS.changeOn(false)}`} action={CONNECTION_WORDS.done} onPress={() => setAt({ at: "mac", mac: at.mac })} />
-      )}
-      {at.at === "notice" && (
-        <Notice
-          {...PROBLEMS[at.problem]}
-          action={at.retry ? "Try again" : "Back"}
-          onPress={at.retry ?? (() => setAt(home()))}
-        />
-      )}
+    </>
+  );
+
+  if (!ready) return null;
+  return (
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+    <KeyboardProvider>
+      <View style={{ flex: 1, backgroundColor: color.background }} onLayout={() => void SplashScreen.hideAsync().catch(() => {})}>
+      <StatusBar style="light" />
       {/* Opening, until the paired computers are read: the launch screen's black, the mark moving on it. */}
       {at.at === "loading" && <Loader />}
       {/* A screen that throws shows a line, not a blank app [A9 B1]. */}
-      {at.at === "mac" && <DrawBoundary summary="This screen couldn’t be shown"><MacScreens name={at.mac.name} paired={{ macs: macs ?? [at.mac], status }} onConnect={connect} onForget={forget} onAdd={() => setAt({ at: "connect" })} open={sample === "thread" || sample === "markdown" ? "thread" : sample?.startsWith("start") ? "start" : powers || composerSample || SHEETS.includes(sample!) ? "thread" : undefined} /></DrawBoundary>}
+      {shownMac && <DrawBoundary summary="This screen couldn’t be shown"><MacScreens name={shownMac.name} paired={{ macs: macs ?? [shownMac], status }} onConnect={connect} onForget={forget} onAdd={() => setAt({ at: "connect" })} open={sample === "thread" || sample === "markdown" ? "thread" : sample?.startsWith("start") ? "start" : powers || composerSample || SHEETS.includes(sample!) ? "thread" : undefined} /></DrawBoundary>}
+      {under.current && at.at !== "loading" ? (
+        <Modal visible={at.at !== "mac"} presentationStyle="pageSheet" animationType="slide" onRequestClose={close}>
+          <Sheeted.Provider value>{steps}</Sheeted.Provider>
+        </Modal>
+      ) : steps}
       {sample && POWER_SHEETS[sample] && <Confirm {...POWER_SHEETS[sample]} onDone={() => {}} />}
       <Lock />
       </View>
     </KeyboardProvider>
+    </SafeAreaProvider>
   );
 }

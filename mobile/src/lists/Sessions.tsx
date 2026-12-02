@@ -47,6 +47,8 @@ const LEADING = 7;
 export const headingUnder = store(false);
 
 export const notesAsk = store(false);
+/** A new chat asked for from outside the list: pairing's Start a chat [D112]. */
+export const chatAsk = store(false);
 
 export const settingsAsk = store<{ at?: SettingsAt } | null>(null);
 
@@ -77,6 +79,8 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
   const tall = useWindowDimensions().height;
   // A computer whose stream ended leaves the drawer: the list shows all again.
   useEffect(() => void (pc !== "all" && !pcs.some((each) => each.pk === pc) && setPc("all")), [pc, pcs]);
+  const chatOpen = useSyncExternalStore(chatAsk.subscribe, chatAsk.get);
+  useEffect(() => void (chatOpen && (chatAsk.set(false), onChat())), [chatOpen]);
   // Rows of a computer no longer connected (shown till its next snapshot comes) are inert.
   const macOf = (row: Listed) => (pcs.some((each) => each.pk === row.mac) ? row.mac : undefined);
   // Each connected computer's queue lays its actions over its rows, and waits on its own rows, whichever are shown.

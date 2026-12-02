@@ -6,21 +6,21 @@ import { color, space, text } from "./theme";
 
 /** What went wrong, saying "computer" whatever it runs [phone-polish D32]. */
 export const PROBLEMS: Record<Problem, { title: string; body: string }> = {
-  expired: { title: "This code can't be used", body: `It has expired or was already used. On your computer, choose Add again for a new one.` },
+  expired: { title: "This code can't be used", body: `It has expired or was already used. Your computer shows a new code by itself: scan that one.` },
   reused: {
     title: "Pairing stopped",
-    body: `This code was used again, so your computer stopped pairing to keep it safe. On your computer, choose Add again for a new one.`,
+    body: `This code was used again, so your computer stopped pairing to keep it safe. It shows a new code by itself: scan that one.`,
   },
-  denied: { title: `Your computer didn't allow this iPhone`, body: `If that was a mistake, choose Add on your computer and pair again.` },
+  denied: { title: `Your computer didn't allow this iPhone`, body: `If that was a mistake, scan the code on your computer again and click Allow there.` },
   unreachable: {
     title: `Can't reach your computer`,
     body: `Check that your computer is on with Brigadier open. On the same Wi-Fi, Brigadier needs the local network (Settings › Brigadier); away from it, your computer needs Away from home on (Settings › Connections).`,
   },
   noOffer: {
     title: `No computer is waiting for a code`,
-    body: `On your computer, open Brigadier › Settings › Connections, choose Connect a phone, then Enter code manually. The first time, be on the same Wi-Fi as your computer.`,
+    body: `On your computer, open Brigadier › Settings › Connections, where the code shows. The first time, be on the same Wi-Fi as your computer.`,
   },
-  wrongCode: { title: "That code didn't match", body: `Check the 16 characters your computer shows and try again.` },
+  wrongCode: { title: "That code didn't match", body: `Check the 16 characters under the code on your computer and try again.` },
   notPaired: {
     title: `Your computer doesn't know this iPhone any more`,
     body: `Its access may have been revoked. Forget this computer and pair again.`,

@@ -1,38 +1,50 @@
+import * as Clipboard from "expo-clipboard";
 import { useState } from "react";
+import { KeyboardAvoidingView, ScrollView, Text, View } from "react-native";
 import { codeWords, CONNECTION_WORDS } from "../../../app/shared/words";
+import { ChevronLeft, Copy } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { Input } from "../kit";
-import { Screen } from "../Notice";
-import { mono, tracking } from "../theme";
+import { mono, space, tracking } from "../theme";
+import { Bar, BAR, Round, useEdges } from "./art";
+import { st } from "./Connect";
 import { readCode } from "./pair";
 
-/** Enter code manually: the 16 characters the Mac shows, in the kit's Input, centred. */
+/** Enter code: the 16 characters under the computer's QR, typed or pasted; all 16 in, it connects by itself. */
 export function Code({ onCode, onBack }: { onCode: (code: string) => void; onBack: () => void }) {
   const [typed, setTyped] = useState("");
   const code = readCode(typed);
+  const { top, bottom } = useEdges();
+  const take = (text: string) => {
+    setTyped(text);
+    const whole = readCode(text);
+    if (whole) onCode(whole);
+  };
   return (
-    <Screen
-      title={CONNECTION_WORDS.enterCode}
-      line="Type the 16 characters your computer shows. Dashes and spaces don't matter."
-      actions={
-        <>
-          <DialogButton title="Back" variant="secondary" size="lg" onPress={onBack} />
-          <DialogButton title="Connect" size="lg" onPress={() => code && onCode(code)} disabled={!code} />
-        </>
-      }
-    >
-      <Input
-        label="Code"
-        value={typed}
-        onChange={setTyped}
-        textAlign="center"
-        textStyle={{ fontFamily: mono, letterSpacing: tracking.wider * 17 }}
-        autoCapitalize="characters"
-        autoCorrect={false}
-        autoFocus
-        placeholder={codeWords("XXXXXXXXXXXXXXXX")}
-        onSubmitEditing={() => code && onCode(code)}
-      />
-    </Screen>
+    <KeyboardAvoidingView behavior="padding" style={st.fill}>
+      <Bar left={<Round Icon={ChevronLeft} label="Back" onPress={onBack} />} title={CONNECTION_WORDS.enterCode} />
+      <ScrollView contentContainerStyle={[st.page, { paddingTop: top + BAR + space(8) }]} keyboardShouldPersistTaps="handled">
+        <Text style={st.line}>Type the 16 characters under the code on your computer.</Text>
+        <Input
+          label="Code"
+          value={typed}
+          onChange={take}
+          textAlign="center"
+          textStyle={{ fontFamily: mono, letterSpacing: tracking.wider * 17 }}
+          autoCapitalize="characters"
+          autoCorrect={false}
+          autoFocus
+          placeholder={codeWords("XXXXXXXXXXXXXXXX")}
+          onSubmitEditing={() => code && onCode(code)}
+        />
+        <Text style={[st.small, { textAlign: "center" }]}>Dashes and spaces don’t matter.</Text>
+        <View style={{ alignSelf: "center" }}>
+          <DialogButton title="Paste" Icon={Copy} variant="secondary" onPress={() => void Clipboard.getStringAsync().then(take)} />
+        </View>
+      </ScrollView>
+      <View style={[st.foot, { paddingBottom: bottom }]}>
+        <DialogButton title="Connect" size="lg" onPress={() => code && onCode(code)} disabled={!code} />
+      </View>
+    </KeyboardAvoidingView>
   );
 }
