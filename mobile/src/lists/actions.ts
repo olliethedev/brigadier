@@ -14,7 +14,16 @@ import { signed } from "../act/act";
 import { forMac } from "../compose/state";
 import { refusal } from "../powers/powers";
 import { focus, linkOf, macNow, onClosed } from "../link";
-import { computers } from "../mac/mac";
+import { computers, showProject } from "../mac/mac";
+
+/** A change the computer refused, put back, with why: a few seconds over the list, as Archive's Undo [D98]. */
+export const noted = store<string | null>(null);
+let noteTimer: ReturnType<typeof setTimeout> | undefined;
+const say = (words: string) => {
+  clearTimeout(noteTimer);
+  noted.set(words);
+  noteTimer = setTimeout(() => noted.set(null), 5000);
+};
 
 const byMac = new Map<string, ReturnType<typeof sessionActions>>();
 /**
@@ -28,7 +37,7 @@ function onMac(mac: string) {
 }
 /** Computer `mac`'s queue, which runs on its own link whichever computer is in front [phone-polish D25]. */
 export function actionsOf(mac: string) {
-  if (!byMac.has(mac)) byMac.set(mac, sessionActions(forMac(mac).run, (words) => Alert.alert(words)));
+  if (!byMac.has(mac)) byMac.set(mac, sessionActions(forMac(mac).run, say));
   return byMac.get(mac)!;
 }
 
@@ -85,11 +94,16 @@ export function rowChoices(row: Row, mac: string, opens?: Opens): Choice[] {
 
 /** A held project's actions, the desktop's project menu: its chats are `chats`, its New chat and Settings `open`. */
 export function projectChoices(project: Project, chats: Row[], mac: string, open: { chat: () => void; settings: () => void }): Choice[] {
-  const sign = (args: string[]) => () => (front(mac), void signed(args).then((reply) => reply.ok || Alert.alert(refusal(reply))));
+  // Shown at once, signed silently; refused, it's put back with why [D98, D40].
+  const sign = (args: string[], to: Partial<Project>) => () => {
+    front(mac);
+    const undo = showProject(mac, project.id, to);
+    void signed(args).then((reply) => reply.ok || (undo(), say(refusal(reply))));
+  };
   return [
     { label: "New chat", icon: "ComposeEditSquare", run: open.chat },
     { label: "Settings", icon: "Settings", run: () => (front(mac), open.settings()), cut: true },
-    { label: project.pinned ? "Unpin" : "Pin", icon: project.pinned ? "Unpin" : "Pin", run: sign(["projects", "pin", project.id, ...(project.pinned ? ["--off"] : [])]) },
+    { label: project.pinned ? "Unpin" : "Pin", icon: project.pinned ? "Unpin" : "Pin", run: sign(["projects", "pin", project.id, ...(project.pinned ? ["--off"] : [])], { pinned: project.pinned ? null : Date.now() }) },
     {
       label: "Rename",
       icon: "Pencil",
@@ -97,7 +111,7 @@ export function projectChoices(project: Project, chats: Row[], mac: string, open
         Alert.prompt("Rename project", undefined, [{ text: "Cancel", style: "cancel" }, { text: "Rename", onPress: (value) => {
           const name = (value ?? "").trim();
           if (!name) return Alert.alert("Name can't be empty.");
-          if (name !== project.name) sign(["projects", "set", project.id, "--name", name])();
+          if (name !== project.name) sign(["projects", "set", project.id, "--name", name], { name })();
         } }], "plain-text", project.name),
     },
     ...(chats.length ? [{ label: "Archive chats", icon: "Archive", run: () => void archiveAll(project, chats, mac), cut: true }] : []),

@@ -22,7 +22,7 @@ import { Confirm } from "../act/Confirm";
 import { linkOf, macNow } from "../link";
 import { computers, type Listed, type ListedProject, shown, useSessions } from "../mac/mac";
 import { color, space, touch } from "../theme";
-import { actionsOf, archived as justArchived, archiveRows, askDelete, deleting, type Opens, projectChoices, undoArchive } from "./actions";
+import { actionsOf, archived as justArchived, archiveRows, askDelete, deleting, noted, type Opens, projectChoices, undoArchive } from "./actions";
 import { Glass } from "../Glass";
 import { barIcon, DeskLabel } from "../desk";
 import { Connecting, Loader } from "../Loader";
@@ -121,6 +121,7 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
     setPicked(next);
   };
   const undo = useSyncExternalStore(justArchived.subscribe, justArchived.get);
+  const note = useSyncExternalStore(noted.subscribe, noted.get);
   const archivePicked = async () => {
     const rows = [...(picked?.values() ?? [])];
     setPicked(null);
@@ -337,6 +338,13 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
           <Pressable accessibilityRole="button" onPress={undoArchive} hitSlop={8}>
             <Text style={st.barAction}>Undo</Text>
           </Pressable>
+        </Glass>
+      </SafeAreaView>
+    ) : note ? (
+      // A change put back, with why, in the same place [D98].
+      <SafeAreaView edges={["bottom"]} pointerEvents="box-none" style={st.bottomBar}>
+        <Glass style={st.bar}>
+          <Text style={[st.barText, { textAlign: "left" }]} numberOfLines={2}>{note}</Text>
         </Glass>
       </SafeAreaView>
     ) : byName.length > 0 && !needle && (

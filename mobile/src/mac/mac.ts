@@ -40,6 +40,16 @@ export function seed(macs: readonly { pk: string; name: string }[]) {
   }
 }
 
+/** Project `id` of computer `pk` shows `change` at once, till the next list push says; returns the undo [D98]. */
+export function showProject(pk: string, id: string, change: Partial<Project>) {
+  const of = () => computers.get()[pk]?.projects ?? [];
+  const was = of().find((each) => each.id === id);
+  const set = (to: Partial<Project>) => put(pk, { projects: of().map((each) => (each.id === id ? { ...each, ...to } : each)) });
+  if (!was) return () => {};
+  set(change);
+  return () => set(Object.fromEntries(Object.keys(change).map((key) => [key, was[key as keyof Project]])));
+}
+
 /** A session of the list, with the key of the computer it is on; a project too. */
 export type Listed = Row & { mac: string };
 export type ListedProject = Project & { mac: string };
