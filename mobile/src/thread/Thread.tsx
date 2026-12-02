@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, FlatList, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, StyleSheet, Text, View } from "react-native";
-import { KeyboardStickyView } from "react-native-keyboard-controller";
+import { KeyboardChatScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
+import Reanimated, { type SharedValue, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ArrowDown } from "../../../app/ui/src/icons";
 import { Glass } from "../Glass";
@@ -42,7 +43,8 @@ export function Thread({ navigation, route }: NativeStackScreenProps<Screens, "t
     return () => (off(), cancelAnimationFrame(frame));
   }, [listed, flat]);
   useSeen(open?.status === "missing" ? undefined : open?.id);
-  const [inset, setInset] = useState(0);
+  // The composer's height, read by the list on the UI thread: no re-render as it grows [D48].
+  const pad = useSharedValue(0);
   const lift = useLift();
   const top = useSafeAreaInsets().top;
   // The floating bar's height: the oldest row starts under it.
@@ -55,10 +57,10 @@ export function Thread({ navigation, route }: NativeStackScreenProps<Screens, "t
     <View style={styles.fill}>
       {/* Its rows as last seen stay under the reason they're no longer live. */}
       {problem && <Text style={[styles.muted, styles.banner, { paddingTop: head }]}>{problem}</Text>}
-      <Rows session={open.session} inset={inset} head={problem ? 0 : head} />
+      <Rows session={open.session} pad={pad} head={problem ? 0 : head} />
       {/* The composer floats over the thread's end, glass, the rows scrolling under it; it rides the keyboard frame by frame. */}
       {open.status !== "missing" && (
-        <KeyboardStickyView offset={{ opened: lift }} style={styles.float} pointerEvents="box-none" onLayout={(e) => setInset(e.nativeEvent.layout.height)}>
+        <KeyboardStickyView offset={{ opened: lift }} style={styles.float} pointerEvents="box-none" onLayout={(e) => (pad.value = e.nativeEvent.layout.height)}>
           {/* Find takes the composer's place while open, as Safari's find on page; the composer stays, hidden. */}
           {find && <FindBar id={open.id} session={open.session} />}
           <View style={find ? { display: "none" } : undefined}>
@@ -117,7 +119,7 @@ function seen(id: string, finished: number) {
 }
 
 /** Rows of a session, newest at the bottom; scrolling up past the first loads the page before it. */
-export function Rows({ session, onOlder = older, inset = 0, head = 0 }: { session: Session; onOlder?: () => void; inset?: number; /** The floating bar over the oldest row. */ head?: number }) {
+export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Session; onOlder?: () => void; /** The composer's height over the newest row. */ pad: SharedValue<number>; /** The floating bar over the oldest row. */ head?: number }) {
   const make = useMemo(lineMaker, []);
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const turns = useMemo(() => new Map(session.turns.map((t) => [t.id, t])), [session.turns]);
@@ -135,6 +137,11 @@ export function Rows({ session, onOlder = older, inset = 0, head = 0 }: { sessio
   // The content's height and the list's own.
   const height = useRef(0);
   const view = useRef(0);
+  // The list's inset at the newest end, the keyboard's and the composer's, as the list last set it.
+  const inset = useRef(0);
+  const onInset = useCallback((e: { top: number; bottom: number }) => void (inset.current = flat ? e.bottom : e.top), [flat]);
+  // Inverted, at the newest: it follows new rows by itself, so the list doesn't hold the row read in place.
+  const [pinned, setPinned] = useState(true);
   // Not before the reader scrolls: the flat list opens at its top for a moment, before it is at its end.
   const [scrolled, setScrolled] = useState(false);
   // Read far enough from the newest row for the jump back to it to show.
@@ -142,10 +149,13 @@ export function Rows({ session, onOlder = older, inset = 0, head = 0 }: { sessio
   // A list remade for the setting opens at its end, not where the other one was.
   useLayoutEffect(() => {
     atEnd.current = true;
+    setPinned(true);
     setScrolled(false);
   }, [flat]);
   // From the measured heights: scrollToEnd reckons from its rows' measurements, none yet as the list opens.
-  const toEnd = () => list.current?.scrollToOffset({ offset: Math.max(0, height.current - view.current), animated: false });
+  // The newest row's offset: flat, the end plus the inset; inverted, the inset before offset 0.
+  const end = () => (flat ? Math.max(0, height.current - view.current + inset.current) : -inset.current);
+  const toEnd = () => list.current?.scrollToOffset({ offset: end(), animated: false });
   // Inverted, so it opens at the newest row and stays there as rows come.
   const data = useMemo(() => (flat ? lines : lines.slice().reverse()), [lines, flat]);
   useFindGoTo(session.id, lines, flat, list, setOpened);
@@ -164,14 +174,15 @@ export function Rows({ session, onOlder = older, inset = 0, head = 0 }: { sessio
   const shape = flat
     ? {
         // Oldest first, opening at the end and following new rows while the reader is there; a page put on top keeps the row being read in place.
-        contentContainerStyle: [styles.content, styles.flat, { paddingTop: head, paddingBottom: space(8) + inset }],
+        contentContainerStyle: [styles.content, styles.flat, { paddingTop: head }],
         maintainVisibleContentPosition: { minIndexForVisible: 0 },
         onScroll: ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
           fromEnd.current = e.contentSize.height - e.contentOffset.y;
-          atEnd.current = fromEnd.current - e.layoutMeasurement.height < 40;
-          setAway(fromEnd.current - e.layoutMeasurement.height > AWAY);
+          const left = fromEnd.current - e.layoutMeasurement.height + inset.current;
+          atEnd.current = left < 40;
+          setAway(left > AWAY);
         },
-        // The list taller or shorter (the composer growing, the keyboard going) keeps the newest row in sight.
+        // The list taller or shorter keeps the newest row in sight (the keyboard and the composer inset it instead).
         onLayout: (e: LayoutChangeEvent) => {
           view.current = e.nativeEvent.layout.height;
           if (atEnd.current) toEnd();
@@ -199,19 +210,24 @@ export function Rows({ session, onOlder = older, inset = 0, head = 0 }: { sessio
       }
     : {
         inverted: true,
-        onScroll: ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => setAway(e.contentOffset.y > AWAY),
-        contentContainerStyle: [styles.content, { paddingTop: space(8) + inset, paddingBottom: head }],
-        // Rows coming in keep the one being read in place; near the newest, it follows them.
-        maintainVisibleContentPosition: { minIndexForVisible: 0, autoscrollToTopThreshold: 40 },
+        onScroll: ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
+          const left = e.contentOffset.y + inset.current;
+          setPinned(left < 40);
+          setAway(left > AWAY);
+        },
+        contentContainerStyle: [styles.content, { paddingBottom: head }],
+        // Rows coming in keep the one being read in place. Not at the newest: iOS's autoscroll there goes to offset 0, under the inset.
+        maintainVisibleContentPosition: pinned ? undefined : { minIndexForVisible: 0 },
         onEndReached: () => void onOlder(),
         onEndReachedThreshold: 0.5,
         // Inverted: the footer is at the top, over the oldest row.
         ListFooterComponent: loading,
       };
-  const newest = () => list.current?.scrollToOffset({ offset: flat ? Math.max(0, height.current - view.current) : 0, animated: true });
+  const newest = () => list.current?.scrollToOffset({ offset: end(), animated: true });
+  const gap = space(2);
+  const jumpAt = useAnimatedStyle(() => ({ transform: [{ translateY: -pad.value - gap }] }));
   return (
-    // The rows ride the keyboard on the composer's own track, frame by frame, so the newest stays just over it [D48 D64].
-    <KeyboardStickyView offset={{ opened: lift }} style={styles.fill}>
+    <View style={styles.fill}>
       <FlatList
         // Remade when the setting changes: an offset of one list is the other end of the other.
         key={flat ? "flat" : "inverted"}
@@ -232,18 +248,24 @@ export function Rows({ session, onOlder = older, inset = 0, head = 0 }: { sessio
           retried.current = Date.now();
           setTimeout(() => list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true }), 100);
         }}
+        // The keyboard and the composer inset the list, so its first row stays reachable; it lifts the rows on the
+        // composer's own track (the keyboard less the home indicator's inset), frame by frame [D48 D64].
+        renderScrollComponent={(props) => <KeyboardChatScrollView {...props} inverted={!flat} offset={lift} extraContentPadding={pad} onContentInsetChange={onInset} />}
         {...shape}
       />
       {away && (
-        <View style={[styles.jump, { bottom: inset + space(2) }]} pointerEvents="box-none">
-          <Pressable accessibilityRole="button" accessibilityLabel="Jump to the newest" onPress={newest}>
-            <Glass interactive style={styles.round}>
-              <ArrowDown width={17} height={17} color={color.foreground} />
-            </Glass>
-          </Pressable>
-        </View>
+        <KeyboardStickyView offset={{ opened: lift }} style={styles.jump} pointerEvents="box-none">
+          {/* Just over the composer, as it grows. */}
+          <Reanimated.View style={jumpAt}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Jump to the newest" onPress={newest}>
+              <Glass interactive style={styles.round}>
+                <ArrowDown width={17} height={17} color={color.foreground} />
+              </Glass>
+            </Pressable>
+          </Reanimated.View>
+        </KeyboardStickyView>
       )}
-    </KeyboardStickyView>
+    </View>
   );
 }
 
@@ -296,7 +318,7 @@ const styles = StyleSheet.create({
   // A wrapper with no colour of its own, so Fabric flattens it and the list stays the screen's first native view [D91].
   fill: { flex: 1 },
   float: { position: "absolute", left: 0, right: 0, bottom: 0 },
-  jump: { position: "absolute", left: 0, right: 0, alignItems: "center" },
+  jump: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center" },
   round: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   // The desktop's COLUMN, px-4, and the thread's pb-8 under the newest row: the list is inverted, so its top here.
   // Each row's gap is above it (Row.tsx).
