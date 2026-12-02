@@ -6,7 +6,7 @@ import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-n
 import { current, nearly, pausedLine, REACH_WORDS, used } from "../../../app/shared/away";
 import { CONNECTION_WORDS, sentAt } from "../../../app/shared/words";
 import type { Mac } from "../../modules/link";
-import { macNow, way } from "../link";
+import { macNow, way, ways } from "../link";
 import { DialogButton } from "../Button";
 import { Legal, problems } from "../Notice";
 import type { Problem } from "../pair/pair";
@@ -36,6 +36,8 @@ export function Macs({ macs, status, onConnect, onForget, onAdd }: {
   const words = { minWidth: `${Math.min(100, 35 * useWindowDimensions().fontScale)}%` } as const;
   // How the Mac signed in to is reached, and its relay use; changed only on the Mac [D11, D18].
   const { via, usage: last } = useSyncExternalStore(way.subscribe, way.get);
+  // Each computer's own way, its link beside the others' [phone-polish D25].
+  const routes = useSyncExternalStore(ways.subscribe, ways.get);
   const on = macs.find((mac) => mac.pk === macNow() && status[mac.pk] === "connected");
   const usage = last && current(last);
   const share = usage?.ceiling ? Math.min(100, (usage.used / usage.ceiling) * 100) : 0;
@@ -54,7 +56,7 @@ export function Macs({ macs, status, onConnect, onForget, onAdd }: {
                 <Text style={st.rowTitle}>{mac.name}</Text>
                 {/* Paused: the desktop's Away from home notice, its row's description in warning. */}
                 <Text style={[st.rowLine, typeof s === "object" && "paused" in s && st.warning]}>
-                  {s === "connected" && via && mac.pk === on?.pk ? `${CONNECTION_WORDS.ready} · ${REACH_WORDS.routeNames[via]}` : said(s, mac.name, isMac(mac.pk))}
+                  {s === "connected" && routes[mac.pk]?.via ? `${CONNECTION_WORDS.ready} · ${REACH_WORDS.routeNames[routes[mac.pk].via!]}` : said(s, mac.name, isMac(mac.pk))}
                 </Text>
               </View>
               {s === "connected" && <DialogButton title="Open" variant="soft" size="sm" onPress={() => onConnect(mac)} />}

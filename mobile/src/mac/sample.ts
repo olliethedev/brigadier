@@ -16,7 +16,7 @@ import type { Item } from "../../../app/shared/thread";
 import { canned, forMac } from "../compose/state";
 import { sessionMenu, sheet } from "../sheets/Sheets";
 import { keepImage } from "../thread/Image";
-import { lists, thread } from "./mac";
+import { computers, lists, thread } from "./mac";
 
 // Sent `ago` minutes back: the list goes by the last send, as the desktop's.
 const row = (id: string, title: string, project: string | null, mark: Row["mark"], ago: number): Row =>
@@ -50,6 +50,8 @@ export function loadSample(powers = false, reply = false) {
       { ...row("s6", "Old onboarding copy", "p2", null, 60 * 24 * 9), archived: Date.now() - 3_600_000 },
     ],
   });
+  // The sessions list reads every computer's: the sample's is the focused one (no key).
+  computers.set({ "": { ...lists.get(), name: "MacBook Pro" } });
   // The reply's files and folder, as the Mac's `paths` finds them (Refs.tsx).
   const hit = (path: string, folder = false) => ({ path, folder, image: false, opens: true });
   const found = { "login.test.ts": hit("tests/login.test.ts"), "session.ts": hit("src/session.ts"), "src/session.ts": hit("src/session.ts"), "tests/": hit("tests", true) };

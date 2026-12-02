@@ -5,15 +5,15 @@ import Network
 import UIKit
 
 public class LinkModule: Module {
-    /// The one stream to a Mac the app has open, and its number: events carry it, so JS drops a superseded
-    /// stream's. Both only under `lock` (JS calls come on several executors; the stream's own on its queue).
-    private var channel: Channel?
-    private var stream = 0
-    /// A second stream on a better way to the same Mac, opened beside the one in use and signed in before it takes
+    /// The stream open to each paired computer, by its key, and its number: events carry both, so JS drops a
+    /// superseded stream's. All only under `lock` (JS calls come on several executors; the stream's own on its queue).
+    private var channels: [String: Channel] = [:]
+    private var streams: [String: Int] = [:]
+    /// A second stream on a better way to the same computer, opened beside the one in use and signed in before it takes
     /// its place (`probe`, then `promote`), so a way that fails never costs the one that works [D11]. Its number is
-    /// `probing`, 0 with none; every stream's number comes from `serial`. All under `lock`.
-    private var candidate: Channel?
-    private var probing = 0
+    /// `probing`'s; every stream's number comes from `serial`. All under `lock`.
+    private var candidates: [String: Channel] = [:]
+    private var probing: [String: Int] = [:]
     private var serial = 0
     private let lock = NSLock()
     private let monitor = NWPathMonitor()
@@ -49,13 +49,13 @@ public class LinkModule: Module {
         // psk, or the relay refused it), "closed" (`close` or another `connect` came first), with `seen` when the relay
         // knows when the Mac was last online, or `paused` (until, unix s; 0 with no date) when it carries none now.
         AsyncFunction("connect") { (mode: String, mac: String, targets: [String], secret: String?) -> [String: Any] in
-            let n = self.drop()
+            let n = self.drop(mac)
             let (opened, failed) = try await self.open(mode, mac, targets, secret)
             guard let channel = opened else { return failed }
-            self.wire(channel, n)
+            self.wire(channel, n, mac)
             let mine = self.lock.withLock { () -> Bool in
-                guard self.stream == n else { return false }
-                self.channel = channel
+                guard self.streams[mac] == n else { return false }
+                self.channels[mac] = channel
                 return true
             }
             guard mine else {
@@ -66,22 +66,21 @@ public class LinkModule: Module {
             return ["check": Derive.check(channel.noise.h), "stream": n, "via": channel.via]
         }
 
-        // A candidate stream to the Mac in use, signed in as a device, beside the open one: `stream` and `via`, or
+        // A candidate stream to computer `mac`, signed in as a device, beside its open one: `stream` and `via`, or
         // `error` as `connect` says it. Its events carry its own number.
         AsyncFunction("probe") { (mac: String, targets: [String]) -> [String: Any] in
             let n = self.lock.withLock { () -> Int in
-                self.candidate?.close()
-                self.candidate = nil
+                self.dropCandidate(mac)
                 self.serial += 1
-                self.probing = self.serial
+                self.probing[mac] = self.serial
                 return self.serial
             }
             let (opened, failed) = try await self.open("device", mac, targets, nil)
             guard let channel = opened else { return failed }
-            self.wire(channel, n)
+            self.wire(channel, n, mac)
             let mine = self.lock.withLock { () -> Bool in
-                guard self.probing == n else { return false }
-                self.candidate = channel
+                guard self.probing[mac] == n else { return false }
+                self.candidates[mac] = channel
                 return true
             }
             guard mine else {
@@ -92,61 +91,61 @@ public class LinkModule: Module {
             return ["stream": n, "via": channel.via]
         }
 
-        Function("probeWrite") { (b64: String) in
-            guard let channel = self.lock.withLock({ self.candidate }), let plain = Data(base64Encoded: b64) else {
+        Function("probeWrite") { (mac: String, b64: String) in
+            guard let channel = self.lock.withLock({ self.candidates[mac] }), let plain = Data(base64Encoded: b64) else {
                 throw Exception(name: "Mac", description: "no candidate")
             }
             try channel.write(Array(plain))
         }
 
-        // The candidate becomes the open stream, and the one it replaces closes; false with no candidate.
-        Function("promote") { () -> Bool in
+        // The candidate becomes `mac`'s open stream, and the one it replaces closes; false with no candidate.
+        Function("promote") { (mac: String) -> Bool in
             self.lock.withLock {
-                guard let next = self.candidate else { return false }
-                self.channel?.close()
-                (self.channel, self.stream, self.candidate, self.probing) = (next, self.probing, nil, 0)
+                guard let next = self.candidates[mac], let n = self.probing[mac] else { return false }
+                self.channels[mac]?.close()
+                (self.channels[mac], self.streams[mac], self.candidates[mac], self.probing[mac]) = (next, n, nil, nil)
                 return true
             }
         }
 
-        Function("dropProbe") { self.lock.withLock { self.dropCandidate() } }
+        Function("dropProbe") { (mac: String) in self.lock.withLock { self.dropCandidate(mac) } }
 
         // Synchronous, so writes keep the order JS made them in.
-        Function("write") { (b64: String) in
-            guard let channel = self.current(), let plain = Data(base64Encoded: b64) else { throw Exception(name: "Mac", description: "not connected") }
+        Function("write") { (mac: String, b64: String) in
+            guard let channel = self.current(mac), let plain = Data(base64Encoded: b64) else { throw Exception(name: "Mac", description: "not connected") }
             try channel.write(Array(plain))
         }
 
-        Function("close") { _ = self.drop() }
+        Function("close") { (mac: String) in _ = self.drop(mac) }
 
         // U's public key, which a Mac holding the old U is handed on signing in (`signOld`).
         AsyncFunction("key") { () -> String in try Enclave.publicKey().base64EncodedString() }
 
         // U's signature over this stream's handshake hash: the `sig` of pairing and signing in.
-        AsyncFunction("sign") { () -> String in
-            guard let channel = self.current() else { throw Exception(name: "Mac", description: "not connected") }
+        AsyncFunction("sign") { (mac: String) -> String in
+            guard let channel = self.current(mac) else { throw Exception(name: "Mac", description: "not connected") }
             return try Enclave.sign("brigadier/hello/v1", Data(channel.noise.h)).base64EncodedString()
         }
 
         // The old U's signature over this stream's handshake hash (Face ID, once per Mac that still holds it), or nil
         // when this phone has none.
-        AsyncFunction("signOld") { () -> String? in
-            guard let channel = self.current() else { throw Exception(name: "Mac", description: "not connected") }
+        AsyncFunction("signOld") { (mac: String) -> String? in
+            guard let channel = self.current(mac) else { throw Exception(name: "Mac", description: "not connected") }
             return try Enclave.signOld("brigadier/hello/v1", Data(channel.noise.h))?.base64EncodedString()
         }
 
         // A fresh signature for one action, with no prompt: over the Mac's nonce, the names it was asked for and the
         // command's argv as JS sends it (its compact JSON, hashed byte for byte).
-        AsyncFunction("act") { (nonce: String, session: String, request: String, action: String, argv: String) -> String in
-            guard let channel = self.current() else { throw Exception(name: "Mac", description: "not connected") }
+        AsyncFunction("act") { (mac: String, nonce: String, session: String, request: String, action: String, argv: String) -> String in
+            guard let channel = self.current(mac) else { throw Exception(name: "Mac", description: "not connected") }
             guard let n = Data(base64Encoded: nonce), n.count == 32 else { throw Exception(name: "Mac", description: "bad nonce") }
             let signed = Derive.act(h: channel.noise.h, nonce: Array(n), names: [session, request, action], argv: argv)
             return try Enclave.sign("brigadier/act/v1", Data(signed)).base64EncodedString()
         }
 
         // Keeps the Mac this stream paired with: its psk from the handshake hash, and its record in the list.
-        AsyncFunction("save") { (name: String, device: String, addresses: [String]) -> String in
-            guard let channel = self.current() else { throw Exception(name: "Mac", description: "not connected") }
+        AsyncFunction("save") { (mac: String, name: String, device: String, addresses: [String]) -> String in
+            guard let channel = self.current(mac) else { throw Exception(name: "Mac", description: "not connected") }
             let pk = Self.base64url(channel.mac)
             try Keys.put("psk:" + pk, Data(Derive.device(channel.noise.h)))
             let mac: [String: Any] = ["pk": pk, "name": name, "device": device,
@@ -171,36 +170,34 @@ public class LinkModule: Module {
         }
     }
 
-    /// Ends the open stream and voids any `connect` still running; returns the next stream's number. The old
-    /// stream's callbacks stay (they are set once, before it reads): its events carry its own number, which JS drops.
-    private func drop() -> Int {
+    /// Ends `mac`'s open stream and voids any `connect` to it still running; returns its next stream's number. The
+    /// old stream's callbacks stay (they are set once, before it reads): its events carry its own number, which JS drops.
+    private func drop(_ mac: String) -> Int {
         lock.withLock {
-            channel?.close()
-            channel = nil
-            dropCandidate()
+            channels.removeValue(forKey: mac)?.close()
+            dropCandidate(mac)
             serial += 1
-            stream = serial
-            return stream
+            streams[mac] = serial
+            return serial
         }
     }
 
     /// Only under `lock`.
-    private func dropCandidate() {
-        candidate?.close()
-        candidate = nil
-        probing = 0
+    private func dropCandidate(_ mac: String) {
+        candidates.removeValue(forKey: mac)?.close()
+        probing[mac] = nil
     }
 
-    /// Sends a stream's bytes and its end to JS with its number `n`. Strong: the stream's read task ends when it
-    /// closes, and nothing else keeps the stream.
-    private func wire(_ channel: Channel, _ n: Int) {
-        channel.onData = { data in self.sendEvent("data", ["b": data.base64EncodedString(), "n": n]) }
+    /// Sends a stream's bytes and its end to JS with its number `n` and its computer `mac`. Strong: the stream's read
+    /// task ends when it closes, and nothing else keeps the stream.
+    private func wire(_ channel: Channel, _ n: Int, _ mac: String) {
+        channel.onData = { data in self.sendEvent("data", ["b": data.base64EncodedString(), "n": n, "mac": mac]) }
         channel.onClosed = { paused in
             self.lock.withLock {
-                if self.stream == n { self.channel = nil }
-                if self.probing == n { (self.candidate, self.probing) = (nil, 0) }
+                if self.streams[mac] == n { self.channels[mac] = nil }
+                if self.probing[mac] == n { (self.candidates[mac], self.probing[mac]) = (nil, nil) }
             }
-            self.sendEvent("closed", paused.map { ["n": n, "paused": $0] } ?? ["n": n])
+            self.sendEvent("closed", paused.map { ["n": n, "mac": mac, "paused": $0] } ?? ["n": n, "mac": mac])
         }
     }
 
@@ -245,7 +242,7 @@ public class LinkModule: Module {
         return (channel, [:])
     }
 
-    private func current() -> Channel? { lock.withLock { channel } }
+    private func current(_ mac: String) -> Channel? { lock.withLock { channels[mac] } }
 
     /// The phone's Noise static key, made once.
     private static func staticKey() throws -> Curve25519.KeyAgreement.PrivateKey {

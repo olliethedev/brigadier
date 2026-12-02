@@ -13,8 +13,8 @@ import { Chat, ChevronDown, ComposeEditSquare, MagnifyingGlassSearch, SettingsCo
 import { Settings } from "../settings/Settings";
 import { Confirm } from "../act/Confirm";
 import { Spin } from "../compose/motion";
-import { ask, macNow } from "../link";
-import { lists, shown } from "../mac/mac";
+import { linkOf, macNow } from "../link";
+import { type Listed, type ListedProject, lists, shown, useSessions } from "../mac/mac";
 import { color, fontWeight, radius, space, spacing, text, touch } from "../theme";
 import { actionsOf, deleting, rowMenu } from "./actions";
 
@@ -59,7 +59,7 @@ function SidebarMark({ mark, label }: { mark: Row["mark"]; label: string }) {
   return null;
 }
 
-type Line = { kind: "project"; project: Project; open: boolean; dot: boolean } | { kind: "row"; row: Row; indent: boolean; snippet?: string } | { kind: "empty"; words: string; indent: boolean; of: string };
+type Line = { kind: "project"; project: ListedProject; open: boolean; dot: boolean } | { kind: "row"; row: Listed; indent: boolean; snippet?: string } | { kind: "empty"; words: string; indent: boolean; of: string };
 type Section = { key: string; title: string; open: boolean; data: Line[] };
 
 const byLastSend = (a: Row, b: Row) => b.sent - a.sent || b.id.localeCompare(a.id);
@@ -70,13 +70,20 @@ const byLastSend = (a: Row, b: Row) => b.sent - a.sent || b.id.localeCompare(a.i
  * till Rust's row has it. A search, as the desktop's ⌘K, lists those whose title has the words, then
  * those whose messages do, Rust's best message under each (`search`).
  */
-export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Row) => void; onSamples: () => void; onNew: (project: Project) => void }) {
-  const { rows: rust, projects, ready, mac } = useSyncExternalStore(lists.subscribe, lists.get);
-  // Rows from a Mac no longer connected (shown till the new one's snapshot comes) are inert.
-  const stale = mac !== macNow();
-  const actions = (stale ? null : actionsOf()) ?? IDLE;
+export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Listed) => void; onSamples: () => void; onNew: (project: ListedProject) => void }) {
+  // All the connected computers' sessions, or one computer's [phone-polish D24, D25].
+  const [pc, setPc] = useState("all");
+  const { rows: rust, projects, ready, pcs } = useSessions(pc);
+  // A computer whose stream ended leaves its tab: the list shows all again.
+  useEffect(() => void (pc !== "all" && !pcs.some((each) => each.pk === pc) && setPc("all")), [pc, pcs]);
+  // Rows of a computer no longer connected (shown till its next snapshot comes) are inert.
+  const macOf = (row: Listed) => (pcs.some((each) => each.pk === row.mac) ? row.mac : undefined);
+  // The queue of the computer last acted on: a row's actions put its computer in front.
+  const actions = (pcs.some((each) => each.pk === macNow()) ? actionsOf() : null) ?? IDLE;
   const pending = useSyncExternalStore(actions.queues.subscribe, actions.queues.get);
-  useEffect(() => actions.caught(rust), [rust, actions]);
+  // Its queue waits on its own computer's rows, whichever are shown.
+  const own = useSyncExternalStore(lists.subscribe, () => lists.get().rows);
+  useEffect(() => actions.caught(own), [own, actions]);
   const rows = laidOver(rust, pending)!;
   const asked = useSyncExternalStore(deleting.subscribe, deleting.get);
   const words = asked && deleteAsk([asked.row], asked.running);
@@ -90,25 +97,30 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Row) => v
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<{ q: string; hits: Hit[] }>({ q: "", hits: [] });
   const needle = query.trim();
+  // Each computer shown is searched.
+  const searching = pc === "all" ? pcs.map((each) => each.pk).join() : pc;
   useEffect(() => {
     if (!needle) return;
-    const asking = setTimeout(() => void ask({ op: "search", q: needle }).then((reply) => reply.ok && setHits({ q: needle, hits: reply.hits })), 200);
+    const asking = setTimeout(async () => {
+      const replies = await Promise.all(searching.split(",").filter(Boolean).map((pk) => linkOf(pk).ask({ op: "search", q: needle }).catch(() => null)));
+      setHits({ q: needle, hits: replies.flatMap((reply) => (reply?.ok ? reply.hits : [])) });
+    }, 200);
     return () => clearTimeout(asking);
-  }, [needle]);
+  }, [needle, searching]);
 
   const live = rows.filter(shown).sort(byLastSend);
   const archived = archivedOf(rows.filter((row) => !row.noteChat && !row.worker && !underWay(row)));
-  const projectOf = new Map(projects.map((project) => [project.id, project]));
-  const chatsIn = (id: string) => live.filter((row) => row.project === id);
-  const homeless = live.filter((row) => !row.project || !projects.some((p) => p.id === row.project));
-  const byName = [...projects].filter((p) => !p.removing || chatsIn(p.id).length > 0).sort((a, b) => a.name.localeCompare(b.name));
-  const projectLines = (list: Project[]) =>
+  const projectOf = new Map(projects.map((project) => [`${project.mac}:${project.id}`, project]));
+  const chatsIn = (project: ListedProject) => live.filter((row) => row.project === project.id && row.mac === project.mac);
+  const homeless = live.filter((row) => !row.project || !projectOf.has(`${row.mac}:${row.project}`));
+  const byName = [...projects].filter((p) => !p.removing || chatsIn(p).length > 0).sort((a, b) => a.name.localeCompare(b.name));
+  const projectLines = (list: ListedProject[]) =>
     list.flatMap((project): Line[] => {
-      const key = `project:${project.id}`;
-      const chats = chatsIn(project.id);
+      const key = `project:${project.mac}:${project.id}`;
+      const chats = chatsIn(project);
       const head: Line = { kind: "project", project, open: isOpen(key), dot: !isOpen(key) && attentionOf(chats, null) };
       if (!isOpen(key)) return [head];
-      return [head, ...(chats.length ? chats.map((row): Line => ({ kind: "row", row, indent: true })) : [{ kind: "empty", words: SIDEBAR_WORDS.noChats, indent: true, of: project.id } as const])];
+      return [head, ...(chats.length ? chats.map((row): Line => ({ kind: "row", row, indent: true })) : [{ kind: "empty", words: SIDEBAR_WORDS.noChats, indent: true, of: key } as const])];
     });
   const section = (key: string, title: string, data: Line[]): Section => ({ key, title, open: isOpen(key), data: isOpen(key) ? data : [] });
   const pinned = byName.filter((p) => p.pinned).sort((a, b) => b.pinned! - a.pinned!);
@@ -136,7 +148,7 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Row) => v
       contentContainerStyle={st.list}
       contentInsetAdjustmentBehavior="automatic"
       sections={sections}
-      keyExtractor={(line) => (line.kind === "project" ? `p:${line.project.id}` : line.kind === "row" ? line.row.id : `e:${line.of}`)}
+      keyExtractor={(line) => (line.kind === "project" ? `p:${line.project.mac}:${line.project.id}` : line.kind === "row" ? `${line.row.mac}:${line.row.id}` : `e:${line.of}`)}
       stickySectionHeadersEnabled={false}
       ItemSeparatorComponent={Hair}
       renderSectionHeader={({ section: { key, title, open } }) => (
@@ -148,6 +160,16 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Row) => v
       )}
       ListHeaderComponent={
         <View style={st.searchBox}>
+          {/* shortcut: plain words for All and each computer; the redesign draws them as its capsule tabs. */}
+          {pcs.length > 1 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.tabs}>
+              {[{ pk: "all", name: "All" }, ...pcs].map((each) => (
+                <Pressable key={each.pk} accessibilityRole="tab" accessibilityState={{ selected: pc === each.pk }} onPress={() => setPc(each.pk)} hitSlop={8}>
+                  <Text style={[st.faint, pc === each.pk && { color: color.foreground }]}>{each.name}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
           <View style={st.search}>
             <MagnifyingGlassSearch className="size-icon-md text-quiet-foreground" />
             <TextInput value={query} onChangeText={setQuery} placeholder="Search sessions" placeholderTextColor={color.faintForeground} accessibilityLabel="Search sessions" autoCorrect={false} autoCapitalize="none" clearButtonMode="while-editing" style={st.searchText} />
@@ -156,9 +178,9 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Row) => v
       }
       renderItem={({ item }) =>
         item.kind === "project" ? (
-          <ProjectRow project={item.project} open={item.open} dot={item.dot} onToggle={() => toggle(`project:${item.project.id}`)} onNew={() => onNew(item.project)} />
+          <ProjectRow project={item.project} open={item.open} dot={item.dot} onToggle={() => toggle(`project:${item.project.mac}:${item.project.id}`)} onNew={() => onNew(item.project)} />
         ) : item.kind === "row" ? (
-          <SessionRow row={item.row} indent={item.indent} mac={stale ? undefined : mac} snippet={item.snippet} onOpen={onOpen} />
+          <SessionRow row={item.row} indent={item.indent} mac={macOf(item.row)} snippet={item.snippet} onOpen={onOpen} />
         ) : (
           <Text style={[st.empty, item.indent && st.indent, !item.indent && { color: color.quietForeground }]}>{item.words}</Text>
         )
@@ -193,7 +215,7 @@ export function Sessions({ onOpen, onSamples, onNew }: { onOpen: (row: Row) => v
         {dockOpen && (
           <ScrollView contentContainerStyle={st.dockList}>
             {archived.map((row) => (
-              <SessionRow key={row.id} row={row.lifecycle?.left ? { ...row, mark: "amber" } : row} badged project={row.project ? projectOf.get(row.project) : undefined} indent={false} mac={stale ? undefined : mac} onOpen={onOpen} />
+              <SessionRow key={`${row.mac}:${row.id}`} row={row.lifecycle?.left ? { ...row, mark: "amber" } : row} badged project={row.project ? projectOf.get(`${row.mac}:${row.project}`) : undefined} indent={false} mac={macOf(row)} onOpen={onOpen} />
             ))}
           </ScrollView>
         )}
@@ -246,7 +268,7 @@ function ProjectRow({ project, open, dot, onToggle, onNew }: { project: Project;
  * its mark; under its project, at the name's x. A search's hit has its message under the title. `mac`, the Mac its list
  * came from; none, a stale list's, it is inert.
  */
-function SessionRow({ row, badged, project, indent, snippet, mac, onOpen }: { row: Row; badged?: boolean; project?: Project; indent: boolean; snippet?: string; mac?: string; onOpen: (row: Row) => void }) {
+function SessionRow({ row, badged, project, indent, snippet, mac, onOpen }: { row: Listed; badged?: boolean; project?: Project; indent: boolean; snippet?: string; mac?: string; onOpen: (row: Listed) => void }) {
   const onPress = mac === undefined ? undefined : () => onOpen(row);
   const onLongPress = mac === undefined ? undefined : () => rowMenu(row, mac);
   const title = row.title || SIDEBAR_WORDS.untitled;
@@ -303,4 +325,5 @@ const st = StyleSheet.create({
   // ArchivedActions' count: text-xs, faint, tabular, me-1.
   count: { ...text.xs, color: color.faintForeground, fontVariant: ["tabular-nums"], marginLeft: "auto", marginRight: space(1) },
   faint: { ...text.sm, color: color.faintForeground },
+  tabs: { gap: space(4), paddingHorizontal: space(2), paddingBottom: space(2) },
 });

@@ -14,6 +14,7 @@ import { StateDot } from "../StateDot";
 import { color, radius, space, text, touch } from "../theme";
 import { Thread } from "../thread/Thread";
 import { allMacs } from "../pair/pair";
+import { focus } from "../link";
 import { closeThread, lists, openThread } from "./mac";
 
 export type Screens = { sessions: undefined; thread: { id: string; title: string }; samples: undefined; start: { project?: string; folder?: string; name: string } };
@@ -49,11 +50,14 @@ export function MacScreens({ name, onMacs, open }: { name: string; onMacs: () =>
           {({ navigation }) => (
             <Sessions
               onOpen={(row) => {
-                openThread(row.id);
+                openThread(row.id, row.mac);
                 navigation.navigate("thread", { id: row.id, title: row.title });
               }}
               onSamples={() => navigation.navigate("samples")}
-              onNew={(project) => navigation.navigate("start", { project: project.id, name: project.name })}
+              onNew={(project) => {
+                focus(project.mac);
+                navigation.navigate("start", { project: project.id, name: project.name });
+              }}
             />
           )}
         </Stack.Screen>

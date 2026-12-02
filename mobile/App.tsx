@@ -5,7 +5,7 @@ import { REACH_WORDS } from "../app/shared/away";
 import { CONNECTION_WORDS } from "../app/shared/words";
 import { CheckCircle } from "../app/ui/src/icons";
 import Link, { type Mac } from "./modules/link";
-import { close, macNow, onClosed, streamNow, upgrade, way } from "./src/link";
+import { focus, linkOf, onEnded, ways } from "./src/link";
 import { start, stop } from "./src/mac/mac";
 import { MacScreens } from "./src/mac/MacScreens";
 import { composerSample, loadComposerSample, loadSample, loadSheets, SHEETS } from "./src/mac/sample";
@@ -16,13 +16,26 @@ import { Notice, PROBLEMS } from "./src/Notice";
 import { Code } from "./src/pair/Code";
 import { Connect } from "./src/pair/Connect";
 import { Finishing } from "./src/pair/Finishing";
-import { hello, isMac, pair, readQr, signIn, type Offer, type Problem } from "./src/pair/pair";
+import { cancelPairing, hello, isMac, pair, readQr, signIn, type Offer, type Problem } from "./src/pair/pair";
 import { Scan } from "./src/pair/Scan";
 
 /** Tailscale's 100.64/10, as "ip:port". */
 const tailnet = (a: string) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a);
 // How often a stream on Tailscale or the relay looks for a better way beside it.
 const BETTER_MS = 30_000;
+
+/**
+ * How a sign-in came about: the user's Open or Try again (shows the computer once in), the one on opening (the first
+ * in shows its computer, while the list still shows), coming back from the background (its failure shows the list
+ * while no other computer is connected), or a network change (changes nothing shown).
+ */
+type How = "open" | "launch" | "again" | "quiet";
+/**
+ * Each paired computer's sign-ins: whether one runs, whether the network changed while it ran or nothing was shown
+ * (what a network change reaches again, once it can), whether the app came back and it hasn't yet signed in again for
+ * that, and the latest one's number (only its result counts).
+ */
+type Per = { busy: boolean; again: boolean; woke: boolean; reaching: number };
 
 type At =
   | { at: "connect" | "scan" | "code" | "macs" }
@@ -58,86 +71,103 @@ function sampleAt(): At {
 }
 
 export default function App() {
-  const [macs, setMacs] = useState<Mac[] | null>(sample ? [SAMPLE_MAC] : null);
+  const [macs, setMacsState] = useState<Mac[] | null>(sample ? [SAMPLE_MAC] : null);
   const [status, setStatus] = useState<Record<string, Status>>(sample ? { sample: "connected" } : {});
   const [at, setAt] = useState<At>(sample ? sampleAt() : { at: "connect" });
+  // The paired computers, every one kept linked, and what shows and how each stands: for the listeners set up once.
+  const kept = useRef<Mac[]>([]);
+  const setMacs = (list: Mac[]) => {
+    kept.current = list;
+    setMacsState(list);
+  };
+  const atNow = useRef(at);
+  atNow.current = at;
+  const statusNow = useRef(status);
+  statusNow.current = status;
   const home = (list = macs): At => ({ at: list?.length ? "macs" : "connect" });
   // Each pairing attempt's number; Cancel moves it on, so the cancelled attempt's result is dropped.
   const attempt = useRef(0);
-  // The sign-in on opening runs once; later ones are the user's Try again, or a network change.
+  // The sign-ins on opening run once; later ones are the user's Try again, or a network change.
   const opened = useRef(false);
-  // The Mac last signed in to or paired, whether a sign-in is running, whether a Mac or the list is shown, and whether
-  // the network changed while one ran or nothing was shown: what a network change reaches again, once it can.
-  // `away`: the app went to the background; `woke`: it came back and hasn't yet signed in again for it.
-  const now = useRef({ mac: null as Mac | null, busy: false, shown: false, again: false, away: false, woke: false });
+  // Whether a computer or the list is shown, and whether the app went to the background.
+  const now = useRef({ shown: false, away: false });
   now.current.shown = at.at === "mac" || at.at === "macs";
-  // Each sign-in's number: only the latest one's result counts.
-  const reaching = useRef(0);
+  const per = useRef(new Map<string, Per>());
+  const of = (pk: string) => per.current.get(pk) ?? per.current.set(pk, { busy: false, again: false, woke: false, reaching: 0 }).get(pk)!;
   // A brigadier.sh/p link the Camera app (or any app) opened, kept until its Macs are read;
   // undefined until the link the app was opened with (if any) is known, so the sign-in on opening waits for it.
   const [link, setLink] = useState<string | null | undefined>(sample ? null : undefined);
 
-  /** `auto`: on the way back from the background; a failure there shows the Macs list, where Try again is. */
-  async function reach(mac: Mac, auto = false) {
-    const mine = ++reaching.current;
-    now.current = { ...now.current, mac, busy: true, again: false };
-    setStatus({ [mac.pk]: "connecting" });
-    const r = await signIn(mac, () => mine === reaching.current);
-    if (mine !== reaching.current) return;
-    now.current.busy = false;
+  /** Signs in to computer `mac`, beside the others, which go on as they are. */
+  async function reach(mac: Mac, how: How) {
+    const p = of(mac.pk);
+    const mine = ++p.reaching;
+    Object.assign(p, { busy: true, again: false });
+    setStatus((s) => ({ ...s, [mac.pk]: "connecting" }));
+    const r = await signIn(mac, () => mine === p.reaching);
+    if (mine !== p.reaching) return;
+    p.busy = false;
     // The network changed while this one ran: once more on the network there is now, direct first.
-    if (now.current.again && now.current.shown && now.current.mac) return void reach(now.current.mac, auto);
+    if (p.again && now.current.shown) return void reach(mac, how);
     // The app came back while a sign-in it didn't start ran: a failure there gets the one try of its own.
-    if (r !== "ok" && r !== "cancelled" && now.current.woke && now.current.shown) return again();
-    setStatus({ [mac.pk]: r === "ok" ? "connected" : r });
-    if (r !== "ok") return void (auto && now.current.shown && setAt({ at: "macs" }));
-    start();
-    setAt({ at: "mac", mac });
+    if (r !== "ok" && r !== "cancelled" && p.woke && now.current.shown) return again(mac);
+    setStatus((s) => ({ ...s, [mac.pk]: r === "ok" ? "connected" : r }));
+    if (r !== "ok") {
+      const others = Object.entries(statusNow.current).some(([pk, s]) => pk !== mac.pk && s === "connected");
+      return void (how === "again" && now.current.shown && !others && setAt({ at: "macs" }));
+    }
+    start(mac.pk, mac.name);
+    if (how === "open" || (how === "launch" && atNow.current.at === "macs")) {
+      focus(mac.pk);
+      setAt({ at: "mac", mac });
+    }
   }
 
   /**
    * Back from the background, the stream iOS cut is signed in to again, as the device sign-in always is: resume while
-   * the Mac's sign-in lives, else a fresh signature. One try, its failure the Macs list's Try again; while another sign-in runs,
-   * that one's end decides (in `reach`).
+   * the computer's sign-in lives, else a fresh signature. One try, its failure the list's Try again; while another
+   * sign-in to it runs, that one's end decides (in `reach`).
    */
-  function again() {
-    const { mac, busy, shown } = now.current;
-    if (!mac || !shown || busy) return;
-    now.current.woke = false;
-    void reach(mac, true);
+  function again(mac: Mac) {
+    const p = of(mac.pk);
+    if (!now.current.shown || p.busy) return;
+    p.woke = false;
+    void reach(mac, "again");
   }
 
   /**
-   * A stream on the relay tries Wi-Fi and Tailscale beside it, one on Tailscale Wi-Fi: found on Bonjour or at the
-   * addresses kept, local before tailnet. A way that signs in takes the stream's place, and the Mac is said hello and
-   * subscribed to again on it; one that doesn't changes nothing [D11].
+   * Each stream on the relay tries Wi-Fi and Tailscale beside it, one on Tailscale Wi-Fi: found on Bonjour (one look
+   * for all of them) or at the addresses kept, local before tailnet. A way that signs in takes the stream's place, and
+   * its computer is said hello and subscribed to again on it; one that doesn't changes nothing [D11].
    */
   async function better() {
-    const { mac, busy } = now.current;
-    const { via } = way.get();
-    if (!mac || busy || !via || via === "wifi" || mac.pk !== macNow()) return;
+    const off = (mac: Mac) => {
+      const via = ways.get()[mac.pk]?.via;
+      return of(mac.pk).busy || !via || via === "wifi" ? null : via;
+    };
+    const want = kept.current.filter(off);
+    if (!want.length) return;
     const { found } = await Link.browse(1500);
-    const kept = (await Link.macs()).find((m) => m.pk === mac.pk) ?? mac;
-    const local = [...found.filter((f) => f.pk === mac.pk).map((f) => `bonjour:${f.name}`), ...kept.addresses.filter((a) => !tailnet(a))];
-    if (now.current.busy || mac.pk !== macNow()) return;
-    if (!(await upgrade(via === "relay" ? [...local, ...kept.addresses.filter(tailnet)] : local))) return;
-    // Only this stream is ours to close or start on: a sign-in the user starts meanwhile replaces it.
-    const n = streamNow();
-    stop();
-    if ((await hello(mac.pk)) !== "ok") return close(n);
-    if (streamNow() !== n) return;
-    start();
-    setStatus({ [mac.pk]: "connected" });
+    const saved = await Link.macs();
+    await Promise.all(want.map(async (mac) => {
+      const via = off(mac);
+      if (!via) return;
+      const kept = saved.find((m) => m.pk === mac.pk) ?? mac;
+      const local = [...found.filter((f) => f.pk === mac.pk).map((f) => `bonjour:${f.name}`), ...kept.addresses.filter((a) => !tailnet(a))];
+      const link = linkOf(mac.pk);
+      if (!(await link.upgrade(via === "relay" ? [...local, ...kept.addresses.filter(tailnet)] : local))) return;
+      // Only this stream is ours to close or start on: a sign-in the user starts meanwhile replaces it.
+      const n = link.streamNow();
+      stop(mac.pk);
+      if ((await hello(mac.pk)) !== "ok") return link.close(n);
+      if (link.streamNow() !== n) return;
+      start(mac.pk, mac.name);
+      setStatus((s) => ({ ...s, [mac.pk]: "connected" }));
+    }));
   }
 
   async function run(how: { offer: Offer } | { code: string }) {
     const mine = ++attempt.current;
-    // The stream this pairing replaces isn't one to sign in to again, and a sign-in still running no longer counts.
-    now.current = { ...now.current, shown: false, busy: false };
-    reaching.current++;
-    setStatus((s) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v === "connecting" ? "cancelled" : v])));
-    // This pairing's stream is on the network there is now.
-    now.current.again = false;
     setAt({ at: "finishing" });
     const r = await pair(how, (check) => mine === attempt.current && setAt({ at: "finishing", check }));
     if (mine !== attempt.current) return;
@@ -148,9 +178,11 @@ export default function App() {
         return setAt({ at: "notice", problem: r, retry: r === "unreachable" ? () => run(how) : undefined });
       }
       setMacs(await Link.macs());
-      now.current.mac = r;
-      setStatus({ [r.pk]: "connected" });
-      start();
+      // A sign-in to it still running no longer counts, and this pairing's stream is on the network there is now.
+      Object.assign(of(r.pk), { reaching: of(r.pk).reaching + 1, busy: false, again: false });
+      setStatus((s) => ({ ...s, [r.pk]: "connected" }));
+      start(r.pk, r.name);
+      focus(r.pk);
       setAt({ at: "connected", mac: r });
     } catch {
       setAt({ at: "notice", problem: "lost" });
@@ -169,27 +201,33 @@ export default function App() {
       setMacs(list);
       setAt(home(list));
     });
-    // Joining Wi-Fi or leaving it: sign in again, the direct path first, so the relay is used only while it must be.
+    // Joining Wi-Fi or leaving it: every computer signs in again, the direct path first, so the relay is used only
+    // while it must be.
     const path = Link.addListener("path", () => {
-      const { mac, busy, shown } = now.current;
-      if (mac && shown && !busy) void reach(mac);
-      else now.current.again = true;
+      for (const mac of kept.current) {
+        if (now.current.shown && !of(mac.pk).busy) void reach(mac, "quiet");
+        else of(mac.pk).again = true;
+      }
     });
     const wake = AppState.addEventListener("change", (state) => {
       if (state === "background") now.current.away = true;
       if (state !== "active" || !now.current.away) return;
-      now.current = { ...now.current, away: false, woke: true };
-      if (streamNow() < 0) again();
-      else void better();
+      now.current.away = false;
+      for (const mac of kept.current) {
+        of(mac.pk).woke = true;
+        if (linkOf(mac.pk).streamNow() < 0) again(mac);
+      }
+      void better();
     });
     const tick = setInterval(() => AppState.currentState === "active" && void better(), BETTER_MS);
-    const unsubscribe = onClosed((paused) => {
+    const unsubscribe = onEnded((pk, paused) => {
       // The first end since the app came back (the socket's, or a request's timer on a stream left half-open): after this
-      // handler, so a Forget or Cancel that closed it has already let the Mac go.
-      if (paused === undefined && now.current.woke) queueMicrotask(again);
-      stop();
+      // handler, so a Forget or Cancel that closed it has already let the computer go.
+      const mac = kept.current.find((each) => each.pk === pk);
+      if (paused === undefined && of(pk).woke && mac) queueMicrotask(() => again(mac));
+      stop(pk);
       const ended: Status = paused === undefined ? "lost" : { paused };
-      setStatus((s) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v === "connected" ? ended : v])));
+      setStatus((s) => (s[pk] === "connected" ? { ...s, [pk]: ended } : s));
     });
     // The Camera app's link to brigadier.sh/p (the app's associated domain): on opening, or while it runs.
     const first = (url?: string | null) => setLink((held) => (held === undefined ? (url ?? null) : held));
@@ -215,17 +253,17 @@ export default function App() {
     scanned(link);
   }, [link, macs]);
 
-  // A network change kept while pairing or signing in: acted on once a Mac or the list shows.
+  // A network change kept while pairing or signing in: acted on once a computer or the list shows.
   useEffect(() => {
-    const { mac, busy, shown, again } = now.current;
-    if (mac && shown && again && !busy) void reach(mac);
+    if (!now.current.shown) return;
+    for (const mac of kept.current) if (of(mac.pk).again && !of(mac.pk).busy) void reach(mac, "quiet");
   }, [at.at]);
 
-  // Once its Macs are read, sign in to the first Mac (one stream at a time in this step).
+  // Once the paired computers are read, sign in to every one of them at once [phone-polish D25].
   useEffect(() => {
     if (sample || !macs || link === undefined || opened.current) return;
     opened.current = true;
-    if (macs.length) void reach(macs[0]);
+    for (const mac of macs) void reach(mac, "launch");
   }, [macs, link]);
 
   return (
@@ -258,7 +296,7 @@ export default function App() {
           check={at.check}
           onCancel={() => {
             attempt.current++;
-            close();
+            cancelPairing();
             setAt(home());
           }}
         />
@@ -277,15 +315,20 @@ export default function App() {
         <Macs
           macs={macs}
           status={status}
-          onConnect={(mac) => (status[mac.pk] === "connected" ? setAt({ at: "mac", mac }) : void reach(mac))}
+          onConnect={(mac) => {
+            if (status[mac.pk] !== "connected") return void reach(mac, "open");
+            focus(mac.pk);
+            setAt({ at: "mac", mac });
+          }}
           onAdd={() => setAt({ at: "connect" })}
           onForget={async (mac) => {
-            if (status[mac.pk] === "connected" || status[mac.pk] === "connecting") close();
-            if (now.current.mac?.pk === mac.pk) now.current.mac = null;
+            // A sign-in to it still running stops, and its stream closes.
+            Object.assign(of(mac.pk), { reaching: of(mac.pk).reaching + 1, busy: false, woke: false });
+            linkOf(mac.pk).close();
             await Link.forget(mac.pk);
             const list = await Link.macs();
             setMacs(list);
-            setStatus({});
+            setStatus(({ [mac.pk]: _, ...rest }) => rest);
             setAt(home(list));
           }}
         />

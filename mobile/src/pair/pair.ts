@@ -1,6 +1,6 @@
 // Pairing and signing in, as crates/daemon/src/remote/pair.rs has them; the keys never leave the native module.
 import Link, { type Mac, type Pass } from "../../modules/link";
-import { ask, close, closeCount, connect, macNow, next, send, streamNow, way } from "../link";
+import { linkOf, type Linked, macNow, setWay } from "../link";
 import type { Usage } from "../../../app/shared/away";
 import { PROTO } from "../../../app/shared/proto";
 import { register } from "../push";
@@ -49,7 +49,7 @@ export function readCode(typed: string): string | null {
 export async function keepRoute(pk: string, route: { away?: unknown; addresses?: unknown; relay?: unknown; relay_on?: unknown; usage?: unknown }) {
   // This month's relay use, shown on the Macs list while the relay is on [D11].
   const relayOn = typeof route.relay_on === "boolean" ? route.relay_on : route.away === "hosted";
-  if (pk === macNow()) way.set({ ...way.get(), usage: relayOn && route.usage && typeof route.usage === "object" ? (route.usage as Usage) : null });
+  setWay(pk, { usage: relayOn && route.usage && typeof route.usage === "object" ? (route.usage as Usage) : null });
   const addresses = Array.isArray(route.addresses) ? route.addresses.filter((a): a is string => typeof a === "string") : null;
   if (addresses) await Link.addresses(pk, addresses);
   // A relay that came back (or was chosen again) while this phone was on the Wi-Fi brings a new pass with it.
@@ -69,7 +69,7 @@ export const allMacs = (pks: Iterable<string> = systems.keys()) => [...pks].ever
  * down for a moment, or turned off) keeps the old one, which then meets an offline relay after the direct paths.
  */
 export async function hello(pk: string): Promise<"ok" | Problem> {
-  const r = await ask({ op: "hello", proto: PROTO, build: Link.build });
+  const r = await linkOf(pk).ask({ op: "hello", proto: PROTO, build: Link.build });
   systems.set(pk, r.os);
   if (r.ok) {
     if (r.relay) await Link.relay(pk, r.relay);
@@ -81,49 +81,68 @@ export async function hello(pk: string): Promise<"ok" | Problem> {
   return "lost";
 }
 
-/** The stream an attempt opened, -1 before it has one: all it may close. */
-type Own = { n: number };
+/**
+ * The link an attempt is on (none before it has one) and the stream it opened there, -1 before it has one: all it may
+ * close; `was`, the link's closes when the attempt took it.
+ */
+type Own = { link?: Linked; n: number; was?: number };
 
-async function opened(own: Own, ...args: Parameters<typeof connect>) {
-  const r = await connect(...args);
+async function opened(own: Own, mode: "qr" | "code" | "device", mac: string, targets: string[], secret: string | null) {
+  own.link = linkOf(mac);
+  own.n = -1;
+  own.was = own.link.closeCount();
+  const r = await own.link.connect(mode, targets, secret);
   own.n = r.stream ?? -1;
   return r;
 }
 
 /** `sign`'s signature (null: it has none), or undefined if it was cancelled or the attempt lost its stream meanwhile (a newer one owns it). */
-async function signature(own: Own, sign: () => Promise<string | null> = Link.sign): Promise<string | null | undefined> {
+async function signature(own: Own, sign: (mac: string) => Promise<string | null> = Link.sign): Promise<string | null | undefined> {
+  const link = own.link!;
   try {
-    const sig = await sign();
-    return own.n === streamNow() ? sig : undefined;
+    const sig = await sign(link.pk);
+    return own.n === link.streamNow() ? sig : undefined;
   } catch {
-    close(own.n);
+    link.close(own.n);
     return undefined;
   }
 }
 
 /** A native failure (the stream gone under a write, a Keychain error) ends the attempt as "lost", never stuck. */
 async function guarded<T>(f: (own: Own) => Promise<T>): Promise<T | "lost"> {
-  const own = { n: -1 };
+  const own: Own = { n: -1 };
   try {
     return await f(own);
   } catch {
-    close(own.n);
+    own.link?.close(own.n);
     return "lost";
   }
 }
 
 type Paired = Mac | Problem | "cancelled";
 
+// The pairing running, which Cancel ends; other computers' links go on beside it.
+let pairingOn: Own | null = null;
+/** Ends the pairing running, if any, and the stream it has open or is opening. */
+export function cancelPairing() {
+  pairingOn?.link?.close();
+  pairingOn = null;
+}
+
 /**
  * Pairs by a scanned offer or a typed code. `onCheck` gets the 6 digits once the Mac is asking; the result is the
- * Mac kept, a problem, or "cancelled" (Face ID was, or `close` was called).
+ * Mac kept, a problem, or "cancelled" (Face ID was, or `cancelPairing` was called).
  */
-export const pair = (how: { offer: Offer } | { code: string }, onCheck: (digits: string) => void) => guarded((own) => pairing(own, how, onCheck));
+export const pair = (how: { offer: Offer } | { code: string }, onCheck: (digits: string) => void) =>
+  guarded((own) => {
+    pairingOn = own;
+    return pairing(own, how, onCheck).finally(() => pairingOn === own && (pairingOn = null));
+  });
 
 async function pairing(own: Own, how: { offer: Offer } | { code: string }, onCheck: (digits: string) => void): Promise<Paired> {
-  // Cancel calls `close`; each step after a wait checks it, so a cancelled pairing never goes on to save.
-  const was = closeCount();
-  const cancelled = () => closeCount() !== was;
+  // Cancel moves `pairingOn` on and closes the link the pairing is on; each step after a wait checks it, so a
+  // cancelled pairing never goes on to save.
+  const cancelled = () => pairingOn !== own || own.link?.closeCount() !== own.was;
   let check: string | undefined;
   let addresses: string[] = [];
   if ("offer" in how) {
@@ -140,7 +159,7 @@ async function pairing(own: Own, how: { offer: Offer } | { code: string }, onChe
     // A Mac whose message 2 doesn't open holds another code: try the next.
     for (const f of waiting) {
       const r = await opened(own, "code", f.pk, [`bonjour:${f.name}`], how.code);
-      if (r.error === "closed") return "cancelled";
+      if (r.error === "closed" || cancelled()) return "cancelled";
       check = r.check;
       if (check) break;
     }
@@ -155,23 +174,24 @@ async function pairing(own: Own, how: { offer: Offer } | { code: string }, onChe
       check = r.check;
     }
   }
+  const link = own.link!;
   // The one Face ID in the app [D20].
   if (!(await Link.unlock("Pair this iPhone"))) {
-    close(own.n);
+    link.close(own.n);
     return "cancelled";
   }
   const sig = await signature(own);
   if (!sig || cancelled()) return "cancelled";
-  send({ sig });
+  link.send({ sig });
   onCheck(check!);
   // The Mac asks its owner for up to 2 minutes.
-  const answer = await next(150_000);
+  const answer = await link.next(150_000);
   if (!answer) return "reused";
   if (answer.paired !== true) return "denied";
-  const signed = await next();
+  const signed = await link.next();
   if (signed?.signed !== true) return "reused";
   if (cancelled()) return "cancelled";
-  const pk = await Link.save(signed.name, signed.device, addresses);
+  const pk = await Link.save(link.pk, signed.name, signed.device, addresses);
   const h = await hello(pk);
   if (h !== "ok") return h;
   return (await Link.macs()).find((m) => m.pk === pk)!;
@@ -192,24 +212,25 @@ async function signingIn(own: Own, mac: Mac, live: () => boolean): Promise<"ok" 
   const kept = (await Link.macs()).find((m) => m.pk === mac.pk) ?? mac;
   if (!live()) return "cancelled";
   const r = await opened(own, "device", mac.pk, [...near, ...kept.addresses, ...socket(kept.relay)], null);
+  const link = own.link!;
   if (r.paused !== undefined) return { paused: r.paused };
   if (r.seen !== undefined) return { seen: r.seen };
   if (r.error) return r.error === "closed" ? "cancelled" : r.error === "refused" ? "notPaired" : denied ? "localNetwork" : "unreachable";
   const u = await Link.key();
-  send({ resume: true, u });
-  let answer = await next();
+  link.send({ resume: true, u });
+  let answer = await link.next();
   if (answer?.signed === false) {
     const sig = await signature(own);
     if (!sig) return "cancelled";
-    send({ sig });
-    answer = await next();
+    link.send({ sig });
+    answer = await link.next();
   }
   // A Mac paired before D20 holds the old U: it signs once more, with Face ID, and hands that Mac this U.
   if (answer?.signed === false) {
     const sig = await signature(own, Link.signOld);
     if (!sig) return sig === null ? "notPaired" : "cancelled";
-    send({ sig, u });
-    answer = await next();
+    link.send({ sig, u });
+    answer = await link.next();
   }
   if (answer?.signed !== true) return "notPaired";
   // A computer from before D20 signs this phone in but keeps the old U, so every action would be refused.

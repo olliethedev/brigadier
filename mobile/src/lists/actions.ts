@@ -7,7 +7,7 @@ import { archiveAsk, closed, deleteFailed, type Lost, sessionActions, unchecked 
 import { failure } from "../../../app/shared/session/run";
 import { store } from "../../../app/shared/store";
 import { forMac } from "../compose/state";
-import { macNow, onClosed } from "../link";
+import { focus, linkOf, macNow, onClosed } from "../link";
 
 const byMac = new Map<string, ReturnType<typeof sessionActions>>();
 /**
@@ -33,6 +33,8 @@ onClosed(() => deleting.set(null));
 export function rowMenu(row: Row, mac: string) {
   type Choice = [string, () => void];
   const act = (f: (m: NonNullable<ReturnType<typeof onMac>>) => void) => () => {
+    // A row of another connected computer puts it in front first [phone-polish D25].
+    if (mac && linkOf(mac).streamNow() >= 0) focus(mac);
     const m = onMac(mac);
     if (m) f(m);
   };

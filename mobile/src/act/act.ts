@@ -2,7 +2,7 @@
 // iPhone's key over the exact command, once, with a nonce the Mac gave this stream, and no prompt [phone-polish D20].
 import Link from "../../modules/link";
 import type { Frame } from "../../../app/shared/client";
-import { ask, streamNow } from "../link";
+import { ask, macNow, streamNow } from "../link";
 
 /** What the signature names: an answer's session, request and answer; any other command's session (or new id) and verb. */
 export function names(args: string[]): [string, string, string] {
@@ -17,6 +17,7 @@ export async function signed(given: string[]): Promise<Frame> {
   const args = [...given];
   const [session, request, action] = names(args);
   const at = streamNow();
+  const pk = macNow();
   const lost = { ok: false, error: "closed" };
   if (at < 0) return lost;
   try {
@@ -25,7 +26,7 @@ export async function signed(given: string[]): Promise<Frame> {
     let sig: string;
     try {
       // The argv signed is the one sent: the client's frame holds `args` as this same JSON.
-      sig = await Link.act(challenge.nonce, session, request, action, JSON.stringify(args));
+      sig = await Link.act(pk, challenge.nonce, session, request, action, JSON.stringify(args));
     } catch {
       return { ok: false, error: "notSigned", message: "This iPhone couldn't sign it. Nothing was sent." };
     }

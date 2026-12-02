@@ -10,9 +10,9 @@ export type Found = { name: string; pk: string; open: "0" | "1" };
 /** How a stream reaches its Mac [D11]. */
 export type Via = "wifi" | "tailscale" | "relay";
 
-/** Events carry their stream's number, so a superseded stream's are dropped. */
+/** Events carry their stream's number and its computer's key, so a superseded stream's are dropped. Each paired computer has its own stream. */
 /** `path`: the network changed (Wi-Fi joined or left). */
-declare class Link extends NativeModule<{ data: (e: { b: string; n: number }) => void; closed: (e: { n: number; paused?: number }) => void; path: () => void }> {
+declare class Link extends NativeModule<{ data: (e: { b: string; n: number; mac: string }) => void; closed: (e: { n: number; mac: string; paused?: number }) => void; path: () => void }> {
   /** A screen to open at launch, from the `-screen` launch argument (simulator screenshots only). */
   screen: string | null;
   /** This app's build number. */
@@ -22,7 +22,7 @@ declare class Link extends NativeModule<{ data: (e: { b: string; n: number }) =>
   /** `denied` when this phone may not use the local network. */
   browse(ms: number): Promise<{ found: Found[]; denied: boolean }>;
   /**
-   * Opens the stream: targets are "ip:port", "bonjour:<name>" or a relay's phone socket URL, tried in order. `secret`
+   * Opens the stream to `mac`, ending the one it had: targets are "ip:port", "bonjour:<name>" or a relay's phone socket URL, tried in order. `secret`
    * is the QR's `s` or the normalised code; "device" uses the saved psk. `seen`: the relay has no Mac now, and last had
    * it then (unix s, 0 if never). `paused`: the relay carries none of this Mac's streams until then (unix s; 0 with no
    * date: the relay's budget is spent).
@@ -34,31 +34,31 @@ declare class Link extends NativeModule<{ data: (e: { b: string; n: number }) =>
     secret: string | null,
   ): Promise<{ check?: string; stream?: number; via?: Via; error?: "unreachable" | "refused" | "closed"; seen?: number; paused?: number }>;
   /**
-   * A candidate stream to the paired Mac `mac` over `targets`, beside the open one, which it doesn't touch; its events
-   * carry its own number. `promote` makes it the open stream; `dropProbe` ends it.
+   * A candidate stream to the paired Mac `mac` over `targets`, beside its open one, which it doesn't touch; its events
+   * carry its own number. `promote` makes it `mac`'s open stream; `dropProbe` ends it.
    */
   probe(mac: string, targets: string[]): Promise<{ stream?: number; via?: Via; error?: "unreachable" | "refused" | "closed" }>;
   /** Plain bytes into the candidate stream, base64. */
-  probeWrite(b64: string): void;
+  probeWrite(mac: string, b64: string): void;
   /** The candidate becomes the open stream and the one it replaces closes; false with no candidate. */
-  promote(): boolean;
-  dropProbe(): void;
-  /** Plain bytes into the stream, base64. */
-  write(b64: string): void;
-  close(): void;
+  promote(mac: string): boolean;
+  dropProbe(mac: string): void;
+  /** Plain bytes into `mac`'s stream, base64. */
+  write(mac: string, b64: string): void;
+  close(mac: string): void;
   /** U's public key (SEC1, base64). */
   key(): Promise<string>;
-  /** U's signature over this stream's handshake hash, with no prompt. */
-  sign(): Promise<string>;
+  /** U's signature over `mac`'s stream's handshake hash, with no prompt. */
+  sign(mac: string): Promise<string>;
   /** The old U's (from before Face ID only at pairing): Face ID, throws when cancelled; null when there is none. */
-  signOld(): Promise<string | null>;
+  signOld(mac: string): Promise<string | null>;
   /**
    * U's fresh signature for one action, with no prompt: over this stream's handshake hash, the Mac's nonce, the three
    * names the challenge gave, and `argv`, the command's JSON exactly as it is sent.
    */
-  act(nonce: string, session: string, request: string, action: string, argv: string): Promise<string>;
-  /** Keeps the Mac this stream paired with; returns its key. */
-  save(name: string, device: string, addresses: string[]): Promise<string>;
+  act(mac: string, nonce: string, session: string, request: string, action: string, argv: string): Promise<string>;
+  /** Keeps the Mac `mac`'s stream paired with; returns its key. */
+  save(mac: string, name: string, device: string, addresses: string[]): Promise<string>;
   macs(): Promise<Mac[]>;
   /** The typed code's offer at the first relay ("ws(s)://host") that holds it: the Mac's Noise key `m` and a pass. */
   find(relays: string[], code: string): Promise<(Pass & { m: string }) | null>;
