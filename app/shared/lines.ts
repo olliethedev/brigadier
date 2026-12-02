@@ -132,8 +132,10 @@ function lines({ items, out, starts, counts }: Walk, from: number, turns: Readon
       const key = workKey(turn.id);
       const foldable = done !== undefined && !live;
       const opened = foldable ? open.has(key) : live ? !open.has(shutKey(turn.id)) : null;
-      // A turn its agent woke to carry on runs again, the view still holding its earlier work [D106].
-      push({ type: "work", id: key, gap: "turn", turn, work: foldable ? done : undefined, open: opened });
+      // A turn its agent woke to carry on runs again, the view still holding its earlier work [D106]. A turn with a
+      // header already (a carry-on message in it) has its next one a row of its own, opened and shut as the turn.
+      const again = out.some((line) => line.id === key);
+      push({ type: "work", id: again ? `${key}:${item.id}` : key, gap: "turn", turn, work: foldable ? done : undefined, open: opened });
       // Shut while it runs: all it has done so far and does next, till the turn ends [D93].
       fold = foldable && !opened ? done.folded : live && !opened ? [item.n ?? 0, Number.MAX_SAFE_INTEGER] : null;
       kept = (live ? turn.kept : done?.kept) ?? [];
