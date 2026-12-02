@@ -43,6 +43,8 @@ export type Variant = {
   /** Its frame now, apart from the check (M3). */
   live?: { state: string; error: string | null; at: number } | null;
   dismissed?: boolean;
+  /** Dismissed with its ✕, not by a pick of another: it leaves the canvas [mockup-rebuild D94, D95]. */
+  closed?: boolean;
   /** The sessions whose tab had its sub-tab in front once it was ready: its dot goes there. */
   seen?: string[];
   /** Reported, Brigadier's check of it not in yet. */

@@ -101,6 +101,9 @@ pub struct Variant {
     /// The user dismissed it: its code goes, its picture stays.
     #[serde(default)]
     pub dismissed: bool,
+    /// Dismissed with its ✕, not by a pick of another: it leaves the canvas [mockup-rebuild D94, D95].
+    #[serde(default)]
+    pub closed: bool,
     /// The sessions whose tab had its sub-tab in front once it was ready: its dot goes there.
     #[serde(default)]
     pub seen: Vec<String>,

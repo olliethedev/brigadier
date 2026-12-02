@@ -151,8 +151,8 @@ function Card({ v, round, rules, annotate, onOpen }: { v: Variant; round: number
 }
 
 /** Every round shown, oldest first: the newest sits at the canvas's bottom, in view as the tab opens [mockup-rebuild D80]. */
-/** A variant dismissed before this round drew it has nothing to show here. */
-const shown = (v: Variant) => v.state !== "dropped" || Boolean(pictureOf(v));
+/** A variant closed with its ✕ leaves the canvas [mockup-rebuild D94]; one dismissed before this round drew it has nothing to show here. */
+export const shown = (v: Variant) => !v.closed && (v.state !== "dropped" || Boolean(pictureOf(v)));
 
 export function Gallery({ rounds, rules, annotate, onOpen }: { rounds: readonly Round[]; rules: CardRules; annotate: boolean; onOpen: (round: number, letter: string) => void }) {
   return (

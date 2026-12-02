@@ -14,7 +14,7 @@ import { ArrowRotateCw, CheckCircle } from "../icons";
 import { matches } from "../shortcuts";
 import { type PageOf, VariantColumn, type Zoom } from "./frame";
 import { drawingNow, drawn, type Load, type Mockup, ready as allIn, statusOf, stopped, type Variant } from "../../../shared/mockup";
-import { type CardRules, Gallery, listed, stateWord, Thumbs, ZoomMenu } from "./gallery";
+import { type CardRules, Gallery, listed, shown as stays, stateWord, Thumbs, ZoomMenu } from "./gallery";
 import { ReviewTabIcon, ReviewView, reviewWords } from "./review";
 import { showReview, useShowReview } from "./store";
 import { type MockupNote, noteCount, NO_NOTES, type Notes } from "./notes";
@@ -79,9 +79,9 @@ export function MockupView({
   actions: MockupActions;
   loads?: Record<string, Load>;
 }) {
-  // A dismissed one reads Dismissed at once, before Rust's record says so; kept by round and letter.
+  // A variant's ✕ takes it off the canvas at once, before Rust's record says so; kept by round and letter.
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
-  const rounds = (mockup?.rounds ?? []).map((r, i) => ({ ...r, variants: r.variants.map((v) => (dismissed.has(`${i}:${v.letter}`) ? { ...v, dismissed: true } : v)) }));
+  const rounds = (mockup?.rounds ?? []).map((r, i) => ({ ...r, variants: r.variants.map((v) => (dismissed.has(`${i}:${v.letter}`) ? { ...v, dismissed: true, closed: true } : v)) }));
   const newest = Math.max(0, rounds.length - 1);
   // The newest round with a variant in; one drawing with none in yet leaves the round before it.
   const lastDrawn = Math.max(0, rounds.findLastIndex((r) => r.variants.some(drawn)));
@@ -428,6 +428,9 @@ export function MockupView({
           const { round, v } = closing;
           const key = `${round}:${v.letter}`;
           setDismissed((now) => new Set(now).add(key));
+          // Single on the one closed moves to the round's next one left.
+          const next = rounds[round]?.variants.find((each) => each.letter !== v.letter && stays(each));
+          if (view.kind === "one" && view.round === round && view.letter === v.letter && next) show({ kind: "one", round, letter: next.letter });
           void actions.dismiss(v.letter, round + 1).then((ok) => ok || setDismissed((now) => new Set([...now].filter((each) => each !== key))));
         }}
       />

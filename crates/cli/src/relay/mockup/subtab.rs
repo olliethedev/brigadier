@@ -43,7 +43,7 @@ pub(super) fn op(data: &Path, wid: &str, args: &[String]) -> io::Result<Value> {
         return Ok(json!({"ok": false, "error": "invalid", "message": "Not now."}));
     }
     let drawn = v.drawn() || v.refused();
-    v.dismissed = true;
+    (v.dismissed, v.closed) = (true, true);
     let was = m.rounds[n - 1].asked.is_some();
     let text = if drawn {
         format!(
