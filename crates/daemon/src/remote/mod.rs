@@ -34,6 +34,7 @@ mod settings;
 mod site;
 mod start;
 mod terminal;
+mod voice;
 mod workers;
 
 use brigadier_frames::wire::Stream;

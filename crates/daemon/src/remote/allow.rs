@@ -5,7 +5,7 @@
 //! name (`fresh`); `rows` holds those that start, fork, attach, read diffs or branches, set a
 //! model, act on a session as the sidebar does, write the Review tab's comments, or the notes;
 //! `terminal` the terminal tab's, power (a); `settings` Settings and accounts', power (d); `panel`
-//! a session's pull requests and mockup.
+//! a session's pull requests and mockup; `voice` the mic's.
 
 use super::Host;
 use super::fresh::{self, Need};
@@ -444,6 +444,7 @@ fn run(
         "terminal" | "tabs" => *need = super::terminal::row(cx, &args)?,
         "host" | "mockup" => *need = super::panel::row(cx, &args)?,
         "workers" | "peers" => *need = super::workers::row(cx, &args)?,
+        "voice" => *need = super::voice::row(cx, &args)?,
         // Feedback, the desktop's form sent through this computer [phone D43]: writing it starts an
         // agent and filing it posts as the user's own gh, so both are signed afresh. Signing in to
         // GitHub stays the Mac's (`sign-in` opens its code flow there).
