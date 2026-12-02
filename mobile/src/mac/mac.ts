@@ -7,6 +7,7 @@ import { applyListFrame, type Project, type Row } from "../../../app/shared/rows
 import { closed } from "../../../app/shared/session/actions";
 import { store } from "../../../app/shared/store";
 import { applyThreadFrame, mergePage, type Session } from "../../../app/shared/thread";
+import { cached, keep } from "../cache";
 import { focus, linkOf, macNow, onClosed } from "../link";
 import { keepRoute } from "../pair/pair";
 import { onTcp } from "../site/site";
@@ -25,9 +26,19 @@ const mirror = () => {
 onClosed(mirror);
 const put = (pk: string, l: Partial<Lists>) => {
   const was = computers.get()[pk] ?? { rows: [], projects: [], ready: false, name: "" };
-  computers.set({ ...computers.get(), [pk]: { ...was, ...l } });
+  const next = { ...was, ...l };
+  computers.set({ ...computers.get(), [pk]: next });
+  keep(pk, "lists", { rows: next.rows, projects: next.projects, name: next.name });
   if (pk === macNow()) mirror();
 };
+
+/** The paired computers' lists as last kept on the device, shown not live until each signs in [D98, D108]. */
+export function seed(macs: readonly { pk: string; name: string }[]) {
+  for (const { pk, name } of macs) {
+    const saved = computers.get()[pk] ? null : cached<Omit<Lists, "ready">>(pk, "lists");
+    if (saved) put(pk, { ...saved, name, ready: false });
+  }
+}
 
 /** A session of the list, with the key of the computer it is on; a project too. */
 export type Listed = Row & { mac: string };
@@ -58,6 +69,15 @@ export type Thread =
   | { id: string; status: "ready"; session: Session }
   | { id: string; status: "missing" | "error"; session: Session | null; error?: string };
 export const thread = store<Thread | null>(null);
+// The open thread's newest rows, kept on the device as each snapshot and push lands, so it opens on them next time.
+const TRIM = 200;
+thread.subscribe(() => {
+  const open = thread.get();
+  if (open?.status !== "ready") return;
+  const { session } = open;
+  const cut = session.items.length - TRIM;
+  keep(threadMac, `thread:${open.id}`, cut <= 0 ? session : { ...session, items: session.items.slice(cut), before: session.items[cut]!.n ?? session.before });
+});
 
 // Each computer's list subscription: the last push's number and the rows and projects held.
 type Sub = { n?: number; re: number; rows: Map<string, Row>; projects: Map<string, Project> };
@@ -132,8 +152,8 @@ export function openThread(id: string, mac = macNow()) {
   focus(mac);
   const open = thread.get();
   if (open?.id === id && threadMac === mac && open.status !== "error") return;
-  thread.set({ id, status: "loading", session: null });
-  watch(id, null);
+  thread.set({ id, status: "loading", session: cached<Session>(mac, `thread:${id}`) });
+  watch(id, null, mac);
 }
 
 export function closeThread() {
@@ -149,7 +169,7 @@ function watch(id: string, held: Session | null, mac = macNow()) {
   const reach = held ? { from: held.before ?? 1 } : {};
   const re = send(mac, { op: "thread", session: id, ...reach }, (reply) => {
     if (re !== threadRe || threadMac !== mac || thread.get()?.id !== id) return;
-    if (!reply.ok) return thread.set({ id, status: reply.error === "not_found" ? "missing" : "error", session: held, error: reply.error });
+    if (!reply.ok) return thread.set({ id, status: reply.error === "not_found" ? "missing" : "error", session: held ?? thread.get()!.session, error: reply.error });
     threadN = reply.n;
     thread.set({ id, status: "ready", session: reply.session });
   });

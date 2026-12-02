@@ -7,7 +7,8 @@ import { CONNECTION_WORDS } from "../app/shared/words";
 import { CheckCircle } from "../app/ui/src/icons";
 import Link, { type Mac } from "./modules/link";
 import { focus, linkOf, onEnded, ways } from "./src/link";
-import { drop, start, stop } from "./src/mac/mac";
+import { forgetCache } from "./src/cache";
+import { drop, seed, start, stop } from "./src/mac/mac";
 import { MacScreens } from "./src/mac/MacScreens";
 import { composerSample, loadComposerSample, loadSample, loadSheets, SHEETS } from "./src/mac/sample";
 import { Confirm } from "./src/act/Confirm";
@@ -81,6 +82,7 @@ export default function App() {
   const kept = useRef<Mac[]>([]);
   const setMacs = (list: Mac[]) => {
     kept.current = list;
+    seed(list);
     setMacsState(list);
   };
   const atNow = useRef(at);
@@ -121,6 +123,8 @@ export default function App() {
     // The app came back while a sign-in it didn't start ran: a failure there gets the one try of its own.
     if (r !== "ok" && r !== "cancelled" && p.woke && now.current.shown) return again(mac, how);
     setStatus((s) => ({ ...s, [mac.pk]: r === "ok" ? "connected" : r }));
+    // It refuses this phone (revoked): what was kept of it leaves the device.
+    if (r === "notPaired") forgetCache(mac.pk);
     // Not reached: the list stays, the drawer says so and offers Try again.
     if (r !== "ok") return;
     start(mac.pk, mac.name);
@@ -221,7 +225,10 @@ export default function App() {
     // The saved Macs live in the Keychain: if it can't be read, say so rather than look unpaired.
     const load = () => Link.macs().then((list) => {
       setMacs(list);
-      setAt(home(list));
+      // The computer in front's saved list shows at once, under "Connecting…" [D108].
+      const next = home(list);
+      if (next.at === "mac") focus(next.mac.pk);
+      setAt(next);
     }, () => setAt({ at: "notice", problem: "keychain", retry: load }));
     void load();
     // Joining Wi-Fi or leaving it: every computer signs in again, the direct path first, so the relay is used only
@@ -310,6 +317,7 @@ export default function App() {
       return setAt({ at: "notice", problem: "keychain" });
     }
     drop(mac.pk);
+    forgetCache(mac.pk);
     setMacs(list);
     setStatus(({ [mac.pk]: _, ...rest }) => rest);
     // The list moves to the computer left in front, connected or not, so none of the forgotten one's rows stay.
