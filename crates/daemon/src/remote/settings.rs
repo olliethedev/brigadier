@@ -199,6 +199,7 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
     let write = || Ok(fresh::power("settings", args));
     match (a(0)?, n) {
         ("settings" | "accounts", 1) => Ok(None),
+        ("accounts", 2) if a(1)? == "--cached" => Ok(None),
         ("settings", 3)
             if matches!(
                 a(1)?,
