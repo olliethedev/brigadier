@@ -56,8 +56,8 @@ export function Drawer({ open, edge, onOpen, onClose, paired, onConnect, onForge
   // Pairing's Start a chat opens a chat on the page: the drawer left open under the sheet shuts [D112].
   const chat = useSyncExternalStore(chatAsk.subscribe, chatAsk.get);
   useEffect(() => void (chat && onClose()), [chat]);
-  // The card shown large, with its Usage and Keep awake: the one the list shows, else the one in front.
-  const front = pc !== "all" ? pc : macNow();
+  // The card shown large: the computer in front, which its Usage and Keep awake read and change.
+  const front = macNow();
   return (
     <View style={st.root}>
       <Animated.View pointerEvents={open ? "auto" : "none"} style={[st.panel, { width: w, opacity: at, transform: [{ translateX: at.interpolate({ inputRange: [0, 1], outputRange: [-w * 0.3, 0] }) }] }]}>

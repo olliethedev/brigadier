@@ -1,6 +1,6 @@
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, Keyboard, Linking, Modal, View } from "react-native";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
@@ -16,7 +16,7 @@ import type { Status } from "./src/macs/Macs";
 import { warmModels } from "./src/compose/Model";
 import { Loader } from "./src/Loader";
 import { color } from "./src/theme";
-import { Lock } from "./src/Lock";
+import { Lock, locked } from "./src/Lock";
 import { Notice, PROBLEMS } from "./src/Notice";
 import { Sheeted } from "./src/pair/art";
 import { Code } from "./src/pair/Code";
@@ -326,6 +326,8 @@ export default function App() {
     setLink(null);
     if (at.at === "finishing" || !link.startsWith("https://brigadier.sh/p")) return;
     opened.current = true;
+    // Its card is over the first step, not over a scanner or code left from an earlier pairing.
+    behind.current = "connect";
     if (!scanned(link)) setAt({ at: "notice", problem: "badQr" });
   }, [link, macs]);
 
@@ -378,6 +380,7 @@ export default function App() {
   const base = card ? behind.current : at.at;
   const help = () => setAt({ at: "help", back: at });
   const shownMac = at.at === "mac" ? at.mac : under.current;
+  const isLocked = useSyncExternalStore(locked.subscribe, locked.get);
   const steps = (
     <>
       {base === "connect" && (
@@ -433,7 +436,7 @@ export default function App() {
       {/* A screen that throws shows a line, not a blank app [A9 B1]. */}
       {shownMac && <DrawBoundary summary="This screen couldn’t be shown"><MacScreens name={shownMac.name} paired={{ macs: macs ?? [shownMac], status }} onConnect={connect} onForget={forget} onAdd={() => setAt({ at: "connect" })} open={sample === "thread" || sample === "markdown" ? "thread" : sample?.startsWith("start") ? "start" : powers || composerSample || SHEETS.includes(sample!) ? "thread" : undefined} /></DrawBoundary>}
       {under.current && at.at !== "loading" ? (
-        <Modal visible={at.at !== "mac"} presentationStyle="pageSheet" animationType="slide" onRequestClose={close}>
+        <Modal visible={at.at !== "mac" && !isLocked} presentationStyle="pageSheet" animationType="slide" onRequestClose={close}>
           <Sheeted.Provider value>{steps}</Sheeted.Provider>
         </Modal>
       ) : steps}

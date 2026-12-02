@@ -28,7 +28,8 @@ export function PairCard({ card, onClose, onFix, onHelp, onChat }: { card: Card;
   const { bottom } = useEdges();
   const fix = card.at === "problem" ? FIX[card.problem] : null;
   return (
-    <View style={[s.wrap, { paddingBottom: Math.max(bottom - 8, 8) }]} pointerEvents="box-none">
+    // The step under it takes no touches: its Back can't leave a pairing that is still under way.
+    <View style={[s.wrap, { paddingBottom: Math.max(bottom - 8, 8) }]}>
       <Glass style={s.card}>
         <Pressable accessibilityRole="button" accessibilityLabel={card.at === "finishing" ? "Cancel" : "Close"} hitSlop={8} onPress={onClose} style={s.x}>
           <X width={14} height={14} color={color.mutedForeground} />

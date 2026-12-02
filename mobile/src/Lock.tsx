@@ -1,7 +1,7 @@
 // Require Face ID [phone-polish D40]: off by default, a choice of this phone's own (kept in its own file). When on,
 // Brigadier is covered and asks Face ID (or the passcode) when it opens and when it comes back from the background.
 // The phone's key still signs every action with no prompt.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, StyleSheet, Text, View } from "react-native";
 import { File, Paths } from "expo-file-system";
 import { store } from "../../app/shared/store";
@@ -31,9 +31,13 @@ faceId.subscribe(() => {
 /** Turns it on only once Face ID has passed, so it is known to work here; off with no prompt. */
 export const requireFaceId = (on: boolean) => (on ? void Link.unlock("Require Face ID").then((ok) => ok && faceId.set(true)) : faceId.set(false));
 
+/** Whether the cover is up: a sheet presented over the app (pairing's) hides while it is, as the cover can't be over it. */
+export const locked = store(faceId.get());
+const setLocked = locked.set;
+
 /** The cover over everything while locked. */
 export function Lock() {
-  const [locked, setLocked] = useState(faceId.get());
+  const isLocked = useSyncExternalStore(locked.subscribe, locked.get);
   const [back, setBack] = useState(0);
   const away = useRef(false);
   const asking = useRef(false);
@@ -51,8 +55,8 @@ export function Lock() {
     });
     return () => sub.remove();
   }, []);
-  useEffect(() => void (locked && AppState.currentState === "active" && ask()), [locked, back]);
-  if (!locked) return null;
+  useEffect(() => void (isLocked && AppState.currentState === "active" && ask()), [isLocked, back]);
+  if (!isLocked) return null;
   return (
     <View style={st.cover}>
       <BrigadierMark width={56} height={56} color={color.foreground} />
