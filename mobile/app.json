@@ -45,7 +45,6 @@
         "expo-camera",
         {
           "cameraPermission": "Brigadier uses the camera to scan the code your computer shows.",
-          "microphonePermission": false,
           "recordAudioAndroid": false
         }
       ],
@@ -53,8 +52,7 @@
         "expo-image-picker",
         {
           "photosPermission": "Brigadier attaches the photos you pick to your message for your computer.",
-          "cameraPermission": false,
-          "microphonePermission": false
+          "cameraPermission": false
         }
       ],
       [
