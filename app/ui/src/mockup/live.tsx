@@ -12,7 +12,7 @@ import { followLayout } from "../browser/follow";
 import { showPage } from "../browser/hole";
 import { type BrowserBounds, go, placePage } from "../browser/layer";
 import { setProbe } from "./probe";
-import { closeBrowserPage, openPage, useBrowserPage, zoomPage } from "../browser/pages";
+import { closeBrowserPage, loadStarts, openPage, useBrowserPage, zoomPage } from "../browser/pages";
 import { daemonRun, failure } from "../session/composer";
 import { CHAT, closeTab, openTab, selectTab, type Tab } from "../shell/tab-store";
 import type { Zoom } from "./frame";
@@ -101,9 +101,17 @@ function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; ta
   useEffect(() => () => closeBrowserPage(id), [id]);
   useEffect(() => onLoad(failed || page?.failed ? "failed" : !page?.ready || page.loading ? "loading" : null, page?.error), [failed, page?.failed, page?.ready, page?.loading, page?.error]);
   // Its worker rewrites its page at the same address (a fix, a round redrawn): never a cached copy [D57].
+  // Hidden till that reload is done: a page loading paints white, a flash on the dark canvas. Later loads (Try's links,
+  // a fix) show where they are.
+  const [reloaded, setReloaded] = useState(false);
   useEffect(() => {
-    if (page?.ready) go(id, "force-reload");
+    if (!page?.ready) return;
+    loadStarts(id);
+    go(id, "force-reload");
+    setReloaded(true);
   }, [id, page?.ready]);
+  const [loaded, setLoaded] = useState(false);
+  if (!loaded && reloaded && page && !page.loading) setLoaded(true);
   useEffect(() => {
     if (page?.ready) zoomPage(id, zoom === "fit" ? 1 : zoom / 100);
   }, [id, zoom, page?.ready]);
@@ -113,10 +121,6 @@ function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; ta
     setProbe(url, id);
     return () => setProbe(url, null);
   }, [id, url, page?.ready, active]);
-  // Hidden till its first load is done: a page loading paints white, a flash on the dark canvas. Later loads (Try's
-  // links, a fix) show where they are.
-  const [loaded, setLoaded] = useState(false);
-  if (!loaded && page?.ready && !page.loading) setLoaded(true);
   useEffect(() => {
     const element = box.current;
     if (!page?.ready || !element || !active) return;
