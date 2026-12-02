@@ -323,7 +323,7 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
     {/* New chat floats over the list, as iOS's own apps put their main action; its menu lists the projects. */}
     {picked ? (
       // Selecting: Done, how many, and Archive for them all, where New chat floats.
-      <SafeAreaView edges={["bottom"]} pointerEvents="box-none" style={st.bottomBar}>
+      <SafeAreaView edges={{ bottom: "maximum" }} pointerEvents="box-none" style={st.bottomBar}>
         <Glass style={st.bar}>
           <Pressable accessibilityRole="button" onPress={() => setPicked(null)} hitSlop={8}>
             <Text style={st.barAction}>Done</Text>
@@ -341,7 +341,7 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
       </SafeAreaView>
     ) : undo ? (
       // Just archived: Undo a few seconds, as the desktop's toast.
-      <SafeAreaView edges={["bottom"]} pointerEvents="box-none" style={st.bottomBar}>
+      <SafeAreaView edges={{ bottom: "maximum" }} pointerEvents="box-none" style={st.bottomBar}>
         <Glass style={st.bar}>
           <Text style={[st.barText, { textAlign: "left" }]} numberOfLines={1}>{undo.rows.length === 1 ? `Archived “${undo.rows[0]!.title || SIDEBAR_WORDS.untitled}”` : `Archived ${plural(undo.rows.length, "session", "sessions")}`}</Text>
           <Pressable accessibilityRole="button" onPress={undoArchive} hitSlop={8}>
@@ -351,13 +351,13 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
       </SafeAreaView>
     ) : note ? (
       // A change put back, with why, in the same place [D98].
-      <SafeAreaView edges={["bottom"]} pointerEvents="box-none" style={st.bottomBar}>
+      <SafeAreaView edges={{ bottom: "maximum" }} pointerEvents="box-none" style={st.bottomBar}>
         <Glass style={st.bar}>
           <Text style={[st.barText, { textAlign: "left" }]} numberOfLines={2}>{note}</Text>
         </Glass>
       </SafeAreaView>
     ) : byName.length > 0 && !needle && (
-      <SafeAreaView edges={["bottom"]} pointerEvents="box-none" style={st.float}>
+      <SafeAreaView edges={{ bottom: "maximum" }} pointerEvents="box-none" style={st.float}>
         <Host matchContents>
           {/* The new-chat page, in the project last worked in; another, or none, is picked there [D47]. */}
           <UIButton onPress={() => onNew(lastProject(rows, byName) ?? byName[0]!)} modifiers={[buttonStyle("glass"), controlSize("large")]}>

@@ -241,9 +241,10 @@ export const Fold = ({ open }: { open: boolean }) => (open ? <ChevronDown width=
 export const st = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.background },
   list: { paddingHorizontal: space(2), paddingBottom: space(2) },
-  float: { position: "absolute", right: 16, bottom: 64 },
+  // Over the search bar: in the home indicator's inset, or 29 up where there is none (a home button) [D169].
+  float: { position: "absolute", right: 16, bottom: 64, paddingBottom: 29 },
   // Select's bar and Undo's, where New chat floats.
-  bottomBar: { position: "absolute", left: 16, right: 16, bottom: 64 },
+  bottomBar: { position: "absolute", left: 16, right: 16, bottom: 64, paddingBottom: 29 },
   bar: { flexDirection: "row", alignItems: "center", gap: space(3), minHeight: 52, paddingHorizontal: 20, borderRadius: radius.capsule, overflow: "hidden" },
   barText: { flex: 1, fontSize: 15, color: color.foreground, textAlign: "center" },
   barAction: { fontSize: 17, fontWeight: "600", color: color.link },
