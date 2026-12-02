@@ -1,0 +1,186 @@
+// A session's team as the desktop's Workers and Subagents tabs and strip (workers/{list,strip,subagents,live}.tsx)
+// [D80, D3010, D3041]: its own workers, at work first, each opening its own thread (read, message, approve there), with
+// Pause or Resume and End; Pause all and End all while two or more are on hand; then its agent CLI's own subagents, each
+// opening its steps and answer here.
+import { useMemo, useState, useSyncExternalStore } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import type { Row as ListRow, WorkerRow } from "../../../app/shared/rows";
+import { failure } from "../../../app/shared/session/run";
+import type { Item } from "../../../app/shared/thread";
+import { duration, toolObject, VERBS } from "../../../app/shared/words";
+import { finished, onHand, subagentOf } from "../../../app/shared/workers";
+import { ChevronLeft, PauseCircle, PlayCircle, X } from "../../../app/ui/src/icons";
+import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
+import { lineMaker } from "../../../app/shared/lines";
+import { actOn, type How } from "./act";
+import { lists, thread } from "../mac/mac";
+import { group } from "../sheets/group";
+import { Line, Sheet, st } from "../sheets/Sheet";
+import { color, radius, space, touch } from "../theme";
+import { Row } from "../thread/Row";
+import { ErrorLine } from "../thread/rows/parts";
+import { useSecond } from "../thread/rows/work";
+
+type Agent = Extract<Item, { kind: "childAgent" }>;
+type Worker = { id: string; name: string; kind: WorkerRow["kind"]; word: string; startedAt: number; lastAt?: number; now?: string };
+
+/** Its call at work in words, as the desktop's nowOf. */
+const nowOf = ({ step, name, input, description }: NonNullable<WorkerRow["now"]>) =>
+  step === "run" && description ? `${VERBS.run[0]}: ${description}` : step === "run" && /[;&|<>`$(]/.test(input) ? "Running a command" : `${VERBS[step][0]} ${toolObject(step, name, input)}`;
+
+const asWorker = (row: ListRow & { worker: WorkerRow }): Worker => ({
+  id: row.id,
+  name: row.title,
+  kind: row.worker.kind,
+  word: row.worker.word,
+  startedAt: row.worker.started,
+  lastAt: row.worker.ended ?? row.updated,
+  now: row.worker.now ? nowOf(row.worker.now) : undefined,
+});
+
+/** Session `parent`'s own workers, newest first, as the desktop's tab lists them. */
+function useWorkers(parent: string): Worker[] {
+  const rows = useSyncExternalStore(lists.subscribe, () => lists.get().rows);
+  return useMemo(() => rows.filter((row): row is ListRow & { worker: WorkerRow } => row.worker?.parent === parent).map(asWorker).sort((a, b) => b.startedAt - a.startedAt), [rows, parent]);
+}
+
+/** The open thread's subagents, newest first (only the rows it holds, as the desktop's). */
+function useAgents(owner: string): Agent[] {
+  const items = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === owner ? thread.get()?.session?.items : undefined));
+  return useMemo(() => (items ?? []).filter((item): item is Agent => item.kind === "childAgent" && !item.hidden).reverse(), [items]);
+}
+
+/** "4m ago": how long since a finished worker last said anything. */
+function ago(at: number, now: number) {
+  const minutes = Math.floor(Math.max(0, now - at) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
+}
+
+const waiting = (worker: Worker) => worker.kind === "needsYou" || worker.kind === "limit" || worker.kind === "cliEnded";
+
+export function Workers({ id, agent: first, onOpen, onClose }: { id: string; /** A subagent to open at once. */ agent?: string; onOpen: (worker: string, title: string) => void; onClose: () => void }) {
+  const workers = useWorkers(id);
+  const agents = useAgents(id);
+  const [agent, setAgent] = useState(first);
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const [error, setError] = useState<string | null>(null);
+  const shown = agents.find((each) => each.id === agent);
+  if (shown) return <Subagent item={shown} onBack={() => setAgent(undefined)} onClose={onClose} />;
+  /** Each id's action at once, one call each where Rust takes one (pause, resume); `key` marks what's under way. */
+  const act = (how: How, ids: readonly string[], key: string) => {
+    setBusy((was) => new Set(was).add(key));
+    setError(null);
+    const calls = how === "stop" ? [actOn(id, how, ids)] : ids.map((each) => actOn(id, how, [each]));
+    void Promise.all(calls).then((replies) => {
+      setBusy((was) => new Set([...was].filter((each) => each !== key)));
+      const refused = replies.find((reply) => !reply.ok);
+      if (refused) setError(failure(refused));
+    });
+  };
+  const active = workers.filter((worker) => !finished(worker));
+  const done = workers.filter(finished);
+  const live = workers.filter(onHand);
+  const pausable = live.filter((worker) => worker.kind !== "paused" && worker.kind !== "limit").map((worker) => worker.id);
+  const resuming = pausable.length === 0;
+  const toggled = resuming ? live.filter((worker) => worker.kind === "paused").map((worker) => worker.id) : pausable;
+  const held = active.filter(waiting).length;
+  const line = (worker: Worker) => <WorkerLine key={worker.id} worker={worker} busy={busy.has(worker.id)} onOpen={() => (onClose(), onOpen(worker.id, worker.name))} onAct={(how) => act(how, [worker.id], worker.id)} />;
+  return (
+    <Sheet title="Workers" onClose={onClose}>
+      {live.length > 1 && (
+        <View style={styles.all}>
+          {toggled.length > 0 && <Act label={resuming ? "Resume all" : "Pause all"} icon={resuming ? PlayCircle : PauseCircle} busy={busy.has("all-pause")} onPress={() => act(resuming ? "resume" : "pause", toggled, "all-pause")} />}
+          <Act label="End all" icon={X} busy={busy.has("all-stop")} onPress={() => act("stop", live.map((worker) => worker.id), "all-stop")} />
+        </View>
+      )}
+      <ErrorLine error={error} />
+      <Text style={group.heading}>{`Active · ${active.length}${held > 0 ? ` · ${held} waiting` : ""}`}</Text>
+      {active.length === 0 ? <Text style={st.muted}>No active workers</Text> : <View style={group.card}>{active.map(line)}</View>}
+      {done.length > 0 && <Text style={group.heading}>{`Done · ${done.length}`}</Text>}
+      {done.length > 0 && <View style={group.card}>{done.map(line)}</View>}
+      {agents.length > 0 && <Text style={group.heading}>{`Subagents · ${agents.length}`}</Text>}
+      {agents.length > 0 && (
+        <View style={group.card}>
+          {agents.map((item) => {
+            const each = subagentOf(item);
+            return <WorkerLine key={item.id} worker={{ ...each, lastAt: each.lastAt }} onOpen={() => setAgent(item.id)} />;
+          })}
+        </View>
+      )}
+    </Sheet>
+  );
+}
+
+/** A worker: its glyph, name and time, what it does now under them while at work; Pause or Resume and End while on hand. */
+function WorkerLine({ worker, busy = false, onOpen, onAct }: { worker: Worker; busy?: boolean; onOpen: () => void; onAct?: (how: How) => void }) {
+  const done = finished(worker);
+  const tick = useSecond(!done);
+  const time = done ? (worker.lastAt ? ago(worker.lastAt, tick) : null) : duration(tick - worker.startedAt);
+  const now = done ? null : (worker.now ?? worker.word);
+  const paused = worker.kind === "paused";
+  const controls = onAct && onHand(worker) && (
+    <View style={styles.controls}>
+      {worker.kind !== "limit" && <Icon label={`${paused ? "Resume" : "Pause"} ${worker.name}`} icon={paused ? PlayCircle : PauseCircle} busy={busy} onPress={() => onAct(paused ? "resume" : "pause")} />}
+      <Icon label={`End ${worker.name}`} icon={X} busy={busy} onPress={() => onAct("stop")} />
+    </View>
+  );
+  return (
+    <Line icon={<WorkerGlyph id={worker.id} className="size-5" />} label={`${worker.name}, ${worker.word}`} onPress={onOpen} end={controls || undefined}>
+      <View style={styles.top}>
+        <Text style={[st.lineText, styles.shrink]} numberOfLines={1}>{worker.name}</Text>
+        {time ? <Text style={styles.time}>{time}</Text> : null}
+      </View>
+      {now ? <Text style={group.detail} numberOfLines={1}>{now}</Text> : null}
+    </Line>
+  );
+}
+
+type IconType = typeof X;
+
+const Icon = ({ label, icon: Glyph, busy, onPress }: { label: string; icon: IconType; busy: boolean; onPress: () => void }) => (
+  <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={busy} onPress={onPress} style={styles.icon}>
+    <Glyph width={20} height={20} color={busy ? color.placeholder : color.mutedForeground} />
+  </Pressable>
+);
+
+const Act = ({ label, icon: Glyph, busy, onPress }: { label: string; icon: IconType; busy: boolean; onPress: () => void }) => (
+  <Pressable accessibilityRole="button" disabled={busy} onPress={onPress} style={styles.act}>
+    <Glyph width={17} height={17} color={busy ? color.placeholder : color.mutedForeground} />
+    <Text style={[st.body, busy && { color: color.placeholder }]}>{label}</Text>
+  </Pressable>
+);
+
+/** One subagent, as the desktop's SubagentView: its steps as they come, and its answer once it's in; ‹ back to the list. */
+function Subagent({ item, onBack, onClose }: { item: Agent; onBack: () => void; onClose: () => void }) {
+  const make = useMemo(lineMaker, []);
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const items = useMemo<Item[]>(() => [...(item.log ?? []), ...(item.answer ? [{ id: `${item.id}:answer`, turnId: item.turnId, kind: "message" as const, role: "assistant" as const, text: item.answer, streaming: false }] : [])], [item]);
+  const lines = make(items, NO_TURNS, NO_WORK, opened);
+  const toggle = (id: string) => setOpened((was) => (was.has(id) ? new Set([...was].filter((each) => each !== id)) : new Set(was).add(id)));
+  const { name, word } = subagentOf(item);
+  return (
+    <Sheet title={name} description={word} onClose={onClose}>
+      <Pressable accessibilityRole="button" onPress={onBack} style={group.back}>
+        <ChevronLeft width={17} height={17} color={color.link} />
+        <Text style={group.backText}>Workers</Text>
+      </Pressable>
+      {lines.length === 0 ? <Text style={st.muted}>Nothing yet</Text> : <View>{lines.map((line) => <Row key={line.id} line={line} onToggle={toggle} />)}</View>}
+    </Sheet>
+  );
+}
+
+const NO_TURNS = new Map();
+const NO_WORK = new Map();
+
+const styles = StyleSheet.create({
+  all: { flexDirection: "row", gap: space(2), flexWrap: "wrap" },
+  act: { flexDirection: "row", alignItems: "center", gap: space(1.5), minHeight: touch, paddingHorizontal: space(3), borderRadius: radius.capsule, backgroundColor: color.fill },
+  controls: { flexDirection: "row", alignItems: "center", marginEnd: -space(2) },
+  icon: { width: touch, height: touch, alignItems: "center", justifyContent: "center", borderRadius: radius.sm },
+  top: { flexDirection: "row", alignItems: "center", gap: space(2) },
+  shrink: { flexShrink: 1, flex: 1 },
+  time: { fontSize: 13, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
+});

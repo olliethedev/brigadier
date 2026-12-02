@@ -1,14 +1,17 @@
 // Subagents and workers in the thread, after the desktop's workers/{subagents,sentence,live,chip}.tsx.
-import { useSyncExternalStore } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { useNavigation } from "@react-navigation/native";
+import { useState, useSyncExternalStore } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Row, WorkerStateKind } from "../../../../app/shared/rows";
 import type { Item } from "../../../../app/shared/thread";
 import { batchNames, batchSplit, batchWords, finished, moreWords, nameJoin, outcomeWords, stillRunning, subagentOf, teamStepVerb, UNKNOWN_WORKER } from "../../../../app/shared/workers";
 import { WorkerGlyph } from "../../../../app/ui/src/icons/worker-glyphs";
-import { lists } from "../../mac/mac";
+import { lists, openThread, thread } from "../../mac/mac";
+import { sheet } from "../../sheets/open";
+import { actOn } from "../../workers/act";
 import { color, radius, space, text } from "../../theme";
 import { Chat, PauseCircle, PlayCircle, StopCircle } from "../../../../app/ui/src/icons";
-import { Glyph, Line, Opening, RowIcon, s, Toggle, useKept } from "./parts";
+import { ErrorLine, Glyph, Line, Opening, RowIcon, s, Toggle, useKept } from "./parts";
 
 type Agent = Extract<Item, { kind: "childAgent" }>;
 type Worker = { id: string; name: string; kind: WorkerStateKind; word: string };
@@ -31,9 +34,9 @@ const Glyphs = ({ workers }: { workers: readonly Worker[] }) => (
 
 /**
  * Workers or subagents started together, one row per batch [D103]: their glyphs and "A and B started working",
- * "… finished" once all are. Opened, a row each with how it went; their tabs are the Mac's.
+ * "… finished" once all are. Opened, a row each with how it went, each opening it as the desktop's tab does.
  */
-function BatchRow({ keep, workers, endRows = false }: { keep: string; workers: readonly Worker[]; endRows?: boolean }) {
+function BatchRow({ keep, workers, endRows = false, onOpen }: { keep: string; workers: readonly Worker[]; endRows?: boolean; onOpen: (worker: Worker) => void }) {
   const [open, setOpen] = useKept(keep);
   const words = `${batchNames(workers)} ${batchWords(workers, endRows)}`;
   return (
@@ -45,10 +48,12 @@ function BatchRow({ keep, workers, endRows = false }: { keep: string; workers: r
       {open && (
         <View style={s.steps}>
           {workers.map((worker) => (
-            <Line key={worker.id}>
-              <Glyph><WorkerGlyph id={worker.id} className="size-4 shrink-0" /></Glyph>
-              <Text style={[s.row, s.shrink]} numberOfLines={1}>{worker.name} {outcomeWords(worker)}</Text>
-            </Line>
+            <Pressable key={worker.id} accessibilityRole="button" accessibilityHint="Opens it" onPress={() => onOpen(worker)}>
+              <Line>
+                <Glyph><WorkerGlyph id={worker.id} className="size-4 shrink-0" /></Glyph>
+                <Text style={[s.row, s.shrink]} numberOfLines={1}>{worker.name} {outcomeWords(worker)}</Text>
+              </Line>
+            </Pressable>
           ))}
         </View>
       )}
@@ -56,9 +61,51 @@ function BatchRow({ keep, workers, endRows = false }: { keep: string; workers: r
   );
 }
 
-/** A batch of the agent CLI's own subagents [D78, D115]. */
+/** A batch of the agent CLI's own subagents [D78, D115]: each opens in the session's Workers sheet. */
 export function SubagentRow({ items }: { items: readonly Agent[] }) {
-  return <BatchRow keep={items[0]!.id} workers={items.map(subagentOf)} />;
+  const open = (worker: Worker) => {
+    const id = thread.get()?.id;
+    if (id) sheet.set({ kind: "workers", id, agent: worker.id });
+  };
+  return <BatchRow keep={items[0]!.id} workers={items.map(subagentOf)} onOpen={open} />;
+}
+
+/** Opens a worker's own thread, pushed so back returns to this one [D60]; one gone opens nothing. */
+function useOpenWorker() {
+  const navigation = useNavigation<{ push: (screen: "thread", params: { id: string; title: string }) => void }>();
+  return (worker: Worker) => {
+    if (!lists.get().rows.some((row) => row.id === worker.id)) return;
+    openThread(worker.id);
+    navigation.push("thread", { id: worker.id, title: worker.name });
+  };
+}
+
+/** "2 workers still running · Stop them", as the desktop's StillRows: Stop them ends those still at work. */
+function StillRow({ workers }: { workers: readonly Worker[] }) {
+  const [stopping, setStopping] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
+  const stop = () => {
+    if (!owner || stopping) return;
+    setStopping(true);
+    setError(null);
+    void actOn(owner, "stop", workers.map((worker) => worker.id)).then((reply) => {
+      setStopping(false);
+      if (!reply.ok) setError(`Couldn't stop ${workers.length === 1 ? "the worker" : "the workers"}: ${String(reply.message ?? reply.error)}`);
+    });
+  };
+  return (
+    <View>
+      <Line>
+        <Glyphs workers={workers} />
+        <Text style={[s.row, s.shrink]} numberOfLines={1}>{stillRunning(workers.length)}</Text>
+        <Pressable accessibilityRole="button" disabled={stopping} onPress={stop} hitSlop={6}>
+          <Text style={[s.row, { color: stopping ? color.placeholder : color.link }]}>Stop them</Text>
+        </Pressable>
+      </Line>
+      <ErrorLine error={error} />
+    </View>
+  );
 }
 
 /** A worker's name as the desktop's WorkerName draws it, its glyph before it where the sentence has none up front. */
@@ -86,15 +133,16 @@ const STEP_ICONS = { messaged: Chat, stopped: StopCircle, paused: PauseCircle, r
 
 /**
  * The parent's rows of its workers [D3009, D3010]: a batch's start, what the lead did to them, and those Stop left
- * running. Their tabs and Stop them are the Mac's.
+ * running, with Stop them.
  */
 export function TeamRow({ item }: { item: Team }) {
   const workers = useNamed(item.workers);
-  if (item.kind === "team") return <BatchRow keep={item.id} workers={workers} endRows />;
+  const open = useOpenWorker();
+  if (item.kind === "team") return <BatchRow keep={item.id} workers={workers} endRows onOpen={open} />;
   if (item.kind === "team_still") {
     const live = workers.filter((worker) => !finished(worker));
     if (live.length === 0) return null;
-    return <Line><Glyphs workers={live} /><Text style={[s.row, s.shrink]} numberOfLines={1}>{stillRunning(live.length)}</Text></Line>;
+    return <StillRow workers={live} />;
   }
   const icon = STEP_ICONS[item.type];
   const head = (
