@@ -58,7 +58,7 @@ public class LinkModule: Module {
 
         // mode "qr" (secret: the QR's `s`), "code" (secret: the normalised code) or "device" (the saved psk). Returns
         // `check`, the 6 digits, and `stream`, or `error`: "unreachable", "refused" (a Mac answered, but not with this
-        // psk, or the relay refused it), "closed" (`close` or another `connect` came first), with `seen` when the relay
+        // psk, or the relay refused it), "removed" (a device sign-in the Mac or its relay said it doesn't know), "closed" (`close` or another `connect` came first), with `seen` when the relay
         // knows when the Mac was last online, or `paused` (until, unix s; 0 with no date) when it carries none now.
         AsyncFunction("connect") { (mode: String, mac: String, targets: [String], secret: String?) -> [String: Any] in
             let n = self.drop(mac)
@@ -244,6 +244,9 @@ public class LinkModule: Module {
                                              ticket: Derive.hex(ticket))
         } catch Channel.Failure.refused {
             return (nil, ["error": "refused"])
+        } catch Channel.Failure.removed {
+            // Pairing's refusals (an invite the relay doesn't hold) stay what they were.
+            return (nil, ["error": mode == "device" ? "removed" : "refused"])
         } catch Channel.Failure.unreachable {
             return (nil, ["error": "unreachable"])
         } catch let Channel.Failure.offline(seen) {

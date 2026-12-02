@@ -70,6 +70,9 @@ export async function hello(pk: string): Promise<"ok" | Problem> {
   const r = await linkOf(pk).ask({ op: "hello", proto: PROTO, build: Link.build });
   systems.set(pk, r.os);
   if (r.ok) {
+    // A computer that says "removed" when it doesn't know this phone: any other refusal from it is retried [phone-polish D184].
+    if (r.removed) localStorage.setItem(`removed:${pk}`, "1");
+    else localStorage.removeItem(`removed:${pk}`);
     if (r.relay) await Link.relay(pk, r.relay);
     if (r.route) await keepRoute(pk, r.route);
     void register(pk);
@@ -214,11 +217,14 @@ async function signingIn(own: Own, mac: Mac, live: () => boolean): Promise<"ok" 
   let r = await opened(own, "device", mac.pk, [...kept.addresses, ...socket(kept.relay)], null);
   const { found, denied } = await near;
   const here = found.filter((f) => f.pk === mac.pk).map((f) => `bonjour:${f.name}`);
-  if (r.stream === undefined && r.error !== "closed" && r.error !== "refused" && here.length && live()) r = await opened(own, "device", mac.pk, here, null);
+  // Removed, said, or refused by a computer too old to say it, as it always was: no other way is tried. Any other refusal may be a stale address.
+  const says = localStorage.getItem(`removed:${mac.pk}`) !== null;
+  const gone = (e?: string) => e === "removed" || (e === "refused" && !says);
+  if (r.stream === undefined && r.error !== "closed" && !gone(r.error) && here.length && live()) r = await opened(own, "device", mac.pk, here, null);
   const link = own.link!;
   if (r.paused !== undefined) return { paused: r.paused };
   if (r.seen !== undefined) return { seen: r.seen };
-  if (r.error) return r.error === "closed" ? "cancelled" : r.error === "refused" ? "notPaired" : denied ? "localNetwork" : "unreachable";
+  if (r.error) return r.error === "closed" ? "cancelled" : gone(r.error) ? "notPaired" : denied ? "localNetwork" : "unreachable";
   const u = await Link.key();
   link.send({ resume: true, u });
   let answer = await link.next();

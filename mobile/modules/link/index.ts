@@ -37,12 +37,12 @@ declare class Link extends NativeModule<{ data: (e: { b: string; n: number; mac:
     mac: string,
     targets: string[],
     secret: string | null,
-  ): Promise<{ check?: string; stream?: number; via?: Via; error?: "unreachable" | "refused" | "closed"; seen?: number; paused?: number }>;
+  ): Promise<{ check?: string; stream?: number; via?: Via; error?: "unreachable" | "refused" | "removed" | "closed"; seen?: number; paused?: number }>;
   /**
    * A candidate stream to the paired Mac `mac` over `targets`, beside its open one, which it doesn't touch; its events
    * carry its own number. `promote` makes it `mac`'s open stream; `dropProbe` ends it.
    */
-  probe(mac: string, targets: string[]): Promise<{ stream?: number; via?: Via; error?: "unreachable" | "refused" | "closed" }>;
+  probe(mac: string, targets: string[]): Promise<{ stream?: number; via?: Via; error?: "unreachable" | "refused" | "removed" | "closed" }>;
   /** Plain bytes into the candidate stream, base64. */
   probeWrite(mac: string, b64: string): void;
   /** The candidate becomes the open stream and the one it replaces closes; false with no candidate. */

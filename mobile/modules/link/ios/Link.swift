@@ -7,9 +7,12 @@ import Network
 /// inside them are the shared client's (app/shared/client.ts).
 final class Channel {
     /// `refused`: a Mac was reached but no message 2 opened (no open offer, another psk, an unknown device), or the
-    /// relay refused this phone's token or invite. `offline`: the relay has no computer; when it last had one (unix s).
+    /// relay refused this phone's token or invite. `removed`: the Mac said in plain that it doesn't know this phone, or the
+    /// relay has no such token (the Mac's own list) [phone-polish D184]. `offline`: the relay has no computer; when it last had one (unix s).
     /// `paused`: the relay carries none of this Mac's streams now, until then (unix s; 0 with no date).
-    enum Failure: Error { case unreachable, refused, closed, offline(Int), paused(Int) }
+    enum Failure: Error { case unreachable, refused, removed, closed, offline(Int), paused(Int) }
+    /// What a Mac sends in place of message 2 to a phone it doesn't know; no Noise message 2 is this short.
+    static let removed = Array(#"{"removed":1}"#.utf8)
     static let service = "_brigadier._tcp"
 
     let noise: BrigadierNoise
@@ -45,7 +48,7 @@ final class Channel {
     /// that closes the stream or answers with another psk is skipped; one that never answers in time is only unreachable.
     static func open(_ targets: [String], mac: [UInt8], psk: [UInt8], static key: Curve25519.KeyAgreement.PrivateKey,
                      payload: [UInt8], ticket: String) async throws -> Channel {
-        var reached = false
+        var reached = false, removed = false
         var seen: Int?, paused: Int?
         // A phone with no tailnet address of its own can't reach one: skipped, not waited 3 s for.
         let targets = onTailnet() ? targets : targets.filter { !isTailnet($0) }
@@ -72,7 +75,9 @@ final class Channel {
                 open = true
                 let noise = try BrigadierNoise(staticKey: key, macKey: mac, psk: psk)
                 put(conn, relayed, try noise.start(payload))
-                _ = try noise.finish(try await message(conn, relayed))
+                let answer = try await message(conn, relayed)
+                if answer == Self.removed { throw Failure.removed }
+                _ = try noise.finish(answer)
                 deadline.cancel()
                 return Channel(conn, queue, noise, mac, relayed: relayed, direct: target.hasPrefix("quic:"))
             } catch {
@@ -80,6 +85,7 @@ final class Channel {
                 conn.cancel()
                 switch error {
                 case Failure.refused: reached = true
+                case Failure.removed: removed = true
                 case let Failure.offline(at): seen = at
                 case let Failure.paused(until): paused = until
                 case Failure.unreachable: break
@@ -88,6 +94,7 @@ final class Channel {
                 }
             }
         }
+        if removed { throw Failure.removed }
         if reached { throw Failure.refused }
         throw paused.map(Failure.paused) ?? seen.map(Failure.offline) ?? Failure.unreachable
     }
@@ -195,7 +202,7 @@ final class Channel {
     private static func hello(_ conn: NWConnection, _ ticket: String) async throws {
         put(conn, true, Array(#"{"t":"hello","v":"\#(ticket)"}"#.utf8), text: true)
         let (data, meta) = try await receive(conn)
-        if meta?.opcode == .close { throw meta?.closeCode == .privateCode(4401) ? Failure.refused : Failure.unreachable }
+        if meta?.opcode == .close { throw meta?.closeCode == .privateCode(4401) ? Failure.removed : Failure.unreachable }
         let said = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         if said?["t"] as? String == "ok" { return }
         if said?["t"] as? String == "offline" { throw Failure.offline(said?["seen"] as? Int ?? 0) }
