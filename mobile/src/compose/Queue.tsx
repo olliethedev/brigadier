@@ -60,7 +60,7 @@ export function QueueCard({ items, running, paused, resuming, steer, canEdit, er
       {paused ? (
         <View style={st.line}>
           <View style={st.dot} />
-          <Text style={st.muted} numberOfLines={1}>{QUEUE_WORDS.paused}</Text>
+          <Text style={st.muted} numberOfLines={2}>{QUEUE_WORDS.paused}</Text>
           {onResume ? <Small title="Resume" icon={Play} disabled={resuming} onPress={onResume} /> : null}
         </View>
       ) : null}
