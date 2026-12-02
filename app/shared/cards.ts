@@ -49,6 +49,8 @@ export type QuestionItem = {
   recommended: number | null;
   /** Several marked and sent together, their labels joined with ", ". */
   multiSelect: boolean;
+  /** A held card's field, open from the start with this hint; the words typed are the answer. */
+  field?: string;
 };
 
 export type PendingQuestion = {

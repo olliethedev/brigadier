@@ -4,10 +4,10 @@
 use super::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// The card's counts: "1 variant", "2 variants", "3 variants".
+/// The card's counts: "1 variant", "2 variants", "3 variants"; shown largest first [mockup-rebuild D75].
 const COUNTS: [&str; 3] = ["1 variant", "2 variants", "3 variants"];
 
-/// Opens a field for the user's own words, which go to the lead to start the mockup from.
+/// An older card's row that opened the field; the words typed are the answer, never this.
 const OTHER: &str = "Other…";
 
 pub(super) const REUSE: &str = "Reuse the other build";
@@ -67,8 +67,8 @@ fn wait_key(me: &str, id: &str) -> String {
     format!("{me}/{id}")
 }
 
-/// The card, "Want a mockup first?" 1 variant · 2 variants · 3 variants · Other… · Skip, build it
-/// [mockup-rebuild D16 flow 2], with Reuse when another session drew it [D2055], and the wait for its pick; what the pick did comes back. The record is born here, so the card
+/// The card, "Want a mockup first?" 3 variants · 2 variants · 1 variant and a field open from the
+/// start, for a count, a skip or a direction [mockup-rebuild D75], with Reuse when another session drew it [D2055], and the wait for its pick; what the pick did comes back. The record is born here, so the card
 /// still starts the mockup after the wait or a restart.
 pub(super) fn offer(
     data: &Path,
@@ -80,17 +80,16 @@ pub(super) fn offer(
 ) -> Value {
     let id = new_id(&core::session_dir(data, me));
     let card = format!("{OFFER}{id}");
-    let mut options: Vec<Value> = COUNTS.iter().map(|c| json!({"label": c})).collect();
-    // `field`: picked, it opens a field with this hint, and the words typed are the answer.
-    options.push(json!({"label": OTHER, "field": "5 variants, or 2, one like Linear's"}));
-    options.push(json!({"label": SKIP, "description": "No mockup. The change goes straight in."}));
+    let mut options: Vec<Value> = COUNTS.iter().rev().map(|c| json!({"label": c})).collect();
     if let Some(r) = &reuse {
         let title = state(data, &r.worker).map_or(String::new(), |m| m.title);
         options.push(json!({"label": REUSE,
             "description": format!("Opens {}'s mockup, from your other session", if title.is_empty() { "its" } else { &title })}));
     }
-    let item = json!({"text": what, "options": options, "recommended": null, "multiSelect": false});
-    // `held`: its card offers only these answers, no words of the user's and no Skip of its own.
+    // `field`: the field is open from the start with this hint, and the words typed are the answer.
+    let item = json!({"text": what, "options": options, "recommended": null, "multiSelect": false,
+        "field": "Or say how many, or skip it and just build"});
+    // `held`: its card offers only these answers and the field, no Skip of its own.
     let request =
         json!({"id": card, "title": "Want a mockup first?", "items": [item], "held": true});
     let mut m = Mockup {
@@ -149,7 +148,7 @@ pub(crate) fn answered(data: &Path, id: &str, request: &str, choice: &str) -> io
     };
     let reuse = m.reuse.clone().filter(|_| choice == REUSE);
     let count = COUNTS.iter().position(|c| *c == choice).map(|i| i + 1);
-    // Other…'s words: anything typed, never Other… itself or a Reuse that isn't offered.
+    // The field's words: anything typed, never an older card's Other… itself or a Reuse that isn't offered.
     let words = (count.is_none() && reuse.is_none() && ![SKIP, OTHER, REUSE].contains(&choice))
         .then(|| choice.trim())
         .filter(|w| !w.is_empty());
@@ -167,7 +166,7 @@ pub(crate) fn answered(data: &Path, id: &str, request: &str, choice: &str) -> io
             // The lead starts it from the words, with the count they name: the offer was only theirs.
             let _ = fs::remove_file(record::path(&dir, &m.id));
             format!(
-                "The user answered \"Want a mockup first?\" with their own words: \"{words}\". Start the mockup from them now: `brigadier mockup \"<the change, with what else they asked for>\" --title \"{}\" --count <the number of variants they name, at most 6>`. If they want no mockup after all, build the change.",
+                "The user answered \"Want a mockup first?\" with their own words: \"{words}\". If they want no mockup, build the change now. Otherwise start the mockup from them now: `brigadier mockup \"<the change, with what else they asked for>\" --title \"{}\" --count <the number of variants they name, at most 6, else 3>`.",
                 m.title
             )
         }

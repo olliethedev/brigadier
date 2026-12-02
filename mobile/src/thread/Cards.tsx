@@ -241,7 +241,7 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
   const key = `${session}\n${question.id}`;
   const [state, setState] = useState<Kept>(() => kept.get(key) ?? FRESH);
   const [chosen, setChosen] = useState<number | null>(null);
-  const [other, setOther] = useState<string | null>(null);
+  const [picked, setOther] = useState<string | null>(null);
   // A pick's dot, before it answers: while it waits, nothing else answers or moves the card.
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef<(given: string) => void>(() => {});
@@ -254,6 +254,7 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
   const at = Math.min(state.at, items.length - 1);
   const item = items[at];
   if (!item) return null;
+  const other = picked ?? item.field ?? null;
   const go = (answers: (string | null | undefined)[]) => {
     if (timer.current) return;
     // Kept until the Mac takes it: a refused round comes back as it was sent.
@@ -333,7 +334,7 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
         })}
         {session && (!question.held || other) && (
           <FreeText marker={pickable}>
-            <TextInput style={st.field} value={state.typed} onChangeText={(t) => keep({ ...state, typed: t })} placeholder={other ?? (pickable ? QUESTION_WORDS.differently : QUESTION_WORDS.typeHere)} placeholderTextColor={color.placeholder} multiline autoFocus={other !== null} accessibilityLabel={QUESTION_WORDS.answer} />
+            <TextInput style={st.field} value={state.typed} onChangeText={(t) => keep({ ...state, typed: t })} placeholder={other ?? (pickable ? QUESTION_WORDS.differently : QUESTION_WORDS.typeHere)} placeholderTextColor={color.placeholder} multiline autoFocus={picked !== null} accessibilityLabel={QUESTION_WORDS.answer} />
             <Action
               title={!ready && !question.held ? QUESTION_WORDS.skip : last ? QUESTION_WORDS.submit : QUESTION_WORDS.next}
               primary={ready}

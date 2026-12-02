@@ -260,7 +260,8 @@ function QuestionPage({
   const [marked, setMarked] = useState<readonly number[]>(keptMarks ?? []);
   const [typed, setTyped] = useState(initial);
   // An answer with a `field` (a held card's Other…) picked: its field shows, and the words typed are the answer.
-  const [other, setOther] = useState<string | null>(null);
+  const [picked, setOther] = useState<string | null>(null);
+  const other = picked ?? item.field ?? null;
   const card = useRef<HTMLElement>(null);
   const field = useRef<ComposerFieldHandle>(null);
   const files = useComposerFiles({ ...filed, field, main: false });
@@ -277,8 +278,8 @@ function QuestionPage({
   }, [pickable]);
   useEffect(() => () => clearTimeout(timer.current), []);
   useEffect(() => {
-    if (other) field.current?.focus();
-  }, [other]);
+    if (picked) field.current?.focus();
+  }, [picked]);
 
   const idle = !busy && chosen === null;
   const commit = (index: number) => {
