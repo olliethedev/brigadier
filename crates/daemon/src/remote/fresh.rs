@@ -31,7 +31,7 @@ const HELD: usize = 16;
 
 /// What a command's signature must name, decided from the daemon's own record (§4.2).
 pub(super) struct Need {
-    pub(super) power: Option<&'static str>,
+    pub(super) powers: Vec<&'static str>,
     pub(super) session: String,
     pub(super) request: String,
     pub(super) action: String,
@@ -48,7 +48,7 @@ type Fail = &'static str;
 
 fn need(power: Option<&'static str>, args: &[String], request: &str, action: &str) -> Need {
     Need {
-        power,
+        powers: power.into_iter().collect(),
         session: args[1].clone(),
         request: request.into(),
         action: action.into(),
@@ -63,7 +63,15 @@ pub(super) fn signed(args: &[String]) -> Option<Need> {
 
 /// A power's command: the command itself, signed, and its switch on.
 pub(super) fn power(p: &'static str, args: &[String]) -> Option<Need> {
-    Some(need(Some(p), args, "", &args[0]))
+    powers(vec![p], args)
+}
+
+/// A command using several powers, a start's (none: only signed): each switch on.
+pub(super) fn powers(ps: Vec<&'static str>, args: &[String]) -> Option<Need> {
+    Some(Need {
+        powers: ps,
+        ..need(None, args, "", &args[0])
+    })
 }
 
 /// `answer`, `level` and `overnight` (§4.1). Returns what a signature must name, if one is needed.
@@ -172,7 +180,7 @@ pub(super) fn verify(
         return Err(NEEDS);
     }
     let device = devices::find(data, &stream.device).ok_or(NEEDS)?;
-    if need.power.is_some_and(|p| !powers::on(&device, p)) {
+    if need.powers.iter().any(|p| !powers::on(&device, p)) {
         return Err(OFF);
     }
     let mut msg = b"brigadier/act/v1".to_vec();
@@ -191,7 +199,7 @@ pub(super) fn verify(
         .map_err(|_| NEEDS)?
         .verify(&msg, &sig)
         .map_err(|_| NEEDS)?;
-    if let Some(p) = need.power {
+    for p in &need.powers {
         powers::log(data, &stream.device, p, &need.argv);
     }
     Ok(())

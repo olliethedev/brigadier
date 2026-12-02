@@ -369,10 +369,7 @@ fn run(
                     json_of(f.get("--draft").ok_or(REFUSED)?)?;
                     f.get("--draft-rev").map(number).transpose()?;
                     // Signed as the start itself is: a folder's, a path's, under power (e).
-                    *need = signed.and_then(|kept| match kept.power {
-                        Some(power) => fresh::power(power, &args),
-                        None => fresh::signed(&args),
-                    });
+                    *need = signed.and_then(|kept| fresh::powers(kept.powers, &args));
                 }
                 Some(words) => {
                     json_of(words)

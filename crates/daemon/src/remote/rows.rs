@@ -209,13 +209,25 @@ pub(super) fn row(
             let f = Flags::parse(rest(2), &START)?;
             // Or a chat with no project in a Mac folder (D388): power (e), the folder as resolved,
             // looked at only once the power is known on; or in a folder of its own [D26].
+            // `--local`: the project's checkout, or with `--cwd` one of its own worktrees [D50].
+            let local = f.has("--local");
+            if local && f.has("--base") {
+                return Err(REFUSED);
+            }
             let folder = match (f.get("--project"), f.get("--cwd"), f.has("--scratch")) {
                 (Some(p), None, false) => cx.project(p).map(|_| false)?,
-                (None, Some(c), false) if !f.has("--base") => {
+                (Some(p), Some(c), false) if local => {
+                    let repo = branches(cx, p)?;
+                    let listed = repo["worktrees"].as_array();
+                    (listed.is_some_and(|l| l.iter().any(|w| w["path"] == c)))
+                        .then_some(false)
+                        .ok_or(REFUSED)?
+                }
+                (None, Some(c), false) if !f.has("--base") && !local => {
                     outside(cx, c, None)?;
                     Path::new(c).is_dir().then_some(true).ok_or(REFUSED)?
                 }
-                (None, None, true) if !f.has("--base") => false,
+                (None, None, true) if !f.has("--base") && !local => false,
                 _ => return Err(REFUSED),
             };
             plain(f.get("--cid").ok_or(REFUSED)?)?;
@@ -238,10 +250,15 @@ pub(super) fn row(
                 }
             }
             let parts = f.get("--parts").map(|p| parts(cx, None, p)).transpose()?;
-            *need = match folder || parts == Some(true) {
-                true => fresh::power("paths", args),
-                false => fresh::signed(args),
-            };
+            // Each power the start uses, as the same change on a session needs it [D50].
+            let level = f.get("--level").map(|l| match l {
+                "ask" | "auto" | "full" => Ok("level"),
+                _ => Err(REFUSED),
+            });
+            let paths = (folder || parts == Some(true)).then_some("paths");
+            let night = f.has("--overnight").then_some("overnight");
+            let used = [paths, level.transpose()?, night].into_iter().flatten();
+            *need = fresh::powers(used.collect(), args);
             *slot = true;
         }
         // Send as a new session; the replay form only on the user's tap. No slot: no files.
@@ -460,7 +477,7 @@ const ATTACH: [(&str, bool); 4] = [
     ("--data", true),
     ("--path", true),
 ];
-const START: [(&str, bool); 13] = [
+const START: [(&str, bool); 16] = [
     ("--project", true),
     ("--scratch", false),
     ("--cwd", true),
@@ -474,6 +491,9 @@ const START: [(&str, bool); 13] = [
     ("--base", true),
     ("--draft", true),
     ("--draft-rev", true),
+    ("--local", false),
+    ("--level", true),
+    ("--overnight", false),
 ];
 const SIDE: [(&str, bool); 4] = [
     ("--text", true),
