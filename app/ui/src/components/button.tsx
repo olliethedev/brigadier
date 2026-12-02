@@ -32,6 +32,7 @@ const SIZES = {
   "icon-md": "rounded-icon-button size-control-sm svg:size-icon-md motion-safe:active:scale-press",
   // A floating canvas's round icon buttons, the Mockup tab's ✕ [mockup-rebuild D94].
   "icon-round": "rounded-capsule size-control-xs svg:size-icon-sm motion-safe:active:scale-press",
+  "icon-round-xs": "rounded-capsule size-5 svg:size-icon-xs motion-safe:active:scale-press",
   // An answer's actions (copy, …): a little roomier than icon-sm, the same glyph.
   "icon-answer": "rounded-control size-6.5 svg:size-icon-sm motion-safe:active:scale-press",
   // A code card's header actions, 36 square [D92].

@@ -70,7 +70,7 @@ export type CardRules = {
 function CloseButton({ v, className, onClick, small = false }: { v: Variant; className: string; onClick: () => void; small?: boolean }) {
   const words = drawn(v) || v.state === "failed" ? `Dismiss ${v.letter}…` : `Stop drawing ${v.letter}…`;
   return (
-    <TooltipIconButton tooltip={words} size={small ? "icon-xs" : "icon-round"} variant="secondary" onClick={onClick} className={cx("absolute rounded-capsule opacity-0 group-hover:opacity-100 focus-visible:opacity-100", className)}>
+    <TooltipIconButton tooltip={words} size={small ? "icon-round-xs" : "icon-round"} variant="secondary" onClick={onClick} className={cx("absolute opacity-0 group-hover:opacity-100 focus-visible:opacity-100", className)}>
       <X />
     </TooltipIconButton>
   );
