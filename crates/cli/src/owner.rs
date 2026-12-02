@@ -108,10 +108,25 @@ pub fn call(data: &Path, id: &str, req: Value) -> io::Result<Value> {
         Some("spawn") => 20,
         _ => 3,
     };
-    let mut conn = wire::connect(
-        &session_dir(data, id).join("s"),
-        Duration::from_secs(timeout),
-    )?;
+    let dir = session_dir(data, id);
+    let timeout = Duration::from_secs(timeout);
+    let deadline = Instant::now() + timeout;
+    let mut conn = loop {
+        match wire::connect(&dir.join("s"), timeout) {
+            Ok(conn) => break conn,
+            // An idle host keeps its lock through an upgrade, but replaces its listening socket.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
+                ) && Instant::now() < deadline
+                    && lock_held(&dir.join("owner.lock")) =>
+            {
+                thread::sleep(Duration::from_millis(20));
+            }
+            Err(e) => return Err(e),
+        }
+    };
     conn.call(&req)
 }
 
