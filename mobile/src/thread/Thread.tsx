@@ -16,13 +16,15 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { Screens } from "../mac/MacScreens";
 import { useReduceTransparency } from "../sheets/Sheet";
 import { Sheets } from "../sheets/Sheets";
+import type { Paired } from "../mac/Drawer";
+import type { Mac } from "../../modules/link";
 import { color, space, text } from "../theme";
 import { type Line, lineMaker, withSetup, workKey } from "../../../app/shared/lines";
 import { FindBar, findGoTo, finding } from "./Find";
 import { DrawBoundary, Row } from "./Row";
 
 /** The open session's thread, read only: its rows as the desktop draws them; what waits on you is in the composer's place [D104]. */
-export function Thread({ navigation, route }: NativeStackScreenProps<Screens, "thread">) {
+export function Thread({ navigation, route, paired, onConnect }: NativeStackScreenProps<Screens, "thread"> & { paired: Paired; onConnect: (mac: Mac) => void }) {
   const { id, mac } = route.params;
   // The computer follows one thread: a page come back to (from a session it opened) asks for its own again [D60].
   useEffect(() => navigation.addListener("focus", () => openThread(id, mac ?? macNow())), [id]);
@@ -55,7 +57,10 @@ export function Thread({ navigation, route }: NativeStackScreenProps<Screens, "t
   const status = open?.status ?? "loading";
   const session = open?.session ?? null;
   const problem = status === "missing" ? `This session is no longer on your computer.` : status === "error" ? "Couldn't open this session." : status === "loading" && session ? CONNECTION_WORDS.connecting : null;
-  const again = status === "error" ? <DialogButton title="Try again" variant="soft" onPress={() => openThread(id, mac ?? macNow())} /> : null;
+  // A lost link that doesn't sign in again by itself gets its Try again here too, as the list's and the drawer's.
+  const pk = mac ?? macNow();
+  const down = status === "loading" && !["connecting", "connected"].includes(paired.status[pk] as string) ? paired.macs.find((each) => each.pk === pk) : undefined;
+  const again = status === "error" ? <DialogButton title="Try again" variant="soft" onPress={() => openThread(id, pk)} /> : down ? <DialogButton title="Try again" variant="soft" onPress={() => onConnect(down)} /> : null;
   // Still opening, the composer and the ⋯ sheets are there already: what's typed waits for the computer [D98].
   return (
     <View style={styles.fill}>
