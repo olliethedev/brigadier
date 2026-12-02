@@ -196,7 +196,7 @@ const SHEETS = [
   ["Plan", "Tasks", "plan"],
   ["Pull requests", "PullRequestOpen", "prs"],
   ["Sources", "Link", "sources"],
-  ["Workers", "", "workers"],
+  ["Workers", "Team", "workers"],
 ] as const;
 
 /**
