@@ -249,8 +249,9 @@ export function Composer({ id }: { id: string }) {
       act({ kind: "add", qid: pulled.qid, text: pulled.text, slot: pulled.slot }, ["restore"]);
     }
   };
-  // The caret moved to the end of what putAt put in, held till the field reports it there.
+  // The caret moved to the end of what putAt put in, held till the field reports it there or 300 ms pass: one already there never reports [D175].
   const [placed, setPlaced] = useState<number>();
+  useEffect(() => { if (placed === undefined) return; const done = setTimeout(() => setPlaced(undefined), 300); return () => clearTimeout(done); }, [placed]);
   // The `/` or `@` the caret is just after, at a word's start, and what's typed after it.
   const lookAt = (at: number) => {
     // A command's field shows it without its `!`, and has no menus.

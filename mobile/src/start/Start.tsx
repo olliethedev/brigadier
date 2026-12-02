@@ -132,8 +132,9 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   const words$ = useRef(words);
   // Where the caret last was, so dictated words go in there, as the session composer's [D163].
   const caret = useRef(words.length);
-  // The caret moved to the end of dictated words, held till the field reports it there.
+  // The caret moved to the end of dictated words, held till the field reports it there or 300 ms pass: one already there never reports [D175].
   const [placed, setPlaced] = useState<number>();
+  useEffect(() => { if (placed === undefined) return; const done = setTimeout(() => setPlaced(undefined), 300); return () => clearTimeout(done); }, [placed]);
   // What the field holds beyond its words, kept through edits and sent with it (`--parts`): a draft's files and its
   // pasted or image chips. A mention reads as its words: the phone's start takes none of a file's.
   const [files, setFiles] = useState(() => filesOf(drafts.draftOf(key)));
