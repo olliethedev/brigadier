@@ -21,7 +21,7 @@ import type { Go } from "./Settings";
 
 const W = PROJECT_WORDS;
 const ICONS = [
-  { value: "", label: "Folder's logo or initials" },
+  { value: "", label: "Logo or initials" },
   ...PROJECT_ICONS.colours.map((label, at) => ({ value: `tag:${at}`, label })),
   ...PROJECT_ICONS.emoji.map((emoji) => ({ value: `emoji:${emoji}`, label: emoji })),
 ];
@@ -116,7 +116,7 @@ export function Project({ id }: { id: string }) {
         </Row>
         <TextSetting label={W.branchPrefix.label} line={W.branchPrefix.line} value={project.branch_prefix ?? inherited} error={failed.branch_prefix} onSave={(prefix) => set("branch_prefix", W.branchPrefix.label, "--branch-prefix", prefix, prefix || W.branchPrefix.none)} />
         <Row label={W.browserProfile.label} line={W.browserProfile.line} error={failed.browser_profile}>
-          <Choice label={W.browserProfile.label} value={project.browser_profile ?? ""} options={[{ value: "", label: "Default" }, ...profiles.map((p) => ({ value: p.id, label: p.name }))]} onChange={(v) => set("browser_profile", W.browserProfile.label, "--browser-profile", v, profiles.find((p) => p.id === v)?.name ?? "Default")} />
+          <Choice label={W.browserProfile.label} value={profiles.some((p) => p.id === project.browser_profile) ? project.browser_profile! : ""} options={[{ value: "", label: "Default" }, ...profiles.map((p) => ({ value: p.id, label: p.name }))]} onChange={(v) => set("browser_profile", W.browserProfile.label, "--browser-profile", v, profiles.find((p) => p.id === v)?.name ?? "Default")} />
         </Row>
         {github?.github || account ? (
           <Row label={W.github.label} line={line} error={failed.github_account}>

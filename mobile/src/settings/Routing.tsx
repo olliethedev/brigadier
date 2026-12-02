@@ -5,6 +5,7 @@
 import { cloneElement, type ComponentType, type ReactElement, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Button as UIButton, Divider, Host, Menu, Section as UISection, Toggle as UIToggle } from "@expo/ui/swift-ui";
+import { tint } from "@expo/ui/swift-ui/modifiers";
 import { useNavigation } from "@react-navigation/native";
 import { FIXED_JOBS, IMAGES_JOB, type Job, REVIEW_JOB, ROUTING_ROWS, type Routing as Table, type Rule, routingArgs, ruleTitle } from "../../../app/shared/routing";
 import { asGroups, type ModelGroup } from "../../../app/shared/session/model";
@@ -111,7 +112,7 @@ export function Routing({ go }: { go: (at: { page: "job"; name: string }) => voi
   const removeRule = (rule: Rule) => save("rules", (now) => ({ rules: now.rules.filter((each) => JSON.stringify(each) !== JSON.stringify(rule)) }));
   return (
     <Page title="Routing" line={LINE}>
-      <Section title={ROUTING_ROWS.jobs.label} aside={ROUTING_ROWS.jobs.description}>
+      <Section title={ROUTING_ROWS.jobs.label}>
         {table.jobs.map((job) => (
           <Pressable key={job.name} accessibilityRole="button" accessibilityLabel={job.name} onPress={() => go({ page: "job", name: job.name })} style={({ pressed }) => pressed && st.pressed}>
             <Row label={job.name} line={table.now?.[job.name]?.runs ?? (job.entries.map((entry) => named(entry.agent, entry.model)).join(" → ") || "No models yet")} icon={jobIcon(job.name)}>
@@ -241,13 +242,13 @@ export function RoutingJob({ name }: { name: string }) {
                 key={keyOf(entry)}
                 editing={editing}
                 label={named(entry.agent, entry.model)}
-                line={[entry.effort ? `${effortLabel(entry.effort)} effort` : "Default effort", state?.text].filter(Boolean).join(" · ")}
+                line={state?.text ?? undefined}
                 lead={<Text style={css.place}>{at + 1}</Text>}
                 dim={state?.off}
                 onRemove={() => setEntries(job.entries.filter((other) => other !== entry))}
                 end={
                   <Host matchContents>
-                    <Menu label={entry.effort ? effortLabel(entry.effort) : "Default"}>
+                    <Menu label={entry.effort ? effortLabel(entry.effort) : "Default"} modifiers={[tint(color.mutedForeground)]}>
                       <UISection title="Effort">
                         {[null, ...(model?.efforts ?? [])].map((effort) => <UIToggle key={effort ?? ""} label={effort ? effortLabel(effort) : "Default"} isOn={entry.effort === effort} onIsOnChange={() => swap({ ...entry, effort })} />)}
                       </UISection>

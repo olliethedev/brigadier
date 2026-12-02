@@ -14,7 +14,7 @@ import { Input, Segmented } from "../kit";
 import { ask } from "../link";
 import { lists } from "../mac/mac";
 import { refusal } from "../powers/powers";
-import { Chevron, Choice, Page, Row, Section, SheetBar, st } from "../settings/parts";
+import { Chevron, Choice, Page, Pushed, Row, Section, SheetBar, st } from "../settings/parts";
 import { color } from "../theme";
 import { ProjectBadge } from "./rows";
 
@@ -93,7 +93,7 @@ export function Folders({ onClose, onPick, onStart, files = false, title = "Add 
     const made = projects.find((each) => each.id === done.id);
     return (
       <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-        <View style={st.page}>
+        <Pushed.Provider value={false}><View style={st.page}>
           <SheetBar title={title} onClose={onClose} />
           <Page title={title}>
             <Section aside="It's in your sidebar now, on your computer and here.">
@@ -103,7 +103,7 @@ export function Folders({ onClose, onPick, onStart, files = false, title = "Add 
             <DialogButton size="lg" variant="secondary" title="Add another" onPress={() => (setDone(null), setRepo(""), setNamed(null))} />
             <DialogButton size="lg" variant="ghost" title="Done" onPress={onClose} />
           </Page>
-        </View>
+        </View></Pushed.Provider>
       </Modal>
     );
   }
@@ -116,7 +116,8 @@ export function Folders({ onClose, onPick, onStart, files = false, title = "Add 
   const current = here && projectAt(here.path);
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <View style={st.page}>
+      {/* A sheet over Settings: its page starts under its own bar, not a pushed one. */}
+      <Pushed.Provider value={false}><View style={st.page}>
         <SheetBar title={title} onBack={ok?.up ? () => setPath(ok.up!) : undefined} onClose={onClose} />
         <Page title={title} line={read === null ? "Reading…" : undefined}>
           {onPick ? null : <Segmented label="Add project from" value={mode} options={[{ value: "folder", label: "A folder" }, { value: "clone", label: "Clone a repository" }]} onChange={(next) => (setMode(next), setFailed(null))} />}
@@ -176,7 +177,7 @@ export function Folders({ onClose, onPick, onStart, files = false, title = "Add 
             </Section>
           ) : null}
         </Page>
-      </View>
+      </View></Pushed.Provider>
     </Modal>
   );
 }
