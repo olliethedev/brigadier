@@ -17,24 +17,8 @@ export function prPageOf(hash: string): string | null {
 
 export const prPageHash = (ref = "") => (ref ? `${PREFIX}/${encodeURIComponent(ref)}` : PREFIX);
 
-/** A PR as the page's rows show it: `host @ search`'s row. */
-export type PrRow = {
-  ref: string;
-  number: number;
-  title: string;
-  url: string;
-  state: "open" | "closed" | "merged";
-  draft?: boolean;
-  author?: string | null;
-  createdAtMs?: number | null;
-  updatedAtMs?: number | null;
-  head?: string | null;
-  base?: string | null;
-  additions?: number | null;
-  deletions?: number | null;
-  /** The head commit's checks, as GitHub rolls them up: "success", "failure", "error", "pending", "expected". */
-  checks?: string | null;
-};
+import type { PrRow } from "../../../shared/pull-requests";
+export type { PrRow } from "../../../shared/pull-requests";
 
 /** `owner/name #n` from a ref. */
 export function prName(ref: string): string {

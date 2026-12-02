@@ -28,7 +28,7 @@ export type SourceState = {
   sinceBase: SourceFile[];
 };
 
-export type Branch = { name: string; remote: boolean; atMs: number; author: string; subject: string };
+export type { Branch } from "../../../shared/git";
 
 export type { Job, KeptPrs, Pr } from "../../../shared/rows";
 import type { Pr } from "../../../shared/rows";

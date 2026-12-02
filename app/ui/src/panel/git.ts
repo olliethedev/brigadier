@@ -31,11 +31,8 @@ type Counts = Map<string, { insertions: number; deletions: number }>;
 /** The base against its own upstream, from Rust [D1187, D1193]: `behind` null where it can't count; `fetchedAtMs` null when unknown. */
 export type { Freshness };
 
-/**
- * What the checkout really is, from Rust (2.37) [D1187]: its folder gone (and whether Restore can bring it back), a
- * detached HEAD's short id, the branch it's on against the one the session's record holds, and the base's freshness.
- */
-export type Truth = { missing: boolean; freed?: boolean; restorable: boolean; branch: string | null; head: string | null; detached: string | null; recordedBranch: string | null; mismatch: boolean; recordedExists: boolean; base: Freshness | null };
+import type { Truth } from "../../../shared/git";
+export type { Truth } from "../../../shared/git";
 
 /** Whose checkout, as Rust's commands name it: a session's, or a project's folder. */
 export type Target = { session: string } | { project: string };
