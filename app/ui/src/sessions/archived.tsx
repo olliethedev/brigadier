@@ -12,7 +12,7 @@ import { ask } from "../daemon";
 import { Archive, Trash, Unarchive } from "../icons";
 import { errorText, run, store } from "../onboarding/api";
 import type { Project } from "../sidebar/words";
-import { ARCHIVING, deleteAsk, deleteFailed } from "../../../shared/session/actions";
+import { ARCHIVING, RESTORE_WAITS, deleteAsk, deleteFailed } from "../../../shared/session/actions";
 import { SIDEBAR_WORDS } from "../../../shared/words";
 import { restore } from "../sidebar/actions";
 import { ArchivedActions } from "../sidebar/flyout";
@@ -178,7 +178,7 @@ export function ArchivedPage({ row }: { row: SessionRow }) {
         variant="centered"
         icon={Archive}
         title="This conversation is archived"
-        detail={pending ? "Restoring it and its worktree…" : row.lifecycle?.op === "archive" ? ARCHIVING : "Restore it to read it and go on."}
+        detail={pending ? (row.lifecycle?.op === "archive" ? RESTORE_WAITS : "Restoring it and its worktree…") : row.lifecycle?.op === "archive" ? ARCHIVING : "Restore it to read it and go on."}
       />
       <Button
         size="sm"

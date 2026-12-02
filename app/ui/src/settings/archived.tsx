@@ -12,7 +12,7 @@ import { showToast } from "../components/toast";
 import { ask, useDaemon } from "../daemon";
 import { Branch, Chats, Folder, Trash, Unarchive } from "../icons";
 import { errorText, run } from "../onboarding/api";
-import { ARCHIVING } from "../../../shared/session/actions";
+import { ARCHIVING, RESTORE_WAITS } from "../../../shared/session/actions";
 import { useArchiveSplit } from "../sessions/archive";
 import { DeleteForm } from "../sessions/archived";
 import { type ArchivedFilter, KindMenu, MoreMenu, ProjectMenu, SearchField } from "./archived-toolbar";
@@ -276,7 +276,7 @@ function ArchivedRowItem({
             >
               {titleOf(row)}
             </button>
-            <span className="text-xs text-quiet-foreground">{pending ? "Restoring it and its worktree…" : archiving ? ARCHIVING : dateTime.format(row.updated)}</span>
+            <span className="text-xs text-quiet-foreground">{pending ? (archiving ? RESTORE_WAITS : "Restoring it and its worktree…") : archiving ? ARCHIVING : dateTime.format(row.updated)}</span>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
