@@ -51,7 +51,8 @@ export const PageTitle = createContext<(title: string) => void>(() => {});
 /** A page pushed under the stack's own bar (Settings), not in a sheet under `SheetBar` [phone-polish D44]. */
 export const Pushed = createContext(false);
 
-export function Page({ title, line, actions, children }: { title: string; line?: string; actions?: ReactNode; children: ReactNode }) {
+/** `scroll` false holds the page still, as while a row is dragged. */
+export function Page({ title, line, actions, scroll = true, children }: { title: string; line?: string; actions?: ReactNode; scroll?: boolean; children: ReactNode }) {
   const top = useSafeAreaInsets().top;
   const setTitle = useContext(PageTitle);
   const pushed = useContext(Pushed);
@@ -59,7 +60,7 @@ export function Page({ title, line, actions, children }: { title: string; line?:
   // Rows scroll on under the floating bar, which they start just under, with no band and no fade [D52 D77 D91]. The
   // ScrollView is the screen's first native view, so react-native-screens finds it to hide iOS's edge effect [D91].
   return (
-    <ScrollView style={st.page} contentInsetAdjustmentBehavior="never" contentContainerStyle={[st.column, pushed && { paddingTop: top + 52 }]} keyboardShouldPersistTaps="handled">
+    <ScrollView style={st.page} scrollEnabled={scroll} contentInsetAdjustmentBehavior="never" contentContainerStyle={[st.column, pushed && { paddingTop: top + 52 }]} keyboardShouldPersistTaps="handled">
       {line || actions ? (
         <View style={st.header}>
           <Text style={st.pageLine}>{line}</Text>
