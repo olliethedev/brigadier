@@ -1,7 +1,8 @@
 // The base behind its upstream, as the desktop's card (panel/card.tsx) [D6, D10]: "main is 3 behind origin/main" with
 // Update, "Updating main…" while it runs, then why it didn't rebase, with Ask the agent; Rust's refusal with Try again.
+import { Spinning } from "../Loader";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Text } from "react-native";
+import { Text } from "react-native";
 import { Warning } from "../../../app/ui/src/icons";
 import { askAgentText, askAgentWords, behindLine, type Freshness, UNREBASED, type Unrebased } from "../../../app/shared/update";
 import { DialogButton } from "../Button";
@@ -43,7 +44,7 @@ export function Update({ id, onAsked, onUpdated }: { id: string; onAsked: () => 
   return (
     <Card>
       {fresh?.behind && fresh.upstream ? (
-        <Line icon={updating ? <ActivityIndicator size="small" color={color.mutedForeground} /> : null} end={updating ? null : link("Update", update)}>
+        <Line icon={updating ? <Spinning size="small" /> : null} end={updating ? null : link("Update", update)}>
           <Text style={st.muted} numberOfLines={1}>{behindLine(fresh, updating)}</Text>
         </Line>
       ) : null}

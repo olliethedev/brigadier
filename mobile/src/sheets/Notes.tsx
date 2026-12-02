@@ -1,4 +1,5 @@
 // Project notes, Markdown edits kept on their revision, starters and earlier note chats.
+import { Skeleton } from "../Loader";
 import { File } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
@@ -105,6 +106,7 @@ function NoteList({ id, onOpen }: { id: string; onOpen: (note: string) => void }
         </Pressable>
       </View>
       {failed ? <ErrorState summary={failed} onRetry={() => setVersion((n) => n + 1)} /> : null}
+      {!notes && !failed ? <Skeleton words="Reading notes…" /> : null}
       {notes && !notes.length && !failed ? <Text style={group.empty}>{query ? NOTE_WORDS.noMatch : NOTE_WORDS.none}</Text> : null}
       {notes?.length ? <Card>{notes.map((row) => {
         const { emoji } = splitHead(row.head);
@@ -165,7 +167,7 @@ function NotePage({ id, note, onBack, onChat }: { id: string; note: string; onBa
     });
     return () => void (live = false);
   }, [id, note]);
-  if (!read) return <Text style={sheet.muted}>Reading…</Text>;
+  if (!read) return <Skeleton words="Reading note…" />;
   if ("error" in read) return <Text accessibilityRole="alert" style={sheet.error}>{read.error}</Text>;
   const { emoji, title } = splitHead(read.head);
   const name = read.title || UNTITLED_NOTE;

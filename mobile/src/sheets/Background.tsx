@@ -1,6 +1,7 @@
 // What a session runs in the background, as the desktop's card section and its history (panel/background.tsx,
 // background-history.tsx) [D105, D200]: what its turns left running, each with its ports, how long it has run and Stop;
 // its `!` commands still running, with their output; then everything that ran, on the history's timeline.
+import { Skeleton } from "../Loader";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { type Job, jobName, jobPorts, startedAt } from "../../../app/shared/rows";
@@ -77,7 +78,7 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
       )}
       <ErrorLine error={error} />
       <Text style={group.heading}>Everything that ran this session{history ? ` · ${history.length}` : ""}</Text>
-      {!history && !error && <Text style={st.muted}>Loading background history…</Text>}
+      {!history && !error && <Skeleton words="Loading background history…" />}
       {history?.length === 0 && <Text style={st.muted}>Background commands will appear here once one runs.</Text>}
       {history && history.length > 0 && (
         <Card><View style={styles.timeline}>

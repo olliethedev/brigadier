@@ -1,6 +1,7 @@
 // This computer browser, shared by Add project, Clone, project paths and skill folders. As Add project it is the
 // desktop's (projects/add-project.tsx, onboarding/sources.tsx): a folder added as it is, or a repository cloned into one,
 // each with the commands the desktop runs; then on to a chat in it, or another.
+import { Skeleton, Spinning } from "../Loader";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Modal, Pressable, View } from "react-native";
 import type { Frame } from "../../../app/shared/client";
@@ -122,7 +123,8 @@ export function Folders({ onClose, onPick, onStart, files = false, title = "Add 
       {/* A sheet over Settings: its page starts under its own bar, not a pushed one. */}
       <Pushed.Provider value={false}><View style={st.page}>
         <SheetBar title={title} onBack={ok?.up ? () => setPath(ok.up!) : undefined} onClose={onClose} />
-        <Page title={title} line={reading ? "Reading…" : undefined}>
+        <Page title={title}>
+          {reading ? read ? <Spinning words="Reading folder…" /> : <Skeleton words="Reading folder…" /> : null}
           {onPick ? null : <Segmented label="Add project from" value={mode} options={[{ value: "folder", label: "A folder" }, { value: "clone", label: "Clone a repository" }]} onChange={(next) => (setMode(next), setFailed(null))} />}
           {here && mode === "folder" ? (
             <Section title="This folder" aside={onPick || current ? undefined : "Add it as it is, or open one below."}>

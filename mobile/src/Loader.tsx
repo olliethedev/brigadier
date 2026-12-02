@@ -76,7 +76,7 @@ export const Connecting = ({ words }: { words: string }) => (
 export function Spinning({ words, style, ...props }: ActivityIndicatorProps & { words?: string }) {
   const still = useStill();
   return (
-    <View accessible accessibilityRole="progressbar" accessibilityLabel={words ?? props.accessibilityLabel ?? "Loading"} style={[st.small, style]}>
+    <View accessible accessibilityRole="progressbar" accessibilityLabel={words ?? props.accessibilityLabel ?? "Loading"} style={[st.spinning, style]}>
       <ActivityIndicator color={color.mutedForeground} {...props} animating={!still} hidesWhenStopped={false} />
       {words && <Text style={st.smallWords}>{words}</Text>}
     </View>
@@ -106,6 +106,7 @@ const st = StyleSheet.create({
   bar: { height: space(3), borderRadius: space(1), backgroundColor: color.fillHover },
   short: { width: "35%", height: space(2), backgroundColor: color.fill },
   words: { position: "absolute", top: "50%", marginTop: 70, fontSize: 15, color: color.mutedForeground },
+  spinning: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space(2) },
   small: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 8, paddingVertical: 6 },
   smallWords: { fontSize: 13, color: color.mutedForeground },
 });

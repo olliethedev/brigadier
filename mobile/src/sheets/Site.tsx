@@ -1,6 +1,7 @@
 // The session's browser on the phone [D5, D9, D12, D16, D67]: an address to open, its Local servers as the desktop's
 // New tab lists them, and its browser tabs on the computer (the user's and its agents'), each opening in the phone's
 // browser page (src/browser/Browser.tsx). No Face ID: the computer's Site preview switch decides [D19, D20, D40].
+import { Skeleton } from "../Loader";
 import { useEffect, useState } from "react";
 import { StyleSheet, Text } from "react-native";
 import { browserAddress } from "../../../app/ui/src/browser/address";
@@ -47,7 +48,7 @@ export function Sites({ id, onClose, onPick, onWatch }: { id: string; onClose: (
         returnKeyType="go"
       />
       {!supported && <Text style={group.empty}>This chat's sites need iOS 17 or later.</Text>}
-      {supported && !servers && !error && <Text style={group.empty}>Looking for its sites…</Text>}
+      {supported && !servers && !error && <Skeleton words="Looking for its sites…" />}
       {servers && shown.length === 0 && <Text style={group.empty}>No site is running in this session now. Ask the agent to start its dev server.</Text>}
       {shown.length > 0 && (
         <Card>

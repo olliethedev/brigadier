@@ -1,6 +1,7 @@
 // The PR page and session sheet share the same host read, actions and content.
+import { Skeleton } from "../Loader";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Alert, Text, View } from "react-native";
+import { Alert, Text, View } from "react-native";
 import type { PullRequest } from "../../../app/shared/pull-requests";
 import type { PrRow } from "../../../app/shared/pull-requests";
 import { STATE_WORDS } from "../../../app/shared/prs";
@@ -13,7 +14,6 @@ import { Card, group } from "../sheets/group";
 import { st } from "../sheets/Sheet";
 import { Markdown } from "../thread/Markdown";
 import { ErrorLine } from "../thread/rows/parts";
-import { color } from "../theme";
 import { CI } from "./CI";
 import { Conversation, Reactions } from "./Conversation";
 import { PrFiles } from "./Files";
@@ -91,7 +91,7 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
   const blocked = !pr || pr.state !== "open" || pr.checks.some((c) => c.state === "failed" || c.state === "running") || Boolean(pr.blockers?.conflicts) || ["dirty", "blocked", "unknown"].includes(pr.mergeState ?? "unknown");
   return <View style={{ gap: 16 }}>
     <ErrorLine error={error} xs />
-    {!pr ? (!error && <ActivityIndicator color={color.mutedForeground} />) : <>
+    {!pr ? (!error && <Skeleton />) : <>
       <Text style={st.heading}>{pr.title}</Text>
       <Text style={st.muted}>#{pr.number} · {STATE_WORDS[pr.state] ?? pr.state} · {pr.openedBy} · {pr.branch} → {pr.base}</Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>

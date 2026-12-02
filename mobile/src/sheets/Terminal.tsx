@@ -8,6 +8,7 @@ import type { Frame } from "../../../app/shared/client";
 import { ANSI, bytesOf, TERMINAL_WORDS } from "../../../app/shared/terminal";
 import { DialogButton } from "../Button";
 import { forMac, newId } from "../compose/state";
+import { Skeleton, Spinning } from "../Loader";
 import { Input } from "../kit";
 import { ask, holdStream, request, send } from "../link";
 import { termHandlers } from "../mac/mac";
@@ -55,6 +56,7 @@ export function Terminals({ id, onOpen, onClose }: { id: string; onOpen: (tab: T
   const add = () => onOpen({ id: `t-${newId()}`, name: named((tabs ?? []).length, (tabs ?? []).length + 1), fresh: true });
   return (
     <Sheet title={TERMINAL_WORDS.name} onClose={onClose} footer={error ? undefined : <DialogButton title={TERMINAL_WORDS.new} size="lg" disabled={!tabs} onPress={add} />}>
+      {!tabs && !error ? <Skeleton words="Reading terminals…" /> : null}
       {tabs?.length === 0 ? <Text style={sheet.muted}>{TERMINAL_WORDS.none}</Text> : null}
       {tabs?.length ? (
         <Card>
@@ -259,7 +261,7 @@ export function TerminalScreen({ id, tab, name, start, onClose, onClosed }: { id
             ))}
           </View>
         </ScrollView>
-        {state === "closed" || state === "loading" ? <Text style={st.over}>{TERMINAL_WORDS.starting}</Text> : null}
+        {state === "closed" || state === "loading" ? <Spinning style={st.over} words={TERMINAL_WORDS.starting} /> : null}
       </View>
       {state === "exited" ? <Text style={sheet.muted}>{TERMINAL_WORDS.ended}</Text> : null}
       <View style={st.keys}>
@@ -294,6 +296,6 @@ const st = StyleSheet.create({
   screen: { borderRadius: 12, backgroundColor: color.terminalBackground, overflow: "hidden" },
   lines: { padding: space(3) },
   line: { fontFamily: mono, fontSize: FONT, lineHeight: LINE, color: color.terminalForeground },
-  over: { fontSize: 15, position: "absolute", top: space(4), alignSelf: "center", color: color.mutedForeground },
+  over: { position: "absolute", top: space(4), alignSelf: "center" },
   keys: { flexDirection: "row", flexWrap: "wrap", gap: space(1.5) },
 });

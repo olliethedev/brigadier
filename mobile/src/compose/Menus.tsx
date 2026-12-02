@@ -1,6 +1,7 @@
 // The composer's `/`, `@` and + menus, as the desktop's composer/menus.tsx, kind-icons.tsx and tools.tsx: `/` and `@`
 // a glass list as wide as the card just over it, in the rail's place, headed by kind, each row an icon, the name with
 // the letters typed in bold, and its line in grey after it. The + is its own sheet (Plus.tsx).
+import { Spinning } from "../Loader";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { cached, keep } from "../cache";
@@ -123,7 +124,7 @@ export function Commands({ listed, extra, query, onPick }: { listed: Command[] |
           <MenuRow icon={<CommandSymbol command={each} />} title={<MatchedText words={each.label} query={query} />} detail={each.description} onPress={() => onPick(each)} />
         </View>
       ))}
-      {shown.length === 0 ? <MenuNote>{listed ? MENU_NOTES.noCommands : MENU_NOTES.loading}</MenuNote> : null}
+      {shown.length === 0 ? listed ? <MenuNote>{MENU_NOTES.noCommands}</MenuNote> : <Spinning words={MENU_NOTES.loading} /> : null}
     </Panel>
   );
 }
@@ -167,7 +168,7 @@ export function Mentions({ id, query, onPick, onDirect }: { id: string; query: s
           </View>
         ),
       )}
-      {empty ? <MenuNote>{answered ? MENU_NOTES.noResults : MENU_NOTES.searching}</MenuNote> : null}
+      {!answered ? <Spinning words={MENU_NOTES.searching} /> : empty ? <MenuNote>{MENU_NOTES.noResults}</MenuNote> : null}
     </Panel>
   );
 }

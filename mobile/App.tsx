@@ -13,6 +13,7 @@ import { composerSample, loadComposerSample, loadSample, loadSheets, SHEETS } fr
 import { Confirm } from "./src/act/Confirm";
 import { FULL_ACCESS } from "./src/powers/Level";
 import type { Status } from "./src/macs/Macs";
+import { warmModels } from "./src/compose/Model";
 import { Loader } from "./src/Loader";
 import { color } from "./src/theme";
 import { Lock } from "./src/Lock";
@@ -135,6 +136,7 @@ export default function App() {
     // Not reached: the list stays, the drawer says so and offers Try again.
     if (r !== "ok") return;
     start(mac.pk, mac.name);
+    warmModels(mac.pk);
     // In through the relay: Direct is tried soon after, not at the next 30 s look [D71].
     if (ways.get()[mac.pk]?.via === "relay") setTimeout(() => AppState.currentState === "active" && void better(), 2000);
     // On opening, the first computer in shows; one picked in the drawer shows once it is in; never over a pairing.
@@ -215,6 +217,7 @@ export default function App() {
       Object.assign(of(r.pk), { reaching: of(r.pk).reaching + 1, busy: false, again: false });
       setStatus((s) => ({ ...s, [r.pk]: "connected" }));
       start(r.pk, r.name);
+      warmModels(r.pk);
       focus(r.pk);
       setAt({ at: "connected", mac: r });
     } catch {

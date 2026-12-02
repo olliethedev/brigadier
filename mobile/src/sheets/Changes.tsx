@@ -4,18 +4,18 @@
 // A line tapped takes a comment to the agent (Comments.tsx). Phone-only: one file shows at a time, its header taking
 // it back to the list; no Open in or diff options.
 // And a file a reply names or Files opens, read whole (FileSheet, FileBody), as the desktop's preview tab.
+import { Skeleton, Spinning } from "../Loader";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { failure } from "../../../app/shared/session/run";
 import { branchSince, couldntReadDiff, NO_TURN_WORDS, plural, REVIEW_SCOPES, REVIEW_WORDS } from "../../../app/shared/words";
 import { Check, ChevronDown, ChevronLeft } from "../../../app/ui/src/icons";
 import { FileIcon } from "../../../app/ui/src/icons/file-types";
-import { usePulse } from "../compose/motion";
 import { forMac } from "../compose/state";
 import { baseName, IMAGE_FILE } from "../../../app/shared/files";
 import { CodeBlock } from "../thread/Code";
 import { forgetImage, ThreadImage } from "../thread/Image";
-import { color, mono, opacity, space, touch } from "../theme";
+import { color, mono, opacity, touch } from "../theme";
 import { Diff } from "../prs/Diff";
 import { Card, group } from "./group";
 import { MenuSheet, Sheet, st as sheet } from "./Sheet";
@@ -107,7 +107,7 @@ export function Changes({ id, file: opened, scope: first, onClose }: { id: strin
             <FileView key={reads} id={id} scope={scope} review={review} file={file} onBack={() => setFile(null)} />
           </>
         ) : !review ? (
-          !error && <ListLoading />
+          !error && <Skeleton rows={3} words="Reading changed files…" />
         ) : review.none ? (
           <Text accessibilityRole="summary" style={group.empty}>{NO_TURN_WORDS[review.none as keyof typeof NO_TURN_WORDS] ?? review.none}</Text>
         ) : (
@@ -153,16 +153,6 @@ function FileHeader({ file, open, onPress }: { file: File; open: boolean; onPres
   );
 }
 
-/** Before the first list arrives: three file headers' worth of grey, pulsing. */
-function ListLoading() {
-  const pulse = usePulse();
-  return (
-    <View style={st.loading}>
-      {[0, 1, 2].map((at) => <Animated.View key={at} style={[st.skeleton, { opacity: pulse }]} />)}
-    </View>
-  );
-}
-
 function FileView({ id, scope, review, file, onBack }: { id: string; scope: Scope; review: Review; file: File; onBack: () => void }) {
   const { run } = forMac();
   const [contents, setContents] = useState<{ before: string; after: string; hunks: Hunk[] } | null>(null);
@@ -186,10 +176,7 @@ function FileView({ id, scope, review, file, onBack }: { id: string; scope: Scop
       ) : error ? (
         <Text accessibilityRole="alert" style={[st.muted, st.error]}>{couldntReadDiff(error)}</Text>
       ) : !contents ? (
-        <View style={st.row}>
-          <ActivityIndicator color={color.mutedForeground} />
-          <Text style={group.detail}>{REVIEW_WORDS.loading}</Text>
-        </View>
+        <Spinning words={REVIEW_WORDS.loading} />
       ) : contents.hunks.length === 0 ? (
         <Text style={st.muted}>{REVIEW_WORDS.noContentChanges}</Text>
       ) : (
@@ -231,7 +218,7 @@ export function FileBody({ id, path, shut }: { id: string; path: string; shut?: 
   ) : got ? (
     <Text accessibilityRole="alert" style={st.error}>{got.error}</Text>
   ) : (
-    <ActivityIndicator color={color.mutedForeground} />
+    <Spinning words="Reading file…" />
   );
 }
 
@@ -243,8 +230,5 @@ const st = StyleSheet.create({
   counts: { fontFamily: mono, fontVariant: ["tabular-nums"], flexShrink: 0 },
   file: { flexDirection: "row", alignItems: "center", minHeight: touch, gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
   path: { fontSize: 17, color: color.foreground, flexShrink: 1, flexGrow: 1 },
-  loading: { gap: space(3) },
-  skeleton: { height: touch, borderRadius: 12, backgroundColor: color.fill },
   muted: { fontSize: 15, color: color.mutedForeground },
-  row: { flexDirection: "row", alignItems: "center", gap: space(2) },
 });

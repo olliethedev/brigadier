@@ -1,6 +1,7 @@
 // GitHub Actions reads and reruns use the desktop's existing host commands and structured log.
+import { Skeleton, Spinning } from "../Loader";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Text, View } from "react-native";
+import { Alert, Text, View } from "react-native";
 import type { Job, LogLine, Run, RunRead } from "../../../app/shared/actions";
 import { failure } from "../../../app/shared/session/run";
 import { signed } from "../act/act";
@@ -9,7 +10,6 @@ import { Card, group } from "../sheets/group";
 import { Line, st } from "../sheets/Sheet";
 import { CodeBlock } from "../thread/Code";
 import { ErrorLine } from "../thread/rows/parts";
-import { color } from "../theme";
 import { Action, Field } from "./parts";
 
 export function CI({ id, target, branch }: { id: string; target: string; branch: string }) {
@@ -56,7 +56,7 @@ export function CI({ id, target, branch }: { id: string; target: string; branch:
     <Action title={busy ? "Checking…" : "Refresh runs"} disabled={busy} onPress={() => setTick((n) => n + 1)} />
     {selected !== null ? <>
       <Action title="All workflow runs" onPress={() => { setSelected(null); setPage(null); }} />
-      {!page && !error ? <ActivityIndicator color={color.mutedForeground} /> : null}
+      {!page && !error ? <Skeleton /> : null}
       {page ? <>
         <Text style={st.heading}>{page.run.workflow} #{page.run.number} · {page.run.state}</Text>
         <Text style={st.muted}>{page.run.title} · {page.run.branch} · {page.run.sha.slice(0, 7)}</Text>
@@ -68,7 +68,7 @@ export function CI({ id, target, branch }: { id: string; target: string; branch:
       </> : null}
     </> : <>
       <Field label="Find workflow runs" value={query} onChange={setQuery} />
-      {!runs && !error ? <ActivityIndicator color={color.mutedForeground} /> : null}
+      {!runs && !error ? <Skeleton /> : null}
       <Card>{runs?.map((r) => <Line key={r.id} onPress={() => setSelected(r.id)} end={<Text style={st.muted}>{r.state}</Text>}><Text style={st.lineText}>{r.workflow} #{r.number}</Text><Text style={st.note}>{r.title}</Text></Line>)}</Card>
       {runs?.length === 0 ? <Text style={group.empty}>No workflow runs match.</Text> : null}
     </>}
@@ -96,7 +96,7 @@ function JobRow({ id, target, job }: { id: string; target: string; job: Job }) {
       {!done ? <Text style={st.muted}>The log shows once the job finishes.</Text> : log ? <>
         {log.cut ? <Text style={st.note}>{log.cut} earlier lines not shown</Text> : null}
         <CodeBlock code={text(log.lines)} language="text" keep={`job:${job.id}`} live={false} />
-      </> : !error ? <ActivityIndicator color={color.mutedForeground} /> : null}
+      </> : !error ? <Spinning words="Reading log…" /> : null}
     </> : null}
   </View>;
 }

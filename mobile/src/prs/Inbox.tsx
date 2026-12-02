@@ -1,6 +1,7 @@
 // The drawer's cross-project PR inbox uses the desktop's searches, scopes and cursors, one computer at a time.
+import { Skeleton, Spinning } from "../Loader";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { useHeaderHeight } from "@react-navigation/elements";
 import type { PullRequest } from "../../../app/shared/pull-requests";
 import type { PrRow } from "../../../app/shared/pull-requests";
@@ -13,7 +14,6 @@ import { Select, Segmented } from "../kit";
 import { Card, group } from "../sheets/group";
 import { Line, st } from "../sheets/Sheet";
 import { ErrorLine } from "../thread/rows/parts";
-import { color } from "../theme";
 import { AskPr } from "./Ask";
 import { PrDetail } from "./Detail";
 import { Browser } from "../browser/Browser";
@@ -94,11 +94,12 @@ function InboxBody({ pc, onChat }: { pc: string; onChat: (id: string, title: str
     if (!next || next.error) return setError(next?.error ?? "Nothing more came back.");
     setFound((old) => ({ ...old, [section]: { ...next, prs: [...(old[section]?.prs ?? []), ...(next.prs ?? [])] } }));
   };
+  const waiting = busy || (!scopes && !error);
   const seen = new Set<string>();
   const row = (pr: PrRow) => {
     if (seen.has(pr.ref)) return null;
     seen.add(pr.ref);
-    return <Line key={pr.ref} onPress={() => setTarget(pr.ref)} end={<Text style={st.muted}>{pr.draft ? "Draft" : pr.state}</Text>}><Text style={st.lineText}>{pr.title}</Text><Text style={st.note}>{pr.ref} · {pr.author ?? ""}{pr.checks ? ` · Checks ${pr.checks}` : ""}</Text></Line>;
+    return <Line key={pr.ref} onPressIn={() => void run(["host", "@", "view", pr.ref])} onPress={() => setTarget(pr.ref)} end={<Text style={st.muted}>{pr.draft ? "Draft" : pr.state}</Text>}><Text style={st.lineText}>{pr.title}</Text><Text style={st.note}>{pr.ref} · {pr.author ?? ""}{pr.checks ? ` · Checks ${pr.checks}` : ""}</Text></Line>;
   };
   if (url) return <Browser id="@" url={url} onClose={() => setUrl(null)} />;
   if (asking) return <AskPr pr={asking} onOpen={onChat} onCancel={() => setAsking(null)} />;
@@ -117,7 +118,7 @@ function InboxBody({ pc, onChat }: { pc: string; onChat: (id: string, title: str
     </View>
     <Action title={busy ? "Checking…" : "Check again"} Icon={Reload} disabled={busy} onPress={() => setTick((n) => n + 1)} />
     <ErrorLine error={error} xs />
-    {busy ? <ActivityIndicator color={color.mutedForeground} /> : null}
+    {waiting && (Object.keys(found).length ? <Spinning words="Checking…" /> : <Skeleton words="Reading pull requests…" />)}
     {!words.trim() && (show === "all" || show === "pinned") ? <>
       <Text style={group.heading}>Pinned</Text>
       <Card>{savedPins.filter((p) => (p.state === "closed") === (state === "closed") && (!scope || scope.repos.includes(p.ref.split("#")[0].split("/").slice(1).join("/")))).map(row)}</Card>

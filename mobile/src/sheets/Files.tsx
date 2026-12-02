@@ -19,6 +19,7 @@ import { FileIcon } from "../../../app/ui/src/icons/file-types";
 import { signed } from "../act/act";
 import { canned, chipInto, forMac, newId } from "../compose/state";
 import { ask } from "../link";
+import { Skeleton, Spinning } from "../Loader";
 import { Input } from "../kit";
 import { lists } from "../mac/mac";
 import { refusal } from "../powers/powers";
@@ -91,6 +92,7 @@ function ProjectFiles({ id, at, onAt, onOpen, onMac }: { id: string; at: string;
   const [list, setList] = useState<FileList | { error: string } | null>(null);
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<string[] | null>(null);
+  const [searching, setSearching] = useState(false);
   useEffect(() => {
     let live = true;
     void run(["source", id, "files"]).then((reply) => live && setList(reply.ok ? reply.list : { error: failure(reply) }));
@@ -98,9 +100,10 @@ function ProjectFiles({ id, at, onAt, onOpen, onMac }: { id: string; at: string;
   }, [id]);
   useEffect(() => {
     const q = query.trim();
-    if (!q) return setFound(null);
+    if (!q) return (setFound(null), setSearching(false));
+    setSearching(true);
     let live = true;
-    const timer = setTimeout(() => void run(["source", id, "find", q]).then((reply) => live && setFound(reply.ok ? reply.found : [])), SEARCH_AFTER_MS);
+    const timer = setTimeout(() => void run(["source", id, "find", q]).then((reply) => live && (setFound(reply.ok ? reply.found : []), setSearching(false))), SEARCH_AFTER_MS);
     return () => ((live = false), clearTimeout(timer));
   }, [id, query]);
   if (list && "error" in list) return <Text accessibilityRole="alert" style={sheet.error}>{FILES_WORDS.couldntList(list.error)}</Text>;
@@ -111,9 +114,10 @@ function ProjectFiles({ id, at, onAt, onOpen, onMac }: { id: string; at: string;
   return (
     <>
       <Input label="Filter files" placeholder={FILES_WORDS.filter} icon={<MagnifyingGlassSmSearch width={17} height={17} color={color.mutedForeground} />} value={query} onChange={setQuery} autoCapitalize="none" autoCorrect={false} />
+      {searching && <Spinning words="Searching files…" />}
       {found ? (
         found.length === 0 ? <Text style={group.empty}>{FILES_WORDS.noMatch}</Text> : <Card>{found.map((path) => <FileRow key={path} path={path} detail={dirName(path)} onPress={() => onOpen(path)} />)}</Card>
-      ) : !folder || !list ? null : (
+      ) : !list ? <Skeleton words="Reading files…" /> : !folder ? null : (
         <>
           {at ? (
             <Back title={dirName(at) || "All files"} onPress={() => onAt(dirName(at))} />
@@ -162,18 +166,23 @@ export function MacFiles({ id, path, onPath, onBack, onDone, stacked }: { id: st
   // Signed in again: a read that failed meanwhile is asked again.
   const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
   const [read, setRead] = useState<Browsed | { error: string } | null>(null);
+  const [reading, setReading] = useState(true);
   const [menu, setMenu] = useState<Entry | null>(null);
   const [next, setNext] = useState<(() => void) | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
+    setReading(true);
     // A sample screen's canned folder, else the Mac's.
     // Taken once: a later open, or one signed in again, asks afresh.
     const kept = path === "~" && warm && Date.now() - warm.at < WARM_MS ? warm.reply : null;
     if (kept) warm = null;
     const asked = canned.reply?.(["browse", path]) ?? kept ?? ask({ op: "browse", path }).catch(() => ({ ok: false, error: "closed" }));
     void Promise.resolve(asked).then((reply) => {
-      if (live) setRead(reply.ok ? (reply as Browsed) : { error: refusal(reply) });
+      if (live) {
+        setRead(reply.ok ? (reply as Browsed) : { error: refusal(reply) });
+        setReading(false);
+      }
     });
     return () => void (live = false);
   }, [path, ready]);
@@ -201,7 +210,7 @@ export function MacFiles({ id, path, onPath, onBack, onDone, stacked }: { id: st
     navigation.popToTop();
     navigation.navigate("start", { folder: entry.path, name: entry.name });
   };
-  if (!read) return null;
+  if (!read) return <Skeleton words="Reading folder…" />;
   if ("error" in read) {
     return (
       <>
@@ -226,6 +235,7 @@ export function MacFiles({ id, path, onPath, onBack, onDone, stacked }: { id: st
     <>
       {stacked ? null : read.up ? <Back title={baseName(read.up) || "/"} onPress={() => onPath(read.up!)} /> : onBack ? <Back title="Files" onPress={onBack} /> : null}
       <Text selectable style={group.heading}>{read.path}</Text>
+      {reading && <Spinning words="Reading folder…" />}
       {error ? <Text accessibilityRole="alert" style={sheet.error}>{error}</Text> : null}
       {read.entries.length === 0 ? <Text style={group.empty}>{FILES_WORDS.none}</Text> : null}
       {read.entries.length > 0 ? <Card>{read.entries.map((entry) =>

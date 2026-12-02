@@ -1,13 +1,13 @@
 // The desktop branch picker's commands, including recovery when the checkout moved or disappeared.
+import { Skeleton, Spinning } from "../Loader";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import type { Branch } from "../../../app/shared/git";
 import type { Truth } from "../../../app/shared/git";
 import { Branch as BranchIcon } from "../../../app/ui/src/icons";
 import { failure } from "../../../app/shared/session/run";
 import { signed } from "../act/act";
 import { forMac } from "../compose/state";
-import { color } from "../theme";
 import { Select } from "../kit";
 import { Card, icon } from "../sheets/group";
 import { Line, st } from "../sheets/Sheet";
@@ -49,7 +49,7 @@ export function Branches({ id, onChanged, onCompare }: { id: string; onChanged: 
   };
   const off = busy || working || !truth || truth.missing;
   return <View style={{ gap: 12 }}>
-    <Card><Line icon={icon(BranchIcon)} onPress={() => setOpen(!open)} end={busy ? <ActivityIndicator color={color.mutedForeground} /> : <Text style={st.link}>{open ? "Done" : "Branches"}</Text>}><Text style={st.lineText} numberOfLines={1} ellipsizeMode="middle">{truth?.branch ?? (truth?.missing ? "Checkout missing" : "Branch")}</Text></Line></Card>
+    <Card><Line icon={icon(BranchIcon)} onPress={() => setOpen(!open)} end={busy ? <Spinning /> : <Text style={st.link}>{open ? "Done" : "Branches"}</Text>}><Text style={st.lineText} numberOfLines={1} ellipsizeMode="middle">{truth?.branch ?? (truth?.missing ? "Checkout missing" : "Branch")}</Text></Line></Card>
     {truth?.mismatch ? <Card><View style={{ paddingHorizontal: 12, paddingVertical: 8 }}>
       <Text style={st.muted}>On {truth.branch ?? "a detached head"}, recorded as {truth.recordedBranch}</Text>
       <Action title="Use this branch" disabled={busy} onPress={() => void move("use-branch")} />
@@ -59,7 +59,7 @@ export function Branches({ id, onChanged, onCompare }: { id: string; onChanged: 
     {open ? <>
       {working ? <Text style={st.muted}>Branches can't switch while the agent is working.</Text> : null}
       <Field label="Find a branch" value={filter} onChange={setFilter} />
-      {!branches && !error ? <ActivityIndicator color={color.mutedForeground} /> : null}
+      {!branches && !error ? <Skeleton /> : null}
       <Card>{branches?.filter((b) => b.name.toLowerCase().includes(filter.toLowerCase())).map((b) => <Line key={`${b.remote}:${b.name}`} icon={icon(BranchIcon)} onPress={off || b.name === truth?.branch ? undefined : () => void move("switch", b.name, ...(b.remote ? ["--remote"] : []))} end={<Text style={st.muted}>{b.name === truth?.branch ? "Current" : b.remote ? "Remote" : ""}</Text>}><Text style={st.lineText}>{b.name}</Text></Line>)}</Card>
       <Field label="New branch name" value={name} onChange={setName} disabled={off} />
       <Select label="Create from" value={from} options={[{ value: "", label: "Current branch" }, ...[...new Set((branches ?? []).map((b) => b.name))].map((name) => ({ value: name, label: name }))]} onChange={setFrom} disabled={off} />

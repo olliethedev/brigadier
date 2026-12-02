@@ -1,6 +1,7 @@
 // Hosted files use the same unified diff as Changes, with GitHub's pending review and Viewed marks.
+import { Skeleton, Spinning } from "../Loader";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import type { CommentRange } from "../../../app/shared/chips";
 import type { PrFiles as Files } from "../../../app/shared/pull-requests";
 import { failure } from "../../../app/shared/session/run";
@@ -10,7 +11,6 @@ import { Card, group } from "../sheets/group";
 import { Line, st } from "../sheets/Sheet";
 import { CodeBlock } from "../thread/Code";
 import { ErrorLine } from "../thread/rows/parts";
-import { color } from "../theme";
 import { Diff } from "./Diff";
 import { Action, Field } from "./parts";
 
@@ -47,7 +47,7 @@ export function PrFiles({ id, target, head, tick = 0, onChanged, toAgent = false
   return <View style={{ gap: 12 }}>
     <ErrorLine error={error} xs />
     <Action title="Refresh files" disabled={busy} onPress={() => setVersion((n) => n + 1)} />
-    {!files && !error ? <ActivityIndicator color={color.mutedForeground} /> : null}
+    {!files && !error ? <Skeleton /> : null}
     {file ? <>
       <Action title="All files" onPress={() => setFile(null)} />
       <Text style={st.heading}>{file.path} · +{file.insertions} −{file.deletions}</Text>
@@ -83,5 +83,5 @@ function HostedDiff({ id, target, file, onChanged, toAgent }: { id: string; targ
   if (sides) return <Diff id={id} path={file.path} {...sides} hunks={file.patch.split("\n").filter((line) => line.startsWith("@@ ")).map((header, i) => ({ id: String(i), header }))} onComment={toAgent ? undefined : comment} />;
   // If the full sides cannot be read, the original host patch still shows the changed lines.
   if (error) return <><ErrorLine error={error} xs /><CodeBlock code={file.patch} language="diff" keep={`${target}:${file.path}`} live={false} /></>;
-  return <ActivityIndicator color={color.mutedForeground} />;
+  return <Spinning words="Reading diff…" />;
 }

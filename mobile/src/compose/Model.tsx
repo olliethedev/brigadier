@@ -11,6 +11,9 @@ import { Card, Input } from "../kit";
 import { Sheet as Frame } from "../sheets/Sheet";
 import { group as g } from "../sheets/group";
 import { color, opacity, space, spacing, text, touch } from "../theme";
+import { cached, keep, readOrder } from "../cache";
+import { macNow } from "../link";
+import { Spinning } from "../Loader";
 import { ProviderMark } from "./KindIcons";
 import { fuzzyMatch, MatchedText } from "./Menus";
 import { filled, Pill } from "./Pill";
@@ -26,10 +29,24 @@ let freshAt = 0;
 /** A runner that fails on a refusal, as loadModels wants. */
 const strict = (run: Runner) => (args: string[]) => run(args).then((reply) => (reply.ok ? reply : Promise.reject(failure(reply))));
 
+/** The cached list is ready before a model picker opens after sign-in. */
+export function warmModels(pk: string) {
+  const { run, models } = forMac(pk);
+  const current = readOrder(pk, "models");
+  void run(["models"]).then((reply) => {
+    if (!reply.ok || !current()) return;
+    const groups = asGroups(reply.groups);
+    models.keep(groups);
+    keep(pk, "models", groups);
+  });
+}
+
 /** The pill in the footer, and "‹Agent› after this turn · Switch now" while another agent waits for the turn's end [D557]. */
 export function ModelPill({ id, row, connected, open: opened = false }: { id: string; row: ModelRow | undefined; connected: boolean; /** Open at first (a sample screen). */ open?: boolean }) {
   const { models: lists, run } = forMac();
-  const [groups, setGroups] = useState<ModelGroup[] | null>(lists.last());
+  const pk = macNow();
+  const [groups, setGroups] = useState<ModelGroup[] | null>(lists.last() ?? cached<ModelGroup[]>(pk, "models"));
+  useEffect(() => { if (groups) { readOrder(pk, "models"); keep(pk, "models", groups); } }, [pk, groups]);
   if (groups) lists.keep(groups);
   const [pending, setPending] = useState<{ op: string; choice: ModelChoice } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +54,7 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
   // Another agent's model, waiting on its confirm, as the desktop asks.
   const [switching, setSwitching] = useState<{ op: string; choice: ModelChoice } | null>(null);
   useEffect(() => {
-    if (connected) void run(["models", "--session", id]).then((reply) => reply.ok && setGroups((now) => now ?? asGroups(reply.groups)));
+    if (connected) void run(["models", "--session", id]).then((reply) => reply.ok ? setGroups((now) => now ?? asGroups(reply.groups)) : setError(failure(reply)));
   }, [id, connected]);
   // Settled once Rust's row has taken it.
   if (pending && row?.setup_op === pending.op) setPending(null);
@@ -68,6 +85,7 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
   const fast = value.fast === true && Boolean(model?.fast);
   return (
     <>
+      {connected && !groups && !error ? <Spinning words="Loading models…" /> : null}
       {error ? <Text style={st.error} numberOfLines={2}>{error}</Text> : null}
       {picked && row?.running ? <SwitchAfter key={row.setup_op ?? ""} id={id} name={groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend} now={picked.now === true} onError={setError} /> : null}
       <Pill label={`Model: ${model?.name ?? value.model}${fast ? ", Fast" : ""}${effort ? `, ${effort}` : ""}`} open={open} disabled={!connected || !groups || Boolean(row?.worker)} onPress={show} style={st.pill}>

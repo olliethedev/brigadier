@@ -1,7 +1,8 @@
 // The agent's plan, as the desktop's panel/plan.tsx opens it: the count, what's ended gathered in one row (shown
 // whole once the plan is done, the newest ten with Show more), then what's left.
+import { Spinning } from "../Loader";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { CheckCircle, ChevronDown, ChevronRight, Dot, X } from "../../../app/ui/src/icons";
 import { lists } from "../mac/mac";
 import { color, fontWeight, space, touch } from "../theme";
@@ -12,7 +13,7 @@ import { PLAN_DONE, PLAN_TITLE, PLAN_ENDED as ENDED, PLAN_FINISHED as FINISHED, 
 type Step = { text: string; status: string };
 const MARK: Record<string, (tone: string) => ReactNode> = {
   completed: (tone) => <CheckCircle width={20} height={20} color={tone} />,
-  in_progress: (tone) => <ActivityIndicator size="small" color={tone} />,
+  in_progress: (tone) => <Spinning size="small" color={tone} />,
   cancelled: (tone) => <X width={20} height={20} color={tone} />,
 };
 

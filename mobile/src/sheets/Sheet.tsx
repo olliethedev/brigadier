@@ -186,7 +186,7 @@ export function MenuItem({ icon, title, hint, disabled, onPress }: { icon?: Reac
 export const MenuLabel = ({ children }: { children: string }) => <Text style={st.label}>{children}</Text>;
 
 /** One row of the desktop's card (panel/source/rows.tsx Line): an icon in a 20 wide slot, its words, what ends them; a finger tall. */
-export function Line({ icon, end, onPress, label, children }: { icon?: ReactNode; end?: ReactNode; onPress?: () => void; label?: string; children: ReactNode }) {
+export function Line({ icon, end, onPress, onPressIn, label, children }: { icon?: ReactNode; end?: ReactNode; onPress?: () => void; onPressIn?: () => void; label?: string; children: ReactNode }) {
   const row = (
     <>
       <View style={st.slot}>{icon}</View>
@@ -195,7 +195,7 @@ export function Line({ icon, end, onPress, label, children }: { icon?: ReactNode
     </>
   );
   return onPress ? (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [st.line, pressed && { backgroundColor: color.summaryRowHover }]}>{row}</Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} onPressIn={onPressIn} style={({ pressed }) => [st.line, pressed && { backgroundColor: color.summaryRowHover }]}>{row}</Pressable>
   ) : (
     <View accessibilityLabel={label} style={st.line}>{row}</View>
   );
