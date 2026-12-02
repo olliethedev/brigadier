@@ -3,6 +3,7 @@
 use super::{state, tab};
 use crate::workers;
 use brigadier_core as core;
+use brigadier_core::mockup::{Mockup, Round};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::path::Path;
@@ -25,12 +26,12 @@ pub(super) fn one(
         let mut seen = HashSet::new();
         wids.retain(|w| seen.insert(w.clone()));
     }
-    let all: Vec<(String, Value)> = (wids.into_iter())
+    let all: Vec<(String, Mockup)> = (wids.into_iter())
         .filter_map(|w| state(data, &w).map(|m| (w, m)))
         .collect();
-    let listed = |of: &[(String, Value)]| {
+    let listed = |of: &[(String, Mockup)]| {
         (of.iter())
-            .map(|(w, m)| format!("{w} \"{}\"", m["title"].as_str().unwrap_or("")))
+            .map(|(w, m)| format!("{w} \"{}\"", m.title))
             .collect::<Vec<_>>()
             .join(", ")
     };
@@ -44,7 +45,7 @@ pub(super) fn one(
             )),
         };
     }
-    let open: Vec<_> = (all.iter().filter(|(_, m)| to_pick && m["picked"].is_null()))
+    let open: Vec<_> = (all.iter().filter(|(_, m)| to_pick && m.pick.is_none()))
         .cloned()
         .collect();
     match if open.is_empty() { &all } else { &open }.as_slice() {
@@ -68,8 +69,8 @@ pub(super) fn use_(
     let wid = one(data, me, value("--of"), true)?;
     let notes = json!({"all": value("--note").unwrap_or_default()});
     let r = tab::pick(data, &wid, letter, &notes).map_err(|e| e.to_string())?;
-    let title = state(data, &wid).unwrap_or_default()["title"].clone();
-    let name = format!("{} ({wid})", title.as_str().unwrap_or("The mockup"));
+    let title = state(data, &wid).map(|m| m.title).filter(|t| !t.is_empty());
+    let name = format!("{} ({wid})", title.as_deref().unwrap_or("The mockup"));
     let said = r["message"].as_str().unwrap_or("");
     if r["ok"] != true {
         return Err(format!("{name}: {said}"));
@@ -91,21 +92,50 @@ pub(super) fn use_(
     Ok(json!({"ok": true, "text": text}))
 }
 
+/// `--note "<their words>" [--of <worker>]`: the user's note in the lead's chat ("B, but with A's
+/// header") goes to the worker as the tab's Send does, a note on every variant; nothing is built
+/// [mockup-rebuild D16 flow 25].
+pub(super) fn note(
+    data: &Path,
+    me: &str,
+    note: &str,
+    value: &dyn Fn(&str) -> Option<String>,
+) -> Result<Value, String> {
+    let wid = one(data, me, value("--of"), true)?;
+    let r =
+        tab::send(data, &wid, &json!({"all": note, "keep": true})).map_err(|e| e.to_string())?;
+    if r["ok"] != true {
+        return Err(r["message"]
+            .as_str()
+            .unwrap_or("The note wasn't sent.")
+            .into());
+    }
+    // On a pick, the note is a fix on what's built, not a new round [mockup-rebuild D57].
+    let then = match state(data, &wid).and_then(|m| m.pick) {
+        Some(p) => format!("it fixes {} as built with it", p.letter),
+        None => format!(
+            "it draws round {} with it, in the tab",
+            r["round"].as_u64().unwrap_or(1)
+        ),
+    };
+    Ok(json!({"ok": true, "text": format!(
+        "The note went to mockup worker {wid}: {then}. Don't build it yourself."
+    )}))
+}
+
 /// A report's reply names what's left of the round, so the worker draws the card's count, not one
 /// its brief said; all in, it ends its turn instead of waiting.
-pub(super) fn next(letters: &[&str], list: &Value, count: usize) -> String {
-    let had = |l: &&str| {
-        list.as_array()
-            .into_iter()
-            .flatten()
-            .any(|x| x["letter"] == **l)
-    };
-    let left: Vec<&str> = letters.iter().filter(|l| !had(l)).copied().collect();
+pub(super) fn next(round: &Round) -> String {
+    let left: Vec<&str> = (round.variants.iter())
+        .filter(|v| !v.drawn() && !v.dismissed && !v.over())
+        .map(|v| v.letter.as_str())
+        .collect();
     if left.is_empty() {
         return " Every variant is in: end your turn now. The user's notes and pick come as new messages; never sleep or poll for them.".into();
     }
-    let left = left.join(" and ");
     format!(
-        " The user picked {count}: draw and report {left} next, whatever your brief said, then end your turn."
+        " The user picked {}: draw and report {} next, whatever your brief said, then end your turn.",
+        round.variants.len(),
+        left.join(" and ")
     )
 }

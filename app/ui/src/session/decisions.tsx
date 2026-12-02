@@ -7,6 +7,7 @@ import { type Footer, forgetQuestions, type Given, type PendingQuestion, Questio
 import { RailItem, WaitingRow } from "../components/composer/rail";
 import { ask, threadSource, useDaemon } from "../daemon";
 import { useMockup } from "../mockup/live";
+import { pictureOf } from "../../../shared/mockup";
 import { openTab } from "../shell/tab-store";
 import type { Item, Session } from "../thread/item";
 import type { Source } from "../thread/thread";
@@ -259,7 +260,7 @@ export function SessionQuestions({ id, run, source, night, ...takes }: { id: str
   if (aside) return <WaitingRow count={questions.length} onShow={() => setAside(false)} />;
   const pictured = !drawn
     ? question
-    : { ...question, items: question.items.map((item) => ({ ...item, options: item.options.map((option) => ({ ...option, shot: drawn.find((each) => each.letter === option.letter)?.shot })) })) };
+    : { ...question, items: question.items.map((item) => ({ ...item, options: item.options.map((option) => { const variant = drawn.find((each) => each.letter === option.letter); return { ...option, shot: variant ? pictureOf(variant) : option.shot }; }) })) };
   // Start night sends every card's answers: one nothing waits on, or with no Skip, has nothing to send.
   const open = (each: (typeof questions)[number]) => !each.held && !dismiss(each.id);
   const others = async () => {

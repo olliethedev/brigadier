@@ -1,5 +1,6 @@
 import type { PendingApproval, PendingQuestion } from "./cards";
 import type { Draft } from "./draft";
+import type { Mockup } from "./mockup";
 
 // What the thread view draws, for both apps [D58]. Rust folds provider events into these; the UI only draws them.
 
@@ -27,6 +28,8 @@ export type Session = {
   questions?: PendingQuestion[];
   /** The user messages a rewind can go back to, by command id; Rust decides [D384]. */
   rewind?: string[];
+  /** The mockups this session shows, whole, as Rust keeps them; a frame's own `mockups` replaces them [mockup-rebuild D7]. */
+  mockups?: Mockup[];
 };
 
 /** Rust owns the reached steps, their order, state and placement; the UI writes their words. */
@@ -109,6 +112,8 @@ type Base = {
   turnId: string;
   /** Rust hides work that is still awaiting approval, including groups with no visible steps. */
   hidden?: boolean;
+  /** Added once its turn was over, holding nothing: it follows that turn's stamp, in time order. */
+  after?: boolean;
   /** Monotonic across the session: a snapshot is at N, events after it count on from N. */
   n?: number;
   /** A fork's copy of its source's thread, read only: no rewind, and its answers fork from the source [D1079]. */
@@ -289,8 +294,8 @@ export type Item = Base &
     | { kind: "team_step"; type: "paused" | "resumed"; workers: string[] }
     | { kind: "team_step"; type: "messaged"; byUser: boolean; workers: string[]; text?: string }
     | { kind: "team_still"; workers: string[] }
-    /** The lead's one row for its mockup worker's mockup, its moment read live (`mockup <wid>`) [D2055, D560]. */
-    | { kind: "mockup"; worker: string; count: number; on?: string[] | null; round?: number | null; ready?: number | null }
+    /** One moment of a mockup in its lead's chat, Rust's few words, never changed: "You picked C" [mockup-rebuild D46]. */
+    | { kind: "mockup"; worker: string | null; text: string }
     /** A message this session's agent sent another, from Rust's notes [D2034, D3014]; `waited` once a `--wait` ended. */
     | {
         kind: "peer";

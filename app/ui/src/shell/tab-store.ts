@@ -194,9 +194,9 @@ export const readTabsOf = (key: string): Tabs | null => {
 };
 
 /** `owner`'s tabs, asked of Rust first if nothing has yet: an agent's browser call on a session not on screen. */
-export function tabsRead(owner: string): Promise<Tabs> {
+export function tabsRead(owner: string, fresh = false): Promise<Tabs> {
   const slot = slotOf(own(owner));
-  if (slot.rev !== null) return Promise.resolve(slot.shown);
+  if (!fresh && slot.rev !== null) return Promise.resolve(slot.shown);
   return new Promise((resolve) => ask({ op: "run", args: ["tabs", own(owner)] }, (reply) => {
     if (reply.ok) land(slot, reply);
     resolve(slot.shown);

@@ -26,6 +26,7 @@ import { TerminalTab } from "../terminal/terminal";
 import { TeamTab } from "../workers/live";
 import { AttachmentTab } from "./attachment-tab";
 import { MockupTab } from "../mockup/live";
+import { showReview, useInMockup } from "../mockup/store";
 import { NoteTab } from "./note-tab";
 import { UNTITLED_NOTE } from "../../../shared/notes";
 import { RightPanelSlot } from "./right-panel";
@@ -152,7 +153,18 @@ function FileTab({ owner, tab, active }: { owner: string; tab: Tab; active: bool
 const REVIEW = "@";
 
 export function TabbedMain({ owner, archived, children }: { owner: string; archived: boolean; children: ReactNode }) {
-  const { tabs, active } = useTabs(owner);
+  const { tabs: kept, active } = useTabs(owner);
+  // A mockup reviewer's tab is drawn in its Review sub-tab.
+  const inMockup = useInMockup();
+  const tabs = kept.filter((tab) => !inMockup(tab));
+  // Its reviewer showed or asked on it: its mockup's Review sub-tab comes to the front instead.
+  const hidden = kept.find((tab) => tab.id === active);
+  const review = hidden ? inMockup(hidden) : null;
+  useEffect(() => {
+    if (!review) return;
+    showReview(review, active ?? undefined);
+    openTab(owner, "mockup", review);
+  }, [owner, review, active]);
   // Home's tabs read the picked project's repository until the first message makes its session [D279].
   const home = useHomeProject();
   const host = owner === HOME ? (home?.id ?? null) : null;

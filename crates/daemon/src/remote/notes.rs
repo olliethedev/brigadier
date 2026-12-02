@@ -25,27 +25,26 @@ pub(super) fn row(cx: &Ctx, args: &mut Vec<String>) -> Result<Option<Need>, Fail
     let a = |i: usize| args.get(i).map(String::as_str).ok_or(REFUSED);
     let owner = a(1)?;
     if owner == "@home" {
-        let (at, rest) = match a(2)? {
-            "list" => (3, &[("--project", true), ("--q", true)][..]),
-            "read" => (4, &[("--project", true)][..]),
-            _ => return Err(REFUSED),
-        };
-        if at == 4 {
-            plain(a(3)?)?;
+        // Only the selected project's folder; the regular verb checks below still apply.
+        let at = args.iter().position(|a| a == "--project");
+        if let Some(at) = at {
+            if at + 2 != args.len() {
+                return Err(REFUSED);
+            }
+            cx.project(a(at + 1)?)?;
         }
-        let f = Flags::parse(args.get(at..).unwrap_or(&[]), rest)?;
-        f.get("--project").map(|p| cx.project(p)).transpose()?;
-        f.get("--q").map(text).transpose()?;
-        // No link in its folder or on the way to it, as a session's (`own_notes`).
-        brigadier::own_notes(cx.data, owner, args).ok_or(REFUSED)?;
-        args.push("--here".into());
-        return Ok(None);
+    } else {
+        if args.iter().any(|a| a == "--project") {
+            return Err(REFUSED);
+        }
+        cx.visible(owner)?;
     }
-    cx.visible(owner)?;
-    brigadier::own_notes(cx.data, owner, &[]).ok_or(REFUSED)?;
+    brigadier::own_notes(cx.data, owner, args).ok_or(REFUSED)?;
+    let project = args.iter().position(|a| a == "--project");
+    let count = project.unwrap_or(args.len());
     let mut need = None;
-    match (a(2)?, args.len()) {
-        ("list", 3) => {}
+    match (a(2)?, count) {
+        ("list" | "chats", 3) => {}
         ("list", 5) if a(3)? == "--q" => text(a(4)?)?,
         ("read" | "delete", 4) => plain(a(3)?)?,
         // Kept on the revision read (`--base`).
@@ -53,7 +52,7 @@ pub(super) fn row(cx: &Ctx, args: &mut Vec<String>) -> Result<Option<Need>, Fail
             plain(a(3)?)?;
             text(a(4)?)?;
             text(a(5)?)?;
-            let f = Flags::parse(&args[6..], &[("--base", true)])?;
+            let f = Flags::parse(&args[6..count], &[("--base", true)])?;
             f.get("--base").map(plain).transpose()?;
         }
         // A photo from the phone, its bytes sent; the CLI checks they are an image.
@@ -74,11 +73,34 @@ pub(super) fn row(cx: &Ctx, args: &mut Vec<String>) -> Result<Option<Need>, Fail
         }
         // The note's chat, made on first use: it starts an agent, under a new id, never an existing
         // session's, which the note's delete would then delete with it.
-        ("chat", 5) => {
+        ("chat", 5..) => {
             plain(a(3)?)?;
             plain(a(4)?)?;
-            if brigadier_core::session_dir(cx.data, a(4)?).exists() {
-                return Err(REFUSED);
+            let f = Flags::parse(
+                &args[5..count],
+                &[
+                    ("--open", false),
+                    ("--new", false),
+                    ("--backend", true),
+                    ("--model", true),
+                ],
+            )?;
+            if f.has("--open") {
+                if f.found_len() != 1 {
+                    return Err(REFUSED);
+                }
+                // The CLI checks this chat is bound to a note in this exact folder.
+            } else {
+                if brigadier_core::session_dir(cx.data, a(4)?).exists() {
+                    return Err(REFUSED);
+                }
+                if owner == "@home" {
+                    brigadier_core::adapters::get(f.get("--backend").ok_or(REFUSED)?)
+                        .ok_or(REFUSED)?;
+                    super::rows::reference(f.get("--model").ok_or(REFUSED)?)?;
+                } else if f.has("--backend") || f.has("--model") {
+                    return Err(REFUSED);
+                }
             }
             need = fresh::signed(args);
         }

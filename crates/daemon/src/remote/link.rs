@@ -73,6 +73,7 @@ pub(super) struct Stream {
     pub(super) term: Option<super::terminal::Grant>,
     /// The session's site it may reach, and its connections there (`site`).
     pub(super) site: Option<super::site::Grant>,
+    pub(super) screen: Option<super::screen::Grant>,
 }
 
 impl Stream {
@@ -86,6 +87,7 @@ pub(super) fn frame(s: &mut State, id: u32, kind: u8, bytes: &[u8]) {
     match kind {
         gateway::CONTROL if id == 0 => super::relay::from_relay(s, bytes),
         gateway::PUSH if id == 0 => super::push::answer(s, bytes),
+        gateway::DIRECT if id == 0 => super::direct::answer(s, bytes),
         gateway::OPEN => open(s, id, &String::from_utf8_lossy(bytes)),
         gateway::DATA => {
             if let Err(why) = data(s, id, bytes) {
@@ -98,8 +100,17 @@ pub(super) fn frame(s: &mut State, id: u32, kind: u8, bytes: &[u8]) {
 }
 
 fn open(s: &mut State, id: u32, peer: &str) {
-    // A relay stream's source is the phone's own address there, never one slot for all of them.
-    let source = match peer.starts_with("relay:") {
+    // A direct stream is `direct:<ip> <ticket>`: the one device its ticket was opened for, or none.
+    let (peer, ticket) = peer.split_once(' ').unwrap_or((peer, ""));
+    let bound = match peer.starts_with("direct:") {
+        true => match super::direct::bound(s, ticket) {
+            Some(device) => device,
+            None => return gateway::send(s, id, gateway::CLOSE, &[]),
+        },
+        false => String::new(),
+    };
+    // A relay or direct stream's source is the phone's own address there, never one slot for all of them.
+    let source = match peer.starts_with("relay:") || peer.starts_with("direct:") {
         true => peer,
         false => peer.rsplit_once(':').map_or(peer, |(ip, _)| ip),
     };
@@ -125,7 +136,7 @@ fn open(s: &mut State, id: u32, peer: &str) {
         h: vec![],
         rs: vec![],
         info: Value::Null,
-        device: String::new(),
+        device: bound,
         offer: 0,
         buf: vec![],
         bridge: None,
@@ -135,6 +146,7 @@ fn open(s: &mut State, id: u32, peer: &str) {
         pieces: vec![],
         term: None,
         site: None,
+        screen: None,
     };
     s.streams.insert(id, stream);
 }
@@ -207,6 +219,11 @@ fn first(s: &mut State, id: u32, bytes: &[u8]) -> Result<(), Fail> {
         }
         _ => return Err("unknown mode".into()),
     };
+    // A direct stream signs in only the device its ticket names: no pairing over it.
+    let want = s.streams.get(&id).map_or("", |st| st.device.as_str());
+    if !want.is_empty() && want != device {
+        return Err("not the device this ticket was for".into());
+    }
     hs.set_psk(2, &psk)?;
     let mut out = vec![0; 256];
     let n = hs.write_message(br#"{"v":1}"#, &mut out)?;

@@ -44,10 +44,13 @@ export type ApprovalDecision = "allow" | "allowSession" | "deny";
 export type QuestionItem = {
   text: string;
   /** None: the field alone. */
-  options: { label: string; description?: string | null; letter?: string; name?: string; shot?: string | null }[];
+  /** `field`: picked, it opens a field with this hint instead of answering, and the words typed are the answer (Other…). */
+  options: { label: string; description?: string | null; letter?: string; name?: string; shot?: string | null; field?: string }[];
   recommended: number | null;
   /** Several marked and sent together, their labels joined with ", ". */
   multiSelect: boolean;
+  /** A held card's field, open from the start with this hint; the words typed are the answer. */
+  field?: string;
 };
 
 export type PendingQuestion = {

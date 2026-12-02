@@ -34,6 +34,14 @@ fn now_ms() -> u64 {
 /// One use, appended; past 1 MB only the newest entries within half of it are kept.
 pub(super) fn log(data: &Path, device: &str, power: &str, argv: &[String]) {
     let path = data.join(LOG);
+    // Plugin configuration may contain API keys; only its signed wire copy keeps the values.
+    let mut argv = argv.to_vec();
+    if argv.first().is_some_and(|s| s == "plugins")
+        && argv.get(1).is_some_and(|s| s == "add")
+        && let Some(config) = argv.get_mut(2)
+    {
+        *config = "<plugin configuration>".into();
+    }
     let line = json!({"at": now_ms(), "device": device, "power": power, "argv": argv});
     if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
         let _ = writeln!(file, "{line}");

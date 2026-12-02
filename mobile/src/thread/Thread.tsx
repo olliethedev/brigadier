@@ -117,8 +117,8 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
 function useSeen(id: string | undefined) {
   const finished = useSyncExternalStore(lists.subscribe, () => {
     const row = id ? lists.get().rows.find((each) => each.id === id) : undefined;
-    // A mockup's news counts as an end [D560]; the shared row type doesn't name it.
-    return row ? Math.max(row.finished ?? 0, (row as { news?: number }).news ?? 0) : -1;
+    // A mockup's news is seen in its tab on the Mac, as the desktop's sidebar/seen.ts [mockup-rebuild D7].
+    return row ? (row.finished ?? 0) : -1;
   });
   const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? streamNow() : -1));
   useEffect(() => {

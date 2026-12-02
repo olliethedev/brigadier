@@ -173,6 +173,7 @@ pub use attach::book::kept_op;
 pub use attach::note::own as own_notes;
 pub use attach::slot::forget_device;
 pub use out::heard;
+pub use relay::mockup::Watch as MockupWatch;
 pub use settings::choices as setting_choices;
 pub use side::kept as side_kept;
 use start::start;
@@ -405,8 +406,10 @@ fn send(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         let cid = flag(args, "--cid").map_or_else(control::new_cid, String::from);
         let reply = control::steer_as(data, id, text, &parts, Some(&cid), "user", false)?;
-        // A summary turn takes no steer: as a message, it waits in the queue [rev 3 §2.2].
-        if reply["error"] != "busy" {
+        // A summary turn takes no steer: as a message, it waits in the queue [rev 3 §2.2]. A turn
+        // whose host died takes none either: as a message, it starts the host again.
+        let gone = reply["error"] == "not_running" && reply["answered"] != false;
+        if reply["error"] != "busy" && !gone {
             // Its agent's reply is waited for here, with no lock held [D66].
             return Ok(core::applied(&core::session_dir(data, id), &cid, reply));
         }

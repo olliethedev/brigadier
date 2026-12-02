@@ -64,22 +64,24 @@ pub(crate) fn moves(l: &Link) -> bool {
     l.review["of"].is_null() && l.review["state"] != "sent"
 }
 
-/// After `--reviewing <id>` is reserved as `rid`: its worker is marked, so the switch never
-/// reviews it a second time.
+/// After `--reviewing <id>` is reserved as `rid`: its worker is marked, so the switch never reviews
+/// it again and a mockup's Review follows the newest asked; the switch's own under way stays.
 pub(crate) fn marked(data: &Path, plan: &Plan, rid: &str) {
     let Some(of) = plan.mark["of"].as_str().filter(|o| *o != "session") else {
         return;
     };
-    if let Some(mut l) =
-        link(data, of).filter(|l| l.review.is_null() && plan.mark["switch"] != true)
-    {
+    let busy = ["glancing", "running", "sending", "sent"];
+    let open = |r: &Value| !busy.contains(&r["state"].as_str().unwrap_or(""));
+    if let Some(mut l) = link(data, of).filter(|l| open(&l.review) && plan.mark["switch"] != true) {
         l.review = json!({"state": "agent", "by": rid});
         let _ = save(data, of, &l);
     }
 }
 
 fn save(data: &Path, id: &str, l: &Link) -> io::Result<()> {
-    write_json(&core::session_dir(data, id).join("worker.json"), l)
+    write_json(&core::session_dir(data, id).join("worker.json"), l)?;
+    crate::relay::mockup::mirror(data, id, l);
+    Ok(())
 }
 
 /// Held while a review moves on, across the daemon's pass and a parent's `wait`.
@@ -130,6 +132,7 @@ pub(super) fn holds(
 ) -> Option<&'static str> {
     let on = how == "finished" && routing::review_on(data);
     if l.review.is_null() && !on {
+        crate::relay::mockup::unswitched(data, wid, l, how);
         return Some(how);
     }
     let _one = lock(data).ok()?;
@@ -211,6 +214,8 @@ pub(super) fn holds(
                 line += &format!("; the fix turn {}", word(how));
             }
             (l.review["state"], l.review["line"]) = ("done".into(), line.into());
+            (l.review["fixed"], l.review["rejected"], l.review["said"]) =
+                (fixed.into(), rejected.into(), cut(said, 8 << 10).into());
             (l.review["head"], l.review["at"]) = task::heads(data, wid);
             note(
                 data,
@@ -354,10 +359,10 @@ fn own(data: &Path, l: &Link, wid: &str, turn: &str, findings: Option<u64>, why:
     if !super::outcomes(data, into).iter().any(same) {
         note(data, into, &r, [findings, None, None], why);
     }
+    crate::relay::mockup::asked(data, of, wid, findings, why);
 }
 
-/// A reviewer heard again finished: its review ran after all. Noted before its result is written,
-/// so a kill between them never loses it.
+/// A reviewer heard again finished: it ran after all; noted before its result, so a kill never loses it.
 pub(super) fn ran(data: &Path, l: &Link, wid: &str, turn: &str, end: u64) {
     if l.review["of"].is_string() {
         let findings = last_by(data, wid, turn, end).and_then(|t| count(&t, "findings:"));
@@ -423,9 +428,10 @@ fn act(data: &Path, l: &Link, wid: &str, turn: &str, how: &str) -> Option<String
             (None, _, None) => off(data, &mut a, of, "the reviewer ended without a message"),
             (None, _, Some(said)) => {
                 let text = format!(
-                    "{}\n\nAbove are the findings {}, a reviewer, made reviewing your work adversarially. Fix the valid ones, commit, and merge as before; for each one you reject, give the reason. Don't reply to it: your last message goes to your parent. End it with one line: `Fixed: N, rejected: M`.",
+                    "{}\n\nAbove are the findings {}, a reviewer, made reviewing your work adversarially. Fix the valid ones, commit, and merge as before; for each one you reject, give the reason. Don't reply to it: your last message goes to your parent.{} End it with one line: `Fixed: N, rejected: M`.",
                     cut(said, 15 << 10),
-                    model.as_str().unwrap_or("another model")
+                    model.as_str().unwrap_or("another model"),
+                    crate::relay::mockup::triage_line(&a)
                 );
                 // Saved first: a send a restart cuts short is found by the reviewer's record.
                 a.review["state"] = "sending".into();

@@ -248,6 +248,7 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
   const key = `${session}\n${question.id}`;
   const [state, setState] = useState<Kept>(() => kept.get(key) ?? FRESH);
   const [chosen, setChosen] = useState<number | null>(null);
+  const [picked, setOther] = useState<string | null>(null);
   // A pick's dot, before it answers: while it waits, nothing else answers or moves the card.
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef<(given: string) => void>(() => {});
@@ -260,6 +261,7 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
   const at = Math.min(state.at, items.length - 1);
   const item = items[at];
   if (!item) return null;
+  const other = picked ?? item.field ?? null;
   const go = (answers: (string | null | undefined)[]) => {
     if (timer.current) return;
     // Kept until the Mac takes it: a refused round comes back as it was sent.
@@ -283,6 +285,7 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
   const pick = (n: number) => {
     if (timer.current) return;
     if (item.multiSelect) return keep({ ...state, marked: state.marked.includes(n) ? state.marked.filter((m) => m !== n) : [...state.marked, n].sort((a, b) => a - b) });
+    if (item.options[n]!.field) return setOther(item.options[n]!.field!);
     setChosen(n);
     const label = item.options[n]!.label;
     timer.current = setTimeout(() => {
@@ -339,13 +342,13 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
             </View>
           );
         })}
-        {!question.held && (
+        {(!question.held || other) && (
           <FreeText marker={pickable}>
-            <Input bare label={QUESTION_WORDS.answer} placeholder={pickable ? QUESTION_WORDS.differently : QUESTION_WORDS.typeHere} value={state.typed} onChange={(t) => keep({ ...state, typed: t })} multiline style={field} />
+            <Input bare label={QUESTION_WORDS.answer} placeholder={other ?? (pickable ? QUESTION_WORDS.differently : QUESTION_WORDS.typeHere)} value={state.typed} onChange={(t) => keep({ ...state, typed: t })} multiline autoFocus={picked !== null} style={field} />
             <Action
-              title={!ready ? QUESTION_WORDS.skip : last ? QUESTION_WORDS.submit : QUESTION_WORDS.next}
+              title={!ready && !question.held ? QUESTION_WORDS.skip : last ? QUESTION_WORDS.submit : QUESTION_WORDS.next}
               primary={ready}
-              onPress={() => answer(typed || (state.marked.length ? state.marked.map((m) => item.options[m]!.label).join(", ") : null))}
+              onPress={() => (!question.held || ready) && answer(typed || (state.marked.length ? state.marked.map((m) => item.options[m]!.label).join(", ") : null))}
             />
           </FreeText>
         )}

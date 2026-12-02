@@ -3,6 +3,8 @@
 //! page, which runs it on the tab's page and answers it back (app/ui/src/browser/agent.ts). A tab
 //! the user took over holds its calls; an action that asks the user first waits on its card.
 
+mod screen;
+pub use screen::screen;
 mod asks;
 mod cards;
 mod keys;
@@ -182,13 +184,6 @@ fn owner(data: &Path, me: &str) -> String {
     crate::workers::link(data, me).map_or(me.to_string(), |l| l.parent)
 }
 
-/// Whether session `me`'s pages get no tab: a mockup worker's, and its reviewer's (agent.ts).
-fn unseen(data: &Path, me: &str) -> bool {
-    let of = crate::workers::link(data, me).and_then(|l| l.review["of"].as_str().map(String::from));
-    (std::iter::once(me.to_string()).chain(of))
-        .any(|w| crate::relay::mockup::state(data, &w).is_some())
-}
-
 /// The checked words of an agent's call: its action, the words after it, and its flags.
 struct Words<'a> {
     action: &'a str,
@@ -247,6 +242,12 @@ fn words(args: &[String]) -> Result<Words<'_>, Value> {
     Ok(w)
 }
 
+/// A mockup variant's check in the app's main, no tab (`mockupCheck.ts`): `{ok, errors, png}`.
+pub(crate) fn check(url: &str) -> Value {
+    let op = json!({"op": "check", "url": url});
+    call("", "", "mockup", &op, &|| true)
+}
+
 /// An agent's `brigadier browser …` for session `me`; `here` is false once the caller has gone.
 pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) -> Value {
     let Some(_flying) = Flying::start(me) else {
@@ -269,7 +270,9 @@ pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) ->
         Ok(op) => op,
         Err(e) => return e,
     };
-    if w.action == "open" && unseen(data, me) {
+    // A mockup worker's pages get no tab (agent.ts). Its reviewer's do: they are its mockup's
+    // Review sub-tab, kept out of the strip [mockup-rebuild D23, D41].
+    if w.action == "open" && crate::relay::mockup::state(data, me).is_some() {
         op["hidden"] = true.into();
     }
     // `$BROWSER`'s open (core::agent's shim): a local page, and only while local links open here.

@@ -214,21 +214,6 @@ impl Thread {
         }
     }
 
-    /// A row of a quiet turn is hidden, unless it asks the user or the user's own words join it.
-    pub(super) fn quiet_row(&mut self, row: &mut Value) {
-        if let Some(o) = self.open.as_mut().filter(|o| o.quiet) {
-            match row["kind"].as_str() {
-                Some("approval" | "question" | "compaction") => {}
-                Some("message") if row["origin"] == "user" => {
-                    o.quiet = false;
-                    self.turns[o.at]["quiet"] = false.into();
-                    self.changed_turns.insert(o.at);
-                }
-                _ => row["hidden"] = true.into(),
-            }
-        }
-    }
-
     pub(super) fn open_turn(&mut self, t: &Turn, ts: u64) {
         self.shown.insert(t.id.clone());
         if t.origin == "summary" {
@@ -430,6 +415,10 @@ impl Thread {
         // A turn its agent woke for on its own folds its work too, from its first row.
         if let Some(o) = self.open.as_mut() {
             o.input = true;
+        }
+        // A pick made between turns is the first row of the turn it woke [mockup-rebuild D46].
+        if let Some(row) = self.picked.take() {
+            self.team_row(row);
         }
     }
 }

@@ -11,6 +11,7 @@ mod bridge;
 #[cfg(windows)]
 mod container;
 mod devices;
+mod direct;
 mod files;
 #[cfg(windows)]
 mod firewall;
@@ -27,11 +28,13 @@ mod push;
 mod relay;
 mod route;
 mod rows;
+mod screen;
 mod send;
 mod settings;
 mod site;
 mod start;
 mod terminal;
+mod workers;
 
 use brigadier_frames::wire::Stream;
 use serde_json::Value;
@@ -68,6 +71,8 @@ struct State {
     /// Windows: whether Windows Firewall lets phones in (`firewall`); None elsewhere.
     firewall: Option<bool>,
     sessions: HashMap<String, devices::Session>,
+    /// Direct introductions by ticket (`direct`).
+    direct: HashMap<String, direct::Ticket>,
     relay: relay::Relay,
     push: push::Push,
     /// The route last told to signed-in phones (`route`).

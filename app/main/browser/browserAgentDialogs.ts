@@ -33,11 +33,13 @@ const send = (guest: WebContents, method: string, params: object) => guest.debug
 /** Boxes the page's own functions didn't answer (one it kept before we came, a frame's), by guest, and whose confirm says OK. */
 const caught = new Map<number, Said[]>();
 const confirming = new Set<number>();
+const scripts = new Map<number, string>();
+const active = new Set<number>();
 
 /** While held, a box the override missed is answered through the debugger as the override would, or it holds the page. */
 export function watchDialogs(guest: WebContents): void {
   guest.debugger.on("message", (_event, method, params: { type?: string; message?: string }) => {
-    if (method !== "Page.javascriptDialogOpening" || !["alert", "confirm", "prompt"].includes(params.type ?? "")) return;
+    if (!active.has(guest.id) || method !== "Page.javascriptDialogOpening" || !["alert", "confirm", "prompt"].includes(params.type ?? "")) return;
     const kind = params.type as Said["kind"];
     const yes = kind !== "confirm" || confirming.has(guest.id);
     void send(guest, "Page.handleJavaScriptDialog", { accept: yes, promptText: "" }).catch(() => {});
@@ -47,18 +49,25 @@ export function watchDialogs(guest: WebContents): void {
     const said: Said = { kind, message: String(params.message ?? "").slice(0, 500), ...(kind === "confirm" ? { yes } : {}) };
     caught.set(guest.id, [...(caught.get(guest.id) ?? []), said]);
   });
-  guest.once("destroyed", () => caught.delete(guest.id));
+  guest.once("destroyed", () => { caught.delete(guest.id); scripts.delete(guest.id); active.delete(guest.id); confirming.delete(guest.id); });
 }
 
 /** The debugger just came on: this page and each one it loads while held answer for themselves. */
 export async function answerDialogs(guest: WebContents): Promise<void> {
+  active.add(guest.id);
   await send(guest, "Page.enable", {}).catch(() => {});
-  await send(guest, "Page.addScriptToEvaluateOnNewDocument", { source: ANSWER }).catch(() => {});
+  const added = await send(guest, "Page.addScriptToEvaluateOnNewDocument", { source: ANSWER }).catch(() => null) as { identifier?: string } | null;
+  if (added?.identifier) scripts.set(guest.id, added.identifier);
   await send(guest, "Runtime.evaluate", { expression: ANSWER }).catch(() => {});
 }
 
 /** The agent lets go, or DevTools took the debugger: the page's own boxes come back. Needs no debugger. */
 export async function showDialogs(guest: WebContents): Promise<void> {
+  active.delete(guest.id);
+  confirming.delete(guest.id);
+  const identifier = scripts.get(guest.id);
+  scripts.delete(guest.id);
+  if (identifier && !guest.isDestroyed() && guest.debugger.isAttached()) await send(guest, "Page.removeScriptToEvaluateOnNewDocument", { identifier }).catch(() => {});
   if (!guest.isDestroyed()) await guest.executeJavaScript(UNDO).catch(() => {});
 }
 

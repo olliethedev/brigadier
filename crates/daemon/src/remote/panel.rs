@@ -1,17 +1,12 @@
 //! The allowlist's rows for a session's pull requests and its mockup, as the desktop's panel sends
 //! them (`app/ui/src/panel/create-pr.tsx`, `card-prs.tsx`, `mockup/live.tsx`; remote design §4.1,
-//! B8) [beat-competitors D51]. Reading a PR goes only for one the session's own kept list holds,
-//! named whole by its address; the base it lands into is read; attaching and detaching one change
-//! only Brigadier's records, as the sidebar's marks do, so go unsigned. Creating one publishes to
-//! GitHub: signed afresh, its title, base, repository and branch whole in what is signed (the CLI
-//! refuses either moved since), and always as given (`--as-is`), so no message writer puts words in
-//! it after the signature. A mockup is read only: its notes, Send and Use stay the Mac's. The Pull
-//! requests page (`@`) only to read, as the desktop's sends its searches and menus (`review`) [phone
-//! D42]. Never a project's tabs or the PR page's writes.
+//! B8) [beat-competitors D51, phone D42, D72]. Reads name a PR by its full address, including
+//! the inbox's (`@`). Git and host writes are signed over the exact argv and logged in Activity.
+//! Create PR keeps its repository, base and head guards, with the phone's words sent as-is.
+//! Mockup reads and writes have their own rules below.
 
 use super::allow::{Ctx, Fail, Flags, REFUSED, words};
 use super::fresh::{self, Need};
-use serde_json::Value;
 
 /// A PR named whole, as attach and detach take it: `host/owner/name#n`, each part a plain name.
 fn named(t: &str) -> Result<(), Fail> {
@@ -21,7 +16,7 @@ fn named(t: &str) -> Result<(), Fail> {
         !p.is_empty() && !p.starts_with(['.', '-']) && p.chars().all(ok)
     };
     let parts: Vec<&str> = path.split('/').collect();
-    let number = n.parse::<u64>().is_ok_and(|x| x.to_string() == n);
+    let number = n.parse::<u64>().is_ok_and(|x| x > 0 && x.to_string() == n);
     (parts.len() == 3 && parts.iter().all(|p| part(p)) && number)
         .then_some(())
         .ok_or(REFUSED)
@@ -33,19 +28,6 @@ fn branch(b: &str) -> Result<(), Fail> {
     (!b.is_empty() && !b.starts_with('-') && !b.contains("..") && b.chars().all(ok))
         .then_some(())
         .ok_or(REFUSED)
-}
-
-/// Whether the session's kept PRs (its row's `prs`) hold PR `t`, named whole (`host/owner/name#n`)
-/// by its address there, so a read goes to that repository whatever the checkout's remote is now.
-fn kept(row: &Value, t: &str) -> bool {
-    let named = |url: &str| {
-        let path = url.strip_prefix("https://")?;
-        let (repo, n) = path.split_once("/pull/")?;
-        Some(format!("{repo}#{n}").to_ascii_lowercase())
-    };
-    let prs = row["prs"]["prs"].as_array().into_iter().flatten();
-    prs.into_iter()
-        .any(|pr| pr["url"].as_str().and_then(named) == Some(t.to_ascii_lowercase()))
 }
 
 const CREATE: [(&str, bool); 12] = [
@@ -91,21 +73,47 @@ pub(super) fn review(args: &[String]) -> Result<(), Fail> {
 pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
     let a = |i: usize| args.get(i).map(String::as_str).ok_or(REFUSED);
     let n = args.len();
-    let row = cx.visible(a(1)?)?;
+    let page = a(1)? == "@";
+    if !page {
+        cx.visible(a(1)?)?;
+    }
+    if page && matches!(a(2)?, "scopes" | "search") {
+        review(args)?;
+        return Ok(None);
+    }
     // A session named as a project is read as the project's (`host::pr`, `host::dir`): never here.
     if (cx.host.project)(a(1)?) {
         return Err(REFUSED);
     }
     match (a(0)?, a(2).unwrap_or(""), n) {
         ("mockup", "", 2) => Ok(None),
-        ("host", "base", 3) => Ok(None),
-        // Its last read (`kept`) or a fresh one, of a PR the session's card lists.
-        ("host", "view", 4 | 5) if n == 4 || a(4)? == "kept" => {
-            named(a(3)?)?;
-            kept(&row, a(3)?).then_some(None).ok_or(REFUSED)
+        ("host", "base", 3) if !page => Ok(None),
+        ("host", "search", _) if !page => review(args).map(|_| None),
+        ("host", "compare", 5) if !page => {
+            if !a(3)?.is_empty() {
+                branch(a(3)?)?;
+            }
+            branch(a(4)?)?;
+            Ok(None)
         }
-        ("host", "attach" | "detach", 4) => named(a(3)?).map(|_| None),
-        ("host", "create", _) => {
+        ("host", "runs" | "run" | "job-log" | "rerun", _) => actions(args),
+        // Its last read (`kept`) or a fresh one, of a PR the session's card lists.
+        ("host", "view" | "files", 4 | 5) if n == 4 || a(4)? == "kept" => {
+            named(a(3)?)?;
+            Ok(None)
+        }
+        ("host", "sides", 5) => {
+            named(a(3)?)?;
+            super::rows::inside(a(4)?)?;
+            Ok(None)
+        }
+        ("host", "users", 5) => {
+            named(a(3)?)?;
+            words(a(4)?)?;
+            Ok(None)
+        }
+        ("host", "attach" | "detach", 4) if !page => named(a(3)?).map(|_| None),
+        ("host", "create", _) if !page => {
             let f = Flags::parse(&args[3..], &CREATE)?;
             let title = f.get("--title").ok_or(REFUSED)?;
             words(title)?;
@@ -127,6 +135,135 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
             }
             Ok(fresh::signed(args))
         }
+        ("host", _, _) if n >= 4 => {
+            named(a(3)?)?;
+            write(args)?;
+            Ok(fresh::signed(args))
+        }
         _ => Err(REFUSED),
     }
+}
+
+/// Host node ids are opaque, not paths or arguments to a shell.
+fn node(value: &str) -> Result<(), Fail> {
+    (!value.is_empty()
+        && value.len() <= 256
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_-=+/".contains(&b)))
+    .then_some(())
+    .ok_or(REFUSED)
+}
+
+fn number(value: &str) -> Result<(), Fail> {
+    value
+        .parse::<u64>()
+        .is_ok_and(|n| n > 0 && n.to_string() == value)
+        .then_some(())
+        .ok_or(REFUSED)
+}
+
+/// Exact desktop argv shapes; text is always explicit, so no write can wait on stdin.
+fn write(args: &[String]) -> Result<(), Fail> {
+    let a = |i: usize| args.get(i).map(String::as_str).ok_or(REFUSED);
+    let text = |from: usize, required: bool| {
+        if a(from)? != "--text" || args.len() != from + 2 {
+            return Err(REFUSED);
+        }
+        words(a(from + 1)?)?;
+        (!required || !a(from + 1)?.trim().is_empty())
+            .then_some(())
+            .ok_or(REFUSED)
+    };
+    match (a(2)?, args.len()) {
+        ("ready" | "draft" | "close" | "reopen" | "review-discard", 4) => Ok(()),
+        ("merge", 7) if matches!(a(4)?, "squash" | "merge" | "rebase") && a(5)? == "--head" => {
+            let sha = a(6)?;
+            (matches!(sha.len(), 40 | 64) && sha.bytes().all(|b| b.is_ascii_hexdigit()))
+                .then_some(())
+                .ok_or(REFUSED)
+        }
+        ("automerge", 5) if a(4)? == "off" => Ok(()),
+        ("automerge", 6) if a(4)? == "on" && matches!(a(5)?, "squash" | "merge" | "rebase") => {
+            Ok(())
+        }
+        ("comment", _) => text(4, true),
+        ("review", _) if matches!(a(4)?, "approve" | "comment" | "changes") => {
+            text(5, a(4)? != "approve")
+        }
+        ("edit", 6) if a(4)? == "--title" => {
+            words(a(5)?)?;
+            (!a(5)?.trim().is_empty()).then_some(()).ok_or(REFUSED)
+        }
+        ("edit", _) if a(4)? == "--body" => text(5, false),
+        ("comment-edit" | "reply", _) => {
+            node(a(4)?)?;
+            text(5, true)
+        }
+        ("comment-delete" | "resolve" | "unresolve", 5) => node(a(4)?),
+        ("viewed" | "unviewed", 5) => super::rows::inside(a(4)?),
+        ("react", 7)
+            if matches!(
+                a(5)?,
+                "THUMBS_UP"
+                    | "THUMBS_DOWN"
+                    | "LAUGH"
+                    | "HOORAY"
+                    | "CONFUSED"
+                    | "HEART"
+                    | "ROCKET"
+                    | "EYES"
+            ) && matches!(a(6)?, "on" | "off") =>
+        {
+            node(a(4)?)
+        }
+        ("reviewers", n) if n > 5 && matches!(a(4)?, "add" | "remove" | "rerequest") => {
+            for who in &args[5..] {
+                super::rows::reference(who)?;
+            }
+            Ok(())
+        }
+        ("pending", 9 | 10) if matches!(a(6)?, "RIGHT" | "LEFT") => {
+            super::rows::inside(a(4)?)?;
+            number(a(5)?)?;
+            let from = if args.len() == 10 {
+                number(a(7)?)?;
+                8
+            } else {
+                7
+            };
+            text(from, true)
+        }
+        _ => Err(REFUSED),
+    }
+}
+
+/// CI is scoped to a session's repository, or the fully named PR from the inbox.
+fn actions(args: &[String]) -> Result<Option<Need>, Fail> {
+    let mut end = args.len();
+    if end >= 5 && args[end - 2] == "--pr" {
+        named(&args[end - 1])?;
+        end -= 2;
+    } else if args[1] == "@" {
+        return Err(REFUSED);
+    }
+    let rest = &args[3..end];
+    match (args[2].as_str(), rest) {
+        ("runs", queries) if !queries.is_empty() => {
+            for query in queries {
+                if query == "--kept" {
+                    continue;
+                }
+                words(query)?;
+            }
+        }
+        ("run", [id]) | ("job-log", [id]) => number(id)?,
+        ("run", [id, kept]) if kept == "kept" => number(id)?,
+        ("rerun", [id, what]) if matches!(what.as_str(), "all" | "failed") => {
+            number(id)?;
+            return Ok(fresh::signed(args));
+        }
+        _ => return Err(REFUSED),
+    }
+    Ok(None)
 }

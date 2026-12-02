@@ -42,8 +42,7 @@ pub(crate) fn of(
     };
     // A mockup's newest round drawn and not yet picked: the user's move [D560].
     let picks = |wid: &str| {
-        crate::relay::mockup::state(data, wid)
-            .is_some_and(|m| m["picked"].is_null() && crate::relay::mockup::all_in(&m))
+        crate::relay::mockup::state(data, wid).is_some_and(|m| m.pick.is_none() && m.all_in())
     };
     let reviewed = |wid: &str| {
         link(data, wid)

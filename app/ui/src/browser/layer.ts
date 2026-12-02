@@ -48,6 +48,10 @@ declare global {
       onAgentEvent(listener: (details: { from: number; event: "devtools-opened" | "devtools-closed" | "detached" | "used" | "page-used" }) => void): void;
       /** An agent's verbs on a guest (main's browser/browserAgent.ts). */
       agent(call: Record<string, unknown>): Promise<unknown>;
+      /** Brigadier's check of a mockup variant's page (mockupCheck.ts). */
+      checkMockup(url: string): Promise<{ ok: boolean; errors: string[]; png: string | null }>;
+      /** A one-file mockup frame's error or failed load in the app's page (mockupCheck.ts). */
+      onMockupFrame(listener: (details: { url: string; failed: boolean; error: string }) => void): () => void;
       /** What a tab's page, or a window it opened, shows that only the user goes through (main's browser/browserSignIn.ts). */
       onGuestSignIn(listener: (details: { from: number } & SignInSeen) => void): void;
     };
@@ -65,6 +69,7 @@ export type BrowserEvent =
   | { type: "favicon"; url: string; dataUrl: string }
   | { type: "blocked"; url: string }
   | { type: "failed"; url: string }
+  | { type: "console"; message: string }
   | { type: "escape" }
   | { type: "popup"; id: string; url: string }
   | { type: "closed" }
@@ -244,10 +249,7 @@ function place(page: Page, bounds: BrowserBounds | null): void {
     page.shown = false;
     return;
   }
-  element.dataset.left = String(bounds.x);
-  element.dataset.top = String(bounds.y);
-  element.dataset.width = String(bounds.width);
-  element.dataset.height = String(bounds.height);
+  size(element, bounds);
   element.toggleAttribute("data-shown", true);
   element.inert = false;
   page.shown = true;
@@ -302,6 +304,10 @@ function listen(page: Page): void {
     // -3 is an aborted load, which a newer navigation or the Stop button causes.
     if (isMainFrame && errorCode !== -3) emit({ type: /^https?:/.test(validatedURL) ? "failed" : "blocked", url: validatedURL });
   });
+  // The page's own errors (level 3): a mockup's frame tells its worker [flow 18].
+  on<{ level: number; message: string; sourceId: string; line: number }>("console-message", ({ level, message, sourceId, line }) => {
+    if (level === 3) emit({ type: "console", message: `${message} (${sourceId}:${line})` });
+  });
   on("close", () => emit({ type: "closed" }));
   on<{ result: { activeMatchOrdinal: number; matches: number; finalUpdate: boolean } }>("found-in-page", ({ result }) => {
     if (result.finalUpdate) answerFind(page, { found: result.matches > 0, current: result.activeMatchOrdinal, total: result.matches });
@@ -312,7 +318,7 @@ function listen(page: Page): void {
 const opening = new Map<string, Promise<void>>();
 
 /** Makes the tab's page at `url`, hidden at `bounds` until placed; a tab that has one loads `url` in it. */
-export function openPage(id: string, url: string, profileId: string, bounds: BrowserBounds, emit: (event: BrowserEvent) => void): Promise<void> {
+export function openPage(id: string, url: string, profileId: string, bounds: BrowserBounds, emit: (event: BrowserEvent) => void, canvas = false): Promise<void> {
   const inFlight = opening.get(id);
   if (inFlight) return inFlight;
   const existing = pages.get(id);
@@ -321,13 +327,15 @@ export function openPage(id: string, url: string, profileId: string, bounds: Bro
     load(existing, url);
     return Promise.resolve();
   }
-  const open = makePage(id, url, profileId, bounds, emit).finally(() => opening.delete(id));
+  const open = makePage(id, url, profileId, bounds, emit, canvas).finally(() => opening.delete(id));
   opening.set(id, open);
   return open;
 }
 
-async function makePage(id: string, url: string, profileId: string, bounds: BrowserBounds, emit: (event: BrowserEvent) => void): Promise<void> {
+async function makePage(id: string, url: string, profileId: string, bounds: BrowserBounds, emit: (event: BrowserEvent) => void, canvas: boolean): Promise<void> {
   const element = document.createElement("webview") as Webview;
+  // A fit belongs to this canvas page, never the profile's shared site zoom.
+  if (canvas) { element.setAttribute("webpreferences", "zoomMode=isolated"); element.toggleAttribute("data-canvas", true); }
   element.setAttribute("partition", await window.brigadierShell.profilePartition(profileId));
   element.setAttribute("allowpopups", "");
   element.dataset.tab = id;
@@ -385,6 +393,19 @@ export function navigatePage(id: string, url: string, bounds: BrowserBounds): vo
   load(page, url);
 }
 
+function size(element: Webview, bounds: BrowserBounds): void {
+  element.dataset.left = String(bounds.x);
+  element.dataset.top = String(bounds.y);
+  element.dataset.width = String(bounds.width);
+  element.dataset.height = String(bounds.height);
+}
+
+/** Lays the tab's hidden page out at `bounds`, so it's drawn at that size before it shows (a mockup's next variant). */
+export function sizePage(id: string, bounds: BrowserBounds): void {
+  const page = pages.get(id);
+  if (page && !page.shown) size(page.element, bounds);
+}
+
 /** Shows the tab's page at `bounds`, or hides it (null). */
 export function placePage(id: string, bounds: BrowserBounds | null): void {
   const page = pages.get(id);
@@ -426,7 +447,7 @@ export function go(id: string, action: string): void {
 /** Sets the page's zoom (null leaves it) and says what it is. */
 export function zoom(id: string, factor: number | null): number {
   const { element } = need(id);
-  if (factor !== null) element.setZoomFactor(Math.min(ZOOM_MOST, Math.max(ZOOM_LEAST, factor)));
+  if (factor !== null) element.setZoomFactor(element.hasAttribute("data-canvas") ? factor : Math.min(ZOOM_MOST, Math.max(ZOOM_LEAST, factor)));
   return element.getZoomFactor();
 }
 

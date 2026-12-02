@@ -159,6 +159,8 @@ pub struct Thread {
     points: Vec<String>,
     /// The reply row still being written, by index, until its whole text comes [D147].
     streaming: Option<usize>,
+    /// "You picked C", made between turns: drawn in the turn the pick wakes [mockup-rebuild D46].
+    picked: Option<Value>,
 }
 
 /// Items that may close turns: only then is the status fold's list kept from before the push.
@@ -437,15 +439,6 @@ impl Thread {
             .and_then(|i| i["text"].as_str().map(String::from))
     }
 
-    fn turn_id(&self) -> Option<String> {
-        self.open.as_ref().map(|o| o.id.clone()).or_else(|| {
-            self.turns
-                .last()
-                .and_then(|t| t["id"].as_str())
-                .map(String::from)
-        })
-    }
-
     /// Adds a row; its `n` is its place in the thread, counting from 1, and its id follows from it.
     fn add(&mut self, row: Value) -> usize {
         self.add_as(row, None)
@@ -469,7 +462,7 @@ impl Thread {
             o.first = Some(n);
         }
         self.asked(&row, n);
-        self.quiet_row(&mut row);
+        self.mark_row(&mut row);
         self.items.push(row);
         self.changed_items.insert(at);
         at

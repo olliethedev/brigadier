@@ -29,6 +29,122 @@ impl Thread {
         }
     }
 
+    /// A new row: hidden in a quiet turn; one added once its turn was over, holding nothing, is
+    /// drawn under that turn's stamp, in time order [D45].
+    pub(super) fn mark_row(&mut self, row: &mut Value) {
+        if self.open.is_none() && self.held.is_empty() && !self.turns.is_empty() {
+            row["after"] = true.into();
+        }
+        self.quiet_row(row);
+    }
+
+    /// A row of a quiet turn is hidden, unless it asks the user or the user's own words join it.
+    pub(super) fn quiet_row(&mut self, row: &mut Value) {
+        if let Some(o) = self.open.as_mut().filter(|o| o.quiet) {
+            match row["kind"].as_str() {
+                Some("approval" | "question" | "compaction") => {}
+                Some("message") if row["origin"] == "user" => {
+                    o.quiet = false;
+                    self.turns[o.at]["quiet"] = false.into();
+                    self.changed_turns.insert(o.at);
+                }
+                _ => row["hidden"] = true.into(),
+            }
+        }
+    }
+
+    pub(super) fn turn_id(&self) -> Option<String> {
+        self.open.as_ref().map(|o| o.id.clone()).or_else(|| {
+            self.turns
+                .last()
+                .and_then(|t| t["id"].as_str())
+                .map(String::from)
+        })
+    }
+
+    /// A mockup's moment in its lead's chat, as a few frozen words, out of the work fold: started,
+    /// a round drawn, notes sent, the pick, built, a variant lost, stopped, ended [mockup-rebuild D46].
+    pub(super) fn mockup_row(&mut self, item: &Value) {
+        let letter = item["letter"].as_str().unwrap_or("");
+        let n = |k: &str, one: &str| match item[k].as_u64().unwrap_or(0) {
+            1 => format!("1 {one}"),
+            n => format!("{n} {one}s"),
+        };
+        let on: Vec<&str> = (item["on"].as_array().into_iter().flatten())
+            .filter_map(Value::as_str)
+            .collect();
+        let on = match on.split_last() {
+            Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+            _ => on.join(""),
+        };
+        let text = match item["phase"].as_str().unwrap_or("") {
+            "started" => format!("Started a mockup · {}", n("count", "variant")),
+            "ready" => format!("Round {} drawn", item["ready"].as_u64().unwrap_or(1)),
+            "notes" => format!("You sent {} on {on}", n("count", "note")),
+            "picked" => format!("You picked {letter}"),
+            "built" => format!("{letter} built"),
+            "lost" => format!("{letter} couldn’t be drawn"),
+            "reviewed" => {
+                let by = item["reviewer"]
+                    .as_str()
+                    .map_or(String::new(), |r| format!(" by {r}"));
+                match item["findings"].as_u64().unwrap_or(0) {
+                    0 => format!("Reviewed{by}: no findings"),
+                    _ => format!(
+                        "Reviewed{by}: {}, {} fixed",
+                        n("findings", "finding"),
+                        item["fixed"]
+                    ),
+                }
+            }
+            "stopped" => "Mockup stopped".into(),
+            "failed" => "Mockup couldn’t start".into(),
+            "ended" => "Mockup ended".into(),
+            _ => return,
+        };
+        if item["phase"] == "started" {
+            self.unbatch(&item["id"]);
+        }
+        let row = json!({"kind": "mockup", "worker": item["id"], "text": text});
+        if let Some(picked) = self.picked.take() {
+            self.team_row(picked);
+        }
+        // The pick is in the block of the build and its review, its first row; between turns it
+        // waits for the turn it wakes.
+        match item["phase"] == "picked" {
+            true if self.open.is_none() && self.held.is_empty() => self.picked = Some(row),
+            true => self.team_row(row),
+            false => {
+                // One while its block is held by the build stays out of that block's fold too.
+                let at = self.kept_row(row);
+                let turn = self.items[at]["turnId"].as_str().unwrap_or("").to_string();
+                if let Some((o, _)) = self.held.get_mut(&turn).filter(|_| self.open.is_none()) {
+                    o.kept.push(at as u64 + 1);
+                }
+            }
+        }
+    }
+
+    /// A mockup's worker leaves its batch's start row: "Started a mockup" says it, and the batch
+    /// row's words would change as it works [mockup-rebuild D46]. Alone in it, the row goes.
+    fn unbatch(&mut self, wid: &Value) {
+        let Some(at) = (self.items.iter()).rposition(|r| {
+            r["kind"] == "team"
+                && r["word"] == "started"
+                && r["workers"].as_array().is_some_and(|w| w.contains(wid))
+        }) else {
+            return;
+        };
+        let row = &mut self.items[at];
+        if let Some(w) = row["workers"].as_array_mut() {
+            w.retain(|x| x != wid);
+            if w.is_empty() {
+                row["hidden"] = true.into();
+            }
+        }
+        self.changed_items.insert(at);
+    }
+
     pub(super) fn kept_row(&mut self, row: Value) -> usize {
         self.kept_as(row, None)
     }
@@ -67,9 +183,9 @@ impl Thread {
                     self.over.remove(id);
                 }
                 let at = self.items.len().checked_sub(1);
-                let joins = at
-                    .and_then(|at| self.items.get(at))
-                    .is_some_and(|r| r["kind"] == "team" && r["word"] == "started");
+                let joins = at.and_then(|at| self.items.get(at)).is_some_and(|r| {
+                    r["kind"] == "team" && r["word"] == "started" && r["hidden"] != true
+                });
                 if let Some(at) = at.filter(|_| joins) {
                     if let Some(w) = self.items[at]["workers"].as_array_mut() {
                         w.push(item["id"].clone());
@@ -86,7 +202,13 @@ impl Thread {
                 self.worker_ended(ts);
                 // An ended worker's result wakes no one, so a block it alone held folds now [D314, D330].
                 self.settle_held(false);
-                self.team_row(json!({"kind": "team_step", "type": "stopped", "byUser": item["by"] == "user", "workers": ids}));
+                // A mockup's worker ended is its "Mockup ended" or "Mockup stopped" row, not a second one.
+                let mockup = |id: &Value| {
+                    (self.items.iter()).any(|r| r["kind"] == "mockup" && r["worker"] == *id)
+                };
+                if ended.is_empty() || !ended.iter().all(mockup) {
+                    self.team_row(json!({"kind": "team_step", "type": "stopped", "byUser": item["by"] == "user", "workers": ids}));
+                }
             }
             // The user's Stop ended the block: the workers that run on hold it no longer.
             Some("still") => {

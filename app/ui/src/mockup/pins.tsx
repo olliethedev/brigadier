@@ -1,11 +1,13 @@
-// Pins on a variant's frame, the old Mockup tab's Marker, NoteBox and Surface: pointing is always on [D2055], so the
-// pointer shows a ghost pin, a click drops a numbered one with its "Add a comment…" pill, and a pin opens to edit.
+// Pins on a variant's frame or gallery picture, the old Mockup tab's Marker, NoteBox and Surface: with Annotate on, the
+// pointer shows a ghost pin and outlines the element under it, a click drops a numbered one with its "Add a comment…" pill, and a pin opens to edit.
 import { type PointerEvent as ReactPointerEvent, useRef, useState } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { ArrowUp, Trash } from "../icons";
 import { markerNumber, type MockupNote, notePlacement, pointIn, tokenPx } from "./notes";
+import { cropAround, probeOf } from "./probe";
+import type { Spot } from "../../../shared/mockup";
 
 /** A press that moves less than this is a click (it drops a pin), not a drag. */
 const CLICK_SLOP = 8;
@@ -19,15 +21,49 @@ const at = (point: { x: number; y: number }) => ({ "data-x": point.x, "data-y": 
  */
 export function PinLayer({
   variant,
+  url,
   notes,
+  picture,
   pointing,
+  cover = false,
   onNotes,
 }: {
   variant: string;
+  /** Its live page's address, which can be read for the element under the pointer [4.21]. */
+  url?: string | undefined;
+  /** Brigadier's picture, when no live page is under the pins: a pin takes its crop [mockup-rebuild D82]. */
+  picture?: string | undefined;
+  /** Not pointing, it covers its live page anyway, so the page is shown inert and a drag pans the canvas [mockup-rebuild D78]. */
+  cover?: boolean;
   notes: readonly MockupNote[];
   pointing: boolean;
   onNotes?: (change: (pins: MockupNote[]) => MockupNote[]) => void;
 }) {
+  // The element under the pointer, outlined and named; one read of the page at a time.
+  const [spot, setSpot] = useState<Spot | null>(null);
+  const reading = useRef(false);
+  const look = (point: { x: number; y: number }) => {
+    const probe = url ? probeOf(url) : undefined;
+    if (!probe || reading.current) return;
+    reading.current = true;
+    void probe.spot(point.x, point.y).then((found) => {
+      reading.current = false;
+      setSpot(found);
+    });
+  };
+  // A dropped pin's element and its crop, read where it was dropped; they join its note once read.
+  const pointed = useRef<Promise<[Spot | null, string | null]> | null>(null);
+  // Called once they're read, on the notes as they are then.
+  const latest = useRef(onNotes);
+  latest.current = onNotes;
+  const point = (at: { x: number; y: number }) => {
+    const probe = url ? probeOf(url) : undefined;
+    pointed.current = probe
+      ? probe.spot(at.x, at.y).then(async (found) => [found, found && (await probe.crop(found.box))])
+      : picture
+        ? cropAround(picture, at).then((crop) => [null, crop])
+        : null;
+  };
   const own = notes.filter((note) => note.variant === variant);
   const [draft, setDraft] = useState<{ x: number; y: number } | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -47,9 +83,10 @@ export function PinLayer({
   return (
     <div
       data-slot="mockup-pins"
-      className={cx("absolute inset-0", active ? "pointer-events-auto cursor-none" : "pointer-events-none")}
-      onPointerMove={active ? (event) => { const point = local(event); setHover(pointIn(point, point)); } : undefined}
-      onPointerLeave={() => setHover(null)}
+      data-pan={(!active && cover) || undefined}
+      className={cx("@container absolute inset-0", active ? "pointer-events-auto cursor-none" : cover ? "pointer-events-auto cursor-grab" : "pointer-events-none")}
+      onPointerMove={active ? (event) => { const point = local(event); setHover(pointIn(point, point)); look(pointIn(point, point)); } : undefined}
+      onPointerLeave={() => (setHover(null), setSpot(null))}
       onPointerDown={active ? (event) => { down.current = local(event); } : undefined}
       onPointerUp={
         active
@@ -61,6 +98,7 @@ export function PinLayer({
               if (Math.hypot(end.x - start.x, end.y - start.y) > CLICK_SLOP) return;
               setEditing(null);
               setDraft(pointIn(end, end));
+              point(pointIn(end, end));
             }
           : undefined
       }
@@ -76,6 +114,7 @@ export function PinLayer({
         />
       ))}
       {draft && <Marker at={draft} number={notes.length + 1} label="New comment" selected />}
+      {active && hover && !draft && !editing && spot && <SpotOutline spot={spot} />}
       {active && hover && !draft && !editing && <Marker at={hover} label="" ghost />}
       {draft && onNotes && (
         <NoteBox
@@ -83,8 +122,10 @@ export function PinLayer({
           surface={size}
           onCancel={() => setDraft(null)}
           onSave={(text) => {
-            onNotes((pins) => [...pins, { id: crypto.randomUUID(), variant, ...draft, text }]);
+            const id = crypto.randomUUID();
+            onNotes((pins) => [...pins, { id, variant, ...draft, text }]);
             setDraft(null);
+            void pointed.current?.then(([found, crop]) => (found || crop) && latest.current?.((pins) => pins.map((note) => (note.id === id ? { ...note, ...(found ? { spot: found } : {}), ...(crop ? { crop } : {}) } : note))));
           }}
         />
       )}
@@ -108,14 +149,23 @@ export function PinLayer({
   );
 }
 
-/** A note's pin: a numbered drop pointing at its place on the frame. */
-export function Marker({
+/** The element under the pointer, outlined in the pin's colour, with its component and file:line, else its tag. */
+function SpotOutline({ spot }: { spot: Spot }) {
+  const name = [spot.component ?? `<${spot.tag}>`, spot.source].filter(Boolean).join(" · ");
+  return (
+    <span aria-hidden className="mockup-spot pointer-events-none absolute rounded-control outline-2 outline-mockup-pin" data-x={spot.box.x} data-y={spot.box.y} data-w={spot.box.w} data-h={spot.box.h}>
+      <span className={cx("absolute left-0 rounded-control bg-mockup-pin px-1.5 py-0.5 text-2xs font-medium whitespace-nowrap text-foreground", spot.box.y < 0.05 ? "top-full mt-1" : "bottom-full mb-1")}>{name}</span>
+    </span>
+  );
+}
+
+/** A note's pin: a numbered drop pointing at its place on the frame (the look from before the canvas). */
+function Marker({
   at: point,
   number,
   label,
   selected = false,
   ghost = false,
-  small = false,
   onClick,
 }: {
   at?: { x: number; y: number };
@@ -123,13 +173,10 @@ export function Marker({
   label: string;
   selected?: boolean;
   ghost?: boolean;
-  /** The tray's: in line with its note, not placed. */
-  small?: boolean;
   onClick?: (() => void) | undefined;
 }) {
   const className = cx(
-    "flex shrink-0 items-center justify-center rounded-mockup-pin bg-mockup-pin font-bold leading-none text-foreground shadow-mockup-pin",
-    small ? "size-4 text-2xs" : "mockup-at absolute size-mockup-marker -translate-x-1/2 -translate-y-1/2 text-2xs transition-transform duration-150 ease-enter motion-reduce:transition-none",
+    "mockup-at absolute flex size-mockup-marker shrink-0 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-mockup-pin bg-mockup-pin text-2xs leading-none font-bold text-foreground shadow-mockup-pin transition-transform duration-150 ease-enter motion-reduce:transition-none",
     selected && "scale-105",
     ghost && "pointer-events-none opacity-70",
     onClick && "cursor-pointer hover:scale-105",
@@ -170,7 +217,7 @@ function NoteBox({
   const editing = initial !== undefined;
   const box = { width: tokenPx("--spacing-mockup-note"), height: tokenPx(editing ? "--spacing-mockup-note-edit" : "--spacing-mockup-note-input") };
   const gap = tokenPx("--spacing-mockup-marker") / 2 + tokenPx("--spacing-mockup-marker-gap");
-  const place = notePlacement({ x: point.x * surface.width, y: point.y * surface.height }, box, surface, gap, tokenPx("--spacing") * 2);
+  const place = notePlacement({ x: point.x * surface.width, y: point.y * surface.width }, box, surface, gap, tokenPx("--spacing") * 2);
   const placed = { "data-left": place.left, "data-top": place.top };
   const save = () => {
     if (text.trim()) onSave(text.trim());

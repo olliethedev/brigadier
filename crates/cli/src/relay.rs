@@ -78,21 +78,27 @@ into the folder since this chat started is on the map from its next start.",
             &[],
         ),
         "mockup" => (
-            "brigadier mockup \"<what>\" [--title \"<two or three words>\"] [--reuse <session>] [--json]
+            "brigadier mockup \"<what>\" --title \"<two or three words>\" [--count N] [--reuse <session>] [--json]
 
-Before a big UI change (a new screen, a redesign, a layout across screens) and never for a small fix,
-offer the user a mockup on a card: Yes, 3 variants / Yes, just 1 / Skip. <what> is the change, in a
-line the user reads; --title names its tab, card and worker. It waits up to 5 minutes and prints
-what the pick did. On Yes, a mockup worker draws the variants from your repo's own components and the
+Before a big UI change (a new screen, a redesign, a layout across screens), before you build it or ask
+design questions about it, and never for a small fix, offer the user a mockup on a card: \"Want a
+mockup first?\" 3 variants / 2 variants / 1 variant and an open free text field for a count, directions, or asking to skip mockups and just build.
+<what> is the change, in a line the user reads; --title, the feature's short name (\"Notes empty state\"), names its tab, card and worker. It waits up to 5 minutes and prints
+what the pick did. On a count, a mockup worker draws that many variants from your repo's own components and the
 user compares them in its own tab; the variant they pick there is wired in by that worker, so don't
-build the change yourself. On Skip, build it. --reuse <session>: another session already drew this
+build the change yourself. The field's words come back: if they ask to skip mockups, build it; otherwise start the mockup from them
+with --count (their number, else 3). Outside that field, --count N (1 to 6) only when the user's own message names how many
+variants (\"show me 3 options\"): no card, it starts at once. \"A mockup\" names none: offer the card. --reuse <session>: another session already drew this
 change; the card offers its mockup. When the user names their pick in your chat, pass it on with
---use A [--note \"<their changes>\"], never as a message, so its tab follows; --of <worker> says which
-mockup when several wait, and which of the session's with --reuse.
-A mockup worker reports each variant: --round N --variant A|B|C --name \"<name>\" --why \"<line>\"
---url <page> [--shot <png>], each step it starts with --doing \"<a few words>\", and --real <url>
-once the pick is wired in.",
-            &["--title", "--reuse", "--of", "--round", "--variant", "--name", "--why", "--url", "--shot", "--real", "--doing", "--use", "--note"],
+--use A [--note \"<their changes>\"], never as a message, so its tab follows; a change they want drawn
+first (\"B, but with A's header\"), with --note \"<their words>\" alone: it draws the next round, and
+you never build it. --of <worker> says which mockup when several wait, and which of the session's with --reuse.
+`brigadier mockup status [--of <id|worker>] --json`: the mockup as the user sees it now, its one
+record: status, rounds and variants, pick, review, the sessions that show it and its cards.
+A mockup worker reports each variant: --round N --variant A…F --name \"<name>\" --why \"<line>\"
+--url <page> (or --file <one html file>, with no dev server) [--shot <png>], each step it starts with
+--doing \"<a few words>\", and --real <url> once the pick is wired in. Brigadier loads each page itself before the user sees it.",
+            &["--title", "--count", "--reuse", "--of", "--round", "--variant", "--name", "--why", "--url", "--file", "--shot", "--real", "--doing", "--use", "--note"],
             &[],
         ),
         "terminal" => (crate::tabs::terminal::agent::HELP, &[], &[]),

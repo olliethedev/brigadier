@@ -8,6 +8,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { installBrowserHost } from "./browser/browserHost";
+import { guardMockupFrames, serveMockupPages } from "./browser/mockupCheck";
 import { holdForIntro, introSeen } from "./intro";
 import { startDaemon } from "./daemon";
 import { type LocationAddon, useLocationAddon } from "./browser/browserPermissionsOs";
@@ -58,7 +59,11 @@ mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 app.setPath("userData", path.join(dataDir, "chromium"));
 // macOS keeps one copy of the app itself; elsewhere a second launch shows the first one's window instead (tray.ts), one per data folder.
 if (process.platform !== "darwin" && !app.requestSingleInstanceLock()) app.exit(0);
-protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true, secure: true } }]);
+// mockup: one-file variants' pages, never on the app's origin (browser/mockupCheck.ts) [mockup-rebuild D14].
+protocol.registerSchemesAsPrivileged([
+  { scheme: "app", privileges: { standard: true, secure: true } },
+  { scheme: "mockup", privileges: { standard: true, secure: true } },
+]);
 
 // The app's addon (crates/panel), loaded once. Loading it readies the folder picker: the first open panel of a run
 // loads its frameworks, about half a second, paid off the user's click so Choose folder and Change open at once (the
@@ -255,6 +260,7 @@ function openWindow(): void {
     return { action: "deny" };
   });
   window.webContents.on("will-navigate", (event) => event.preventDefault());
+  guardMockupFrames(window.webContents);
 
   let utility: UtilityProcess;
   const wire = (): void => {
@@ -482,6 +488,7 @@ void app.whenReady().then(() => {
   serveUpdates();
   startDaemon();
   serveUi();
+  serveMockupPages(dataDir);
   installBrowserHost(ORIGIN);
   openWindow();
 });

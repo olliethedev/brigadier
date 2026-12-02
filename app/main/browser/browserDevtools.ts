@@ -10,6 +10,7 @@ import { BrowserWindow, webContents, WebContentsView, type IpcMainInvokeEvent, t
 
 import { handleFromApp } from "./appPage";
 import { beforeDevTools, devToolsEnded, devToolsOpen } from "./browserAgent";
+import { stopWatching } from "./browserScreen";
 import { agentScriptBody, sweptAndScrubbed } from "./browserAgentSecrets";
 
 /** The session of DevTools' front ends, in memory: it isn't a profile and holds nothing of one. */
@@ -117,7 +118,8 @@ function clearDevice(guest: WebContents): boolean {
 const picking = new Map<number, () => void>();
 
 /** Waits for the user's click on an element of the page, with the highlight Chromium draws; null when they leave. */
-function pick(guest: WebContents): Promise<unknown> {
+async function pick(guest: WebContents): Promise<unknown> {
+  await stopWatching(guest.id);
   // L128: the picker needs the debugger and never closes DevTools. An opening one counts already.
   if (devToolsOpen(guest) || fronts.has(guest.id)) return Promise.reject(new Error("devtools_open"));
   if (picking.has(guest.id)) return Promise.reject(new Error("Already picking on this page."));

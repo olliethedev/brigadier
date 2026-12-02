@@ -94,15 +94,9 @@ impl Thread {
         if matches!(item["event"].as_str(), Some("account" | "unsummarized")) {
             return self.account_note(item);
         }
-        // A mockup's one row in its lead's chat, out of the turn's fold; the app reads its moment
-        // from the mockup [D560]. And each send of the user's notes: "You → mockup · 3 notes on A
-        // and B · round 2 drawing". And each round's every variant in: "Mockup · round 1 ready".
-        if matches!(item["phase"].as_str(), Some("started" | "notes" | "ready")) {
-            self.kept_row(
-                json!({"kind": "mockup", "worker": item["id"], "count": item["count"],
-                "on": item["on"], "round": item["round"], "ready": item["ready"]}),
-            );
-            return;
+        // A mockup's moments, each a row of its own, never changed; the strip has its live state.
+        if item["event"] == "mockup" && item["phase"] != "asked" && item["phase"] != "answered" {
+            return self.mockup_row(item);
         }
         let r = &item["request"];
         if item["phase"] == "asked" {

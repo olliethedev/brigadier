@@ -15,8 +15,8 @@ use std::path::Path;
 use std::{fs, io};
 use store::Store;
 
-pub(crate) use hub::{HELP, answered, ours};
-pub use hub::{agent, gone, leave, page, row_seen, turn_ended, unless_acting};
+pub(crate) use hub::{HELP, answered, check, ours};
+pub use hub::{agent, gone, leave, page, row_seen, screen, turn_ended, unless_acting};
 
 const USAGE: &str = "usage: brigadier browser <session|-> profiles list|create|rename|recolour|move|make-default|delete-mark|forget|session-pick|tab-pick|resolve ... [--json]\n       brigadier browser <session|-> imports sources|origins|read|place | certs trust|clear | dates record|since|clear [--profile ID] [--json]";
 
@@ -30,6 +30,9 @@ pub(crate) fn hold_profile(data: &Path, id: &str) -> io::Result<fs::File> {
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     // The agents' side: the page's answer to a call, and the user's takeover and Continue (hub.rs).
     if args.get(1).is_some_and(|a| a == "answer") || args.get(2).is_some_and(|a| a == "paused") {
+        if let [_, session, _, tab, paused, ..] = args {
+            crate::relay::mockup::taken(data, session, tab, paused == "true");
+        }
         return hub::run(args);
     }
     for flag in ["--profile", "--tab", "--hue"] {

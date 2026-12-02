@@ -173,7 +173,7 @@ function lines({ items, out, starts, counts }: Walk, from: number, turns: Readon
       continue;
     }
     // A send-as-new line, a `!` command, Overnight's moment or a pick in a held block follows the reply, so the reply's actions stay directly under it [D204, D316, D76].
-    if (item.kind === "started" || item.kind === "forked" || item.kind === "shell" || item.kind === "overnight" || item.kind === "switch" || (item.kind === "line" && item.reason === "model")) end();
+    if (item.after || item.kind === "started" || item.kind === "forked" || item.kind === "shell" || item.kind === "overnight" || item.kind === "switch" || (item.kind === "line" && item.reason === "model")) end();
     // A turn's actions stay on its last reply, never under the divider that ended it; with no reply drawn, none [D171, D186].
     if (marks && item.kind === "line" && ["stopped", "interrupted", "paused", "review-ended", "stalled"].includes(item.reason)) {
       const reply = out.findLast((line) => line.type === "item" && line.item === marks!.item);

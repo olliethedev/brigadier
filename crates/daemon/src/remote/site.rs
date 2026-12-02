@@ -1,12 +1,16 @@
-//! A session's site on the phone, live [D5, D9, D12, D16]: the phone's web view reaches one of the
-//! session's Local servers through this stream, as a preview tunnel does. `run ["site",
-//! <session>, <port>]` (power "site", on unless switched off on the computer) grants this stream that one port; under the grant alone the phone opens TCP connections to it
-//! (`tcp_open {cid}`), writes (`tcp {cid, d}`), acks what it took (`tcp_ack {cid, n}`) and closes
-//! them (`tcp_close {cid}`). The daemon connects only to loopback on the granted port and sends
-//! what it reads as `{tcp: cid, n, z|d}` (`n` bytes, raw deflate when smaller) and `{tcp: cid, end}`. A grant
-//! ends when the phone leaves (`site_stop`), opens another, the switch goes off, its sign-in ends or
-//! the stream does: its connections are shut with it (`Drop`). Opening needs no Face ID, only the
-//! switch [D19, D20]; each opening goes into the device's Activity.
+//! A session's site on the phone, live [D5, D9, D12, D16]: the phone's web view reaches the
+//! session's Local servers and its browser tabs' pages (never a tab the phone opened, [phone D70])
+//! through this stream, as a preview tunnel does. `run ["site", <session>, <port>]` (power "site",
+//! on unless switched off on the computer) adds that port to this stream's grant; under it the phone
+//! opens TCP connections, each naming its port (`tcp_open {cid, port}`), writes (`tcp {cid, d}`),
+//! acks what it took (`tcp_ack {cid, n}`) and closes them (`tcp_close {cid}`). The daemon connects
+//! only to loopback on a granted port and sends what it reads as `{tcp: cid, n, z|d}` (`n` bytes,
+//! raw deflate when smaller) and `{tcp: cid, end}`. A grant ends when the phone leaves
+//! (`site_stop`), the switch goes off, its sign-in ends or the stream does: its connections are shut
+//! with it (`Drop`). `run ["site", <session>, "tabs"]` lists the session's browser tabs, and `run
+//! ["site", <session>, "open", <url>]` opens a local page in a browser tab on the computer ("Open on
+//! the computer"). Opening needs no Face ID, only the switch [D19, D20]; each grant and opened tab
+//! goes into the device's Activity.
 
 use super::allow::{Ctx, REFUSED, plain};
 use super::fresh;
@@ -15,9 +19,10 @@ use super::{STATE, State, devices, powers};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpStream};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Condvar, Mutex};
@@ -36,7 +41,7 @@ const CONNECT: Duration = Duration::from_secs(2);
 static MADE: AtomicU64 = AtomicU64::new(0);
 
 pub(super) struct Grant {
-    port: u16,
+    ports: HashSet<u16>,
     signed: Instant,
     conns: HashMap<u64, Conn>,
 }
@@ -63,15 +68,53 @@ impl Drop for Conn {
     }
 }
 
-/// The port of a session's Local server, as the New tab lists them (`jobs <id> servers`): plain
-/// http on a loopback name only.
+/// A tab the phone opened on the computer: its port never becomes one the phone may reach [phone D70].
+const PHONE_TAB: &str = "phone-";
+
+/// The port of a session's Local server, as the New tab lists them (`jobs <id> servers`), or of one
+/// of its browser tabs on a loopback name: plain http only.
 fn listed(cx: &Ctx, owner: &str, port: u16) -> bool {
     let all = brigadier::run(cx.data, &["jobs".into(), owner.into(), "servers".into()]);
     let servers = all.ok().map(|a| a["servers"].clone()).unwrap_or_default();
     (servers.as_array().into_iter().flatten()).any(|url| {
         (url.as_str().and_then(|u| u.strip_prefix("http://")))
             .is_some_and(|rest| port_of(rest.split('/').next().unwrap_or("")) == Some(port))
-    })
+    }) || (browser_tabs(cx, owner).iter()).any(|t| t["url"].as_str().and_then(local) == Some(port))
+}
+
+/// The session's browser tabs, the user's and its agents' (`driver`), but none the phone opened.
+fn browser_tabs(cx: &Ctx, owner: &str) -> Vec<Value> {
+    let all = brigadier::run(cx.data, &["tabs".into(), owner.into()]).unwrap_or_default();
+    (all["tabs"].as_array().into_iter().flatten())
+        .filter(|t| {
+            t["kind"] == "browser" && !t["id"].as_str().unwrap_or("").starts_with(PHONE_TAB)
+        })
+        .filter_map(|t| {
+            Some(json!({"id": t["id"], "url": t["target"].as_str()?, "driver": t["driver"]}))
+        })
+        .collect()
+}
+
+/// A plain http address on a loopback name the tunnel reaches, and its port.
+fn local(url: &str) -> Option<u16> {
+    let origin = url.strip_prefix("http://")?.split(['/', '?', '#']).next()?;
+    // Only a plain host and port: a browser reads `\` as `/`, so `a.com\@x.localhost` is a.com.
+    let plain = |c: char| c.is_ascii_alphanumeric() || ".-:[]".contains(c);
+    if url.contains('\\') || !origin.chars().all(plain) {
+        return None;
+    }
+    let host = match origin.rsplit_once(':') {
+        Some((host, p)) if !p.ends_with(']') => host,
+        _ => origin,
+    }
+    .to_ascii_lowercase();
+    // Only names `connect` reaches: 127.0.0.2 would be another server than 127.0.0.1's on that port.
+    let named = host == "localhost"
+        || host.ends_with(".localhost")
+        || host == "127.0.0.1"
+        || host == "[::1]"
+        || host == "0.0.0.0";
+    named.then(|| port_of(origin)).flatten()
 }
 
 /// An http origin's port; with none (`localhost`, `[::1]`), HTTP's 80.
@@ -99,13 +142,81 @@ pub(super) fn port(cx: &Ctx, args: &[String]) -> Result<u16, &'static str> {
     Ok(port)
 }
 
-/// The signature passed: this stream holds that port now, any grant before it ended.
-pub(super) fn grant(stream: &mut Stream, port: u16, signed: Option<Instant>) {
-    stream.site = signed.map(|signed| Grant {
-        port,
-        signed,
-        conns: HashMap::new(),
+/// `run ["site", <session>, "tabs"]`: its browser tabs, under the site switch rather than the shell's.
+pub(super) fn tabs(cx: &Ctx, args: &[String]) -> Result<Value, &'static str> {
+    let [_, owner, _] = args else {
+        return Err(REFUSED);
+    };
+    cx.visible(owner)?;
+    if !switched_on(cx.data, cx.device) {
+        return Err(fresh::OFF);
+    }
+    Ok(json!({"ok": true, "tabs": browser_tabs(cx, owner)}))
+}
+
+/// `run ["site", <session>, "open", <url>]`: a local page the phone may not reach, to open behind in
+/// a browser tab of the session on the computer, marked as the phone's so it stays unreachable.
+/// The checks pass here; `open_behind` opens it.
+pub(super) fn open(cx: &Ctx, args: &[String]) -> Result<Vec<String>, &'static str> {
+    let [_, owner, _, url] = args else {
+        return Err(REFUSED);
+    };
+    cx.visible(owner)?;
+    if !switched_on(cx.data, cx.device) {
+        return Err(fresh::OFF);
+    }
+    local(url).ok_or(REFUSED)?;
+    let mut n = [0u8; 8];
+    getrandom::fill(&mut n).map_err(|_| REFUSED)?;
+    let tab = format!("{PHONE_TAB}{:016x}", u64::from_le_bytes(n));
+    Ok(["tabs", owner, "open", &tab, "browser", url, "--behind"]
+        .map(String::from)
+        .into())
+}
+
+/// Opens the tab `open` checked off `STATE`, as the session's lock it waits on may be an archive's for a
+/// while, then answers request `re` on stream `id`, if it is still the one signed in at `signed`.
+pub(super) struct Behind {
+    pub data: PathBuf,
+    pub device: String,
+    pub id: u32,
+    pub signed: Instant,
+    pub re: Value,
+}
+
+pub(super) fn open_behind(at: Behind, args: Vec<String>, argv: Vec<String>) {
+    thread::spawn(move || {
+        let answer = match brigadier::run(&at.data, &argv) {
+            Ok(done) => {
+                powers::log(&at.data, &at.device, "site", &args);
+                json!({"ok": done["ok"] == true, "re": at.re})
+            }
+            Err(_) => {
+                json!({"ok": false, "error": "Couldn't open it on the computer", "re": at.re})
+            }
+        };
+        let mut s = STATE.lock().unwrap();
+        // A stream id comes again after a restart: never answer another sign-in's request.
+        if super::terminal::signed_in(&s, s.streams.get(&at.id)) == Some(at.signed) {
+            let _ = link::reply(&mut s, at.id, &answer);
+        }
     });
+}
+
+/// The signature passed: this stream may reach that port too, under the grant it holds in this sign-in.
+pub(super) fn grant(stream: &mut Stream, port: u16, signed: Option<Instant>) {
+    match (stream.site.as_mut(), signed) {
+        (Some(grant), Some(at)) if grant.signed == at => {
+            grant.ports.insert(port);
+        }
+        _ => {
+            stream.site = signed.map(|signed| Grant {
+                ports: HashSet::from([port]),
+                signed,
+                conns: HashMap::new(),
+            })
+        }
+    }
 }
 
 /// How this stream reaches the computer, and the relay's month, for the preview's line.
@@ -113,6 +224,7 @@ pub(super) fn shown(s: &State, id: u32) -> Value {
     let source = s.streams.get(&id).map_or("", |st| st.source.as_str());
     let via = match () {
         _ if source.starts_with("relay:") => "relay",
+        _ if source.starts_with("direct:") => "direct",
         _ if super::route::tailnet(source) => "tailscale",
         _ => "wifi",
     };
@@ -154,7 +266,17 @@ pub(super) fn op(s: &mut State, id: u32, req: &Value) -> Option<Value> {
             if grant.conns.len() >= CONNS || grant.conns.contains_key(&cid) {
                 return Some(json!({"ok": false, "error": "busy"}));
             }
-            let Some(tcp) = connect(grant.port) else {
+            // The port this connection asked for, granted; a phone from before ports named none, holding one.
+            let port = match req["port"].as_u64() {
+                Some(port) => u16::try_from(port).ok().filter(|p| grant.ports.contains(p)),
+                None => (grant.ports.len() == 1)
+                    .then(|| grant.ports.iter().copied().next())
+                    .flatten(),
+            };
+            let Some(port) = port else {
+                return Some(json!({"ok": false, "error": "That site isn't open on the phone"}));
+            };
+            let Some(tcp) = connect(port) else {
                 return Some(json!({"ok": false, "error": "That site isn't answering"}));
             };
             let (key, flow) = (MADE.fetch_add(1, Ordering::SeqCst), Arc::default());
@@ -266,6 +388,7 @@ fn pump(id: u32, cid: u64, key: u64, mut tcp: TcpStream, flow: Arc<(Mutex<Flow>,
 /// The switch went off on the computer: each of the device's streams gives up its grant, and the
 /// phone hears each open connection end, so no page waits on it.
 pub(super) fn off(s: &mut State, device: &str) {
+    super::screen::off(s, device);
     let ended: Vec<(u32, u64)> = (s.streams.iter_mut())
         .filter(|(_, st)| st.device == device)
         .filter_map(|(id, st)| Some((*id, st.site.take()?)))

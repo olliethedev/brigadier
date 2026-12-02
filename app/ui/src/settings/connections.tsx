@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
 import { cx } from "../components/cx";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/dialog";
 import { ErrorLine } from "../components/error-line";
@@ -10,11 +11,12 @@ import { Skeleton } from "../components/skeleton";
 import { Switch } from "../components/switch";
 import { current, REACH_WORDS } from "../../../shared/away";
 import { checkWords, codeWords, CONNECTION_WORDS } from "../../../shared/words";
-import { CheckCircle, Phone, Plus, Reload } from "../icons";
+import { CheckCircle, ChevronRight, Globe, Moon, Phone, Plus, Reload } from "../icons";
+import { Camera, Lock } from "../icons/browser";
 import { errorText, run } from "../onboarding/api";
 import { useSave } from "./general";
 import { AWAY_ROW, AwaySection, type Push, type Relay, type Tailscale } from "./connections-away";
-import { type Device, DeviceDialog, DeviceTile, liveNow } from "./connections-device";
+import { type Device, DeviceDialog, DeviceRow, liveNow } from "./connections-device";
 import { HERE, MAC } from "../onboarding/parts";
 import { SettingsPage, SettingsSection } from "./parts";
 
@@ -22,9 +24,9 @@ import { SettingsPage, SettingsSection } from "./parts";
 export const CONNECTIONS_ROWS = {
   allow: { label: REACH_WORDS.allow, description: REACH_WORDS.emptyTitle(MAC) },
   away: AWAY_ROW,
-  devices: { label: REACH_WORDS.phones, description: REACH_WORDS.connect, section: REACH_WORDS.phones },
-  notifications: { label: "Notifications", description: REACH_WORDS.notificationsLine, section: "More" },
-  awake: { label: `Keep ${HERE} awake`, description: "While it's plugged in, so your phone can always reach it", section: "More" },
+  devices: { label: REACH_WORDS.phones, description: REACH_WORDS.add, section: REACH_WORDS.phones },
+  notifications: { label: REACH_WORDS.pushLabel, description: REACH_WORDS.notificationsLine, section: REACH_WORDS.onThis(MAC) },
+  awake: { label: `Keep ${HERE} awake`, description: "While it's plugged in, so your phone can always reach it", section: REACH_WORDS.onThis(MAC) },
 } as const;
 
 /** `brigadier remote status`, as the daemon says it (lane A's M2a). */
@@ -53,8 +55,8 @@ type Status = {
   announced: boolean;
 };
 
-/** Where Connect a phone is: the QR, then "connected" with the phone's name. The check is the daemon's `pending`. */
-type Step = { at: "qr" } | { at: "connected"; phone: string; ask?: boolean };
+/** Where the pair card is: the QR, then "connected" with the phone's name. The check is the daemon's `pending`. `page`: paired from the card on the page, which keeps it until it's dismissed. */
+type Step = { at: "qr" } | { at: "connected"; phone: string; ask?: boolean; page?: boolean };
 
 const STATUS_MS = 1000;
 // A fresh offer this long before the shown one expires.
@@ -91,10 +93,11 @@ function reach({ on, port, addresses, relay, tailscale, tailscale_on, unable, fi
 const TILE = { ready: "bg-success-wash text-success", needs: "bg-warning-wash text-warning", off: "bg-fill-subtle text-quiet-foreground" } as const;
 
 /**
- * Settings › Connections [D45, beat-competitors D128]: one card saying whether a phone can reach this computer, its on/off
- * and how (Reach); the paired phones as tiles beside Connect a phone; Notifications and Keep awake under More. Connect a
- * phone turns it on and shows the QR, then the check both screens show, then "connected". The daemon's status, read
- * every second while the page shows; it pushes nothing.
+ * Settings › Connections [D45, beat-competitors D128, phone-polish D105]: before any phone, the pair card with its code
+ * already up (opening the page turns connections on, D111); after, one row saying whether a phone can reach this
+ * computer, the phones as rows with Add phone, Away from home, On this computer and If something's off. The check
+ * and "connected" show in the card that showed the code. The daemon's status, read every second while the page shows;
+ * it pushes nothing.
  */
 export function ConnectionsPage() {
   const [status, setStatus] = useState<Status | null>(null);
@@ -146,6 +149,14 @@ export function ConnectionsPage() {
     setWanted(next);
     save.run(() => remote(next ? "on" : "off").then(load).finally(() => setWanted(null)));
   };
+  // No phone yet: opening the page is asking for the code [D111], decided at the first status of the visit only, so a
+  // switch turned off stays off (even once its last phone is removed).
+  const opening = useRef(false);
+  useEffect(() => {
+    if (!status || error || opening.current) return;
+    opening.current = true;
+    if (none && !status.on) allow(true);
+  });
   const revoke = (id: string) => {
     setRevoked((last) => new Set(last).add(id));
     save.run(() =>
@@ -157,7 +168,7 @@ export function ConnectionsPage() {
         }),
     );
   };
-  // Asking to connect a phone is the allow: it turns connections on, then shows the QR.
+  // Add phone is the allow too: it turns connections on, then shows the QR.
   const connect = () => {
     setStep({ at: "qr" });
     if (!on) allow(true);
@@ -171,174 +182,253 @@ export function ConnectionsPage() {
   const tone = glance && on ? glance[0] : "off";
   const live = devices.filter((device) => liveNow(device)).length;
   const offline = error !== null;
+  // The card stays on the page from the first code until its "connected" is dismissed.
+  const page = none || (step?.at === "connected" && step.page === true);
+  const firewall = status?.firewall === false && (
+    <SettingsRow label={REACH_WORDS.firewall} description={REACH_WORDS.firewallLine} error={firewallSave.error}>
+      <Button size="sm" variant="secondary" disabled={asking} onClick={allowFirewall}>
+        {REACH_WORDS.firewallAllow}
+      </Button>
+    </SettingsRow>
+  );
   return (
     <SettingsPage title="Connections">
       <SettingsSection setting={CONNECTIONS_ROWS.allow.label}>
         <ErrorLine error={error} />
-        {status && (
+        {status && page && (
+          <SettingsCard>
+            <PairCard status={on ? status : { ...status, offer: null }} step={step} setStep={setStep} load={load} error={error ?? save.error} page />
+            {/* Why no phone can reach it yet (the gateway starting, no network, a Linux reason), under the code. */}
+            {tone === "needs" && glance && <p className="px-5 pb-4 text-label text-warning">{glance[1]}</p>}
+            {/* No Bonjour here (Linux without Avahi): a typed code can't find it, so the QR or the relay must. */}
+            {on && status.port !== null && status.announced === false && <p className="px-5 pb-4 text-label text-warning">{REACH_WORDS.unannounced}</p>}
+            {/* Turning on failed: the switch isn't on this card, so its own Try again. */}
+            {!on && save.error && (
+              <div className="px-5 pb-4">
+                <Button size="sm" variant="secondary" onClick={() => allow(true)}>
+                  {REACH_WORDS.retry}
+                </Button>
+              </div>
+            )}
+            {firewall}
+          </SettingsCard>
+        )}
+        {status && !page && (
           <SettingsCard>
             <div data-slot="remote-reach" className="flex items-center gap-4 p-4">
               <span className={cx("flex size-11 shrink-0 items-center justify-center rounded-surface", TILE[tone])}>
                 <Phone className="size-icon-lg" />
               </span>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <div className="text-base font-medium">{none && (!on || tone === "ready") ? REACH_WORDS.emptyTitle(MAC) : on ? (glance?.[1] ?? REACH_WORDS.emptyTitle(MAC)) : REACH_WORDS.offTitle}</div>
+                <div className="text-base font-medium">{on ? (glance?.[1] ?? REACH_WORDS.emptyTitle(MAC)) : REACH_WORDS.offTitle}</div>
                 <div className="text-label text-quiet-foreground">
-                  {none ? REACH_WORDS.emptyLine : !on ? REACH_WORDS.offHint : status.relay.on || status.tailscale_on ? REACH_WORDS.awayLine : REACH_WORDS.counted(live, devices.length)}
+                  {!on ? REACH_WORDS.offHint : status.relay.on || status.tailscale_on ? REACH_WORDS.awayLine : REACH_WORDS.counted(live, devices.length)}
                   {on && status.port !== null && status.announced === false && <span className="block">{REACH_WORDS.unannounced}</span>}
                 </div>
                 <ErrorLine error={save.error} />
               </div>
-              {(!none || on) && <Switch aria-label={CONNECTIONS_ROWS.allow.label} checked={on} disabled={wanted !== null} onCheckedChange={allow} />}
+              <Switch aria-label={CONNECTIONS_ROWS.allow.label} checked={on} disabled={wanted !== null} onCheckedChange={allow} />
             </div>
-            {status.firewall === false && (
-              <SettingsRow label={REACH_WORDS.firewall} description={REACH_WORDS.firewallLine} error={firewallSave.error}>
-                <Button size="sm" variant="secondary" disabled={asking} onClick={allowFirewall}>
-                  {REACH_WORDS.firewallAllow}
-                </Button>
-              </SettingsRow>
-            )}
-            {none && (
-              <div className="flex flex-col gap-3 border-t border-divider p-4">
-                <ol className="flex flex-col gap-3">
-                  {REACH_WORDS.steps(MAC).map((line, at) => (
-                    <li key={line} className="flex items-center gap-3 text-label">
-                      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-fill-subtle text-xs">{at + 1}</span>
-                      {line}
-                    </li>
-                  ))}
-                </ol>
-                <div className="pt-1">
-                  <Button autoFocus onClick={connect}>
-                    {REACH_WORDS.connect}
-                  </Button>
-                </div>
-              </div>
-            )}
+            {firewall}
           </SettingsCard>
         )}
       </SettingsSection>
       {status && !none && (
-        <SettingsSection title={CONNECTIONS_ROWS.devices.label} setting={CONNECTIONS_ROWS.devices.label}>
-          <div className={cx("grid grid-cols-3 gap-3", !on && "opacity-disabled")}>
+        <SettingsSection
+          title={CONNECTIONS_ROWS.devices.label}
+          setting={CONNECTIONS_ROWS.devices.label}
+          actions={
+            <Button size="sm" variant="secondary" onClick={connect}>
+              <Plus aria-hidden />
+              {REACH_WORDS.add}
+            </Button>
+          }
+        >
+          <SettingsCard className={cx(!on && "opacity-disabled")}>
             {devices.map((device) => (
-              <DeviceTile key={device.id} device={device} off={!on} onOpen={() => setOpened(device.id)} />
+              <DeviceRow key={device.id} device={device} off={!on} onOpen={() => setOpened(device.id)} />
             ))}
-            <button
-              type="button"
-              onClick={connect}
-              className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-settings border border-dashed border-border p-4 text-label text-quiet-foreground hover:bg-fill-subtle hover:text-foreground focus-visible:focus-ring"
-            >
-              <Plus className="size-icon-md" />
-              {REACH_WORDS.connect}
-            </button>
-          </div>
+          </SettingsCard>
         </SettingsSection>
       )}
-      {status && !none && (
+      {status && (
         <SettingsSection title={AWAY_ROW.label} setting={AWAY_ROW.label}>
           <AwaySection relay={status.relay} tailscale={status.tailscale} tailscaleOn={status.tailscale_on} load={load} offline={offline} off={!on} />
         </SettingsSection>
       )}
-      {status && !none && (
-        <SettingsSection title="More" setting="More">
-            <SettingsCard>
-              <SettingsRow
-                label={CONNECTIONS_ROWS.notifications.label}
-                description={
-                  <>
-                    {CONNECTIONS_ROWS.notifications.description}
-                    {status.push.knows_away === false && <span className="block">{REACH_WORDS.pushAlways}</span>}
-                  </>
-                }
-                error={pushSave.error}
-              >
-                <Switch aria-label={CONNECTIONS_ROWS.notifications.label} checked={pushing ?? status.push.on} disabled={offline} onCheckedChange={togglePush} />
-              </SettingsRow>
-              {status.awake !== null && (
-                <SettingsRow label={CONNECTIONS_ROWS.awake.label} description={CONNECTIONS_ROWS.awake.description} error={awakeSave.error}>
-                  <Switch aria-label={CONNECTIONS_ROWS.awake.label} checked={status.awake} onCheckedChange={(next) => awakeSave.run(() => remote("awake", next ? "on" : "off").then(load))} />
-                </SettingsRow>
-              )}
-            </SettingsCard>
+      {status && none && (
+        <SettingsSection title={REACH_WORDS.know}>
+          <SettingsCard split={false} className="grid grid-cols-3 divide-x divide-divider">
+            {REACH_WORDS.knowRows(MAC).map(({ title, line }, at) => {
+              const Icon = [Globe, Lock, Moon][at]!;
+              return (
+                <div key={title} className="flex gap-2.5 p-4">
+                  <Icon aria-hidden className="mt-0.5 size-icon-sm shrink-0" />
+                  <div className="flex flex-col gap-0.5">
+                    <div className="text-label font-medium">{title}</div>
+                    <div className="text-xs text-quiet-foreground">{line}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </SettingsCard>
         </SettingsSection>
       )}
-      {status && <AddDialog status={status} step={step} setStep={setStep} load={load} error={error} />}
+      {status && !none && (
+        <SettingsSection title={CONNECTIONS_ROWS.notifications.section} setting={CONNECTIONS_ROWS.notifications.section}>
+          <SettingsCard>
+            <SettingsRow
+              label={CONNECTIONS_ROWS.notifications.label}
+              description={
+                <>
+                  {CONNECTIONS_ROWS.notifications.description}
+                  {status.push.knows_away === false && <span className="block">{REACH_WORDS.pushAlways}</span>}
+                </>
+              }
+              error={pushSave.error}
+            >
+              <Switch aria-label={CONNECTIONS_ROWS.notifications.label} checked={pushing ?? status.push.on} disabled={offline} onCheckedChange={togglePush} />
+            </SettingsRow>
+            {status.awake !== null && (
+              <SettingsRow label={CONNECTIONS_ROWS.awake.label} description={CONNECTIONS_ROWS.awake.description} error={awakeSave.error}>
+                <Switch aria-label={CONNECTIONS_ROWS.awake.label} checked={status.awake} onCheckedChange={(next) => awakeSave.run(() => remote("awake", next ? "on" : "off").then(load))} />
+              </SettingsRow>
+            )}
+          </SettingsCard>
+        </SettingsSection>
+      )}
+      {status && !none && (
+        <SettingsSection title={REACH_WORDS.trouble}>
+          <SettingsCard>
+            {REACH_WORDS.troubleRows(MAC).map(({ title, line }, at) => {
+              const Icon = [Phone, Camera, Globe][at]!;
+              return (
+                <Collapsible key={title}>
+                  <CollapsibleTrigger className="group flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-start text-label font-medium focus-visible:focus-ring">
+                    <Icon aria-hidden className="size-icon-sm shrink-0" />
+                    <span className="flex-1">{title}</span>
+                    <ChevronRight aria-hidden className="size-icon-xs shrink-0 text-quiet-foreground transition-transform group-data-panel-open:rotate-90" />
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <p className="px-4 pb-3 ps-11 text-xs text-quiet-foreground">{line}</p>
+                  </CollapsibleContent>
+                </Collapsible>
+              );
+            })}
+          </SettingsCard>
+        </SettingsSection>
+      )}
+      {status && !page && <AddDialog status={status} step={step} setStep={setStep} load={load} error={error} />}
       <DeviceDialog device={devices.find((device) => device.id === opened) ?? null} onClose={() => setOpened(null)} revoke={revoke} load={load} />
     </SettingsPage>
   );
 }
 
-/** Connect a phone as one dialog: scan, check the code, connected. The daemon's pending check opens it wherever it was left. */
+/** Add phone, once a phone is paired: the pair card in a dialog. The daemon's pending check opens it wherever it was left. */
 function AddDialog({ status, step, setStep, load, error }: { status: Status; step: Step | null; setStep: (step: Step | null) => void; load: () => Promise<unknown>; error: string | null }) {
-  const act = useSave();
-  // A check from before the daemon stopped answering can't be answered: let it close.
   const pending = error ? null : status.pending;
-  const close = () => setStep(null);
   return (
-    <Dialog open={pending !== null || step !== null} onOpenChange={(open) => !open && !pending && close()}>
-      <DialogContent data-dialog="remote-add" showCloseButton={!pending} frame="max-w-dialog gap-5 p-6 text-center">
-        {pending ? (
-          <>
-            <div className="flex flex-col gap-1">
-              <DialogTitle className="text-base">{`Allow “${pending.device}”?`}</DialogTitle>
-              <DialogDescription className="text-label">Check your phone shows the same code.</DialogDescription>
-            </div>
-            <p data-slot="remote-check" className="font-mono text-page-title tracking-widest">
-              {checkWords(pending.check)}
-            </p>
-            <ErrorLine error={act.error} />
-            <div className="flex justify-center gap-2">
-              <Button variant="secondary" onClick={() => act.run(() => remote("deny").then(load).then(close))}>
-                Deny
-              </Button>
-              <Button onClick={() => act.run(() => remote("allow").then(load).then(() => setStep({ at: "connected", phone: pending.device, ask: !status.relay.on && !status.tailscale_on })))}>Allow</Button>
-            </div>
-          </>
-        ) : step?.at === "connected" && step.ask ? (
-          <>
-            <CheckCircle aria-hidden className="mx-auto size-icon-lg text-success" />
-            <div className="flex flex-col gap-1.5">
-              <DialogTitle className="text-lg">{REACH_WORDS.isConnected(step.phone)}</DialogTitle>
-              <DialogDescription>
-                {REACH_WORDS.awayAsk} {REACH_WORDS.awayAskLine}
-              </DialogDescription>
-            </div>
-            <ErrorLine error={act.error} />
-            <div className="flex flex-col gap-2">
-              <Button onClick={() => act.run(() => remote("relay", "on").then(load).then(close))}>
-                {REACH_WORDS.awayOn}
-              </Button>
-              <Button variant="ghost" onClick={close}>
-                {REACH_WORDS.awayOff}
-              </Button>
-            </div>
-            <p className="text-xs text-quiet-foreground">{REACH_WORDS.changeLater}</p>
-          </>
-        ) : step?.at === "connected" ? (
-          <>
-            <CheckCircle aria-hidden className="mx-auto size-icon-lg text-success" />
-            <div className="flex flex-col gap-1.5">
-              <DialogTitle className="text-lg">{REACH_WORDS.isConnected(step.phone)}</DialogTitle>
-              <DialogDescription>{REACH_WORDS.connectedLine}</DialogDescription>
-            </div>
-            <div className="flex justify-center">
-              <Button onClick={close}>{CONNECTION_WORDS.done}</Button>
-            </div>
-          </>
-        ) : (
-          step && <Offer status={status} load={load} error={error} />
-        )}
+    <Dialog open={pending !== null || step !== null} onOpenChange={(open) => !open && !pending && setStep(null)}>
+      <DialogContent data-dialog="remote-add" showCloseButton={!pending} frame="max-w-import-dialog p-0">
+        <PairCard status={status} step={step ?? { at: "qr" }} setStep={setStep} load={load} error={error} />
       </DialogContent>
     </Dialog>
   );
 }
 
-/** The QR the daemon drew, a fresh one 60 s before it expires, on refresh, and after a reused one; its typed code below. */
-function Offer({ status, load, error }: { status: Status; load: () => Promise<unknown>; error: string | null }) {
+/**
+ * The pair card, Nimvo's setup page as one card [D105]: a square at the start (the QR, the phone asking, or the check
+ * mark) beside its words; it moves from the code to the check both screens show, to "connected", in place. `page`: on
+ * the page before any phone, rather than in Add phone's dialog.
+ */
+function PairCard({ status, step, setStep, load, error, page }: { status: Status; step: Step | null; setStep: (step: Step | null) => void; load: () => Promise<unknown>; error: string | null; page?: boolean }) {
+  const act = useSave();
+  // A check from before the daemon stopped answering can't be answered.
+  const pending = error ? null : status.pending;
+  const close = () => setStep(null);
+  const Title = page ? "h2" : DialogTitle;
+  const Line = page ? "p" : DialogDescription;
+  const square = "flex size-48 shrink-0 items-center justify-center rounded-settings";
+  const words = (title: string, line: string) => (
+    <div className="flex flex-col gap-1.5">
+      <Title className="text-lg font-semibold">{title}</Title>
+      <Line className="text-label text-quiet-foreground">{line}</Line>
+    </div>
+  );
+  return (
+    <div data-slot="remote-pair" className="flex items-center gap-7 p-5">
+      {pending ? (
+        <>
+          <span className={cx(square, "bg-fill-subtle")}>
+            <Phone aria-hidden className="size-24" />
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
+            {words(REACH_WORDS.allowTitle(pending.device), REACH_WORDS.allowLine)}
+            <p data-slot="remote-check" className="font-mono text-page-title tracking-widest">
+              {checkWords(pending.check)}
+            </p>
+            <ErrorLine error={act.error} />
+            <div className="flex gap-2">
+              <Button autoFocus onClick={() => act.run(() => remote("allow").then(load).then(() => setStep({ at: "connected", phone: pending.device, ask: !status.relay.on && !status.tailscale_on, page })))}>
+                Allow
+              </Button>
+              <Button variant="secondary" onClick={() => act.run(() => remote("deny").then(load).then(close))}>
+                Deny
+              </Button>
+            </div>
+          </div>
+        </>
+      ) : step?.at === "connected" ? (
+        <>
+          <span className={cx(square, "bg-success-wash text-success")}>
+            <CheckCircle aria-hidden className="size-20" />
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-4">
+            {words(REACH_WORDS.isConnected(step.phone), step.ask ? REACH_WORDS.awayAskFull(MAC) : REACH_WORDS.connectedLine)}
+            <ErrorLine error={act.error} />
+            {step.ask ? (
+              <>
+                <div className="flex gap-2">
+                  <Button autoFocus onClick={() => act.run(() => remote("relay", "on").then(load).then(close))}>
+                    {REACH_WORDS.awayOn}
+                  </Button>
+                  <Button variant="secondary" onClick={close}>
+                    {REACH_WORDS.onlyHome}
+                  </Button>
+                </div>
+                <p className="text-xs text-quiet-foreground">{page ? REACH_WORDS.changeBelow : REACH_WORDS.changeLater}</p>
+              </>
+            ) : (
+              <div>
+                <Button autoFocus onClick={close}>
+                  {CONNECTION_WORDS.done}
+                </Button>
+              </div>
+            )}
+          </div>
+        </>
+      ) : (
+        <Offer status={status} load={load} error={error}>
+          {words(page ? REACH_WORDS.pairTitle : REACH_WORDS.addTitle, REACH_WORDS.pairLine(MAC))}
+          <ol className="flex flex-col gap-2.5">
+            {(page ? REACH_WORDS.pairSteps : REACH_WORDS.addSteps).map((line, at) => (
+              <li key={line} className="flex items-center gap-3 text-label">
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-fill-subtle text-xs">{at + 1}</span>
+                {line}
+              </li>
+            ))}
+          </ol>
+        </Offer>
+      )}
+    </div>
+  );
+}
+
+/** The QR the daemon drew, a fresh one 60 s before it expires, on refresh, and after a reused one; its typed code on asking. */
+function Offer({ status, load, error, children }: { status: Status; load: () => Promise<unknown>; error: string | null; children: ReactNode }) {
   const [typed, setTyped] = useState(false);
   const fresh = useSave();
-  // Kept while the dialog stays open: the fresh offer clears the daemon's warning at once.
+  // Kept while the card shows: the fresh offer clears the daemon's warning at once.
   const [reused, setReused] = useState(false);
   const asking = useRef(false);
   // When it last asked by itself: at most once per AUTO_MS, whatever the daemon's offers say.
@@ -369,36 +459,37 @@ function Offer({ status, load, error }: { status: Status; load: () => Promise<un
   });
   return (
     <>
-      <div className="flex flex-col gap-1.5">
-        <DialogTitle className="text-lg">{REACH_WORDS.scan}</DialogTitle>
-        <DialogDescription>{REACH_WORDS.scanLine(MAC)}</DialogDescription>
-      </div>
-      {reused && <p className="text-label text-warning">This code was already used, so a new one was made. Scan the new one.</p>}
-      <div className="flex flex-col items-center gap-2">
-        {/* While polls fail the shown offer may be gone (a restart drops it): no QR to scan. */}
-        {offer && !error ? (
-          // The daemon's SVG as an image, never as markup.
-          <img data-slot="remote-qr" alt="Pairing QR code" className="size-48 rounded-settings" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(offer.svg)}`} />
-        ) : (
-          <Skeleton className="size-48 rounded-settings" />
-        )}
-        <div className="flex items-center gap-1">
+      {/* While polls fail the shown offer may be gone (a restart drops it): no QR to scan. */}
+      {offer && !error ? (
+        // The daemon's SVG as an image, never as markup.
+        <img data-slot="remote-qr" alt="Pairing QR code" className="size-48 shrink-0 rounded-settings" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(offer.svg)}`} />
+      ) : (
+        <Skeleton className="size-48 shrink-0 rounded-settings" />
+      )}
+      <div className="flex min-w-0 flex-1 flex-col gap-4">
+        {children}
+        {reused && <p className="text-label text-warning">This code was already used, so a new one was made. Scan the new one.</p>}
+        <div className="flex flex-wrap items-center gap-x-2 text-xs text-quiet-foreground">
           {offer?.code &&
             (typed ? (
-              <span data-slot="remote-code" className="font-mono text-sm tracking-wider select-all">
+              <span data-slot="remote-code" className="font-mono text-sm tracking-wider text-foreground select-all">
                 {codeWords(offer.code)}
               </span>
             ) : (
-              <Button variant="link-blue" size="inline" onClick={() => setTyped(true)}>
-                {CONNECTION_WORDS.enterCode}
-              </Button>
+              <span>
+                {REACH_WORDS.cantScan}{" "}
+                <Button variant="link-blue" size="inline" onClick={() => setTyped(true)}>
+                  {REACH_WORDS.showText}
+                </Button>
+              </span>
             ))}
+          <span>· {REACH_WORDS.renews}</span>
           <Button variant="ghost" size="icon-sm" aria-label="New code" onClick={renew}>
             <Reload aria-hidden />
           </Button>
         </div>
+        <ErrorLine error={error ?? fresh.error} />
       </div>
-      <ErrorLine error={error ?? fresh.error} />
     </>
   );
 }

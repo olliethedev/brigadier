@@ -43,7 +43,7 @@ const HELP: &str = "brigadier: your tools for your own session and workers, the 
   brigadier mcp list|tools|call  the user's MCP servers: list them, their tools, call one
   brigadier browser …         Brigadier's browser, one tab of yours: open pages in it, snapshot, click and type, close it when done
   brigadier computer …        the user's Mac apps, in the background, when files, shell and CLIs can't; never osascript
-  brigadier mockup \"<what>\"   before a big UI change, never a small fix: offer the user a mockup first
+  brigadier mockup \"<what>\" --title \"<name>\" [--count N]   before a big UI change, never a small fix: offer the user a mockup first
   brigadier overnight …       the user's Overnight, only once they turned it on: ready, decided, proven, left, report
   brigadier repo <name>       in a chat on a folder of repos: your own copy of a repo, before your first edit there
   brigadier help [command]    this, or one command's help
@@ -334,10 +334,11 @@ pub fn run(
     finish(&call, reply.unwrap_or_else(|e| e))
 }
 
-/// A reply as asked: JSON without its text, or its text capped.
+/// A reply as asked: JSON without its text, unless words are all it says, or its text capped.
 fn finish(call: &Call, mut reply: Value) -> Value {
+    let words = (reply.as_object()).is_some_and(|o| o.keys().all(|k| k == "ok" || k == "text"));
     if call.has("--json") {
-        if let Some(o) = reply.as_object_mut() {
+        if let Some(o) = reply.as_object_mut().filter(|_| !words) {
             o.remove("text");
         }
     } else if reply["ok"] == true {

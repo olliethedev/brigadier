@@ -1,103 +1,68 @@
 // A mockup's tab on Rust's mockup (`mockup <wid>`, relay/mockup.rs): each variant's page live in its frame as batch 5's
 // browser pages are [D2066], the chat row with Open, and the tab's busy icon [D2055, D560].
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { ConfirmDialog } from "../components/confirm-dialog";
+import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { showToast } from "../components/toast";
+import { X } from "../icons";
+import { store } from "../onboarding/api";
 import { useThread } from "../daemon";
 import { followLayout } from "../browser/follow";
+import { agentCapture } from "../browser/hands";
+import { cx } from "../components/cx";
 import { showPage } from "../browser/hole";
-import { type BrowserBounds, placePage } from "../browser/layer";
+import { agentPage, type BrowserBounds, go, placePage, sizePage } from "../browser/layer";
+import { setProbe } from "./probe";
 import { closeBrowserPage, openPage, useBrowserPage, zoomPage } from "../browser/pages";
 import { daemonRun, failure } from "../session/composer";
-import { openReview } from "../panel/open";
-import { CHAT, openTab, selectTab, type Tab } from "../shell/tab-store";
+import { CHAT, closeTab, openTab, selectTab, type Tab } from "../shell/tab-store";
 import type { Zoom } from "./frame";
 import { type MockupActions, MockupView } from "./mockup";
-import { ready as allIn, busy, type Load, type Mockup, mockupOf } from "../../../shared/mockup";
-import { NO_NOTES, type Notes } from "./notes";
-import { type MockupMoment, MockupRow, MockupTabIcon } from "./row";
-import type { Send } from "./tray";
+import { busy, type Load, type Mockup, unseen } from "../../../shared/mockup";
+import { markSeen, useGone, useMockup } from "./store";
 
-// shortcut: polled every 1.5 s while shown, as Rust pushes no mockup change; push it with the rows if the poll shows.
-const POLL_MS = 1500;
+export { useMockup } from "./store";
+import { NO_NOTES, type Notes } from "./notes";
+import { MockupRow, MockupTabIcon } from "./row";
+import type { Send } from "./bar";
+
 /** Typing in the note for all variants saves once it pauses. */
 const DRAFT_MS = 400;
-const mockups = new Map<string, Mockup | null>();
-const watchers = new Map<string, { n: number; timer: number }>();
-const listeners = new Set<() => void>();
 
-function poll(wid: string) {
-  void daemonRun(["mockup", wid]).then((reply) => {
-    // The link down says nothing of the mockup: it stays as last read.
-    if (reply.error === "disconnected") return;
-    // Rust says "old" of a record the tab-group build wrote.
-    const next = reply.ok === false ? (reply.error === "old" ? mockupOf({}) : null) : mockupOf(reply as Partial<Mockup>);
-    if (JSON.stringify(next) === JSON.stringify(mockups.get(wid))) return;
-    mockups.set(wid, next);
-    listeners.forEach((l) => l());
-  });
-}
-
-function watch(wid: string) {
-  const w = watchers.get(wid);
-  if (w) w.n += 1;
-  else {
-    poll(wid);
-    watchers.set(wid, { n: 1, timer: window.setInterval(() => poll(wid), POLL_MS) });
-  }
-  return () => {
-    const now = watchers.get(wid);
-    if (now && --now.n === 0) {
-      window.clearInterval(now.timer);
-      watchers.delete(wid);
-    }
-  };
-}
-
-/** Worker `wid`'s mockup as Rust has it now; null till read, or when there is none (or no `wid`). */
-export function useMockup(wid: string): Mockup | null {
-  useEffect(() => (wid ? watch(wid) : undefined), [wid]);
-  return useSyncExternalStore(
-    (l) => (listeners.add(l), () => listeners.delete(l)),
-    () => mockups.get(wid) ?? null,
-  );
-}
-
-/** The chat row's moment, from where the mockup is now; `ready`: the row of that round's every variant in. */
-function momentOf(mockup: Mockup | null, count: number, ready?: number | null): MockupMoment {
-  if (!mockup) return ready ? { kind: "ready", round: ready, open: false } : { kind: "drawing", count };
-  if (mockup.older) return { kind: "older" };
-  if (mockup.picked && mockup.real) return { kind: "built", letter: mockup.picked };
-  if (mockup.stopped) return { kind: "stopped" };
-  if (mockup.picked) return { kind: "picked", letter: mockup.picked, ended: !mockup.building };
-  const open = mockup.rounds.length === (ready ?? mockup.rounds.length);
-  if (ready) return { kind: "ready", round: ready, open };
-  if (allIn(mockup)) return { kind: "ready", round: null, open: true };
-  return busy(mockup) ? { kind: "drawing", count: mockup.count } : { kind: "waiting" };
-}
-
-/**
- * "Plan card mockup · drawing 3 variants · Open" in the lead's chat, "Plan card mockup · round 1 ready · pick one with
- * Use, or leave a note · Open" once its variants are in, or a send of the user's notes, "You → Plan card mockup · 3
- * notes on A and B · round 2 drawing"; Open brings its own tab to the front.
- */
-export function LiveMockupRow({ worker, count, on, round, ready }: { worker: string; count: number; on?: string[] | null; round?: number | null; ready?: number | null }) {
+/** A mockup's moment in the lead's chat, as Rust wrote it; Open brings its tab to the front. */
+export function LiveMockupRow({ worker, text }: { worker: string | null; text: string }) {
   const owner = useThread()?.id ?? "";
-  const mockup = useMockup(worker);
-  // Read and none: its worker was deleted, so it draws nothing more.
-  const gone = !mockup && mockups.has(worker);
-  const moment: MockupMoment = round ? { kind: "notes", count, on: on ?? [], round } : gone ? { kind: "stopped" } : momentOf(mockup, count, ready);
-  return <MockupRow title={mockup?.title} moment={moment} live={!round && !ready && busy(mockup)} onOpen={gone ? undefined : () => openTab(owner, "mockup", worker)} />;
+  // Read and none: its worker was deleted, so there is nothing to open.
+  const gone = useGone(worker ?? "");
+  return <MockupRow text={text} onOpen={!worker || gone ? undefined : () => openTab(owner, "mockup", worker)} />;
 }
 
-// The news the user last saw in each mockup's tab, kept across restarts.
-const SEEN_KEY = "mockup-seen";
-const seenNews = (): Record<string, number> => JSON.parse(localStorage.getItem(SEEN_KEY) ?? "{}");
+/** The news session `owner` last saw in the mockup's tab. */
+const seenIn = (mockup: Mockup | null, owner: string) => mockup?.sessions.find((s) => s.id === owner)?.seen ?? 0;
 
-/** A mockup tab's icon: the spinner while busy, else a blue dot while its news is unseen [D560]. */
-export function LiveMockupTabIcon({ worker }: { worker: string }) {
+/** A mockup tab's icon: the spinner while busy, a red dot while a variant failed or its worker couldn't start, else a blue
+ *  dot while a sub-tab has one, as its row's [D560, mockup-rebuild D7, D16 flow 12]. */
+export function LiveMockupTabIcon({ owner, worker }: { owner: string; worker: string }) {
   const mockup = useMockup(worker);
-  return <MockupTabIcon busy={busy(mockup)} unread={(mockup?.news ?? 0) > (seenNews()[worker] ?? 0)} />;
+  const failed = mockup?.status.kind === "failed" || Boolean(mockup && !mockup.pick && mockup.rounds.at(-1)?.variants.some((v) => v.state === "failed"));
+  return <MockupTabIcon busy={busy(mockup)} failed={failed} unread={unseen(mockup, owner)} />;
+}
+
+/** The worker of the mockup whose End mockup asks now. */
+const ending = store<string | null>(null);
+
+/** End mockup, in its tab's menu: it asks first, as ✕ only hides the tab [mockup-rebuild D16 flow 28]. */
+export function EndMockupItem({ tab }: { tab: Tab }) {
+  return (
+    <>
+      <DropdownMenuItem onClick={() => ending.set(tab.target ?? null)}>
+        <X />
+        End mockup…
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+    </>
+  );
 }
 
 /** Saves the notes still unsaved as the mockup's draft, once. */
@@ -125,7 +90,7 @@ function clip(a: BrowserBounds, b: BrowserBounds): BrowserBounds | null {
 }
 
 /** One frame's live page, opened while its tab is in front and placed over its box as a Browser tab's is. */
-function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; tab: string; url: string; zoom: Zoom; active: boolean; onLoad: (load: Load | null) => void }) {
+function LivePage({ owner, tab, url, zoom, fit, active, visible, onLoad }: { owner: string; tab: string; url: string; zoom: Zoom; fit: number; active: boolean; visible: boolean; onLoad: (load: Load | null, error?: string | null) => void }) {
   // Its own page each time it mounts: a frame coming in can't take the one going out's as already made.
   const [id] = useState(() => `${tab}-${crypto.randomUUID()}`);
   const box = useRef<HTMLDivElement>(null);
@@ -133,27 +98,50 @@ function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; ta
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!active || page || failed || !box.current) return;
-    openPage(owner, id, url, boundsOf(box.current)).catch(() => setFailed(true));
+    openPage(owner, id, url, boundsOf(box.current), true).catch(() => setFailed(true));
   }, [owner, id, url, active, page, failed]);
   useEffect(() => () => closeBrowserPage(id), [id]);
-  useEffect(() => onLoad(failed || page?.failed ? "failed" : !page?.ready || page.loading ? "loading" : null), [failed, page?.failed, page?.ready, page?.loading]);
+  // Its worker rewrites its page at the same address (a fix, a round redrawn): never a cached copy [D57].
+  // Hidden till that reload is done: a page loading paints white, a flash on the dark canvas. Later loads (Try's links,
+  // a fix) show where they are.
+  // did-finish-load, as the first load, cut short by the reload, says it stopped too.
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => onLoad(failed || page?.failed ? "failed" : !loaded || page?.loading ? "loading" : null, page?.error), [failed, page?.failed, loaded, page?.loading, page?.error]);
   useEffect(() => {
-    if (page?.ready) zoomPage(id, zoom === "fit" ? 1 : zoom / 100);
-  }, [id, zoom, page?.ready]);
+    if (!page?.ready) return;
+    const element = agentPage(id).element;
+    const done = () => void agentCapture(id).then(() => setLoaded(true), () => setFailed(true));
+    element?.addEventListener("did-finish-load", done, { once: true });
+    go(id, "force-reload");
+    return () => element?.removeEventListener("did-finish-load", done);
+  }, [id, page?.ready]);
+  useLayoutEffect(() => {
+    if (!page?.ready || !active || (!visible && loaded)) return;
+    zoomPage(id, fit * (zoom === "fit" ? 1 : zoom / 100));
+  }, [id, zoom, fit, page?.ready, active, visible, loaded]);
+  // Point reads the element under the pointer from it [4.21].
   useEffect(() => {
+    if (!page?.ready || !active || !visible) return;
+    setProbe(url, id);
+    return () => setProbe(url, null);
+  }, [id, url, page?.ready, active, visible]);
+  useLayoutEffect(() => {
     const element = box.current;
     if (!page?.ready || !element || !active) return;
     let placed = "";
     const place = () => {
       const rect = boundsOf(element);
-      const bounds = !element.closest("[inert]") && rect.width > 0 && rect.height > 0 ? rect : null;
+      const laid = rect.width > 0 && rect.height > 0 ? rect : null;
+      // An unseen variant's page (Single's next ones) stays laid out at its size, drawn, so it shows at once.
+      const bounds = loaded && visible && laid && !element.closest("[inert]") && element.checkVisibility({ visibilityProperty: true }) ? laid : null;
       // The page is placed whole on the canvas, and shows only where the stage does.
       const stage = element.closest("[data-slot=mockup-stage]");
       const shown = bounds && stage ? clip(bounds, boundsOf(stage as HTMLElement)) : bounds;
-      const key = JSON.stringify([bounds, shown]);
+      const key = JSON.stringify([bounds, shown, laid]);
       if (key === placed) return;
       placed = key;
       placePage(id, bounds);
+      if (!bounds && laid) sizePage(id, laid);
       showPage(id, shown);
     };
     const stop = followLayout(() => [element], place);
@@ -162,14 +150,37 @@ function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; ta
       placePage(id, null);
       showPage(id, null);
     };
-  }, [id, page?.ready, active]);
+  }, [id, page?.ready, loaded, active, visible]);
   return <div ref={box} className="size-full" />;
+}
+
+/**
+ * A one-file variant's page, `mockup://` (M5): a sandboxed frame in the tab's own page, never same-origin, so it has an
+ * opaque origin and no network (main's CSP); it zooms and pans with the canvas. Nothing it posts is taken: its pins
+ * are the tab's own, as a served page's are [mockup-rebuild D14]. Its forms run, so Try is a real page [flow 15]; main's
+ * `form-action 'none'` keeps a form from sending itself anywhere.
+ */
+function OneFilePage({ url, label, fit, onLoad }: { url: string; label: string; fit: number; onLoad: (load: Load | null, error?: string | null) => void }) {
+  const [loaded, setLoaded] = useState(false);
+  // Main hears its errors and a page that's gone (404), which still fires load: failed stays failed; the first error goes on.
+  const heard = useRef<{ failed: boolean; error: string | null }>({ failed: false, error: null });
+  useEffect(() => {
+    onLoad("loading");
+    return window.brigadierShell.onMockupFrame((details) => {
+      if (details.url !== url || heard.current.failed || (!details.failed && heard.current.error)) return;
+      heard.current = { failed: details.failed, error: details.error };
+      onLoad(details.failed ? "failed" : null, details.error);
+    });
+  }, []);
+  return <iframe src={url} sandbox="allow-scripts allow-forms" title={label} data-fit={fit} className={cx("mockup-page relative border-0 bg-background", !loaded && "invisible")} onLoad={() => { setLoaded(true); if (!heard.current.failed) onLoad(null, heard.current.error); }} />;
 }
 
 /** A mockup's tab of `owner`'s tabs, on its worker's mockup. */
 export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
   const worker = tab.target ?? "";
   const mockup = useMockup(worker);
+  const [picking, setPicking] = useState<string | null>(null);
+  useEffect(() => { if (mockup?.pick) setPicking(null); }, [mockup?.pick]);
   // The notes as Rust keeps them till changed here; each change goes back, so they survive closing the tab [D2055].
   const [changed, setChanged] = useState<Notes | null>(null);
   const notes = changed ?? mockup?.draft ?? NO_NOTES;
@@ -185,21 +196,28 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
   }, [worker, changed]);
   // A change still waiting to save when the tab closes saves then.
   useEffect(() => () => saveDraft(worker, unsaved), [worker]);
-  // The tab in front sees its news: the icon's dot goes till the next.
+  // The tab in front sees its news: the icon's dot and the session row's go till the next, here at once.
+  const unseen = Boolean(mockup && mockup.news > seenIn(mockup, owner));
   useEffect(() => {
-    const news = mockup?.news ?? 0;
-    if (!active || news <= (seenNews()[worker] ?? 0)) return;
-    localStorage.setItem(SEEN_KEY, JSON.stringify({ ...seenNews(), [worker]: news }));
-    listeners.forEach((l) => l());
-  }, [active, worker, mockup?.news]);
+    if (!active || !unseen || !mockup) return;
+    markSeen(owner, worker, mockup.news);
+    void daemonRun(["mockup", worker, "seen", owner, String(mockup.news)]);
+  }, [active, unseen, owner, worker, mockup]);
   const [loads, setLoads] = useState<Record<string, Load>>({});
-  // A frame's page by letter and address, so a new address loads anew; Retry bumps its try. A round shown remounts its frames.
+  // A frame's page by letter and address, so a new address loads anew; Retry bumps its try.
+  // The pick's page loads anew as a build, fix or review turn ends: its worker changed it at the same address [D57].
+  const built = mockup?.pick && mockup.status.kind !== "building" && mockup.status.kind !== "reviewing" ? "built" : "";
   const [tries, setTries] = useState<Record<string, number>>({});
   const loaded = (key: string) => (load: Load | null) =>
     setLoads((now) => {
       const { [key]: _, ...rest } = now;
       return load ? { ...rest, [key]: load } : rest;
     });
+  // A variant's frame loaded or failed, into its record's `live`, apart from its check [flow 18].
+  const frameState = (key: string, n: number, load: Load | null, error?: string | null) => {
+    if (load === "loading" || !mockup) return;
+    if (n) void daemonRun(["mockup", worker, "frame", String(n), key, load ?? "loaded", load ? "It didn’t load in its frame." : (error ?? "")]);
+  };
   const actions: MockupActions = {
     // One message to the worker, steered into its turn [D300]; a failure keeps the notes for Retry.
     send: (shown, to) => {
@@ -221,43 +239,66 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
         sendCid.current = null;
         if (!to?.draw) setChanged(NO_NOTES);
         setSend("idle");
-        poll(worker);
       });
     },
     // The pick goes to the worker to wire in, the unsent notes with it [D2068]; to the lead if the worker was stopped.
-    use: (letter, shown, only) => {
+    use: (letter, shown) => {
+      setPicking(letter);
       const sent = notes;
       unsaved.current = null;
-      void daemonRun(["mockup", worker, "use", letter, JSON.stringify({ ...sent, round: shown, only })]).then((reply) => {
+      void daemonRun(["mockup", worker, "use", letter, JSON.stringify({ ...sent, round: shown })]).then((reply) => {
         if (reply.ok !== true) {
+          setPicking(null);
           unsaved.current ??= sent;
           return showToast(failure(reply), { tone: "error" });
         }
         setChanged(NO_NOTES);
         if (reply.message) showToast(String(reply.message));
-        poll(worker);
       });
     },
-    retry: (key) => {
+    retry: (key, round) => {
       loaded(key)(null);
       setTries((now) => ({ ...now, [key]: (now[key] ?? 0) + 1 }));
+      if (round) void daemonRun(["mockup", worker, "recheck", String(round), key]);
     },
+    again: (letter, round) =>
+      void daemonRun(["mockup", worker, "again", String(round), letter]).then((reply) => {
+        if (reply.ok !== true) showToast(failure(reply), { tone: "error" });
+      }),
+    // Dismissed at once in the tab; one Rust refused comes back.
+    dismiss: (letter, round) =>
+      daemonRun(["mockup", worker, "dismiss", String(round), letter]).then((reply) => {
+        if (reply.ok !== true) showToast(failure(reply), { tone: "error" });
+        return reply.ok === true;
+      }),
+    saw: (letter, round) => void daemonRun(["mockup", worker, "saw", owner, String(round), letter]),
+    end: () => ending.set(worker),
     askAgain: () => selectTab(owner, CHAT),
-    openReal: () => mockup?.real && openTab(owner, "browser", mockup.real),
-    openReview: () => openReview(owner),
+  };
+  // Ended: its tab closes at once, its worker stops; Open on its row brings its pictures back.
+  const end = () => {
+    ending.set(null);
+    closeTab(owner, tab.id);
+    void daemonRun(["mockup", worker, "end"]).then((reply) => reply.ok !== true && showToast(failure(reply), { tone: "error" }));
   };
   return (
-    <MockupView
-      mockup={mockup}
+    <>
+      <ConfirmDialog open={ending.use() === worker} onOpenChange={(open) => !open && ending.set(null)} title="End this mockup?" description="Its worker stops drawing and the tab closes." confirm="End mockup" destructive onConfirm={end} />
+      <MockupView
+      owner={owner}
+      mockup={mockup && picking && !mockup.pick ? { ...mockup, status: { kind: "building", pick: picking } } : mockup}
       notes={notes}
       onNotes={setChanged}
       send={send}
       active={active}
       loads={loads}
       actions={actions}
-      page={(key, url, zoom) => (
-        <LivePage key={`${key}-${url}-${tries[key] ?? 0}`} owner={owner} tab={tab.id} url={url} zoom={zoom} active={active} onLoad={loaded(key)} />
+      page={(key, url, zoom, n = 0, visible = true, fit = 1) => url.startsWith("mockup:") ? (
+        <OneFilePage key={`${key}-${url}-${tries[key] ?? 0}-${built}`} url={url} label={`Variant ${key}`} fit={fit} onLoad={(load, error) => (loaded(key)(load), frameState(key, n, load, error))} />
+      ) : (
+        <LivePage key={`${key}-${url}-${tries[key] ?? 0}-${built}`} owner={owner} tab={tab.id} url={url} zoom={zoom} fit={fit} active={active} visible={visible} onLoad={(load, error) => (loaded(key)(load), frameState(key, n, load, error))} />
       )}
-    />
+      />
+    </>
   );
 }

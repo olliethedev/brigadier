@@ -51,6 +51,18 @@ pub fn run(args: &[String]) -> Value {
 }
 
 fn go(args: &[String]) -> io::Result<Value> {
+    let dir = std::env::var_os(SESSION).map(PathBuf::from);
+    match dir.filter(|d| d.join("session.json").exists()) {
+        Some(dir) => hold(&dir, args),
+        None if args.iter().any(|a| a == "--help") => Ok(json!({"ok": true, "text": HELP})),
+        None => Err(io::Error::other(
+            "`brigadier preview` runs only in a session's shell.",
+        )),
+    }
+}
+
+/// The call for session folder `dir`: its agent's, or Brigadier's own for a mockup's worker [mockup-rebuild D8].
+pub(crate) fn hold(dir: &Path, args: &[String]) -> io::Result<Value> {
     let (flags, command) = match args.iter().position(|a| a == "--") {
         Some(i) => (&args[..i], args[i + 1..].join(" ")),
         None => (args, String::new()),
@@ -78,14 +90,8 @@ fn go(args: &[String]) -> io::Result<Value> {
             "`{odd}` isn't an option of `brigadier preview`. `brigadier preview --help` shows its options."
         )));
     }
-    let dir = std::env::var_os(SESSION).map(PathBuf::from);
-    let Some(dir) = dir.filter(|d| d.join("session.json").exists()) else {
-        return Err(io::Error::other(
-            "`brigadier preview` runs only in a session's shell.",
-        ));
-    };
     // The short link: no space for a build or a socket path to break on.
-    let at = core::background::temp(&dir).join("previews");
+    let at = core::background::temp(dir).join("previews");
     fs::create_dir_all(&at)?;
     // One start of a name at a time: a second waits, then finds the first.
     let lock = OpenOptions::new()
@@ -95,7 +101,7 @@ fn go(args: &[String]) -> io::Result<Value> {
         .open(at.join(format!("{name}.lock")))?;
     lock.lock()?;
     let json = has("--json");
-    if let Some((other, p)) = sibling(&dir, name) {
+    if let Some((other, p)) = sibling(dir, name) {
         if has("--restart") || has("--stop") {
             return Err(io::Error::other(format!(
                 "{name} in this worktree is {other}'s; ask it to restart or stop it."
@@ -112,7 +118,7 @@ fn go(args: &[String]) -> io::Result<Value> {
     let path = at.join(format!("{name}.json"));
     let was = read(&path);
     let live = was.as_ref().filter(|p| !group(p).is_empty());
-    let owner = id(&dir);
+    let owner = id(dir);
     let reply = |p: &Preview, how: &str| answer(name, p, how, &owner, json);
     // Alive is handed back: a test app may answer on no port at all.
     if let Some(p) = live.filter(|_| !has("--restart") && !has("--stop")) {
@@ -149,8 +155,10 @@ fn go(args: &[String]) -> io::Result<Value> {
         ("/bin/sh", "-c")
     };
     let mut cmd = Command::new(shell);
-    // Its own data folder: an app it runs never shares the session's, nor another preview's.
+    // Its own data folder: an app it runs never shares the session's, nor another preview's. The
+    // session's mark even when the daemon starts it, so archive and delete find it [mockup-rebuild D8].
     cmd.args([flag, &command])
+        .env(SESSION, dir)
         .env("PORT", port.to_string())
         .env("BRIGADIER_DATA", at.join(format!("{name}.data")));
     cmd.stdin(Stdio::null())
@@ -214,27 +222,58 @@ fn sibling(dir: &Path, name: &str) -> Option<(String, Preview)> {
         })
 }
 
-/// Its group's members still alive, the leader the one it was if it's there.
+/// Its group's members still alive, the leader the one it was if it's there, and what they started
+/// in groups of their own: pnpm runs a script in one.
 fn group(p: &Preview) -> Vec<procs::Proc> {
-    procs::group(&procs::all(), p.pid, p.start_us)
+    let all = procs::all();
+    let mut members = procs::group(&all, p.pid, p.start_us);
+    for m in members.clone() {
+        for d in procs::descendants(&all, m.pid) {
+            if !members.iter().any(|x| x.pid == d.pid) {
+                members.push(d);
+            }
+        }
+    }
+    members
 }
 
-/// TERM to its group, the KILL after the grace, and back once all are gone.
+/// TERM to its group and those its members lead, the KILL after the grace, and back once all are
+/// gone. The groups are taken first: a member whose parent ends is no longer its descendant.
 fn stop(p: &Preview) -> io::Result<()> {
-    procs::term_group(p.pid, p.start_us);
+    let mut groups = vec![(p.pid, p.start_us)];
+    groups.extend(
+        (group(p).into_iter()).filter_map(|m| (m.pgid == m.pid).then_some((m.pid, m.start_us))),
+    );
+    groups.sort();
+    groups.dedup();
+    let alive = || {
+        let all = procs::all();
+        (groups.iter()).any(|&(g, at)| !procs::group(&all, g, at).is_empty())
+    };
+    groups
+        .iter()
+        .for_each(|&(g, at)| _ = procs::term_group(g, at));
     let until = Instant::now() + GRACE;
-    while !group(p).is_empty() && Instant::now() < until {
+    while alive() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(50));
     }
-    procs::kill_group(p.pid, p.start_us);
+    groups
+        .iter()
+        .for_each(|&(g, at)| _ = procs::kill_group(g, at));
     let until = Instant::now() + Duration::from_secs(2);
-    while !group(p).is_empty() {
+    while alive() {
         if Instant::now() >= until {
             return Err(io::Error::other(format!("process {} didn't stop", p.pid)));
         }
         std::thread::sleep(Duration::from_millis(50));
     }
     Ok(())
+}
+
+/// Whether session folder `dir`'s `name` runs now.
+pub(crate) fn running(dir: &Path, name: &str) -> bool {
+    let path = core::background::temp(dir).join(format!("previews/{name}.json"));
+    read(&path).is_some_and(|p| !group(&p).is_empty())
 }
 
 /// Ends the session's previews as its task ends, each one not being started or stopped now.

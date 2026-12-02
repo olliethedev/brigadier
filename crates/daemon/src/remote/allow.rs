@@ -440,14 +440,17 @@ fn run(
             plain(a(3)?)?;
         }
         "answer" | "level" | "overnight" => *need = fresh::row(cx, &args)?,
+        "screen" | "tabs" if super::screen::ours(&args) => *need = super::screen::row(cx, &args)?,
         "terminal" | "tabs" => *need = super::terminal::row(cx, &args)?,
-        "host" if a(1)? == "@" => super::panel::review(&args)?,
         "host" | "mockup" => *need = super::panel::row(cx, &args)?,
+        "workers" | "peers" => *need = super::workers::row(cx, &args)?,
         // Feedback, the desktop's form sent through this computer [phone D43]: writing it starts an
         // agent and filing it posts as the user's own gh, so both are signed afresh. Signing in to
         // GitHub stays the Mac's (`sign-in` opens its code flow there).
         "feedback" => match (a(1)?, n) {
             ("account", 2) => {}
+            ("sign-in", 2) => *need = fresh::signed(&args),
+            ("sign-in", 3) if matches!(a(2)?, "wait" | "cancel") => {}
             ("write" | "file", 3) => {
                 words(a(2)?)?;
                 *need = fresh::signed(&args);
@@ -457,7 +460,7 @@ fn run(
         // Update [D6]: the user's tap, as on the desktop's card; a session's own checkout only.
         "source" if n == 3 && a(2)? == "update" => drop(cx.visible(a(1)?)?),
         "start" | "side" | "fork" | "attach" | "source" | "set" | "command" | "projects"
-        | "archive" | "rename" | "delete" | "chips" | "note" => {
+        | "archive" | "rename" | "delete" | "chips" | "note" | "recover" => {
             super::rows::row(cx, &mut args, need, &mut slot)?
         }
         "jobs" => {

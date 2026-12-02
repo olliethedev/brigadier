@@ -253,7 +253,9 @@ impl Fold {
     /// A message a running turn sent its own worker holds that turn open as its start does: it
     /// reports back too.
     pub(super) fn messaged(&mut self, item: &Value) {
-        let to = item["to"].as_str().filter(|_| item["worker"] == true);
+        // A mockup worker holds no block of its lead's, messaged or not [D560].
+        let to = (item["to"].as_str())
+            .filter(|w| item["worker"] == true && !self.mockups.opened.iter().any(|o| o == w));
         if let (Some(to), Some(t)) = (to, self.turns.first_mut()) {
             t.messaged.insert(to.into());
             self.workers.insert(to.into());

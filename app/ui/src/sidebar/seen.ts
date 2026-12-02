@@ -9,8 +9,8 @@ import type { SessionRow } from "./words";
  */
 export function useSeen(open: SessionRow | undefined): void {
   const id = open?.id;
-  // Its mockup's news counts as an end: seen once the session is open [D560].
-  const finished = Math.max(open?.finished ?? 0, open?.news ?? 0);
+  // Its mockup's news is seen in the mockup's tab, not here [mockup-rebuild D7].
+  const finished = open?.finished ?? 0;
   useEffect(() => {
     if (id) seen(id, finished);
   }, [id, finished]);

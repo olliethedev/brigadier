@@ -6,12 +6,14 @@
 //! on a private, link-local or Tailscale address before a byte reaches the daemon. It also keeps
 //! the one outbound socket to the relay the daemon names (`relay`). It ends when the daemon does.
 
+#[path = "direct.rs"]
+mod direct;
 #[path = "relay.rs"]
 mod relay;
 
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
-use std::net::{IpAddr, Shutdown, TcpListener, TcpStream};
+use std::net::{IpAddr, Shutdown, TcpListener, TcpStream, UdpSocket};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -27,8 +29,13 @@ const FIRST: Duration = Duration::from_secs(10);
 type Peers = Arc<Mutex<HashMap<u32, TcpStream>>>;
 type Daemon = Arc<Mutex<Box<dyn Write + Send>>>;
 
-/// Serves until the daemon goes: `to` and `from` are its channel's two directions.
-pub fn serve(mut to: Box<dyn Write + Send>, from: impl Read, listener: TcpListener) {
+/// Serves until the daemon goes: `to` and `from` are its channel's two directions; `udp` carries Direct.
+pub fn serve(
+    mut to: Box<dyn Write + Send>,
+    from: impl Read,
+    listener: TcpListener,
+    udp: UdpSocket,
+) {
     let peers: Peers = Arc::default();
     // First: "confined and running" (the confinement came first) and the port it listens on.
     let port = listener.local_addr().map_or(0, |a| a.port()).to_be_bytes();
@@ -36,11 +43,13 @@ pub fn serve(mut to: Box<dyn Write + Send>, from: impl Read, listener: TcpListen
         std::process::exit(1);
     }
     let daemon: Daemon = Arc::new(Mutex::new(to));
+    let tcp = peers.clone();
+    let direct = direct::start(udp, daemon.clone(), move || tcp.lock().unwrap().len());
     {
-        let (daemon, peers) = (daemon.clone(), peers.clone());
-        thread::spawn(move || accept(listener, &daemon, &peers));
+        let (daemon, peers, live) = (daemon.clone(), peers.clone(), direct.live.clone());
+        thread::spawn(move || accept(listener, &daemon, &peers, &live));
     }
-    let _ = from_daemon(from, &peers, &daemon);
+    let _ = from_daemon(from, &peers, &daemon, &direct);
     // The daemon is gone: so is everything it was carrying.
     std::process::exit(0);
 }
@@ -72,11 +81,17 @@ fn send(daemon: &Daemon, stream: u32, kind: u8, bytes: &[u8]) -> io::Result<()> 
     daemon.lock().unwrap().write_all(&frame)
 }
 
-fn accept(listener: TcpListener, daemon: &Daemon, peers: &Peers) {
+fn accept(
+    listener: TcpListener,
+    daemon: &Daemon,
+    peers: &Peers,
+    direct: &std::sync::atomic::AtomicUsize,
+) {
     for (id, conn) in (1u32..).zip(listener.incoming()) {
         let Ok(conn) = conn else { continue };
         let Ok(addr) = conn.peer_addr() else { continue };
-        if !near(addr.ip()) || peers.lock().unwrap().len() >= MAX_STREAMS {
+        let direct = direct.load(std::sync::atomic::Ordering::SeqCst);
+        if !near(addr.ip()) || peers.lock().unwrap().len() + direct >= MAX_STREAMS {
             continue;
         }
         // A peer that stops reading holds up no one else for long.
@@ -110,7 +125,12 @@ fn from_peer(mut conn: TcpStream, id: u32, daemon: &Daemon) -> io::Result<()> {
     }
 }
 
-fn from_daemon(mut from: impl Read, peers: &Peers, daemon: &Daemon) -> io::Result<()> {
+fn from_daemon(
+    mut from: impl Read,
+    peers: &Peers,
+    daemon: &Daemon,
+    direct: &direct::Direct,
+) -> io::Result<()> {
     let mut head = [0; 7];
     let relay = relay::Relay::default();
     loop {
@@ -118,6 +138,11 @@ fn from_daemon(mut from: impl Read, peers: &Peers, daemon: &Daemon) -> io::Resul
         let id = u32::from_be_bytes(head[..4].try_into().unwrap());
         let mut bytes = vec![0; u16::from_be_bytes([head[5], head[6]]) as usize];
         from.read_exact(&mut bytes)?;
+        if (id == 0 && head[4] == direct::DIRECT) || (id & relay::TOP == 0 && id & direct::BIT != 0)
+        {
+            direct.take(id, head[4], bytes);
+            continue;
+        }
         if id == 0 || id & relay::TOP != 0 {
             relay::from_daemon(&relay, id, head[4], bytes, daemon);
             continue;

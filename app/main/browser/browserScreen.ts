@@ -1,0 +1,149 @@
+// CDP's own screencast, with one frame handed to the phone until it draws and acknowledges it.
+import type { WebContents } from "electron";
+
+type Frame = { op: "frame"; seq: number; w: number; h: number; jpeg: string };
+type Watch = { dialogs: Set<() => void>; control: boolean; input: Promise<unknown>; ready: Promise<void>; dialog?: object; ended: boolean; token: unknown; seq: number; delivered: number; sessions: number[]; frame?: Frame; queued?: Record<string, any>; next?: (frame: object) => void; timer?: ReturnType<typeof setTimeout>; end: () => Promise<void> };
+const watches = new Map<number, Watch>();
+const requested = new Map<number, unknown>();
+export const watching = (id: number) => watches.has(id);
+export const stopWatching = async (id: number) => { await watches.get(id)?.end(); };
+
+function next(watch: Watch): Promise<object> {
+  if (watch.ended) return Promise.resolve({ ended: true });
+  if (watch.control && watch.dialog) return Promise.resolve({ idle: true, seq: watch.delivered, dialog: watch.dialog });
+  if (watch.next) throw new Error("A frame is already on its way.");
+  if (watch.frame) { watch.delivered = watch.frame.seq; return Promise.resolve(watch.frame); }
+  return new Promise((resolve) => {
+    watch.next = resolve;
+    watch.timer = setTimeout(() => {
+      watch.next = undefined;
+      resolve({ idle: true, seq: watch.delivered });
+    }, 20_000);
+  });
+}
+
+export async function screenCall(guest: WebContents, op: Record<string, unknown>, held: () => boolean): Promise<object> {
+  const old = watches.get(guest.id);
+  if (op.op === "screen_hold") {
+    if (!old || old.token !== op.token) throw new Error("This live view ended.");
+    old.control = op.on === true;
+    if (old.control && old.dialog && old.next) {
+      clearTimeout(old.timer);
+      old.next({ idle: true, seq: old.delivered, dialog: old.dialog });
+      old.next = undefined;
+    }
+    return { ok: true };
+  }
+  if (op.op === "screen_stop") {
+    if (requested.get(guest.id) === op.token) requested.delete(guest.id);
+    if (old && old.token === op.token) await old.end();
+    return { ok: true };
+  }
+  if (op.op === "screen_ack") {
+    if (!old || old.token !== op.token || op.seq !== old.delivered) throw new Error("This live view ended.");
+    await old.ready;
+    if (old.frame?.seq === op.seq) {
+      old.frame = undefined;
+      const sessions = old.sessions.splice(0);
+      if (old.queued) {
+        const params = old.queued;
+        old.queued = undefined;
+        old.sessions.push(...params.sessions);
+        old.frame = { op: "frame", seq: ++old.seq, w: params.metadata.deviceWidth, h: params.metadata.deviceHeight, jpeg: params.data };
+      }
+      for (const sessionId of sessions) await guest.debugger.sendCommand("Page.screencastFrameAck", { sessionId });
+    }
+    return next(old);
+  }
+  if (op.op !== "screen_watch" || typeof op.token !== "string") throw new Error("Unknown live view call");
+  requested.set(guest.id, op.token);
+  if (old) await old.end();
+  if (requested.get(guest.id) !== op.token || guest.isDestroyed()) throw new Error("This live view ended.");
+  if (!guest.debugger.isAttached()) guest.debugger.attach("1.3");
+  const watch: Watch = { dialogs: new Set(), control: false, input: Promise.resolve(), ready: Promise.resolve(), ended: false, token: op.token, seq: 0, delivered: 0, sessions: [], end: async () => {} };
+  const start = () => watch.ready = watch.ready.then(async () => {
+    if (watch.ended) return;
+    await guest.debugger.sendCommand("Page.stopScreencast");
+    watch.sessions = [];
+    watch.queued = undefined;
+    // A new document has a new compositor; its old frame acknowledgments cannot unblock it.
+    await guest.debugger.sendCommand("Emulation.setDefaultBackgroundColorOverride", { color: { r: 255, g: 255, b: 255, a: 1 } });
+    // Keep the final paint when the phone's acknowledgments fill Chromium's frame queue.
+    await guest.debugger.sendCommand("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth: 780, maxFramesInFlight: 1, sendLastFrame: true });
+  });
+  const navigated = () => { void start().catch(() => { void watch.end(); }); };
+  const message = (_event: Electron.Event, method: string, params: Record<string, any>) => {
+    if (method === "Page.javascriptDialogOpening") {
+      if (held()) return;
+      for (const done of watch.dialogs) done();
+      watch.dialog = { type: params.type, message: String(params.message ?? "").slice(0, 500), prompt: String(params.defaultPrompt ?? "").slice(0, 500) };
+      if (watch.control && watch.next) {
+        clearTimeout(watch.timer);
+        watch.next({ idle: true, seq: watch.delivered, dialog: watch.dialog });
+        watch.next = undefined;
+      }
+      return;
+    }
+    if (method === "Page.javascriptDialogClosed") { watch.dialog = undefined; return; }
+    if (method !== "Page.screencastFrame") return;
+    // Chromium may produce a second frame before its first ack; keep its final state off the wire.
+    if (watch.frame) { watch.queued = { ...params, sessions: [...(watch.queued?.sessions ?? []), params.sessionId] }; return; }
+    watch.sessions.push(params.sessionId);
+    const { deviceWidth: w, deviceHeight: h } = params.metadata;
+    watch.frame = { op: "frame", seq: ++watch.seq, w, h, jpeg: params.data };
+    clearTimeout(watch.timer);
+    if (watch.next) watch.delivered = watch.frame.seq;
+    watch.next?.(watch.frame);
+    watch.next = undefined;
+  };
+  let ending: Promise<void> | undefined;
+  watch.end = () => ending ??= (async () => {
+    watch.ended = true;
+    if (requested.get(guest.id) === watch.token) requested.delete(guest.id);
+    clearTimeout(watch.timer);
+    watch.next?.({ ended: true });
+    guest.debugger.removeListener("message", message);
+    guest.debugger.removeListener("detach", watch.end);
+    guest.removeListener("destroyed", watch.end);
+    guest.removeListener("did-navigate", navigated);
+    await watch.ready.catch(() => {});
+    if (!guest.isDestroyed() && guest.debugger.isAttached()) {
+      await guest.debugger.sendCommand("Page.stopScreencast").catch(() => {});
+      await guest.debugger.sendCommand("Emulation.setDefaultBackgroundColorOverride").catch(() => {});
+      if (!held() && !guest.isDestroyed() && guest.debugger.isAttached()) guest.debugger.detach();
+    }
+    if (watches.get(guest.id) === watch) watches.delete(guest.id);
+  })();
+  watches.set(guest.id, watch);
+  guest.debugger.on("message", message);
+  guest.debugger.once("detach", watch.end);
+  guest.once("destroyed", watch.end);
+  guest.on("did-navigate", navigated);
+  const frame = next(watch);
+  try {
+    await guest.debugger.sendCommand("Page.enable");
+    await start();
+    return await frame;
+  } catch (error) {
+    await watch.end();
+    throw error;
+  }
+}
+
+/** The phone is the user: ordered trusted input, with none of the agent’s dialog answers. */
+export function screenInput(guest: WebContents, token: unknown, input: (send: (method: string, params: object) => Promise<unknown>) => Promise<void>, interrupt = false): Promise<object> {
+  const watch = watches.get(guest.id);
+  if (!watch || watch.token !== token || watch.ended || !watch.control) throw new Error("This live view ended.");
+  let opened = () => {};
+  const dialog = new Promise<object>((resolve) => { opened = () => resolve({ done: true }); });
+  const run = (interrupt ? Promise.resolve() : watch.input).then(async () => {
+    if (watches.get(guest.id) !== watch || watch.token !== token || watch.ended || !watch.control || !guest.debugger.isAttached()) throw new Error("This live view ended.");
+    const send = (method: string, params: object) => guest.debugger.sendCommand(method, params);
+    await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    watch.dialogs.add(opened);
+    try { await input(send); return { done: true }; }
+    finally { watch.dialogs.delete(opened); await send("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {}); }
+  });
+  if (!interrupt) watch.input = run.catch(() => {});
+  return Promise.race([run, dialog]);
+}

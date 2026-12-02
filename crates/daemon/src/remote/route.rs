@@ -164,7 +164,7 @@ fn told(s: &State) -> Value {
         "usage": if on { relay::shown(s, &s.data)["usage"].clone() } else { Value::Null }})
 }
 
-/// How a signed-in `device` reaches this computer now: `relay`, `tailscale` or `wifi`; null with no
+/// How a signed-in `device` reaches this computer now: `relay`, `direct`, `tailscale` or `wifi`; null with no
 /// stream signed in. The newest stream counts, as the phone keeps one.
 pub(super) fn via(s: &State, device: &str) -> Value {
     let live = (s.streams.iter())
@@ -172,6 +172,7 @@ pub(super) fn via(s: &State, device: &str) -> Value {
         .max_by_key(|(id, _)| **id & !gateway::TOP);
     match live {
         Some((id, _)) if id & gateway::TOP != 0 => "relay".into(),
+        Some((_, st)) if st.source.starts_with("direct:") => "direct".into(),
         Some((_, st)) if tailnet(&st.source) => "tailscale".into(),
         Some(_) => "wifi".into(),
         None => Value::Null,
@@ -182,8 +183,12 @@ pub(super) fn via(s: &State, device: &str) -> Value {
 /// signed in, so one paired before its tailnet address existed learns it before it leaves.
 pub(super) fn pass(s: &mut State) {
     let away = relay::tailscale_on(&s.data);
+    // Direct is the relay's [D82]: off with it.
+    let hosted = relay::relay_on(&s.data);
     let cut: Vec<u32> = (s.streams.iter())
-        .filter(|(_, st)| !away && tailnet(&st.source))
+        .filter(|(_, st)| {
+            (!away && tailnet(&st.source)) || (!hosted && st.source.starts_with("direct:"))
+        })
         .map(|(id, _)| *id)
         .collect();
     for id in cut {

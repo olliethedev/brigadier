@@ -8,7 +8,6 @@ import { exchangeWords, HOPS_STOPPED, peerExchange, peerOf, RATE_STOPPED, sessio
 import { plainText } from "../../../../app/shared/draft";
 import { changeWords, type Item, MORNING_WORDS, morningOutcome, nextWords } from "../../../../app/shared/thread";
 import { duration, FORKED_FROM, forkedAfter, forkedSource, hhmm, IMAGE_WORDS, STARTED_STATUS, startedStatus, startedWords, startError, startFailed, tooBigToCopy } from "../../../../app/shared/words";
-import { type MockupMoment, mockupName, mockupWords } from "../../../../app/shared/mockup";
 import { lists, thread } from "../../mac/mac";
 import { sheet } from "../../sheets/open";
 import { DialogButton } from "../../Button";
@@ -82,28 +81,24 @@ export function ImageRow({ item }: { item: Extract<Item, { kind: "image" }> }) {
   return <ThreadImage attachment={item.attachment} label={item.prompt ?? "Image"} style={st.picture} />;
 }
 
-/**
- * The lead's row for its mockup worker's mockup [D2055, D560]: "Mockup · drawing 3 variants", "Mockup · round 1
- * ready", "You → mockup · 3 notes on A and B · round 2 drawing", and Open, its tab read only; its notes and Use are the Mac's.
- */
+/** A mockup's moment in the lead's chat, as Rust wrote it, never changed [mockup-rebuild D46]; Open shows its sheet, its tab read only. */
 const openMockup = (worker: string) => {
   const id = thread.get()?.id;
   if (id) sheet.set({ id, kind: "mockup", worker });
 };
 
 export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> }) {
-  const moment: MockupMoment = item.round
-    ? { kind: "notes", count: item.count, on: item.on ?? [], round: item.round }
-    : item.ready
-      ? { kind: "ready", round: item.ready, open: false }
-      : { kind: "drawing", count: item.count };
-  const [lead, rest] = mockupWords(moment, mockupName());
+  // Its worker deleted, its record gone from the thread: nothing to open, as the desktop's row.
+  const gone = useSyncExternalStore(thread.subscribe, () => {
+    const all = thread.get()?.session?.mockups;
+    return Boolean(all && !all.some((m) => m.worker === item.worker));
+  });
+  const worker = gone ? null : item.worker;
   return (
     <Line>
       <View style={s.glyph}><RowIcon icon={ImageSquare} /></View>
-      <Text style={[s.row, { color: color.foreground, fontWeight: fontWeight.medium }]}>{lead}</Text>
-      <Text style={[s.row, s.shrink]} numberOfLines={1}>· {rest} ·</Text>
-      <DialogButton title="Open" variant="link-blue" size="inline" onPress={() => openMockup(item.worker)} />
+      <Text style={[s.row, s.shrink]} numberOfLines={1}>{item.text}{worker ? " ·" : ""}</Text>
+      {worker ? <DialogButton title="Open" variant="link-blue" size="inline" onPress={() => openMockup(worker)} /> : null}
     </Line>
   );
 }

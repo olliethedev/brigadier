@@ -45,8 +45,9 @@ use windows_sys::Win32::System::Threading::{
 };
 
 const NAME: &str = "Brigadier.Gateway";
-/// internetClient (out to the relay), privateNetworkClientServer (phones in, on this network).
-const CAPABILITIES: [&str; 2] = ["S-1-15-3-1", "S-1-15-3-3"];
+/// internetClient (out to the relay), internetClientServer (Direct's phones in from the internet),
+/// privateNetworkClientServer (phones in, on this network).
+const CAPABILITIES: [&str; 3] = ["S-1-15-3-1", "S-1-15-3-2", "S-1-15-3-3"];
 const SE_GROUP_ENABLED: u32 = 4;
 /// How long it has to open both channels once let run, as gateway.rs waits for its ready.
 const STUCK: Duration = Duration::from_secs(5);

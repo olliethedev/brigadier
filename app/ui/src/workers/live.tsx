@@ -19,7 +19,10 @@ import { withAnswers } from "../session/decisions";
 import { finished, onHand, type Worker, WorkerChip, type WorkerStateKind, WorkersPanel } from "./chip";
 import { WORKERS_LABEL, WorkerList } from "./list";
 import { BatchRow, StillRunningRow, TeamStepRow } from "./sentence";
-import { WorkersStrip } from "./strip";
+import { type Act, StripRow, WorkersStrip } from "./strip";
+import { RailItem } from "../components/composer/rail";
+import { ConfirmDialog } from "../components/confirm-dialog";
+import { ImageSquare } from "../icons";
 import { asSubagent, SUBAGENTS_LABEL, SubagentView, useAgents } from "./subagents";
 import { WorkerDetails, WorkerHeader, WorkerThread } from "./view";
 
@@ -32,6 +35,8 @@ export type { WorkerRow } from "../../../shared/rows";
 import type { WorkerRow } from "../../../shared/rows";
 import { UNKNOWN_WORKER } from "../../../shared/workers";
 import { PARENT } from "../../../shared/cards";
+import { busy, type Mockup, statusOf } from "../../../shared/mockup";
+import { useMockups } from "../mockup/store";
 
 /**
  * The old strip's words for a call: a command reads by what the agent said it does, as its thread row [D214]; one
@@ -44,11 +49,13 @@ const nowOf = ({ step, name, input, description }: NonNullable<WorkerRow["now"]>
       ? "Running a command"
       : doingWords(step, name, input);
 
-const asWorker = (row: Row & { worker: WorkerRow }): Worker => ({
+/** `mockup`: a mockup worker's record, pushed with the open thread; its words are the tab's, Rust's row's till it's in. */
+const asWorker = (row: Row & { worker: WorkerRow }, mockup?: Mockup): Worker => ({
   id: row.id,
   name: row.title,
   kind: row.worker.kind,
-  word: row.worker.word,
+  // A mockup's words are its record's, but while its worker waits on the user's answer, as an approval, it says so.
+  word: (mockup && row.state !== "waiting_answer" && row.state !== "sign_in" && statusOf(mockup)) || row.worker.word,
   startedAt: row.worker.started,
   // When it last said anything: its last turn's end, else its row's last change (a paused one).
   lastAt: row.worker.ended ?? row.updated,
@@ -68,7 +75,8 @@ const asWorker = (row: Row & { worker: WorkerRow }): Worker => ({
 /** A session's own workers, oldest first; a worker of theirs is in its own parent's [G]. */
 export function useWorkers(parent: string): Worker[] {
   const rows = useDaemon().rows ?? [];
-  return rows.filter((row): row is Row & { worker: WorkerRow } => row.worker?.parent === parent).map(asWorker).toSorted((a, b) => a.startedAt - b.startedAt);
+  const mockups = useMockups();
+  return rows.filter((row): row is Row & { worker: WorkerRow } => row.worker?.parent === parent).map((row) => asWorker(row, mockups.get(row.id))).toSorted((a, b) => a.startedAt - b.startedAt);
 }
 
 /** The workers under a session, theirs too, oldest first, each with its row. */
@@ -79,15 +87,17 @@ export function useFamily(id: string): { worker: Worker; row: Row }[] {
   // A Set's own loop reaches the ones added as it goes: each worker's own workers in turn.
   for (const parent of under) for (const row of workers) if (row.worker.parent === parent) under.add(row.id);
   under.delete(id);
-  return workers.filter((row) => under.has(row.id)).map((row) => ({ worker: asWorker(row), row })).toSorted((a, b) => a.worker.startedAt - b.worker.startedAt);
+  const mockups = useMockups();
+  return workers.filter((row) => under.has(row.id)).map((row) => ({ worker: asWorker(row, mockups.get(row.id)), row })).toSorted((a, b) => a.worker.startedAt - b.worker.startedAt);
 }
 
 /** Workers named by id, a gone one as "a worker" that ended: how it went is gone with it. */
 function useNamed(ids: readonly string[]): Worker[] {
   const rows = useDaemon().rows ?? [];
+  const mockups = useMockups();
   return ids.map((id) => {
     const row = rows.find((each) => each.id === id);
-    return row?.worker ? asWorker(row as Row & { worker: WorkerRow }) : { id, name: UNKNOWN_WORKER, kind: "stopped", word: "Ended", startedAt: 0 };
+    return row?.worker ? asWorker(row as Row & { worker: WorkerRow }, mockups.get(id)) : { id, name: UNKNOWN_WORKER, kind: "stopped", word: "Ended", startedAt: 0 };
   });
 }
 
@@ -122,9 +132,10 @@ export function Opens({ owner, tab = "workers", children }: { owner: string; tab
  */
 export function MentionedWorker({ id, onOpen }: { id: string; onOpen?: (kind: "worker", id: string) => void }) {
   const row = (useDaemon().rows ?? []).find((each) => each.id === id);
+  const mockup = useMockups().get(id);
   return (
     <WorkersPanel.Provider value={{ open: () => onOpen?.("worker", id) }}>
-      <WorkerChip worker={row?.worker ? asWorker(row as Row & { worker: WorkerRow }) : null} />
+      <WorkerChip worker={row?.worker ? asWorker(row as Row & { worker: WorkerRow }, mockup) : null} />
     </WorkersPanel.Provider>
   );
 }
@@ -177,13 +188,60 @@ function StillRows({ owner, workers }: { owner: string; workers: Worker[] }) {
   );
 }
 
-/** The strip over the composer: the session's workers still at work or waiting [D3010]. */
+/** The strip over the composer: the session's workers still at work or waiting [D3010]; a mockup's is its own strip. */
 export function SessionWorkersStrip({ id }: { id: string }) {
-  const workers = useWorkers(id);
+  const mockups = useMockups();
+  const workers = useWorkers(id).filter((worker) => !mockups.has(worker.id));
   return (
     <Opens owner={id}>
       <WorkersStrip workers={workers} act={act(id)} />
     </Opens>
+  );
+}
+
+/** A mockup still drawing, waiting on the user, or being built; or its worker still on hand, its review not done. */
+const alive = (mockup: Mockup, worker: Worker) => busy(mockup) || mockup.status.kind === "ready" || mockup.status.kind === "waitingNotes" || onHand(worker);
+
+/**
+ * Each live mockup this session shows, its worker's strip row above the workers' strip [mockup-rebuild D44, D46]:
+ * "▣ Mockup · ‹title› · ‹the tab's words›", Open for its tab, Pause, and ✕, which asks first as End mockup does.
+ */
+export function SessionMockupStrip({ id }: { id: string }) {
+  const rows = useDaemon().rows ?? [];
+  const [ending, setEnding] = useState<{ go: () => void; cancel: () => void } | null>(null);
+  const live = [...useMockups().values()].flatMap((mockup) => {
+    const row = rows.find((each) => each.id === mockup.worker);
+    if (!row?.worker || !(mockup.lead === id || mockup.sessions.some((s) => s.id === id))) return [];
+    // Its words are the tab's always, never its worker's call at work.
+    const worker = { ...asWorker(row as Row & { worker: WorkerRow }, mockup), name: `Mockup · ${mockup.title}`, now: undefined };
+    return alive(mockup, worker) ? [{ mockup, worker }] : [];
+  });
+  // ✕ is End mockup: asked first, the strip's End waiting on the answer.
+  const asking = (lead: string): Act => (how, ids) =>
+    how !== "stop"
+      ? act(lead)(how, ids)
+      : new Promise((resolve, reject) => {
+          let went = false;
+          setEnding({ go: () => ((went = true), void run(["mockup", ids[0]!, "end"]).then(resolve, reject)), cancel: () => !went && resolve(null) });
+        });
+  if (live.length === 0) return null;
+  return (
+    <RailItem label="Mockups">
+      <ul data-slot="mockup-strip" className="flex flex-col px-1 py-1">
+        {live.map(({ mockup, worker }) => (
+          <StripRow key={mockup.id} worker={worker} lone busy={busy(mockup)} act={asking(mockup.lead)} icon={<ImageSquare className="size-4 shrink-0" />} onOpen={() => openTab(id, "mockup", worker.id)} />
+        ))}
+      </ul>
+      <ConfirmDialog
+        open={ending !== null}
+        onOpenChange={(open) => !open && (ending?.cancel(), setEnding(null))}
+        title="End this mockup?"
+        description="Its worker stops drawing. What it drew stays in its tab."
+        confirm="End mockup"
+        destructive
+        onConfirm={() => (ending?.go(), setEnding(null))}
+      />
+    </RailItem>
   );
 }
 

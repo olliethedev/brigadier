@@ -49,15 +49,10 @@ const here = (mac: boolean) => thisMac(mac).replace("This", "this");
  * this computer is a Mac (D131: "this computer" elsewhere).
  */
 export const REACH_WORDS = {
-  connect: "Connect a phone",
-  control: (mac = true) => `Control ${here(mac)}`,
   phones: "Phones",
   emptyTitle: (mac = true) => `Control ${here(mac)} from your phone`,
-  emptyLine: "Pick up sessions, start new ones and answer your agents from anywhere.",
   // The status card's headline while a phone can reach it: from anywhere once the relay or Tailscale is on [D11].
   reachable: (anywhere: boolean, mac = true) => (anywhere ? `Your phones can reach ${here(mac)} anywhere` : `Your phones reach ${here(mac)} on the same Wi-Fi`),
-  // Before any phone: what to do, in the words both apps use [D2].
-  steps: (mac = true) => ["Get Brigadier on your iPhone.", `Join the same Wi-Fi as ${here(mac)}.`, "Click Connect a phone and scan the code."],
   offTitle: "Phones can't connect right now",
   offHint: "Turn on to let your phones in again",
   counted: (live: number, all: number) => `${live} connected now · ${all} allowed`,
@@ -67,8 +62,6 @@ export const REACH_WORDS = {
   powers: "Also allow",
   relayUse: "Relay use this month",
   notificationsLine: "When an agent needs you or finishes",
-  scan: "Scan with your phone",
-  scanLine: (mac = true) => `Open Brigadier on your iPhone, on the same Wi-Fi as ${here(mac)}, and point it at this code.`,
   isConnected: (phone: string) => `${phone} is connected`,
   connectedLine: "Pick up any session on it, start new ones and answer your agents.",
   off: (mac = true) => `Off. Phones can't reach ${here(mac)}.`,
@@ -94,10 +87,7 @@ export const REACH_WORDS = {
   via: (route: Via) =>
     `Connected ${route === "wifi" ? "on Wi-Fi" : route === "tailscale" ? "through Tailscale" : route === "direct" ? "directly" : "through Brigadier relay"}`,
   // After the first pairing, the relay is offered, not turned on [D18].
-  awayAsk: "Use it away from home too?",
-  awayAskLine: "At home your phone always uses Wi-Fi. Away, it goes through Brigadier's free relay (150 MB a month).",
   awayOn: "Turn on away from home",
-  awayOff: "Only on this Wi-Fi",
   changeLater: "You can change this any time in Settings › Connections.",
   // The phone: how it is connected and where that changes, on the computer only [D18].
   connection: "Connection",
@@ -118,4 +108,36 @@ export const REACH_WORDS = {
   unannounced: "This Wi-Fi isn't told this computer is here: pair with the QR code, or a typed code works only through Brigadier's relay.",
   pushAlways: "This computer can't tell whether you're at it, so they come even while you are.",
   can: (powers: readonly string[]) => (powers.length ? `Can also: ${powers.join(", ")}` : "Sessions only"),
+  // The pair card, on the page before any phone and in Add phone after [phone-polish D105, D111]: Nimvo's setup page shape.
+  add: "Add phone",
+  pairTitle: "Use Brigadier on your iPhone",
+  addTitle: "Add a phone",
+  pairLine: (mac = true) => `Pair once, and your phone finds ${here(mac)} by itself after that.`,
+  pairSteps: ["Get Brigadier on your iPhone.", "Open it and tap Scan code.", "Point it at this code."],
+  addSteps: ["Open Brigadier on the phone.", "Tap Add a computer in its drawer.", "Point it at this code."],
+  cantScan: "Can't scan?",
+  showText: "Show the code as text",
+  renews: "Renews by itself",
+  retry: "Try again",
+  allowTitle: (phone: string) => `Allow “${phone}”?`,
+  allowLine: "It just scanned your code. Check your iPhone shows the same numbers.",
+  awayAskFull: (mac = true) =>
+    `Use it away from home too? At home it always uses Wi-Fi. Away, it connects straight to ${here(mac)}, or through Brigadier's free relay (150 MB a month) when it can't.`,
+  onlyHome: "Only at home",
+  changeBelow: "You can change it below any time.",
+  onThis: (mac = true) => `On ${here(mac)}`,
+  pushLabel: "Notifications on your phone",
+  // Good to know and If something's off, as Nimvo's setup pages have them.
+  know: "Good to know",
+  knowRows: (mac = true) => [
+    { title: "Switches by itself", line: `Wi-Fi at home. Away: straight to ${here(mac)}, then Tailscale, then the relay.` },
+    { title: "Private", line: "End to end encrypted. The relay passes data it can't read." },
+    { title: "Stays reachable", line: `${thisMac(mac)} stays awake while plugged in, so agents keep going.` },
+  ],
+  trouble: "If something's off",
+  troubleRows: (mac = true) => [
+    { title: `My phone can't find ${here(mac)}`, line: `The first time, both need the same Wi-Fi, with Brigadier open here. On the phone, allow Local Network for Brigadier in iOS Settings › Privacy & Security.` },
+    { title: "The code won't scan", line: "Make the window bigger, or click Show the code as text and type it on the phone under Enter code instead." },
+    { title: "It doesn't connect away from home", line: "Turn on Brigadier relay or Tailscale under Away from home. The phone learns the way the next time it connects on this Wi-Fi." },
+  ],
 } as const;

@@ -5,7 +5,7 @@
 
 use std::fs::OpenOptions;
 use std::io;
-use std::net::{Ipv6Addr, SocketAddr, TcpListener};
+use std::net::{Ipv6Addr, SocketAddr, TcpListener, UdpSocket};
 
 pub fn main() {
     let mut args = std::env::args().skip(1);
@@ -20,10 +20,10 @@ pub fn main() {
     let listener = port
         .map_or_else(|| listen(0), listen)
         .or_else(|_| listen(0));
-    let Ok(listener) = listener else {
+    let (Ok(listener), Ok(udp)) = (listener, udp()) else {
         std::process::exit(1)
     };
-    super::serve::serve(Box::new(to), from, listener)
+    super::serve::serve(Box::new(to), from, listener, udp)
 }
 
 /// `[::]:port`, taking IPv4 as macOS and Linux do (Windows makes it IPv6-only unless told).
@@ -33,5 +33,14 @@ fn listen(port: u16) -> io::Result<TcpListener> {
     socket.set_only_v6(false)?;
     socket.bind(&SocketAddr::from((Ipv6Addr::UNSPECIFIED, port)).into())?;
     socket.listen(128)?;
+    Ok(socket.into())
+}
+
+/// Direct's UDP socket, any port, IPv4 too.
+fn udp() -> io::Result<UdpSocket> {
+    use socket2::{Domain, Socket, Type};
+    let socket = Socket::new(Domain::IPV6, Type::DGRAM, None)?;
+    socket.set_only_v6(false)?;
+    socket.bind(&SocketAddr::from((Ipv6Addr::UNSPECIFIED, 0)).into())?;
     Ok(socket.into())
 }

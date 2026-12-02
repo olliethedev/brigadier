@@ -35,6 +35,6 @@ export function useMark(row: SessionRow, active: boolean): Mark {
   if (sending || turn === "running" || (row.mark === "needs" && row.state === "waiting_answer")) return "working";
   if (row.mark === "needs" || row.mark === "unread") return null;
   // Ended in the thread before Rust's row says so; an automatic switch at a limit spins on its own [D51].
-  if (turn === "ended" && row.mark === "working" && !["limited", "out_of_credits", "unresumable"].includes(row.state)) return null;
+  if (turn === "ended" && row.mark === "working" && !row.mockupBusy && !["limited", "out_of_credits", "unresumable"].includes(row.state)) return null;
   return row.mark;
 }

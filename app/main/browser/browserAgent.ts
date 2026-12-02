@@ -14,6 +14,7 @@ import { shownTitle, shownUrl } from "./browserShownUrl";
 import { stopOf } from "./browserSignIn";
 import { stopForAddress } from "./browserSignInRules";
 import { openerTab } from "./guestPopups";
+import { screenCall, screenInput, stopWatching, watching } from "./browserScreen";
 
 export { watchNetwork };
 
@@ -26,6 +27,7 @@ type Held = {
   queue: Promise<unknown>;
 };
 const held = new Map<number, Held>();
+const releasing = new Map<number, Promise<void>>();
 
 /** The one press or key of an agent's that is on its way into a page, not heard there yet (watchUserInput). */
 const sending = new Map<number, "mouseDown" | "keyDown">();
@@ -49,9 +51,10 @@ function tellHost(guest: WebContents, event: AgentEvent): void {
 }
 
 async function attach(guest: WebContents): Promise<void> {
+  await releasing.get(guest.id);
   if (held.has(guest.id)) return;
   if (devToolsOpen(guest)) throw new Error("devtools_open");
-  guest.debugger.attach("1.3");
+  if (!guest.debugger.isAttached()) guest.debugger.attach("1.3");
   held.set(guest.id, { queue: Promise.resolve() });
   // A page behind its tab takes input and keeps its timers, and the user's focus going back blurs nothing. The same
   // use as Orca's enablePageFocusEmulation (MIT, stablyai/orca). What this changes goes with the session.
@@ -60,14 +63,23 @@ async function attach(guest: WebContents): Promise<void> {
 }
 
 /** Lets go of the tab, after what is under way. Ending the session clears any input state and the emulation. */
-async function release(guest: WebContents): Promise<void> {
+function release(guest: WebContents): Promise<void> {
+  const pending = releasing.get(guest.id);
+  if (pending) return pending;
   const hold = held.get(guest.id);
-  if (!hold) return;
+  if (!hold) return Promise.resolve();
   held.delete(guest.id);
-  await hold.queue.catch(() => {});
-  if (guest.isDestroyed() || !guest.debugger.isAttached()) return;
-  await showDialogs(guest);
-  guest.debugger.detach();
+  const run = (async () => {
+    await hold.queue.catch(() => {});
+    if (guest.isDestroyed() || !guest.debugger.isAttached()) return;
+    await showDialogs(guest);
+    await guest.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
+    if (!watching(guest.id)) guest.debugger.detach();
+  })();
+  releasing.set(guest.id, run);
+  const forget = () => { if (releasing.get(guest.id) === run) releasing.delete(guest.id); };
+  void run.then(forget, forget);
+  return run;
 }
 
 /**
@@ -192,6 +204,7 @@ function watchDevTools(guest: WebContents): void {
  * "Paused: DevTools open".
  */
 export async function beforeDevTools(guest: WebContents): Promise<void> {
+  await stopWatching(guest.id);
   if (!held.has(guest.id)) return;
   tellHost(guest, "devtools-opened");
   await release(guest);
@@ -256,6 +269,8 @@ export function watchGuest(guest: WebContents): void {
 type Call =
   | { call: "shown"; guest?: number; url: string; title: string; query: boolean }
   | { call: "script"; guest: number; op: Record<string, unknown> }
+  | { call: "screen"; guest: number; op: Record<string, unknown> }
+  | { call: "screenInput"; guest: number; op: Record<string, any> }
   | { call: "attach"; guest: number }
   | { call: "release"; guest: number }
   | { call: "click"; guest: number; x: number; y: number; look: Look; confirm?: boolean }
@@ -284,6 +299,31 @@ export function installBrowserAgent(): void {
     }
     const guest = guestFor(event.sender, call.guest);
     switch (call.call) {
+      case "screen":
+        if (devToolsOpen(guest) && call.op.op !== "screen_stop") throw new Error("Close DevTools to watch this tab.");
+        return screenCall(guest, call.op, () => held.has(guest.id));
+      case "screenInput":
+        return screenInput(guest, call.op.token, async (send) => {
+          const op = call.op;
+          const zoom = guest.getZoomFactor();
+          const coordinate = (n: unknown) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= 100_000;
+          if (op.kind === "click" && coordinate(op.x) && coordinate(op.y)) {
+            sending.set(guest.id, "mouseDown");
+            await send("Input.dispatchMouseEvent", mouse("mousePressed", op.x / zoom, op.y / zoom, 1));
+            await send("Input.dispatchMouseEvent", mouse("mouseReleased", op.x / zoom, op.y / zoom, 0));
+          } else if (op.kind === "type" && typeof op.text === "string" && op.text.length <= 65_536) {
+            await guest.insertText(op.text);
+          } else if (op.kind === "key" && typeof op.key === "string") {
+            const events = keyEvents(op.key, []);
+            sending.set(guest.id, "keyDown");
+            for (const each of events) guest.sendInputEvent(each);
+          } else if (op.kind === "scroll" && [op.x, op.y, op.dx, op.dy].every(coordinate)) {
+            await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: op.x / zoom, y: op.y / zoom, deltaX: op.dx / zoom, deltaY: op.dy / zoom });
+          } else if (op.kind === "dialog" && typeof op.accept === "boolean" && typeof op.prompt === "string" && op.prompt.length <= 65_536) {
+            await send("Page.handleJavaScriptDialog", { accept: op.accept, promptText: op.prompt });
+            setImmediate(() => guest.isDestroyed() || guest.emit("-cancel-dialogs"));
+          } else throw new Error("Unknown phone input");
+        }, call.op.kind === "dialog").finally(() => sending.delete(guest.id));
       case "script":
         // A sweep's answer holds field values, and stays in this process.
         if (call.op.kind === "sweep") throw new Error("Unknown agent call");

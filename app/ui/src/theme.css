@@ -1243,11 +1243,17 @@
 @utility note-y {
   translate: 0 attr(data-y px, 0px);
 }
-/* A mockup's pin, at fractions of its frame (mockup/pins.tsx), and a
-   frame's screenshot at a zoom (mockup/frame.tsx). */
+/* A mockup's pin, at fractions of its frame's width across and down (mockup/pins.tsx). */
 @utility mockup-at {
   left: calc(attr(data-x type(<number>), 0) * 100%);
-  top: calc(attr(data-y type(<number>), 0) * 100%);
+  top: calc(attr(data-y type(<number>), 0) * 100cqw);
+}
+/* The element a pin would point at, outlined where the page measured it (mockup/pins.tsx's SpotOutline). */
+@utility mockup-spot {
+  left: calc(attr(data-x type(<number>), 0) * 100%);
+  top: calc(attr(data-y type(<number>), 0) * 100cqw);
+  width: calc(attr(data-w type(<number>), 0) * 100%);
+  height: calc(attr(data-h type(<number>), 0) * 100cqw);
 }
 /* The tour's spotlight (onboarding/tour.tsx): the window dimmed as behind a dialog but round the part it lights,
    placed where it measures that part [D3109]. */
@@ -1265,10 +1271,21 @@
   width: attr(data-width px, 0px);
   height: attr(data-height px, 0px);
 }
+/* A mockup tab's floating bar, moved by its handle (mockup/bar.tsx). */
+@utility mockup-moved {
+  translate: attr(data-dx px, 0px) attr(data-dy px, 0px);
+}
 /* A mockup tab's canvas, panned and zoomed (mockup/mockup.tsx); its live pages follow it. */
 @utility mockup-canvas {
   transform-origin: 0 0;
   transform: translate(attr(data-pan-x px, 0px), attr(data-pan-y px, 0px)) scale(attr(data-scale type(<number>), 1));
+}
+/* A sandboxed page keeps the checked viewport while its frame fits the stage. */
+@utility mockup-page {
+  width: calc(100% / attr(data-fit type(<number>), 1));
+  height: calc(100% / attr(data-fit type(<number>), 1));
+  transform-origin: 0 0;
+  transform: scale(attr(data-fit type(<number>), 1));
 }
 /* A note's part of its tab beside its side chat (note/chat.tsx), as a share of the width. */
 @utility note-share {
@@ -2766,6 +2783,10 @@
   & webview[data-shown] {
     opacity: 1;
     pointer-events: auto;
+  }
+  /* A mockup canvas's page: where it hasn't drawn yet (opening, resized by a zoom), the canvas's dark, not white. */
+  & webview[data-canvas] {
+    background: var(--color-background);
   }
   /* A drag or an open menu of the app: no click falls into a page. */
   &[data-locked] webview {
