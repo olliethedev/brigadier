@@ -256,7 +256,7 @@ export function HomeView(props: HomeProps) {
       plus={extras.plus}
       level={props.level}
       model={props.model && <ModelPill groups={props.groups ?? []} value={props.model} onChange={props.onModel} onSetUp={props.onSetUp} asksSwitch={false} disabled={modelDisabled} />}
-      voice={<VoiceInput onText={(text) => field.current?.type(text)} />}
+      voice={<VoiceInput empty={empty && files.tileIds.length === 0} onText={(text) => field.current?.type(text)} onSend={(blocked ?? files.hold(typed.current)) === undefined ? () => send(field.current?.parts() ?? []) : undefined} />}
       send={<SendButton empty={empty && files.tileIds.length === 0} running={false} canStop={false} blocked={blocked ?? files.hold(typed.current)} onSend={() => send(field.current?.parts() ?? [])} onStop={() => {}} />}
     >
       <ComposerField

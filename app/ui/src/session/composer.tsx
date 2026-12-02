@@ -357,6 +357,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     return new Promise<void>((resolve, reject) => act({ kind: "move", qid, done: resolve }, ["move", qid, slot], reject));
   };
 
+  const sendWaits = held ?? files.hold(typed.current) ?? (toSending ? `Send to ${toWorker?.name ?? "the worker"}` : undefined);
+
   return (
     <SharedComposer
       rail={
@@ -418,8 +420,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
       // With nothing queued the queue card isn't there to say why a Resume was refused.
       status={row?.optimizing ? <span className="min-w-0 truncate text-xs text-muted-foreground shimmer">Optimizing context…</span> : <ErrorLine error={stopError ?? (items.length === 0 ? error : null)} className="min-w-0 truncate" />}
       model={model}
-      voice={<VoiceInput onText={(text) => field.current?.type(text)} />}
-      send={<SendButton shell={shell && !toWorker} followUp={running ? followUp : "queue"} empty={empty && chips.length === 0 && files.tileIds.length === 0} running={busy || (commands && !empty)} canStop={busy && !offline && !worker} canResume={resumable && !worker} to={toWorker?.name} blocked={held ?? files.hold(typed.current) ?? (toSending ? `Send to ${toWorker?.name ?? "the worker"}` : undefined)} onSend={() => submit(false)} onSendNew={inProject && !toWorker ? submitNew : undefined} onStop={stop} onResume={resuming || stopping ? undefined : resume} />}
+      voice={<VoiceInput empty={empty && chips.length === 0 && files.tileIds.length === 0} onText={(text) => field.current?.type(text)} onSend={sendWaits === undefined ? () => submit(false) : undefined} />}
+      send={<SendButton shell={shell && !toWorker} followUp={running ? followUp : "queue"} empty={empty && chips.length === 0 && files.tileIds.length === 0} running={busy || (commands && !empty)} canStop={busy && !offline && !worker} canResume={resumable && !worker} to={toWorker?.name} blocked={sendWaits} onSend={() => submit(false)} onSendNew={inProject && !toWorker ? submitNew : undefined} onStop={stop} onResume={resuming || stopping ? undefined : resume} />}
       after={
         <PausedSendDialog
           waiting={asking === null ? null : items.length}

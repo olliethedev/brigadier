@@ -118,7 +118,7 @@ export function SharedComposer({
     <Composer className={shell ? undefined : look}>
       <ComposerRail>{rail}</ComposerRail>
       {above}
-      <ComposerCard className={cx(hidden && "hidden", shell && "ring-1 ring-link")} {...card} {...(shell && { onDragOver: undefined, onDrop: undefined })}>
+      <ComposerCard className={cx(hidden && "hidden", shell && "ring-1 ring-link", "pill-only:hidden")} {...card} {...(shell && { onDragOver: undefined, onDrop: undefined })}>
         {tiles}
         {children}
         <ComposerFooter>

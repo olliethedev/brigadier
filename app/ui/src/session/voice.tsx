@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import { Check, Spinner, X } from "../icons";
+import { ArrowUp, Spinner, X } from "../icons";
+import { Stop } from "../icons/thread";
 import { Mic } from "../icons/browser";
 import { keysOf, matches } from "../shortcuts";
 import { Button } from "../components/button";
@@ -8,30 +9,35 @@ import { ConfirmDialog } from "../components/confirm-dialog";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
+import { Kbd } from "../components/kbd";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { showToast } from "../components/toast";
 import { ask } from "../daemon";
 import { base64 } from "./files";
-import { clock, type Heard, type Recording, VOICE, VOICE_HINT_MS, VOICE_LIMIT_MS, VOICE_WORDS as W, type VoiceModel } from "../../../shared/session/voice";
+import { type Heard, type Recording, VOICE, VOICE_LIMIT_MS, VOICE_WORDS as W, type VoiceModel } from "../../../shared/session/voice";
 
-const BARS = 16;
-/** A level bar's heights, quiet to loud. */
-const HEIGHTS = ["h-0.5", "h-1", "h-1.5", "h-2", "h-2.5", "h-3", "h-3.5", "h-4"];
+const BARS = 200;
+/** A level bar's heights, quiet (a dot) to loud. */
+const HEIGHTS = ["h-0.5", "h-1", "h-1.5", "h-2", "h-2.5", "h-3", "h-3.5", "h-4", "h-5", "h-6"];
 type Recorder = Awaited<ReturnType<typeof recorder>>;
 const call = <T,>(args: readonly string[]) => new Promise<T & { ok: boolean; error?: string }>((done) => ask({ op: "run", args }, (reply) => done(reply as never)));
 
 /**
- * The composer's mic [D151, D152]: tap to record, ✓ (or the shortcut) to stop, ✕ (or Esc) to cancel. The computer turns
- * the clip into text, which goes in at the caret for review; a failed clip stays for Retry. While it works, a bar
- * over the footer shows the time, the level, and what's happening.
+ * The composer's mic [D151, D152, D163]: tap to record; the footer becomes ✕, a scrolling waveform, ■ and
+ * ↑ (an empty composer, that row alone). ■, Esc or the shortcut stop and put the words in at the caret for review; ↑
+ * stops and sends them; ✕ drops the clip. The computer turns it into text after the stop, ■ a spinner meanwhile; a
+ * failed clip stays for Retry. `onSend` is the composer's own send, absent while it can't send.
  */
-export function VoiceInput({ onText }: { onText: (text: string) => void }) {
+export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) => void; onSend?: () => void; empty: boolean }) {
   const [mode, setMode] = useState<Recording>("idle");
-  const [ms, setMs] = useState(0);
   const [pct, setPct] = useState(0);
   const [levels, setLevels] = useState<number[]>(() => Array(BARS).fill(0));
   const [error, setError] = useState<string | null>(null);
   const rec = useRef<Recorder | null>(null);
   const clip = useRef<string | null>(null);
+  // What runs once the words are in (↑'s send), and which turn a cancel has made stale.
+  const then = useRef<(() => void) | undefined>(undefined);
+  const turn = useRef(0);
   const box = useRef<HTMLSpanElement>(null);
   const live = useRef(true);
   // Set while the mic opens, so an Esc pressed meanwhile still cancels.
@@ -40,6 +46,8 @@ export function VoiceInput({ onText }: { onText: (text: string) => void }) {
 
   const cancel = () => {
     opening.current = false;
+    turn.current++;
+    then.current = undefined;
     rec.current?.end();
     rec.current = null;
     clip.current = null;
@@ -47,15 +55,21 @@ export function VoiceInput({ onText }: { onText: (text: string) => void }) {
   };
   const send = () => {
     setMode("turning");
+    const mine = ++turn.current;
     void call<Heard>(VOICE.transcribe(clip.current ?? "")).then((heard) => {
-      if (!live.current) return;
+      if (!live.current || mine !== turn.current) return;
       if (heard.ok) {
         clip.current = null;
         setMode("idle");
+        // Silence puts nothing in and says nothing.
         if (heard.text) onText(heard.text);
-        else showToast(W.nothing);
+        const next = then.current;
+        then.current = undefined;
+        // After the field has taken the words.
+        if (next && (heard.text || !empty)) setTimeout(next);
       } else if ("missing" in heard && heard.missing) {
         clip.current = null;
+        then.current = undefined;
         setMode("asking");
       } else {
         setError(heard.error ?? null);
@@ -63,13 +77,15 @@ export function VoiceInput({ onText }: { onText: (text: string) => void }) {
       }
     });
   };
-  const finish = async () => {
+  const finish = async (andThen?: () => void) => {
     const was = rec.current;
     rec.current = null;
     if (!was) return;
+    then.current = andThen;
     setMode("turning");
+    const mine = turn.current;
     const wav = await was.stop();
-    if (!live.current) return;
+    if (!live.current || mine !== turn.current) return;
     clip.current = base64(wav.buffer as ArrayBuffer);
     send();
   };
@@ -87,11 +103,10 @@ export function VoiceInput({ onText }: { onText: (text: string) => void }) {
     opening.current = false;
     rec.current = opened;
     const started = performance.now();
-    setMs(0);
+    setLevels(Array(BARS).fill(0));
     setMode("recording");
     rec.current.every(() => {
       const now = performance.now() - started;
-      setMs(now);
       setLevels((was) => [...was.slice(1), rec.current?.level() ?? 0]);
       // Past the limit, or its composer hidden (an approval took its place): the words so far go in.
       if (now >= VOICE_LIMIT_MS || !box.current?.querySelector("[data-slot=voice-bar]")?.checkVisibility()) void finish();
@@ -127,10 +142,11 @@ export function VoiceInput({ onText }: { onText: (text: string) => void }) {
 
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
+      // Esc stops and keeps the words, as ■; before the mic is open there are none, so it cancels the start.
       if ((mode === "recording" || opening.current) && event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        return cancel();
+        return mode === "recording" ? void finish() : cancel();
       }
       // The button, as the span around it has no box of its own to be seen.
       const own = box.current?.querySelector("button");
@@ -153,33 +169,27 @@ export function VoiceInput({ onText }: { onText: (text: string) => void }) {
       <TooltipIconButton tooltip={W.mic} shortcut={shortcut} look="bar" disabled={mode !== "idle"} onClick={() => void tap()}>
         <Mic />
       </TooltipIconButton>
-      {mode !== "idle" && mode !== "asking" && (
+      {(mode === "recording" || mode === "turning") && (
+        <div data-slot="voice-bar" data-pill={empty || undefined} className="absolute inset-0 z-10 flex items-center gap-1 bg-composer">
+          <TooltipIconButton tooltip={W.cancel} look="round" onClick={cancel}>
+            <X />
+          </TooltipIconButton>
+          {/* Newest at the right, older ones scrolling off the left; a dot where it's quiet. */}
+          <span aria-hidden className="flex h-6 min-w-0 flex-1 items-center justify-end gap-0.5 overflow-hidden px-2 mask-x-from-85%">
+            {levels.map((level, i) => (
+              <span key={i} className={cx("w-0.5 shrink-0 rounded-full bg-muted-foreground", HEIGHTS[Math.round(level * (HEIGHTS.length - 1))])} />
+            ))}
+          </span>
+          <Round tip={W.stop} keys="Esc" variant="soft" busy={mode === "turning"} onClick={() => void finish()}>
+            <Stop className="size-icon-xs" />
+          </Round>
+          <Round tip={W.send} disabled={!onSend || mode === "turning"} onClick={() => void finish(onSend)}>
+            <ArrowUp />
+          </Round>
+        </div>
+      )}
+      {(mode === "getting" || mode === "failed") && (
         <div data-slot="voice-bar" className="absolute inset-0 z-10 flex items-center gap-2 bg-composer pl-2">
-          {mode === "recording" && (
-            <>
-              <span className="size-2 shrink-0 animate-pulse rounded-full bg-destructive motion-reduce:animate-none" />
-              <span className="text-xs tabular-nums text-muted-foreground">{clock(ms)}</span>
-              <span aria-hidden className="flex h-4 items-center gap-0.5">
-                {levels.map((level, i) => (
-                  <span key={i} className={cx("w-0.5 rounded-full bg-muted-foreground", HEIGHTS[Math.round(level * (HEIGHTS.length - 1))])} />
-                ))}
-              </span>
-              {ms >= VOICE_HINT_MS && <span className="text-xs text-muted-foreground">{W.left}</span>}
-              <span className="flex-1" />
-              <TooltipIconButton tooltip={W.cancel} shortcut="Esc" look="bar" onClick={cancel}>
-                <X />
-              </TooltipIconButton>
-              <TooltipIconButton tooltip={W.done} shortcut={shortcut} look="bar" onClick={finish}>
-                <Check />
-              </TooltipIconButton>
-            </>
-          )}
-          {mode === "turning" && (
-            <span className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Spinner className="size-icon-xs animate-spin motion-reduce:animate-none" />
-              {W.turning}
-            </span>
-          )}
           {mode === "getting" && <span className="flex-1 text-sm text-muted-foreground">{W.getting(pct)}</span>}
           {mode === "failed" && (
             <>
@@ -204,6 +214,26 @@ export function VoiceInput({ onText }: { onText: (text: string) => void }) {
         onConfirm={() => void call<VoiceModel>(VOICE.get).then(getting)}
       />
     </span>
+  );
+}
+
+/** ■ and ↑ while recording: circles as the composer's Send, ■ a spinner while the clip turns into text. */
+function Round({ tip, keys, variant, busy, disabled, onClick, children }: { tip: string; keys?: string; variant?: "soft"; busy?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        delay={0}
+        render={
+          <Button aria-label={tip} size={null} variant={variant} disabled={disabled || busy} onClick={onClick} className="inline-flex size-control-sm shrink-0 rounded-capsule transition-all motion-safe:active:scale-press">
+            {busy ? <Spinner className="size-icon-sm animate-spin motion-reduce:animate-none" /> : children}
+          </Button>
+        }
+      />
+      <TooltipContent side="bottom">
+        {tip}
+        {keys && <Kbd>{keys}</Kbd>}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 

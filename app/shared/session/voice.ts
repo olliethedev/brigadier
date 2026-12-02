@@ -20,23 +20,18 @@ export const VOICE = {
  */
 export type Recording = "idle" | "asking" | "getting" | "recording" | "turning" | "failed";
 
-/** A clip's limit, and when the bar says how long is left [D152]. */
+/** A clip's limit, a guard with nothing shown for it [D152, D163]. */
 export const VOICE_LIMIT_MS = 5 * 60_000;
-export const VOICE_HINT_MS = VOICE_LIMIT_MS - 30_000;
-
-/** "1:05" for a clip's time. */
-export const clock = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
 
 export const VOICE_WORDS = {
   mic: "Dictate",
-  done: "Done",
-  cancel: "Cancel",
+  stop: "Stop dictation",
+  cancel: "Cancel dictation",
+  send: "Send",
   turning: "Turning speech into text…",
-  nothing: "Didn't catch anything",
   failed: "Couldn't turn that into text",
   retry: "Retry",
   discard: "Discard",
-  left: "30 s left",
   askTitle: "Download the voice model?",
   ask: "Voice needs a 549 MB speech model on your computer. It stays on your computer and works offline.",
   download: "Download",
