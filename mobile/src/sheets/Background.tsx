@@ -14,7 +14,7 @@ import { color, fontWeight, mono, radius, space, touch } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
 import { useSecond } from "../thread/rows/work";
 import { ShellOutput } from "./Shell";
-import { Card, group, icon } from "./group";
+import { Card, chevron, group, icon } from "./group";
 import { Line, Sheet, st } from "./Sheet";
 
 /** One run as `jobs <id> history` gives it; `owner`: the worker that left it. */
@@ -70,7 +70,7 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
             </Line>
           ))}
           {shells.map((item) => (
-            <Line key={item.id} icon={icon(Terminal)} onPress={() => setOutput(item)} end={<Text style={st.link}>Output</Text>}>
+            <Line key={item.id} icon={icon(Terminal)} onPress={() => setOutput(item)} end={chevron} label={`${item.command ?? "Job"}, output`}>
               <Text style={[st.lineText, { fontFamily: mono }]} numberOfLines={2}>{item.command}</Text>
             </Line>
           ))}
