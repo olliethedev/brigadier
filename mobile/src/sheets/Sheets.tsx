@@ -94,7 +94,7 @@ function SessionMenu({ id, rewinds }: { id: string; rewinds: boolean }) {
           <MenuItem icon={<StickyNote className={ICON} />} title="Notes" onPress={() => go({ kind: "notes" })} />
           <MenuItem icon={<Dock className={ICON} />} title={TERMINAL_WORDS.name} onPress={() => go({ kind: "terminals" })} />
           <MenuItem icon={<Clock className={ICON} />} title="Background" onPress={() => go({ kind: "background" })} />
-          <MenuItem icon={<Globe className={ICON} />} title="Site preview" onPress={() => go({ kind: "sites" })} />
+          <MenuItem icon={<Globe className={ICON} />} title="Browser" onPress={() => go({ kind: "sites" })} />
           <MenuItem icon={<Tasks className={ICON} />} title="Plan" onPress={() => go({ kind: "plan" })} />
           <MenuItem icon={<PullRequestOpen className={ICON} />} title="Pull requests" onPress={() => go({ kind: "prs" })} />
           <MenuItem icon={<Link className={ICON} />} title="Sources" onPress={() => go({ kind: "sources" })} />
@@ -158,9 +158,9 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
     case "plan":
       return <Plan id={id} onClose={close} />;
     case "sites":
-      return <Sites id={id} onClose={close} onPick={(url) => sheet.set({ id, kind: "site", url })} />;
+      return <Sites id={id} onClose={close} onPick={(url) => sheet.set({ id, kind: "site", url, list: true })} />;
     case "site":
-      return <SitePreview key={open.url} id={id} url={open.url} onClose={() => sheet.set({ id, kind: "sites" })} />;
+      return <SitePreview key={open.url} id={id} url={open.url} onClose={open.list ? () => sheet.set({ id, kind: "sites" }) : close} />;
     case "shell":
       return <ShellOutput key={open.cmd} id={id} cmd={open.cmd} command={open.command} onClose={close} />;
     case "rewind":

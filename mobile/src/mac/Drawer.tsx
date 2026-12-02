@@ -7,10 +7,11 @@ import { Animated, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWin
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Button as UIButton, ContextMenu, Host, RNHostView } from "@expo/ui/swift-ui";
 import { SymbolView } from "expo-symbols";
-import { Check, Desktop, type IconProps, Plus, Settings, StickyNote } from "../../../app/ui/src/icons";
+import { Check, Desktop, type IconProps, Plus, PullRequestOpen, Settings, StickyNote } from "../../../app/ui/src/icons";
 import { Foot } from "./Foot";
 import type { Mac } from "../../modules/link";
 import { notesAsk, settingsAsk, showing } from "../lists/Sessions";
+import { prPage } from "../prs/open";
 import { REACH_WORDS } from "../../../app/shared/away";
 import { namesOf, RelayUse, type Status, useStanding } from "../macs/Macs";
 import { store } from "../../../app/shared/store";
@@ -80,6 +81,7 @@ export function Drawer({ open, edge, onOpen, onClose, paired, onConnect, onForge
             })}
             <Item icon={Plus} label="Add a computer" tint={color.link} onPress={() => away(onAdd)} />
             <Text style={st.hint}>{`Touch and hold a computer to forget it. ${REACH_WORDS.changeOn(false)}`}</Text>
+            <Item icon={PullRequestOpen} label="Pull requests" onPress={() => away(() => prPage.set(true))} />
             <Item icon={StickyNote} label="Notes" onPress={() => away(() => notesAsk.set(true))} />
             <RelayUse macs={paired.macs} status={paired.status} />
           </ScrollView>

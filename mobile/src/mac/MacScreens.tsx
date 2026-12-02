@@ -26,8 +26,11 @@ import { Glass } from "../Glass";
 import { barIcon } from "../desk";
 import { focus } from "../link";
 import { closeThread, lists, openThread } from "./mac";
+import { PrInbox } from "../prs/Inbox";
+import { PrNavigation } from "../prs/Navigation";
+import { goPrChat } from "../prs/open";
 
-export type Screens = { sessions: undefined; thread: { id: string; title: string; mac?: string }; start: { project?: string; folder?: string; name: string }; settings: { at?: SettingsAt; inner?: boolean } };
+export type Screens = { sessions: undefined; thread: { id: string; title: string; mac?: string }; start: { project?: string; folder?: string; name: string }; settings: { at?: SettingsAt; inner?: boolean }; prs: undefined };
 const Stack = createNativeStackNavigator<Screens>();
 
 const theme = { ...DarkTheme, colors: { ...DarkTheme.colors, background: color.background, card: color.background, text: color.foreground, border: color.border, primary: color.primary } };
@@ -49,6 +52,7 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
   return (
     <Drawer open={drawer} edge={onList} onOpen={() => setDrawer(true)} onClose={() => setDrawer(false)} paired={paired} onConnect={onConnect} onForget={onForget} onAdd={onAdd}>
     <NavigationContainer theme={theme} onStateChange={(state) => setOnList(!state || state.index === 0)}>
+      <PrNavigation />
       <Stack.Navigator initialRouteName={open ?? "sessions"} screenOptions={{ headerShadowVisible: false, headerBackButtonDisplayMode: "minimal" }}>
         <Stack.Screen
           name="sessions"
@@ -110,6 +114,9 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
             with the title (settings/Settings.tsx), once the page's rows are there to take them [D87]. */}
         <Stack.Screen name="settings" options={{ title: "Settings", headerTransparent: true }}>
           {({ navigation, route }) => <Settings computers={names} at={route.params?.at} inner={route.params?.inner} go={(at) => navigation.push("settings", { at, inner: true })} />}
+        </Stack.Screen>
+        <Stack.Screen name="prs" options={{ title: "Pull requests", headerTransparent: true, scrollEdgeEffects: { top: "hidden", bottom: "hidden" } }}>
+          {() => <PrInbox onChat={goPrChat} />}
         </Stack.Screen>
       </Stack.Navigator>
     </NavigationContainer>
@@ -183,7 +190,7 @@ const SHEETS = [
   ["Notes", "StickyNote", "notes"],
   [TERMINAL_WORDS.name, "Dock", "terminals"],
   ["Background", "Clock", "background"],
-  ["Site preview", "Globe", "sites"],
+  ["Browser", "Globe", "sites"],
   ["Plan", "Tasks", "plan"],
   ["Pull requests", "PullRequestOpen", "prs"],
   ["Sources", "Link", "sources"],

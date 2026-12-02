@@ -12,7 +12,7 @@ export type Open =
   | { kind: "notes"; note?: string }
   | { kind: "files"; file?: string; mac?: string }
   | { kind: "background" | "plan" | "sites" }
-  | { kind: "site"; url: string }
+  | { kind: "site"; url: string; list?: boolean }
   | { kind: "shell"; cmd: string; command: string }
   | { kind: "terminals" }
   | { kind: "terminal"; tab: string; name: string; start?: string[] }
