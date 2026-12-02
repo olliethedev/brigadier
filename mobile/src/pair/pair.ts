@@ -155,9 +155,11 @@ async function pairing(own: Own, how: { offer: Offer } | { code: string }, onChe
     if (cancelled()) return "cancelled";
     const waiting = found.filter((f) => f.open === "1");
     // A Mac whose message 2 doesn't open holds another code: try the next.
+    let refused = false;
     for (const f of waiting) {
       const r = await opened(own, "code", f.pk, [`bonjour:${f.name}`], how.code);
       if (r.error === "closed" || cancelled()) return "cancelled";
+      refused ||= r.error === "refused";
       check = r.check;
       if (check) break;
     }
@@ -166,7 +168,7 @@ async function pairing(own: Own, how: { offer: Offer } | { code: string }, onChe
       const relays = new Set([...(await Link.macs()).flatMap((m) => (m.relay ? [m.relay.url.replace(/\/+$/, "")] : [])), HOSTED]);
       const far = await Link.find([...relays], how.code);
       if (cancelled()) return "cancelled";
-      if (!far) return waiting.length ? "wrongCode" : denied ? "localNetwork" : "noOffer";
+      if (!far) return refused ? "wrongCode" : waiting.length ? "unreachable" : denied ? "localNetwork" : "noOffer";
       const r = await opened(own, "code", far.m, socket(readPass(far.url, far.key, `${far.until}.${far.sig}`)), how.code);
       if (r.error) return r.error === "closed" ? "cancelled" : r.error === "refused" ? "wrongCode" : "unreachable";
       check = r.check;
