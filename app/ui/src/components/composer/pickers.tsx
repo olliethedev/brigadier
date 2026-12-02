@@ -120,10 +120,10 @@ export function PermissionPicker({
   );
 }
 
-/** What Full Access reaches. */
+/** What Full access reaches. */
 const REACHES = [Folder, Dock, Globe].map((Icon, at) => ({ Icon, label: FULL_ACCESS_WORDS.reaches[at]! }));
 
-/** "Turn on Full Access?" in one sentence and what it reaches (D172). Only Confirm changes the level; Cancel takes the focus. */
+/** "Turn on Full access?" in one sentence and what it reaches (D172). Only Confirm changes the level; Cancel takes the focus. */
 export function FullAccessDialog({
   open,
   onCancel,

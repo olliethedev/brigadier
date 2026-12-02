@@ -15,7 +15,7 @@ import { Card, ListRow } from "../sheets/group";
 import { color } from "../theme";
 import { refusal } from "./powers";
 
-/** The desktop's Full Access confirm words, what it reaches as rows [D144 D150]. */
+/** The desktop's Full access confirm words, what it reaches as rows [D144 D150]. */
 export const FULL_ACCESS = {
   title: FULL_ACCESS_WORDS.title,
   body: FULL_ACCESS_WORDS.body,
