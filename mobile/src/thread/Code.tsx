@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, type TextStyle, View } from "react-native";
 import { copyWords, FOLDED_LINES, foldWords, isProse, languageName, LONG_LINES, linesWords, wrapWords } from "../../../app/shared/code";
 import { highlight } from "../../../app/shared/highlight";
@@ -20,7 +20,8 @@ export function CodeBlock({ code, language, title, keep, live }: { code: string;
   const long = count > LONG_LINES;
   const shown = long && !open ? code.split("\n", FOLDED_LINES).join("\n") : code;
   const html = useHighlight(shown, language);
-  const body = <Text style={st.code} selectable>{html === null ? shown : draw(runs(html))}</Text>;
+  const drawn = useMemo(() => (html === null ? shown : draw(runs(html))), [html, shown]);
+  const body = <Text style={st.code} selectable>{drawn}</Text>;
   const icon = (title && FENCE_ICONS[language]) || Code;
   return (
     <View style={st.card}>

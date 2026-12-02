@@ -1,6 +1,6 @@
 // A reply's markdown through the desktop's own pipeline (thread/markdown.tsx: react-markdown, remark-gfm, remark-breaks,
 // its refs and callouts), each element drawn as thread/markdown.css draws it, each fence as the card it is [D98, D102].
-import { Children, createContext, isValidElement, type ReactElement, type ReactNode, useContext, useState } from "react";
+import { Children, createContext, isValidElement, memo, type ReactElement, type ReactNode, useContext, useState } from "react";
 import { ScrollView, StyleSheet, Text, type TextStyle, View } from "react-native";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
@@ -338,7 +338,7 @@ const keepUrl = (url: string) => url;
 
 /** Markdown drawn in `style`'s text: an answer's, or (with `bubble`) the user's bubble's; `keep` keys its cards' folds. */
 /** `onLink`: where a web link opens, outside a thread (a PR's description); else Brigadier's browser over the thread. */
-export function Markdown({ text, keep, style, bubble = false, streaming = false, onLink }: { text: string; keep: string; style?: TextStyle; bubble?: boolean; streaming?: boolean; onLink?: (url: string) => void }) {
+export const Markdown = memo(function Markdown({ text, keep, style, bubble = false, streaming = false, onLink }: { text: string; keep: string; style?: TextStyle; bubble?: boolean; streaming?: boolean; onLink?: (url: string) => void }) {
   const base: TextStyle = StyleSheet.flatten([st.text, style]) ?? st.text;
   const source = nestUnderItems(text);
   // As the desktop's openFence, less a quote's next `>`: only a reply still streaming has a fence still open.
@@ -351,7 +351,7 @@ export function Markdown({ text, keep, style, bubble = false, streaming = false,
       </ReactMarkdown>
     </Look.Provider>
   );
-}
+});
 
 const st = StyleSheet.create({
   // iOS body text, full width, with room between its lines.

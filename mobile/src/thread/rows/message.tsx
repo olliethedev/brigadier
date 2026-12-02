@@ -1,6 +1,6 @@
 // The messages, after the desktop's components/thread/message.tsx and peers/message.tsx.
 import type { ReactNode } from "react";
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { PASTE_LABEL, PR_FIX } from "../../../../app/shared/chips";
 import { UNKNOWN_SESSION, sentByCaption } from "../../../../app/shared/peers";
@@ -136,11 +136,12 @@ export function PeerBubble({ item }: { item: Message }) {
 
 /** The agent's message, an image path in it shown when tapped, its files and folders as refs; under a turn's final answer, its marks. */
 export function AssistantMessage({ item, final }: { item: Message; final: boolean }) {
+  const said = useMemo(() => tidy(item.text), [item.text]);
   return (
     <View style={{ gap: space(1.5) }}>
       <ReplyImages keep={item.id}>
-        <AnswerRefs text={tidy(item.text)} done={!item.streaming}>
-          <Markdown text={tidy(item.text)} keep={item.id} streaming={item.streaming} />
+        <AnswerRefs text={said} done={!item.streaming}>
+          <Markdown text={said} keep={item.id} streaming={item.streaming} />
         </AnswerRefs>
       </ReplyImages>
       {final && <AnswerMarks time={item.sentAt} text={item.text} at={item.turnId} />}

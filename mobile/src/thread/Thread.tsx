@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, FlatList, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, StyleSheet, Text, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -118,7 +118,7 @@ export function Rows({ session, onOlder = older, inset = 0, head = 0 }: { sessio
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const turns = useMemo(() => new Map(session.turns.map((t) => [t.id, t])), [session.turns]);
   const work = useMemo(() => new Map((session.work ?? []).map((w) => [w.turnId, w])), [session.work]);
-  const lines = setupRow(make(session.items, turns, work, opened), session);
+  const lines = useMemo(() => setupRow(make(session.items, turns, work, opened), session), [make, session.items, turns, work, opened, session.setup, session.id]);
   const dated = useMemo(() => datedMessages(session.items), [session.items]);
   const flat = useReduceTransparency();
   const lift = useLift();
@@ -144,12 +144,16 @@ export function Rows({ session, onOlder = older, inset = 0, head = 0 }: { sessio
   // Inverted, so it opens at the newest row and stays there as rows come.
   const data = useMemo(() => (flat ? lines : lines.slice().reverse()), [lines, flat]);
   useFindGoTo(session.id, lines, flat, list, setOpened);
-  const toggle = (id: string) =>
-    setOpened((was) => {
-      const next = new Set(was);
-      next.has(id) ? next.delete(id) : next.add(id);
-      return next;
-    });
+  // One function for the list's life, so a row whose line is the same skips a redraw as a reply streams.
+  const toggle = useCallback(
+    (id: string) =>
+      setOpened((was) => {
+        const next = new Set(was);
+        next.has(id) ? next.delete(id) : next.add(id);
+        return next;
+      }),
+    [],
+  );
   const cards = <Cards approvals={session.approvals} questions={session.questions} session={session.id} />;
   const loading = session.before != null ? <ActivityIndicator style={{ padding: space(4) }} color={color.mutedForeground} /> : undefined;
   // shortcut: two list paths because iOS 27.2 does not draw a flipped scroll view under Reduce Transparency, move to one non-inverted path when the thread list is next reworked
