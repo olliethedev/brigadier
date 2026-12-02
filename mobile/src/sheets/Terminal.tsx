@@ -289,7 +289,8 @@ export function TerminalScreen({ id, tab, name, start, onClose, onClosed }: { id
 }
 
 const st = StyleSheet.create({
-  screen: { borderRadius: 12, backgroundColor: color.terminalBackground, overflow: "hidden" },
+  // Tall enough for "Starting…" while it has no lines yet.
+  screen: { borderRadius: 12, backgroundColor: color.terminalBackground, overflow: "hidden", minHeight: space(14) },
   lines: { padding: space(3) },
   line: { fontFamily: mono, fontSize: FONT, lineHeight: LINE, color: color.terminalForeground },
   over: { position: "absolute", top: space(4), alignSelf: "center" },
