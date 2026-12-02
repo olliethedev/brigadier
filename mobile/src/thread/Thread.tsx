@@ -14,12 +14,11 @@ import type { Screens } from "../mac/MacScreens";
 import { useReduceTransparency } from "../sheets/Sheet";
 import { Sheets } from "../sheets/Sheets";
 import { color, space, text } from "../theme";
-import { Cards } from "./Cards";
 import { type Line, lineMaker, withSetup, workKey } from "../../../app/shared/lines";
 import { FindBar, findGoTo, finding } from "./Find";
 import { DrawBoundary, Row } from "./Row";
 
-/** The open session's thread, read only: its rows as the desktop draws them, its waiting cards under them. */
+/** The open session's thread, read only: its rows as the desktop draws them; what waits on you is in the composer's place [D104]. */
 export function Thread({ navigation, route }: NativeStackScreenProps<Screens, "thread">) {
   const { id, mac } = route.params;
   // The computer follows one thread: a page come back to (from a session it opened) asks for its own again [D60].
@@ -160,11 +159,6 @@ export function Rows({ session, onOlder = older, inset = 0, head = 0 }: { sessio
       }),
     [],
   );
-  const cards = (
-    <DrawBoundary summary="Waiting cards couldn’t be shown">
-      <Cards approvals={session.approvals} questions={session.questions} session={session.id} />
-    </DrawBoundary>
-  );
   const loading = session.before != null ? <ActivityIndicator style={{ padding: space(4) }} color={color.mutedForeground} /> : undefined;
   // shortcut: two list paths because iOS 27.2 does not draw a flipped scroll view under Reduce Transparency, move to one non-inverted path when the thread list is next reworked
   const shape = flat
@@ -202,7 +196,6 @@ export function Rows({ session, onOlder = older, inset = 0, head = 0 }: { sessio
         onStartReached: scrolled ? () => void onOlder() : undefined,
         onStartReachedThreshold: 0.5,
         ListHeaderComponent: loading,
-        ListFooterComponent: cards,
       }
     : {
         inverted: true,
@@ -212,8 +205,7 @@ export function Rows({ session, onOlder = older, inset = 0, head = 0 }: { sessio
         maintainVisibleContentPosition: { minIndexForVisible: 0, autoscrollToTopThreshold: 40 },
         onEndReached: () => void onOlder(),
         onEndReachedThreshold: 0.5,
-        // Inverted: the header is at the bottom, under the newest row.
-        ListHeaderComponent: cards,
+        // Inverted: the footer is at the top, over the oldest row.
         ListFooterComponent: loading,
       };
   const newest = () => list.current?.scrollToOffset({ offset: flat ? Math.max(0, height.current - view.current) : 0, animated: true });
