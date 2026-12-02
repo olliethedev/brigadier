@@ -78,7 +78,7 @@ export function Changes({ id, file: opened, onClose }: { id: string; file?: File
       }} />
       {prSource ? <>
         <Select label="Pull request" value={sourcePr?.ref ?? ""} options={[{ value: "", label: "Choose a pull request" }, ...prs.map((pr) => ({ value: pr.ref, label: `#${pr.number} ${pr.head} → ${pr.base}` }))]} onChange={(ref) => setSourcePr(prs.find((pr) => pr.ref === ref) ?? null)} />
-        {sourcePr ? <PrFiles id={id} target={sourcePr.ref} toAgent /> : <Text style={sheet.muted}>{prs.length ? "Choose a pull request to review its files." : "No open pull requests."}</Text>}
+        {sourcePr ? <PrFiles key={sourcePr.ref} id={id} target={sourcePr.ref} toAgent /> : <Text style={sheet.muted}>{prs.length ? "Choose a pull request to review its files." : "No open pull requests."}</Text>}
         {error ? <Text accessibilityRole="alert" style={sheet.error}>{error}</Text> : null}
       </> : <>
       <Update id={id} onAsked={onClose} onUpdated={() => setReads((n) => n + 1)} />

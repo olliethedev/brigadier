@@ -22,3 +22,15 @@ export function togglePin(row: PrRow) {
   file.write(JSON.stringify(next));
   pins.set(next);
 }
+
+/** A fresh host read updates an existing pin's title and state without moving it. */
+export function refreshPin(row: PrRow) {
+  const key = macNow(), old = pins.get(), rows = old[key] ?? [];
+  const found = rows.find((each) => each.ref === row.ref);
+  if (!found) return;
+  const nextRow = { ...found, ...row };
+  if (JSON.stringify(found) === JSON.stringify(nextRow)) return;
+  const next = { ...old, [key]: rows.map((each) => each.ref === row.ref ? nextRow : each) };
+  file.write(JSON.stringify(next));
+  pins.set(next);
+}

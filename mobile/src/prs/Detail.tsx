@@ -18,7 +18,7 @@ import { CI } from "./CI";
 import { Conversation, Reactions } from "./Conversation";
 import { PrFiles } from "./Files";
 import { Action, type Act, Field, Writer } from "./parts";
-import { pins, togglePin } from "./pins";
+import { pins, refreshPin, togglePin } from "./pins";
 
 const METHODS = [{ value: "squash", label: "Squash" }, { value: "merge", label: "Merge commit" }, { value: "rebase", label: "Do not squash" }];
 export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string; target: string; onDetached?: () => void; onUrl: (url: string) => void; onAsk: (pr: PullRequest) => void }) {
@@ -47,6 +47,9 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
     if (!r.ok || !r.pr) return setError(failure(r));
     setPr(r.pr);
     setError(r.pr.problem ?? null);
+    try {
+      refreshPin({ ref: target, number: r.pr.number, title: r.pr.title, url: r.pr.url, state: r.pr.state === "draft" ? "open" : r.pr.state, draft: r.pr.state === "draft" });
+    } catch { setError("Couldn't update this pin."); }
   };
   useEffect(() => {
     let live = true;
