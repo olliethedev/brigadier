@@ -22,6 +22,7 @@ import { Connect } from "./src/pair/Connect";
 import { Finishing } from "./src/pair/Finishing";
 import { cancelPairing, hello, look, pair, readQr, signIn, type Offer, type Problem } from "./src/pair/pair";
 import { Scan } from "./src/pair/Scan";
+import { DrawBoundary } from "./src/thread/Row";
 
 /** Tailscale's 100.64/10, as "ip:port". */
 const tailnet = (a: string) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a);
@@ -373,7 +374,8 @@ export default function App() {
       )}
       {/* Opening, until the paired computers are read: the launch screen's black, the mark moving on it. */}
       {at.at === "loading" && <Loader />}
-      {at.at === "mac" && <MacScreens name={at.mac.name} paired={{ macs: macs ?? [at.mac], status }} onConnect={connect} onForget={forget} onAdd={() => setAt({ at: "connect" })} open={sample === "thread" || sample === "markdown" ? "thread" : sample?.startsWith("start") ? "start" : powers || composerSample || SHEETS.includes(sample!) ? "thread" : undefined} />}
+      {/* A screen that throws shows a line, not a blank app [A9 B1]. */}
+      {at.at === "mac" && <DrawBoundary summary="This screen couldn’t be shown"><MacScreens name={at.mac.name} paired={{ macs: macs ?? [at.mac], status }} onConnect={connect} onForget={forget} onAdd={() => setAt({ at: "connect" })} open={sample === "thread" || sample === "markdown" ? "thread" : sample?.startsWith("start") ? "start" : powers || composerSample || SHEETS.includes(sample!) ? "thread" : undefined} /></DrawBoundary>}
       {sample && POWER_SHEETS[sample] && <Confirm {...POWER_SHEETS[sample]} onDone={() => {}} />}
       <Lock />
     </KeyboardProvider>
