@@ -268,10 +268,11 @@ export function MockupView({
   const real = mode === "try" && open && picked && openRound === picked.round - 1 && open.letter === picked.letter && !building ? mockup.real : null;
   const shown = open && (open.dismissed || ended ? { ...open, url: null } : real ? { ...open, url: real } : open);
   const takesOpen = Boolean(open && rules.takes(openRound, open));
-  // Where you are, beside the switch [mockup-rebuild D83]: "Notes empty state · Drawing C…", "B · Big prompt · Round 3 · Ready".
+  // Where you are, beside the switch [mockup-rebuild D83]: "Notes empty state · Drawing C…", "B · Big prompt · Round 3 · Ready",
+  // and in Try after the build, "… · the real screen, localhost:5173".
   const where =
     view.kind === "one" && open
-      ? [`${open.letter}${open.name ? ` · ${open.name}` : ""}`, `Round ${openRound + 1}`, stateWord(open, rules.picked(openRound), isStopped)].join(" · ")
+      ? [`${open.letter}${open.name ? ` · ${open.name}` : ""}`, `Round ${openRound + 1}`, stateWord(open, rules.picked(openRound), isStopped), real && `the real screen, ${URL.parse(real)?.host ?? real}`].filter(Boolean).join(" · ")
       : view.kind === "review" && mockup.review
         ? `${mockup.title} · ${reviewWords(mockup.review)}`
         : [mockup.title, statusOf(mockup)].filter(Boolean).join(" · ");
