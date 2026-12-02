@@ -7,41 +7,56 @@ import { FULL_ACCESS_WORDS, LEVEL_WORDS } from "../../../app/shared/session/comp
 import { asGroups, type ModelGroup } from "../../../app/shared/session/model";
 import { refusal } from "../powers/powers";
 import { BROWSER_ROWS, COMPUTER_USE_ROWS, CONFIGURATION_LINE, CONFIGURATION_WORDS, FOLLOW_UPS, GENERAL_WORDS, GIT_ROWS, LINK_TARGETS, KEEP_AWAKE, type LidState, lidHint, NOTIFY_FINISHED, NOTICE_SOUNDS, type Settings, WORKER_COUNTS } from "../../../app/shared/settings";
+import { DialogButton } from "../Button";
+import { macNow } from "../link";
 import { forMac } from "../compose/state";
 import { Choice, Page, Row, Section, Toggle, TextSetting, useChanges } from "./parts";
-import { change, kept, settings } from "./state";
+import { change, keepSettings, onOff, readOrder, settings } from "./state";
 
 const SOUND = { label: "Play a sound", description: "macOS's notification sound with each notification" };
-const onOff = (on: boolean) => (on ? "On" : "Off");
 const labelOf = (options: readonly { value: string; label: string }[], value: string) => options.find((each) => each.value === value)?.label ?? value;
 
 /** The Mac's settings, read when a page opens; null till then. */
 function useSettings() {
   const { run } = forMac();
-  useEffect(() => void run(["settings"]).then(kept), []);
-  return useSyncExternalStore(settings.subscribe, settings.get);
+  const pk = macNow();
+  const [error, setError] = useState<string | null>(null);
+  const reload = () => {
+    const keep = keepSettings(pk);
+    setError(null);
+    void run(["settings"]).then((reply) => keep(reply) && setError(reply.ok ? null : refusal(reply)));
+  };
+  useEffect(reload, [pk]);
+  const now = useSyncExternalStore(settings.subscribe, settings.get);
+  const retry = error ? <Section><Row label={error}><DialogButton title="Try again" variant="soft" size="sm" onPress={reload} /></Row></Section> : null;
+  return { now, error, reload, retry };
 }
 
 /** One key's change, as `settings KEY VALUE` takes it: its words, its row's key. */
 function useSet() {
   const changes = useChanges();
   const set = <K extends keyof Settings>(key: K, what: string, value: string, shown: string, body?: string) =>
-    changes.ask(key, change(what, shown, ["settings", key, value], body), kept);
+    changes.ask(key, change(what, shown, ["settings", key, value], body), keepSettings(macNow(), true));
   return { ...changes, set };
 }
 
 export function General() {
-  const now = useSettings();
+  const { now, retry } = useSettings();
   const { run } = forMac();
   const { ask, set, failed, sheet } = useSet();
   const [profile, setProfile] = useState<{ name: string } | null>(null);
   useEffect(() => void run(["profile"]).then((r) => r.ok && setProfile({name: r.name ?? ""})), []);
   const [lid, setLid] = useState<LidState | undefined>(undefined);
   useEffect(() => void run(["awake", "lid"]).then((reply) => reply.ok && setLid(reply.lid)), [now?.awake, now?.awake_lid]);
-  if (!now) return <Page title="General" line={`Reading your computer's settings…`}>{null}</Page>;
+  if (!now) return <Page title="General" line={retry ? undefined : "Reading your computer's settings…"}>{retry}</Page>;
   const W = GENERAL_WORDS;
+  const setAwake = (value: string) => {
+    const keep = keepSettings(macNow(), true);
+    ask("awake", change(W.keepAwake.label, labelOf(KEEP_AWAKE, value), ["awake", value]), (reply) => keep({ ...now, ...reply }));
+  };
   return (
     <Page title="General">
+      {retry}
       <Section title="You">
         {profile ? <TextSetting label="Your name" value={profile.name ?? ""} error={failed.name} onSave={(name) => ask("name", change("Your name", name, ["profile", "--name", name]), (r) => setProfile(r as { name: string }))} /> : null}
       </Section>
@@ -65,7 +80,7 @@ export function General() {
       </Section>
       <Section title="Power">
         <Row label={W.keepAwake.label} line={W.keepAwake.description} error={failed.awake}>
-          <Choice label={W.keepAwake.label} value={now.awake} options={KEEP_AWAKE} onChange={(v) => ask("awake", change(W.keepAwake.label, labelOf(KEEP_AWAKE, v), ["awake", v]), (reply) => settings.set({ ...now, awake: reply.awake }))} />
+          <Choice label={W.keepAwake.label} value={now.awake} options={KEEP_AWAKE} onChange={setAwake} />
         </Row>
         {lid !== undefined && lid !== "unsupported" && (
           // Its first time on asks for the Mac's administrator password, there: so it's set up on the Mac.
@@ -80,13 +95,14 @@ export function General() {
 }
 
 export function Configuration() {
-  const now = useSettings();
+  const { now, retry } = useSettings();
   const { set, failed, sheet } = useSet();
-  if (!now) return <Page title="Configuration" line={`Reading your computer's settings…`}>{null}</Page>;
+  if (!now) return <Page title="Configuration" line={retry ? undefined : "Reading your computer's settings…"}>{retry}</Page>;
   const W = CONFIGURATION_WORDS;
   const levels = LEVEL_WORDS.map((each) => ({ value: each.level, label: each.label, hint: each.detail }));
   return (
     <Page title="Configuration" line={CONFIGURATION_LINE}>
+      {retry}
       <Section>
         <Row label={W.permission.label} line={W.permission.description} error={failed.default_level}>
           {/* Full access says what it reaches first, as the desktop's picker does. */}
@@ -110,7 +126,7 @@ export function Configuration() {
 
 /** Git: the model that writes a pull request's and a commit's words left empty, from every agent's models [D1224]. */
 export function Git() {
-  const now = useSettings();
+  const { now, retry } = useSettings();
   const git = useSet();
   const { run } = forMac();
   const [writer, setWriter] = useState<{ backend: string; model: string } | null | undefined>(undefined);
@@ -125,6 +141,7 @@ export function Git() {
   const value = writer ? `${writer.backend}/${writer.model}` : "";
   return (
     <Page title="Git" line={error ?? undefined}>
+      {retry}
       <Section title="Writing">
         <Row label={GIT_ROWS.writer.label} line={GIT_ROWS.writer.description} error={failed.writer}>
           {writer !== undefined && groups ? (
@@ -157,17 +174,29 @@ export function Git() {
 /** Computer use: on or off (macOS asks its permissions on the Mac, and only there), the cursor and web pages, and
  * how its permissions stand. Not here: granting them, System Settings, and the screen test (all the Mac's). */
 export function ComputerUse() {
-  const now = useSettings();
+  const { now, retry, reload } = useSettings();
   const { run } = forMac();
+  const pk = macNow();
   const { ask, set, failed, sheet } = useSet();
+  const [statusError, setStatusError] = useState<string | null>(null);
   const [status, setStatus] = useState<{ on: boolean; accessibility: string; screenRecording: string } | null>(null);
-  const read = () => void run(["computer", "status"]).then((reply) => reply.ok !== false && setStatus(reply as never));
+  const read = () => {
+    const current = readOrder(pk, "computer-status");
+    setStatusError(null);
+    void run(["computer", "status"]).then((reply) => {
+      if (!current()) return;
+      if (reply.ok === false) setStatusError(refusal(reply));
+      else setStatus(reply as never);
+    });
+  };
+  const statusRetry = statusError ? <Section><Row label={statusError}><DialogButton title="Try again" variant="soft" size="sm" onPress={() => (reload(), read())} /></Row></Section> : null;
   useEffect(read, []);
-  if (!now || !status) return <Page title="Computer use" line={`Reading your computer's settings…`}>{null}</Page>;
+  if (!now || !status) return <Page title="Computer use" line={retry || statusRetry ? undefined : "Reading your computer's settings…"}>{retry}{statusRetry}</Page>;
   const W = COMPUTER_USE_ROWS;
   const state = (s: string) => (s === "granted" ? "Granted" : s === "notGranted" ? "Not granted: grant it on your computer" : "Unknown");
   return (
     <Page title="Computer use">
+      {retry}{statusRetry}
       <Section title={W.enable.section}>
         <Row label={W.enable.label} line={W.enable.description} error={failed.computer}>
           <Toggle label={W.enable.label} on={status.on} onChange={(on) => ask("computer", change(W.enable.label, on ? "On" : "Off", ["computer", on ? "on" : "off"], on ? "macOS asks for its permissions on your Mac, where you answer." : undefined), read)} />
@@ -190,9 +219,9 @@ export function ComputerUse() {
 
 /** Browser: where web links and local dev URLs open. Not here: its profiles and browsing data (the Mac's browser's). */
 export function Browser() {
-  const now = useSettings();
+  const { now, retry } = useSettings();
   const { set, failed, sheet } = useSet();
-  if (!now) return <Page title="Browser" line={`Reading your computer's settings…`}>{null}</Page>;
+  if (!now) return <Page title="Browser" line={retry ? undefined : "Reading your computer's settings…"}>{retry}</Page>;
   const row = (key: "web_links_in" | "local_links_in", words: { label: string; description: string }) => (
     <Row label={words.label} line={words.description} error={failed[key]}>
       <Choice label={words.label} value={now[key]} options={LINK_TARGETS} onChange={(v) => set(key, words.label, v, labelOf(LINK_TARGETS, v))} />
@@ -200,6 +229,7 @@ export function Browser() {
   );
   return (
     <Page title="Browser">
+      {retry}
       <Section title={BROWSER_ROWS.webLinks.section}>
         {row("web_links_in", BROWSER_ROWS.webLinks)}
         {row("local_links_in", BROWSER_ROWS.localLinks)}

@@ -23,6 +23,7 @@ import { refusal } from "../powers/powers";
 import { color, mono } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
 import { Chevron, Page, Row, Section, st, Toggle, useChanges } from "./parts";
+import { readOrder } from "./state";
 
 type Results = { jobs: { job: string | null; models: { agent: string; model: string; kept: number | null; of: number; finished: number; retried: number }[] }[] };
 type Kept = { pk: string; table: Table | null; groups: ModelGroup[]; results: Results | null; error: string | null };
@@ -49,6 +50,7 @@ const jobIcon = (name: string) => {
 // The last table, models and results read, per computer, so both pages paint at once and refresh quietly [D321].
 const kept = store<Kept>({ pk: "", table: null, groups: [], results: null, error: null });
 const put = (pk: string, part: Partial<Kept>) => {
+  if (macNow() !== pk) return;
   const now = kept.get();
   kept.set({ ...(now.pk === pk ? now : { pk, table: null, groups: [], results: null, error: null }), ...part });
 };
@@ -63,26 +65,43 @@ function useRouting() {
   const now = all.pk === pk ? all : { pk, table: null, groups: [], results: null, error: null };
   const [failed, setFailed] = useState<Record<string, string>>({});
   // A refused change answers with the table as it is, and why.
-  const took = (reply: Record<string, any>) => Array.isArray(reply.jobs) && put(pk, { table: reply as Table, error: null });
+  const took = (reply: Record<string, any>) => {
+    if (!Array.isArray(reply.jobs)) return false;
+    put(pk, { table: reply as Table, error: null });
+    return true;
+  };
   const load = () => {
     put(pk, { error: null });
-    void run(["routing"]).then((reply) => (reply.ok ? took(reply) : put(pk, { error: refusal(reply) })));
-    void run(["models", "--all"]).then((reply) => reply.ok && put(pk, { groups: asGroups(reply.groups) }));
-    void run(["routing", "results"]).then((reply) => reply.ok && put(pk, { results: reply as Results }));
+    const tableCurrent = readOrder(pk, "routing");
+    const modelsCurrent = readOrder(pk, "routing-models");
+    const resultsCurrent = readOrder(pk, "routing-results");
+    void run(["routing"]).then((reply) => tableCurrent() && put(pk, reply.ok && Array.isArray(reply.jobs) ? { table: reply as Table } : { error: refusal(reply) }));
+    void run(["models", "--all"]).then((reply) => modelsCurrent() && put(pk, reply.ok ? { groups: asGroups(reply.groups) } : { error: refusal(reply) }));
+    void run(["routing", "results"]).then((reply) => resultsCurrent() && put(pk, reply.ok ? { results: reply as Results } : { error: refusal(reply) }));
   };
   /** Shows the change at once, then sends it over the computer's table as it is now; refused, the computer's table comes back with why, under `key`'s row. */
   const save = (key: string, edit: (table: Table) => Partial<Pick<Table, "jobs" | "rules" | "review">>) => {
     if (now.table) put(pk, { table: { ...now.table, ...edit(now.table) } });
     setFailed(({ [key]: _, ...rest }) => rest);
-    chain = chain.then(() =>
-      run(["routing"]).then((table) => {
+    const current = readOrder(pk, "routing-change");
+    chain = chain.then(() => {
+      if (macNow() !== pk) return;
+      return run(["routing"]).then((table) => {
+        if (macNow() !== pk) return;
         if (!Array.isArray(table.jobs)) return void (put(pk, { error: refusal(table) }), setFailed((all) => ({ ...all, [key]: refusal(table) })));
         return signed(routingArgs(table as Table, edit(table as Table))).then((reply) => {
+          if (!current()) return;
+          readOrder(pk, "routing")();
           if (!took(reply)) load();
           if (!reply.ok) setFailed((all) => ({ ...all, [key]: refusal(reply) }));
         });
-      }),
-    );
+      });
+    }).catch((error) => {
+      if (macNow() !== pk) return;
+      const message = String(error);
+      put(pk, { error: message });
+      setFailed((all) => ({ ...all, [key]: message }));
+    });
   };
   const named = (agent: string, model: string) => now.groups.find((group) => group.provider === agent)?.models.find((each) => each.id === model)?.name ?? model;
   return { ...now, load, save, failed, named };
@@ -111,7 +130,7 @@ export function Routing({ go }: { go: (at: { page: "job"; name: string }) => voi
   };
   const removeRule = (rule: Rule) => save("rules", (now) => ({ rules: now.rules.filter((each) => JSON.stringify(each) !== JSON.stringify(rule)) }));
   return (
-    <Page title="Routing" line={LINE}>
+    <Page title="Routing" line={error ?? LINE} actions={error ? <DialogButton title="Try again" variant="soft" size="sm" onPress={load} /> : undefined}>
       <Section title={ROUTING_ROWS.jobs.label}>
         {table.jobs.map((job) => (
           <Pressable key={job.name} accessibilityRole="button" accessibilityLabel={job.name} onPress={() => go({ page: "job", name: job.name })} style={({ pressed }) => pressed && st.pressed}>
@@ -171,7 +190,7 @@ export function Routing({ go }: { go: (at: { page: "job"; name: string }) => voi
 /** One job's page: its name and what it's for, then its models in the order it tries them; `name` "" is a new job's. */
 export function RoutingJob({ name }: { name: string }) {
   const navigation = useNavigation();
-  const { table, groups, load, save, failed, named } = useRouting();
+  const { table, groups, error, load, save, failed, named } = useRouting();
   const [draft, setDraft] = useState<Job>(BLANK);
   const [editing, setEditing] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -188,7 +207,9 @@ export function RoutingJob({ name }: { name: string }) {
     return (
       <Page title={name || "New job"}>
         <Section>
-          <Row label={table ? "This job is gone" : "Reading your computer's routing…"} line={table ? "It was renamed or deleted on your computer." : undefined} />
+          <Row label={table ? "This job is gone" : error ?? "Reading your computer's routing…"} line={table ? "It was renamed or deleted on your computer." : undefined}>
+            {error ? <DialogButton title="Try again" variant="soft" size="sm" onPress={load} /> : null}
+          </Row>
         </Section>
       </Page>
     );
@@ -212,7 +233,7 @@ export function RoutingJob({ name }: { name: string }) {
   };
   const taken = new Set(job.entries.map(keyOf));
   return (
-    <Page title={job.name || "New job"} scroll={!dragging}>
+    <Page title={job.name || "New job"} scroll={!dragging} line={error ?? undefined} actions={error ? <DialogButton title="Try again" variant="soft" size="sm" onPress={load} /> : undefined}>
       <Section title="Job" aside={fixed ?? "Use this for: what your agents read to pick this job."}>
         <View style={st.rowBox}>
           <Input bare label="Name" value={typed.name} editable={!fixed} onChange={(text) => setTyped({ ...typed, name: text })} onBlur={commit} onSubmitEditing={commit} returnKeyType="done" />

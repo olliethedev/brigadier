@@ -40,7 +40,7 @@ export function Plugins() {
     const items = list(kind);
     if (items.length === 0) return <Row label={kind === "server" ? "No MCP servers yet" : "No skills yet"} line="Browse below or add your own" />;
     return items.map((item) => {
-      const status = item.on && item.status ? STATUS[item.status].label : null;
+      const status = item.on && item.status ? STATUS[item.status]?.label ?? item.status : null;
       return (
         <Row key={item.key} label={item.name} line={[status, chipOf(library!, item), item.description || item.detail].filter(Boolean).join(" · ")} error={failed[item.key]}>
           <Pressable accessibilityRole="button" accessibilityLabel={`${item.name}, actions`} hitSlop={12} onPress={() => setMenu(item)}>

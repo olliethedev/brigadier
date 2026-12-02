@@ -12,19 +12,49 @@ import type { Power } from "../powers/powers";
 export const followUp = store<FollowUp>("queue");
 
 /** The Mac answers it with Settings and accounts off too, that one setting alone (remote/bridge.rs). */
-export const loadFollowUp = (run: Runner) => run(["settings"]).then((reply) => reply.follow_up && followUp.set(reply.follow_up === "steer" ? "steer" : "queue"));
+export const loadFollowUp = (run: Runner) => {
+  const current = readOrder(macNow(), "follow-up");
+  return run(["settings"]).then((reply) => current() && reply.follow_up && followUp.set(reply.follow_up === "steer" ? "steer" : "queue"));
+};
 
 /** Each computer's settings as it last gave them, so its pages open on them while it's asked again [D87]. */
 const keptBy = new Map<string, Settings>();
 export const keptOf = (pk: string) => keptBy.get(pk) ?? null;
 
+let request = 0;
+const shown = new Map<string, number>();
+/** Stamp when asking; an older answer cannot replace one already shown, or cross computers. */
+export function readOrder(pk: string, key: string) {
+  const n = ++request;
+  const id = `${pk}:${key}`;
+  return () => {
+    if (macNow() !== pk || n < (shown.get(id) ?? 0)) return false;
+    shown.set(id, n);
+    return true;
+  };
+}
+
+/** Capture the computer and request order before a settings read or change starts. */
+export function keepSettings(pk = macNow(), changed = false) {
+  const current = readOrder(pk, changed ? "settings-change" : "settings");
+  return (reply: Record<string, any>) => {
+    if (!current()) return false;
+    if (changed) readOrder(pk, "settings")();
+    kept(reply, pk);
+    return true;
+  };
+}
+
+export const onOff = (on: boolean) => (on ? "On" : "Off");
+
 /** The Mac's settings as its last reply gave them, once read. */
 export const settings = store<Settings | null>(null);
 
 /** A reply that holds the whole of Settings (`settings`, and each change of one) keeps it, Follow-up included. */
-export function kept(reply: Record<string, any>) {
+export function kept(reply: Record<string, any>, pk = macNow()) {
+  if (macNow() !== pk) return;
   if (!reply.ok || typeof reply.follow_up !== "string") return;
-  keptBy.set(macNow(), reply as Settings);
+  keptBy.set(pk, reply as Settings);
   settings.set(reply as Settings);
   followUp.set(reply.follow_up === "steer" ? "steer" : "queue");
 }

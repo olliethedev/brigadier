@@ -14,7 +14,7 @@ import { StateDot } from "../StateDot";
 import { color, space } from "../theme";
 import { Accounts } from "./Accounts";
 import { Chevron, Choice, Page, Row, Section, st, Toggle, UsageText, useChanges } from "./parts";
-import { change, kept, keptOf, RECHECK_MS, settings } from "./state";
+import { change, keepSettings, keptOf, onOff, readOrder, RECHECK_MS, settings } from "./state";
 import { SetupBlock, setupArgs } from "./Setup";
 import type { Go } from "./Settings";
 
@@ -23,7 +23,11 @@ const NONE: Read = { agents: null, accounts: [], switchAgents: false, error: nul
 const read = store<Read>(NONE);
 /** Each computer's last read, so Providers opens on it at once and checks again in place [D87]. */
 const readBy = new Map<string, Read>();
-const keep = (next: Read) => (readBy.set(macNow(), next), read.set(next));
+const keep = (pk: string, next: Read) => {
+  if (macNow() !== pk) return;
+  readBy.set(pk, next);
+  read.set(next);
+};
 
 /** As Settings opens, what the computer in front last said: nothing of one Mac is shown, or acted on, as another's. */
 export function forget() {
@@ -32,40 +36,50 @@ export function forget() {
 }
 
 /** The agents and their accounts from the Mac: `agents` (saved checks first, or one agent's), and `accounts`. */
-export function reload(run: ReturnType<typeof forMac>["run"], name?: string, cached = false) {
+export function reload(run: ReturnType<typeof forMac>["run"], name?: string, cached = false, pk = macNow()) {
+  if (macNow() !== pk) return;
+  const agentsCurrent = readOrder(pk, "agents");
+  const accountsCurrent = readOrder(pk, "accounts");
+  keep(pk, { ...read.get(), error: null });
   void run(name ? ["agents", name] : cached ? ["agents", "--cached"] : ["agents"]).then((reply) => {
-    if (!reply.ok) return keep({ ...read.get(), error: reply.message ?? reply.error });
+    if (!agentsCurrent()) return;
+    if (!reply.ok || !Array.isArray(reply.agents)) return keep(pk, { ...read.get(), error: reply.message ?? reply.error ?? "Couldn't read your agents" });
     const fresh = reply.agents as AgentRow[];
     const had = read.get().agents ?? [];
-    keep({ ...read.get(), error: null, agents: name ? [...had.map((each) => fresh.find((one) => one.name === each.name) ?? each), ...fresh.filter((one) => !had.some((each) => each.name === one.name))] : fresh });
+    keep(pk, { ...read.get(), agents: name ? [...had.map((each) => fresh.find((one) => one.name === each.name) ?? each), ...fresh.filter((one) => !had.some((each) => each.name === one.name))] : fresh });
   });
-  void run(["accounts"]).then((reply) => reply.ok && keep({ ...read.get(), accounts: reply.agents, switchAgents: reply.switch_agents }));
+  void run(cached ? ["accounts", "--cached"] : ["accounts"]).then((reply) => cached && reply.error === "Not from the phone" ? run(["accounts"]) : reply).then((reply) => {
+    if (!accountsCurrent()) return;
+    if (!reply.ok || !Array.isArray(reply.agents)) return keep(pk, { ...read.get(), error: reply.message ?? reply.error ?? "Couldn't read your accounts" });
+    keep(pk, { ...read.get(), accounts: reply.agents, switchAgents: reply.switch_agents });
+  });
 }
 
 /** The Mac's agents, read when a page opens and again while a run of theirs goes. */
 function useAgents(name?: string) {
-  const { run } = forMac();
+  const pk = macNow();
+  const { run } = forMac(pk);
   const now = useSyncExternalStore(read.subscribe, read.get);
-  useEffect(() => {
-    if (!name) reload(run, undefined, true);
-    reload(run, name);
-    void run(["settings"]).then(kept);
-  }, [name]);
+  const again = () => {
+    reload(run, name, false, pk);
+    if (keptOf(pk)) return;
+    const keepReply = keepSettings(pk);
+    void run(["settings"]).then((reply) => keepReply(reply) && !reply.ok && keep(pk, { ...read.get(), error: reply.message ?? reply.error }));
+  };
+  useEffect(again, [name, pk]);
   // As the desktop's page: read again every five minutes while it's open, for the usage.
   useEffect(() => {
-    const every = setInterval(() => reload(run, name), 5 * 60_000);
+    const every = setInterval(() => reload(run, name, false, pk), 5 * 60_000);
     return () => clearInterval(every);
-  }, [name]);
+  }, [name, pk]);
   const running = (now.agents ?? []).some((each) => each.setup?.running) || now.accounts.some((each) => each.accounts?.list.some((account) => account.sign_in?.running));
   useEffect(() => {
     if (!running) return;
-    const again = setInterval(() => reload(run, name), RECHECK_MS);
+    const again = setInterval(() => reload(run, name, false, pk), RECHECK_MS);
     return () => clearInterval(again);
-  }, [running, name]);
-  return { ...now, reload: () => reload(run, name) };
+  }, [running, name, pk]);
+  return { ...now, reload: again };
 }
-
-const onOff = (on: boolean) => (on ? "On" : "Off");
 
 export function Providers({ go }: { go: Go }) {
   const { agents, accounts, switchAgents, error, reload: again } = useAgents();
@@ -78,7 +92,7 @@ export function Providers({ go }: { go: Go }) {
   const others = (name?: string) => setUp.filter((each) => each.name !== name && each.enabled).map((each) => each.label);
   return (
     <Page title="Providers" line="The coding agents Brigadier runs, the accounts you use with them, and which models do what." actions={<DialogButton title="Check again" Icon={Reload} variant="soft" size="sm" onPress={again} />}>
-      {error ? <Text style={[st.rowLine, { color: color.destructive }]}>{error}</Text> : null}
+      {error ? <Row label={error}><DialogButton title="Try again" variant="soft" size="sm" onPress={again} /></Row> : null}
       <Section title="Fallback">
         {/* The desktop's one choice for it [D53]: Switch asks first and leaves carry-on as it was. */}
         {!now ? <Checking /> : (
@@ -90,7 +104,7 @@ export function Providers({ go }: { go: Go }) {
               onChange={(next) => {
                 if (next === "switch") return ask("agents", { title: SWITCH_ASKS.agentsTitle, body: SWITCH_ASKS.agents(others()), shown: `${AT_LIMIT.label}: ${AT_LIMIT.options.switch.label}`, args: ["switching", "--agents", "on"], confirm: "Turn on" }, again);
                 if (switchAgents) ask("agents", change(AT_LIMIT.label, AT_LIMIT.options[next].label, ["switching", "--agents", "off"]), again);
-                if (now.carry_on !== (next === "wait")) ask("carry_on", change(AT_LIMIT.label, AT_LIMIT.options[next].label, ["settings", "carry_on", String(next === "wait")]), kept);
+                if (now.carry_on !== (next === "wait")) ask("carry_on", change(AT_LIMIT.label, AT_LIMIT.options[next].label, ["settings", "carry_on", String(next === "wait")]), keepSettings(macNow(), true));
               }}
             />
           </Row>
@@ -142,11 +156,11 @@ export function Providers({ go }: { go: Go }) {
 
 /** An agent's page. */
 export function Agent({ name }: { name: string }) {
-  const { agents, accounts, reload: again } = useAgents(name);
+  const { agents, accounts, error, reload: again } = useAgents(name);
   const changes = useChanges();
   const { ask, failed, sheet } = changes;
   const agent = agents?.find((each) => each.name === name);
-  if (!agent) return <Page title="Providers" line="Checking…">{null}</Page>;
+  if (!agent) return <Page title={name} line={error ?? "Checking…"}>{error ? <DialogButton title="Try again" variant="soft" size="sm" onPress={again} /> : null}</Page>;
   const mine = accounts.find((each) => each.name === name);
   const { tone, line } = standing(agent, mine, true);
   const run = agent.setup;
@@ -163,7 +177,7 @@ export function Agent({ name }: { name: string }) {
     }, "plain-text", agent.path ?? "");
   const models = (agent.models ?? []).filter((each) => !each.legacy);
   return (
-    <Page title={agent.label} line={line} actions={<DialogButton title="Check again" Icon={Reload} variant="soft" size="sm" onPress={again} />}>
+    <Page title={agent.label} line={error ?? line} actions={<DialogButton title="Check again" Icon={Reload} variant="soft" size="sm" onPress={again} />}>
       <Section>
         <Row label="Enabled" error={failed.enabled} below={<View style={look.line}><ProviderMark mark={agent.mark} /><StateDot tone={tone} /><Text style={st.rowLine}>{agent.label}</Text></View>}>
           <Toggle label={`Use ${agent.label}`} on={agent.enabled} onChange={(on) => ask("enabled", change(`Use ${agent.label}`, onOff(on), ["settings", "agent", name, on ? "on" : "off"]), again)} />

@@ -14,7 +14,7 @@ import { refusal } from "../powers/powers";
 import { color } from "../theme";
 import { Feedback, openFeedback } from "../feedback/Feedback";
 import { lists } from "./mac";
-import { kept, settings as saved } from "../settings/state";
+import { keepSettings, readOrder, settings as saved } from "../settings/state";
 
 type Entry = { label: string; limit: Limit | null };
 
@@ -42,8 +42,11 @@ export function Foot({ open, Item, away }: { open: boolean; Item: Row; away: (go
   // Read as it opens, as the desktop's Usage reads as its menu opens.
   useEffect(() => {
     if (!open) return;
-    void Promise.all([run(["accounts"]), run(["agents", "--cached"])]).then(([accounts, agents]) => accounts.ok && setEntries(usageEntries(accounts.agents, agents.ok ? agents.agents : [])));
-    void run(["settings"]).then(kept);
+    const pk = macNow();
+    const current = readOrder(pk, "usage");
+    setEntries([]);
+    void Promise.all([run(["accounts", "--cached"]).then((reply) => reply.error === "Not from the phone" ? run(["accounts"]) : reply), run(["agents", "--cached"])]).then(([accounts, agents]) => current() && accounts.ok && setEntries(usageEntries(accounts.agents, agents.ok ? agents.agents : [])));
+    void run(["settings"]).then(keepSettings(pk));
   }, [open, macNow()]);
   const top = entries[0];
   const used = top?.limit?.used ?? 0;

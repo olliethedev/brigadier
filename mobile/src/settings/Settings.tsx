@@ -21,7 +21,7 @@ import { Routing, RoutingJob } from "./Routing";
 import { Chevron, Page, PageTitle, Pushed, Row, Section, st, Toggle } from "./parts";
 import { faceId, requireFaceId } from "../Lock";
 import { Agent, forget, Providers, reload } from "./Providers";
-import { kept, settings } from "./state";
+import { keptOf, keepSettings, settings } from "./state";
 import { lists } from "../mac/mac";
 import { KEEP_AWAKE } from "../../../app/shared/settings";
 import { LEVEL_WORDS } from "../../../app/shared/session/composer";
@@ -120,11 +120,14 @@ function Choose({ label, value, options, onChange, children }: { label: string; 
 function Home({ computers, go }: { computers: Record<string, string>; go: Go }) {
   const [pk, setPk] = useState(macNow);
   const { run } = forMac(pk);
-  const [off, setOff] = useState<string | null | undefined>(undefined);
-  const read = () => void run(["settings"]).then((reply) => (kept(reply), setOff(reply.ok ? null : refusal(reply))));
+  const [off, setOff] = useState<string | null | undefined>(() => keptOf(pk) ? null : undefined);
+  const read = () => {
+    const keep = keepSettings(pk);
+    void run(["settings"]).then((reply) => keep(reply) && setOff(reply.ok ? null : refusal(reply)));
+  };
   useEffect(read, [pk]);
   // Another computer's settings: it comes in front, and nothing of the last one's stays shown [D61].
-  const pick = (next: string) => (focus(next), forget(), setOff(undefined), setPk(next));
+  const pick = (next: string) => (focus(next), forget(), setOff(keptOf(next) ? null : undefined), setPk(next));
   const several = Object.keys(computers).length > 1;
   const now = useSyncExternalStore(settings.subscribe, settings.get);
   const { projects } = useSyncExternalStore(lists.subscribe, lists.get);

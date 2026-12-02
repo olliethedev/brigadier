@@ -59,7 +59,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
     <>
       <Section title="Accounts" aside={kept ? "Usage refreshes every few minutes" : undefined}>
         {kept ? (
-          <Row label={OVERVIEW_ROWS.switchAccounts.label} line={OVERVIEW_ROWS.switchAccounts.description} error={failed.auto}>
+          <Row key="auto" label={OVERVIEW_ROWS.switchAccounts.label} line={OVERVIEW_ROWS.switchAccounts.description} error={failed.auto}>
             <Toggle label={OVERVIEW_ROWS.switchAccounts.label} on={kept.auto} onChange={(on) => ask("auto", on ? { title: SWITCH_ASKS.autoTitle(name), body: SWITCH_ASKS.auto(name, kept.vendor), shown: `${OVERVIEW_ROWS.switchAccounts.label}: On`, args: ["switching", "--agent", agent.name, "--auto", "on"], confirm: "Turn on" } : change(OVERVIEW_ROWS.switchAccounts.label, "Off", ["switching", "--agent", agent.name, "--auto", "off"]), onChanged)} />
           </Row>
         ) : null}
@@ -88,7 +88,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
             </Row>
           );
         })}
-        <Row label={add} error={failed.add} below={!kept ? <SetupBlock agent={agent} run={agent.setup?.action === "sign-in" ? agent.setup : null} changes={changes} onChanged={onChanged} /> : null}>
+        <Row key="add" label={add} error={failed.add} below={!kept ? <SetupBlock agent={agent} run={agent.setup?.action === "sign-in" ? agent.setup : null} changes={changes} onChanged={onChanged} /> : null}>
           <DialogButton
             title="Add"
             variant="soft"

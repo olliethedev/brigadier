@@ -1,6 +1,6 @@
 // The desktop's kit (app/ui/src/components: switch.tsx, select.tsx with menu.tsx's surface, segmented.tsx, input.tsx) for
 // the phone, its shapes, colours and states at a touch size, one place every page takes them from [phone-polish D62 D89 D90].
-import React, { Children, Fragment, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
+import React, { Children, Fragment, isValidElement, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { Animated, Easing, Modal, Pressable, StyleSheet, Text, TextInput, type TextInputProps, type TextStyle, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { Check, ChevronDown } from "../../app/ui/src/icons";
 import { color, opacity, radius, shadow, space } from "./theme";
@@ -126,7 +126,7 @@ export function Card({ children, inset = 16, style }: { children: ReactNode; ins
   return (
     <View style={[k.card, style]}>
       {rows.map((row, at) => (
-        <Fragment key={at}>
+        <Fragment key={isValidElement(row) ? row.key ?? at : at}>
           {at > 0 ? <View style={[k.hair, { marginLeft: inset }]} /> : null}
           {row}
         </Fragment>
