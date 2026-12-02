@@ -183,7 +183,7 @@ function OverPage({ children, inStage = false }: { children: ReactNode; inStage?
       <div ref={box} className="pointer-events-none absolute inset-0" />
       {rect &&
         createPortal(
-          <div className="mockup-over pointer-events-none fixed overflow-hidden" data-left={rect.stage.left} data-top={rect.stage.top} data-width={rect.stage.width} data-height={rect.stage.height}>
+          <div className="mockup-over pointer-events-none fixed z-1 overflow-hidden" data-left={rect.stage.left} data-top={rect.stage.top} data-width={rect.stage.width} data-height={rect.stage.height}>
             <div
               data-slot="mockup-over-page"
               className="mockup-over absolute overflow-hidden rounded-control"

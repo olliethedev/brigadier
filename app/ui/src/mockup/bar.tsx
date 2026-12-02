@@ -123,7 +123,7 @@ export function Bar({
       <div ref={row} className="h-14 shrink-0" />
       {edge &&
         createPortal(
-          <div className="mockup-over pointer-events-none fixed flex items-center justify-center" data-left={edge.left} data-top={edge.top} data-width={edge.width} data-height={edge.height}>
+          <div className="mockup-over pointer-events-none fixed z-1 flex items-center justify-center" data-left={edge.left} data-top={edge.top} data-width={edge.width} data-height={edge.height}>
             <div data-slot="mockup-bar" data-above-page data-dx={moved.x} data-dy={moved.y} className="mockup-moved pointer-events-auto relative flex items-center gap-0.5 rounded-xl bg-popover p-1 text-sm shadow-mockup-control">
               <span aria-hidden className="flex h-6 cursor-grab touch-none items-center px-1.5 text-faint-foreground active:cursor-grabbing" onPointerDown={grab} onPointerMove={pull} onPointerUp={() => (drag.current = null)}>
                 <DragDots className="h-3" />
