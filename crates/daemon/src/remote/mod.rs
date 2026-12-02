@@ -32,6 +32,7 @@ mod settings;
 mod site;
 mod start;
 mod terminal;
+mod workers;
 
 use brigadier_frames::wire::Stream;
 use serde_json::Value;

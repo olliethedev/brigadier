@@ -443,6 +443,7 @@ fn run(
         "terminal" | "tabs" => *need = super::terminal::row(cx, &args)?,
         "host" if a(1)? == "@" => super::panel::review(&args)?,
         "host" | "mockup" => *need = super::panel::row(cx, &args)?,
+        "workers" | "peers" => *need = super::workers::row(cx, &args)?,
         // Feedback, the desktop's form sent through this computer [phone D43]: writing it starts an
         // agent and filing it posts as the user's own gh, so both are signed afresh. Signing in to
         // GitHub stays the Mac's (`sign-in` opens its code flow there).
