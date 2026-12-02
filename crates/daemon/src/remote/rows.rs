@@ -29,6 +29,22 @@ pub(super) fn reference(r: &str) -> Result<(), Fail> {
         .ok_or(REFUSED)
 }
 
+/// Last turn or a night, the scopes read between two captures (`crates/cli/src/last.rs`).
+fn captured(scope: &str) -> bool {
+    scope == "last" || scope.starts_with("night:")
+}
+
+/// A review's scope: a ref-like word, or a night by when it began and ended, `night:<ms>-<ms>`.
+fn scope(s: &str) -> Result<(), Fail> {
+    let digits = |d: &str| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit());
+    match s.strip_prefix("night:") {
+        Some(night) => (night.split_once('-').is_some_and(|(a, b)| digits(a) && digits(b)))
+            .then_some(())
+            .ok_or(REFUSED),
+        None => reference(s),
+    }
+}
+
 /// A path inside a checkout, as its repository names it: relative, never going up.
 pub(super) fn inside(path: &str) -> Result<(), Fail> {
     let p = Path::new(path);
@@ -339,13 +355,15 @@ pub(super) fn row(
                     }
                     *need = fresh::signed(args);
                 }
-                ("review", 4) => reference(a(3)?)?,
-                ("review-file", 5 | 6) if a(3)? != "last" => {
+                ("review", 4) => scope(a(3)?)?,
+                ("review-file", 5 | 6) if !captured(a(3)?) => {
                     reference(a(3)?)?;
                     inside(a(4)?)?;
                     args.get(5).map(|r| reference(r)).transpose()?;
                 }
-                ("review-file", 7 | 8) if a(3)? == "last" => {
+                // Last turn's or a night's, read between its two captures.
+                ("review-file", 7 | 8) if captured(a(3)?) => {
+                    scope(a(3)?)?;
                     reference(a(4)?)?;
                     reference(a(5)?)?;
                     inside(a(6)?)?;
