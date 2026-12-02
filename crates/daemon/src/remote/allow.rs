@@ -255,6 +255,12 @@ fn run(
             number(a(2)?)?;
         }
         "stop" if n == 2 => drop(cx.visible(a(1)?)?),
+        // The sidebar's own marks on one visible session (`sidebar/actions.ts`), a label's [D28].
+        "pin" if n == 2 || n == 3 && a(2)? == "--off" => drop(cx.visible(a(1)?)?),
+        "restore" if n == 2 => drop(cx.visible(a(1)?)?),
+        "label" if (n == 3 || n == 4 && a(3)? == "--off") && words(a(2)?).is_ok() => {
+            drop(cx.visible(a(1)?)?)
+        }
         "title" if n == 2 => words(a(1)?)?,
         "reconnect" if n == 3 && a(2)? == "--now" => drop(cx.visible(a(1)?)?),
         "rebirth" if n == 3 && a(2)? == "--go-on" => drop(cx.visible(a(1)?)?),
@@ -442,7 +448,7 @@ fn run(
         // Update [D6]: the user's tap, as on the desktop's card; a session's own checkout only.
         "source" if n == 3 && a(2)? == "update" => drop(cx.visible(a(1)?)?),
         "start" | "side" | "fork" | "attach" | "source" | "set" | "command" | "projects"
-        | "pin" | "restore" | "archive" | "rename" | "delete" | "chips" | "note" => {
+        | "archive" | "rename" | "delete" | "chips" | "note" => {
             super::rows::row(cx, &mut args, need, &mut slot)?
         }
         "jobs" => {

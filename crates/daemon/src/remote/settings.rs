@@ -42,7 +42,8 @@ pub(super) fn ours(args: &[String]) -> bool {
             | Some("plugins" | "routing" | "profile" | "storage" | "computer")
     );
     // A project's own settings; its branches and adding one are `rows`'.
-    let project = at(0) == Some("projects") && matches!(at(1), Some("set" | "pin" | "accounts"));
+    let project =
+        at(0) == Some("projects") && matches!(at(1), Some("set" | "pin" | "accounts" | "remove"));
     // Every agent's models, hidden ones too, for Routing's and Git's pickers.
     family || project || args == ["models", "--all"]
 }
@@ -307,6 +308,12 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
             cx.project(a(2)?)?;
             (n == 3 || a(3)? == "--off").then(write).ok_or(REFUSED)?
         }
+        // Remove project, its preview read; the remove itself signed, as a change of its settings
+        // (the phone confirms first). Its kept branches' delete stays the Mac's [D28].
+        ("projects", 4) if a(1)? == "remove" && a(3)? == "--check" => {
+            cx.project(a(2)?).map(|_| None)
+        }
+        ("projects", 3) if a(1)? == "remove" => cx.project(a(2)?).and_then(|_| write()),
         ("projects", 5) if a(1)? == "set" => {
             cx.project(a(2)?)?;
             let value = a(4)?;

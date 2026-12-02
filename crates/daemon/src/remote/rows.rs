@@ -1,5 +1,5 @@
 //! The allowlist's rows that start or fork an agent, attach files, read a checkout's diffs, files or
-//! a project's branches, set a session's model, archive, restore, pin, rename or delete a session as
+//! a project's branches, set a session's model, archive, rename or delete a session as
 //! the desktop's sidebar does, add and drop the Review tab's comments, or add a project (remote design
 //! §4.1, with msgs/w40-outline.md §R2's `source` rows) [beat-competitors D51]. A start, a side session,
 //! a creating fork and a delete (it removes a worktree) need a fresh signature (§4.2); a path outside
@@ -208,13 +208,14 @@ pub(super) fn row(
             plain(a(1)?)?;
             let f = Flags::parse(rest(2), &START)?;
             // Or a chat with no project in a Mac folder (D388): power (e), the folder as resolved,
-            // looked at only once the power is known on, so nothing about it is said otherwise.
-            let folder = match (f.get("--project"), f.get("--cwd")) {
-                (Some(p), None) => cx.project(p).map(|_| false)?,
-                (None, Some(c)) if !f.has("--base") => {
+            // looked at only once the power is known on; or in a folder of its own [D26].
+            let folder = match (f.get("--project"), f.get("--cwd"), f.has("--scratch")) {
+                (Some(p), None, false) => cx.project(p).map(|_| false)?,
+                (None, Some(c), false) if !f.has("--base") => {
                     outside(cx, c, None)?;
                     Path::new(c).is_dir().then_some(true).ok_or(REFUSED)?
                 }
+                (None, None, true) if !f.has("--base") => false,
                 _ => return Err(REFUSED),
             };
             plain(f.get("--cid").ok_or(REFUSED)?)?;
@@ -393,18 +394,16 @@ pub(super) fn row(
                 }
             }
         }
-        // The new chat's branch pick, read only, as the desktop's `projects branches` answers.
-        "projects" if n == 3 && a(1)? == "branches" => cx.project(a(2)?)?,
+        // The new chat's branch pick and the icon the desktop shows [D27], read only.
+        "projects" if n == 3 && matches!(a(1)?, "branches" | "icon") => cx.project(a(2)?)?,
         // Add project, as the desktop adds a folder: power (e), the folder as resolved.
         "projects" if n == 5 && a(1)? == "add" && a(3)? == "--id" => {
             plain(a(4)?)?;
             outside(cx, a(2)?, None)?;
             *need = fresh::power("paths", args);
         }
-        // The sidebar's own marks on one visible session (`sidebar/actions.ts`); archive's
-        // `--named` workers only narrow which of its finished workers lose their ignored files.
-        "pin" if n == 2 || n == 3 && a(2)? == "--off" => drop(cx.visible(a(1)?)?),
-        "restore" if n == 2 => drop(cx.visible(a(1)?)?),
+        // Archive, as the sidebar's (`sidebar/actions.ts`): its `--named` workers only narrow which
+        // of its finished workers lose their ignored files.
         "archive" if n == 3 => {
             cx.visible(a(1)?)?;
             match a(2)?.strip_prefix("--named=") {
@@ -461,8 +460,9 @@ const ATTACH: [(&str, bool); 4] = [
     ("--data", true),
     ("--path", true),
 ];
-const START: [(&str, bool); 12] = [
+const START: [(&str, bool); 13] = [
     ("--project", true),
+    ("--scratch", false),
     ("--cwd", true),
     ("--text", true),
     ("--cid", true),
