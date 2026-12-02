@@ -9,6 +9,7 @@ import { DialogButton } from "../Button";
 import { Input } from "../kit";
 import { ask } from "../link";
 import { lists } from "../mac/mac";
+import { sheet } from "../sheets/open";
 import { color, fontWeight, opacity, radius, space, spacing, text, touch } from "../theme";
 import { ThreadImage } from "./Image";
 import { CodeSpans, describe } from "./rows/asks";
@@ -298,6 +299,8 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
           <Title><CodeSpans text={item.text} /></Title>
         </View>
         {items.length > 1 && <StepCounter noun="question" at={at} count={items.length} canBack={reachable(at - 1)} canForward={reachable(at + 1)} onStep={(by) => page(at + by)} />}
+        {/* A mockup's question opens its variants, as the desktop's Open brings its tab to the front. */}
+        {session && question.mockup ? <DialogButton title="Open" variant="secondary" size="sm" onPress={() => sheet.set({ id: session, kind: "mockup", worker: question.mockup!.worker })} /> : null}
         {session && !question.held && (
           <Pressable accessibilityRole="button" accessibilityLabel={QUESTION_WORDS.skip} onPress={() => go(items.map((_, i) => state.answers[i] ?? null))} hitSlop={(touch - spacing.controlXs) / 2} style={st.close}>
             <RowIcon icon={X} size={15} tint={color.toolbarForeground} />

@@ -1,8 +1,10 @@
 // Changed files, after the desktop's components/thread/file-change.tsx.
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { PendingApproval } from "../../../../app/shared/cards";
 import type { FileChange, Item, Progress } from "../../../../app/shared/thread";
 import { FILE_VERBS } from "../../../../app/shared/words";
+import { thread } from "../../mac/mac";
+import { sheet } from "../../sheets/open";
 import { color, mono, radius, space, text } from "../../theme";
 import { Capped, Line, Opening, s, StepIcon, Words } from "./parts";
 import { Allowed } from "./tool";
@@ -11,6 +13,12 @@ import { Allowed } from "./tool";
 const MAX_DIFF_LINES = 5000;
 
 const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
+/** The open thread's Changes, on `change`'s file. */
+const review = (change: FileChange) => {
+  const id = thread.get()?.id;
+  if (id) sheet.set({ id, kind: "changes", file: { path: change.path, from: change.from ?? null, status: change.change, insertions: change.added ?? 0, deletions: change.removed ?? 0 } });
+};
 
 export function FileChangeItem({ item }: { item: Extract<Item, { kind: "fileChange" }> }) {
   return (
@@ -47,8 +55,8 @@ function FileChangeRow({ keep, change, progress, approval }: { keep: string; cha
       {change.change === "deleted" && <View style={st.dot} />}
     </>
   );
-  // A change with no diff opens the Review tab on the Mac; the phone has none, so it's a plain row.
-  if (change.diff === null) return <Line>{head}<View style={s.trail}>{trail}</View></Line>;
+  // Nothing to expand: the row opens the file's diff in Changes, the desktop's Review tab [D1038].
+  if (change.diff === null) return progress === "cancelled" ? <Line>{head}<View style={s.trail}>{trail}</View></Line> : <Pressable accessibilityRole="button" accessibilityLabel={`Review ${change.path}`} onPress={() => review(change)}><Line>{head}<View style={s.trail}>{trail}</View></Line></Pressable>;
   return (
     <Opening keep={keep} label={`${verb} ${what}`} trail={trail} detail={<>{approval && <Allowed approval={approval} />}<DiffCard keep={keep} change={change} diff={change.diff} /></>}>
       {head}
@@ -77,7 +85,8 @@ function DiffCard({ keep, change, diff: words }: { keep: string; change: FileCha
   return (
     <View style={st.card}>
       <View style={st.title}>
-        <Text style={[text.sm, st.name]} numberOfLines={1}>{fileName(change.path)}</Text>
+        {/* Its name opens the file's diff in Changes, as the desktop's in its Review tab [D1038]. */}
+        <Text accessibilityRole="button" accessibilityLabel={`Review ${change.path}`} onPress={() => review(change)} style={[text.sm, st.name]} numberOfLines={1}>{fileName(change.path)}</Text>
         {added !== null && removed !== null && <Counts added={added} removed={removed} />}
       </View>
       {empty === null ? (
