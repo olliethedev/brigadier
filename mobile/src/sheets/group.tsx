@@ -1,9 +1,9 @@
-// The list inside a sheet: rows on Settings' card (the desktop palette) with no hairlines, a quiet 13 pt heading over it,
+// The list inside a sheet: rows on the kit's card, a quiet 13 pt heading over it,
 // grey 15 pt details; the link-blue ‹ way back.
 import { type ComponentType, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ChevronRight, type IconProps } from "../../../app/ui/src/icons";
-import { color, radius, touch } from "../theme";
+import { color, touch } from "../theme";
 import { Card as KitCard } from "../kit";
 
 /** A row's grey desktop icon; a list row's grey ›. */
@@ -11,8 +11,6 @@ export const icon = (Icon: ComponentType<IconProps>, tint: string = color.mutedF
 export const chevron = <ChevronRight width={13} height={13} color={color.mutedForeground} />;
 
 export const group = StyleSheet.create({
-  // Settings' card (settings/parts.tsx), the desktop's SettingsCard [phone-polish D62 D65].
-  card: { borderRadius: radius.settings, borderWidth: 1, borderColor: color.divider, backgroundColor: color.card, overflow: "hidden" },
   // The sheet's gap less, so the heading sits on its card.
   heading: { fontSize: 13, color: color.quietForeground, paddingHorizontal: 4, marginBottom: -10 },
   detail: { fontSize: 15, color: color.mutedForeground },

@@ -15,7 +15,7 @@ import { refusal } from "../powers/powers";
 import { color, colorOf, fontWeight, mono, space } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
 import { Dock } from "../../../app/ui/src/icons";
-import { chevron, group, icon } from "./group";
+import { chevron, Card, icon } from "./group";
 import { Line, Sheet, st as sheet } from "./Sheet";
 import type { IBufferCell, Terminal as Term } from "@xterm/headless";
 
@@ -56,13 +56,13 @@ export function Terminals({ id, onOpen, onClose }: { id: string; onOpen: (tab: T
     <Sheet title={TERMINAL_WORDS.name} onClose={onClose} footer={error ? undefined : <DialogButton title={TERMINAL_WORDS.new} size="lg" disabled={!tabs} onPress={add} />}>
       {tabs?.length === 0 ? <Text style={sheet.muted}>{TERMINAL_WORDS.none}</Text> : null}
       {tabs?.length ? (
-        <View style={group.card}>
+        <Card>
           {tabs.map((tab) => (
             <Line key={tab.id} icon={icon(Dock)} end={chevron} onPress={() => onOpen(tab)} label={tab.name}>
               <Text style={sheet.lineText}>{tab.name}</Text>
             </Line>
           ))}
-        </View>
+        </Card>
       ) : null}
       <ErrorLine error={error} />
     </Sheet>

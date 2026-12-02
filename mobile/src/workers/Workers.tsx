@@ -14,7 +14,7 @@ import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { lineMaker } from "../../../app/shared/lines";
 import { actOn, type How } from "./act";
 import { lists, thread } from "../mac/mac";
-import { group } from "../sheets/group";
+import { Card, group } from "../sheets/group";
 import { Line, Sheet, st } from "../sheets/Sheet";
 import { color, radius, space, touch } from "../theme";
 import { Row } from "../thread/Row";
@@ -98,17 +98,17 @@ export function Workers({ id, agent: first, onOpen, onClose }: { id: string; /**
       )}
       <ErrorLine error={error} />
       <Text style={group.heading}>{`Active · ${active.length}${held > 0 ? ` · ${held} waiting` : ""}`}</Text>
-      {active.length === 0 ? <Text style={st.muted}>No active workers</Text> : <View style={group.card}>{active.map(line)}</View>}
+      {active.length === 0 ? <Text style={st.muted}>No active workers</Text> : <Card>{active.map(line)}</Card>}
       {done.length > 0 && <Text style={group.heading}>{`Done · ${done.length}`}</Text>}
-      {done.length > 0 && <View style={group.card}>{done.map(line)}</View>}
+      {done.length > 0 && <Card>{done.map(line)}</Card>}
       {agents.length > 0 && <Text style={group.heading}>{`Subagents · ${agents.length}`}</Text>}
       {agents.length > 0 && (
-        <View style={group.card}>
+        <Card>
           {agents.map((item) => {
             const each = subagentOf(item);
             return <WorkerLine key={item.id} worker={{ ...each, lastAt: each.lastAt }} onOpen={() => setAgent(item.id)} />;
           })}
-        </View>
+        </Card>
       )}
     </Sheet>
   );

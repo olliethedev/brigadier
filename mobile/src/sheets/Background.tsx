@@ -13,7 +13,7 @@ import { color, fontWeight, mono, radius, space, touch } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
 import { useSecond } from "../thread/rows/work";
 import { ShellOutput } from "./Shell";
-import { group, icon } from "./group";
+import { Card, group, icon } from "./group";
 import { Line, Sheet, st } from "./Sheet";
 
 /** One run as `jobs <id> history` gives it; `owner`: the worker that left it. */
@@ -48,7 +48,7 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
     <Sheet title="Background processes" onClose={onClose}>
       {jobs.length === 0 && shells.length === 0 && <Text style={st.muted}>Nothing runs in the background now.</Text>}
       {jobs.length + shells.length > 0 && (
-        <View style={group.card}>
+        <Card>
           {jobs.map((job) => (
             <Line
               key={key(job)}
@@ -73,14 +73,14 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
               <Text style={[st.lineText, { fontFamily: mono }]} numberOfLines={2}>{item.command}</Text>
             </Line>
           ))}
-        </View>
+        </Card>
       )}
       <ErrorLine error={error} />
       <Text style={group.heading}>Everything that ran this session{history ? ` · ${history.length}` : ""}</Text>
       {!history && !error && <Text style={st.muted}>Loading background history…</Text>}
       {history?.length === 0 && <Text style={st.muted}>Background commands will appear here once one runs.</Text>}
       {history && history.length > 0 && (
-        <View style={[group.card, styles.timeline]}>
+        <Card><View style={styles.timeline}>
           {history.map((each, at) => {
             const live = each.status === "running";
             const last = at === history.length - 1;
@@ -98,7 +98,7 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
               </View>
             );
           })}
-        </View>
+        </View></Card>
       )}
       {output && <ShellOutput id={id} cmd={output.cmd} command={output.command} onClose={() => setOutput(null)} />}
     </Sheet>

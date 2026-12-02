@@ -1,13 +1,13 @@
 // The base behind its upstream, as the desktop's card (panel/card.tsx) [D6, D10]: "main is 3 behind origin/main" with
 // Update, "Updating main…" while it runs, then why it didn't rebase, with Ask the agent; Rust's refusal with Try again.
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text } from "react-native";
 import { Warning } from "../../../app/ui/src/icons";
 import { askAgentText, askAgentWords, behindLine, type Freshness, UNREBASED, type Unrebased } from "../../../app/shared/update";
 import { forMac } from "../compose/state";
 import { refusal } from "../powers/powers";
 import { color } from "../theme";
-import { group } from "./group";
+import { Card } from "./group";
 import { Line, st } from "./Sheet";
 
 type Updated = { base: string; why: Unrebased | null } | { base: string; error: string };
@@ -44,7 +44,7 @@ export function Update({ id, onAsked, onUpdated }: { id: string; onAsked: () => 
   // Nothing to say: no row, so the sheet's gap isn't taken.
   if (!(fresh?.behind && fresh.upstream) && !why && !error && !unread) return null;
   return (
-    <View style={group.card}>
+    <Card>
       {fresh?.behind && fresh.upstream ? (
         <Line icon={updating ? <ActivityIndicator size="small" color={color.mutedForeground} /> : null} end={updating ? null : link("Update", update)}>
           <Text style={st.muted} numberOfLines={1}>{behindLine(fresh, updating)}</Text>
@@ -68,6 +68,6 @@ export function Update({ id, onAsked, onUpdated }: { id: string; onAsked: () => 
       {why && why.why !== "branch" ? (
         <Line>{link(askAgentWords(why.why), () => (setUpdated(null), void sends.sendMessage(run, id, askAgentText(why.base)), onAsked()))}</Line>
       ) : null}
-    </View>
+    </Card>
   );
 }

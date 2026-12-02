@@ -14,7 +14,7 @@ import { macNow } from "../link";
 import { lists, thread } from "../mac/mac";
 import { color, space, touch } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
-import { group } from "../sheets/group";
+import { Card, group } from "../sheets/group";
 import { Sheet, st } from "../sheets/Sheet";
 
 /**
@@ -113,7 +113,7 @@ export function Rewind({ id, cid, text, draft, lost: was, onClose }: { id: strin
       {/* A try whose answer was lost shows its choice, fixed: Try again sends just that. */}
       {lost !== null && !can && <Note>{lost ? W.restore : W.keep}, as chosen before.</Note>}
       {can && (
-        <View accessibilityRole="radiogroup" style={group.card}>
+        <View accessibilityRole="radiogroup"><Card>
           <Choice on={!chosen} label={W.keep} onPress={() => lost === null && setRestore(false)}>
             <Note>{W.keepNote}</Note>
           </Choice>
@@ -124,7 +124,7 @@ export function Rewind({ id, cid, text, draft, lost: was, onClose }: { id: strin
             <Note>{W.ignored}</Note>
             {preview?.commits && <Note>{W.commits}</Note>}
           </Choice>
-        </View>
+        </Card></View>
       )}
       {preview && !can && !preview.sharer && preview.error === undefined && (cant || (preview.why === undefined && hand.length + leftOut.length + stale.length > 0)) && (
         <View style={{ gap: space(0.5) }}>

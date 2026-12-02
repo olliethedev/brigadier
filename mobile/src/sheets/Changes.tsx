@@ -17,7 +17,7 @@ import { CodeBlock } from "../thread/Code";
 import { forgetImage, ThreadImage } from "../thread/Image";
 import { color, mono, opacity, space, touch } from "../theme";
 import { Diff } from "../prs/Diff";
-import { group } from "./group";
+import { Card, group } from "./group";
 import { MenuSheet, Sheet, st as sheet } from "./Sheet";
 import { Update } from "./Update";
 import { Branches } from "../prs/Branches";
@@ -101,7 +101,7 @@ export function Changes({ id, file: opened, onClose }: { id: string; file?: File
         ) : (
           <>
             {brief}
-            {review.files.length === 0 ? <Text style={group.empty}>{REVIEW_WORDS.noChanges}</Text> : <View style={group.card}>{review.files.map((each) => <FileHeader key={each.path} file={each} open={false} onPress={() => setFile(each)} />)}</View>}
+            {review.files.length === 0 ? <Text style={group.empty}>{REVIEW_WORDS.noChanges}</Text> : <Card>{review.files.map((each) => <FileHeader key={each.path} file={each} open={false} onPress={() => setFile(each)} />)}</Card>}
           </>
         )}
       </View>
@@ -165,9 +165,9 @@ function FileView({ id, scope, review, file, onBack }: { id: string; scope: Scop
   }, []);
   return (
     <>
-      <View style={group.card}>
+      <Card>
         <FileHeader file={file} open onPress={onBack} />
-      </View>
+      </Card>
       {file.binary ? (
         <Text style={st.muted}>{REVIEW_WORDS.binaryFile}</Text>
       ) : error ? (

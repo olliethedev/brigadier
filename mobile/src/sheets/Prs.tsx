@@ -22,7 +22,7 @@ import { AskPr } from "../prs/Ask";
 import { prChat } from "../prs/open";
 import { sheet } from "./open";
 import { ErrorLine } from "../thread/rows/parts";
-import { group } from "./group";
+import { Card } from "./group";
 import { Line, Sheet, st } from "./Sheet";
 
 const stateOf = (pr: Pick<Pr, "state" | "draft">) => (pr.state === "open" && pr.draft ? "draft" : pr.state);
@@ -57,17 +57,15 @@ export function Prs({ id, onClose, onOpen, onAttach, onCreate }: { id: string; o
         </View>
       }
     >
-      {prs.length > 0 && <View style={group.card}>
+      {prs.length > 0 && <Card>
         {prs.filter((pr) => pr.state !== "merged").map(line)}
+        {merged && done.map(line)}
         {done.length > 0 && (
-          <>
-            {merged && done.map(line)}
-            <Line icon={merged ? <ChevronUp width={13} height={13} color={color.mutedForeground} /> : <ChevronRight width={13} height={13} color={color.mutedForeground} />} onPress={() => setMerged(!merged)}>
-              <Text style={st.muted}>{merged ? PR_WORDS.hideMerged : PR_WORDS.merged}</Text>
-            </Line>
-          </>
+          <Line icon={merged ? <ChevronUp width={13} height={13} color={color.mutedForeground} /> : <ChevronRight width={13} height={13} color={color.mutedForeground} />} onPress={() => setMerged(!merged)}>
+            <Text style={st.muted}>{merged ? PR_WORDS.hideMerged : PR_WORDS.merged}</Text>
+          </Line>
         )}
-      </View>}
+      </Card>}
       {kept?.error ? <ErrorLine error={["Couldn't check", kept.okAt && ago(kept.okAt, Date.now()), kept.error.split("\n")[0]].filter(Boolean).join(" · ")} xs /> : null}
     </Sheet>
   );

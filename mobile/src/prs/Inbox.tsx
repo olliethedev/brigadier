@@ -10,7 +10,7 @@ import { forMac } from "../compose/state";
 import { focus, macNow } from "../link";
 import { computers } from "../mac/mac";
 import { Select, Segmented } from "../kit";
-import { group } from "../sheets/group";
+import { Card, group } from "../sheets/group";
 import { Line, st } from "../sheets/Sheet";
 import { ErrorLine } from "../thread/rows/parts";
 import { color } from "../theme";
@@ -119,13 +119,13 @@ function InboxBody({ pc, onChat }: { pc: string; onChat: (id: string, title: str
     {busy ? <ActivityIndicator color={color.mutedForeground} /> : null}
     {!words.trim() && (show === "all" || show === "pinned") ? <>
       <Text style={group.heading}>Pinned</Text>
-      <View style={group.card}>{savedPins.filter((p) => (p.state === "closed") === (state === "closed") && (!scope || scope.repos.includes(p.ref.split("#")[0].split("/").slice(1).join("/")))).map(row)}</View>
+      <Card>{savedPins.filter((p) => (p.state === "closed") === (state === "closed") && (!scope || scope.repos.includes(p.ref.split("#")[0].split("/").slice(1).join("/")))).map(row)}</Card>
       {!savedPins.length ? <Text style={st.muted}>No pinned pull requests.</Text> : null}
     </> : null}
     {sections.map((s, i) => <View key={s.value} style={{ gap: 12 }}>
       <Text style={st.heading}>{s.label}</Text>
       <ErrorLine error={found[s.value]?.error ?? null} xs />
-      <View style={group.card}>{found[s.value]?.prs.map(row)}</View>
+      <Card>{found[s.value]?.prs.map(row)}</Card>
       {!busy && found[s.value]?.prs.length === 0 ? <Text style={st.muted}>No pull requests.</Text> : null}
       {found[s.value]?.next ? <Action title="Load more" disabled={busy} onPress={() => void more(s.value, queries[i])} /> : null}
     </View>)}

@@ -5,7 +5,7 @@ import type { Job, LogLine, Run, RunRead } from "../../../app/shared/actions";
 import { failure } from "../../../app/shared/session/run";
 import { signed } from "../act/act";
 import { forMac } from "../compose/state";
-import { group } from "../sheets/group";
+import { Card, group } from "../sheets/group";
 import { Line, st } from "../sheets/Sheet";
 import { CodeBlock } from "../thread/Code";
 import { ErrorLine } from "../thread/rows/parts";
@@ -69,7 +69,7 @@ export function CI({ id, target, branch }: { id: string; target: string; branch:
     </> : <>
       <Field label="Find workflow runs" value={query} onChange={setQuery} />
       {!runs && !error ? <ActivityIndicator color={color.mutedForeground} /> : null}
-      <View style={group.card}>{runs?.map((r) => <Line key={r.id} onPress={() => setSelected(r.id)} end={<Text style={st.muted}>{r.state}</Text>}><Text style={st.lineText}>{r.workflow} #{r.number}</Text><Text style={st.note}>{r.title}</Text></Line>)}</View>
+      <Card>{runs?.map((r) => <Line key={r.id} onPress={() => setSelected(r.id)} end={<Text style={st.muted}>{r.state}</Text>}><Text style={st.lineText}>{r.workflow} #{r.number}</Text><Text style={st.note}>{r.title}</Text></Line>)}</Card>
       {runs?.length === 0 ? <Text style={group.empty}>No workflow runs match.</Text> : null}
     </>}
   </View>;
@@ -89,7 +89,7 @@ function JobRow({ id, target, job }: { id: string; target: string; job: Job }) {
   }, [id, target, job.id, open, done]);
   const text = (lines: LogLine[]): string => lines.map((line) => [line.text, ...(line.group ? [text(line.group)] : [])].join("\n")).join("\n");
   return <View style={{ gap: 8 }}>
-    <View style={group.card}><Line onPress={() => setOpen(!open)} end={<Text style={st.muted}>{job.state}</Text>}><Text style={st.lineText}>{job.name}</Text></Line></View>
+    <Card><Line onPress={() => setOpen(!open)} end={<Text style={st.muted}>{job.state}</Text>}><Text style={st.lineText}>{job.name}</Text></Line></Card>
     {open ? <>
       {job.steps.map((step) => <Text key={step.number} style={st.muted}>{step.name} · {step.state}</Text>)}
       <ErrorLine error={error} xs />

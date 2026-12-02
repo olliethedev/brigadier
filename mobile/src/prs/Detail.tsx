@@ -9,7 +9,7 @@ import { signed } from "../act/act";
 import { forMac } from "../compose/state";
 import { macNow } from "../link";
 import { Select, Segmented } from "../kit";
-import { group } from "../sheets/group";
+import { Card, group } from "../sheets/group";
 import { st } from "../sheets/Sheet";
 import { Markdown } from "../thread/Markdown";
 import { ErrorLine } from "../thread/rows/parts";
@@ -147,13 +147,13 @@ function Reviewers({ id, target, pr, act, busy }: { id: string; target: string; 
   }, [id, target, login]);
   return <View style={{ gap: 8 }}>
     <Text style={group.heading}>Reviewers</Text>
-    {pr.reviewers.map((r) => <View key={r.login} style={[group.card, { paddingHorizontal: 12, paddingVertical: 8 }]}>
+    {pr.reviewers.map((r) => <Card key={r.login}><View style={{ paddingHorizontal: 12, paddingVertical: 8 }}>
       <Text style={st.muted}>{r.login} · {r.state}</Text>
       {pr.canEdit ? <View style={{ flexDirection: "row", gap: 16 }}>
         <Action title="Re-request" disabled={busy} onPress={() => void act("reviewers", "rerequest", r.login)} />
         <Action title="Remove" disabled={busy} onPress={() => void act("reviewers", "remove", r.login)} />
       </View> : null}
-    </View>)}
+    </View></Card>)}
     {pr.canEdit ? <><Field label="Reviewer login or team" value={login} onChange={setLogin} disabled={busy} />{users.filter((user) => user.login !== pr.openedBy && !pr.reviewers.some((r) => r.login === user.login)).slice(0, 10).map((user) => <Action key={user.login} title={`Request ${user.login}${user.name ? ` · ${user.name}` : ""}`} disabled={busy} onPress={() => void act("reviewers", "add", user.login).then((ok) => ok && setLogin(""))} />)}<Action title="Request review" disabled={busy || !login.trim()} onPress={() => void act("reviewers", "add", login.trim()).then((ok) => ok && setLogin(""))} /></> : null}
   </View>;
 }

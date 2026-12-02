@@ -18,7 +18,7 @@ import { keepImage, ThreadImage } from "../thread/Image";
 import { Markdown } from "../thread/Markdown";
 import { AnswerRefs } from "../thread/Refs";
 import { color, fontWeight, opacity, radius, space, text, touch } from "../theme";
-import { group, icon } from "./group";
+import { Card, group, icon } from "./group";
 import { Line, MenuItem, MenuSheet, Sheet, st as sheet } from "./Sheet";
 
 /** Waits this long after typing before the search is asked, as the desktop's. */
@@ -102,7 +102,7 @@ function NoteList({ id, onOpen }: { id: string; onOpen: (note: string) => void }
         </Pressable>
       </View>
       {notes && !notes.length ? <Text style={group.empty}>{query ? NOTE_WORDS.noMatch : NOTE_WORDS.none}</Text> : null}
-      {notes?.length ? <View style={group.card}>{notes.map((row) => {
+      {notes?.length ? <Card>{notes.map((row) => {
         const { emoji } = splitHead(row.head);
         return (
           <Line
@@ -125,7 +125,7 @@ function NoteList({ id, onOpen }: { id: string; onOpen: (note: string) => void }
             {row.match ? <Text style={group.detail} numberOfLines={1}>{row.match}</Text> : null}
           </Line>
         );
-      })}</View> : null}
+      })}</Card> : null}
       {menu ? (
         // A pick acts once the menu has gone: iOS shows one at a time.
         <MenuSheet visible={next === null} onClose={() => setMenu(null)} onDismiss={() => (next?.(), setMenu(null))}>

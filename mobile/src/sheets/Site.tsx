@@ -2,7 +2,7 @@
 // New tab lists them, and its browser tabs on the computer (the user's and its agents'), each opening in the phone's
 // browser page (src/browser/Browser.tsx). No Face ID: the computer's Site preview switch decides [D19, D20, D40].
 import { useEffect, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text } from "react-native";
 import { browserAddress } from "../../../app/ui/src/browser/address";
 import { Globe } from "../../../app/ui/src/icons";
 import Site from "../../modules/site";
@@ -11,7 +11,7 @@ import { Input } from "../kit";
 import { refusal } from "../powers/powers";
 import { color } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
-import { chevron, group, icon } from "./group";
+import { chevron, Card, group, icon } from "./group";
 import { Line, Sheet } from "./Sheet";
 
 /** The session's Local servers and browser tabs, and an address to open; picking one opens it. */
@@ -47,25 +47,25 @@ export function Sites({ id, onClose, onPick }: { id: string; onClose: () => void
       {supported && !servers && !error && <Text style={group.empty}>Looking for its sites…</Text>}
       {servers && shown.length === 0 && <Text style={group.empty}>No site is running in this session now. Ask the agent to start its dev server.</Text>}
       {shown.length > 0 && (
-        <View style={group.card}>
+        <Card>
           {shown.map((url) => (
             <Line key={url} icon={icon(Globe)} end={chevron} onPress={() => onPick(url)} label={`Open ${url}`}>
               <Text style={styles.server} numberOfLines={1}>{url.replace(/^http:\/\//, "")}</Text>
             </Line>
           ))}
-        </View>
+        </Card>
       )}
       {tabs.length > 0 && (
         <>
           <Text style={group.heading}>Browser tabs</Text>
-          <View style={group.card}>
+          <Card>
             {tabs.map((tab) => (
               <Line key={tab.id} icon={icon(Globe)} end={chevron} onPress={() => onPick(tab.url)} label={`Open ${tab.url}`}>
                 <Text style={styles.server} numberOfLines={1}>{tab.url.replace(/^https?:\/\//, "")}</Text>
                 {tab.driver ? <Text style={group.detail}>Agent</Text> : null}
               </Line>
             ))}
-          </View>
+          </Card>
         </>
       )}
       <ErrorLine error={error} />

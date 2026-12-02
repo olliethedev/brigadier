@@ -6,7 +6,7 @@ import type { PrFiles as Files } from "../../../app/shared/pull-requests";
 import { failure } from "../../../app/shared/session/run";
 import { signed } from "../act/act";
 import { forMac } from "../compose/state";
-import { group } from "../sheets/group";
+import { Card, group } from "../sheets/group";
 import { Line, st } from "../sheets/Sheet";
 import { CodeBlock } from "../thread/Code";
 import { ErrorLine } from "../thread/rows/parts";
@@ -55,7 +55,7 @@ export function PrFiles({ id, target, head, tick = 0, onChanged, toAgent = false
       <HostedDiff key={`${target}:${files?.head}:${file.path}`} id={id} target={target} file={file} onChanged={onChanged} toAgent={toAgent} />
     </> : <>
       <Field label="Find a file" value={filter} onChange={setFilter} />
-      <View style={group.card}>{files?.files.filter((f) => f.path.toLowerCase().includes(filter.toLowerCase())).map((f) => <Line key={f.path} onPress={() => setFile(f)} end={<Text style={st.muted}>{f.viewed === "viewed" ? "Viewed · " : ""}+{f.insertions} −{f.deletions}</Text>}><Text style={st.lineText}>{f.path}</Text></Line>)}</View>
+      <Card>{files?.files.filter((f) => f.path.toLowerCase().includes(filter.toLowerCase())).map((f) => <Line key={f.path} onPress={() => setFile(f)} end={<Text style={st.muted}>{f.viewed === "viewed" ? "Viewed · " : ""}+{f.insertions} −{f.deletions}</Text>}><Text style={st.lineText}>{f.path}</Text></Line>)}</Card>
       {files?.files.length === 0 ? <Text style={group.empty}>No changed files.</Text> : null}
       {files && files.total > files.files.length ? <Text style={st.muted}>The host returned {files.files.length} of {files.total} changed files.</Text> : null}
     </>}

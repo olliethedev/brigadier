@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { Text } from "react-native";
 import type { Frame } from "../../../app/shared/client";
 import { DialogButton } from "../Button";
+import { Card } from "../kit";
 import { Sheet } from "../sheets/Sheet";
 import { ErrorLine, s } from "../thread/rows/parts";
 import { color } from "../theme";
@@ -67,9 +68,9 @@ export function Confirm({ title, body, confirm = "Confirm", destructive, shown, 
       }
     >
       {repeats ? null : (
-        <View style={{ borderRadius: 26, backgroundColor: color.popover, paddingHorizontal: 16, paddingVertical: 14 }}>
+        <Card style={{ paddingHorizontal: 16, paddingVertical: 14 }}>
           <Text selectable style={code ? s.code : { fontSize: 17, color: color.foreground }}>{shown}</Text>
-        </View>
+        </Card>
       )}
       <ErrorLine error={error} xs />
     </Sheet>

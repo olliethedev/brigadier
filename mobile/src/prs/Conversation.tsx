@@ -4,7 +4,7 @@ import { Alert, Text, View } from "react-native";
 import type { PrComment, PrReaction, PullRequest } from "../../../app/shared/pull-requests";
 import { Select } from "../kit";
 import { Markdown } from "../thread/Markdown";
-import { group } from "../sheets/group";
+import { Card } from "../sheets/group";
 import { st } from "../sheets/Sheet";
 import { Action, type Act, Writer } from "./parts";
 
@@ -37,7 +37,7 @@ function Comment({ comment: c, pr, busy, act }: { comment: PrComment; pr: PullRe
   const remove = () => Alert.alert("Delete comment?", "This comment will be permanently deleted from the host.", [
     { text: "Cancel", style: "cancel" }, { text: "Delete", style: "destructive", onPress: () => void act("comment-delete", c.node!) },
   ]);
-  return <View style={[group.card, { padding: 12, gap: 8 }]}>
+  return <Card><View style={{ padding: 12, gap: 8 }}>
     <Text style={st.heading}>{c.author}{c.bot ? " · Bot" : ""}{c.pending ? " · Pending review" : ""}</Text>
     {c.path ? <Text style={st.note}>{c.path}{c.line ? `:${c.line}` : ""}{c.resolved ? " · Resolved" : ""}</Text> : null}
     {editing ? <Writer label="Save comment" initial={c.body} busy={busy} onCancel={() => setEditing(false)} onSend={async (text) => {
@@ -59,5 +59,5 @@ function Comment({ comment: c, pr, busy, act }: { comment: PrComment; pr: PullRe
       return ok;
     }} /> : null}
     {c.node && !c.pending ? <Reactions subject={c.node} reactions={c.reactions} act={act} busy={busy} /> : null}
-  </View>;
+  </View></Card>;
 }

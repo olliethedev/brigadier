@@ -7,6 +7,7 @@ import { current, nearly, pausedLine, REACH_WORDS, used } from "../../../app/sha
 import { CONNECTION_WORDS, sentAt } from "../../../app/shared/words";
 import type { Mac } from "../../modules/link";
 import { macNow, way, ways } from "../link";
+import { Card } from "../kit";
 import { problems } from "../Notice";
 import type { Problem } from "../pair/pair";
 import { color } from "../theme";
@@ -47,7 +48,7 @@ export function RelayUse({ macs, status }: { macs: Mac[]; status: Record<string,
   return (
     <View style={st.section}>
       <Text accessibilityRole="header" style={st.sectionTitle}>{REACH_WORDS.relayUse}</Text>
-      <View style={st.card}>
+      <Card>
         <View style={[st.row, st.info]}>
           <Text style={[st.rowLine, st.grow, (usage.paused !== null || nearly(usage)) && st.warning]}>{usage.paused !== null ? pausedLine(usage.paused === "budget" ? 0 : usage.until, on.name) : used(usage)}</Text>
           {usage.ceiling > 0 && (
@@ -56,7 +57,7 @@ export function RelayUse({ macs, status }: { macs: Mac[]; status: Record<string,
             </View>
           )}
         </View>
-      </View>
+      </Card>
     </View>
   );
 }
@@ -66,7 +67,6 @@ const st = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.background },
   column: { paddingHorizontal: 16, paddingBottom: 48, gap: 20 },
   title: { fontSize: 34, fontWeight: "700", color: color.foreground, paddingTop: 12, paddingHorizontal: 4 },
-  card: { borderRadius: 12, backgroundColor: color.composer, overflow: "hidden" },
   hair: { marginLeft: 60, height: StyleSheet.hairlineWidth, backgroundColor: color.divider },
   // The row's laptop in a 32 slot, its state's dot on its corner.
   icon: { width: 32, alignItems: "center", justifyContent: "center" },

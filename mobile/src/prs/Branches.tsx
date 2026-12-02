@@ -9,7 +9,7 @@ import { signed } from "../act/act";
 import { forMac } from "../compose/state";
 import { color } from "../theme";
 import { Select } from "../kit";
-import { group, icon } from "../sheets/group";
+import { Card, icon } from "../sheets/group";
 import { Line, st } from "../sheets/Sheet";
 import { ErrorLine } from "../thread/rows/parts";
 import { Action, Field } from "./parts";
@@ -49,18 +49,18 @@ export function Branches({ id, onChanged, onCompare }: { id: string; onChanged: 
   };
   const off = busy || working || !truth || truth.missing;
   return <View style={{ gap: 12 }}>
-    <View style={group.card}><Line icon={icon(BranchIcon)} onPress={() => setOpen(!open)} end={busy ? <ActivityIndicator color={color.mutedForeground} /> : <Text style={st.link}>{open ? "Done" : "Branches"}</Text>}><Text style={st.lineText}>{truth?.branch ?? (truth?.missing ? "Checkout missing" : "Branch")}</Text></Line></View>
-    {truth?.mismatch ? <View style={[group.card, { paddingHorizontal: 12, paddingVertical: 8 }]}>
+    <Card><Line icon={icon(BranchIcon)} onPress={() => setOpen(!open)} end={busy ? <ActivityIndicator color={color.mutedForeground} /> : <Text style={st.link}>{open ? "Done" : "Branches"}</Text>}><Text style={st.lineText}>{truth?.branch ?? (truth?.missing ? "Checkout missing" : "Branch")}</Text></Line></Card>
+    {truth?.mismatch ? <Card><View style={{ paddingHorizontal: 12, paddingVertical: 8 }}>
       <Text style={st.muted}>On {truth.branch ?? "a detached head"}, recorded as {truth.recordedBranch}</Text>
       <Action title="Use this branch" disabled={busy} onPress={() => void move("use-branch")} />
       <Action title="Switch back" disabled={busy || !truth.recordedExists} onPress={() => void move("switch-back")} />
-    </View> : null}
+    </View></Card> : null}
     {truth?.missing ? <Action title="Restore checkout" disabled={busy || !truth.restorable} onPress={() => void move("restore-checkout")} /> : null}
     {open ? <>
       {working ? <Text style={st.muted}>Branches can't switch while the agent is working.</Text> : null}
       <Field label="Find a branch" value={filter} onChange={setFilter} />
       {!branches && !error ? <ActivityIndicator color={color.mutedForeground} /> : null}
-      <View style={group.card}>{branches?.filter((b) => b.name.toLowerCase().includes(filter.toLowerCase())).map((b) => <Line key={`${b.remote}:${b.name}`} icon={icon(BranchIcon)} onPress={off || b.name === truth?.branch ? undefined : () => void move("switch", b.name, ...(b.remote ? ["--remote"] : []))} end={<Text style={st.muted}>{b.name === truth?.branch ? "Current" : b.remote ? "Remote" : ""}</Text>}><Text style={st.lineText}>{b.name}</Text></Line>)}</View>
+      <Card>{branches?.filter((b) => b.name.toLowerCase().includes(filter.toLowerCase())).map((b) => <Line key={`${b.remote}:${b.name}`} icon={icon(BranchIcon)} onPress={off || b.name === truth?.branch ? undefined : () => void move("switch", b.name, ...(b.remote ? ["--remote"] : []))} end={<Text style={st.muted}>{b.name === truth?.branch ? "Current" : b.remote ? "Remote" : ""}</Text>}><Text style={st.lineText}>{b.name}</Text></Line>)}</Card>
       <Field label="New branch name" value={name} onChange={setName} disabled={off} />
       <Select label="Create from" value={from} options={[{ value: "", label: "Current branch" }, ...(branches ?? []).map((b) => ({ value: b.name, label: b.name }))]} onChange={setFrom} disabled={off} />
       <Action title="Create branch" disabled={off || !name.trim()} onPress={() => void move("create", name.trim(), ...(from ? ["--from", from] : []))} />

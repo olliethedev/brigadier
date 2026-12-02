@@ -22,7 +22,7 @@ import { lists } from "../mac/mac";
 import { refusal } from "../powers/powers";
 import { color, opacity, radius, space, spacing, text } from "../theme";
 import { FileBody } from "./Changes";
-import { chevron, group, icon } from "./group";
+import { chevron, Card, group, icon } from "./group";
 import { Line, MenuItem, MenuSheet, Sheet, st as sheet } from "./Sheet";
 
 /** Waits this long after typing before the search is asked, as Notes' does. */
@@ -109,25 +109,25 @@ function ProjectFiles({ id, at, onAt, onOpen, onMac }: { id: string; at: string;
     <>
       <Input label="Filter files" placeholder={FILES_WORDS.filter} icon={<MagnifyingGlassSmSearch width={17} height={17} color={color.mutedForeground} />} value={query} onChange={setQuery} autoCapitalize="none" autoCorrect={false} />
       {found ? (
-        found.length === 0 ? <Text style={group.empty}>{FILES_WORDS.noMatch}</Text> : <View style={group.card}>{found.map((path) => <FileRow key={path} path={path} detail={dirName(path)} onPress={() => onOpen(path)} />)}</View>
+        found.length === 0 ? <Text style={group.empty}>{FILES_WORDS.noMatch}</Text> : <Card>{found.map((path) => <FileRow key={path} path={path} detail={dirName(path)} onPress={() => onOpen(path)} />)}</Card>
       ) : !folder || !list ? null : (
         <>
           {at ? (
             <Back title={dirName(at) || "All files"} onPress={() => onAt(dirName(at))} />
           ) : (
-            <View style={group.card}>
+            <Card>
               <Line icon={icon(Desktop)} end={chevron} onPress={onMac} label="This computer">
                 <Text style={sheet.lineText}>This computer</Text>
               </Line>
-            </View>
+            </Card>
           )}
           {names.length + folder.files.length === 0 ? (
             <Text style={group.empty}>{FILES_WORDS.none}</Text>
           ) : (
-            <View style={group.card}>
+            <Card>
               {names.sort((a, b) => a.localeCompare(b)).map((name) => <FolderRow key={name} name={name} onPress={() => onAt(under(name))} />)}
               {[...folder.files].sort((a, b) => baseName(a).localeCompare(baseName(b))).map((path) => <FileRow key={path} path={path} onPress={() => onOpen(path)} />)}
-            </View>
+            </Card>
           )}
           {list.truncated ? <Text style={sheet.note}>{FILES_WORDS.truncated(list.files.length)}</Text> : null}
         </>
@@ -214,7 +214,7 @@ function MacFiles({ id, path, onPath, onBack, onDone }: { id: string; path: stri
       <Text selectable style={group.heading}>{read.path}</Text>
       {error ? <Text accessibilityRole="alert" style={sheet.error}>{error}</Text> : null}
       {read.entries.length === 0 ? <Text style={group.empty}>{FILES_WORDS.none}</Text> : null}
-      {read.entries.length > 0 ? <View style={group.card}>{read.entries.map((entry) =>
+      {read.entries.length > 0 ? <Card>{read.entries.map((entry) =>
         entry.folder ? (
           <Line
             key={entry.path}
@@ -232,7 +232,7 @@ function MacFiles({ id, path, onPath, onBack, onDone }: { id: string; path: stri
         ) : (
           <FileRow key={entry.path} path={entry.path} onPress={() => (setNext(null), setMenu(entry))} />
         ),
-      )}</View> : null}
+      )}</Card> : null}
       {read.truncated ? <Text style={sheet.note}>Only the first {read.entries.length.toLocaleString()} are listed.</Text> : null}
       {menu ? (
         // A pick acts once the menu has gone: iOS shows one at a time.

@@ -5,7 +5,7 @@ import { ActivityIndicator, Text, View } from "react-native";
 import { CheckCircle, ChevronDown, ChevronRight, Dot, X } from "../../../app/ui/src/icons";
 import { lists } from "../mac/mac";
 import { color, fontWeight, space, touch } from "../theme";
-import { group } from "./group";
+import { Card } from "./group";
 import { Line, Sheet, st } from "./Sheet";
 import { PLAN_DONE, PLAN_TITLE, PLAN_ENDED as ENDED, PLAN_FINISHED as FINISHED, planCount, planEnded, planSaid } from "../../../app/shared/rows";
 
@@ -41,7 +41,7 @@ export function Plan({ id, onClose }: { id: string; onClose: () => void }) {
   return (
     <Sheet title={over ? PLAN_DONE : PLAN_TITLE} description={plan.length === 0 ? "The agent hasn't made a plan in this session." : planCount(done, total, left.length, over)} onClose={onClose}>
       {plan.length > 0 && (
-        <View style={group.card}>
+        <Card>
           {ended.length > 0 && !over && (
             <Line icon={<CheckCircle width={20} height={20} color={color.mutedForeground} />} end={earlier ? <ChevronDown width={13} height={13} color={color.mutedForeground} /> : <ChevronRight width={13} height={13} color={color.mutedForeground} />} onPress={() => setEarlier(!earlier)}>
               <Text style={[st.lineText, { color: color.mutedForeground }]}>{planEnded(done, ended.length)}</Text>
@@ -54,7 +54,7 @@ export function Plan({ id, onClose }: { id: string; onClose: () => void }) {
             </Line>
           )}
           {left.map((step, at) => <StepRow key={at} step={step} />)}
-        </View>
+        </Card>
       )}
     </Sheet>
   );
