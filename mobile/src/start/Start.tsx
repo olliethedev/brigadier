@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
-import { ActionSheetIOS, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { ActionSheetIOS, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { KeyboardStickyView, useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Reanimated, { useAnimatedStyle } from "react-native-reanimated";
@@ -283,14 +283,17 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   const model = choice && found(choice);
   return (
     <View style={{ flex: 1, backgroundColor: color.background }}>
-      {/* The desktop's home/view.tsx: the hero ends a little above the middle, the composer sits at the bottom; each takes half. */}
+      {/* The composer at the bottom as the session's, the hero centred in the space above [D121]. */}
       {/* On the keyboard's own track as the session's [D48 D64]: the composer rides it, the hero half as far, staying centred above. */}
-      <Reanimated.View style={[st.hero, rise]}>
-        <BrigadierMark className="size-16 text-foreground opacity-60" />
-        <Text style={st.heroText}>{name ? `${HOME_WORDS.buildIn} ${name}?` : HOME_WORDS.build}</Text>
-      </Reanimated.View>
-      <KeyboardStickyView offset={{ opened: lift }} style={st.half}>
-      <SafeAreaView edges={{ bottom: "maximum" }} style={[cs.column, { flex: 1 }]}>
+      {/* A tap on the space above puts the keyboard away, as the Claude app's. */}
+      <Pressable style={{ flex: 1 }} onPress={Keyboard.dismiss} accessible={false}>
+        <Reanimated.View style={[st.hero, rise]}>
+          <BrigadierMark className="size-16 text-foreground opacity-60" />
+          <Text style={st.heroText}>{name ? `${HOME_WORDS.buildIn} ${name}?` : HOME_WORDS.build}</Text>
+        </Reanimated.View>
+      </Pressable>
+      <KeyboardStickyView offset={{ opened: lift }}>
+      <SafeAreaView edges={{ bottom: "maximum" }} style={cs.column}>
         {landed && (
           <View style={cs.going}>
             <Text style={cs.goingText} numberOfLines={2}>{landed.title}</Text>
@@ -389,12 +392,10 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   );
 }
 
-const half = { flexGrow: 1, flexBasis: 0, justifyContent: "flex-end" } as const;
 const st = StyleSheet.create({
-  // The hero: items-center justify-end gap-6 px-4 pb-11; its words text-hero, normal, tracking-hero.
-  hero: { ...half, alignItems: "center", gap: space(6), paddingHorizontal: space(4), paddingBottom: space(11) },
+  // The hero: items-center gap-6 px-4; its words text-hero, normal, tracking-hero.
+  hero: { flex: 1, justifyContent: "center", alignItems: "center", gap: space(6), paddingHorizontal: space(4) },
   heroText: { ...text.hero, fontWeight: fontWeight.normal, letterSpacing: tracking.hero * text.hero.fontSize, color: color.foreground, textAlign: "center" },
-  half,
   // UtilityBar: px-1 py-1.25, its pills gap-2.
   bar: { flexDirection: "row", alignItems: "center", gap: space(2), paddingHorizontal: space(1), paddingVertical: space(1.25) },
   // A rail pill's bright words (RAIL_PILL), and the model pill's as compose/Model.tsx draws them.
