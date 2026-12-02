@@ -25,6 +25,9 @@ import { actionsOf, archived as justArchived, archiveRows, askDelete, deleting, 
 import { Glass } from "../Glass";
 import { barIcon, DeskLabel } from "../desk";
 import { Connecting, Loader } from "../Loader";
+import { DialogButton } from "../Button";
+import type { Mac } from "../../modules/link";
+import { type Status, useStanding } from "../macs/Macs";
 import { setView, view } from "./view";
 import { Fold, ProjectRow, SessionRow, st } from "./rows";
 
@@ -52,12 +55,24 @@ export const settingsAsk = store<{ at?: SettingsAt } | null>(null);
  * till Rust's row has it. A search, as the desktop's ⌘K, lists those whose title has the words, then
  * those whose messages do, Rust's best message under each (`search`).
  */
-export function Sessions({ heading, onOpen, onFork, onNew, onChat }: { heading: string; onOpen: (row: Listed) => void; onFork: (row: Listed) => void; onNew: (project: ListedProject) => void; onChat: () => void }) {
+export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onConnect }: { heading: string; onOpen: (row: Listed) => void; onFork: (row: Listed) => void; onNew: (project: ListedProject) => void; onChat: () => void; paired?: { macs: Mac[]; status: Record<string, Status> }; onConnect?: (mac: Mac) => void }) {
   // All the connected computers' sessions, or one computer's [phone-polish D24, D25].
   const notesOpen = useSyncExternalStore(notesAsk.subscribe, notesAsk.get);
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
   const setPc = showing.set;
   const { rows: rust, projects, ready, pcs } = useSessions(pc);
+  // Nothing shown is live and no sign-in to it runs (nor its first rows on their way): how its computer stands, as the
+  // drawer says, with Try again.
+  const line = useStanding();
+  const coming = (s: unknown) => s === "connecting" || s === "connected";
+  const connecting = !paired || (pc !== "all" ? coming(paired.status[pc]) : Object.values(paired.status).some(coming));
+  const down = connecting ? undefined : (paired.macs.find((mac) => mac.pk === (pc !== "all" ? pc : macNow())) ?? paired.macs[0]);
+  const standing = down ? (
+    <View style={[st.offline, { gap: space(1) }]}>
+      <Text style={st.empty}>{line(paired!.status[down.pk] ?? "cancelled", down)}</Text>
+      {onConnect ? <DialogButton title="Try again" variant="soft" onPress={() => onConnect(down)} /> : null}
+    </View>
+  ) : null;
   const tall = useWindowDimensions().height;
   // A computer whose stream ended leaves the drawer: the list shows all again.
   useEffect(() => void (pc !== "all" && !pcs.some((each) => each.pk === pc) && setPc("all")), [pc, pcs]);
@@ -252,7 +267,7 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat }: { heading: 
         <>
           <Text accessibilityRole="header" style={st.heading} numberOfLines={1}>{heading}</Text>
           {/* Rows of a lost stream stay but are inert: say why, under the title. */}
-          {!ready && rows.length ? <View style={st.offline}><Connecting words={CONNECTION_WORDS.connecting} /></View> : null}
+          {!ready && rows.length ? (standing ?? <View style={st.offline}><Connecting words={CONNECTION_WORDS.connecting} /></View>) : null}
         </>
       }
       renderItem={({ item }) =>
@@ -277,7 +292,7 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat }: { heading: 
         )
       }
       // Nothing to show yet: the loader fills where the rows will come, as the launch screen left it.
-      ListEmptyComponent={needle ? <Text style={st.empty}>{`No sessions match “${needle}”`}</Text> : <View style={{ height: tall * 0.6 }}><Loader words={CONNECTION_WORDS.connecting} /></View>}
+      ListEmptyComponent={needle ? <Text style={st.empty}>{`No sessions match “${needle}”`}</Text> : (standing ?? <View style={{ height: tall * 0.6 }}><Loader words={CONNECTION_WORDS.connecting} /></View>)}
       // Room for the floating New chat.
       ListFooterComponent={<View style={{ height: 96 }} />}
     />
