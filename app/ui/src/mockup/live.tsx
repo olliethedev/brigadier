@@ -113,13 +113,17 @@ function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; ta
     setProbe(url, id);
     return () => setProbe(url, null);
   }, [id, url, page?.ready, active]);
+  // Hidden till its first load is done: a page loading paints white, a flash on the dark canvas. Later loads (Try's
+  // links, a fix) show where they are.
+  const [loaded, setLoaded] = useState(false);
+  if (!loaded && page?.ready && !page.loading) setLoaded(true);
   useEffect(() => {
     const element = box.current;
     if (!page?.ready || !element || !active) return;
     let placed = "";
     const place = () => {
       const rect = boundsOf(element);
-      const bounds = !element.closest("[inert]") && rect.width > 0 && rect.height > 0 ? rect : null;
+      const bounds = loaded && !element.closest("[inert]") && rect.width > 0 && rect.height > 0 ? rect : null;
       // The page is placed whole on the canvas, and shows only where the stage does.
       const stage = element.closest("[data-slot=mockup-stage]");
       const shown = bounds && stage ? clip(bounds, boundsOf(stage as HTMLElement)) : bounds;
@@ -135,7 +139,7 @@ function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; ta
       placePage(id, null);
       showPage(id, null);
     };
-  }, [id, page?.ready, active]);
+  }, [id, page?.ready, loaded, active]);
   return <div ref={box} className="size-full" />;
 }
 

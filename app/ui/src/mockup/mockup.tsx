@@ -336,27 +336,35 @@ export function MockupView({
               {view.kind === "gallery" ? (
                 <Gallery rounds={rounds} rules={rules} annotate={mode === "annotate"} onOpen={(round, letter) => show({ kind: "one", round, letter })} />
               ) : (
-                shown && (
-                  <VariantColumn
-                    // A new page or round starts the frame afresh, its screenshot fallback off.
-                    key={`${openRound}:${shown.letter}:${shown.url ?? shown.shot ?? ""}`}
-                    variant={shown}
-                    label={shown.name ? `${shown.letter} · ${shown.name}` : shown.letter}
-                    drawing={shown.state === "drawing"}
-                    stopped={isStopped}
-                    fixing={drawingNow(mockup, mockup.rounds[openRound])}
-                    load={loads[shown.letter]}
-                    zoom={zoom}
-                    page={(key, url, zoom) => page(key, url, zoom, real ? 0 : openRound + 1)}
-                    notes={rules.pins(openRound)}
-                    pointing={mode === "annotate" && takesOpen}
-                    cover={mode !== "try"}
-                    onNotes={takesOpen ? changePins : undefined}
-                    onAsk={rules.asks(openRound) && rules.onAsk ? () => rules.onAsk?.(openRound, shown.letter) : undefined}
-                    onAgain={rules.asks(openRound) ? () => actions.again(shown.letter, openRound + 1) : undefined}
-                    onRetry={() => actions.retry(shown.letter, openRound + 1)}
-                  />
-                )
+                shown &&
+                // The round's other live pages stay loaded, hidden, so switching variants shows one already drawn, with no blank between.
+                (rounds[openRound]?.variants ?? []).map((v) => {
+                  const one = v.letter === shown.letter ? shown : !ended && !v.dismissed && v.url && drawn(v) ? v : null;
+                  if (!one) return null;
+                  const isOpen = one === shown;
+                  return (
+                    <div key={`${openRound}:${one.letter}:${one.url ?? one.shot ?? ""}`} className={cx("min-w-0 flex-1", isOpen ? "flex" : "hidden")}>
+                      <VariantColumn
+                        // A new page or round starts the frame afresh, its screenshot fallback off.
+                        variant={one}
+                        label={one.name ? `${one.letter} · ${one.name}` : one.letter}
+                        drawing={one.state === "drawing"}
+                        stopped={isStopped}
+                        fixing={drawingNow(mockup, mockup.rounds[openRound])}
+                        load={loads[one.letter]}
+                        zoom={zoom}
+                        page={(key, url, zoom) => page(key, url, zoom, isOpen && real ? 0 : openRound + 1)}
+                        notes={rules.pins(openRound)}
+                        pointing={isOpen && mode === "annotate" && takesOpen}
+                        cover={mode !== "try"}
+                        onNotes={isOpen && takesOpen ? changePins : undefined}
+                        onAsk={rules.asks(openRound) && rules.onAsk ? () => rules.onAsk?.(openRound, one.letter) : undefined}
+                        onAgain={rules.asks(openRound) ? () => actions.again(one.letter, openRound + 1) : undefined}
+                        onRetry={() => actions.retry(one.letter, openRound + 1)}
+                      />
+                    </div>
+                  );
+                })
               )}
             </div>
           </div>
