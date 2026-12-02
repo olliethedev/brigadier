@@ -23,12 +23,12 @@ pub(super) fn secs(args: &[&str]) -> u64 {
 /// archive it cut short goes on rather than failing on its index lock [D32]. A git alive that
 /// started before the lock in this worktree, by `-C` (ours, see `command`) or its folder (the
 /// user's, another agent's), may hold it; with none, the lock is a killed one's, and goes. One
-/// held past `ADD_SECS` is left to fail the checkpoint.
-pub fn index_settled(dir: &Path) {
+/// held past `ADD_SECS` fails the archive, said plainly for its toast [D33].
+pub fn index_settled(dir: &Path) -> io::Result<()> {
     let Some((lock, path)) = (super::read(dir).ok().flatten())
         .and_then(|o| Some((Path::new(&o.admin?).join("index.lock"), o.path?)))
     else {
-        return;
+        return Ok(());
     };
     // As `procs::cwd` resolves a process's folder.
     let path = brigadier_frames::canonical(&path).unwrap_or(path.into());
@@ -50,18 +50,23 @@ pub fn index_settled(dir: &Path) {
         git && procs::age_us(p.start_us) + 1_000_000 >= age.as_micros() as u64
             && procs::args(p.pid).is_some_and(|(argv, _)| inside(p.pid, argv))
     };
-    for _ in 0..ADD_SECS {
+    // One check more than seconds waited: a git that ended in the last one lets its lock go.
+    for _ in 0..=ADD_SECS {
         let Some(age) = (fs::metadata(&lock).and_then(|m| m.modified()).ok())
             .and_then(|m| SystemTime::now().duration_since(m).ok())
         else {
-            return;
+            return Ok(());
         };
         if !procs::all().iter().any(|p| holds(p, age)) {
             let _ = fs::remove_file(&lock);
-            return;
+            return Ok(());
         }
         thread::sleep(Duration::from_secs(1));
     }
+    err(format!(
+        "it waited {} minutes for a git command still running in its folder; try again when that finishes.",
+        ADD_SECS / 60
+    ))
 }
 
 /// Commits what changed in `path`, `owned`'s worktree; on another branch or none, nothing, and why

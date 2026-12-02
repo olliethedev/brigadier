@@ -1,12 +1,14 @@
 //! The daemon's start: an archive, restore or delete cut short finishes or rolls back.
 
 use super::{
-    ARCHIVED, Guard, INTENT, clear, delete, finish_archive, holder, intent, shared_claim, sharers,
-    stopped,
+    ARCHIVED, FAILED, Guard, INTENT, clear, delete, finish_archive, holder, intent, shared_claim,
+    sharers, stopped,
 };
-use crate::{Spec, data_of, ids, session_dir, worktrees};
-use std::io;
+use crate::{Spec, data_of, ids, session_dir, worktrees, write_atomic};
+use brigadier_frames::log::now_ms;
+use serde_json::{Value, json};
 use std::path::Path;
+use std::{fs, io};
 
 /// Rolls back a restore cut short: its worktree is freed again, unless another session still
 /// works there unarchived [D1080]; a claim another session works in stays, as archive left it.
@@ -79,7 +81,9 @@ pub fn cut(data: &Path, since: u64, stop: impl Fn(&str) -> io::Result<()>) -> bo
         {
             // Read again: one at work now, which held the lock, has finished since.
             let done = match op().as_deref() {
-                Some("archive") => stopped(&spec, || stop(&id)),
+                Some("archive") => {
+                    stopped(&spec, || stop(&id)).inspect_err(|e| failed(&dir, e, since))
+                }
                 Some("restore") => undo_restore(&spec).and_then(|()| clear(&dir, INTENT)),
                 _ => continue,
             };
@@ -90,4 +94,21 @@ pub fn cut(data: &Path, since: u64, stop: impl Fn(&str) -> io::Result<()>) -> bo
         }
     }
     left
+}
+
+/// What an archive cut short couldn't do, written for its toast as the daemon's own pass does [D32];
+/// the same error again in this start's tries (since `since`) keeps the first one's time, so it shows once.
+fn failed(dir: &Path, e: &io::Error, since: u64) {
+    let error = e.to_string();
+    let had = fs::read(dir.join(FAILED)).ok();
+    if had
+        .and_then(|t| serde_json::from_slice::<Value>(&t).ok())
+        .is_some_and(|h| h["error"] == error && h["at"].as_u64().is_some_and(|at| at >= since))
+    {
+        return;
+    }
+    let told = json!({"error": error, "at": now_ms()}).to_string();
+    if let Err(e) = write_atomic(&dir.join(FAILED), told.as_bytes()) {
+        eprintln!("brigadierd: archive of {}: {e}", dir.display());
+    }
 }

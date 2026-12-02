@@ -211,12 +211,12 @@ fn finish_archive(spec: &Spec) -> io::Result<()> {
     };
     // Git a daemon killed mid-checkpoint left at work there ends first [D32].
     let settled = || {
-        (holder.iter().chain(claims.iter().map(|(_, rec)| rec)))
-            .for_each(|rec| worktrees::checkpoint::index_settled(rec))
+        let mine = claims.iter().map(|(_, rec)| rec).filter(|rec| ours(rec));
+        (holder.iter().chain(mine)).try_for_each(|rec| worktrees::checkpoint::index_settled(rec))
     };
     // A process the session didn't start keeps running where the folder was: the user confirmed it [D47].
     let freed = crate::background::end_left(dir)
-        .map(|()| settled())
+        .and_then(|()| settled())
         .and_then(|()| kept())
         .and_then(|()| holder.as_deref().map_or(Ok(()), worktrees::free_anyway))
         .and_then(|()| {
@@ -280,8 +280,8 @@ pub fn restore(data: &Path, spec: &Spec) -> io::Result<()> {
     let (others, _held) = sharers(spec)?;
     let holder = holder(spec, &others);
     let was = worktrees::present(&holder);
-    // An archive cut short may have left a killed git's lock in the folder [D32].
-    worktrees::checkpoint::index_settled(&holder);
+    // An archive cut short may have left a killed git's lock in the folder [D32]; one still held stays.
+    let _ = worktrees::checkpoint::index_settled(&holder);
     let project = spec
         .project
         .as_deref()
