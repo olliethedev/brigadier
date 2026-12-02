@@ -10,7 +10,13 @@ import { files, named } from "../words";
 export type RewindPreview = { paths: string[]; hand: string[]; leftOut: string[]; nested: string[]; stale?: string[]; commits: boolean; error?: string; sharer?: { id: string; now: boolean }; why?: string };
 
 /** Why a rewind's command was refused, or its answer lost. */
-export const why = (reply: Record<string, any>) => (reply.error === "disconnected" ? "Brigadier isn't running, so the outcome isn't known yet." : String(reply.message ?? reply.error ?? "Refused"));
+export const why = (reply: Record<string, any>) => {
+  if (reply.error === "disconnected") return "Brigadier isn't running, so the outcome isn't known yet.";
+  if (reply.error === "uncertain" || reply.error === "unfinished") return "Rewind couldn't be confirmed yet. Try again to check.";
+  if (reply.error === "no_host") return "This chat isn't reachable right now. Try again.";
+  const message = String(reply.message ?? reply.error ?? "Refused");
+  return /\(os error \d+\)/.test(message) ? "Rewind isn't available right now. Try again." : message;
+};
 
 export function previewOf(reply: Record<string, any>): RewindPreview {
   const none = { paths: [], hand: [], leftOut: [], nested: [], commits: false };
