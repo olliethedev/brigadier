@@ -94,8 +94,8 @@ export function MockupView({
   // One variant opens in Single, several in the Gallery [mockup-rebuild D78]. Single keeps the last round that came out
   // (drawn or failed) while the next draws, or the round notes are held on [M7d].
   const settled = hold ?? Math.max(0, rounds.findLastIndex((r) => r.variants.some((v) => drawn(v) || v.state === "failed")));
-  const asked: View = chosen ?? (mockup?.count === 1 ? { kind: "one", round: settled, letter: rounds[settled]?.variants[0]?.letter ?? "A" } : { kind: "gallery" });
-  const lost = (asked.kind === "review" && !mockup?.review) || (asked.kind === "one" && !rounds[asked.round]?.variants.some((v) => v.letter === asked.letter));
+  const asked: View = chosen ?? (mockup?.count === 1 ? { kind: "one", round: settled, letter: rounds[settled]?.variants.find(stays)?.letter ?? "A" } : { kind: "gallery" });
+  const lost = (asked.kind === "review" && !mockup?.review) || (asked.kind === "one" && !rounds[asked.round]?.variants.some((v) => v.letter === asked.letter && stays(v)));
   const view: View = lost ? { kind: "gallery" } : asked;
   const [mode, setMode] = useState<Mode>(null);
   const show = (next: View) => {
@@ -165,11 +165,11 @@ export function MockupView({
   // Single's frames stay mounted behind the Gallery, at the size they open to [mockup-rebuild D100].
   const single = (): Extract<View, { kind: "one" }> => {
     const r = picked ? picked.round - 1 : lastDrawn;
-    return { kind: "one", round: r, letter: picked?.letter ?? rounds[r]?.variants.find((v) => drawn(v) && !v.dismissed)?.letter ?? rounds[r]?.variants[0]?.letter ?? "A" };
+    return { kind: "one", round: r, letter: picked?.letter ?? rounds[r]?.variants.find((v) => drawn(v) && !v.dismissed && stays(v))?.letter ?? rounds[r]?.variants.find(stays)?.letter ?? "A" };
   };
-  const individual = view.kind === "one" ? view : lastOpen ?? single();
+  const individual = view.kind === "one" ? view : lastOpen && rounds[lastOpen.round]?.variants.some((v) => v.letter === lastOpen.letter && stays(v)) ? lastOpen : single();
   const openRound = individual.round;
-  const open = rounds[openRound]?.variants.find((v) => v.letter === individual.letter);
+  const open = rounds[openRound]?.variants.find((v) => v.letter === individual.letter && stays(v));
   // Use and More like act on the open variant of the newest drawn round, before a pick [mockup-rebuild D16 #24, #30, D61].
   const canPick = Boolean(view.kind === "one" && open && working && !building && drawn(open) && !open.dismissed && openRound === lastDrawn);
   const more = canPick && Boolean(mockup && allIn(mockup)) && !isStopped && send !== "sending";
@@ -368,7 +368,7 @@ export function MockupView({
                   <div className="relative min-w-0 flex-1">
                     {(rounds[openRound]?.variants ?? []).map((v) => {
                       const one = v.letter === shown.letter ? shown : !ended && !v.dismissed && v.url && drawn(v) ? v : null;
-                      if (!one) return null;
+                      if (!one || !stays(one)) return null;
                       const isOpen = one === shown;
                       return (
                         <div key={`${openRound}:${one.letter}:${one.url ?? one.shot ?? ""}`} className={cx("absolute inset-0 flex", !isOpen && "invisible")}>
@@ -417,7 +417,7 @@ export function MockupView({
           onShow={() => {
             setHold(null);
             // Single on the held round moves to the drawn one, its letter if it has it.
-            if (view.kind === "one") show({ kind: "one", round: lastDrawn, letter: rounds[lastDrawn]?.variants.some((v) => v.letter === view.letter && drawn(v)) ? view.letter : (rounds[lastDrawn]?.variants.find(drawn)?.letter ?? view.letter) });
+            if (view.kind === "one") show({ kind: "one", round: lastDrawn, letter: rounds[lastDrawn]?.variants.some((v) => v.letter === view.letter && drawn(v) && stays(v)) ? view.letter : (rounds[lastDrawn]?.variants.find((v) => drawn(v) && stays(v))?.letter ?? rounds[lastDrawn]?.variants.find(stays)?.letter ?? view.letter) });
             else zoomTo("fit");
           }}
         />
