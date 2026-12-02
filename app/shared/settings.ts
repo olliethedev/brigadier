@@ -48,12 +48,18 @@ export type GitStyle = "repository" | "conventional" | "custom";
 
 /** General's rows both apps show (the old app's words). */
 export const GENERAL_WORDS = {
+  chatLayout: { label: "Chat layout", description: "Centered with your messages in bubbles, or stacked across the panel", section: "Thread" },
   followUp: { label: "Follow-up behaviour", description: "What a message sent while an agent works does", section: "Composer" },
   notifyFinished: { label: "Notify when a session finishes", description: "A notification when a chat or session is done", section: "Notifications" },
   needsYou: { label: "When something needs you", description: "Approvals and questions waiting for your answer", section: "Notifications" },
   keepAwake: { label: "Keep the computer awake", description: "Whether this computer may sleep while Brigadier is open", section: "Power" },
   lidClosed: { label: "Keep going with the lid closed", description: "Applied whenever the computer is kept awake", section: "Power" },
 } as const;
+
+export const CHAT_LAYOUTS: readonly { value: Settings["message_layout"]; label: string }[] = [
+  { value: "bubbles", label: "Bubbles" },
+  { value: "stacked", label: "Stacked" },
+];
 
 export const KEEP_AWAKE: readonly { value: Settings["awake"]; label: string; hint: string }[] = [
   { value: "off", label: "Off", hint: "The computer sleeps as it normally would" },
