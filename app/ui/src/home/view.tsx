@@ -17,6 +17,7 @@ import { type Given, givenRefused, HOME_DRAFT, onGiven } from "../session/draft"
 import { usePutBack } from "../session/side";
 import { useComposerCommands } from "../session/commands";
 import { payload, useComposerFiles } from "../session/files";
+import { VoiceInput } from "../session/voice";
 import { BranchPicker, type RepoState } from "./branch";
 import { type DraftProject, ProjectPicker, RepoCount, UtilityBar, type WorkIn, WorkInPicker } from "./pills";
 import { OVERNIGHT } from "../sessions/overnight";
@@ -255,6 +256,7 @@ export function HomeView(props: HomeProps) {
       plus={extras.plus}
       level={props.level}
       model={props.model && <ModelPill groups={props.groups ?? []} value={props.model} onChange={props.onModel} onSetUp={props.onSetUp} asksSwitch={false} disabled={modelDisabled} />}
+      voice={<VoiceInput onText={(text) => field.current?.type(text)} />}
       send={<SendButton empty={empty && files.tileIds.length === 0} running={false} canStop={false} blocked={blocked ?? files.hold(typed.current)} onSend={() => send(field.current?.parts() ?? [])} onStop={() => {}} />}
     >
       <ComposerField

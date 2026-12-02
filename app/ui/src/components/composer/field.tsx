@@ -42,7 +42,7 @@ import { matches } from "../../shortcuts";
 import { cx } from "../cx";
 import { type AttachFn, copyChips, NAMESPACE, pasteAttachments, pasteChips } from "./clipboard";
 import { type Attachment, AttachmentsContext, ChipNumbers } from "./attachments";
-import { $insertChip, $isChipNode, ChipContext, ChipNode, type OpenKind } from "./chip";
+import { $insertChip, $insertWords, $isChipNode, ChipContext, ChipNode, type OpenKind } from "./chip";
 import { type Chip, type Draft, EMPTY_DRAFT, isEmpty, plainText } from "./draft";
 import { CommandChips } from "./command-chips";
 import { asShell, asWords, bare, isShell } from "../../../../shared/shell";
@@ -60,6 +60,8 @@ export type ComposerFieldHandle = {
   /** Shows `parts` in place of what's there (a pulled queued message, an emptied field after a send). */
   set(parts: Parts): void;
   insert(chip: Chip): void;
+  /** Words at the caret, as dictation puts them, keeping what's there. */
+  type(text: string): void;
   focus(): void;
 };
 
@@ -403,6 +405,7 @@ function Keys({
       parts: () => editor.read(read),
       set: (parts) => editor.update(() => write(parts)),
       insert: (chip) => editor.update(() => $insertChip(chip, caret.current)),
+      type: (text) => editor.update(() => $insertWords(text, caret.current)),
       focus: () => editor.focus(),
     }),
     [editor, shell],

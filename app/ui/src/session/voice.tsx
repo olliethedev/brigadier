@@ -1,0 +1,252 @@
+import { useEffect, useRef, useState } from "react";
+
+import { Check, Spinner, X } from "../icons";
+import { Mic } from "../icons/browser";
+import { keysOf, matches } from "../shortcuts";
+import { Button } from "../components/button";
+import { ConfirmDialog } from "../components/confirm-dialog";
+import { cx } from "../components/cx";
+import { ErrorLine } from "../components/error-line";
+import { TooltipIconButton } from "../components/icon-button";
+import { showToast } from "../components/toast";
+import { ask } from "../daemon";
+import { base64 } from "./files";
+import { clock, type Heard, type Recording, VOICE, VOICE_HINT_MS, VOICE_LIMIT_MS, VOICE_WORDS as W, type VoiceModel } from "../../../shared/session/voice";
+
+const BARS = 16;
+/** A level bar's heights, quiet to loud. */
+const HEIGHTS = ["h-0.5", "h-1", "h-1.5", "h-2", "h-2.5", "h-3", "h-3.5", "h-4"];
+type Recorder = Awaited<ReturnType<typeof recorder>>;
+const call = <T,>(args: readonly string[]) => new Promise<T & { ok: boolean; error?: string }>((done) => ask({ op: "run", args }, (reply) => done(reply as never)));
+
+/**
+ * The composer's mic [D151, D152]: tap to record, ✓ (or the shortcut) to stop, ✕ (or Esc) to cancel. The computer turns
+ * the clip into text, which goes in at the caret for review; a failed clip stays for Retry. While it works, a bar
+ * over the footer shows the time, the level, and what's happening.
+ */
+export function VoiceInput({ onText }: { onText: (text: string) => void }) {
+  const [mode, setMode] = useState<Recording>("idle");
+  const [ms, setMs] = useState(0);
+  const [pct, setPct] = useState(0);
+  const [levels, setLevels] = useState<number[]>(() => Array(BARS).fill(0));
+  const [error, setError] = useState<string | null>(null);
+  const rec = useRef<Recorder | null>(null);
+  const clip = useRef<string | null>(null);
+  const box = useRef<HTMLSpanElement>(null);
+  const live = useRef(true);
+  // Set while the mic opens, so an Esc pressed meanwhile still cancels.
+  const opening = useRef(false);
+  useEffect(() => () => void ((live.current = false), rec.current?.end()), []);
+
+  const cancel = () => {
+    opening.current = false;
+    rec.current?.end();
+    rec.current = null;
+    clip.current = null;
+    setMode("idle");
+  };
+  const send = () => {
+    setMode("turning");
+    void call<Heard>(VOICE.transcribe(clip.current ?? "")).then((heard) => {
+      if (!live.current) return;
+      if (heard.ok) {
+        clip.current = null;
+        setMode("idle");
+        if (heard.text) onText(heard.text);
+        else showToast(W.nothing);
+      } else if ("missing" in heard && heard.missing) {
+        clip.current = null;
+        setMode("asking");
+      } else {
+        setError(heard.error ?? null);
+        setMode("failed");
+      }
+    });
+  };
+  const finish = () => {
+    const wav = rec.current?.stop();
+    rec.current = null;
+    if (!wav) return;
+    clip.current = base64(wav.buffer as ArrayBuffer);
+    send();
+  };
+  const record = async () => {
+    opening.current = true;
+    try {
+      rec.current = await recorder();
+    } catch (cause) {
+      opening.current = false;
+      const denied = cause instanceof DOMException && cause.name === "NotAllowedError";
+      showToast(denied ? W.denied : String(cause), { tone: "error", actions: denied ? [{ label: W.openSettings, run: () => void window.brigadierShell.openPermissionSettings("microphone") }] : [] });
+      return setMode("idle");
+    }
+    if (!live.current || !opening.current) return void (rec.current.end(), (rec.current = null));
+    opening.current = false;
+    const started = performance.now();
+    setMs(0);
+    setMode("recording");
+    rec.current.every(() => {
+      const now = performance.now() - started;
+      setMs(now);
+      setLevels((was) => [...was.slice(1), rec.current?.level() ?? 0]);
+      if (now >= VOICE_LIMIT_MS) finish();
+    });
+  };
+  // The model's download, shown in the bar until it's whole; the mic is then ready for a tap.
+  const getting = () => {
+    setMode("getting");
+    const tick = () =>
+      void call<VoiceModel>(VOICE.status).then((model) => {
+        if (!live.current) return;
+        if (model.ok && model.state === "downloading") {
+          setPct(Math.floor((model.done / model.size) * 100));
+          return void setTimeout(tick, 500);
+        }
+        setMode((was) => (was === "getting" ? "idle" : was));
+        if (!model.ok || model.state === "failed") showToast(model.error ?? W.failed, { tone: "error" });
+      });
+    tick();
+  };
+  const tap = async () => {
+    const model = await call<VoiceModel>(VOICE.status);
+    if (!live.current) return;
+    if (!model.ok) return void (setMode("idle"), showToast(model.error ?? W.failed, { tone: "error" }));
+    if (model.state === "ready") return void record();
+    if (model.state === "downloading") return getting();
+    setMode("asking");
+  };
+
+  useEffect(() => {
+    const press = (event: KeyboardEvent) => {
+      if ((mode === "recording" || opening.current) && event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        return cancel();
+      }
+      // The button, as the span around it has no box of its own to be seen.
+      const own = box.current?.querySelector("button");
+      if (!matches(event, "dictate") || !own?.checkVisibility() || own.closest("[inert]")) return;
+      // The composer being typed in; else the first on screen.
+      const focused = document.activeElement?.closest("[data-slot=composer]");
+      const first = [...document.querySelectorAll("[data-slot=voice]")].map((el) => el.querySelector("button")).find((el) => el?.checkVisibility());
+      if (focused ? focused !== own.closest("[data-slot=composer]") : first !== own) return;
+      event.preventDefault();
+      if (mode === "recording") finish();
+      else if (mode === "idle") void tap();
+    };
+    window.addEventListener("keydown", press, true);
+    return () => window.removeEventListener("keydown", press, true);
+  });
+
+  const shortcut = keysOf("dictate")[0];
+  return (
+    <span ref={box} data-slot="voice" className="contents">
+      <TooltipIconButton tooltip={W.mic} shortcut={shortcut} look="bar" disabled={mode !== "idle"} onClick={() => void tap()}>
+        <Mic />
+      </TooltipIconButton>
+      {mode !== "idle" && mode !== "asking" && (
+        <div data-slot="voice-bar" className="absolute inset-0 z-10 flex items-center gap-2 bg-composer pl-2">
+          {mode === "recording" && (
+            <>
+              <span className="size-2 shrink-0 animate-pulse rounded-full bg-destructive motion-reduce:animate-none" />
+              <span className="text-xs tabular-nums text-muted-foreground">{clock(ms)}</span>
+              <span aria-hidden className="flex h-4 items-center gap-0.5">
+                {levels.map((level, i) => (
+                  <span key={i} className={cx("w-0.5 rounded-full bg-muted-foreground", HEIGHTS[Math.round(level * (HEIGHTS.length - 1))])} />
+                ))}
+              </span>
+              {ms >= VOICE_HINT_MS && <span className="text-xs text-muted-foreground">{W.left}</span>}
+              <span className="flex-1" />
+              <TooltipIconButton tooltip={W.cancel} shortcut="Esc" look="bar" onClick={cancel}>
+                <X />
+              </TooltipIconButton>
+              <TooltipIconButton tooltip={W.done} shortcut={shortcut} look="bar" onClick={finish}>
+                <Check />
+              </TooltipIconButton>
+            </>
+          )}
+          {mode === "turning" && (
+            <span className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Spinner className="size-icon-xs animate-spin motion-reduce:animate-none" />
+              {W.turning}
+            </span>
+          )}
+          {mode === "getting" && <span className="flex-1 text-sm text-muted-foreground">{W.getting(pct)}</span>}
+          {mode === "failed" && (
+            <>
+              <ErrorLine error={error ? `${W.failed}: ${error}` : W.failed} className="min-w-0 flex-1 truncate" />
+              <Button variant="ghost" size="sm" onClick={cancel}>
+                {W.discard}
+              </Button>
+              <Button variant="soft" size="sm" onClick={send}>
+                {W.retry}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+      <ConfirmDialog
+        open={mode === "asking"}
+        onOpenChange={(open) => !open && setMode("idle")}
+        title={W.askTitle}
+        description={W.ask}
+        cancel={W.notNow}
+        confirm={W.download}
+        onConfirm={() => void call<VoiceModel>(VOICE.get).then(getting)}
+      />
+    </span>
+  );
+}
+
+/** The mic at 16 kHz mono, its level, and the clip as a 16-bit wav when stopped. */
+async function recorder() {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  const context = new AudioContext({ sampleRate: 16_000 });
+  const source = context.createMediaStreamSource(stream);
+  const meter = context.createAnalyser();
+  meter.fftSize = 512;
+  // shortcut: ScriptProcessor is deprecated, but the page's CSP leaves no blob: worklet; an AudioWorklet file if Chromium drops it.
+  const tap = context.createScriptProcessor(4096, 1, 1);
+  const chunks: Float32Array[] = [];
+  tap.onaudioprocess = (event) => chunks.push(event.inputBuffer.getChannelData(0).slice());
+  source.connect(meter);
+  source.connect(tap);
+  tap.connect(context.destination);
+  const wave = new Float32Array(meter.fftSize);
+  let timer = 0;
+  const end = () => {
+    clearInterval(timer);
+    stream.getTracks().forEach((track) => track.stop());
+    void context.close();
+  };
+  return {
+    every: (tick: () => void) => void (timer = window.setInterval(tick, 100)),
+    level: () => {
+      meter.getFloatTimeDomainData(wave);
+      return Math.min(1, Math.sqrt(wave.reduce((sum, v) => sum + v * v, 0) / wave.length) * 8);
+    },
+    end,
+    stop: () => (end(), wav(chunks, context.sampleRate)),
+  };
+}
+
+function wav(chunks: Float32Array[], rate: number): Uint8Array {
+  const n = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  const out = new DataView(new ArrayBuffer(44 + n * 2));
+  const text = (at: number, word: string) => [...word].forEach((c, i) => out.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF");
+  out.setUint32(4, 36 + n * 2, true);
+  text(8, "WAVEfmt ");
+  out.setUint32(16, 16, true);
+  out.setUint16(20, 1, true);
+  out.setUint16(22, 1, true);
+  out.setUint32(24, rate, true);
+  out.setUint32(28, rate * 2, true);
+  out.setUint16(32, 2, true);
+  out.setUint16(34, 16, true);
+  text(36, "data");
+  out.setUint32(40, n * 2, true);
+  let at = 44;
+  for (const chunk of chunks) for (const v of chunk) (out.setInt16(at, Math.max(-1, Math.min(1, v)) * 0x7fff, true), (at += 2));
+  return new Uint8Array(out.buffer);
+}
