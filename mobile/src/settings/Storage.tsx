@@ -7,6 +7,7 @@ import { signed } from "../act/act";
 import { useEffect, useState } from "react";
 import { type Chat, type Group, GROUPS, gb, type Holder, PER_CHAT, STORAGE_ROWS } from "../../../app/shared/storage";
 import { DialogButton } from "../Button";
+import { Skeleton } from "../Loader";
 import { forMac } from "../compose/state";
 import { refusal } from "../powers/powers";
 import { Page, Row, Section, useChanges } from "./parts";
@@ -40,9 +41,15 @@ export function Storage() {
   const sizeOf = (holder: Holder, group: Group) => PER_CHAT.filter((kind) => holder.goes[kind] === group).reduce((total, kind) => total + (sizes[kind]?.[holder.id] ?? 0), 0);
   const total = Object.values(sizes).reduce((all, each) => all + Object.values(each).reduce((sum, size) => sum + size, 0), 0);
   return (
-    <Page title="Storage" line={error ?? (chats ? `Brigadier's chats take ${gb(total)} on your computer.` : "Counting…")} actions={<DialogButton title="Refresh" variant="soft" size="sm" onPress={count} />}>
-      <Section><Row label="Free up space"><DialogButton title="Free all" size="sm" busy={freeing} disabled={!chats || freeing} onPress={freeAll} /></Row></Section>
-      {GROUPS.map(({ group, label, line }) => {
+    // What it takes in the pairing stills' card, Free all and Refresh under it [D122].
+    <Page
+      title="Storage"
+      line={error ?? (chats ? `Brigadier's chats take ${gb(total)} on your computer.` : undefined)}
+      hero={{ title: chats ? gb(total) : undefined }}
+      actions={<><DialogButton title="Free all" size="sm" busy={freeing} disabled={!chats || freeing} onPress={freeAll} /><DialogButton title="Refresh" variant="soft" size="sm" onPress={count} /></>}
+    >
+      {/* Soft bars till the first count, no empty groups yet [B10]. */}
+      {!chats && !error ? <Skeleton words="Counting…" /> : GROUPS.map(({ group, label, line }) => {
         const going = holders.filter((holder) => sizeOf(holder, group) > 0);
         return (
           <Section key={group} title={label} aside={line}>
