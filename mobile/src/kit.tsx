@@ -1,0 +1,106 @@
+// The desktop's kit (app/ui/src/components: switch.tsx, select.tsx with menu.tsx's surface, segmented.tsx) for the
+// phone, its shapes, colours and states at a touch size, one place every page takes them from [phone-polish D62].
+import React, { useEffect, useRef, useState } from "react";
+import { Animated, Easing, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Check, ChevronDown } from "../../app/ui/src/icons";
+import { color, opacity, radius, shadow, space } from "./theme";
+
+const EASE = Easing.bezier(0, 0, 0.2, 1);
+
+/** switch.tsx: a capsule track, fill-hover off and toggle-on on, its foreground thumb sliding across. */
+export function Switch({ label, on, disabled, onChange }: { label: string; on: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
+  const at = useRef(new Animated.Value(on ? 1 : 0)).current;
+  useEffect(() => Animated.timing(at, { toValue: on ? 1 : 0, duration: 150, easing: EASE, useNativeDriver: false }).start(), [on]);
+  return (
+    <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: on, disabled }} disabled={disabled} hitSlop={8} onPress={() => onChange(!on)} style={disabled && { opacity: opacity.switchDisabled }}>
+      <Animated.View style={[k.track, { backgroundColor: at.interpolate({ inputRange: [0, 1], outputRange: [color.fillHover, color.toggleOn] }) }]}>
+        <Animated.View style={[k.thumb, { transform: [{ translateX: at.interpolate({ inputRange: [0, 1], outputRange: [THUMB_GAP, TRACK.width - THUMB - THUMB_GAP] }) }] }]} />
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+type Option<V> = { value: V; label: string; hint?: string };
+
+/** select.tsx: a capsule trigger (the value and a ⌄) opening menu.tsx's surface under it, the picked row checked. */
+export function Select<V extends string>({ label, value, options, disabled, onChange }: { label: string; value: V; options: readonly Option<V>[]; disabled?: boolean; onChange: (value: V) => void }) {
+  const trigger = useRef<React.ComponentRef<typeof View>>(null);
+  const [at, setAt] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const open = () => trigger.current?.measureInWindow((x, y, w, h) => setAt({ x, y, w, h }));
+  const shown = options.find((each) => each.value === value)?.label ?? value;
+  return (
+    <>
+      <Pressable ref={trigger} accessibilityRole="button" accessibilityLabel={label} accessibilityValue={{ text: shown }} disabled={disabled} onPress={open} style={({ pressed }) => [k.trigger, (pressed || at) && k.triggerOpen, disabled && { opacity: opacity.disabled }]}>
+        <Text style={k.value} numberOfLines={1}>{shown}</Text>
+        <ChevronDown width={14} height={14} color={color.mutedForeground} />
+      </Pressable>
+      {at ? <Menu anchor={at} options={options} value={value} onClose={() => setAt(null)} onPick={(picked) => (setAt(null), picked !== value && onChange(picked))} /> : null}
+    </>
+  );
+}
+
+/** menu.tsx's surface: rounded, the menu colour, its rows a radio group; under its trigger, or over it near the foot. */
+function Menu<V extends string>({ anchor, options, value, onClose, onPick }: { anchor: { x: number; y: number; w: number; h: number }; options: readonly Option<V>[]; value: V; onClose: () => void; onPick: (value: V) => void }) {
+  const { width, height } = useWindowDimensions();
+  const w = Math.min(width - 2 * space(4), Math.max(anchor.w, 220));
+  const left = Math.min(Math.max(space(4), anchor.x + anchor.w - w), width - space(4) - w);
+  const below = anchor.y + anchor.h + space(1.5);
+  const up = below > height * 0.6;
+  const shown = useRef(new Animated.Value(0)).current;
+  useEffect(() => Animated.timing(shown, { toValue: 1, duration: 140, easing: EASE, useNativeDriver: true }).start(), []);
+  return (
+    <Modal transparent visible animationType="none" onRequestClose={onClose}>
+      <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={onClose} />
+      <Animated.View accessibilityRole="menu" style={[k.surface, { left, opacity: shown, transform: [{ scale: shown.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) }] }, up ? { bottom: height - anchor.y + space(1.5) } : { top: below }, { width: w }]}>
+        {options.map((each) => (
+          <Pressable key={each.value} accessibilityRole="menuitem" accessibilityState={{ checked: each.value === value }} onPress={() => onPick(each.value)} style={({ pressed }) => [k.item, pressed && k.itemOn]}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={k.itemText}>{each.label}</Text>
+              {each.hint ? <Text style={k.hint}>{each.hint}</Text> : null}
+            </View>
+            <View style={k.mark}>{each.value === value ? <Check width={16} height={16} color={color.foreground} /> : null}</View>
+          </Pressable>
+        ))}
+      </Animated.View>
+    </Modal>
+  );
+}
+
+/** segmented.tsx with `fill`: a capsule of choices, the picked one raised on fill-hover. */
+export function Segmented<V extends string>({ label, value, options, disabled, onChange }: { label: string; value: V; options: readonly Option<V>[]; disabled?: boolean; onChange: (value: V) => void }) {
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[k.segments, disabled && { opacity: opacity.disabled }]}>
+      {options.map((each) => {
+        const on = each.value === value;
+        return (
+          <Pressable key={each.value} accessibilityRole="radio" accessibilityState={{ checked: on, disabled }} disabled={disabled} onPress={() => !on && onChange(each.value)} style={[k.segment, on && k.segmentOn]}>
+            <Text style={[k.segmentText, on && { color: color.foreground }]} numberOfLines={1}>{each.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+// The desktop's 32×20 track and 16 thumb, at 1.375 for a finger.
+const TRACK = { width: 44, height: 28 };
+const THUMB = 22;
+const THUMB_GAP = 3;
+
+const k = StyleSheet.create({
+  track: { ...TRACK, borderRadius: radius.capsule, justifyContent: "center" },
+  thumb: { width: THUMB, height: THUMB, borderRadius: radius.capsule, backgroundColor: color.foreground, boxShadow: shadow.thumb },
+  trigger: { flexDirection: "row", alignItems: "center", gap: space(1.5), height: 34, maxWidth: 200, paddingHorizontal: space(3.5), borderRadius: radius.capsule, borderWidth: 1, borderColor: color.divider, backgroundColor: color.fillFaint },
+  triggerOpen: { backgroundColor: color.fillSubtle },
+  value: { flexShrink: 1, fontSize: 15, color: color.foreground },
+  surface: { position: "absolute", padding: space(1), borderRadius: radius.menu, backgroundColor: color.popover, borderWidth: StyleSheet.hairlineWidth, borderColor: color.popoverEdge, boxShadow: shadow.overlay },
+  item: { flexDirection: "row", alignItems: "center", gap: space(2), minHeight: 44, paddingLeft: space(3), paddingVertical: space(2), borderRadius: radius.menuItem },
+  itemOn: { backgroundColor: color.fill },
+  itemText: { fontSize: 16, color: color.foreground },
+  hint: { fontSize: 13, color: color.mutedForeground },
+  mark: { width: 36, alignItems: "center" },
+  segments: { flexDirection: "row", alignSelf: "stretch", gap: 2, padding: 2, borderRadius: radius.capsule, backgroundColor: color.fillSubtle },
+  segment: { flex: 1, height: 32, alignItems: "center", justifyContent: "center", paddingHorizontal: space(2), borderRadius: radius.capsule, borderWidth: 1, borderColor: "transparent" },
+  segmentOn: { backgroundColor: color.fillHover },
+  segmentText: { fontSize: 15, color: color.faintForeground },
+});

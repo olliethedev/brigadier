@@ -4,15 +4,13 @@
 import { useState } from "react";
 import { Alert, Pressable, Text } from "react-native";
 import { type Account, type Agent, maskEmails, OVERVIEW_ROWS, OWN_LOGIN, planName, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
-import { SymbolView } from "expo-symbols";
+import { DotsHorizontal } from "../../../app/ui/src/icons";
 import { color } from "../theme";
 import { forMac } from "../compose/state";
 import { MenuItem, MenuSheet } from "../sheets/Sheet";
 import { Row, Section, st, Toggle, UsageText, type useChanges } from "./parts";
 import { change } from "./state";
 import { SetupBlock, SIZE } from "./Setup";
-import { isMac } from "../pair/pair";
-import { macWord } from "../../../app/shared/files";
 
 /** An account's title, as the desktop's row names it: its name, else its email masked, else whose it is. */
 const titleOf = (account: Account) => {
@@ -48,12 +46,12 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
   const name = agent.label;
   const pick = (then: () => void) => (setNext(() => then), setMenu(null));
   const use = (account: Account) => ask(account.id, change(`${name}: new sessions start on`, titleOf(account), ["accounts", "use", agent.name, account.id]), onChanged);
-  const signIn = (account: Account) => ask(account.id, { title: `Sign in to ${name} on your ${macWord(isMac())}?`, body: `${name}'s sign-in opens on your ${macWord(isMac())}; where it gives a code, it shows here.`, shown: titleOf(account), args: ["setup", agent.name, "sign-in", "--account", account.id, ...SIZE] }, onChanged);
+  const signIn = (account: Account) => ask(account.id, { title: `Sign in to ${name} on your computer?`, body: `${name}'s sign-in opens on your computer; where it gives a code, it shows here.`, shown: titleOf(account), args: ["setup", agent.name, "sign-in", "--account", account.id, ...SIZE] }, onChanged);
   const rename = (account: Account) =>
     Alert.prompt("Name this account", undefined, (named) => named !== undefined && ask(account.id, change(`${name} account's name`, named.trim() || "Its own name", ["accounts", "rename", agent.name, account.id, named.trim()]), onChanged), "plain-text", account.name);
   const remove = (account: Account) =>
     void run(["accounts", "remove", account.id, "--check"]).then((reply) =>
-      ask(account.id, { title: SWITCH_ASKS.removeTitle(titleOf(account)), body: SWITCH_ASKS.remove(name, account.check.kept_apart, reply.ok ? reply.chats : null), shown: titleOf(account), args: ["accounts", "remove", account.id], confirm: "Remove" }, onChanged),
+      ask(account.id, { destructive: true, title: SWITCH_ASKS.removeTitle(titleOf(account)), body: SWITCH_ASKS.remove(name, account.check.kept_apart, reply.ok ? reply.chats : null), shown: titleOf(account), args: ["accounts", "remove", account.id], confirm: "Remove" }, onChanged),
     );
   const now = Date.now();
   return (
@@ -83,7 +81,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
             >
               {kept && (account.id || !inUse) ? (
                 <Pressable accessibilityRole="button" accessibilityLabel={`${titleOf(account)}, actions`} hitSlop={12} onPress={() => setMenu(account)}>
-                  <SymbolView name="ellipsis.circle" size={22} tintColor={color.link} />
+                  <DotsHorizontal width={22} height={22} color={color.link} />
                 </Pressable>
               ) : null}
             </Row>
@@ -93,7 +91,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
           <Pressable
             accessibilityRole="button"
             disabled={!agent.path}
-            onPress={() => (kept ? ask("add", { title: `Add a ${name} account on your ${macWord(isMac())}?`, body: `${name}'s sign-in for it opens on your ${macWord(isMac())}; where it gives a code, it shows here.`, shown: add, args: ["accounts", "add", agent.name, ...SIZE] }, onChanged) : onSignIn())}
+            onPress={() => (kept ? ask("add", { title: `Add a ${name} account on your computer?`, body: `${name}'s sign-in for it opens on your computer; where it gives a code, it shows here.`, shown: add, args: ["accounts", "add", agent.name, ...SIZE] }, onChanged) : onSignIn())}
           >
             <Text style={st.link}>Add</Text>
           </Pressable>

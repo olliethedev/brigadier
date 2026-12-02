@@ -1,19 +1,17 @@
 // The powers (D57, crates/daemon/src/remote/powers.rs): the command each signs, and the Mac's words when it refuses.
 import type { Frame } from "../../../app/shared/client";
 import { failure } from "../../../app/shared/session/run";
-import { isMac } from "../pair/pair";
-import { macWord } from "../../../app/shared/files";
 
 /** A power's words and the exact command signed; `confirm`, the button of the `<Confirm>` asked first where the desktop asks too. */
-export type Power = { title: string; body?: string; shown: string; args: string[]; confirm?: string };
+export type Power = { title: string; body?: string; shown: string; args: string[]; confirm?: string; destructive?: boolean };
 
 /** The Mac's refusal in its own words ("Turned off for this iPhone on your Mac", …). */
 export const refusal = (reply: Record<string, any>) =>
   reply.error === "closed" && !reply.message
-    ? `Not connected to your ${macWord(isMac())}`
+    ? `Not connected to your computer`
     : // The Mac's wire word for a signature it didn't take (a stale nonce, a session ended).
       reply.error === "Needs Face ID"
-      ? `Your ${macWord(isMac())} didn't take this iPhone's signature. Nothing ran; try again.`
+      ? `Your computer didn't take this iPhone's signature. Nothing ran; try again.`
       : failure(reply);
 
 /** A power's command and what to do with the Mac's reply, signed with no prompt [phone-polish D20]. */

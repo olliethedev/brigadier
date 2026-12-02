@@ -9,9 +9,8 @@ import { refusal } from "../powers/powers";
 import { BROWSER_ROWS, COMPUTER_USE_ROWS, CONFIGURATION_LINE, CONFIGURATION_WORDS, FOLLOW_UPS, GENERAL_WORDS, GIT_ROWS, LINK_TARGETS, KEEP_AWAKE, type LidState, lidHint, NOTIFY_FINISHED, type Settings, WORKER_COUNTS } from "../../../app/shared/settings";
 import { forMac } from "../compose/state";
 import { Choice, Page, Row, Section, Toggle, useChanges } from "./parts";
+import { Segmented } from "../kit";
 import { change, kept, settings } from "./state";
-import { isMac } from "../pair/pair";
-import { macWord } from "../../../app/shared/files";
 
 const SOUND = { label: "Play a sound", description: "macOS's notification sound with each notification" };
 const onOff = (on: boolean) => (on ? "On" : "Off");
@@ -38,14 +37,13 @@ export function General() {
   const { ask, set, failed, sheet } = useSet();
   const [lid, setLid] = useState<LidState | undefined>(undefined);
   useEffect(() => void run(["awake", "lid"]).then((reply) => reply.ok && setLid(reply.lid)), [now?.awake, now?.awake_lid]);
-  if (!now) return <Page title="General" line={`Reading your ${macWord(isMac())}'s settings…`}>{null}</Page>;
+  if (!now) return <Page title="General" line={`Reading your computer's settings…`}>{null}</Page>;
   const W = GENERAL_WORDS;
   return (
     <Page title="General">
       <Section title="Composer">
-        <Row label={W.followUp.label} line={`${W.followUp.description}; holding Send does the other for one message`} error={failed.follow_up}>
-          <Choice label={W.followUp.label} value={now.follow_up} options={FOLLOW_UPS} onChange={(v) => set("follow_up", W.followUp.label, v, labelOf(FOLLOW_UPS, v))} />
-        </Row>
+        {/* The desktop's Segmented, under the words on a phone's width. */}
+        <Row label={W.followUp.label} line={`${W.followUp.description}; holding Send does the other for one message`} error={failed.follow_up} below={<Segmented label={W.followUp.label} value={now.follow_up} options={FOLLOW_UPS} onChange={(v) => set("follow_up", W.followUp.label, v, labelOf(FOLLOW_UPS, v))} />} />
       </Section>
       <Section title="Notifications">
         <Row label={W.notifyFinished.label} line={W.notifyFinished.description} error={failed.notify_finished}>
@@ -64,7 +62,7 @@ export function General() {
         </Row>
         {lid !== undefined && lid !== "unsupported" && (
           // Its first time on asks for the Mac's administrator password, there: so it's set up on the Mac.
-          <Row label={W.lidClosed.label} line={lid === "setup" ? `Turn it on on your ${macWord(isMac())} first: it asks for your administrator password there once` : lidHint(now, { state: lid })} error={failed.awake_lid}>
+          <Row label={W.lidClosed.label} line={lid === "setup" ? `Turn it on on your computer first: it asks for your administrator password there once` : lidHint(now, { state: lid })} error={failed.awake_lid}>
             {lid !== "setup" && <Toggle label={W.lidClosed.label} on={now.awake_lid} onChange={(on) => set("awake_lid", W.lidClosed.label, String(on), onOff(on))} />}
           </Row>
         )}
@@ -77,7 +75,7 @@ export function General() {
 export function Configuration() {
   const now = useSettings();
   const { set, failed, sheet } = useSet();
-  if (!now) return <Page title="Configuration" line={`Reading your ${macWord(isMac())}'s settings…`}>{null}</Page>;
+  if (!now) return <Page title="Configuration" line={`Reading your computer's settings…`}>{null}</Page>;
   const W = CONFIGURATION_WORDS;
   const levels = LEVEL_WORDS.map((each) => ({ value: each.level, label: each.label, hint: each.detail }));
   return (
@@ -148,9 +146,9 @@ export function ComputerUse() {
   const [status, setStatus] = useState<{ on: boolean; accessibility: string; screenRecording: string } | null>(null);
   const read = () => void run(["computer", "status"]).then((reply) => reply.ok !== false && setStatus(reply as never));
   useEffect(read, []);
-  if (!now || !status) return <Page title="Computer use" line={`Reading your ${macWord(isMac())}'s settings…`}>{null}</Page>;
+  if (!now || !status) return <Page title="Computer use" line={`Reading your computer's settings…`}>{null}</Page>;
   const W = COMPUTER_USE_ROWS;
-  const state = (s: string) => (s === "granted" ? "Granted" : s === "notGranted" ? "Not granted: grant it on your Mac" : "Unknown");
+  const state = (s: string) => (s === "granted" ? "Granted" : s === "notGranted" ? "Not granted: grant it on your computer" : "Unknown");
   return (
     <Page title="Computer use">
       <Section title={W.enable.section}>
@@ -177,7 +175,7 @@ export function ComputerUse() {
 export function Browser() {
   const now = useSettings();
   const { set, failed, sheet } = useSet();
-  if (!now) return <Page title="Browser" line={`Reading your ${macWord(isMac())}'s settings…`}>{null}</Page>;
+  if (!now) return <Page title="Browser" line={`Reading your computer's settings…`}>{null}</Page>;
   const row = (key: "web_links_in" | "local_links_in", words: { label: string; description: string }) => (
     <Row label={words.label} line={words.description} error={failed[key]}>
       <Choice label={words.label} value={now[key]} options={LINK_TARGETS} onChange={(v) => set(key, words.label, v, labelOf(LINK_TARGETS, v))} />

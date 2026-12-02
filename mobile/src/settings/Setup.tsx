@@ -9,8 +9,6 @@ import { CopyButton, DialogButton } from "../Button";
 import { color, mono, radius, space, text } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
 import { st, type useChanges } from "./parts";
-import { isMac } from "../pair/pair";
-import { macWord } from "../../../app/shared/files";
 
 /** A run's size on the Mac: one line wide enough that its page's address isn't broken, as the desktop's. */
 export const SIZE = ["--cols", "500", "--rows", "10"];
@@ -25,14 +23,14 @@ export function SetupBlock({ agent, run, account, changes, onRetry, onChanged }:
   if (!run || (!run.running && !problem)) return <ErrorLine error={changes.failed[key]} xs />;
   const signIn = run.action === "sign-in";
   const cancel = () =>
-    changes.ask(key, { title: `Stop this on your ${macWord(isMac())}?`, body: `${agent.label}'s ${signIn ? "sign-in" : run.action} on your ${macWord(isMac())} stops.`, shown: setupWords(run, agent.label), args: closeArgs(agent.name, account) }, onChanged);
+    changes.ask(key, { title: `Stop this on your computer?`, body: `${agent.label}'s ${signIn ? "sign-in" : run.action} on your computer stops.`, shown: setupWords(run, agent.label), args: closeArgs(agent.name, account) }, onChanged);
   const send = () =>
-    changes.ask(key, { title: `Send this code to your ${macWord(isMac())}?`, body: `It is typed into ${agent.label}'s sign-in there.`, shown: code.trim(), args: ["setup", agent.name, "code", code.trim(), ...(account ? ["--account", account] : [])] }, () => (setCode(""), onChanged()));
+    changes.ask(key, { title: `Send this code to your computer?`, body: `It is typed into ${agent.label}'s sign-in there.`, shown: code.trim(), args: ["setup", agent.name, "code", code.trim(), ...(account ? ["--account", account] : [])] }, () => (setCode(""), onChanged()));
   const page = run.code_page;
   return (
     <View style={{ gap: space(2) }}>
       <Text style={[st.rowLine, problem ? { color: color.destructive } : null]}>
-        {problem ?? (signIn && !page ? `Finish signing in to ${agent.label} on your ${macWord(isMac())}: its sign-in is open there.` : signIn && !run.device_code ? `Finish signing in to ${agent.label}: open its code page, then paste the code it shows.` : setupWords(run, agent.label))}
+        {problem ?? (signIn && !page ? `Finish signing in to ${agent.label} on your computer: its sign-in is open there.` : signIn && !run.device_code ? `Finish signing in to ${agent.label}: open its code page, then paste the code it shows.` : setupWords(run, agent.label))}
       </Text>
       {run.running && signIn && run.device_code && page ? (
         <View style={box.code}>

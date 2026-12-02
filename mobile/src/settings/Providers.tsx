@@ -3,7 +3,7 @@
 // models), and those not set up with Set up. Read again every two seconds while one of its runs goes on the Mac.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, Text, View } from "react-native";
-import { type Agent as AgentRow, OVERVIEW_ROWS, type SwitchAgent, standing, stateOf, SWITCH_ASKS, tightest, versionText } from "../../../app/shared/accounts";
+import { type Agent as AgentRow, AT_LIMIT, OVERVIEW_ROWS, type SwitchAgent, standing, stateOf, SWITCH_ASKS, tightest, versionText } from "../../../app/shared/accounts";
 import { store } from "../../../app/shared/store";
 import { DialogButton } from "../Button";
 import { ProviderMark } from "../compose/KindIcons";
@@ -11,12 +11,10 @@ import { forMac } from "../compose/state";
 import { StateDot } from "../StateDot";
 import { color, space } from "../theme";
 import { Accounts } from "./Accounts";
-import { Chevron, Page, Row, Section, st, Toggle, UsageText, useChanges } from "./parts";
+import { Chevron, Choice, Page, Row, Section, st, Toggle, UsageText, useChanges } from "./parts";
 import { change, kept, RECHECK_MS, settings } from "./state";
 import { SetupBlock, setupArgs } from "./Setup";
 import type { Go } from "./Settings";
-import { isMac } from "../pair/pair";
-import { macWord } from "../../../app/shared/files";
 
 type Read = { agents: AgentRow[] | null; accounts: SwitchAgent[]; switchAgents: boolean; error: string | null };
 const NONE: Read = { agents: null, accounts: [], switchAgents: false, error: null };
@@ -48,6 +46,11 @@ function useAgents(name?: string) {
     reload(run, name);
     void run(["settings"]).then(kept);
   }, [name]);
+  // As the desktop's page: read again every five minutes while it's open, for the usage.
+  useEffect(() => {
+    const every = setInterval(() => reload(run, name), 5 * 60_000);
+    return () => clearInterval(every);
+  }, [name]);
   const running = (now.agents ?? []).some((each) => each.setup?.running) || now.accounts.some((each) => each.accounts?.list.some((account) => account.sign_in?.running));
   useEffect(() => {
     if (!running) return;
@@ -72,12 +75,19 @@ export function Providers({ go }: { go: Go }) {
     <Page title="Providers" line="The coding agents Brigadier runs, the accounts you use with them, and which models do what." actions={<DialogButton title="Check again" variant="soft" size="sm" onPress={again} />}>
       {error ? <Text style={[st.rowLine, { color: color.destructive }]}>{error}</Text> : null}
       <Section title="Fallback">
-        <Row label={OVERVIEW_ROWS.switch.label} line={OVERVIEW_ROWS.switch.description} error={failed.agents}>
-          <Toggle label={OVERVIEW_ROWS.switch.label} on={switchAgents} onChange={(on) => ask("agents", on ? { title: SWITCH_ASKS.agentsTitle, body: SWITCH_ASKS.agents(others()), shown: `${OVERVIEW_ROWS.switch.label}: On`, args: ["switching", "--agents", "on"], confirm: "Turn on" } : change(OVERVIEW_ROWS.switch.label, "Off", ["switching", "--agents", "off"]), again)} />
-        </Row>
+        {/* The desktop's one choice for it [D53]: Switch asks first and leaves carry-on as it was. */}
         {now && (
-          <Row label={OVERVIEW_ROWS.carryOn.label} line={OVERVIEW_ROWS.carryOn.description} error={failed.carry_on}>
-            <Toggle label={OVERVIEW_ROWS.carryOn.label} on={now.carry_on} onChange={(on) => ask("carry_on", change(OVERVIEW_ROWS.carryOn.label, onOff(on), ["settings", "carry_on", String(on)]), kept)} />
+          <Row label={AT_LIMIT.label} line={AT_LIMIT.description} error={failed.agents ?? failed.carry_on}>
+            <Choice
+              label={AT_LIMIT.label}
+              value={switchAgents ? "switch" : now.carry_on ? "wait" : "hold"}
+              options={(["switch", "wait", "hold"] as const).map((value) => ({ value, ...AT_LIMIT.options[value] }))}
+              onChange={(next) => {
+                if (next === "switch") return ask("agents", { title: SWITCH_ASKS.agentsTitle, body: SWITCH_ASKS.agents(others()), shown: `${AT_LIMIT.label}: ${AT_LIMIT.options.switch.label}`, args: ["switching", "--agents", "on"], confirm: "Turn on" }, again);
+                if (switchAgents) ask("agents", change(AT_LIMIT.label, AT_LIMIT.options[next].label, ["switching", "--agents", "off"]), again);
+                if (now.carry_on !== (next === "wait")) ask("carry_on", change(AT_LIMIT.label, AT_LIMIT.options[next].label, ["settings", "carry_on", String(next === "wait")]), kept);
+              }}
+            />
           </Row>
         )}
       </Section>
@@ -115,7 +125,7 @@ export function Providers({ go }: { go: Go }) {
         <Section title="Not set up" aside={OVERVIEW_ROWS.notSetUp}>
           {notSetUp.map((agent) => (
             <Row key={agent.name} label={agent.label} line="Not installed" below={<SetupBlock agent={agent} run={agent.setup} changes={changes} onChanged={again} />}>
-              <DialogButton title="Set up" variant="soft" size="sm" disabled={agent.setup?.running} onPress={() => ask(`setup:${agent.name}`, { title: `Install ${agent.label} on your ${macWord(isMac())}?`, body: `Its own installer runs on your ${macWord(isMac())}.`, shown: agent.label, args: setupArgs(agent.name, "install") }, again)} />
+              <DialogButton title="Set up" variant="soft" size="sm" disabled={agent.setup?.running} onPress={() => ask(`setup:${agent.name}`, { title: `Install ${agent.label} on your computer?`, body: `Its own installer runs on your computer.`, shown: agent.label, args: setupArgs(agent.name, "install") }, again)} />
             </Row>
           ))}
         </Section>
@@ -140,11 +150,11 @@ export function Agent({ name }: { name: string }) {
     state === "install" ? { title: "Install", does: "install" } : (state === "signIn" || run?.action === "sign-in") && agent.sign_in ? { title: agent.sign_in, does: "sign-in" } : agent.update && agent.outdated ? { title: "Update", does: "update" } : null;
   const version = !agent.path ? "Not installed" : [versionText(agent), agent.outdated && agent.latest ? `v${agent.latest} is out` : "up to date"].filter(Boolean).join(" · ");
   const begin = (does: "install" | "sign-in" | "update", title: string) =>
-    ask(`setup:${name}`, { title: `${title} on your ${macWord(isMac())}?`, body: does === "sign-in" ? `${agent.label}'s sign-in opens on your ${macWord(isMac())}; where it gives a code, it shows here.` : `${agent.label}'s own ${does === "install" ? "installer" : "updater"} runs on your ${macWord(isMac())}.`, shown: agent.label, args: setupArgs(name, does) }, again);
+    ask(`setup:${name}`, { title: `${title} on your computer?`, body: does === "sign-in" ? `${agent.label}'s sign-in opens on your computer; where it gives a code, it shows here.` : `${agent.label}'s own ${does === "install" ? "installer" : "updater"} runs on your computer.`, shown: agent.label, args: setupArgs(name, does) }, again);
   // A program the Mac will run for this agent: its whole path, as typed.
   const changePath = () =>
-    Alert.prompt(`Run ${agent.label} from another program`, `Its full path on your ${macWord(isMac())}.`, (path) => {
-      if (path?.trim()) ask("path", { title: `Run ${agent.label} from this program?`, body: `Your ${macWord(isMac())} runs it with --version to check it is ${agent.label}, then for every ${agent.label} session.`, shown: path.trim(), args: ["settings", "agent-path", name, path.trim()] }, again);
+    Alert.prompt(`Run ${agent.label} from another program`, `Its full path on your computer.`, (path) => {
+      if (path?.trim()) ask("path", { title: `Run ${agent.label} from this program?`, body: `Your computer runs it with --version to check it is ${agent.label}, then for every ${agent.label} session.`, shown: path.trim(), args: ["settings", "agent-path", name, path.trim()] }, again);
     }, "plain-text", agent.path ?? "");
   const models = (agent.models ?? []).filter((each) => !each.legacy);
   return (

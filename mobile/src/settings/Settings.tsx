@@ -1,12 +1,14 @@
 // The Mac's Settings on the phone, from the sessions list's foot as the desktop's sidebar has it: the desktop's pages
 // (settings/pages.ts) that mean something away from the Mac, each a native page over the last, Back to it, Done to
-// leave; and each project's settings. With Settings and accounts off for this iPhone (Settings › Connections, on the
+// leave; and each project's settings. The sheet's bar is iOS 26's: round glass Back and Close, the page's title between. With Settings and accounts off for this iPhone (Settings › Connections, on the
 // Mac only) none is read. Not here: Connections itself (pairing and the powers stay the Mac's), Keyboard shortcuts (no
 // keyboard), Import Browser Data (other browsers on the Mac), and Archived (the sessions list's own dock).
-import { useEffect, useState } from "react";
-import { Modal, Pressable, Text, View } from "react-native";
-import { SymbolView } from "expo-symbols";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { type ReactNode, useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { Branch, Cursor, Desktop, Folder, Globe, Plugin, RobotHead, SettingsCog, Shuffle, Storage as StorageIcon } from "../../../app/ui/src/icons";
+import { SettingsSlider } from "../../../app/ui/src/icons/sidebar";
+import { Lock } from "../../../app/ui/src/icons/browser";
+import { ActionSheetIOS, Pressable, StyleSheet, Text, View } from "react-native";
+import { useNavigation } from "@react-navigation/native";
 import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
 import { refusal } from "../powers/powers";
@@ -16,51 +18,59 @@ import { Project, Projects } from "./Projects";
 import { Storage } from "./Storage";
 import { Plugins } from "./Plugins";
 import { Routing } from "./Routing";
-import { Chevron, Page, Row, Section, st } from "./parts";
+import { Chevron, Page, PageTitle, Pushed, Row, Section, st, Toggle } from "./parts";
+import { faceId, requireFaceId } from "../Lock";
 import { Agent, forget, Providers } from "./Providers";
-import { kept } from "./state";
+import { kept, settings } from "./state";
+import { lists } from "../mac/mac";
+import { KEEP_AWAKE } from "../../../app/shared/settings";
+import { LEVEL_WORDS } from "../../../app/shared/session/composer";
 import { isMac } from "../pair/pair";
-import { macWord } from "../../../app/shared/files";
+import { focus, macNow } from "../link";
+import { showing } from "../lists/Sessions";
 
-type At = { page: "home" | "general" | "configuration" | "providers" | "plugins" | "routing" | "git" | "computerUse" | "browser" | "storage" | "projects" } | { page: "agent"; name: string } | { page: "project"; id: string };
+export type At = { page: "home" | "general" | "configuration" | "providers" | "plugins" | "routing" | "git" | "computerUse" | "browser" | "storage" | "projects" } | { page: "agent"; name: string } | { page: "project"; id: string };
 export type Go = (at: At) => void;
 
-const PAGES = [
-  { page: "general", label: "General" },
-  { page: "configuration", label: "Configuration" },
-  { page: "providers", label: "Providers" },
-  { page: "plugins", label: "Plugins" },
-  { page: "routing", label: "Routing" },
-  { page: "git", label: "Git" },
-  { page: "computerUse", label: "Computer use" },
-  { page: "browser", label: "Browser" },
-  { page: "storage", label: "Storage" },
-  { page: "projects", label: "Projects" },
+/** iOS Settings' order [D52]: the most used first, each page with the desktop's icon on its colour; the rarely used lower. */
+const GROUPS = [
+  [
+    { page: "general", label: "General", Icon: SettingsCog, tone: color.groupGrey },
+    { page: "providers", label: "Providers", Icon: RobotHead, tone: color.groupPurple },
+    { page: "projects", label: "Projects", Icon: Folder, tone: color.groupBlue },
+  ],
+  [
+    { page: "routing", label: "Routing", Icon: Shuffle, tone: color.groupIndigo },
+    { page: "plugins", label: "Plugins", Icon: Plugin, tone: color.groupGreen },
+    { page: "configuration", label: "Configuration", Icon: SettingsSlider, tone: color.groupGrey },
+    { page: "git", label: "Git", Icon: Branch, tone: color.groupOrange },
+  ],
+  [
+    { page: "computerUse", label: "Computer use", Icon: Cursor, tone: color.groupBlue },
+    { page: "browser", label: "Browser", Icon: Globe, tone: color.groupTeal },
+    { page: "storage", label: "Storage", Icon: StorageIcon, tone: color.groupBrown },
+  ],
 ] as const;
 /** The pages the computer signed in to has: computer use is macOS's alone, as on the desktop [D146]. */
-const shown = () => PAGES.filter((each) => each.page !== "computerUse" || isMac());
+const shown = (group: (typeof GROUPS)[number]) => group.filter((each) => each.page !== "computerUse" || isMac());
+const tile = (Icon: (props: { width: number; height: number; color: string }) => ReactNode, tone: string) => (
+  <View style={[st.tile, { backgroundColor: tone }]}>
+    <Icon width={18} height={18} color={color.primary} />
+  </View>
+);
 
-export function Settings({ onClose }: { onClose: () => void }) {
-  // Before any page reads: the first render of each is of this Mac's answers only.
-  useState(forget);
-  const [stack, setStack] = useState<At[]>([{ page: "home" }]);
-  const at = stack[stack.length - 1]!;
-  const go: Go = (next) => setStack([...stack, next]);
+/** One page of Settings, pushed on the list's stack with iOS's own back, its title in the bar [phone-polish D44]. */
+export function Settings({ computers, at = { page: "home" }, inner, go }: { computers: Record<string, string>; at?: At; inner?: boolean; go: Go }) {
+  // Before any page reads, as Settings opens: the first render of each is of this Mac's answers only. They're the
+  // computer picked in the drawer's, or under All computers the one in front [D61].
+  useState(() => inner || (showing.get() !== "all" && focus(showing.get()), forget()));
+  const navigation = useNavigation();
+  const setTitle = useCallback((title: string) => navigation.setOptions({ title }), [navigation]);
   return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <SafeAreaView edges={["top", "bottom"]} style={{ flex: 1, backgroundColor: "#000" }}>
-        <View style={bar.row}>
-          {stack.length > 1 ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="Back" hitSlop={12} onPress={() => setStack(stack.slice(0, -1))} style={bar.back}>
-              <SymbolView name="chevron.left" size={20} weight="semibold" tintColor={color.link} />
-              <Text style={bar.button}>Back</Text>
-            </Pressable>
-          ) : <View />}
-          <Pressable accessibilityRole="button" accessibilityLabel="Done" hitSlop={12} onPress={onClose}>
-            <Text style={[bar.button, { fontWeight: "600" }]}>Done</Text>
-          </Pressable>
-        </View>
-        {at.page === "home" ? <Home go={go} /> : null}
+      <View style={{ flex: 1, backgroundColor: color.background }}>
+        <Pushed.Provider value>
+        <PageTitle.Provider value={setTitle}>
+        {at.page === "home" ? <Home computers={computers} go={go} /> : null}
         {at.page === "general" ? <General /> : null}
         {at.page === "configuration" ? <Configuration /> : null}
         {at.page === "providers" ? <Providers go={go} /> : null}
@@ -73,43 +83,82 @@ export function Settings({ onClose }: { onClose: () => void }) {
         {at.page === "storage" ? <Storage /> : null}
         {at.page === "projects" ? <Projects go={go} /> : null}
         {at.page === "project" ? <Project id={at.id} /> : null}
-      </SafeAreaView>
-    </Modal>
+        </PageTitle.Provider>
+        </Pushed.Provider>
+      </View>
   );
 }
 
+/** A row that, given options, opens iOS's action sheet of them on a tap (as the new-chat page's pickers); else just the row. */
+function Choose({ label, value, options, onChange, children }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void; children: ReactNode }) {
+  if (!options.length) return children;
+  const open = () =>
+    ActionSheetIOS.showActionSheetWithOptions({ title: label, options: [...options.map((each) => (each.value === value ? `✓ ${each.label}` : each.label)), "Cancel"], cancelButtonIndex: options.length }, (index) => {
+      const picked = options[index];
+      if (picked && picked.value !== value) onChange(picked.value);
+    });
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={open} style={({ pressed }) => pressed && st.pressed}>{children}</Pressable>;
+}
+
 /** The pages, once the Mac has said Settings and accounts is on for this iPhone; else its words alone. */
-function Home({ go }: { go: Go }) {
-  const { run } = forMac();
+function Home({ computers, go }: { computers: Record<string, string>; go: Go }) {
+  const [pk, setPk] = useState(macNow);
+  const { run } = forMac(pk);
   const [off, setOff] = useState<string | null | undefined>(undefined);
   const read = () => void run(["settings"]).then((reply) => (kept(reply), setOff(reply.ok ? null : refusal(reply))));
-  useEffect(read, []);
+  useEffect(read, [pk]);
+  // Another computer's settings: it comes in front, and nothing of the last one's stays shown [D61].
+  const pick = (next: string) => (focus(next), forget(), setOff(undefined), setPk(next));
+  const several = Object.keys(computers).length > 1;
+  const now = useSyncExternalStore(settings.subscribe, settings.get);
+  const { projects } = useSyncExternalStore(lists.subscribe, lists.get);
+  const valueOf = (page: string) =>
+    page === "general" ? KEEP_AWAKE.find((each) => each.value === now?.awake)?.label && `Awake: ${KEEP_AWAKE.find((each) => each.value === now?.awake)!.label}`
+    : page === "configuration" ? LEVEL_WORDS.find((each) => each.level === now?.default_level)?.label
+    : page === "projects" ? (projects.length ? String(projects.length) : undefined)
+    : undefined;
+  const locks = useSyncExternalStore(faceId.subscribe, faceId.get);
   return (
-    <Page title="Settings" line={off === undefined ? `Reading your ${macWord(isMac())}'s settings…` : undefined}>
+    <Page title="Settings" line={off === undefined ? `Reading your computer's settings…` : undefined}>
+      {/* Whose settings these are, as iOS's account card at the top. */}
+      <Section>
+        {/* With several, a tap picks whose settings these are, as iOS's account switchers do [D61]. */}
+        <Choose label="Computer" value={pk} options={several ? Object.entries(computers).map(([value, label]) => ({ value, label })) : []} onChange={pick}>
+          <Row label={computers[pk] ?? ""} line={several ? "Tap to change computer" : "The computer these settings are on"} icon={<View style={[st.tile, st.bigTile, { backgroundColor: color.fill }]}><Desktop width={26} height={26} color={color.foreground} /></View>}>
+            {several ? <Chevron /> : null}
+          </Row>
+        </Choose>
+      </Section>
       {off ? (
         <Section>
-          <Row label={off} line={`Settings and accounts is turned on or off for each iPhone in Settings › Connections on your ${macWord(isMac())}.`}>
+          <Row label={off} line={`Settings and accounts is turned on or off for each iPhone in Settings › Connections on your computer.`}>
             <DialogButton title="Try again" variant="soft" size="sm" onPress={read} />
           </Row>
         </Section>
       ) : off === null ? (
-        <Section>
-          {shown().map((each) => (
-            <Pressable key={each.page} accessibilityRole="button" onPress={() => go({ page: each.page })} style={({ pressed }) => pressed && st.pressed}>
-              <Row label={each.label}>
-                <Chevron />
-              </Row>
-            </Pressable>
-          ))}
-        </Section>
+        GROUPS.map((group, at) => (
+          <Section key={at}>
+            {shown(group).map((each) => (
+              <Pressable key={each.page} accessibilityRole="button" onPress={() => go({ page: each.page })} style={({ pressed }) => pressed && st.pressed}>
+                <Row label={each.label} icon={tile(each.Icon, each.tone)}>
+                  {/* iOS Settings' value before the chevron, where the page has one at a glance [D52]. */}
+                  {valueOf(each.page) ? <Text style={home.value} numberOfLines={1}>{valueOf(each.page)}</Text> : null}
+                  <Chevron />
+                </Row>
+              </Pressable>
+            ))}
+          </Section>
+        ))
       ) : null}
+      {/* This phone's own, there even when the computer's Settings are off. */}
+      <Section title="This iPhone">
+        <Row label="Require Face ID" line="Asks when Brigadier opens and when you come back to it." icon={tile(Lock, color.groupGreen)}>
+          <Toggle label="Require Face ID" on={locks} onChange={requireFaceId} />
+        </Row>
+      </Section>
     </Page>
   );
 }
 
-// iOS's bar over a sheet: Back with its chevron at the start, Done at the end, both in the link's blue.
-const bar = {
-  row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", minHeight: 44, paddingHorizontal: 16 },
-  back: { flexDirection: "row", alignItems: "center", gap: 4, marginLeft: -4 },
-  button: { fontSize: 17, color: color.link },
-} as const;
+
+const home = StyleSheet.create({ value: { flexShrink: 1, fontSize: 15, color: color.quietForeground } });

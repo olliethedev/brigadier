@@ -8,9 +8,8 @@ import { FULL_ACCESS_WORDS, LEVEL_MENU, LEVEL_WORDS, type LevelRow, type Permiss
 import type { Frame } from "../../../app/shared/client";
 import { signed } from "../act/act";
 import { Confirm } from "../act/Confirm";
-import { SymbolView } from "expo-symbols";
 import * as Haptics from "expo-haptics";
-import type { SFSymbol } from "sf-symbols-typescript";
+import { Check, HandRaised, ShieldExclamation, ShieldTerminal } from "../../../app/ui/src/icons";
 import { Pill } from "../compose/Pill";
 import { forMac, newId } from "../compose/state";
 import { MenuSheet } from "../sheets/Sheet";
@@ -21,26 +20,27 @@ import { refusal } from "./powers";
 /** The desktop's Full Access confirm words. */
 export const FULL_ACCESS = { title: FULL_ACCESS_WORDS.title, body: FULL_ACCESS_WORDS.body, shown: FULL_ACCESS_WORDS.reaches.join(" · "), confirm: FULL_ACCESS_WORDS.confirm };
 
-/** The desktop's levels (composer/pickers.tsx), each with its SF Symbol. */
-const LEVEL_ICONS: Record<Level, SFSymbol> = { ask: "hand.raised", auto: "checkmark.shield", full: "exclamationmark.shield" };
-const LEVELS = LEVEL_WORDS.map((each) => ({ ...each, icon: LEVEL_ICONS[each.level] }));
+/** The desktop's levels (composer/pickers.tsx), each with its icon. */
+const LEVEL_ICONS = { ask: HandRaised, auto: ShieldTerminal, full: ShieldExclamation };
+const LEVELS = LEVEL_WORDS.map((each) => ({ ...each, Icon: LEVEL_ICONS[each.level] }));
 
-export function LevelPill({ id, row, connected }: { id: string; row: LevelRow | undefined; connected: boolean }) {
+/** `chosen`: a new chat's pick, kept on its page and sent with its start, nothing signed meanwhile [D50]. */
+export function LevelPill({ id, row, connected, chosen }: { id: string; row: LevelRow | undefined; connected: boolean; chosen?: { levels: readonly Level[]; level: Level; held: boolean; set: (level: Level) => void } }) {
   const { models } = forMac();
   const [pending, setPending] = useState<{ op: string; level: Level } | null>(null);
   const [asking, setAsking] = useState<{ op: string; level: Level } | null>(null);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (pending && row?.level_op === pending.op) setPending(null);
-  const levels = models.levelsOf(row?.levels ?? [], row?.backend, row?.model);
-  const held = row?.held === true;
-  const value = held ? "ask" : (pending?.level ?? row?.level ?? levels[0] ?? "ask");
+  const levels = chosen?.levels ?? models.levelsOf(row?.levels ?? [], row?.backend, row?.model);
+  const held = chosen ? chosen.held : row?.held === true;
+  const value = held ? "ask" : (chosen?.level ?? pending?.level ?? row?.level ?? levels[0] ?? "ask");
   const shown = LEVELS.find((each) => each.level === value)!;
   const offered = LEVELS.filter((each) => levels.includes(each.level));
   const orange = value === "full" ? color.fullAccess : color.mutedForeground;
   const took = (asked: { op: string; level: Level }, reply: Frame) => {
     setOpen(false);
-    if (reply.ok) setPending(asked);
+    if (reply.ok) chosen ? chosen.set(asked.level) : setPending(asked);
     else setError(refusal(reply));
   };
   const pick = (level: Level) => {
@@ -49,13 +49,14 @@ export function LevelPill({ id, row, connected }: { id: string; row: LevelRow | 
     setError(null);
     const asked = { op: newId(), level };
     if (level === "full") setAsking(asked);
+    else if (chosen) took(asked, { ok: true });
     else void signed(["level", id, level, "--op", asked.op]).then((reply) => took(asked, reply));
   };
   // Full access asks first, as on the desktop: over the levels' sheet while it's open, else on its own.
   const confirm = asking ? (
     <Confirm
       {...FULL_ACCESS}
-      args={["level", id, asking.level, "--op", asking.op]}
+      args={chosen ? [] : ["level", id, asking.level, "--op", asking.op]}
       onDone={(reply) => {
         setAsking(null);
         if (reply) took(asking, reply);
@@ -67,7 +68,7 @@ export function LevelPill({ id, row, connected }: { id: string; row: LevelRow | 
       {/* An agent with no levels runs as its CLI always has: no pill, though a sheet already open stays. */}
       {levels.length > 0 ? (
         <Pill label={`Permission level: ${shown.label}`} open={open} disabled={!connected} onPress={() => setOpen(true)} style={{ maxWidth: 160 }}>
-          <SymbolView name={shown.icon} size={17} tintColor={orange} />
+          <shown.Icon width={17} height={17} color={orange} />
           {/* Its name only once it isn't the usual one: the icon says the rest, VoiceOver reads it all. */}
           {value === "full" ? <Text style={[st.pillText, { color: orange }]} numberOfLines={1}>{shown.label}</Text> : null}
         </Pill>
@@ -84,12 +85,12 @@ export function LevelPill({ id, row, connected }: { id: string; row: LevelRow | 
               const tone = each.level === "full" ? color.fullAccess : undefined;
               return (
                 <Pressable key={each.level} accessibilityRole="radio" accessibilityState={{ checked: on, disabled }} disabled={disabled} onPress={() => pick(each.level)} style={({ pressed }) => [st.row, pressed && { backgroundColor: color.fillHover }, disabled && { opacity: opacity.disabled }]}>
-                  <SymbolView name={each.icon} size={20} tintColor={tone ?? color.mutedForeground} style={st.icon} />
+                  <View style={st.icon}><each.Icon width={20} height={20} color={tone ?? color.mutedForeground} /></View>
                   <View style={st.words}>
                     <Text style={[st.name, tone && { color: tone }]}>{each.label}</Text>
                     <Text style={[g.detail, tone && { color: tone }]}>{each.detail}</Text>
                   </View>
-                  {on ? <SymbolView name="checkmark" size={17} weight="semibold" tintColor={color.link} /> : null}
+                  {on ? <Check width={17} height={17} color={color.link} /> : null}
                 </Pressable>
               );
             })}
@@ -110,7 +111,7 @@ const st = StyleSheet.create({
   question: { fontSize: 13, color: color.mutedForeground, paddingHorizontal: 16, paddingBottom: 8 },
   untrusted: { fontSize: 13, color: color.mutedForeground, paddingHorizontal: 16, paddingBottom: 8 },
   row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: touch, paddingHorizontal: 16, paddingVertical: 10 },
-  icon: { width: 24, height: 24 },
+  icon: { width: 24, height: 24, alignItems: "center", justifyContent: "center" },
   words: { flex: 1, minWidth: 0 },
   name: { fontSize: 17, color: color.foreground },
 });

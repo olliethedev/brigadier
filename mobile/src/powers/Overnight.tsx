@@ -8,12 +8,11 @@ import type { Overnight, Row } from "../../../app/shared/rows";
 import { duration } from "../../../app/shared/words";
 import { type NightAct as Act, nightActs as taken, NIGHT_WORDS as N, nightProgress, nightShown, putNightAct as put } from "../../../app/shared/session/composer";
 import { signed } from "../act/act";
-import { SymbolView } from "expo-symbols";
+import { Moon } from "../../../app/ui/src/icons";
 import { Pill } from "../compose/Pill";
 import { newId } from "../compose/state";
 import { color, fontWeight, opacity, radius, space, spacing, text, touch } from "../theme";
 import { refusal } from "./powers";
-import { isMac } from "../pair/pair";
 
 /** What the session's overnight is, null off: the last act taken until the row has it. */
 function useOvernight(id: string, row: Row | undefined): Overnight | null {
@@ -50,12 +49,11 @@ export function useNight(id: string, row: Row | undefined) {
 export type Night = ReturnType<typeof useNight>;
 
 /** The Overnight pill: on, it turns it off, or in the night the user is back. */
-export function OvernightPill({ night, connected }: { night: Night; connected: boolean }) {
-  const on = night.now !== null;
+export function OvernightPill({ on, onToggle, connected }: { on: boolean; onToggle: () => void; connected: boolean }) {
   return (
     <>
-      <Pill label={N.pill} selected={on} disabled={!connected} onPress={() => night.ask(on ? "off" : "on")} style={on && { backgroundColor: color.pickedRow }}>
-        <SymbolView name={on ? "moon.fill" : "moon"} size={17} tintColor={on ? color.tileViolet : color.mutedForeground} />
+      <Pill label={N.pill} selected={on} disabled={!connected} onPress={onToggle} style={on && { backgroundColor: color.pickedRow }}>
+        <Moon width={17} height={17} color={on ? color.tileViolet : color.mutedForeground} />
         {on ? <Text style={[st.pillText, { color: color.tileViolet }]} numberOfLines={1}>{N.pill}</Text> : null}
       </Pill>
     </>
@@ -74,7 +72,7 @@ export function OvernightStrip({ night, connected }: { night: Night; connected: 
   if (!now) return null;
   return (
     <View style={st.strip} accessibilityLabel={N.pill}>
-      <SymbolView name="moon.fill" size={17} tintColor={color.tileViolet} />
+      <Moon width={17} height={17} color={color.tileViolet} />
       <Text style={st.words} numberOfLines={1}>
         {now.since ? `${duration(tick - now.since)} in` : N.pill}
         <Text style={st.muted}>{nightProgress(now)}</Text>
@@ -92,7 +90,7 @@ export function StartNight({ label, night, connected }: { label: string; night: 
     <View style={st.actions}>
       <Text style={st.label}>{label}</Text>
       <Pressable accessibilityRole="button" disabled={!connected} onPress={() => night.ask("start")} hitSlop={(touch - 34) / 2} style={({ pressed }) => [st.primary, pressed && { backgroundColor: color.primaryHover }, !connected && { opacity: opacity.disabled }]}>
-        <SymbolView name="moon.fill" size={15} tintColor={color.primaryFg} />
+        <Moon width={15} height={15} color={color.primaryFg} />
         <Text style={st.primaryText}>{N.start}</Text>
       </Pressable>
     </View>
@@ -108,7 +106,7 @@ export function NightReady({ night, connected }: { night: Night; connected: bool
         <Text style={st.readyTitle}>{N.ready}</Text>
         {night.now.words ? <Text style={st.readyWords}>{night.now.words}</Text> : null}
       </View>
-      <StartNight label={N.awake(isMac())} night={night} connected={connected} />
+      <StartNight label={N.awake(false)} night={night} connected={connected} />
     </View>
   );
 }

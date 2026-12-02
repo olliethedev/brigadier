@@ -6,14 +6,12 @@ import { Pressable, Text } from "react-native";
 import { ROUTING_LINE, ROUTING_ROWS, type Routing as Table, routingArgs, ruleTitle } from "../../../app/shared/routing";
 import { asGroups, type ModelGroup } from "../../../app/shared/session/model";
 import { effortLabel } from "../../../app/shared/session/composer";
-import { SymbolView } from "expo-symbols";
+import { X } from "../../../app/ui/src/icons";
 import { color } from "../theme";
 import { forMac } from "../compose/state";
 import { type Power, refusal } from "../powers/powers";
 import { Page, Row, Section, st, Toggle, useChanges } from "./parts";
 import { change } from "./state";
-import { isMac } from "../pair/pair";
-import { macWord } from "../../../app/shared/files";
 
 type Results = { jobs: { job: string | null; models: { agent: string; model: string; kept: number | null; of: number; finished: number; retried: number }[] }[] };
 
@@ -35,7 +33,7 @@ export function Routing() {
   // The whole table goes with each change, as the desktop's: read again first, so the rest is the Mac's as it is now.
   const save = (key: string, make: (now: Table) => Power) =>
     void run(["routing"]).then((now) => (took(now), Array.isArray(now.jobs) ? ask(key, make(now as Table), took) : setError(refusal(now))));
-  if (!table) return <Page title="Routing" line={error ?? `Reading your ${macWord(isMac())}'s routing…`}>{null}</Page>;
+  if (!table) return <Page title="Routing" line={error ?? `Reading your computer's routing…`}>{null}</Page>;
   return (
     <Page title="Routing" line={ROUTING_LINE}>
       <Section title={ROUTING_ROWS.jobs.label} aside={ROUTING_ROWS.jobs.description}>
@@ -63,8 +61,8 @@ export function Routing() {
           const title = ruleTitle(rule, groups, named);
           return (
             <Row key={title} label={title} error={failed[`rule:${at}`]}>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${title}`} hitSlop={12} onPress={() => save(`rule:${at}`, (now) => ({ title: "Remove this rule?", body: "Models Brigadier starts no longer follow it.", shown: title, args: routingArgs(now, { rules: now.rules.filter((each) => JSON.stringify(each) !== JSON.stringify(rule)) }) }))}>
-                <SymbolView name="minus.circle.fill" size={22} tintColor={color.destructive} />
+              <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${title}`} hitSlop={12} onPress={() => save(`rule:${at}`, (now) => ({ destructive: true, title: "Remove this rule?", body: "Models Brigadier starts no longer follow it.", shown: title, args: routingArgs(now, { rules: now.rules.filter((each) => JSON.stringify(each) !== JSON.stringify(rule)) }) }))}>
+                <X width={22} height={22} color={color.destructive} />
               </Pressable>
             </Row>
           );
