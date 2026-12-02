@@ -14,10 +14,12 @@ pub(crate) fn mirror(data: &Path, wid: &str, l: &workers::Link) {
         return;
     }
     let r = &l.review;
-    // An asked review's end is the record's own (`asked`): its worker's mark stays "agent".
+    // An asked review's end is the record's own (`asked`): its worker's mark stays "agent". One
+    // asked after an earlier review didn't run is another reviewer's, and shows.
     let ended = |m: Mockup| {
-        m.review
-            .is_some_and(|w| matches!(w.state.as_str(), "done" | "off"))
+        m.review.is_some_and(|w| {
+            matches!(w.state.as_str(), "done" | "off") && w.by.as_deref() == r["by"].as_str()
+        })
     };
     if r["state"] == "agent" && state(data, wid).is_some_and(ended) {
         return;
