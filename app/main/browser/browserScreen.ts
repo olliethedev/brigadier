@@ -5,6 +5,7 @@ type Frame = { op: "frame"; seq: number; w: number; h: number; jpeg: string };
 type Watch = { control: boolean; input: Promise<unknown>; dialog?: object; ended: boolean; token: unknown; seq: number; delivered: number; sessions: number[]; frame?: Frame; queued?: Record<string, any>; next?: (frame: object) => void; timer?: ReturnType<typeof setTimeout>; end: () => Promise<void> };
 const watches = new Map<number, Watch>();
 export const watching = (id: number) => watches.has(id);
+export const stopWatching = async (id: number) => { await watches.get(id)?.end(); };
 
 function next(watch: Watch): Promise<object> {
   if (watch.ended) return Promise.resolve({ ended: true });
@@ -44,7 +45,7 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
       if (old.queued) {
         const params = old.queued;
         old.queued = undefined;
-        old.sessions.push(params.sessionId);
+        old.sessions.push(...params.sessions);
         old.frame = { op: "frame", seq: ++old.seq, w: params.metadata.deviceWidth, h: params.metadata.deviceHeight, jpeg: params.data };
       }
       for (const sessionId of sessions) await guest.debugger.sendCommand("Page.screencastFrameAck", { sessionId });
@@ -69,7 +70,7 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
     if (method === "Page.javascriptDialogClosed") { watch.dialog = undefined; return; }
     if (method !== "Page.screencastFrame") return;
     // Chromium may produce a second frame before its first ack; keep its final state off the wire.
-    if (watch.frame) { watch.queued = params; return; }
+    if (watch.frame) { watch.queued = { ...params, sessions: [...(watch.queued?.sessions ?? []), params.sessionId] }; return; }
     watch.sessions.push(params.sessionId);
     const { deviceWidth: w, deviceHeight: h } = params.metadata;
     watch.frame = { op: "frame", seq: ++watch.seq, w, h, jpeg: params.data };
@@ -98,6 +99,7 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
   guest.once("destroyed", watch.end);
   const frame = next(watch);
   try {
+    await guest.debugger.sendCommand("Page.enable");
     await guest.debugger.sendCommand("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth: 780 });
     return await frame;
   } catch (error) {
@@ -111,7 +113,7 @@ export function screenInput(guest: WebContents, input: (send: (method: string, p
   const watch = watches.get(guest.id);
   if (!watch || watch.ended || !watch.control) throw new Error("This live view ended.");
   const run = (interrupt ? Promise.resolve() : watch.input).then(async () => {
-    if (watch.ended || !guest.debugger.isAttached()) throw new Error("This live view ended.");
+    if (watch.ended || !watch.control || !guest.debugger.isAttached()) throw new Error("This live view ended.");
     const send = (method: string, params: object) => guest.debugger.sendCommand(method, params);
     await send("Emulation.setFocusEmulationEnabled", { enabled: true });
     try { await input(send); return { done: true }; }

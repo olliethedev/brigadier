@@ -14,7 +14,7 @@ import { shownTitle, shownUrl } from "./browserShownUrl";
 import { stopOf } from "./browserSignIn";
 import { stopForAddress } from "./browserSignInRules";
 import { openerTab } from "./guestPopups";
-import { screenCall, screenInput, watching } from "./browserScreen";
+import { screenCall, screenInput, stopWatching, watching } from "./browserScreen";
 
 export { watchNetwork };
 
@@ -194,6 +194,7 @@ function watchDevTools(guest: WebContents): void {
  * "Paused: DevTools open".
  */
 export async function beforeDevTools(guest: WebContents): Promise<void> {
+  await stopWatching(guest.id);
   if (!held.has(guest.id)) return;
   tellHost(guest, "devtools-opened");
   await release(guest);
@@ -311,7 +312,7 @@ export function installBrowserAgent(): void {
             await send("Page.handleJavaScriptDialog", { accept: op.accept, promptText: op.prompt });
             setImmediate(() => guest.isDestroyed() || guest.emit("-cancel-dialogs"));
           } else throw new Error("Unknown phone input");
-        }, call.op.kind === "dialog");
+        }, call.op.kind === "dialog").finally(() => sending.delete(guest.id));
       case "script":
         // A sweep's answer holds field values, and stays in this process.
         if (call.op.kind === "sweep") throw new Error("Unknown agent call");

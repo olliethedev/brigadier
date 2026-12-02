@@ -9,7 +9,10 @@ use std::sync::mpsc::{self, SyncSender};
 use std::thread;
 use std::time::{Duration, Instant};
 
+type Action = Box<dyn FnOnce() + Send>;
+
 pub(super) struct Grant {
+    actions: SyncSender<Action>,
     owner: String,
     tab: String,
     token: String,
@@ -146,6 +149,12 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
         let token = brigadier_core::adapters::uuid();
         let live = Arc::new(AtomicBool::new(true));
         let (to, from) = mpsc::sync_channel(1);
+        let (actions, jobs) = mpsc::sync_channel::<Action>(64);
+        thread::spawn(move || {
+            for action in jobs {
+                action();
+            }
+        });
         let tabs = brigadier::run(&s.data, &["tabs".into(), owner.clone()]).unwrap_or_default();
         let driver = tabs["tabs"]
             .as_array()
@@ -156,6 +165,7 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
             .unwrap_or("")
             .to_string();
         let grant = Grant {
+            actions,
             owner: owner.clone(),
             tab: tab.clone(),
             token: token.clone(),
@@ -200,8 +210,10 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
     let token = g.token.clone();
     let data = s.data.clone();
     let alive = Arc::clone(&g.live);
+    let actions = g.actions.clone();
+    let interrupt = verb == "dialog";
     let signed = g.signed;
-    thread::spawn(move || {
+    let action: Action = Box::new(move || {
         let here = || alive.load(Ordering::Relaxed);
         let result = if !here() {
             json!({"ok": false, "error": "This live view ended."})
@@ -262,6 +274,11 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
         };
         let _ = reply(&mut s, id, &re, answer);
     });
+    if interrupt {
+        thread::spawn(action);
+    } else if actions.try_send(action).is_err() {
+        return fail(s, id, &req["id"], "This tab is busy. Try again.");
+    }
     Ok(())
 }
 
@@ -342,8 +359,7 @@ fn pump(
         let ack = loop {
             match from.recv_timeout(Duration::from_millis(500)) {
                 Ok(ack) => break Some(ack),
-                Err(mpsc::RecvTimeoutError::Timeout)
-                    if here() && sent.elapsed() < Duration::from_secs(60) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) if here() => {}
                 _ => break None,
             }
         };
