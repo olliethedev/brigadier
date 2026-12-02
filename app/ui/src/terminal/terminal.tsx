@@ -61,14 +61,19 @@ export function TerminalPane({ id, ended, onRestart, onGone, active = true }: { 
     xterm.loadAddon(fit);
     xterm.open(element);
     term.current = { xterm, fit };
-    // ⌘C copies a selection (else it's the shell's ^C as typed), ⌘K clears, as the old app's terminal did.
+    const mac = window.brigadier?.platform === "darwin";
+    // Keep Ctrl+C available to the shell on Linux and Windows.
     xterm.attachCustomKeyEventHandler((event) => {
-      if (event.type !== "keydown" || !event.metaKey) return true;
-      if (event.key === "c" && xterm.hasSelection()) {
-        void navigator.clipboard.writeText(xterm.getSelection());
-        return false;
+      if (event.type !== "keydown") return true;
+      const copy = mac ? event.metaKey && event.key === "c" : event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.code === "KeyC";
+      if (copy) {
+        if (xterm.hasSelection()) {
+          void navigator.clipboard.writeText(xterm.getSelection());
+          return false;
+        }
+        return mac;
       }
-      if (event.key === "k") {
+      if (mac && event.metaKey && event.key === "k") {
         xterm.clear();
         return false;
       }
