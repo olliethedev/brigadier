@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpStream};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Condvar, Mutex};
@@ -97,6 +98,11 @@ fn browser_tabs(cx: &Ctx, owner: &str) -> Vec<Value> {
 /// A plain http address on a loopback name's port, as the desktop's `localUrl` names them.
 fn local(url: &str) -> Option<u16> {
     let origin = url.strip_prefix("http://")?.split(['/', '?', '#']).next()?;
+    // Only a plain host and port: a browser reads `\\` as `/`, so `a.com\\@x.localhost` is a.com.
+    let plain = |c: char| c.is_ascii_alphanumeric() || ".-:[]".contains(c);
+    if url.contains('\\') || !origin.chars().all(plain) {
+        return None;
+    }
     let host = match origin.rsplit_once(':') {
         Some((host, p)) if !p.ends_with(']') => host,
         _ => origin,
@@ -148,9 +154,10 @@ pub(super) fn tabs(cx: &Ctx, args: &[String]) -> Result<Value, &'static str> {
     Ok(json!({"ok": true, "tabs": browser_tabs(cx, owner)}))
 }
 
-/// `run ["site", <session>, "open", <url>]`: a local page the phone may not reach, opened behind in
+/// `run ["site", <session>, "open", <url>]`: a local page the phone may not reach, to open behind in
 /// a browser tab of the session on the computer, marked as the phone's so it stays unreachable.
-pub(super) fn open(cx: &Ctx, args: &[String], signed: bool) -> Result<Value, &'static str> {
+/// The checks pass here; `open_behind` opens it.
+pub(super) fn open(cx: &Ctx, args: &[String], signed: bool) -> Result<Vec<String>, &'static str> {
     let [_, owner, _, url] = args else {
         return Err(REFUSED);
     };
@@ -165,10 +172,31 @@ pub(super) fn open(cx: &Ctx, args: &[String], signed: bool) -> Result<Value, &'s
     let mut n = [0u8; 8];
     getrandom::fill(&mut n).map_err(|_| REFUSED)?;
     let tab = format!("{PHONE_TAB}{:016x}", u64::from_le_bytes(n));
-    let argv = ["tabs", owner, "open", &tab, "browser", url, "--behind"].map(String::from);
-    let done = brigadier::run(cx.data, &argv).map_err(|_| "Couldn't open it on the computer")?;
-    powers::log(cx.data, cx.device, "site", args);
-    Ok(json!({"ok": done["ok"] == true}))
+    Ok(["tabs", owner, "open", &tab, "browser", url, "--behind"]
+        .map(String::from)
+        .into())
+}
+
+/// Opens the tab `open` checked off `STATE`, as the session's lock it waits on may be an archive's for a
+/// while, then answers request `re` on stream `id`.
+pub(super) fn open_behind(
+    data: PathBuf,
+    device: String,
+    id: u32,
+    re: Value,
+    args: Vec<String>,
+    argv: Vec<String>,
+) {
+    thread::spawn(move || {
+        let answer = match brigadier::run(&data, &argv) {
+            Ok(done) => {
+                powers::log(&data, &device, "site", &args);
+                json!({"ok": done["ok"] == true, "re": re})
+            }
+            Err(_) => json!({"ok": false, "error": "Couldn't open it on the computer", "re": re}),
+        };
+        let _ = link::reply(&mut STATE.lock().unwrap(), id, &answer);
+    });
 }
 
 /// The signature passed: this stream may reach that port too, under the grant it holds in this sign-in.
