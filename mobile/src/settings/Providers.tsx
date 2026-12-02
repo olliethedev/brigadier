@@ -2,7 +2,7 @@
 // agents set up (each opens its page: on or off, its install, program and sign-in, its accounts with their usage, its
 // models), and those not set up with Set up. Read again every two seconds while one of its runs goes on the Mac.
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Alert, Pressable, Text, View } from "react-native";
+import { Alert, Pressable, Text, View } from "react-native";
 import { type Agent as AgentRow, AT_LIMIT, OVERVIEW_ROWS, type SwitchAgent, standing, stateOf, SWITCH_ASKS, tightest, versionText } from "../../../app/shared/accounts";
 import { store } from "../../../app/shared/store";
 import { Reload } from "../../../app/ui/src/icons/review";
@@ -109,7 +109,8 @@ export function Providers({ go }: { go: Go }) {
   const notSetUp = list.filter((each) => stateOf(each) === "install" && each.install);
   const others = (name?: string) => setUp.filter((each) => each.name !== name && each.enabled).map((each) => each.label);
   return (
-    <Page title="Providers" line="The coding agents Brigadier runs, the accounts you use with them, and which models do what." actions={<DialogButton title="Check again" Icon={Reload} variant="soft" size="sm" onPress={again} />}>
+    // Every agent's mark in the pairing stills' card, those not set up faint [D122].
+    <Page title="Providers" line="The coding agents Brigadier runs, the accounts you use with them, and which models do what." hero={list.length ? { art: <View style={look.marks}>{list.map((each) => <View key={each.name} style={stateOf(each) === "install" && { opacity: 0.35 }}><ProviderMark mark={each.mark} size={40} /></View>)}</View> } : {}} actions={<DialogButton title="Check again" Icon={Reload} variant="soft" size="sm" onPress={again} />}>
       {error ? <Row label={error}><DialogButton title="Try again" variant="soft" size="sm" onPress={again} /></Row> : null}
       <Section title="Fallback">
         {/* The desktop's one choice for it [D53]: Switch asks first and leaves carry-on as it was. */}
@@ -227,7 +228,7 @@ export function Agent({ name }: { name: string }) {
   );
 }
 
-/** A first read still on its way: iOS's spinner, not an empty page. */
-const Checking = () => <Row label="Checking your computer…"><ActivityIndicator color={color.mutedForeground} /></Row>;
+/** A first read still on its way: soft bars, not an empty page [B10]. */
+const Checking = () => <Skeleton rows={1} words="Checking your computer…" />;
 
-const look = { line: { flexDirection: "row", alignItems: "center", gap: space(2) } } as const;
+const look = { line: { flexDirection: "row", alignItems: "center", gap: space(2) }, marks: { flexDirection: "row", gap: space(5) } } as const;
