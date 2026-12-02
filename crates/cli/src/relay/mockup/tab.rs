@@ -11,15 +11,12 @@ use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
 
-/// `mockup <wid> [draft '<notes>' | send '<notes>' | use <letter> '<notes>' | seen <session> <news>]`, the notes as the tab keeps them:
+/// `mockup <wid> [draft '<notes>' | send '<notes>' | use <letter> '<notes>' | seen <session> <news> | hold | page …]`, the notes as the tab keeps them:
 /// `{"pins": [{variant, x, y, text}], "all": "<a note for all variants>", "round": <the round shown, 1-based>,
 /// "cid": "<a send's id, the same on its retries>"}`.
 pub(crate) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let wid = args.get(1).map_or("", String::as_str);
-    let notes = |at: usize| -> io::Result<Value> {
-        serde_json::from_str(args.get(at).map_or("", String::as_str))
-            .map_err(|e| io::Error::other(format!("notes: {e}")))
-    };
+    let notes = |at: usize| super::subtab::notes(args.get(at));
     // One drawn by a variant's worker of the tab-group build has no rounds to show or change.
     if super::older(data, wid) {
         return Ok(json!({"ok": false, "error": "old",
@@ -39,6 +36,7 @@ pub(crate) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             Ok(json!({"ok": true}))
         }
         Some("send") => send(data, wid, &notes(3)?),
+        Some("hold" | "page") => super::subtab::phone(data, wid, args),
         Some("use") => pick(
             data,
             wid,

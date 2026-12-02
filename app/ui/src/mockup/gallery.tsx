@@ -5,7 +5,7 @@ import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
 import { Check, ChevronDown, ExclamationMarkCircle, Spinner, X } from "../icons";
-import { drawn, type Mockup, over, pictureOf, type Variant } from "../../../shared/mockup";
+import { count, drawn, listed, type Mockup, over, pictureOf, roundLabel, shown, stateWord, type Variant } from "../../../shared/mockup";
 import type { Zoom } from "./frame";
 import type { MockupNote } from "./notes";
 import { PinLayer } from "./pins";
@@ -14,34 +14,6 @@ import { PinLayer } from "./pins";
 const ZOOMS = [30, 50, 100, 150, 200] as const;
 
 type Round = Mockup["rounds"][number];
-
-/** "1 note", "3 notes". */
-export const count = (n: number) => (n === 1 ? "1 note" : `${n} notes`);
-/** "A", "A and B", "A, B and C". */
-export const listed = (names: string[]) => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
-
-/** A variant's state word, on its card and thumbnail: Ready, Drawing, Waiting, Checking, Failed, Stopped, Dismissed,
- *  Picked · built [mockup-rebuild D13, D24, D47]. `picked`: the pick, when this is its round. */
-export function stateWord(v: Variant, picked: { letter: string; built: boolean } | null, stopped: boolean): string {
-  if (picked) return v.letter === picked.letter ? (picked.built ? "Picked · built" : "Picked · building") : "Dismissed";
-  if (v.dismissed) return "Dismissed";
-  if (v.state === "failed") return "Failed";
-  if (v.pending) return "Checking";
-  if (v.state === "drawing") return "Drawing";
-  if (drawn(v)) return "Ready";
-  return stopped ? "Stopped" : "Waiting";
-}
-
-/** "Round 3 · from your 2 notes on B · 10:42": where a round came from, and when it started. */
-function roundLabel(rounds: readonly Round[], at: number): string {
-  const round = rounds[at]!;
-  const before = rounds[at - 1];
-  const notes = (before?.sent.length ?? 0) + (before?.all?.trim() ? 1 : 0);
-  const on = [...new Set(before?.sent.map((pin) => pin.variant))];
-  const from = at === 0 ? "first draw" : round.from ? `More like ${round.from.letter}` : notes ? `from your ${count(notes)}${on.length ? ` on ${listed(on)}` : ""}` : null;
-  const time = round.at ? new Date(round.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : null;
-  return [`Round ${at + 1}`, from, time].filter(Boolean).join(" · ");
-}
 
 /** What one card, or the round it's on, may do now; the mockup view decides it as Rust allows. */
 export type CardRules = {
@@ -151,8 +123,6 @@ function Card({ v, round, rules, annotate, onOpen }: { v: Variant; round: number
 }
 
 /** Every round shown, oldest first: the newest sits at the canvas's bottom, in view as the tab opens [mockup-rebuild D80]. */
-/** A variant closed with its ✕ leaves the canvas [mockup-rebuild D94]; one dismissed before this round drew it has nothing to show here. */
-export const shown = (v: Variant) => !v.closed && (v.state !== "dropped" || Boolean(pictureOf(v)));
 
 export function Gallery({ rounds, rules, annotate, onOpen }: { rounds: readonly Round[]; rules: CardRules; annotate: boolean; onOpen: (round: number, letter: string) => void }) {
   return (

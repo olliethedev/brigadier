@@ -11,7 +11,7 @@ import { Kbd } from "../components/kbd";
 import { ArrowUp, Pencil, PlayTriangle, X } from "../icons";
 import { DragDots } from "../icons/note";
 import { keysOf } from "../shortcuts";
-import { count, listed } from "./gallery";
+import { count, listed } from "../../../shared/mockup";
 import { noteCount, type Notes } from "./notes";
 
 export type Send = "idle" | "sending" | "failed";

@@ -8,32 +8,7 @@ import { EmptyState } from "../components/empty-state";
 import { Check, Spinner, X } from "../icons";
 import { useTabs } from "../shell/tab-store";
 import { useAskedTab } from "./store";
-import type { Review } from "../../../shared/mockup";
-
-const findings = (n: number) => (n === 1 ? "1 finding" : `${n} findings`);
-
-/** The review's one line: Reviewing · ‹model›, its result, or why there was none. */
-export function reviewWords(review: Review): string {
-  const who = review.reviewer ?? "another company’s agent";
-  switch (review.state) {
-    case "deciding":
-      return "Deciding whether it needs a review…";
-    case "reviewing":
-      return review.waits ?? `Reviewing · ${who}`;
-    case "fixing":
-      return `Reviewed by ${who}: ${findings(review.findings)} · being fixed`;
-    case "done":
-      return review.findings ? `Reviewed by ${who}: ${findings(review.findings)}, ${review.fixed} fixed, ${review.rejected} rejected` : `Reviewed by ${who}: no findings`;
-    case "skipped":
-      return `Not reviewed: ${review.why ?? "it wasn’t needed"}`;
-    case "off":
-      return `Review didn’t run: ${review.why ?? "no reviewer was free"}`;
-    case "unfinished":
-      return `Review didn’t finish: ${review.why ?? "its reviewer stopped"}`;
-  }
-}
-
-export const reviewRuns = (review: Review | null | undefined) => Boolean(review && ["deciding", "reviewing", "fixing"].includes(review.state));
+import { type Review, reviewRuns, reviewWords } from "../../../shared/mockup";
 
 /** Its icon in the view switch: the reviewer's tab's, its working mark, once it has one; a spinner while it runs before that. */
 export function ReviewTabIcon({ review }: { review: Review }) {

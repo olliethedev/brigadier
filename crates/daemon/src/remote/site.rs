@@ -71,8 +71,8 @@ impl Drop for Conn {
 /// A tab the phone opened on the computer: its port never becomes one the phone may reach [phone D70].
 const PHONE_TAB: &str = "phone-";
 
-/// The port of a session's Local server, as the New tab lists them (`jobs <id> servers`), or of one
-/// of its browser tabs on a loopback name: plain http only.
+/// The port of a session's Local server, as the New tab lists them (`jobs <id> servers`), of one
+/// of its browser tabs on a loopback name, or of a page of its mockup: plain http only.
 fn listed(cx: &Ctx, owner: &str, port: u16) -> bool {
     let all = brigadier::run(cx.data, &["jobs".into(), owner.into(), "servers".into()]);
     let servers = all.ok().map(|a| a["servers"].clone()).unwrap_or_default();
@@ -80,6 +80,21 @@ fn listed(cx: &Ctx, owner: &str, port: u16) -> bool {
         (url.as_str().and_then(|u| u.strip_prefix("http://")))
             .is_some_and(|rest| port_of(rest.split('/').next().unwrap_or("")) == Some(port))
     }) || (browser_tabs(cx, owner).iter()).any(|t| t["url"].as_str().and_then(local) == Some(port))
+        || mockup_pages(cx, owner)
+            .iter()
+            .any(|u| local(u) == Some(port))
+}
+
+/// Mockup worker `owner`'s pages, as its record names them: each variant's, the real screen and
+/// its dev server [phone-polish D70, D142].
+fn mockup_pages(cx: &Ctx, owner: &str) -> Vec<String> {
+    let m = brigadier::run(cx.data, &["mockup".into(), owner.into()]).unwrap_or_default();
+    let rounds = m["rounds"].as_array().into_iter().flatten();
+    let variants = rounds.flat_map(|r| r["variants"].as_array().into_iter().flatten());
+    (variants.map(|v| &v["url"]))
+        .chain([&m["real"], &m["server"]["url"], &m["status"]["real"]])
+        .filter_map(|u| u.as_str().map(String::from))
+        .collect()
 }
 
 /// The session's browser tabs, the user's and its agents' (`driver`), but none the phone opened.

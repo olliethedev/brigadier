@@ -185,5 +185,58 @@ export function statusOf(mockup: Mockup): string | null {
   }
 }
 
+/** "1 note", "3 notes". */
+export const count = (n: number) => (n === 1 ? "1 note" : `${n} notes`);
 /** "A", "A and B", "A, B and C". */
-const listed = (names: string[]) => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+export const listed = (names: string[]) => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+
+/** A variant's state word, on its card and thumbnail: Ready, Drawing, Waiting, Checking, Failed, Stopped, Dismissed,
+ *  Picked · built [mockup-rebuild D13, D24, D47]. `picked`: the pick, when this is its round. */
+export function stateWord(v: Variant, picked: { letter: string; built: boolean } | null, stopped: boolean): string {
+  if (picked) return v.letter === picked.letter ? (picked.built ? "Picked · built" : "Picked · building") : "Dismissed";
+  if (v.dismissed) return "Dismissed";
+  if (v.state === "failed") return "Failed";
+  if (v.pending) return "Checking";
+  if (v.state === "drawing") return "Drawing";
+  if (drawn(v)) return "Ready";
+  return stopped ? "Stopped" : "Waiting";
+}
+
+/** "Round 3 · from your 2 notes on B · 10:42": where a round came from, and when it started. */
+export function roundLabel(rounds: readonly Round[], at: number): string {
+  const round = rounds[at]!;
+  const before = rounds[at - 1];
+  const notes = (before?.sent.length ?? 0) + (before?.all?.trim() ? 1 : 0);
+  const on = [...new Set(before?.sent.map((pin) => pin.variant))];
+  const from = at === 0 ? "first draw" : round.from ? `More like ${round.from.letter}` : notes ? `from your ${count(notes)}${on.length ? ` on ${listed(on)}` : ""}` : null;
+  const time = round.at ? new Date(round.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : null;
+  return [`Round ${at + 1}`, from, time].filter(Boolean).join(" · ");
+}
+
+/** A variant closed with its ✕ leaves the canvas [mockup-rebuild D94]; one dismissed before this round drew it has nothing to show here. */
+export const shown = (v: Variant) => !v.closed && (v.state !== "dropped" || Boolean(pictureOf(v)));
+
+const findings = (n: number) => (n === 1 ? "1 finding" : `${n} findings`);
+
+/** The review's one line: Reviewing · ‹model›, its result, or why there was none. */
+export function reviewWords(review: Review): string {
+  const who = review.reviewer ?? "another company’s agent";
+  switch (review.state) {
+    case "deciding":
+      return "Deciding whether it needs a review…";
+    case "reviewing":
+      return review.waits ?? `Reviewing · ${who}`;
+    case "fixing":
+      return `Reviewed by ${who}: ${findings(review.findings)} · being fixed`;
+    case "done":
+      return review.findings ? `Reviewed by ${who}: ${findings(review.findings)}, ${review.fixed} fixed, ${review.rejected} rejected` : `Reviewed by ${who}: no findings`;
+    case "skipped":
+      return `Not reviewed: ${review.why ?? "it wasn’t needed"}`;
+    case "off":
+      return `Review didn’t run: ${review.why ?? "no reviewer was free"}`;
+    case "unfinished":
+      return `Review didn’t finish: ${review.why ?? "its reviewer stopped"}`;
+  }
+}
+
+export const reviewRuns = (review: Review | null | undefined) => Boolean(review && ["deciding", "reviewing", "fixing"].includes(review.state));

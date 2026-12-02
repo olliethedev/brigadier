@@ -75,7 +75,7 @@ pub(super) fn op(data: &Path, wid: &str, args: &[String]) -> io::Result<Value> {
 
 /// End mockup: it reads ended everywhere, its cards stop asking and its worker stops; its pictures
 /// stay, so it can be looked back at.
-fn end(data: &Path, wid: &str) -> io::Result<Value> {
+pub(crate) fn end(data: &Path, wid: &str) -> io::Result<Value> {
     {
         let _one = WRITING.lock().unwrap();
         let mut m = state(data, wid).ok_or_else(none)?;
@@ -259,5 +259,54 @@ pub(super) fn built_lines(m: &Mockup, round: usize, letter: &str) -> (&'static s
             "one HTML file in a `mockup-fixtures` folder",
             "This project has no dev server: once the real screen works, serve it yourself, `brigadier preview real -- 'python3 -m http.server \"$PORT\" --bind 127.0.0.1'` from its folder or any static server on $PORT, and report its page with `brigadier mockup --real <url>`, so the review can open it.",
         ),
+    }
+}
+
+/// The phone's Mockup sheet open on worker `wid`: it says so each minute (`hold`), and its server is
+/// held as for an open tab while one is under this old [phone-polish D142].
+const PHONE_HELD: &str = "mockup-phone";
+const PHONE_HOLDS: Duration = Duration::from_secs(150);
+
+pub(crate) fn phone_holds(data: &Path, wid: &str) -> bool {
+    let at = fs::metadata(core::session_dir(data, wid).join(PHONE_HELD)).and_then(|m| m.modified());
+    at.is_ok_and(|at| at.elapsed().is_ok_and(|e| e < PHONE_HOLDS))
+}
+
+/// `mockup <wid> hold`, the phone's sheet open; `page <round> <letter>`, a one-file variant's page
+/// for its sandboxed view, as the Mac's `mockup://` serves it.
+pub(super) fn phone(data: &Path, wid: &str, args: &[String]) -> io::Result<Value> {
+    state(data, wid).ok_or_else(none)?;
+    let dir = core::session_dir(data, wid);
+    if args.get(2).map(String::as_str) == Some("hold") {
+        fs::write(dir.join(PHONE_HELD), "")?;
+        super::kept::pass(data, wid);
+        return Ok(json!({"ok": true}));
+    }
+    let round: usize = args.get(3).and_then(|r| r.parse().ok()).ok_or_else(none)?;
+    let letter = args.get(4).map_or("", String::as_str);
+    if !LETTERS.contains(&letter) {
+        return Err(none());
+    }
+    let html = fs::read_to_string(dir.join("mockup").join(format!("{round}-{letter}.html")));
+    Ok(json!({"ok": true, "html": html.map_err(|_| none())?}))
+}
+
+/// A tab's notes as JSON, null for none, else as every tab reads them (`app/shared/mockup.ts` Notes):
+/// its pins, each with its id, variant, x, y and text, and the note for all. Any other shape is
+/// refused before it's read, so no write panics with the record's lock held, and no saved draft
+/// breaks a tab that shows it.
+pub(super) fn notes(given: Option<&String>) -> io::Result<Value> {
+    let notes: Value = serde_json::from_str(given.map_or("", String::as_str))
+        .map_err(|e| io::Error::other(format!("notes: {e}")))?;
+    let pin = |p: &Value| {
+        ["id", "variant", "text"].iter().all(|k| p[k].is_string())
+            && ["x", "y"].iter().all(|k| p[k].is_number())
+    };
+    let pins = notes["pins"]
+        .as_array()
+        .is_some_and(|all| all.iter().all(pin));
+    match notes.is_null() || (pins && notes["all"].is_string()) {
+        true => Ok(notes),
+        false => Err(io::Error::other("notes: not a tab's notes")),
     }
 }
