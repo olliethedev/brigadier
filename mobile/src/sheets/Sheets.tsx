@@ -32,6 +32,8 @@ import { ShellOutput } from "./Shell";
 import { Sources } from "./Sources";
 import { Workers } from "../workers/Workers";
 import { TeamGlyph } from "../../../app/ui/src/icons/worker-glyphs";
+import { Search } from "../../../app/ui/src/icons/tab";
+import { finding } from "../thread/Find";
 import { phoneSize, TerminalScreen, Terminals } from "./Terminal";
 
 import { type Open, sheet } from "./open";
@@ -97,6 +99,7 @@ function SessionMenu({ id, rewinds }: { id: string; rewinds: boolean }) {
           <MenuItem icon={<PullRequestOpen className={ICON} />} title="Pull requests" onPress={() => go({ kind: "prs" })} />
           <MenuItem icon={<Link className={ICON} />} title="Sources" onPress={() => go({ kind: "sources" })} />
           <MenuItem icon={<TeamGlyph className="size-icon-md" />} title="Workers" onPress={() => go({ kind: "workers" })} />
+          <MenuItem icon={<Search className={ICON} />} title="Find in chat" onPress={() => (finding.set(id), go(null))} />
         </>
       )}
     </MenuSheet>

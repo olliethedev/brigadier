@@ -20,6 +20,7 @@ import { Start } from "../start/Start";
 import { StateDot } from "../StateDot";
 import { color, radius, space, text, touch } from "../theme";
 import { Thread } from "../thread/Thread";
+import { finding } from "../thread/Find";
 import { type At as SettingsAt, Settings } from "../settings/Settings";
 import { Glass } from "../Glass";
 import { barIcon } from "../desk";
@@ -205,6 +206,7 @@ function useThreadMenu(id: string, setOptions: (options: NativeStackNavigationOp
           menu: {
             items: [
               ...SHEETS.map(([label, icon, kind]) => ({ type: "action" as const, label, onPress: () => sheet.set({ kind, id }), ...(icon ? { icon: barIcon(icon) } : {}) })),
+              { type: "action", label: "Find in chat", icon: barIcon("Search"), onPress: () => finding.set(id) },
               ...(again.length
                 ? [{ type: "submenu" as const, label: "", inline: true, items: again.map((each) => ({ type: "action" as const, label: each.title, icon: barIcon("EditPencil"), onPress: () => sheet.set({ ...each.open, id }) })) }]
                 : []),
