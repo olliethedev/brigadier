@@ -1,5 +1,5 @@
 // The sessions list's rows (Sessions.tsx): a project's, a session's, iOS's swipe on one, and the styles both share.
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SvgXml } from "react-native-svg";
 import { ContextMenu, Host, menuOf, RNHostView, Section as UISection, disabled } from "../menu";
@@ -10,8 +10,8 @@ import { Archive, Chat, CheckCircle, ChevronDown, ChevronRight, ComposeEditSquar
 import { forMac } from "../compose/state";
 import { Spin } from "../compose/motion";
 import { macNow } from "../link";
-import { type Listed } from "../mac/mac";
-import { cached } from "../cache";
+import { computers, type Listed } from "../mac/mac";
+import { cached, keep } from "../cache";
 import { color, fontWeight, radius, space, spacing, text, touch } from "../theme";
 import { archiveRows, type Choice, leftWords, type Opens, rowChoices, rowMenu } from "./actions";
 
@@ -19,7 +19,7 @@ import { archiveRows, type Choice, leftWords, type Opens, rowChoices, rowMenu } 
 const TILES = Object.keys(color).filter((name) => name.startsWith("tile") && name !== "tileInk").map((name) => color[name]!);
 
 type Logo = { kind: string; data: string } | null;
-// Per Mac, project and pick, read once a run: the Mac looks through the folder on each read. A failed read is asked again.
+// Per computer, project and pick: keep the logo on device too, and retry a failed read when its live list returns.
 const logos = new Map<string, Promise<Logo>>();
 const MIME: Record<string, string> = { jpg: "jpeg", ico: "x-icon" };
 
@@ -28,16 +28,25 @@ function useLogo(project: Pick<Project, "id" | "icon"> & { mac?: string } | unde
   // A project of All's carries its computer; else it is the one in front's.
   const mac = project?.mac ?? macNow();
   const look = project && (!project.icon || project.icon.startsWith("image:")) ? `${mac}\n${project.id}\n${project.icon ?? ""}` : null;
+  const key = `logo:${project?.id}`;
+  const saved = look ? cached<{ pick: string; logo: Logo }>(mac, key) : null;
+  const held = saved?.pick === (project?.icon ?? "") ? saved.logo : null;
+  const ready = useSyncExternalStore(computers.subscribe, () => !!computers.get()[mac]?.ready);
   const [logo, setLogo] = useState<{ look: string; logo: Logo }>();
   useEffect(() => {
-    if (!look) return;
+    if (!look || !ready) return;
     let live = true;
-    const forget = () => (logos.delete(look), null);
-    if (!logos.has(look)) logos.set(look, forMac(mac).run(["projects", "icon", project!.id]).then((reply) => (reply.ok ? (reply.icon ?? null) : forget()), forget));
+    const forget = () => (logos.delete(look), held);
+    if (!logos.has(look)) logos.set(look, forMac(mac).run(["projects", "icon", project!.id]).then((reply) => {
+      if (!reply.ok) return forget();
+      const logo: Logo = reply.icon ?? null;
+      keep(mac, key, { pick: project!.icon ?? "", logo });
+      return logo;
+    }, forget));
     void logos.get(look)!.then((logo) => live && setLogo({ look, logo }));
     return () => void (live = false);
-  }, [look]);
-  return logo?.look === look ? logo.logo : null;
+  }, [look, ready]);
+  return logo?.look === look ? logo.logo : held;
 }
 
 /**
