@@ -1,5 +1,5 @@
 // The phone's PR controls use the same card, field and button kit as its other sheets.
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { View } from "react-native";
 import { Input } from "../kit";
 import type { Frame } from "../../../app/shared/client";
@@ -9,8 +9,8 @@ import { space } from "../theme";
 export type Act = (verb: string, ...rest: string[]) => Promise<boolean>;
 export type Read = (args: string[]) => Promise<Frame>;
 
-export function Action({ title, disabled, onPress }: { title: string; disabled?: boolean; onPress: () => void }) {
-  return <View style={{ alignSelf: "flex-start" }}><DialogButton title={title} variant="soft" size="sm" disabled={disabled} onPress={onPress} /></View>;
+export function Action({ title, disabled, Icon, onPress }: { title: string; disabled?: boolean; Icon?: ComponentProps<typeof DialogButton>["Icon"]; onPress: () => void }) {
+  return <View style={{ alignSelf: "flex-start" }}><DialogButton title={title} variant="soft" size="sm" disabled={disabled} Icon={Icon} onPress={onPress} /></View>;
 }
 
 export function Field({ label, value, onChange, multiline = false, disabled }: { label: string; value: string; onChange: (text: string) => void; multiline?: boolean; disabled?: boolean }) {

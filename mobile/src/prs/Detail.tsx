@@ -18,6 +18,7 @@ import { CI } from "./CI";
 import { Conversation, Reactions } from "./Conversation";
 import { PrFiles } from "./Files";
 import { Action, type Act, Field, Writer } from "./parts";
+import { Reload } from "../../../app/ui/src/icons/review";
 import { pins, refreshPin, togglePin } from "./pins";
 
 const METHODS = [{ value: "squash", label: "Squash" }, { value: "merge", label: "Merge commit" }, { value: "rebase", label: "Do not squash" }];
@@ -94,7 +95,7 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
       <Text style={st.heading}>{pr.title}</Text>
       <Text style={st.muted}>#{pr.number} · {STATE_WORDS[pr.state]} · {pr.openedBy} · {pr.branch} → {pr.base}</Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
-        <Action title={reading ? "Checking…" : "Check again"} disabled={busy || reading} onPress={() => void read()} />
+        <Action title={reading ? "Checking…" : "Check again"} Icon={Reload} disabled={busy || reading} onPress={() => void read()} />
         <Action title={pinned ? "Unpin" : "Pin"} onPress={() => {
           const row: PrRow = { ref: target, number: pr.number, title: pr.title, url: pr.url, state: pr.state === "draft" ? "open" : pr.state, draft: pr.state === "draft" };
           try { togglePin(row); } catch { setError("Couldn't save this pin."); }

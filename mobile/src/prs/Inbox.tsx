@@ -18,6 +18,7 @@ import { AskPr } from "./Ask";
 import { PrDetail } from "./Detail";
 import { Browser } from "../browser/Browser";
 import { Action, Field } from "./parts";
+import { Reload } from "../../../app/ui/src/icons/review";
 import { pins } from "./pins";
 
 type Scopes = { accounts: string[]; projects: { id: string; name: string; repos: string[] }[] };
@@ -114,7 +115,7 @@ function InboxBody({ pc, onChat }: { pc: string; onChat: (id: string, title: str
       <Select label="Project" value={project} options={[{ value: "", label: "All projects" }, ...(scopes?.projects ?? []).map((p) => ({ value: p.id, label: p.name }))]} onChange={setProject} />
       <Select label="Account" value={account} options={[{ value: "", label: "All accounts" }, ...(scopes?.accounts ?? []).map((a) => ({ value: a, label: a }))]} onChange={setAccount} />
     </View>
-    <Action title={busy ? "Checking…" : "Check again"} disabled={busy} onPress={() => setTick((n) => n + 1)} />
+    <Action title={busy ? "Checking…" : "Check again"} Icon={Reload} disabled={busy} onPress={() => setTick((n) => n + 1)} />
     <ErrorLine error={error} xs />
     {busy ? <ActivityIndicator color={color.mutedForeground} /> : null}
     {!words.trim() && (show === "all" || show === "pinned") ? <>
