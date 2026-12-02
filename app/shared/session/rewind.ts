@@ -9,13 +9,17 @@ import { files, named } from "../words";
  */
 export type RewindPreview = { paths: string[]; hand: string[]; leftOut: string[]; nested: string[]; stale?: string[]; commits: boolean; error?: string; sharer?: { id: string; now: boolean }; why?: string };
 
+/** The computer, or its chat's host, couldn't be reached: the phone says so by the computer's name [phone D144]. */
+export const unreachable = (reply: Record<string, any>) =>
+  ["closed", "disconnected", "no_host"].includes(reply.error) || /\(os error \d+\)/.test(String(reply.message ?? reply.error ?? ""));
+
 /** Why a rewind's command was refused, or its answer lost. */
 export const why = (reply: Record<string, any>) => {
   if (reply.error === "disconnected") return "Brigadier isn't running, so the outcome isn't known yet.";
   if (reply.error === "uncertain" || reply.error === "unfinished") return "Rewind couldn't be confirmed yet. Try again to check.";
   if (reply.error === "no_host") return "This chat isn't reachable right now. Try again.";
   const message = String(reply.message ?? reply.error ?? "Refused");
-  return /\(os error \d+\)/.test(message) ? "Rewind isn't available right now. Try again." : message;
+  return unreachable(reply) ? "Rewind isn't available right now. Try again." : message;
 };
 
 export function previewOf(reply: Record<string, any>): RewindPreview {
