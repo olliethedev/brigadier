@@ -124,7 +124,7 @@ function Card({ v, round, rules, annotate, onOpen }: { v: Variant; round: number
       <div className={cx("relative aspect-16/10 rounded-control border border-border", pins.length > 0 && annotate && "outline-2 outline-mockup-pin")}>
         {/* A picture to open, while it isn't taking a pin; a drag on it pans the canvas. Only the picture is clipped: a pin's field reaches past the card. */}
         <div className="size-full overflow-hidden rounded-control">
-          {takes || v.state === "failed" || !drawn(v) ? face : (
+          {takes || v.state === "failed" || (!drawn(v) && !(v.dismissed && picture)) ? face : (
             <button type="button" data-pan aria-label={`Open ${v.letter} in Single`} className="block size-full cursor-pointer focus-visible:focus-ring" onClick={onOpen}>
               {face}
             </button>

@@ -103,8 +103,10 @@ export function MockupView({
   }
   if (hold !== null && (!unsent || picked)) setHold(null);
   const [chosen, setChosen] = useState<View | null>(null);
-  // One variant opens in Single, several in the Gallery [mockup-rebuild D78].
-  const asked: View = chosen ?? (mockup?.count === 1 ? { kind: "one", round: newest, letter: rounds[newest]?.variants[0]?.letter ?? "A" } : { kind: "gallery" });
+  // One variant opens in Single, several in the Gallery [mockup-rebuild D78]. Single keeps the last round that came out
+  // (drawn or failed) while the next draws, or the round notes are held on [M7d].
+  const settled = hold ?? Math.max(0, rounds.findLastIndex((r) => r.variants.some((v) => drawn(v) || v.state === "failed")));
+  const asked: View = chosen ?? (mockup?.count === 1 ? { kind: "one", round: settled, letter: rounds[settled]?.variants[0]?.letter ?? "A" } : { kind: "gallery" });
   const lost = (asked.kind === "review" && !mockup?.review) || (asked.kind === "one" && !rounds[asked.round]?.variants.some((v) => v.letter === asked.letter));
   const view: View = lost ? { kind: "gallery" } : asked;
   const [mode, setMode] = useState<Mode>(null);
@@ -350,7 +352,7 @@ export function MockupView({
                     pointing={mode === "annotate" && takesOpen}
                     cover={mode !== "try"}
                     onNotes={takesOpen ? changePins : undefined}
-                    onAsk={rules.asks(openRound) ? () => rules.onAsk?.(openRound, shown.letter) : undefined}
+                    onAsk={rules.asks(openRound) && rules.onAsk ? () => rules.onAsk?.(openRound, shown.letter) : undefined}
                     onAgain={rules.asks(openRound) ? () => actions.again(shown.letter, openRound + 1) : undefined}
                     onRetry={() => actions.retry(shown.letter, openRound + 1)}
                   />
@@ -375,7 +377,9 @@ export function MockupView({
           ready={hold !== null && lastDrawn > hold ? lastDrawn + 1 : null}
           onShow={() => {
             setHold(null);
-            setCamera(FIT);
+            // Single on the held round moves to the drawn one, its letter if it has it.
+            if (view.kind === "one") show({ kind: "one", round: lastDrawn, letter: rounds[lastDrawn]?.variants.some((v) => v.letter === view.letter && drawn(v)) ? view.letter : (rounds[lastDrawn]?.variants.find(drawn)?.letter ?? view.letter) });
+            else setCamera(FIT);
           }}
         />
       )}

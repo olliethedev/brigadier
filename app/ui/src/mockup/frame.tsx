@@ -89,7 +89,8 @@ export function VariantColumn({
         )}
       </div>
     );
-  } else if (!drawn(variant)) {
+  } else if (!drawn(variant) && !(variant.dismissed && shotUrl)) {
+    // A dismissed one keeps its picture to look at, below [M7e].
     content = variant.pending ? (
       <div className={MIDDLE}><span className="shimmer">Checking {letter}…</span></div>
     ) : drawing ? (
