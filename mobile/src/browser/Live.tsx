@@ -7,7 +7,7 @@ import type { Frame } from "../../../app/shared/client";
 import { signed } from "../act/act";
 import { forMac } from "../compose/state";
 import { Glass } from "../Glass";
-import { linkOf, macNow, onClosed, onMoved } from "../link";
+import { linkOf, macNow, onClosed } from "../link";
 import { refusal } from "../powers/powers";
 import { type Way, wayWords } from "../site/site";
 import { color, fontWeight, space } from "../theme";
@@ -33,6 +33,7 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
   latest.current = { held, frame, width, height };
   const received = useRef<number[]>([]);
   const inputs = useRef(Promise.resolve());
+  const handing = useRef(false);
 
   const receive = (reply: Frame, gen: number) => {
     if (!active.current || gen !== generation.current) return;
@@ -76,15 +77,16 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
     catch { active.current = false; setError("Not connected to your computer"); }
   };
   useEffect(() => {
+    const release = link.holdStream();
     start();
     const closed = onClosed(() => { active.current = false; setHeld(false); setError("Not connected to your computer"); });
-    const moved = onMoved(() => { active.current = false; start(); });
     const timer = setInterval(() => setFps(received.current.filter((at) => Date.now() - at < 1000).length), 1000);
     const app = AppState.addEventListener("change", (state) => state === "active" ? start() : stop());
-    return () => { stop(); closed(); moved(); clearInterval(timer); app.remove(); };
+    return () => { stop(); closed(); release(); clearInterval(timer); app.remove(); };
   }, [id, tab]);
 
   const input = (kind: string, ...values: string[]): Promise<void> => {
+    if (handing.current && kind !== "dialog") return Promise.resolve();
     const gen = generation.current;
     const send = async () => {
       if (!latest.current.held || !active.current || generation.current !== gen) return;
@@ -96,9 +98,11 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
   };
   const take = async () => {
     if (busy || !active.current) return;
+    handing.current = true;
     setBusy(true);
     setError(null);
     try {
+      await inputs.current;
       let args = ["tabs", id, "user", tab];
       if (held) {
         const tabs = await run(["site", id, "tabs"]);
@@ -106,10 +110,11 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
         if (!current) return void setError("This tab closed.");
         args = ["tabs", id, "drive", tab, current.url, driver];
       }
+      if (!active.current || macNow() !== pk) return;
       const reply = await signed(args);
       if (reply.ok) setHeld(!held);
       else setError(refusal(reply));
-    } finally { setBusy(false); }
+    } finally { handing.current = false; setBusy(false); }
   };
   const gesture = useRef(PanResponder.create({
     onStartShouldSetPanResponder: () => latest.current.held,
