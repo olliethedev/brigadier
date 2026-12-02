@@ -55,7 +55,7 @@ export function General() {
   useEffect(() => void run(["profile"]).then((r) => r.ok && setProfile({name: r.name ?? ""})), []);
   const [lid, setLid] = useState<LidState | undefined>(undefined);
   useEffect(() => void run(["awake", "lid"]).then((reply) => reply.ok && setLid(reply.lid)), [now?.awake, now?.awake_lid]);
-  if (!now) return <Page title="General" line={retry ? undefined : "Reading your computer's settings…"}>{retry}</Page>;
+  if (!now) return <Page title="General">{retry ?? <Skeleton words="Reading your computer's settings…" />}</Page>;
   const W = GENERAL_WORDS;
   const setAwake = (value: string) => {
     const keep = keepSettings(macNow(), true);
