@@ -3,7 +3,7 @@
 // its icon and line and a check on the one in use, Ask alone where the folder isn't trusted. Each change is signed with
 // no prompt (power `level`); Full access asks first, in the desktop's confirm words.
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text } from "react-native";
 import { FULL_ACCESS_WORDS, LEVEL_MENU, LEVEL_WORDS, type LevelRow, type PermissionLevel as Level } from "../../../app/shared/session/composer";
 import type { Frame } from "../../../app/shared/client";
 import { signed } from "../act/act";
@@ -11,8 +11,8 @@ import { Confirm } from "../act/Confirm";
 import * as Haptics from "expo-haptics";
 import { Check, HandRaised, ShieldExclamation, ShieldTerminal } from "../../../app/ui/src/icons";
 import { forMac, newId } from "../compose/state";
-import { group as g } from "../sheets/group";
-import { color, opacity, touch } from "../theme";
+import { Card, ListRow } from "../sheets/group";
+import { color } from "../theme";
 import { refusal } from "./powers";
 
 /** The desktop's Full Access confirm words. */
@@ -72,23 +72,25 @@ export function LevelList({ level, onPick }: { level: LevelState; onPick: () => 
       <Text style={st.question}>{LEVEL_MENU.question}</Text>
       {level.held ? <Text style={st.untrusted}>{LEVEL_MENU.untrusted}</Text> : null}
       {level.error ? <Text style={st.error}>{level.error}</Text> : null}
-      <View style={g.card}>
+      <Card>
         {level.offered.map((each) => {
           const on = each.level === level.value;
-          const disabled = level.held && each.level !== "ask";
           const tone = each.level === "full" ? color.fullAccess : undefined;
           return (
-            <Pressable key={each.level} accessibilityRole="radio" accessibilityState={{ checked: on, disabled }} disabled={disabled} onPress={() => (level.pick(each.level), onPick())} style={({ pressed }) => [st.row, pressed && { backgroundColor: color.fillHover }, disabled && { opacity: opacity.disabled }]}>
-              <View style={st.icon}><each.Icon width={20} height={20} color={tone ?? color.mutedForeground} /></View>
-              <View style={st.words}>
-                <Text style={[st.name, tone && { color: tone }]}>{each.label}</Text>
-                <Text style={[g.detail, tone && { color: tone }]}>{each.detail}</Text>
-              </View>
-              {on ? <Check width={17} height={17} color={color.link} /> : null}
-            </Pressable>
+            <ListRow
+              key={each.level}
+              icon={<each.Icon width={20} height={20} color={tone ?? color.mutedForeground} />}
+              title={each.label}
+              line={each.detail}
+              tone={tone}
+              label={`${each.label}${on ? ", chosen" : ""}`}
+              disabled={level.held && each.level !== "ask"}
+              end={on ? <Check width={17} height={17} color={color.link} /> : null}
+              onPress={() => (level.pick(each.level), onPick())}
+            />
           );
         })}
-      </View>
+      </Card>
     </>
   );
 }
@@ -99,8 +101,4 @@ const st = StyleSheet.create({
   error: { fontSize: 13, color: color.destructive, paddingHorizontal: 16, paddingBottom: 8 },
   question: { fontSize: 13, color: color.mutedForeground, paddingHorizontal: 16, paddingBottom: 8 },
   untrusted: { fontSize: 13, color: color.mutedForeground, paddingHorizontal: 16, paddingBottom: 8 },
-  row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: touch, paddingHorizontal: 16, paddingVertical: 10 },
-  icon: { width: 24, height: 24, alignItems: "center", justifyContent: "center" },
-  words: { flex: 1, minWidth: 0 },
-  name: { fontSize: 17, color: color.foreground },
 });

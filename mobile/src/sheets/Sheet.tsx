@@ -17,8 +17,10 @@ import { color, opacity, radius, space, spacing, text, touch } from "../theme";
  * for its slide down before `onClose`, so what opens next isn't run over. `fit`: as tall as what it holds. `open`
  * false slides it down. An owner that keeps it (a confirm busy signing ignores onClose) gets it shown again.
  */
-function Native({ open = true, onClose, fit, fade, fill, children }: { open?: boolean; onClose: () => void; fit?: boolean; fade?: boolean; /** The desktop palette's solid fill, not glass [phone-polish D65]. */ fill: string; children: ReactNode }) {
+export function Native({ open = true, onClose, fit, fade, fill, large, children }: { open?: boolean; onClose: () => void; fit?: boolean; fade?: boolean; /** The desktop palette's solid fill, not glass [phone-polish D65]. */ fill: string; /** Grown to full height (a page pushed in it) [D81]. */ large?: boolean; children: ReactNode }) {
   const [shown, setShown] = useState(open);
+  const [detent, setDetent] = useState<"medium" | "large">("medium");
+  useEffect(() => void (large && setDetent("large")), [large]);
   const kept = useRef({ open, live: true });
   kept.current.open = open;
   useEffect(() => setShown(open), [open]);
@@ -31,7 +33,7 @@ function Native({ open = true, onClose, fit, fade, fill, children }: { open?: bo
   return (
     <Host style={st.host} pointerEvents="none">
       <BottomSheet isPresented={shown} onIsPresentedChange={setShown} onDismiss={dismissed} fitToContents={fit}>
-        <Group modifiers={[...(fit ? [] : [presentationDetents(["medium", "large"])]), presentationDragIndicator("visible"), presentationBackground(fill)]}>
+        <Group modifiers={[...(fit ? [] : [presentationDetents(["medium", "large"], { selection: detent, onSelectionChange: (to) => setDetent(to === "large" ? "large" : "medium") })]), presentationDragIndicator("visible"), presentationBackground(fill)]}>
           {fade ? (
             // What scrolls fades out at the sheet's top and foot, on its glass [phone-polish D31].
             <Mask>

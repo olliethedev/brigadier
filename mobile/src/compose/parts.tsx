@@ -289,7 +289,8 @@ export const st = StyleSheet.create({
   mono: { fontFamily: mono, paddingLeft: 36 },
   terminal: { position: "absolute", left: 8, top: 14, zIndex: 1 },
   fade: { position: "absolute", left: 0, right: 0, top: 0, height: 16 },
-  footer: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 2 },
+  // + and the model 6 apart, as the mic and Send [D81].
+  footer: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 },
   shellWords: { ...text.sm, color: color.link, paddingHorizontal: 8, height: spacing.controlSm, lineHeight: spacing.controlSm, flexShrink: 1 },
   pillText: { ...text.sm, color: color.mutedForeground, flexShrink: 1 },
   // Mic and Send 6 apart, as in the idle row.
