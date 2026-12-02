@@ -1,11 +1,15 @@
 // What ask.ts asks (a prompt, a confirm), drawn in the sheet in front, as iOS shows a sheet only over the one in front:
 // each Sheet and the app's root hold a host, the newest draws it [D144 D150].
 import { createContext, useContext, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { ScrollView, StyleSheet, Text, useWindowDimensions } from "react-native";
+import { Check, MagnifyingGlassSmSearch } from "../../app/ui/src/icons";
 import { store } from "../../app/shared/store";
-import { asking } from "./ask";
+import { asking, type Picking } from "./ask";
 import { Confirm } from "./act/Confirm";
 import { DialogButton } from "./Button";
-import { Input } from "./kit";
+import { Card, Input } from "./kit";
+import { icon, ListRow } from "./sheets/group";
+import { color } from "./theme";
 import { asks, Sheet } from "./sheets/Sheet";
 
 const hosts = store<readonly object[]>([]);
@@ -26,7 +30,9 @@ export function Asks() {
   const end = () => asking.get()?.id === asked.id && asking.set(null);
   return (
     <Drawn.Provider value>
-      {asked.kind === "text" ? (
+      {asked.kind === "pick" ? (
+        <Picker key={asked.id} {...asked} onDone={(at) => (end(), asked.done(at))} />
+      ) : asked.kind === "text" ? (
         <Prompt key={asked.id} {...asked} onDone={(value) => (end(), asked.done(value))} />
       ) : (
         <Confirm key={asked.id} {...asked} args={[]} onDone={(reply) => (end(), asked.done(reply !== null))} />
@@ -47,3 +53,31 @@ function Prompt({ title, initial = "", message, confirm = "Save", onDone }: { ti
     </Sheet>
   );
 }
+
+/** A picker's sheet, as tall as its rows up to most of the screen: a search over a long list, a ✓ on the one in use;
+ * the pick once it has gone. */
+function Picker({ title, options, selected, Icon, note, onDone }: Picking & { onDone: (at: number | null) => void }) {
+  const { height } = useWindowDimensions();
+  const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState<number | null>(null);
+  const needle = query.trim().toLowerCase();
+  const shown = options.map((label, at) => ({ label, at })).filter(({ label }) => !needle || label.toLowerCase().includes(needle));
+  return (
+    <Sheet fit title={title} shut={picked !== null} onClose={() => onDone(picked)}>
+      {options.length > 7 ? <Input label={`Search ${title.toLowerCase()}`} value={query} onChange={setQuery} icon={icon(MagnifyingGlassSmSearch)} autoCapitalize="none" autoCorrect={false} /> : null}
+      <ScrollView style={{ maxHeight: height * 0.55 }} keyboardShouldPersistTaps="handled" bounces={false}>
+        <Card inset={Icon ? 52 : 16}>
+          {shown.map(({ label, at }) => (
+            <ListRow key={at} icon={Icon ? icon(Icon) : undefined} title={label} end={at === selected ? <Check width={17} height={17} color={color.foreground} /> : undefined} label={at === selected ? `${label}, chosen` : label} onPress={() => setPicked(at)} />
+          ))}
+        </Card>
+      </ScrollView>
+      {shown.length === 0 ? <Text style={st.note}>Nothing matches</Text> : null}
+      {note ? <Text style={st.note}>{note}</Text> : null}
+    </Sheet>
+  );
+}
+
+const st = StyleSheet.create({
+  note: { fontSize: 13, color: color.mutedForeground, textAlign: "center", paddingHorizontal: 16 },
+});

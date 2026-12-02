@@ -2,28 +2,32 @@
 // or a confirm is the app's own glass sheet (Asks.tsx draws what's asked here) [D144 D150].
 import { ActionSheetIOS } from "react-native";
 import { store } from "../../app/shared/store";
+import type { ComponentType } from "react";
+import type { IconProps } from "../../app/ui/src/icons";
 import type { ConfirmRow } from "./act/Confirm";
 
 /** What a confirm asks: its question, what it acts on and what changes, its one button. */
 export type Asked = { title: string; body?: string; shown?: string; rows?: readonly ConfirmRow[]; note?: string; confirm: string; destructive?: boolean };
-type Ask = { kind: "text"; title: string; initial?: string; message?: string; confirm?: string; done: (value: string | null) => void } | ({ kind: "confirm"; done: (ok: boolean) => void } & Asked);
+/** What a picker offers: its rows' words, the one in use, each row's icon, a line under the list. */
+export type Picking = { title: string; options: readonly string[]; selected?: number; Icon?: ComponentType<IconProps>; note?: string };
+type Ask = ({ kind: "pick"; done: (at: number | null) => void } & Picking) | { kind: "text"; title: string; initial?: string; message?: string; confirm?: string; done: (value: string | null) => void } | ({ kind: "confirm"; done: (ok: boolean) => void } & Asked);
 /** The one prompt or confirm up (`id` tells one from the next); a new one cancels it. */
 export const asking = store<(Ask & { id: number }) | null>(null);
 let asked = 0;
 const ask = (next: Ask) => {
   const was = asking.get();
   asking.set({ ...next, id: ++asked });
-  if (was) was.kind === "text" ? was.done(null) : was.done(false);
+  if (was) was.kind === "confirm" ? was.done(false) : was.done(null);
 };
 
-type Options = { message?: string; destructiveButtonIndex?: number; disabledButtonIndices?: number[]; selected?: number };
+type Options = { message?: string; destructiveButtonIndex?: number; disabledButtonIndices?: number[] };
 
-/** The option's original index, or null on Cancel. */
-export function choose(title: string | undefined, options: string[], { selected, ...details }: Options = {}): Promise<number | null> {
+/** An action menu: the option's original index, or null on Cancel. Pickers use `pick`. */
+export function choose(title: string | undefined, options: string[], details: Options = {}): Promise<number | null> {
   return new Promise((resolve) => ActionSheetIOS.showActionSheetWithOptions({
     ...details,
     title,
-    options: [...options.map((label, at) => at === selected ? `✓ ${label}` : label), "Cancel"],
+    options: [...options, "Cancel"],
     cancelButtonIndex: options.length,
   }, (at) => resolve(at === options.length ? null : at)));
 }
@@ -36,4 +40,10 @@ export function askText(title: string, initial?: string, { message, confirm }: {
 /** True once its button is tapped; false on ✕ or a drag down. */
 export function confirm(asked: Asked): Promise<boolean> {
   return new Promise((done) => ask({ kind: "confirm", ...asked, done }));
+}
+
+/** A picker [D156]: the app's glass sheet, its rows with a ✓ on the one in use, a search over a long list. The picked
+ * row's index, or null on ✕ or a drag down. */
+export function pick(picking: Picking): Promise<number | null> {
+  return new Promise((done) => ask({ kind: "pick", ...picking, done }));
 }

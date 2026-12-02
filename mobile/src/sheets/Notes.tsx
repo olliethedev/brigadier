@@ -1,5 +1,5 @@
 // Project notes, Markdown edits kept on their revision, starters and earlier note chats.
-import { askText, choose, confirm } from "../ask";
+import { askText, confirm, pick as picker } from "../ask";
 import { Skeleton } from "../Loader";
 import { File } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
@@ -86,7 +86,7 @@ function NoteList({ id, onOpen }: { id: string; onOpen: (note: string) => void }
     return () => ((live = false), clearTimeout(timer));
   }, [id, query, version]);
   const act = (args: string[]) => void run(["note", id, ...args]).then((reply) => (reply.ok ? setVersion((n) => n + 1) : Alert.alert(failure(reply))));
-  const create = () => choose("New note", STARTERS.map((s) => s.name)).then((at) => {
+  const create = () => picker({ title: "New note", options: STARTERS.map((s) => s.name) }).then((at) => {
     if (at === null) return;
     const starter = STARTERS[at];
     if (!starter) return;
@@ -193,7 +193,7 @@ function NotePage({ id, note, onBack, onChat }: { id: string; note: string; onBa
     await addImage(run, id, note, (md) => setEdit((was) => was && { ...was, body: `${was.body.trimEnd()}\n\n${md}\n` }), id === "@home" && project ? `@home:${project}` : id);
     setBusy(false);
   };
-  const earlier = () => choose("Earlier note chats", history.map((c) => rows.find((r) => r.id === c)?.title || c)).then((at) => {
+  const earlier = () => picker({ title: "Earlier note chats", options: history.map((c) => rows.find((r) => r.id === c)?.title || c), Icon: Chat }).then((at) => {
     if (at === null) return;
     const chat = history[at]; if (!chat) return;
     void signed(["note", id, "chat", note, chat, "--open", ...(project ? ["--project", project] : [])]).then((r) => r.ok ? onChat(note, name, chat) : Alert.alert(failure(r)));
