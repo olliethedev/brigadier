@@ -2,8 +2,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SvgXml } from "react-native-svg";
-import { ContextMenu, Host, menuOf, RNHostView, Section as UISection } from "../menu";
-import { disabled } from "../menu";
+import { ContextMenu, Host, menuOf, RNHostView, Section as UISection, disabled } from "../menu";
 import { hueOf, type Project, projectInitials, type Row, statusWords } from "../../../app/shared/rows";
 import { closed } from "../../../app/shared/session/actions";
 import { newSessionIn, sentAt, SIDEBAR_WORDS } from "../../../app/shared/words";

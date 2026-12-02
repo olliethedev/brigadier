@@ -18,4 +18,3 @@ export const menuOf = (choices: Choice[]) =>
       <UIButton key={each.label} role={each.destructive ? "destructive" : "default"} onPress={each.run} ><DeskLabel title={each.label} icon={each.icon} /></UIButton>
     ),
   ]);
-

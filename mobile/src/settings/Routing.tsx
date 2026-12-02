@@ -4,8 +4,7 @@
 // The computer owns routing: each change re-reads its table and sends the whole of it signed, one at a time.
 import { cloneElement, type ComponentType, type ReactElement, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Button as UIButton, Divider, Host, Menu, Section as UISection, Toggle as UIToggle } from "../menu";
-import { tint } from "../menu";
+import { Button as UIButton, Divider, Host, Menu, Section as UISection, Toggle as UIToggle, tint } from "../menu";
 import { useNavigation } from "@react-navigation/native";
 import { FIXED_JOBS, IMAGES_JOB, type Job, REVIEW_JOB, ROUTING_ROWS, type Routing as Table, type Rule, routingArgs, ruleTitle } from "../../../app/shared/routing";
 import { asGroups, type ModelGroup } from "../../../app/shared/session/model";
