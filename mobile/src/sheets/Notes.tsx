@@ -224,9 +224,9 @@ function NotePage({ id, note, onBack, onChat }: { id: string; note: string; onBa
       {edit ? (
         <View style={st.page}>
           <Choice label="Note emoji" value={edit.emoji ?? emoji ?? ""} options={[{value: "", label: "No emoji"}, ...EMOJI.map((value) => ({value, label: value}))]} onChange={(value) => setEdit({...edit, emoji: value})} />
-          <Input label="Note name" placeholder={read.title || UNTITLED_NOTE} editable={!busy} value={edit.title} onChange={(next) => setEdit({ ...edit, title: next })} />
+          <Input label="Note name" textStyle={{ fontWeight: fontWeight.semibold }} placeholder={read.title || UNTITLED_NOTE} editable={!busy} value={edit.title} onChange={(next) => setEdit({ ...edit, title: next })} />
           <ScrollView horizontal contentContainerStyle={{gap: space(2)}}>{[["Heading", "\n## ", ""], ["Bold", "**", "**"], ["Italic", "_", "_"], ["List", "\n- ", ""], ["Checklist", "\n- [ ] ", ""], ["Quote", "\n> ", ""], ["Code", "`", "`"]].map(([label, before, after]) => <DialogButton key={label} title={label!} variant="soft" size="sm" disabled={busy} onPress={() => format(before!, after)} />)}</ScrollView>
-          <Input label={name} placeholder="" onSelectionChange={(e) => setSelection(e.nativeEvent.selection)} multiline editable={!busy} autoFocus={!read.body} value={edit.body} onChange={(next) => setEdit({ ...edit, body: next })} />
+          <Input label={name} placeholder="" textStyle={{ minHeight: space(40) }} onSelectionChange={(e) => setSelection(e.nativeEvent.selection)} multiline editable={!busy} autoFocus={!read.body} value={edit.body} onChange={(next) => setEdit({ ...edit, body: next })} />
           <View style={st.buttons}>
             <Pressable accessibilityRole="button" accessibilityLabel="Add an image" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void image()} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
               <ImageSquare width={20} height={20} color={color.link} />

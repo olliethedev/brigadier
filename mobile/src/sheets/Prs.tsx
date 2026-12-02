@@ -157,7 +157,7 @@ export function CreatePr({ id, onClose, onAsk }: { id: string; onClose: () => vo
     >
       {at?.changed ? <Toggle label={PR_WORDS.commit} on={commit} onChange={setCommit} /> : null}
       <Input label={PR_WORDS.titleField} value={title} onChange={setTitle} />
-      <Input label={PR_WORDS.message} placeholder={PR_WORDS.messageHint} multiline value={message} onChange={setMessage} />
+      <Input label={PR_WORDS.message} placeholder={PR_WORDS.messageHint} textStyle={{ minHeight: space(30) }} multiline value={message} onChange={setMessage} />
       <Text style={css.mono} numberOfLines={1}>{`${at?.repo ? `${at.repo} · ` : ""}${head} → ${at?.base ?? "-"}`}</Text>
     </Sheet>
   );

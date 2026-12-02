@@ -1,7 +1,7 @@
 // The desktop's kit (app/ui/src/components: switch.tsx, select.tsx with menu.tsx's surface, segmented.tsx, input.tsx) for
 // the phone, its shapes, colours and states at a touch size, one place every page takes them from [phone-polish D62 D89 D90].
 import React, { Children, Fragment, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
-import { Animated, Easing, Modal, Pressable, StyleSheet, Text, TextInput, type TextInputProps, useWindowDimensions, View, type ViewStyle } from "react-native";
+import { Animated, Easing, Modal, Pressable, StyleSheet, Text, TextInput, type TextInputProps, type TextStyle, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { Check, ChevronDown } from "../../app/ui/src/icons";
 import { color, opacity, radius, shadow, space } from "./theme";
 
@@ -86,13 +86,13 @@ export function Segmented<V extends string>({ label, value, options, disabled, o
  * The one text field [D89]: input.tsx's filled capsule (a rounded box when `multiline`), the ring colour round it while
  * focused, the invalid one and its words under it on `error`; iOS's own clear button while editing. `bare`: inside a
  * Card's row, the row itself is the field, as iOS's grouped lists have it. `label` names it, and is its placeholder
- * when it has none. `secure` hides what's typed.
+ * when it has none. `secure` hides what's typed. `textStyle`: the words' own look (mono, bold, a taller box).
  */
-export function Input({ label, value, onChange, error, secure, bare, multiline, placeholder, icon, ref, style, ...rest }: Omit<TextInputProps, "onChange" | "onChangeText" | "secureTextEntry" | "value" | "style"> & { label: string; value: string; onChange: (text: string) => void; error?: string | null; secure?: boolean; bare?: boolean; icon?: ReactNode; ref?: Ref<React.ComponentRef<typeof TextInput>>; style?: ViewStyle }) {
+export function Input({ label, value, onChange, error, secure, bare, multiline, placeholder, icon, ref, style, textStyle, ...rest }: Omit<TextInputProps, "onChange" | "onChangeText" | "secureTextEntry" | "value" | "style"> & { label: string; value: string; onChange: (text: string) => void; error?: string | null; secure?: boolean; bare?: boolean; icon?: ReactNode; ref?: Ref<React.ComponentRef<typeof TextInput>>; style?: ViewStyle; textStyle?: TextStyle }) {
   const [focused, setFocused] = useState(false);
   return (
     <View style={[{ gap: space(1.5) }, style]}>
-      <View style={[k.field, multiline && k.fieldTall, bare ? k.bare : [k.box, multiline && { borderRadius: 16 }, focused && { borderColor: color.ring }, error ? { borderColor: color.invalid } : null], rest.editable === false && { opacity: opacity.disabled }]}>
+      <View style={[k.field, multiline && (bare ? { alignItems: "flex-start" } : k.fieldTall), bare ? null : [k.box, multiline && { borderRadius: 16 }, focused && { borderColor: color.ring }, error ? { borderColor: color.invalid } : null], rest.editable === false && { opacity: opacity.disabled }]}>
         {icon}
         <TextInput
           ref={ref}
@@ -109,7 +109,7 @@ export function Input({ label, value, onChange, error, secure, bare, multiline, 
           {...rest}
           onFocus={(e) => (setFocused(true), rest.onFocus?.(e))}
           onBlur={(e) => (setFocused(false), rest.onBlur?.(e))}
-          style={[k.text, multiline && k.textTall]}
+          style={[k.text, multiline && k.textTall, textStyle]}
         />
       </View>
       {error ? <Text accessibilityRole="alert" style={[k.error, bare && { paddingHorizontal: 0 }]}>{error}</Text> : null}
@@ -159,7 +159,6 @@ const k = StyleSheet.create({
   field: { flexDirection: "row", alignItems: "center", gap: space(2), minHeight: 44 },
   fieldTall: { alignItems: "flex-start", minHeight: 100 },
   box: { paddingHorizontal: 16, borderRadius: radius.capsule, borderWidth: 1, borderColor: "transparent", backgroundColor: color.fill },
-  bare: { minHeight: 52 },
   text: { flex: 1, alignSelf: "stretch", fontSize: 17, color: color.foreground, paddingVertical: 10 },
   textTall: { textAlignVertical: "top", paddingTop: 12 },
   error: { fontSize: 13, color: color.destructive, paddingHorizontal: 16 },

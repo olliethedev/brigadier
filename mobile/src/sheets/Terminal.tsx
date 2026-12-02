@@ -268,6 +268,7 @@ export function TerminalScreen({ id, tab, name, start, onClose, onClosed }: { id
       <Input
         ref={input}
         label={`Type into ${name}`}
+        textStyle={{ fontFamily: mono }}
         value=""
         editable={live}
         // Each change goes at once, as a key does; the field is only where the keyboard types.

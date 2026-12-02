@@ -3,6 +3,7 @@ import { codeWords, CONNECTION_WORDS } from "../../../app/shared/words";
 import { DialogButton } from "../Button";
 import { Input } from "../kit";
 import { Screen } from "../Notice";
+import { mono, tracking } from "../theme";
 import { readCode } from "./pair";
 
 /** Enter code manually: the 16 characters the Mac shows, in the kit's Input, centred. */
@@ -25,6 +26,7 @@ export function Code({ onCode, onBack }: { onCode: (code: string) => void; onBac
         value={typed}
         onChange={setTyped}
         textAlign="center"
+        textStyle={{ fontFamily: mono, letterSpacing: tracking.wider * 17 }}
         autoCapitalize="characters"
         autoCorrect={false}
         autoFocus
