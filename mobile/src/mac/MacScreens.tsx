@@ -71,6 +71,8 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
           {({ navigation }) => (
             <Sessions
               heading={named}
+              paired={paired}
+              onConnect={onConnect}
               onOpen={(row) => {
                 openThread(row.id, row.mac);
                 navigation.navigate("thread", { id: row.id, title: row.title, mac: row.mac });
