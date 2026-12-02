@@ -62,8 +62,8 @@ export function Browser({ id, url, onClose }: { id: string; url: string; onClose
       target = standIn(to);
     }
     if (!opened.current) return ((opened.current = true), setFirst(target));
-    // A build before D67's has no `go`: the address the view shows moves instead.
-    await view.current?.go(target).catch(() => setFirst(target));
+    // A build before D67's has no `go` (the call itself throws, so it goes in a promise): the address the view shows moves instead.
+    await Promise.resolve().then(() => view.current?.go(target)).catch(() => setFirst(target));
   };
 
   useEffect(() => void open(url), [id, url]);
@@ -120,7 +120,7 @@ export function Browser({ id, url, onClose }: { id: string; url: string; onClose
               <Text style={styles.url} numberOfLines={1}>{shown.replace(/^https?:\/\//, "")}</Text>
             </Pressable>
           )}
-          <Round icon={page?.loading ? X : Reload} label={page?.loading ? "Stop" : "Reload"} disabled={!first} onPress={() => void (page?.loading ? view.current?.stop().catch(() => {}) : view.current?.reload())} />
+          <Round icon={page?.loading ? X : Reload} label={page?.loading ? "Stop" : "Reload"} disabled={!first} onPress={() => void (page?.loading ? Promise.resolve().then(() => view.current?.stop()).catch(() => {}) : view.current?.reload())} />
         </View>
         <View style={styles.web}>
           {first && <SiteView ref={view} style={StyleSheet.absoluteFill} session={id} url={first} onPage={(e) => setPage(e.nativeEvent)} onLocal={(e) => void open(e.nativeEvent.url)} />}
@@ -137,8 +137,8 @@ export function Browser({ id, url, onClose }: { id: string; url: string; onClose
           ) : null}
         </View>
         <View style={styles.bar}>
-          <Round icon={ArrowLeft} label="Back" disabled={!page?.back} onPress={() => void view.current?.back()} />
-          <Round icon={ArrowRight} label="Forward" disabled={!page?.forward} onPress={() => void view.current?.forward().catch(() => {})} />
+          <Round icon={ArrowLeft} label="Back" disabled={!page?.back} onPress={() => void Promise.resolve().then(() => view.current?.back()).catch(() => {})} />
+          <Round icon={ArrowRight} label="Forward" disabled={!page?.forward} onPress={() => void Promise.resolve().then(() => view.current?.forward()).catch(() => {})} />
           <Text style={styles.way} numberOfLines={1}>{way && local ? wayWords(way) : ""}</Text>
           <Round icon={DotsHorizontal} label="More" onPress={() => holdLink(shown, id)} />
         </View>
