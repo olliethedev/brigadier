@@ -1,5 +1,6 @@
-// The drawer's computer rows, all one height [D126 D134 V2]: art, name, live line and ⋯; the picked one ringed. ⋯ or a
-// touch and hold offers Try again and Forget. The front computer's Usage and Keep awake are tiles in a strip under them.
+// The drawer's computer rows, all one 58 pt height [D126 D135 V1]: art, name, live line and ⋯; the picked one ringed.
+// The computer in front grows by one line, its Usage and Keep awake (`grown`). ⋯ or a touch and hold offers Try again
+// and Forget.
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Button as UIButton, ContextMenu, Host, Image as UIImage, Menu, RNHostView } from "../menu";
@@ -35,7 +36,7 @@ export function RouteLine({ dot, line }: { dot: string; line: string }) {
 }
 
 /** A computer's row: a tap picks it (or tries it again). All computers has no `onForget`, so no menu. */
-export function ComputerCard({ name, kind, line, dot, width, lit, again, onPress, onConnect, onForget }: { name: string; kind?: Kind; line: string; dot: string; width: number; lit: boolean; again: boolean; onPress: () => void; onConnect?: () => void; onForget?: () => void }) {
+export function ComputerCard({ name, kind, line, dot, width, lit, again, onPress, onConnect, onForget, grown }: { name: string; kind?: Kind; line: string; dot: string; width: number; lit: boolean; again: boolean; onPress: () => void; onConnect?: () => void; onForget?: () => void; grown?: ReactNode }) {
   const actions = onForget ? (
     <>
       {again && onConnect ? <UIButton onPress={onConnect}><DeskLabel title="Try again" icon="Reload" /></UIButton> : null}
@@ -43,9 +44,9 @@ export function ComputerCard({ name, kind, line, dot, width, lit, again, onPress
     </>
   ) : null;
   // ⋯ beside the row's tap, not in it, so opening the menu doesn't also pick or try again.
-  const card = (
-    // `width` fixed: the touch-and-hold menu's native host would size the row to its text.
-    <View style={[c.card, { width }, lit && c.lit, again && !lit && c.off]}>
+  // `width` fixed: the touch-and-hold menu's native host would size the row to its text.
+  const row = (
+    <View style={[c.top, { width: width - 3 }]}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ selected: lit }}
@@ -54,11 +55,12 @@ export function ComputerCard({ name, kind, line, dot, width, lit, again, onPress
         accessibilityActions={onForget ? [{ name: "forget", label: "Forget this computer" }] : undefined}
         onAccessibilityAction={onForget}
         onPress={onPress}
-        style={({ pressed }) => [c.row, pressed && c.pressed]}
+        // No press highlight: the ring and the grown line change on the tap, and a dim would read as a flash [D135].
+        style={c.row}
       >
         <ComputerArt name={name} kind={kind} size={44} />
         <View style={c.words}>
-          {/* One line, so every row is one height [D134]: shrinks a little, then shortens. */}
+          {/* One line, so every row is one height [D134 D135]: shrinks a little, then shortens. */}
           <Text style={c.name} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{name}</Text>
           <RouteLine dot={dot} line={line} />
         </View>
@@ -72,51 +74,46 @@ export function ComputerCard({ name, kind, line, dot, width, lit, again, onPress
       ) : null}
     </View>
   );
-  if (!actions) return card;
+  // The grown line outside the menu's native host, so the host never resizes (a second, late step) as it comes and goes.
   return (
-    <Host matchContents={{ vertical: true }} style={{ width }}>
-      <ContextMenu>
-        <ContextMenu.Items>{actions}</ContextMenu.Items>
-        <ContextMenu.Trigger>
-          <RNHostView matchContents={{ vertical: true }}>{card}</RNHostView>
-        </ContextMenu.Trigger>
-      </ContextMenu>
-    </Host>
+    <View style={[c.card, { width }, lit && c.lit, again && !lit && c.off]}>
+      {actions ? (
+        <Host matchContents={{ vertical: true }} style={{ width: width - 3 }}>
+          <ContextMenu>
+            <ContextMenu.Items>{actions}</ContextMenu.Items>
+            <ContextMenu.Trigger>
+              <RNHostView matchContents={{ vertical: true }}>{row}</RNHostView>
+            </ContextMenu.Trigger>
+          </ContextMenu>
+        </Host>
+      ) : row}
+      {grown ? <View style={c.grown}>{grown}</View> : null}
+    </View>
   );
 }
 
-/** A tile in the strip: its icon and name, what it stands at (with `toggle` beside it), a bar for a share, and a line. */
-export function Tile({ icon, label, value, line, tint, share, toggle, onPress }: { icon: ReactNode; label: string; value: string; line?: string; tint?: string; share?: number; toggle?: ReactNode; onPress: () => void }) {
+/** One of the grown line's two controls: its whole face a tap (`label` what VoiceOver reads). */
+export function Chip({ label, onPress, children }: { label: string; onPress: () => void; children: ReactNode }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={[label, value, line].filter(Boolean).join(", ")} onPress={onPress} style={({ pressed }) => [c.tile, pressed && c.pressed]}>
-      <View style={c.tileHead}>{icon}<Text style={c.tileLabel} numberOfLines={1}>{label}</Text></View>
-      <View style={c.tileHead}>
-        <Text style={[c.tileValue, tint ? { color: tint } : null]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
-        {toggle}
-      </View>
-      {share !== undefined ? <View style={c.bar}><View style={[c.barFill, { width: `${Math.min(100, share)}%` }, tint ? { backgroundColor: tint } : null]} /></View> : null}
-      {line ? <Text style={c.tileLine} numberOfLines={2}>{line}</Text> : null}
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [c.chip, pressed && c.pressed]}>
+      {children}
     </Pressable>
   );
 }
 
 const c = StyleSheet.create({
-  card: { minHeight: 76, flexDirection: "row", alignItems: "center", borderRadius: 22, backgroundColor: color.fillSubtle, borderWidth: 1.5, borderColor: "transparent" },
+  card: { borderRadius: 22, backgroundColor: color.fillSubtle, borderWidth: 1.5, borderColor: "transparent" },
   lit: { borderColor: color.mutedForeground },
   pressed: { opacity: 0.6 },
   off: { opacity: 0.55 },
-  row: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingLeft: 14, paddingRight: 4 },
-  words: { flex: 1, gap: 3 },
+  top: { minHeight: 55, flexDirection: "row", alignItems: "center" },
+  row: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 7, paddingLeft: 13, paddingRight: 4 },
+  words: { flex: 1, gap: 2 },
   more: { width: 36, height: 44, marginRight: 6, alignItems: "center", justifyContent: "center" },
-  name: { fontSize: 17, fontWeight: "600", color: color.foreground },
+  name: { fontSize: 16, fontWeight: "600", color: color.foreground },
   standing: { flexDirection: "row", alignItems: "center", gap: 6 },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  line: { flexShrink: 1, fontSize: 14, color: color.mutedForeground },
-  tile: { flex: 1, borderRadius: 18, padding: 12, gap: 4, backgroundColor: color.fillSubtle },
-  tileHead: { flexDirection: "row", alignItems: "center", gap: 6 },
-  tileLabel: { flex: 1, fontSize: 13, color: color.mutedForeground },
-  tileValue: { flex: 1, fontSize: 17, fontWeight: "600", color: color.foreground },
-  tileLine: { fontSize: 12, color: color.mutedForeground },
-  bar: { height: 4, borderRadius: 2, backgroundColor: color.fill, overflow: "hidden" },
-  barFill: { height: 4, borderRadius: 2, backgroundColor: color.foreground },
+  line: { flexShrink: 1, fontSize: 13, color: color.mutedForeground },
+  grown: { flexDirection: "row", flexWrap: "wrap", gap: 6, paddingHorizontal: 7, paddingBottom: 7 },
+  chip: { flexGrow: 1, flexBasis: "40%", minHeight: 40, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 14, backgroundColor: color.fill },
 });

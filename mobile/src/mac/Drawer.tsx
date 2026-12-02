@@ -1,11 +1,11 @@
 // The drawer behind the sessions list's computer button, as Claude's [phone-polish D30]: it slides in from the left and
 // pushes the page right. It picks what the list shows (All, or one computer) and stays open as it does, shut by the
 // list's Sidebar button, a swipe or a tap on the page [D126 D134]. It is the connections list too: rows of one height,
-// All computers one of them, each with its live dot and route, ⋯ or a hold for Try again or Forget; Add a computer, the
-// relay's use while on it, the front computer's Usage and Keep awake tiles, and a dock of Pull requests, Notes, Feedback
-// and Settings [phone-polish D31 D38 D120 D134].
+// All computers one of them, each with its live dot and route, ⋯ or a hold for Try again or Forget, the picked one ringed
+// and the front computer's grown by its Usage and Keep awake; Add a computer, the relay's use while on it, and a dock of
+// Pull requests, Notes, Feedback and Settings [phone-polish D31 D38 D120 D135].
 import { type ComponentType, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Animated, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Animated, LayoutAnimation, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { type IconProps, Plus, PullRequestOpen, Settings, StickyNote, ThumbMixed } from "../../../app/ui/src/icons";
 import { Feedback, openFeedback } from "../feedback/Feedback";
@@ -51,13 +51,18 @@ export function Drawer({ open, edge, onOpen, onClose, paired, onConnect, onForge
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
   const line = useStanding();
   const names = namesOf(paired.macs);
-  const pick = (key: string) => (key !== "all" && focus(key), showing.set(key));
+  // On the tap's frame. The grown line moves to the new front row in one native step; picking All only moves the ring.
+  const pick = (key: string) => {
+    if (key !== "all" && key !== macNow()) LayoutAnimation.configureNext(LayoutAnimation.create(200, "easeInEaseOut", "opacity"));
+    if (key !== "all") focus(key);
+    showing.set(key);
+  };
   const connected = paired.macs.filter((mac) => paired.status[mac.pk] === "connected").length;
   const away = (go: () => void) => (pc !== "all" && focus(pc), reopen.set(true), onClose(), go());
   // Pairing's Start a chat opens a chat on the page: the drawer left open under the sheet shuts [D112].
   const chat = useSyncExternalStore(chatAsk.subscribe, chatAsk.get);
   useEffect(() => void (chat && onClose()), [chat]);
-  // The strip's computer: the one in front, which its Usage and Keep awake read and change.
+  // The grown row's computer: the one in front, which its Usage and Keep awake read and change.
   const front = paired.macs.find((mac) => mac.pk === macNow() && paired.status[mac.pk] === "connected");
   return (
     <View style={st.root}>
@@ -84,6 +89,7 @@ export function Drawer({ open, edge, onOpen, onClose, paired, onConnect, onForge
                     onPress={() => (s === "connected" ? pick(mac.pk) : again ? onConnect(mac) : undefined)}
                     onConnect={() => onConnect(mac)}
                     onForget={() => onForget(mac)}
+                    grown={mac.pk === front?.pk ? <Foot pk={mac.pk} open={open} away={away} /> : undefined}
                   />
                 );
               })}
@@ -95,7 +101,6 @@ export function Drawer({ open, edge, onOpen, onClose, paired, onConnect, onForge
             </Pressable>
             <RelayUse macs={paired.macs} status={paired.status} />
           </ScrollView>
-          {front ? <Foot name={names[front.pk]!} open={open} away={away} /> : null}
           <View style={st.dock}>
             <Dock icon={PullRequestOpen} label="Pull requests" onPress={() => away(() => prPage.set(true))} />
             <Dock icon={StickyNote} label="Notes" onPress={() => away(() => notesAsk.set(true))} />
