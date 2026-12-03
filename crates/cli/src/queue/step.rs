@@ -31,10 +31,15 @@ pub fn step(dir: &Path) -> io::Result<()> {
         if q.paused || q.stopping {
             return Ok(vec![]);
         }
-        let waits =
-            |i: &Item| i.own() && i.shell.is_none() && i.error.is_none() && i.handed.is_none();
+        // A `!` command, running or waiting, holds what's after it, as does a `/` command.
+        if !q.running.is_empty() {
+            return Ok(vec![]);
+        }
+        let holds = |i: &Item| i.shell.is_some() || i.command.is_some() || i.text.starts_with('/');
+        let waits = |i: &Item| i.own() && i.error.is_none() && i.handed.is_none();
         Ok((q.items.iter_mut())
-            .filter(|i| waits(i) && i.command.is_none() && !i.text.starts_with('/'))
+            .take_while(|i| !holds(i))
+            .filter(|i| waits(i))
             .map(|i| {
                 i.handed = Some(now);
                 i.clone()
@@ -50,18 +55,19 @@ pub fn step(dir: &Path) -> io::Result<()> {
     let mut sent = vec![];
     for item in &rows {
         let cid = item.cid();
-        let reply = core::message::take(data, dir, &item.parts, None)
-            .map_err(io::Error::other)
-            .and_then(|_| {
-                let (text, parts) = (&item.text, &item.parts);
-                crate::control::steer_turn(data, &spec, text, parts, &cid, "user", "next")
-            });
+        let (text, parts) = (&item.text, &item.parts);
+        let reply = match core::message::take(data, dir, parts, None) {
+            Ok(_) => crate::control::steer_turn(data, &spec, text, parts, &cid, "user", "next"),
+            Err(e) => Ok(json!({"ok": false, "error": e.to_string()})),
+        };
         match reply {
             Ok(r) if r["ok"] == true => sent.push(uuid_of(&cid)),
-            _ => change(dir, |q| {
+            Ok(_) => change(dir, |q| {
                 back(q, &item.id);
                 Ok(())
             })?,
+            // No answer: it may be logged. The log's receipts settle it (`settle`), never a resend.
+            Err(_) => {}
         }
     }
     held(&path, from, &sent);
@@ -147,11 +153,25 @@ fn settle_now(data: &Path, id: &str) -> io::Result<()> {
     // Taken in: Some(true); back to waiting: Some(false); still the agent's to take: None.
     let verdict = |i: &Item| {
         let cid = i.cid();
-        let refused = match f.replies.get(&cid) {
-            Some(r) => r["error"].is_string(),
-            None => !f.cids.contains_key(&cid) && now.saturating_sub(i.handed?) > LOST_MS,
+        if !f.cids.contains_key(&cid) {
+            return (now.saturating_sub(i.handed?) > LOST_MS).then_some(false);
+        }
+        // Refused unread, as a Stop's cancel; a Recover's note (`how`) settles as Recover did.
+        if f.replies
+            .get(&cid)
+            .is_some_and(|r| r["error"].is_string() && r["how"].is_null())
+        {
+            return Some(false);
+        }
+        let Some(input) = f.acking.get(&cid) else {
+            return Some(true);
         };
-        (refused || f.replies.contains_key(&cid)).then_some(!refused)
+        // Its agent gone before its receipt: it's in the conversation, Recover's to carry [D66].
+        let live = f
+            .child
+            .as_ref()
+            .filter(|c| !c.exited && input["child"] == c.start_us);
+        live.is_none().then_some(true)
     };
     change(&dir, |q| {
         let verdicts: Vec<_> = (q.items.iter())

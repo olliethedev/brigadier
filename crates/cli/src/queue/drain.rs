@@ -112,10 +112,12 @@ fn try_first(data: &Path, id: &str, last: bool) -> io::Result<bool> {
         // A command picked mid-turn, now that it ended [D60].
         if let Some(name) = item.command {
             let reply = crate::command::now(data, id, &name)?;
-            match reply["ok"] == true {
-                true => drop(q.items.remove(at)),
-                false => q.items[at].error = reply["error"].as_str().map(String::from),
+            // shortcut: one refused at the turn's end (its agent gone meanwhile) just leaves, as
+            // `command` checked it was listed; show its refusal if that ever happens.
+            if reply["ok"] != true {
+                eprintln!("brigadierd: queue {id}: /{name}: {}", reply["error"]);
             }
+            q.items.remove(at);
             return Ok(false);
         }
         if item.shell.as_deref() == Some("wait") {

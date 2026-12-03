@@ -77,8 +77,9 @@ pub(super) fn steer(
             }
             let origin = item.origin.as_deref().unwrap_or("user");
             let (text, parts) = (item.text.clone(), item.parts.clone());
-            let reply = control::steer_as(data, id, &text, &parts, Some(qid), origin, true)?;
-            let went = went(dir, &reply, qid);
+            let cid = item.cid();
+            let reply = control::steer_as(data, id, &text, &parts, Some(&cid), origin, true)?;
+            let went = went(dir, &reply, &cid);
             if went {
                 q.items.retain(|i| i.id != qid);
             }
