@@ -31,8 +31,6 @@ export type Row = {
   /** When its folder last changed (ms): how far Rust's row has caught up with an action. */
   touched?: number;
   backend: string;
-  /** The extra login the chat currently uses, or null for the computer’s login. */
-  account?: string | null;
   updated: number;
   items: number;
   error: string | null;

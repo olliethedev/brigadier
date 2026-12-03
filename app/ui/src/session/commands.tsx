@@ -15,11 +15,10 @@ import { SETTINGS_PAGES, type SettingsPageId } from "../settings/pages";
 import { ROUTING_ROWS } from "../settings/routing";
 import { openSettings } from "../settings/shell";
 import { HOME_DRAFT } from "./draft";
-import type { McpConnection } from "../../../shared/plugins";
 import { listedCommand } from "../../../shared/menus";
 import { urlOf } from "./files";
 
-type Listed = { name: string; description?: string; kind: SlashCommand["kind"]; path?: string | null; connection?: McpConnection; instant: boolean };
+type Listed = { name: string; description?: string; kind: SlashCommand["kind"]; path?: string | null; instant: boolean };
 
 /**
  * A composer's `/` menu, its + menu and what a chip opens, for `owner` (a session's id, or Home's draft): the agent's
@@ -27,13 +26,13 @@ type Listed = { name: string; description?: string; kind: SlashCommand["kind"]; 
  * through the agent's own call [D164, D315, D2009, D2011]. Asked again when `fresh` changes (a turn starts or ends) or a menu opens (Settings › Plugins may have changed since).
  * Home's `backend`: undefined until its project and model are known, the menu loading meanwhile; null, no agent to ask [D178].
  */
-export function useComposerCommands({ owner, run, field, backend, account, project, extra = [], fresh, onFiles }: { owner: string; run: Runner; field: RefObject<ComposerFieldHandle | null>; backend?: string | null; account?: string | null; project?: string | null; extra?: (SlashCommand & { run?: () => void })[]; fresh?: unknown; onFiles: (files: File[]) => void }) {
-  // Keep the list with the agent, account and project it was asked for [D178].
+export function useComposerCommands({ owner, run, field, backend, project, extra = [], fresh, onFiles }: { owner: string; run: Runner; field: RefObject<ComposerFieldHandle | null>; backend?: string | null; project?: string | null; extra?: (SlashCommand & { run?: () => void })[]; fresh?: unknown; onFiles: (files: File[]) => void }) {
+  // Kept with what it was asked for: another agent's or project's list reads as loading, never as this one's [D178].
   const [kept, setKept] = useState<{ key: string; list: SlashCommand[] } | null>(null);
   const [chats, setChats] = useState<Mention[]>([]);
   const [opened, setOpened] = useState(0);
   const home = owner === HOME_DRAFT;
-  const key = `${owner} ${backend} ${account} ${project}`;
+  const key = `${owner} ${backend} ${project}`;
   const listed = kept?.key === key ? kept.list : null;
   useEffect(() => {
     if (home && backend === undefined) return;
@@ -42,7 +41,7 @@ export function useComposerCommands({ owner, run, field, backend, account, proje
     void run(["commands", owner, ...(home ? ["--backend", backend!, ...(project ? ["--project", project] : [])] : [])]).then((reply) => {
       if (!live) return;
       const list: Listed[] = reply.ok ? (reply.commands ?? []) : [];
-      const next = { key, list: list.map((each) => ({ ...listedCommand(each), source: each.path ?? undefined, connection: each.connection })) };
+      const next = { key, list: list.map((each) => ({ ...listedCommand(each), source: each.path ?? undefined })) };
       // The same list stays the same array: the open menu keeps its place.
       setKept((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next));
     });
@@ -52,7 +51,7 @@ export function useComposerCommands({ owner, run, field, backend, account, proje
     return () => {
       live = false;
     };
-  }, [owner, backend, account, project, fresh, opened]);
+  }, [owner, backend, project, fresh, opened]);
 
   useEffect(() => {
     if (!listed) return;

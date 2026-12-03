@@ -4,7 +4,6 @@ import { COMMAND_PRIORITY_HIGH } from "lexical";
 import { type ComponentProps, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { maskEmails } from "../../../../shared/accounts";
 import { Paperclip } from "../../icons";
 import { cx } from "../cx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger, itemClasses, MenuRow } from "../menu";
@@ -32,7 +31,6 @@ export type Mentions = {
 
 /** A command of the `/` menu, from the agent's adapter. PROPOSED. */
 export type SlashCommand = {
-  connection?: import("../../../../shared/plugins").McpConnection;
   id: string;
   label: string;
   description?: string;
@@ -163,8 +161,8 @@ function CommandRow({ command, query }: { command: SlashCommand; query: string }
   return (
     <MenuRow
       icon={command.kind === "tool" ? <ToolIcon id={command.id} /> : <CommandKindIcon kind={command.kind} icon={command.icon} />}
-      title={<MatchedText text={command.connection ? `${command.label.slice(1)} · ${maskEmails(command.connection.profile)}` : command.label} query={query} />}
-      detail={command.connection ? [command.connection.agent, command.connection.host, command.connection.source].filter(Boolean).join(" · ") : command.description}
+      title={<MatchedText text={command.label} query={query} />}
+      detail={command.description}
       hint={command.hint}
     />
   );
