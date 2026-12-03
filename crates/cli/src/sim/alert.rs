@@ -10,6 +10,25 @@ pub(super) fn action(args: &[&str]) -> Result<bool, String> {
 }
 
 pub(super) fn button(s: &Screen, android: bool, accept: bool) -> Result<u32, String> {
+    // The simulator AX translator flattens SpringBoard prompts and leaves the app name blank.
+    let system = !android
+        && s.app.trim().is_empty()
+        && s.items
+            .iter()
+            .all(|(_, e)| matches!(e.role.as_str(), "Button" | "StaticText"))
+        && s.items.iter().any(|(_, e)| e.role == "StaticText")
+        && s.items
+            .iter()
+            .any(|(_, e)| e.role == "Button" && label_rank(&e.label, true).is_some())
+        && s.items
+            .iter()
+            .any(|(_, e)| e.role == "Button" && label_rank(&e.label, false).is_some())
+        && s.items
+            .iter()
+            .filter(|(_, e)| e.role == "Button")
+            .all(|(_, e)| {
+                label_rank(&e.label, true).is_some() || label_rank(&e.label, false).is_some()
+            });
     let mut choices: Vec<_> = s
         .items
         .iter()
@@ -22,8 +41,12 @@ pub(super) fn button(s: &Screen, android: bool, accept: bool) -> Result<u32, Str
             } else {
                 None
             };
-            rank.or_else(|| e.alert.then(|| label_rank(&e.label, accept)).flatten())
-                .map(|r| (r, *n))
+            rank.or_else(|| {
+                (e.alert || system)
+                    .then(|| label_rank(&e.label, accept))
+                    .flatten()
+            })
+            .map(|r| (r, *n))
         })
         .collect();
     choices.sort_unstable();
@@ -141,6 +164,24 @@ mod tests {
         );
         assert!(button(&screen(&[("", "unrecognized", true)]), false, true).is_err());
         assert_eq!(label_rank("Don’t Allow", false), Some(0));
+    }
+
+    #[test]
+    fn flattened_springboard_prompts_need_both_choices_and_no_app_controls() {
+        let mut s = screen(&[
+            ("", "Allow", false),
+            ("", "Don’t Allow", false),
+            ("", "Would like notifications", false),
+        ]);
+        s.app = " ".into();
+        s.items[2].1.role = "StaticText".into();
+        assert_eq!(button(&s, false, true).unwrap(), 0);
+        assert_eq!(button(&s, false, false).unwrap(), 1);
+        s.app = "App".into();
+        assert!(button(&s, false, true).is_err());
+        s.app.clear();
+        s.items[2].1.role = "TextField".into();
+        assert!(button(&s, false, true).is_err());
     }
 
     #[test]
