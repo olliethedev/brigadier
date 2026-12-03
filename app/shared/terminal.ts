@@ -15,4 +15,4 @@ export const TERMINAL_WORDS = {
 /** The 16 colours' tokens: ansi-<name> and ansi-bright-<name>. */
 export const ANSI = ["ansi-black", "ansi-red", "ansi-green", "ansi-yellow", "ansi-blue", "ansi-magenta", "ansi-cyan", "ansi-white"];
 
-export const bytesOf = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+export const bytesOf = (base64: string) => Uint8Array.fromBase64(base64);

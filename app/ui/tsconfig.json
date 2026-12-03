@@ -4,7 +4,7 @@
     "module": "esnext",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
-    "lib": ["es2024", "dom", "dom.iterable"],
+    "lib": ["es2024", "esnext.typedarrays", "dom", "dom.iterable"],
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,

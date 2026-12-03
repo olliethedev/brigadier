@@ -4,6 +4,8 @@
 //! one JSON request per line on stdin, answered by `id` on stdout, and `ev` lines of its own for a
 //! view's frames and its end. A request with a null `id` gets no answer.
 
+#[cfg(target_os = "macos")]
+mod h264;
 #[allow(clippy::all)]
 mod pb {
     tonic::include_proto!("android.emulation.control");
@@ -44,10 +46,13 @@ struct Emu {
     client: Client,
     size: (f64, f64),
     turns: Mutex<u32>,
+    input: Mutex<Option<tokio::sync::mpsc::UnboundedSender<pb::InputEvent>>>,
 }
 
 static EMUS: Mutex<Option<HashMap<String, Arc<Emu>>>> = Mutex::new(None);
-static WATCHES: Mutex<Option<HashMap<String, AbortHandle>>> = Mutex::new(None);
+/// Each view's stream, and its call for a key frame.
+type Watch = (AbortHandle, Arc<tokio::sync::Notify>);
+static WATCHES: Mutex<Option<HashMap<String, Watch>>> = Mutex::new(None);
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -80,6 +85,9 @@ async fn emu(req: &Value) -> Result<Arc<Emu>, String> {
     let auth =
         MetadataValue::try_from(format!("Bearer {token}")).map_err(|_| "A bad gRPC token.")?;
     let channel = (Channel::from_shared(format!("http://{at}")).map_err(|e| e.to_string())?)
+        // Room for a raw frame in flight (Expo's serve-emu uses 8 MiB windows).
+        .initial_stream_window_size(8 << 20)
+        .initial_connection_window_size(16 << 20)
         .connect()
         .await
         .map_err(|e| format!("The emulator's gRPC at {at} didn't connect: {e}"))?;
@@ -100,6 +108,7 @@ async fn emu(req: &Value) -> Result<Arc<Emu>, String> {
         client,
         size,
         turns: Mutex::new(0),
+        input: Mutex::new(None),
     });
     lock(&EMUS)
         .get_or_insert_default()
@@ -107,41 +116,82 @@ async fn emu(req: &Value) -> Result<Arc<Emu>, String> {
     Ok(e)
 }
 
-/// A view's frames, until unwatched or the stream ends: PNG at half size, 30–50 fps on macOS as
-/// measured, so no encoder is added.
-async fn watch(id: String, e: Arc<Emu>) -> Result<(), String> {
+async fn stream(e: &Emu, raw: bool) -> Result<tonic::Streaming<pb::Image>, String> {
     // A square box: the emulator fits the screen in it, so turned it's as sharp as upright.
     let side = (e.size.0.max(e.size.1) / 2.0) as u32;
     let format = pb::ImageFormat {
-        format: ImgFormat::Png as i32,
+        format: if raw {
+            ImgFormat::Rgb888
+        } else {
+            ImgFormat::Png
+        } as i32,
         width: side,
         height: side,
         ..Default::default()
     };
-    let mut stream = e
-        .client
+    Ok(e.client
         .clone()
         .stream_screenshot(format)
         .await
         .map_err(words)?
-        .into_inner();
-    let for_task = id.clone();
+        .into_inner())
+}
+
+/// A view's frames, until unwatched or the stream ends. The Mac asks for raw frames and encodes them
+/// to H.264 as the iOS helper does; PNG at half size elsewhere (30–50 fps as measured), and on the Mac
+/// if VideoToolbox refuses.
+async fn watch(id: String, e: Arc<Emu>) -> Result<(), String> {
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut raw = cfg!(target_os = "macos");
+    let mut frames = stream(&e, raw).await?;
+    let key = Arc::new(tokio::sync::Notify::new());
+    let (for_task, asked) = (id.clone(), key.clone());
     let task = tokio::spawn(async move {
         let id = for_task;
+        #[cfg(target_os = "macos")]
+        let mut enc: Option<h264::Encoder> = None;
+        let mut last: Option<pb::Image> = None;
         let error = loop {
-            match stream.message().await {
-                Ok(Some(img)) => {
-                    let f = img.format.unwrap_or_default();
-                    let rot = f.rotation.map_or(0, |r| r.rotation);
-                    let data = base64::engine::general_purpose::STANDARD.encode(&img.image);
-                    line(
-                        &json!({"ev": "frame", "watch": id, "codec": "png", "key": true,
-                        "w": f.width, "h": f.height, "rot": rot, "data": data}),
-                    );
+            // A key frame asked for on a still screen is the last frame again.
+            let (img, key) = tokio::select! {
+                got = frames.message() => match got {
+                    Ok(Some(img)) => (img, false),
+                    Ok(None) => break "The emulator ended the stream.".to_string(),
+                    Err(s) => break words(s),
+                },
+                () = asked.notified(), if raw => match last.take() {
+                    Some(img) => (img, true),
+                    None => continue,
+                },
+            };
+            let f = img.format.clone().unwrap_or_default();
+            let rot = f.rotation.map_or(0, |r| r.rotation);
+            #[cfg(target_os = "macos")]
+            if raw {
+                if enc.as_ref().is_none_or(|x| x.size != (f.width, f.height)) {
+                    enc = h264::Encoder::new(&id, f.width, f.height);
                 }
-                Ok(None) => break "The emulator ended the stream.".to_string(),
-                Err(s) => break words(s),
+                if enc.as_mut().is_some_and(|x| x.encode(&img.image, rot, key)) {
+                    last = Some(img);
+                    continue;
+                }
+                eprintln!(
+                    "frames {id}: no H.264 for {}x{}, PNG instead",
+                    f.width, f.height
+                );
+                (raw, enc) = (false, None);
+                match stream(&e, false).await {
+                    Ok(s) => frames = s,
+                    Err(err) => break err,
+                }
+                continue;
             }
+            let _ = key; // Every PNG is whole.
+            let data = base64::engine::general_purpose::STANDARD.encode(&img.image);
+            line(
+                &json!({"ev": "frame", "watch": id, "codec": "png", "key": true,
+                "w": f.width, "h": f.height, "rot": rot, "data": data}),
+            );
         };
         if lock(&WATCHES).get_or_insert_default().remove(&id).is_some() {
             line(&json!({"ev": "ended", "watch": id, "error": error}));
@@ -149,7 +199,31 @@ async fn watch(id: String, e: Arc<Emu>) -> Result<(), String> {
     });
     lock(&WATCHES)
         .get_or_insert_default()
-        .insert(id, task.abort_handle());
+        .insert(id, (task.abort_handle(), key));
+    Ok(())
+}
+
+/// Input goes on one stream per emulator, as Android Studio's: in order, without a call for each event.
+/// One that ended opens again with the next event.
+fn send(e: &Emu, ev: pb::input_event::Type) -> Result<(), String> {
+    let mut ev = pb::InputEvent { r#type: Some(ev) };
+    let mut tx = lock(&e.input);
+    if let Some(t) = tx.as_ref() {
+        match t.send(ev) {
+            Ok(()) => return Ok(()),
+            Err(back) => ev = back.0,
+        }
+    }
+    let (t, rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut client = e.client.clone();
+    tokio::spawn(async move {
+        let events = tokio_stream::wrappers::UnboundedReceiverStream::new(rx);
+        if let Err(s) = client.stream_input_event(events).await {
+            eprintln!("input: {}", words(s));
+        }
+    });
+    t.send(ev).map_err(|_| "The input stream didn't open.")?;
+    *tx = Some(t);
     Ok(())
 }
 
@@ -159,12 +233,7 @@ async fn key(e: &Emu, key: &str, kind: KeyEventType) -> Result<(), String> {
         key: key.into(),
         ..Default::default()
     };
-    e.client
-        .clone()
-        .send_key(ev)
-        .await
-        .map_err(words)
-        .map(|_| ())
+    send(e, pb::input_event::Type::KeyEvent(ev))
 }
 
 /// The verbs' key names as the W3C key values the emulator takes (android.rs `keycode`'s list).
@@ -223,12 +292,7 @@ async fn touch(e: &Emu, x: i32, y: i32, down: bool) -> Result<(), String> {
         touches: vec![touch],
         display: 0,
     };
-    e.client
-        .clone()
-        .send_touch(ev)
-        .await
-        .map_err(words)
-        .map(|_| ())
+    send(e, pb::input_event::Type::TouchEvent(ev))
 }
 
 /// An agent's text: printable ASCII as key events; anything else pasted from the clipboard, which is
@@ -242,7 +306,7 @@ async fn text(e: &Emu, text: &str) -> Result<(), String> {
                 text: part.iter().collect(),
                 ..Default::default()
             };
-            e.client.clone().send_key(ev).await.map_err(words)?;
+            send(e, pb::input_event::Type::KeyEvent(ev))?;
         }
         return Ok(());
     }
@@ -271,15 +335,22 @@ async fn handle(req: &Value) -> Result<Value, String> {
             .get_or_insert_default()
             .remove(req["watch"].as_str().unwrap_or(""))
         {
-            task.abort();
+            task.0.abort();
+        }
+        return Ok(json!({}));
+    }
+    if op == "keyframe" {
+        if let Some(w) = lock(&WATCHES)
+            .get_or_insert_default()
+            .get(req["watch"].as_str().unwrap_or(""))
+        {
+            w.1.notify_one();
         }
         return Ok(json!({}));
     }
     let e = emu(req).await?;
     match op {
         "watch" => watch(req["watch"].as_str().ok_or("No watch id.")?.into(), e).await?,
-        // Every PNG frame is whole.
-        "keyframe" => {}
         "press" => {
             let at = |k: &str, n: f64| (req[k].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * n) as i32;
             touch(

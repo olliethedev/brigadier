@@ -103,6 +103,7 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
     let decoder: VideoDecoder | undefined;
     let configured = "";
     let askedKey = false;
+    let skipping = false;
     let pngs = 0;
     const show = (picture: Picture) => {
       shown.current.picture?.close();
@@ -129,8 +130,10 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
         decoder.configure({ codec, optimizeForLatency: true });
         configured = `${codec} ${push.w}x${push.h}`;
       }
-      if (push.key) askedKey = false;
+      if (push.key) [askedKey, skipping] = [false, false];
       if (!decoder || decoder.state !== "configured") return keyframe();
+      // A decoder falling behind skips to the next key frame rather than showing ever later frames (Orca caps at 8).
+      if (!push.key && (skipping || decoder.decodeQueueSize > 3)) return ((skipping = true), keyframe());
       decoder.decode(new EncodedVideoChunk({ type: push.key ? "key" : "delta", timestamp: Math.round(performance.now() * 1000), data }));
     };
     const handler = (frame: Record<string, any>) => {
