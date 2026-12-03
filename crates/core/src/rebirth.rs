@@ -124,9 +124,10 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
             return late.then_some("late");
         }
         // A safe point: no tool runs, nothing waits on the user, and no turn its CLI queued
-        // behind it would be stopped with it.
+        // behind it would be stopped with it. The strip's rows in its agent's own inbox aren't:
+        // the stop gives them back to the strip, which hands them in again [D65 Q19, D75 T2].
         let calm = !t.stopping && t.question.is_none() && t.began;
-        let calm = calm && t.asks.is_empty() && f.turns().count() == 1;
+        let calm = calm && t.asks.is_empty() && f.waiting.iter().all(|w| w.inbox);
         // Only a stricter level, picked, held or a night ended, stops it, not waiting for the
         // running tool [D17, D166, C39]. A model, an effort or a wider level goes on live [D17];
         // another agent picked waits for the turn's end [D98].
