@@ -103,22 +103,31 @@ pub(super) fn unlinking(
     let Some(home) = external_home(data, id) else {
         return Ok(None);
     };
-    let mut on = vec![];
+    let mut moved = vec![];
     for s in ids {
-        let dir = core::session_dir(data, s);
-        let Ok(f) = core::fold(&dir, true).map(|f| f.fold) else {
+        let Ok((spec, f)) = core::load(data, s).and_then(|spec| {
+            let f = core::fold(&spec.dir, true)?.fold;
+            Ok((spec, f))
+        }) else {
             continue;
         };
-        let now = f.accounts.get(a.name()).is_some_and(|x| x == id);
-        if now || (f.convs.iter()).any(|(b, x, _)| b == a.name() && x == id) {
+        let (dir, on) = (&spec.dir, f.accounts.get(a.name()).is_some_and(|x| x == id));
+        // Only a chat on this agent now, with no other pick waiting, is moved on.
+        let backend = if f.backend.is_empty() {
+            &spec.backend
+        } else {
+            &f.backend
+        };
+        let now = on && backend == a.name() && f.picked.is_none();
+        if on || (f.convs.iter()).any(|(b, x, _)| b == a.name() && x == id) {
             fs::write(
-                core::account::unlinked_home(&dir, id),
+                core::account::unlinked_home(dir, id),
                 home.to_string_lossy().as_bytes(),
             )?;
         }
-        on.extend(now.then(|| s.clone()));
+        moved.extend(now.then(|| s.clone()));
     }
-    Ok(Some(on))
+    Ok(Some(moved))
 }
 
 /// After the unlink: a chat that was on it starts a new conversation on this computer's login
@@ -139,12 +148,13 @@ pub(super) fn hand_off(data: &Path, a: &dyn Adapter, chats: &[String]) {
     for s in chats {
         let picked = core::load(data, s).and_then(|spec| {
             let f = core::fold(&spec.dir, true)?.fold;
-            let model = (f.models.get(a.name()).cloned()).or(spec.model.clone());
-            let Some(model) = model.or(default.map(String::from)) else {
+            // As it runs now: the session's own model, effort and fast tier where none was set since.
+            let run = core::as_run(&spec, &f, a.name(), None);
+            let Some(model) = run.model.or(default.map(String::from)) else {
                 return Err(io::Error::other("no model to start it on"));
             };
             let note = json!({"event": "setup", "backend": a.name(), "model": model,
-                "effort": f.efforts.get(a.name()), "fast": f.fast.contains(a.name()), "pick": true,
+                "effort": run.effort, "fast": run.fast, "pick": true,
                 "name": "this computer's login", "from_label": a.label(), "to_label": a.label()});
             crate::owner::ensure(data, &spec)?;
             crate::owner::call(data, s, json!({"op": "note", "data": note}))
