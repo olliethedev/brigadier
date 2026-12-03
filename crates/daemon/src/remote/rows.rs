@@ -379,20 +379,14 @@ pub(super) fn row(
             let row = cx.visible(a(1)?)?;
             let f = Flags::parse(rest(2), &SET)?;
             plain(f.get("--op").ok_or(REFUSED)?)?;
-            if f.has("--now") {
-                if f.found_len() != 2 {
-                    return Err(REFUSED);
-                }
-            } else {
-                let agent = f.get("--agent").ok_or(REFUSED)?;
-                brigadier_core::adapters::get(agent).ok_or(REFUSED)?;
-                reference(f.get("--model").ok_or(REFUSED)?)?;
-                f.get("--effort").map(plain).transpose()?;
-                // Another agent ("Switch to X?") signed; its own only while still its as it runs.
-                match row["backend"] == agent {
-                    true => args.push("--same".into()),
-                    false => *need = fresh::signed(args),
-                }
+            let agent = f.get("--agent").ok_or(REFUSED)?;
+            brigadier_core::adapters::get(agent).ok_or(REFUSED)?;
+            reference(f.get("--model").ok_or(REFUSED)?)?;
+            f.get("--effort").map(plain).transpose()?;
+            // Another agent ("Switch to X?") signed; its own only while still its as it runs.
+            match row["backend"] == agent {
+                true => args.push("--same".into()),
+                false => *need = fresh::signed(args),
             }
         }
         // The new chat's branch pick and the icon the desktop shows [D27], read only.
@@ -476,11 +470,10 @@ const FORK: [(&str, bool); 7] = [
     ("--effort", true),
     ("--fast", false),
 ];
-const SET: [(&str, bool); 6] = [
+const SET: [(&str, bool); 5] = [
     ("--agent", true),
     ("--model", true),
     ("--effort", true),
     ("--fast", false),
     ("--op", true),
-    ("--now", false),
 ];

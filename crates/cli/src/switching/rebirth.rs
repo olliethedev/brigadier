@@ -2,9 +2,9 @@
 //! last turn, or whose last turn ended done past its threshold; the fresh conversation starts from
 //! the hand-off alone, in the same session. A running turn is never cut for it: it finishes, then
 //! renews at once (after its summary, where one is written), unless a message waits in the queue,
-//! which `core::send` carries into the fresh one instead [D7, D10, D76]. A stricter level stops
-//! the running step, and it carries on under it; another agent picked with Switch now cuts it,
-//! and the new one carries on from there [D17, D557]. Past two empty fresh
+//! which `core::send` carries into the fresh one instead [D7, D10, D76]. Another agent picked
+//! while it ran takes over the same way, from the hand-off [D98]. A stricter level stops the
+//! running step, and it carries on under it [D17]. Past two empty fresh
 //! conversations in a row the loop guard holds it, till the user's Continue [D144].
 
 use crate::{owner, workers};
@@ -85,14 +85,11 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     };
     // A turn ended done past its line, or one this cut stopped, first writes its summary in the
     // old conversation, once per renewal [D92; rev 3 §2.2].
-    // Another agent picked and Switch now: its summary too; another model of this one, none.
     let cut = f.cut.as_deref() == last["id"].as_str() && last["outcome"] != "done";
-    let other = (f.picked.as_ref()).is_some_and(|p| p.backend != core::rebirth::backend(&spec, &f));
     let fresh = cut && f.renewing.is_none() && core::summary::applies(&spec, &f);
     let summary = match why {
         "summary" => Some("rebirth"),
         "cut" if fresh => Some("cut"),
-        "switch" if fresh && other => Some("switch"),
         _ => None,
     };
     // The turn the renewal serves, past its summary turn.

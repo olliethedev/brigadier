@@ -15,8 +15,8 @@ pub struct Picked {
     /// Its name as the picker shows it; the id where none was given.
     #[serde(default)]
     pub name: String,
-    /// Picked mid-turn, it waits for that turn's end, unless the user said Switch now: the turn
-    /// stops, and it carries on from the conversation [D557].
+    /// Picked mid-turn: never cut, it takes over from the hand-off right after that turn ends;
+    /// picked between turns, with the next message [D98, D10].
     #[serde(default)]
     pub now: bool,
 }
@@ -62,7 +62,7 @@ impl Fold {
                 model,
                 effort,
                 fast,
-                now: false,
+                now: self.turn.is_some(),
             });
             return;
         }

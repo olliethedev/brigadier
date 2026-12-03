@@ -104,7 +104,6 @@ export const MODEL_WORDS = {
   title: "Model",
   noneListed: "No models listed yet",
   noEfforts: "No effort levels",
-  switchNow: "Switch now",
   search: "Search all models",
   favorites: "Favorites",
   noFavorites: "Star a model and it shows here.",
@@ -121,9 +120,8 @@ export const notSetUp = (label: string, unavailable?: string | null) =>
 export const noMatch = (needle: string) => `No models match “${needle}”`;
 export const noFast = (name: string) => `${name} has no fast tier`;
 export const showOlder = (hidden: number) => `Older models · ${hidden}`;
-/** Another agent picked while a turn runs: it takes over as the turn ends, or now. */
-export const afterTurn = (name: string, going: boolean) => (going ? `Switching to ${name}…` : `${name} after this turn`);
-export const couldntSwitch = (why: string) => `Couldn't switch now: ${why}`;
+/** Another agent picked while a turn runs: it takes over from the hand-off as the turn ends [D98]. */
+export const afterTurn = (name: string) => `${name} after this turn`;
 /** "Switch to X?": the chat goes on with another agent; `fork`: the same with Fork's words [D90, D162, D1071]. */
 export const switchAsk = (name: string, fork = false) => ({
   title: fork ? `Fork to ${name}?` : `Switch to ${name}?`,

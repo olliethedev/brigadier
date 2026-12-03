@@ -81,7 +81,10 @@ pub fn switch(
     // of the turn it served, with no new summary [rev 3 §4].
     let summary = last["origin"] == "summary";
     let last = (crate::summary::served(f).filter(|_| summary)).unwrap_or(last);
-    let fresh = to.backend != from || why == "unresumable" || summary;
+    // Another agent or another account starts a new conversation from the hand-off: an old one
+    // resumed under another account's organisation loses its thinking [D98].
+    let same = f.accounts.get(from).map_or("", String::as_str) == to.account;
+    let fresh = to.backend != from || !same || why == "unresumable" || summary;
     let began = std::time::Instant::now();
     // Written under the switch's guard, which then goes on from the note.
     let mut len = ping["len"].as_u64();
@@ -106,11 +109,10 @@ pub fn switch(
         (last_origin, last["text"].as_str().unwrap_or("").to_string())
     } else {
         // A worker moved to its job's next model on the same account [D375].
-        let same = f.accounts.get(from).map_or("", String::as_str) == to.account;
-        let moved = match (same, to.name.or(to.model)) {
-            (true, Some(m)) => format!("another model, {m}"),
-            _ => "another account".into(),
-        };
+        let moved = to
+            .name
+            .or(to.model)
+            .map_or("another model".into(), |m| format!("another model, {m}"));
         ("system", carry_on(&moved))
     };
     let to_named = match to.name.or(to.model) {
@@ -145,8 +147,11 @@ pub fn switch(
         run.model = Some(m.into());
     }
     if let Some(e) = to.effort {
-        (run.effort, switch["to"]["effort"]) = (Some(e.into()), e.into());
+        run.effort = Some(e.into());
     }
+    // The effort and Fast it ran with go on, unless the move names an effort: the fold takes a
+    // switch's own, so one left out would drop the user's pick.
+    (switch["to"]["effort"], switch["to"]["fast"]) = (run.effort.clone().into(), run.fast.into());
     // A switch is a launch too: the rules hold on it as on any [D376].
     let run = match run.ruled(to.backend) {
         Ok(run) => run,
@@ -204,27 +209,22 @@ pub fn picked(
     };
     let label = |b: &str| adapters::get(b).map_or_else(|| b.to_string(), |a| a.label().into());
     let (from_label, to_label) = (label(from), label(to));
-    // None of the user's words: picked mid-turn, it carries on from where that turn stopped [D124].
+    // None of the user's words: picked mid-turn, it takes over right after that turn ended [D98].
     let why = if text.is_empty() {
         "switched"
     } else {
         "picked"
     };
-    let seed = crate::handoff::build(
-        spec,
-        f,
-        why,
-        // The turn a held renewal serves, not its summary turn.
-        &(crate::summary::served(f).or(f.last.clone())).unwrap_or_default(),
-        &from_label,
-        to,
-        Some(model),
-        text,
-    )?;
+    // The turn a held renewal serves, not its summary turn.
+    let last = (crate::summary::served(f).or(f.last.clone())).unwrap_or_default();
+    let seed = crate::handoff::build(spec, f, why, &last, &from_label, to, Some(model), text)?;
     let mut switch = json!({"from": {"backend": from, "account": f.accounts.get(from)},
         "to": {"backend": to, "account": f.accounts.get(to).map_or("", String::as_str), "model": model, "name": p.name, "effort": p.effort, "fast": p.fast},
         "auto": false, "fresh": true, "why": "picked", "note": format!("Switched to {to_label} · {}", p.name),
-        "from_label": from_label, "to_label": to_label});
+        "from_label": from_label, "to_label": to_label,
+        // Only the reply to a hand-off after a turn ended done is kept out; one that carries on
+        // unfinished work owes the user its answer [D76].
+        "quiet": text.is_empty() && last["outcome"] == "done"});
     let sent = match text.is_empty() {
         true => seed,
         false => format!("{seed}\n\n{text}"),

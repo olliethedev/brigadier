@@ -107,10 +107,10 @@ pub fn full(spec: &Spec, f: &Fold) -> bool {
 }
 
 /// Why the session needs a rebirth on its own, now: "cut" for a last turn the window refused;
-/// "renew" for one ended done past its threshold, right after it [D10];
-/// "switch" for a running turn a stricter level stops, or another agent picked with Switch now,
-/// or the turn cut for that [D17, D557]; none otherwise, a running turn past its threshold included: it finishes, and
-/// rebirths after [D7, D10]. A stopped or paused session is left as the user left it.
+/// "renew" for one ended done past its threshold, or with another agent picked while it ran, right
+/// after it [D10, D98]; "switch" for a running turn a stricter level stops, or the turn cut for that
+/// [D17]; none otherwise, a running turn past its threshold or with another agent picked included:
+/// it finishes, and rebirths after [D7, D10, D98]. A stopped or paused session is left as the user left it.
 pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     if let Some(t) = f.turn.as_ref() {
         // A summary turn is never cut: its own minutes bound it, then it's "late" [rev 3 §2.2]. A
@@ -128,25 +128,31 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
         let calm = !t.stopping && t.question.is_none() && t.began;
         let calm = calm && t.asks.is_empty() && f.turns().count() == 1;
         // Only a stricter level, picked, held or a night ended, stops it, not waiting for the
-        // running tool [D17, D166, C39]; or another agent picked with Switch now, at a step's end
-        // [D557]. A model, an effort or a wider level goes on live [D17].
-        let now = f.picked.as_ref().is_some_and(|p| p.now) && t.tools.is_empty();
-        return (calm && (now || stricter(spec, f, t))).then_some("switch");
+        // running tool [D17, D166, C39]. A model, an effort or a wider level goes on live [D17];
+        // another agent picked waits for the turn's end [D98].
+        return (calm && stricter(spec, f, t)).then_some("switch");
     }
     // The last turn: the window refused it, Brigadier stopped it for this, or this rebirth's own
     // input provably never reached a CLI; one that may have, isn't sent twice [D54]. The user's
     // Continue carries a stalled one on.
     let last = f.last.as_ref()?;
-    // Its summary turn ended, however: a cut or a Switch now renews at once, said before it or
-    // while it ran, and so does a turn ended done past its line [D10]; an agent picked between
-    // turns at the next message.
+    // Another agent picked while the turn ran takes over as it ends [D98, D10].
+    let after = f.picked.as_ref().is_some_and(|p| p.now) && last["outcome"] == "done";
+    // Its summary turn ended, however: a cut renews at once, said before it or while it ran, and
+    // so does a turn ended done past its line or with an agent picked while it ran [D10, D98]; an
+    // agent picked between turns at the next message.
     if let Some(r) = f.renewing.as_ref().filter(|r| r["turn"] == last["id"]) {
-        let now = f.picked.as_ref().is_some_and(|p| p.now).then_some("switch");
         let why = ["cut", "switch"].into_iter().find(|w| r["why"] == *w);
+        // Judged by the turn it served, so a failed summary doesn't strand the pick; not one the
+        // user stopped or paused.
+        let served = crate::summary::served(f).unwrap_or_default();
+        let left = matches!(last["reason"].as_str(), Some("user" | "pause" | "lead"));
+        let after =
+            f.picked.as_ref().is_some_and(|p| p.now) && served["outcome"] == "done" && !left;
         // Not a summary written for an agent picked for the next message: that one waits [D90].
-        let renew = (r["why"] == "rebirth" && f.picked.is_none() && full(spec, f) && !busy(f))
-            .then_some("renew");
-        return why.or(now).or(renew);
+        let due = after || f.picked.is_none() && full(spec, f);
+        let renew = (r["why"] == "rebirth" && due && !busy(f)).then_some("renew");
+        return why.or(renew);
     }
     // A switch's stop the turn beat by ending on its own is none [D108].
     let stopped = f.cut.as_deref() == last["id"].as_str() && last["outcome"] != "done";
@@ -168,8 +174,7 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     }
     // With no summary, it renews from the hand-off at once all the same, while the user reads [D10, D76].
     if last["outcome"] == "done"
-        && f.picked.is_none()
-        && full(spec, f)
+        && (after || f.picked.is_none() && full(spec, f))
         && !busy(f)
         && last["origin"] != "summary"
         && crate::summary::runs(f, last)
