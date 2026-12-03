@@ -27,7 +27,7 @@ import { useComposerCommands } from "./commands";
 import { payload, useComposerFiles } from "./files";
 import { NEW_SESSION, sendAsNew, usePutBack } from "./side";
 import { newId } from "./store";
-import { askEdit, type ComposerRow, editAnswered, editAsked, editedParts, goneReply, inThread, JUDGED_HOLD_MS, judgedGone, inOrder, liveOps, moveArgs, movedOps, type Op, pushes, type QueuedMessage, queueFailure, queueShown, rowShown, showing, steerOp, type Kept, type Sub, toArgs } from "./queued";
+import { askEdit, type ComposerRow, editAnswered, editAsked, editedParts, goneReply, inThread, inOrder, liveOps, moveArgs, movedOps, type Op, pushes, type QueuedMessage, queueFailure, queueShown, rowShown, showing, steerOp, type Kept, type Sub, toArgs } from "./queued";
 export type { ComposerRow };
 import { addArgs, again, answered, discard, draftArgs, go, keep, sendOp, useHanding, useOnItsWay } from "./sent";
 import { useGoingOf } from "./uncertain";
@@ -133,16 +133,6 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const onItsWay = useGoingOf(id).filter((each) => each.kind === "queue" && !each.removing); // Queue adds Rust may not hold, or holds unsettled (uncertain.ts).
   const lost = (qid: string) => onItsWay.find((each) => each.cid === qid);
   const { items, paused } = queueShown(row, rows, delivered, live, onItsWay);
-  // One the judge steered may leave Rust's queue before the thread has it: held in its place, before the paint.
-  const shownLast = useRef(items);
-  useLayoutEffect(() => {
-    const gone = judgedGone(shownLast.current, row, thread, live);
-    shownLast.current = items;
-    if (gone.length === 0) return;
-    setOps((now) => [...now, ...gone]);
-    // One that never reaches the thread was deleted from another client: its row isn't left for the turn.
-    setTimeout(() => setOps((now) => now.filter((op) => !gone.some((each) => each.key === op.key))), JUDGED_HOLD_MS);
-  });
   const text = (qid: string) => row?.queue?.items.find((each) => each.id === qid)?.text ?? live.find((op) => op.qid === qid)?.text ?? "";
 
   /** `behind`: the add it goes only after, though it keeps its place in its own line; nothing goes if that didn't. */

@@ -5,13 +5,13 @@
 // or while a turn runs Queue or Steer as the Mac is set (held, Send does the other, where the agent can steer); Stop and Resume; messages on their way with Try
 // again and Discard, nothing sent again by itself; this phone's own draft kept on the Mac; `/`, `@` and +; `!` commands,
 // Run in background, the level, Overnight and /new, each signed with no prompt [D57, phone-polish D20].
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { type Draft, EMPTY_DRAFT, isEmpty, plainText } from "../../../app/shared/draft";
-import { inThread, JUDGED_HOLD_MS, judgedGone, liveOps, pushes, queueShown } from "../../../app/shared/session/queued";
+import { inThread, liveOps, pushes, queueShown } from "../../../app/shared/session/queued";
 import { turnState } from "../../../app/shared/session/turn";
 import { sends } from "../../../app/shared/session/sent";
 import { COMPACTION } from "../../../app/shared/words";
@@ -204,16 +204,6 @@ export function Composer({ id }: { id: string }) {
   const queueGoing = going.filter((each) => each.kind === "queue" && !each.removing);
   const lost = (qid: string) => queueGoing.find((each) => each.cid === qid);
   const { items, paused } = queueShown(row, lists.get().rows, delivered, live, queueGoing);
-  // One the judge steered may leave Rust's queue before the thread has it: held in its place, before the paint.
-  const shownLast = useRef(items);
-  useLayoutEffect(() => {
-    const gone = judgedGone(shownLast.current, row, session, live);
-    shownLast.current = items;
-    if (gone.length === 0) return;
-    setOps((now) => [...now, ...gone]);
-    // One that never reaches the thread was deleted from another client: its row isn't left for the turn.
-    setTimeout(() => setOps((now) => now.filter((op) => !gone.some((each) => each.key === op.key))), JUDGED_HOLD_MS);
-  });
   const textOf = (qid: string) => row?.queue?.items.find((each) => each.id === qid)?.text ?? live.find((op) => op.qid === qid)?.text ?? "";
   const commands = (row?.queue?.running?.length ?? 0) > 0;
   const runningCommands = (row?.queue?.running ?? []).map((cmd) => {

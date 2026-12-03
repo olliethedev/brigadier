@@ -18,7 +18,6 @@ use std::thread;
 mod add;
 mod cut;
 mod drain;
-mod judge;
 mod peer;
 mod push;
 mod stop;
@@ -69,16 +68,6 @@ struct Item {
     /// The user's message for this worker of the session's (the To chip), held while it works.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     to: Option<String>,
-    /// Being judged whether it joins the work in progress (`judge`): its row reads Deciding [D521].
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    deciding: bool,
-    /// Decided to join a block its workers or subagents hold open: it may go now.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    fits: bool,
-    /// Why it waits, once judged: the judge said so (`judged`), gave no answer in time (`late`) or
-    /// couldn't (`failed`). Kept through a restart: it isn't judged again.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    waits: Option<String>,
     /// The user's `!` command: `wait` till its turn to run, `ended` as its report to the agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shell: Option<String>,
@@ -122,19 +111,17 @@ impl Editing {
 }
 
 impl Queue {
-    /// Whether its item `at` may go to this session now: the one rule of the drain, a worker's
-    /// result and the judge. While a command runs the user's messages wait, and the commands behind
-    /// it; a command's report and another session's message don't. While workers or subagents hold
-    /// its block open, `held` is when its agent last dealt with a worker's result: one that fits goes
-    /// as the block's next turn, the rest of the user's, all decided, at the end of the turn that
-    /// deals with the next worker's result, or of the block (repo-merge D39, D48, C29); a command
-    /// that is first goes at once.
+    /// Whether its item `at` may go to this session now: the one rule of the drain and a worker's
+    /// result. While a command runs the user's messages wait, and the commands behind it; a
+    /// command's report and another session's message don't. While workers or subagents hold its
+    /// block open, `held` is when its agent last dealt with a worker's result: the user's go at the
+    /// end of the turn that deals with the next worker's result, or of the block (repo-merge C29); a
+    /// command that is first goes at once. Mid-turn, only the user's Steer puts one in [D14].
     fn goes(&self, at: usize, held: Option<u64>) -> bool {
         let i = &self.items[at];
         let open = held.is_none_or(|ended| {
-            let decided = !self.items[..=at].iter().any(|i| i.deciding);
             let first = || self.items.iter().position(Item::own) == Some(at);
-            i.fits || (decided && i.at < ended) || (i.shell.is_some() && first())
+            i.at < ended || (i.shell.is_some() && first())
         });
         i.to.is_none()
             && (i.origin.is_some()
@@ -251,15 +238,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 let Some(from) = q.items.iter().position(|i| i.id == qid) else {
                     return Ok(false);
                 };
-                let mut item = q.items.remove(from);
-                // The user placed it: the judge's answer is dropped.
-                (item.deciding, item.fits, item.waits) = (false, false, None);
+                let item = q.items.remove(from);
                 let named = before.and_then(|b| q.items.iter().position(|i| i.id == *b));
                 let to = named.unwrap_or(to).min(q.items.len());
-                // What goes after a command is steered nowhere by itself.
-                if item.shell.is_some() {
-                    q.items[to..].iter_mut().for_each(|i| i.deciding = false);
-                }
                 q.items.insert(to, item);
                 Ok(true)
             })?;

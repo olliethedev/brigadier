@@ -1,6 +1,6 @@
 //! `queue <id> add`: a message or `!` command into the session's queue, or an edited one back in its slot.
 
-use super::{Item, at_once, change, judge, to};
+use super::{Item, at_once, change, to};
 use crate::{arg, flag};
 use brigadier_core::{self as core, check_id};
 use serde_json::{Value, json};
@@ -62,10 +62,6 @@ pub(super) fn add(data: &Path, id: &str, dir: &Path, args: &[String]) -> io::Res
             text,
             parts,
             at: brigadier_frames::log::now_ms(),
-            deciding: origin.is_none()
-                && to.is_none()
-                && shell.is_none()
-                && judge::judges(data, id, q, qid, at),
             shell,
             origin,
             to: to.clone(),

@@ -3,13 +3,13 @@
 // drag), the list scrolling past 30% of the screen; over them, each `!` command they wait for, with Run in background.
 import { choose } from "../ask";
 import { type ComponentType, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { ArrowCurvedRight, DotsHorizontal, type IconProps, Play, QueueGlyph, Terminal, Trash } from "../../../app/ui/src/icons";
 import type { Draft } from "../../../app/shared/draft";
 import { preview, pushOf, type QueuedMessage } from "../../../app/shared/session/queued";
 import { attached, QUEUE_WORDS } from "../../../app/shared/session/composer";
 import { color, radius, opacity, mono, touch } from "../theme";
-import { FadeIn, Shimmer } from "./motion";
+import { FadeIn } from "./motion";
 
 
 /** A message with files, or a file or folder mention (a Mac path the phone may not send): not pulled back to edit here. */
@@ -89,7 +89,6 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
           const local = item.state === "local";
           const unadded = item.state === "unadded";
           const lost = unadded || item.state === "uncertain";
-          const deciding = item.state === "deciding";
           const push = pushOf(item, steer, now, lost);
           const movable = items.length > 1 && !local && !lost;
           const editable = lost || (canEdit && !local && item.state !== "delivered" && !item.peer && !item.shell && !item.to && !hasFiles(item.draft));
@@ -106,8 +105,8 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
           const files = attached(item.draft);
           return (
             <FadeIn key={item.id}>
-              <View style={st.row} accessibilityState={{ busy: deciding }}>
-                <View style={st.glyph}>{deciding ? <ActivityIndicator size="small" color={color.queueGlyph} /> : item.shell ? <View accessible accessibilityLabel="Shell command"><Terminal width={15} height={15} color={color.queueGlyph} /></View> : <QueueGlyph width={15} height={15} color={color.queueGlyph} />}</View>
+              <View style={st.row}>
+                <View style={st.glyph}>{item.shell ? <View accessible accessibilityLabel="Shell command"><Terminal width={15} height={15} color={color.queueGlyph} /></View> : <QueueGlyph width={15} height={15} color={color.queueGlyph} />}</View>
                 <Text style={[st.words, item.shell && { fontFamily: mono, fontSize: 15 }]} numberOfLines={1}>
                   {words ? (
                     <>
@@ -121,10 +120,6 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
                 {item.peer ? <Text style={st.note} numberOfLines={1}>From {item.peer.title ?? "another session"}</Text> : null}
                 {lost ? (
                   <Text style={st.note} numberOfLines={1}>{unadded ? QUEUE_WORDS.notAdded : QUEUE_WORDS.maybeNotAdded}</Text>
-                ) : deciding ? (
-                  <Shimmer style={st.note}>{QUEUE_WORDS.deciding}</Shimmer>
-                ) : item.waits ? (
-                  <Text style={st.note} numberOfLines={1}>{item.waits}</Text>
                 ) : item.to ? (
                   <Text style={st.note} numberOfLines={1}>To {item.to.name ?? "a worker"}</Text>
                 ) : null}

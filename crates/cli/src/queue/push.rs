@@ -29,8 +29,7 @@ const WAIT: Duration = Duration::from_secs(28);
 const TRY: Duration = Duration::from_secs(20);
 
 /// `queue <id> steer <qid>`, under its queued id: gone from the queue once the log has it. Between
-/// states nothing takes it yet: it's tried again a second apart, the lock let go between, as the
-/// judge's is. A Stop since it was clicked (`--stops`, those its row showed) or its first try ends
+/// states nothing takes it yet: it's tried again a second apart, the lock let go between. A Stop since it was clicked (`--stops`, those its row showed) or its first try ends
 /// it, a Resume after it too; a queue paused before then doesn't (Send now on a paused row). Still
 /// refused, it stays queued, and its refusal is answered. With no turn it starts one, so never
 /// beside a `!` command.

@@ -82,7 +82,6 @@ export const QUEUE_WORDS = {
   paused: "Queue paused because you interrupted",
   notAdded: "Not added",
   maybeNotAdded: "May not have been added",
-  deciding: "Deciding",
   addAgain: "Add again",
   label: "Message queue",
   list: "Queued messages",

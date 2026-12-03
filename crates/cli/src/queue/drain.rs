@@ -17,7 +17,6 @@ pub(super) const DRAINS: [&str; 4] = ["idle", "idle_jobs", "stopped", "failed"];
 pub fn drain(data: &Path, rows: &BTreeMap<String, Value>) {
     to::pass(data, rows);
     for (id, row) in rows {
-        judge::pass(data, id, row);
         let q = &row["queue"];
         let state = row["state"].as_str().unwrap_or("");
         let cut = state == "interrupted";
