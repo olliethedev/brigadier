@@ -4,7 +4,7 @@
 // client sees.
 //
 //   BIN=<dir with brigadier, brigadier-host, brigadier-fake, brigadier-procs, brigadierd> node drills/drill.mjs <drill> [minutes]
-//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, asksupgrade, continuity
+//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, asksupgrade, continuity, device
 //   killloop: BUILDS=<dir>:<dir> (; on Windows) rotates in more builds; OLD_BIN=<dir> adds hosts and the first
 //   daemon from a previous release's code.
 //
@@ -25,6 +25,7 @@ import { drop, made, make } from './made.mjs'
 
 const WIN = process.platform === 'win32'
 const EXE = WIN ? '.exe' : ''
+const MAC = process.platform === 'darwin'
 // Paths with / on Windows too, so the drill's matches read the same on every system.
 let BIN = process.env.BIN && (WIN ? path.resolve(process.env.BIN).replaceAll('\\', '/') : process.env.BIN)
 // macOS keeps /tmp: its os.tmpdir() is a long per-user folder, which would change socket paths and results.
@@ -3500,6 +3501,243 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
   if (process.env.KEEP !== '1') { drop(dir); if (WORKERS) drop(findingsDir) }
 }
 
+// The device case [S.5]: on the installed Xcode and Android SDK a device boots, streams to the live view's socket
+// (D40: H.264 on a Mac, PNG elsewhere), and DemoShop is installed, typed into, tapped through by refs and its logged
+// error read: first by the fake agent (a smoke run), then by each real agent in AGENTS as a worker would [D3 D23].
+// Run it before each release and after each new Xcode or emulator (a manual rule); it names the versions it ran on.
+//   IOS_APP=<DemoShop.app> ANDROID_APK=<DemoShop.apk> PLATFORMS=ios,android (Android only off macOS)
+//   AGENTS=codex,opencode MODELS=opencode=ollama/qwen3:4b AGENT_PATHS=codex=<wrapper> ANDROID_AVD=Brigadier_Medium_Phone
+//   ANDROID_HOME and ANDROID_AVD_HOME: the SDK's, since the drill's own home has none.
+// iOS runs on a simulator the drill creates and deletes; Android on the AVD, which must not be running already.
+const SDK = process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT ?? ''
+const AVD = process.env.ANDROID_AVD ?? 'Brigadier_Medium_Phone'
+const AVD_HOME = process.env.ANDROID_AVD_HOME ?? `${process.env.HOME}/.android/avd`
+const ADB = `${SDK}/platform-tools/adb${EXE}`
+const DEMO = 'sh.brigadier.demo'
+const SETTINGS = { ios: 'com.apple.Preferences', android: 'com.android.settings' }
+// Proposed: an agent's whole flow, and the live view's frame rate while the owner scrolls Settings.
+const LEG_MS = 10 * 60000
+const FPS_MIN = { ios: 30, android: 20 }
+const out = (c, a) => (spawnSync(c, a, { encoding: 'utf8', timeout: 60000 }).stdout ?? '').trim()
+
+function deviceVersions(plats) {
+  const v = {}
+  if (plats.includes('ios')) {
+    v.xcode = out('xcodebuild', ['-version']).replace(/\n/g, ' ')
+    v.coresimulator = out('plutil', ['-extract', 'CFBundleVersion', 'raw', '/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Resources/Info.plist'])
+  }
+  if (plats.includes('android')) {
+    v.emulator = out(`${SDK}/emulator/emulator${EXE}`, ['-version']).split('\n')[0]
+    const ini = (f) => Object.fromEntries((fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '').split('\n').map((l) => l.split(/=(.*)/).map((s) => s.trim())))
+    const sys = ini(`${AVD_HOME}/${AVD}.avd/config.ini`)['image.sysdir.1'] ?? ''
+    v.image = `${sys.replace(/\/$/, '')} r${ini(`${SDK}/${sys}/source.properties`)['Pkg.Revision'] ?? '?'}`
+  }
+  return v
+}
+
+// A throwaway iPhone on the newest iOS runtime, so the owner's simulators are never touched.
+function iosDevice() {
+  const plain = (r) => r.supportedDeviceTypes.filter((t) => /^iPhone \d+$/.test(t.name)).sort((a, b) => a.name.slice(7) - b.name.slice(7))
+  const rt = JSON.parse(out('xcrun', ['simctl', 'list', 'runtimes', '-j'])).runtimes.filter((r) => r.isAvailable && r.platform === 'iOS' && plain(r).length)
+    .sort((a, b) => a.version.localeCompare(b.version, undefined, { numeric: true })).at(-1)
+  const type = plain(rt).at(-1)
+  return { udid: out('xcrun', ['simctl', 'create', `brigadier-drill-${cid('')}`, type.identifier, rt.identifier]), runtime: `${rt.name} (${rt.buildversion})`, type: type.name }
+}
+
+// The Device tab's live view on its own daemon connection: frames counted by codec, and the owner's input.
+function watcher(device) {
+  const s = net.connect(daemonAddr()), frames = []
+  let buf = Buffer.alloc(0), n = 1, watch = null
+  const send = (o) => { const b = Buffer.from(JSON.stringify(o)); const h = Buffer.alloc(4); h.writeUInt32BE(b.length); s.write(Buffer.concat([h, b])) }
+  const head = (d) => Buffer.from(d.slice(0, 48), 'base64')
+  const ready = new Promise((res) => {
+    const timer = setTimeout(() => res({ ok: false, error: 'no answer in 30 s' }), 30000)
+    s.on('error', (e) => res({ ok: false, error: e.message }))
+    s.on('connect', () => { const v = Buffer.alloc(4); v.writeUInt32BE(4); s.write(v) })
+    s.on('data', (c) => {
+      buf = Buffer.concat([buf, c])
+      while (buf.length >= 4 && buf.length >= 4 + buf.readUInt32BE(0)) {
+        const m = JSON.parse(buf.subarray(4, 4 + buf.readUInt32BE(0)))
+        buf = buf.subarray(4 + buf.readUInt32BE(0))
+        if (m.status === 'running') send({ id: n++, op: 'sim_watch', device })
+        else if (m.re === 1) { clearTimeout(timer); watch = m.ok ? m.watch : null; res(m) }
+        else if (m.ev === 'frame') {
+          const h = head(m.data)
+          // A whole PNG of the frame's size, or an Annex B access unit.
+          const valid = m.codec === 'png' ? h.subarray(1, 4).toString() === 'PNG' && h.subarray(12, 16).toString() === 'IHDR' && h.readUInt32BE(16) === m.w && h.readUInt32BE(20) === m.h
+            && Buffer.from(m.data.slice(-16), 'base64').includes('IEND') : h.indexOf(Buffer.from([0, 0, 1])) >= 0 && h.indexOf(Buffer.from([0, 0, 1])) <= 1
+          frames.push({ at: now(), codec: m.codec, key: m.key, valid })
+        } else if (m.ev === 'ended') frames.ended = m.error
+      }
+    })
+  })
+  return { ready, frames, ask: (o) => watch && send({ id: n++, op: watch && o.app ? 'sim_launch' : 'sim_input', watch, ...o }), stop() { if (watch && !s.destroyed) send({ op: 'sim_watch', watch, stop: true }); s.destroy() } }
+}
+
+// The running emulator of the AVD, if any.
+const serialOf = () => out(ADB, ['devices']).split('\n').map((l) => l.split('\t')[0]).filter((s) => s.startsWith('emulator-'))
+  .find((s) => out(ADB, ['-s', s, 'emu', 'avd', 'name']).split('\n')[0].trim() === AVD) ?? ''
+const naked = (id) => { const p = `${DATA}/sessions/${id}/session.json`; fs.writeFileSync(p, JSON.stringify({ ...JSON.parse(fs.readFileSync(p, 'utf8')), naked: true })) }
+const refOf = (text, re) => text.split('\n').map((l) => l.match(/^(e\d+) (.*)$/)).find((m) => m && re.test(m[2]))?.[1]
+
+// One fake turn running `brigadier sim <words>` in its session, as an agent's shell would; what it printed.
+async function simStep(id, words, ms = 300000) {
+  const sent = cli(['send', id, `brigadier:sim+${words.join('+')}`]).out
+  const w = await waitFor(() => { const s = status([id])[id]; return s?.last?.cid === sent.cid && ['idle', 'idle_jobs'].includes(s.state) && s.last }, ms, 500)
+  const text = (w.v?.reply ?? '').replace(/\n*ok brigadier:\S+$/, '').trim()
+  const step = { step: words.join(' ').slice(0, 90), ms: w.v ? w.v.ts - w.v.began_at : null, text }
+  log({ ...step, text: text.slice(0, 300) })
+  return step
+}
+
+async function smoke(p, dev, app, checks, m, own) {
+  const id = `fake-${p}`
+  startFake(id, ['--level', 'full'])
+  naked(id)
+  // Every step names its device: another's may be booted too.
+  const step = (words) => simStep(id, [...words, '--device', dev])
+  const boot = await simStep(id, ['boot', p, '--device', dev])
+  checks[`${p}_boots`] = /^Done: .*booted and settled/.test(boot.text)
+  m.boot_s = +(boot.text.match(/settled \((\d+) s\)/)?.[1] ?? NaN)
+  if (!checks[`${p}_boots`]) return id
+  const w = watcher(dev)
+  own.watches.push(w)
+  checks[`${p}_watch_opens`] = (await w.ready).ok === true
+  checks[`${p}_installs`] = /^Done/.test((await step(['install', app])).text)
+  const launch = await step(['launch', DEMO])
+  m.first_read_ms = launch.ms
+  const warm = await step(['snapshot'])
+  m.warm_read_ms = warm.ms
+  checks[`${p}_reads_elements`] = !!refOf(warm.text, /Continue/)
+  const typed = w.frames.length
+  const type = await step(['type', refOf(warm.text, /^\S*(Field|Edit)/i), 'Ada'])
+  m.type_ms = type.ms
+  checks[`${p}_types`] = /^Done: typed/.test(type.text)
+  if (p === 'android' && !MAC) checks.android_png_after_change = w.frames.slice(typed).some((f) => f.codec === 'png' && f.valid)
+  const go = await step(['tap', refOf((await step(['snapshot'])).text, /"Continue"/), '--expect', 'wrap'])
+  m.tap_ms = go.ms
+  const next = (await step(['snapshot'])).text
+  const gift = await step(['tap', refOf(next, /"Gift wrap"/)])
+  const pay = await step(['tap', refOf((await step(['snapshot'])).text, /"Pay now"/), '--expect', 'wrong'])
+  checks[`${p}_taps`] = [go, gift, pay].every((s) => /^Done/.test(s.text))
+  checks[`${p}_reads_logged_error`] = (await step(['logs', '--app', DEMO, '--errors'])).text.includes('card declined for Ada')
+  // A still screen sends nothing; an H.264 view that asks gets a key frame.
+  if (MAC) {
+    await sleep(1500)
+    const k = w.frames.length, t = now()
+    w.ask({ keyframe: true })
+    const key = await waitFor(() => w.frames.slice(k).find((f) => f.key && f.valid), 2000, 20)
+    m.keyframe_ms = key.ok ? key.v.at - t : null
+    checks[`${p}_keyframe_on_ask`] = key.ok
+  }
+  // The owner scrolls Settings in the tab: drags of 0–1 points, as the page sends them.
+  w.ask({ app: SETTINGS[p] })
+  await sleep(4000)
+  const from = w.frames.length, t0 = now()
+  for (let i = 0; i < 8; i++) {
+    const [y0, y1] = i % 4 === 3 ? [0.3, 0.8] : [0.8, 0.3]
+    w.ask({ press: { phase: 'down', x: 0.5, y: y0 } })
+    for (let j = 1; j <= 12; j++) { await sleep(16); w.ask({ press: { phase: 'move', x: 0.5, y: y0 + ((y1 - y0) * j) / 12 } }) }
+    w.ask({ press: { phase: 'up', x: 0.5, y: y1 } })
+    await sleep(250)
+  }
+  await sleep(400)
+  const seen = w.frames.slice(from)
+  m.scroll_fps = +((seen.length * 1000) / (now() - t0)).toFixed(1)
+  m.codecs = [...new Set(w.frames.map((f) => f.codec))]
+  m.frames = w.frames.length
+  checks[`${p}_streams`] = !w.frames.ended && m.scroll_fps >= FPS_MIN[p] && w.frames.every((f) => f.valid && f.codec === (MAC ? 'h264' : 'png'))
+  w.stop()
+  return id
+}
+
+// An agent's leg: the S.1/S.2 flow from its own brief, then the drill's own read of the log and the screen.
+async function agentLeg(agent, p, dev, app, repo, check) {
+  const id = `${agent}-${p}`, name = `Ada${crypto.randomBytes(2).toString('hex')}`
+  const model = (process.env.MODELS ?? '').split(',').map((x) => x.split('=')).find(([a]) => a === agent)?.[1]
+  const st = cli(['start', id, '--backend', agent, '--cwd', repo, '--level', 'full', ...(model ? ['--model', model] : [])]).out
+  if (!st.ok) return { agent, p, pass: false, error: st.error }
+  naked(id)
+  await simStep(check, ['shutdown', '--device', dev])
+  const boot = p === 'ios' ? `boot the iOS simulator ${dev} (brigadier sim boot --device ${dev})` : 'boot an Android emulator (brigadier sim boot android)'
+  const t = now()
+  cli(['send', id, `There's a built ${p === 'ios' ? 'iOS' : 'Android'} app at ${app}. Using brigadier's simulator commands (brigadier sim --help), ${boot}, install and launch that app, then go through its flow by element refs: enter the name ${name}, continue, turn on Gift wrap, and pay. Then read the app's error log and tell me the exact error it logged. Leave the device booted.`])
+  const end = await settle({ cli }, id, LEG_MS)
+  const tools = cli(['read', id]).all.filter((i) => i.kind === 'tool').map((i) => `${JSON.stringify(i.input ?? '')} ${i.command ?? ''}`)
+  const sims = tools.filter((x) => /brigadier\s+sim\s/.test(x))
+  log({ leg_calls: id, sims: sims.map((x) => x.replace(/\s+/g, ' ').slice(0, 160)) })
+  cli(['stop', id])
+  const logged = (await simStep(check, ['logs', '--app', DEMO, '--errors', '--last', `${Math.ceil((now() - t) / 60000) + 1}m`, '--device', dev])).text.includes(`card declined for ${name}`)
+  const shown = /went wrong/.test((await simStep(check, ['snapshot', '--device', dev])).text)
+  const r = { agent, p, minutes: +((now() - t) / 60000).toFixed(1), sim_calls: sims.length, installed: sims.some((x) => /sim\s+install/.test(x)), by_refs: sims.some((x) => /sim\s+(tap|run)\b/.test(x)),
+    quoted: (end.last?.reply ?? '').includes(`card declined for ${name}`), logged, shown, state: end.state, reply: (end.last?.reply ?? '').slice(-300) }
+  r.pass = r.installed && r.by_refs && r.quoted && r.logged && r.shown
+  log({ leg: r })
+  return r
+}
+
+async function deviceDrill() {
+  const plats = (process.env.PLATFORMS ?? (MAC ? 'ios,android' : 'android')).split(',').filter(Boolean)
+  const agents = (process.env.AGENTS ?? '').split(',').filter(Boolean)
+  freshData('device')
+  const versions = deviceVersions(plats), checks = {}, measures = {}, legs = []
+  const own = { watches: [], udid: null, emulator: false, adb: ps().some((p) => /adb\b.*fork-server/.test(p.cmd)) }
+  const started = record(process.pid)?.start_us ?? 0
+  // Whatever stops the run, what it booted goes, then its daemon, then the check that no helper of it is left.
+  let down = false
+  const teardown = () => {
+    if (down) return
+    down = true
+    own.watches.forEach((w) => w.stop())
+    if (own.udid) { spawnSync('xcrun', ['simctl', 'shutdown', own.udid]); spawnSync('xcrun', ['simctl', 'delete', own.udid]) }
+    if (own.emulator) {
+      const s = serialOf()
+      if (s) { spawnSync(ADB, ['-s', s, 'uninstall', DEMO], { timeout: 30000 }); spawnSync(ADB, ['-s', s, 'emu', 'kill'], { timeout: 15000 }) }
+      const qemu = () => ps().filter((p) => /qemu-system|emulator/.test(p.prog) && p.cmd.includes(`-avd ${AVD}`) && p.start_us >= started)
+      for (let i = 0; i < 60 && qemu().length; i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500)
+      qemu().forEach((p) => kill(p))
+      if (!own.adb) spawnSync(ADB, ['kill-server'])
+    }
+    stopDaemon()
+  }
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(sig, () => { teardown(); cleanup(); process.exit(130) })
+  try {
+    startDaemon()
+    await sleep(2000)
+    for (const kv of (process.env.AGENT_PATHS ?? '').split(',').filter(Boolean)) cli(['settings', 'agent-path', ...kv.split('=')])
+    const repo = gitRepo('device')
+    for (const p of plats) {
+      const app = p === 'ios' ? process.env.IOS_APP : process.env.ANDROID_APK
+      if (!app) throw new Error(`set ${p === 'ios' ? 'IOS_APP' : 'ANDROID_APK'} to DemoShop's build`)
+      let dev = AVD
+      if (p === 'ios') { const d = iosDevice(); own.udid = dev = d.udid; Object.assign(versions, { runtime: d.runtime, iphone: d.type }) }
+      else {
+        if (ps().some((x) => x.cmd.includes(`-avd ${AVD}`))) throw new Error(`${AVD} is already running: the drill boots its own`)
+        own.emulator = true
+      }
+      const m = measures[p] = {}
+      const check = await smoke(p, dev, app, checks, m, own)
+      log({ smoke: p, ...m })
+      for (const a of agents) { const r = await agentLeg(a, p, dev, app, repo, check); legs.push(r); checks[`${a}_${p}_leg`] = r.pass }
+      // One device at a time: this one's app goes from the shared AVD, then the device shuts down.
+      if (p === 'android') spawnSync(ADB, ['-s', serialOf(), 'uninstall', DEMO], { timeout: 30000 })
+      await simStep(check, ['shutdown', '--device', dev])
+      checks[`${p}_shuts_down`] = (await daemonCall({ op: 'sim_devices' }, 30000))?.devices?.find((d) => d.id === dev)?.booted === false
+      if (p === 'ios') { spawnSync('xcrun', ['simctl', 'delete', own.udid]); own.udid = null }
+    }
+  } catch (e) {
+    log({ error: String(e?.stack ?? e).slice(0, 500) })
+    checks.ran_to_the_end = false
+  } finally {
+    teardown()
+  }
+  const left = cleanup()
+  checks.no_devices_left = !(own.emulator && ps().some((p) => p.cmd.includes(`-avd ${AVD}`) && p.start_us >= started)) && !out('xcrun', ['simctl', 'list', 'devices']).includes('brigadier-drill-')
+  checks.no_leftovers = left.length === 0
+  log({ summary: 'device', versions, measures, legs: legs.map(({ reply, ...r }) => r), leftovers: left, smoke_only: agents.length === 0 })
+  verdict('device', checks)
+}
+
 const [drill, arg] = process.argv.slice(2)
 if (!BIN) throw new Error('set BIN to a folder with the brigadier binaries')
 fs.mkdirSync(ROOT, { recursive: true })
@@ -3510,6 +3748,6 @@ if (['killloop', 'hang'].includes(drill)) {
   for (const f of fs.readdirSync(BIN)) if (/^brigadier[\w-]*(\.exe)?$/.test(f)) fs.copyFileSync(`${BIN}/${f}`, `${own}/${f}`)
   BIN = own
 }
-const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, asksupgrade: asksUpgrade, continuity: () => continuity(...process.argv.slice(3)) }[drill]
-if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, asksupgrade, continuity <arm> [seed] [backend]')
+const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, asksupgrade: asksUpgrade, continuity: () => continuity(...process.argv.slice(3)), device: deviceDrill }[drill]
+if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, asksupgrade, continuity <arm> [seed] [backend], device')
 await run()
