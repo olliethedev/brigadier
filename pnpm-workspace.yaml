@@ -1,3 +1,9 @@
 # electron-builder pulls in Squirrel's installer, which Brigadier doesn't use; its build script stays off.
 allowBuilds:
   electron-winstaller: false
+
+# Dev-tooling advisories (electron-builder); its own ranges stop at tar 7 and minimatch 10.
+overrides:
+  tar: ^8.0.2
+  minimatch@^9: ^11.0.8
+  minimatch@^10: ^11.0.8
