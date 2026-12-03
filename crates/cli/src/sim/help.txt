@@ -6,7 +6,7 @@ brigadier sim: iOS Simulators (on a Mac) and Android emulators, for building and
   brigadier sim install <path/to/App.app|app.apk>   an iOS simulator build (xcodebuild -sdk iphonesimulator), or an APK
   brigadier sim launch <bundle id|package> [-- <args>]  starts it fresh and shows its first screen (args: iOS only)
   brigadier sim open <url>                    a deep link or web page
-  brigadier sim snapshot                      the screen's elements, each with a ref (e5), role, words, state and @x,y
+  brigadier sim snapshot [--interactive] [--query <ref|x,y,width,height>]  the screen's elements, each with a ref (e5), role, words, state and @x,y
   brigadier sim tap <ref|x,y> [--expect "<words>"]
   brigadier sim type [<ref>] "<text>"         into the field <ref> (tapped first), else the focused one
   brigadier sim key <return|escape|delete|tab|up|down|left|right|home|back|cmd+a…>   (back: Android)
@@ -21,3 +21,5 @@ Every verb takes --device. Refs last while their element stays where it was; an 
 A run stops at the first step that isn't Done; later steps say Not run. Quote each step, and quote text inside it: brigadier sim run 'tap e5' 'type "hello world"' 'wait "hello world" --for 8'. A wait reads until its words appear (default 8 s, --for more than 0 and at most 100 s). Give --device outside the steps; refs carry over just as between calls.
 
 Actions wait for a 500 ms quiet screen (1.5 s after most elements change). Fewer than five elements never count as settled. The action timeout stays 3 s, or 8 s with --expect.
+
+Snapshot filters keep the same refs: --interactive shows enabled tappable elements; --query shows elements whose centres fall inside a ref’s frame or an area. Filtered snapshots summarize off-screen content; the keyboard stays one notice. Omit both for the usual full list.

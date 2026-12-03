@@ -60,7 +60,7 @@ pub(super) fn verb(
             android::open(s, url)?;
             act::after(data, here, me, d, before, w, &format!("opened {url}"), None)
         }
-        "snapshot" => Ok(screen::shown(&d.name, &screen::read(data, here, me, d)?)),
+        "snapshot" => screen::snapshot(&d.name, &screen::read(data, here, me, d)?, w.get("--interactive").is_some(), w.get("--query")),
         "tap" | "swipe" | "type" | "key" | "button" => act::act(data, here, me, d, w),
         "screenshot" => {
             let file = act::screenshot_file(data, me)?;

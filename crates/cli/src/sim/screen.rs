@@ -85,6 +85,7 @@ pub(super) struct Screen {
     pub keyboard: bool,
     pub cut: bool,
     pub settled: bool,
+    pub offscreen: usize,
 }
 
 impl Screen {
@@ -153,6 +154,7 @@ pub(super) fn read(
     let text = |e: &Value, k: &str| e[k].as_str().unwrap_or("").to_string();
     let all = r["elements"].as_array().cloned().unwrap_or_default();
     let app = all.first().map(|e| text(e, "label")).unwrap_or_default();
+    let mut offscreen = 0;
     let mut els: Vec<El> = all
         .iter()
         .skip(1)
@@ -182,6 +184,9 @@ pub(super) fn read(
                 w >= 1.0 && h >= 1.0 && x < size.0 && y < size.1 && x + w > 0.0 && y + h > 0.0;
             let worded =
                 !el.label.is_empty() || !el.value.is_empty() || ACTS.contains(&el.role.as_str());
+            if !seen && w >= 1.0 && h >= 1.0 && worded {
+                offscreen += 1;
+            }
             (seen && worded).then_some(el)
         })
         .collect();
@@ -242,6 +247,7 @@ pub(super) fn read(
         keyboard,
         cut: r["cut"] == true,
         settled: false,
+        offscreen,
     })
 }
 
@@ -269,6 +275,75 @@ pub(super) fn shown(device: &str, s: &Screen) -> String {
         out += "(cut at 600 elements)\n";
     }
     out.trim_end().into()
+}
+
+/// Opt-in projection only: every read still refreshes the full ref registry.
+pub(super) fn snapshot(
+    device: &str,
+    s: &Screen,
+    interactive: bool,
+    query: Option<&str>,
+) -> Result<String, String> {
+    if !interactive && query.is_none() {
+        return Ok(shown(device, s));
+    }
+    let area = query
+        .map(|q| {
+            if let Some(n) = q.strip_prefix('e').and_then(|n| n.parse::<u32>().ok()) {
+                return s
+                    .get(n)
+                    .map(|e| e.frame)
+                    .ok_or(format!("No ref {q} on the screen: snapshot again."));
+            }
+            let coords: Result<Vec<f64>, _> = q.split(',').map(str::parse).collect();
+            match coords.as_deref() {
+                Ok([x, y, w, h])
+                    if [x, y, w, h].iter().all(|n| n.is_finite()) && *w > 0.0 && *h > 0.0 =>
+                {
+                    Ok([*x, *y, *w, *h])
+                }
+                _ => Err(
+                    "--query takes a ref (e5) or an area x,y,width,height with positive size."
+                        .into(),
+                ),
+            }
+        })
+        .transpose()?;
+    let items = s
+        .items
+        .iter()
+        .filter(|(_, e)| {
+            let (x, y) = e.centre();
+            (!interactive || ACTS.contains(&e.role.as_str()) && !e.state.contains(&"disabled"))
+                && area.is_none_or(|[left, top, w, h]| {
+                    x >= left && y >= top && x < left + w && y < top + h
+                })
+        })
+        .cloned()
+        .collect();
+    let filtered = Screen {
+        app: s.app.clone(),
+        items,
+        size: s.size,
+        keyboard: s.keyboard,
+        cut: s.cut,
+        settled: s.settled,
+        offscreen: s.offscreen,
+    };
+    let mut out = shown(device, &filtered);
+    if filtered.items.is_empty() {
+        out = out.replace(
+            "(no elements: the app may still be starting; snapshot again)",
+            "(no elements match this snapshot filter)",
+        );
+    }
+    if s.offscreen > 0 {
+        out += &format!(
+            "\n(off-screen: {} elements; scroll to reveal them)",
+            s.offscreen
+        );
+    }
+    Ok(out)
 }
 
 /// Reads until the screen has held its quiet window and the requested effect, within `most`.
@@ -383,6 +458,7 @@ mod tests {
             keyboard: false,
             cut: false,
             settled: false,
+            offscreen: 0,
             items: labels
                 .iter()
                 .enumerate()
@@ -401,6 +477,33 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn snapshots_filter_without_renumbering_and_summarize() {
+        let mut s = screen(&["a", "b", "c", "d", "e"]);
+        s.items[0].1.role = "StaticText".into();
+        s.items[1].1.state.push("disabled");
+        s.items[2].1.frame = [50.0, 50.0, 10.0, 10.0];
+        s.offscreen = 9;
+        s.keyboard = true;
+        let full = snapshot("device", &s, false, None).unwrap();
+        assert_eq!(full, shown("device", &s));
+        let short = snapshot("device", &s, true, Some("40,40,30,30")).unwrap();
+        assert!(short.contains("e2 Button"));
+        assert!(!short.contains("e0 "));
+        assert!(!short.contains("e1 "));
+        assert!(short.contains("off-screen: 9"));
+        assert!(short.contains("the keyboard is up"));
+        assert_eq!(snapshot("device", &s, true, Some("e2")).unwrap(), short);
+        for q in ["e999", "NaN,0,1,1", "0,0,-1,1", "0,0,1", "0,0,inf,1"] {
+            assert!(snapshot("device", &s, true, Some(q)).is_err(), "{q}");
+        }
+        assert!(
+            snapshot("device", &s, false, Some("80,80,10,10"))
+                .unwrap()
+                .contains("no elements match")
+        );
     }
 
     #[test]

@@ -15,8 +15,8 @@ use std::time::Duration;
 mod batch;
 
 /// Flags that take a value.
-const VALUED: [&str; 7] = [
-    "--device", "--expect", "--last", "--app", "--grep", "--ms", "--for",
+const VALUED: [&str; 8] = [
+    "--device", "--expect", "--last", "--app", "--grep", "--ms", "--for", "--query",
 ];
 /// Verbs that change the device: they hold it, and at Ask they ask once a turn.
 const ACTS: [&str; 14] = [
@@ -62,6 +62,7 @@ fn words(args: &[String]) -> Result<Words<'_>, String> {
     while let Some(a) = it.next() {
         match a {
             "--json" => w.json = true,
+            "--interactive" => w.flag.push(("--interactive", "")),
             // After `--`, all is the app's own arguments.
             "--" => w.rest.extend(&mut it),
             f if VALUED.contains(&f) => {
@@ -77,6 +78,9 @@ fn words(args: &[String]) -> Result<Words<'_>, String> {
     }
     if args.iter().any(|a| a == "--errors") {
         w.flag.push(("--errors", ""));
+    }
+    if w.verb != "snapshot" && (w.get("--interactive").is_some() || w.get("--query").is_some()) {
+        return Err("Only snapshot takes --interactive or --query.".into());
     }
     Ok(w)
 }
@@ -328,7 +332,12 @@ fn on_device(
                 None,
             )
         }
-        "snapshot" => Ok(screen::shown(&d.name, &screen::read(data, here, me, &d)?)),
+        "snapshot" => screen::snapshot(
+            &d.name,
+            &screen::read(data, here, me, &d)?,
+            w.get("--interactive").is_some(),
+            w.get("--query"),
+        ),
         "tap" | "swipe" | "type" | "key" | "button" => act::act(data, here, me, &d, w),
         "screenshot" => {
             let file = act::screenshot_file(data, me)?;
