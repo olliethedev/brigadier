@@ -1,9 +1,9 @@
-//! Rebirth on its own [D88, D108]: the daemon asks here for a session whose running turn passed
-//! its threshold with no tool running, or whose window refused its last turn. A running turn is
-//! stopped first; then the fresh conversation starts from the hand-off alone, in the same session.
-//! A rebirth at a turn's end waits for the next input, which `core::send` carries. A model or
-//! agent picked mid-turn cuts it the same way, and the new one carries on from there [D124].
-//! A turn the loop guard holds is stopped with no rebirth, till the user's Continue [D144].
+//! Rebirth on its own [D88, D108]: the daemon asks here for a session whose window refused its
+//! last turn; the fresh conversation starts from the hand-off alone, in the same session. A turn
+//! past its threshold is never cut: it finishes, writes its summary right after, and the next
+//! input, which `core::send` carries, starts the fresh one [D7, D10]. A model or agent picked
+//! mid-turn cuts it, and the new one carries on from there [D124]. Past two empty fresh
+//! conversations in a row the loop guard holds it, till the user's Continue [D144].
 
 use crate::{owner, workers};
 use brigadier_core::{self as core, message::Message};
@@ -52,12 +52,6 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
             owner::call(data, id, json!({"op": "stop", "by": "summary"}))?;
         }
         return Ok(json!({"ok": true, "result": "late"}));
-    }
-    if why == "stall" {
-        if crate::control::interrupt(data, id, "stall")?.is_none() {
-            owner::call(data, id, json!({"op": "stop", "by": "stall"}))?;
-        }
-        return Ok(json!({"ok": true, "result": "stalled"}));
     }
     if let Some(t) = f.turns.first() {
         // Logged before the stop, so its end is known as this one's, never the user's Stop.

@@ -5,12 +5,17 @@ use super::super::{ModelInfo, s};
 use crate::Spec;
 use serde_json::{Value, json};
 
-/// Its inline config: the instructions file and no compaction of its own, as Brigadier's rebirth
-/// stands in for it [D88]; for a worker also no MCP servers, skills or plugins, its `.claude`
+/// Its inline config: the instructions file, and its compaction at 90% of whatever window it runs
+/// on, so Brigadier's rebirth comes first and its own catches one turn that keeps growing; a
+/// percentage, as a model picked mid-turn keeps one, and in the turn, as one counted path
+/// (proposed) [D31, D64]; for a worker also no MCP servers, skills or plugins, its `.claude`
 /// folders unread [D89].
 pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, String)>) -> Value {
-    let mut config =
-        json!({"instructions": [style.display().to_string()], "compaction": {"auto": false}});
+    let mut config = json!({"instructions": [style.display().to_string()], "compaction": {"auto": false}});
+    // A percentage buffer is 2.2.5's: an older one keeps no compaction of its own [D88].
+    if super::super::setup::newer(&crate::cli_version(spec, &super::OpenCode), "2.2.4") {
+        config["compaction"] = json!({"auto": true, "buffer": "10%", "background": false});
+    }
     // Its to-do tool, an experimental flag (packages/schema/src/config/flag.ts) [D104, D116].
     config["experimental"] = json!({"todo": crate::rebirth::todo()});
     // Where a rule names OpenCode, its subagent-mode agents start on the session's model and

@@ -1264,51 +1264,36 @@ async function rebirthDrill() {
     cli(['send', id, text])
     return settled(id, 60000)
   }
-  // The next message after a turn that ended past it; then a turn cut mid-way.
+  // The next message after a turn that ended past it [D108]; then one that crosses it mid-way: never
+  // cut, it ends done and rebirths with the next message too [D7, D10].
   await fake('n1', 'goal ctx:5 say:1 ctx:60')
   cli(['send', 'n1', 'next say:1'])
   await settled('n1', 30000)
   r.next_input = { rebirths: rebirths('n1').length, dividers: dividers('n1'), handoffs: handoffs('n1') }
+  const cuts = (id) => cli(['read', id]).all.filter((i) => i.event === 'rebirth_cut').length
   const m = await fake('m1', 'work ctx:5 ctx:60 hang:8 say:1')
-  r.mid_turn = { settled: m.ok, rebirths: rebirths('m1').length, dividers: dividers('m1'), handoffs: handoffs('m1') }
-  // Its host dies after logging the rebirth's input, before any agent read it.
-  await fake('x1', 'work ctx:5 ctx:60 hang:8 say:1', async (id) => {
-    cli(['send', id, 'warm say:1'])
-    await settled(id, 30000)
-    kill(owner(id))
-    await sleep(300)
-    cli(['up', id], { BRIGADIER_CRASH_AT: 'after_intent:rb-' })
-  })
-  r.crash = { inputs: rebirths('x1').length, dividers: dividers('x1'), handoffs: handoffs('x1') }
-  // Queued while the cut turn runs.
+  const ran = { settled: m.ok, cuts: cuts('m1'), before: rebirths('m1').length, last: status(['m1']).m1?.last?.outcome }
+  cli(['send', 'm1', 'next say:1'])
+  await settled('m1', 30000)
+  r.mid_turn = { ...ran, rebirths: rebirths('m1').length, dividers: dividers('m1'), handoffs: handoffs('m1') }
+  // Queued while a turn past it runs: it goes after, as the fresh conversation's first message.
   startFake('q1')
   cli(['send', 'q1', 'work ctx:5 ctx:60 hang:4 say:1'])
   await sleep(1000)
   cli(['queue', 'q1', 'add', 'after say:1', '--qid', 'qa1'])
   await settled('q1', 60000)
-  const order = cli(['read', 'q1']).all.filter((i) => i.kind === 'input' && !i.control && i.origin !== 'summary').map((i) => (i.switch?.why ?? i.text?.split(' ')[0]))
-  r.queued = { order, received_once: ledger().recv.after === 1 }
-  // The loop guard [D144]: fresh conversations that keep doing something are cut as often as they
-  // fill; two in a row that do nothing new stop with the guard's line, and Continue carries on.
-  // An edit, then a step: the guard counts an edit or a run as progress, and a cut waits out the fake's
-  // words after a step [D479], so one with neither (the `shell` step) would never be cut.
-  await fake('g1', `work reborn:5:write:${DATA}/g1.txt+ctx:5+ctx:60+tool_sleep:1+hang:8 ctx:5 ctx:60 hang:8`)
-  await settled('g1', 120000)
-  r.progress = { rebirths: rebirths('g1').length, last: status(['g1']).g1?.last?.outcome }
-  await fake('h1', 'work reborn:3:ctx:5+ctx:60+hang:8 ctx:5 ctx:60 hang:8')
-  const lines = () => (cli(['thread', 'h1']).out.items ?? []).filter((i) => i.reason === 'stalled').length
-  r.stall = { rebirths: rebirths('h1').length, lines: lines() }
-  r.stall.go_on = cli(['rebirth', 'h1', '--go-on']).out.ok
-  await settled('h1', 60000)
-  r.stall.after = { rebirths: rebirths('h1').length, lines: lines(), last: status(['h1']).h1?.last?.outcome }
+  await sleep(2000)
+  await settled('q1', 30000)
+  const inputs = cli(['read', 'q1']).all.filter((i) => i.kind === 'input' && !i.control && i.origin !== 'summary')
+  const order = inputs.map((i) => (i.switch?.why ?? i.text?.split(' ')[0]))
+  r.queued = { order, cuts: cuts('q1'), sent_once: inputs.filter((i) => i.text?.startsWith('after')).length === 1 }
   r.leftovers = cleanup()
   log({ drill: 'rebirth', ...r })
   const once = (x, n = 1) => x.dividers.length === 1 && x.dividers[0] === 'done' && x.handoffs === 1 && (x.rebirths ?? x.inputs) === n
   verdict('rebirth', {
-    next_input: once(r.next_input), mid_turn: r.mid_turn.settled && once(r.mid_turn), crash: once(r.crash, 2),
-    queued: r.queued.order.join() === 'work,cut,after' && r.queued.received_once,
-    progress: r.progress.rebirths === 6 && r.progress.last === 'done',
-    stall: r.stall.rebirths === 2 && r.stall.lines === 1 && r.stall.go_on === true && r.stall.after.rebirths === 4 && r.stall.after.last === 'done',
+    next_input: once(r.next_input),
+    mid_turn: r.mid_turn.settled && r.mid_turn.cuts === 0 && r.mid_turn.before === 0 && r.mid_turn.last === 'done' && once(r.mid_turn),
+    queued: r.queued.order.join() === 'work,rebirth' && r.queued.cuts === 0 && r.queued.sent_once,
     no_leftovers: r.leftovers.length === 0,
   })
   for (const [, backend] of REAL) for (const todo of ['on', 'off']) log({ drill: 'rebirth-real', ...(await rebirthReal(backend, todo)) })

@@ -98,8 +98,8 @@ pub struct Spec {
     /// switches move it from there [D2082].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub starts_on: Option<String>,
-    /// A worker's: its CLI loads no skills, MCP servers or memory of its own and doesn't compact;
-    /// it reaches them through `brigadier` [D89, D98].
+    /// A worker's: its CLI loads no skills, MCP servers or memory of its own, and compacts only past
+    /// the ceiling [D31]; it reaches them through `brigadier` [D89, D98].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub naked: bool,
     #[serde(skip)]

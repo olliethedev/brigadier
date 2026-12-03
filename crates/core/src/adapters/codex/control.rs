@@ -86,8 +86,9 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
     let memory = super::super::memory(spec);
     open["config"]["features.memories"] = memory.into();
     open["config"]["memories.generate_memories"] = memory.into();
-    // Its compaction can't be turned off: as late as it lets, so Brigadier's rebirth comes first [D88, D98].
-    open["config"]["model_auto_compact_token_limit"] = 1_000_000_000u64.into();
+    // Its compaction only past the ceiling, which it keeps under 90% of the window: Brigadier's
+    // rebirth comes first, and its own catches one turn that keeps growing [D7, D31].
+    open["config"]["model_auto_compact_token_limit"] = crate::rebirth::ceiling().into();
     // Its plan tool, off unless asked for (codex-rs config `tools.update_plan`) [D104, D116].
     open["config"]["tools.update_plan.enabled"] = crate::rebirth::todo().into();
     // Where a rule names Codex, its subagents start on the session's model and capped effort; its
@@ -129,7 +130,6 @@ const SEALED: &[&str] = &[
 ];
 
 /// A worker's overrides: no plugins, apps, skills or MCP servers of its own [D89].
-/// Codex can't turn its compaction off, so it keeps its own late one [D98].
 fn naked(spec: &Spec) -> Value {
     let mut config = json!({"features.plugins": false,
         "features.apps": false, "skills.include_instructions": false, "skills.bundled.enabled": false});

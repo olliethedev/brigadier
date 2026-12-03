@@ -1,9 +1,10 @@
 //! Rebirth [D88, D108, D113; repo-merge D86, D88]: no CLI compacts on its own, so once a conversation's context passes
 //! its threshold Brigadier carries the session on in a fresh conversation of the same agent,
-//! account, model and effort, started from the hand-off. A turn that ended past it rebirths with
-//! the next input; a running one is stopped once no tool runs, and one whose window filled
-//! rebirths at once ("cut"). With summaries on, the old conversation first writes one in a
-//! tool-free turn, which the renewal carries [repo-merge D92; rev 3 §2.2].
+//! account, model and effort, started from the hand-off. A running turn is never cut for it: one
+//! that ended past it rebirths with the next input, and one whose window refused it at once
+//! ("cut") [D7, D10]. Past a ceiling a bit above the line, the CLI's own compaction catches one
+//! turn that keeps growing [D31]. With summaries on, the old conversation first writes one in a
+//! tool-free turn, right after the turn ends, which the renewal carries [repo-merge D92; rev 3 §2.2].
 
 use crate::fold::Fold;
 use crate::{Spec, as_run};
@@ -26,6 +27,14 @@ pub fn threshold(window: Option<u64>) -> u64 {
         return at;
     }
     window.map_or(250_000, |w| (w / 4 * 3).min(250_000))
+}
+
+/// The ceiling each CLI's own compaction waits for, the safety net for one turn that keeps growing
+/// past the line: 1.2 × it [D31; D65 Q13]. One number for every model, as each CLI holds it under
+/// its window itself (Claude caps it at the window, Codex at 90% of it), so a model picked
+/// mid-turn, with another window, keeps it right [D17].
+pub fn ceiling() -> u64 {
+    threshold(None) / 5 * 6
 }
 
 /// The backend the session runs on now.
@@ -97,11 +106,10 @@ pub fn full(spec: &Spec, f: &Fold) -> bool {
     c["used"].as_u64().is_some_and(|u| u >= at) && began
 }
 
-/// Why the session needs a rebirth on its own, now: "cut" for a running turn past its threshold
-/// with no tool running and no message under way (it's stopped first) or a last turn the window
-/// refused; "switch" for a running turn whose model or agent the user picked another of, or the
-/// turn cut for that [D124]; "stall" for a running turn past it that the guard stops instead [D144]; none
-/// otherwise. A stopped or paused session is left as the user left it.
+/// Why the session needs a rebirth on its own, now: "cut" for a last turn the window refused;
+/// "switch" for a running turn whose model or agent the user picked another of, or the turn cut
+/// for that [D124]; none otherwise, a running turn past its threshold included: it finishes, and
+/// rebirths after [D7, D10]. A stopped or paused session is left as the user left it.
 pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     if let Some(t) = f.turns.first() {
         // A summary turn is never cut: its own minutes bound it, then it's "late" [rev 3 §2.2]. A
@@ -119,16 +127,8 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
         let calm = !t.stopping && t.question.is_none() && t.began;
         let calm = calm && t.asks.is_empty() && f.turns.len() == 1;
         // A stricter level, picked, held or a night ended, doesn't wait for the running tool [D166, C39].
-        if calm && switching(spec, f, &t.backend) && (t.tools.is_empty() || stricter(spec, f, t)) {
-            return Some("switch");
-        }
-        let idle = calm && t.tools.is_empty();
-        // A message under way may be the reply that ends the turn: a cut waits for a step or the end.
-        let idle = idle && !t.replying;
-        return (idle && full(spec, f)).then_some(match again(f, &t.id, &t.switch, t.moved) {
-            true => "cut",
-            false => "stall",
-        });
+        let switch = calm && switching(spec, f, &t.backend);
+        return (switch && (t.tools.is_empty() || stricter(spec, f, t))).then_some("switch");
     }
     // The last turn: the window refused it, Brigadier stopped it for this, or this rebirth's own
     // input provably never reached a CLI; one that may have, isn't sent twice [D54]. The user's
@@ -141,7 +141,7 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
         let why = ["cut", "switch"].into_iter().find(|w| r["why"] == *w);
         return why.or(now);
     }
-    // A cut its turn beat by ending on its own is none: it rebirths at the next message [D108].
+    // A switch's stop the turn beat by ending on its own is none [D108].
     let stopped = f.cut.as_deref() == last["id"].as_str() && last["outcome"] != "done";
     if stopped && f.switched {
         return Some("switch");
@@ -162,7 +162,7 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     let refused = last["outcome"] == "failed" && last["why"] == "context" && again_last(f, last);
     let lost = last["switch"]["why"] == "cut" && last["never_ran"] == true;
     let going = f.go_on.is_some() && f.go_on.as_deref() == last["id"].as_str();
-    (refused || stopped || lost || going).then_some("cut")
+    (refused || lost || going).then_some("cut")
 }
 
 /// Whether the session's level, its project's trust included, is stricter than the one the

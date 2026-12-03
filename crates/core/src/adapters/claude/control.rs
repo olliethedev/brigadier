@@ -133,12 +133,12 @@ pub fn env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
     env
 }
 
-/// Every launch's own env: no compaction, as Brigadier's rebirth stands in for it and `/compact`
-/// still works [D88]; its to-do tool on every model, as TodoWrite's whole list
-/// (code.claude.com/docs/en/tools-reference) [D104, D116]; its auto memory as the switch says, `0`
-/// even over the user's `autoMemoryEnabled: false` (code.claude.com/docs/en/env-vars) [D2049].
+/// Every launch's own env: its compaction past the ceiling only (100k at least), as the rebirth
+/// comes first [D7, D31]; its to-do tool on every model, as TodoWrite's whole list (tools-reference)
+/// [D104, D116]; its auto memory as the switch says, `0` even over `autoMemoryEnabled: false` [D2049].
 pub fn own(spec: &Spec, env: &mut Vec<(String, String)>) {
-    env.push(("DISABLE_AUTO_COMPACT".into(), "1".into()));
+    let ceiling = crate::rebirth::ceiling().max(100_000).to_string();
+    env.push(("CLAUDE_CODE_AUTO_COMPACT_WINDOW".into(), ceiling));
     let memory = if super::super::memory(spec) { "0" } else { "1" };
     env.push(("CLAUDE_CODE_DISABLE_AUTO_MEMORY".into(), memory.into()));
     if crate::rebirth::todo() {
@@ -165,7 +165,7 @@ pub fn standing(spec: &Spec) -> Vec<String> {
     );
     // Brigadier's own tools, always loaded and never asked about: they only show the user things.
     let tools = json!({"mcpServers": {"brigadier": {"command": me, "args": ["mcp-server"], "alwaysLoad": true}}});
-    // Its thinking as summaries, so thoughts are lines of the work [D752].
+    // Its thinking as summaries, so thoughts are lines of the work [D752]; no idle compaction (proposed).
     // The desktop app's synced computer-use skill says computer use is missing; here it's
     // `brigadier computer`, so that skill is refused with the way to it [D922].
     let skill = "grep -q 'computer-use\"' || exit 0; echo 'Not here: in Brigadier the user'\\''s Mac apps are `brigadier computer`; `brigadier help computer` says how.' >&2; exit 2";
@@ -175,7 +175,7 @@ pub fn standing(spec: &Spec) -> Vec<String> {
     // Its own commands are safe [D2026], so Auto's classifier never judges one: it refused a send.
     let mut allow = vec!["mcp__brigadier__show_draft".to_string()];
     allow.extend(agent_rules().map(|r| format!("Bash({r})")));
-    let mut settings = json!({"attribution": if crate::writer::omit_coauthors() { json!({"commit": "", "pr": ""}) } else { json!({}) }, "crossSessionInbound": "refuse", "showThinkingSummaries": true, "hooks": {
+    let mut settings = json!({"attribution": if crate::writer::omit_coauthors() { json!({"commit": "", "pr": ""}) } else { json!({}) }, "crossSessionInbound": "refuse", "showThinkingSummaries": true, "idleCompaction": false, "hooks": {
         "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "cat"}]},
             {"matcher": "Bash", "hooks": [{"type": "command", "command": drive}]},
             {"matcher": "Skill", "hooks": [{"type": "command", "command": skill}]}]},
