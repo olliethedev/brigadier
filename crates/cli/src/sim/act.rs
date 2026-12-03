@@ -4,7 +4,7 @@
 use super::screen::{self, Screen};
 use super::simctl::{self, Device};
 use super::verbs::Words;
-use super::{android, helper};
+use super::{alert, android, helper};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
@@ -20,6 +20,9 @@ pub(super) fn act(
     d: &Device,
     w: &Words,
 ) -> Result<String, String> {
+    if w.verb == "alert" {
+        alert::action(&w.rest)?;
+    }
     let u = d.udid.as_str();
     let before = screen::read(data, here, me, d)?;
     let target = |s: &str| -> Result<Aim, String> {
@@ -48,6 +51,12 @@ pub(super) fn act(
         .copied()
         .ok_or("Not sent: brigadier sim --help for this verb's words.")?;
     let (what, aim) = match w.verb {
+        "alert" => {
+            let n = alert::button(&before, d.android(), alert::action(&w.rest)?)?;
+            let e = before.get(n).expect("selected from this screen");
+            tap(e.aim())?;
+            (format!("{arg} alert via \"{}\"", e.label), Some(n))
+        }
         "tap" => {
             let (aim, at) = match target(arg)? {
                 Some((n, at)) => (Some(n), at),
@@ -198,6 +207,11 @@ pub(super) fn after(
     let own = aim
         .and_then(|n| Some((before.as_ref()?.get(n)?, now.get(n)?)))
         .is_some_and(|(a, b)| a.value != b.value || a.state != b.state);
+    if w.verb == "alert" && aim.is_none_or(|n| now.get(n).is_some()) {
+        return Ok(format!(
+            "Sent: {what}, but the alert button is still on the screen. {changed}"
+        ));
+    }
     let proof = match expect {
         Some(t) if want(&now) => Some(format!("\"{t}\" is on the screen")),
         Some(t) => {
@@ -206,7 +220,10 @@ pub(super) fn after(
                 most.as_secs()
             ));
         }
-        None if own => Some("it changed state".into()),
+        None if w.verb == "alert" && aim.is_some_and(|n| now.get(n).is_none()) => {
+            Some("the alert button disappeared".into())
+        }
+        None if own && w.verb != "alert" => Some("it changed state".into()),
         None if had => {
             return Ok(format!(
                 "Sent: {what}, but \"{}\" was on the screen before it too, so that proves nothing. {changed}",

@@ -51,13 +51,18 @@ final class Elements: NSObject {
     }
     var list: [[String: Any]] = []
     var seen = Set<ObjectIdentifier>()
-    func walk(_ e: NSAccessibilityElement, _ depth: Int) {
+    func walk(_ e: NSAccessibilityElement, _ depth: Int, _ inAlert: Bool = false) {
       guard list.count < most, depth < 60, seen.insert(ObjectIdentifier(e)).inserted else { return }
       // Each element the translator makes lazily needs the token again.
       (e.value(forKey: "translation") as? NSObject)?.setValue(token, forKey: "bridgeDelegateToken")
+      let role = e.accessibilityRole()?.rawValue ?? ""
+      let subrole = e.accessibilitySubrole()?.rawValue ?? ""
+      let alert = inAlert || ["AXDialog", "AXSheet", "AXAlert"].contains(role)
+        || ["AXDialog", "AXSystemDialog", "AXAlert"].contains(subrole) || e.isAccessibilityModal()
       let f = e.accessibilityFrame()
       var item: [String: Any] = [
-        "role": (e.accessibilityRole()?.rawValue ?? "").replacingOccurrences(of: "AX", with: ""),
+        "role": role.replacingOccurrences(of: "AX", with: ""),
+        "alert": alert,
         "frame": [f.minX, f.minY, f.width, f.height], "depth": depth, "enabled": e.isAccessibilityEnabled(),
       ]
       if let s = text(e.accessibilityLabel()) { item["label"] = s }
@@ -67,7 +72,7 @@ final class Elements: NSObject {
       if e.isAccessibilitySelected() { item["selected"] = true }
       list.append(item)
       for child in e.accessibilityChildren() ?? [] {
-        if let c = child as? NSAccessibilityElement { walk(c, depth + 1) }
+        if let c = child as? NSAccessibilityElement { walk(c, depth + 1, alert) }
       }
     }
     walk(root, 0)

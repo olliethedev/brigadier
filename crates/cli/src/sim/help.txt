@@ -7,11 +7,12 @@ brigadier sim: iOS Simulators (on a Mac) and Android emulators, for building and
   brigadier sim launch <bundle id|package> [-- <args>]  starts it fresh and shows its first screen (args: iOS only)
   brigadier sim open <url>                    a deep link or web page
   brigadier sim snapshot [--interactive] [--query <ref|x,y,width,height>]  the screen's elements, each with a ref (e5), role, words, state and @x,y
+  brigadier sim alert <accept|dismiss>         answer a system popup; unknown or ambiguous choices are refused
   brigadier sim tap <ref|x,y> [--expect "<words>"]
   brigadier sim type [<ref>] "<text>"         into the field <ref> (tapped first), else the focused one
   brigadier sim key <return|escape|delete|tab|up|down|left|right|home|back|cmd+a…>   (back: Android)
   brigadier sim swipe <up|down|left|right|x1,y1,x2,y2> [--ms 300]   the finger's way: up scrolls down
-  brigadier sim run '<step>' '<step>' …        1–32 tap, type, key, swipe, open, launch or wait steps; checked one by one, one diff at the end
+  brigadier sim run '<step>' '<step>' …        1–32 tap, type, key, swipe, open, launch, alert or wait steps; checked one by one, one diff at the end
   brigadier sim screenshot                    only when you need to see it; its file's path comes back
   brigadier sim logs [--app <bundle id|package>] [--errors] [--grep "<words>"] [--last 2m]
   brigadier sim location <lat,lon|clear>   ·   push <bundle id> <payload.json> (iOS)   ·   appearance <light|dark>
@@ -23,3 +24,5 @@ A run stops at the first step that isn't Done; later steps say Not run. Quote ea
 Actions wait for a 500 ms quiet screen (1.5 s after most elements change). Fewer than five elements never count as settled. The action timeout stays 3 s, or 8 s with --expect.
 
 Snapshot filters keep the same refs: --interactive shows enabled tappable elements; --query shows elements whose centres fall inside a ref’s frame or an area. Filtered snapshots summarize off-screen content; the keyboard stays one notice. Omit both for the usual full list.
+
+Alert uses Android permission/button IDs and recognized iOS modal button labels. Unknown iOS translations require snapshot and a direct ref tap. Done means the chosen alert button disappeared after settling; it does not prove a permission was granted.

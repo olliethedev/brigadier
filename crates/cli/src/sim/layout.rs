@@ -197,6 +197,8 @@ fn element(n: &Node) -> Value {
     let [x1, y1, x2, y2] = n.bounds;
     json!({
         "role": role,
+        "alert": (["android:id/", "com.android.permissioncontroller:id/", "com.google.android.permissioncontroller:id/",
+            "com.android.packageinstaller:id/", "com.google.android.packageinstaller:id/"].iter().any(|p| n.id.starts_with(p))),
         "label": label,
         "value": value,
         "id": n.id.rsplit(":id/").next().unwrap_or(""),

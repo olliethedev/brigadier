@@ -17,6 +17,7 @@ pub(super) struct El {
     pub label: String,
     pub value: String,
     pub id: String,
+    pub alert: bool,
     /// x, y, width, height in points.
     pub frame: [f64; 4],
     pub state: Vec<&'static str>,
@@ -175,6 +176,7 @@ pub(super) fn read(
                 label: text(e, "label"),
                 value: text(e, "value"),
                 id: text(e, "id"),
+                alert: e["alert"] == true,
                 frame,
                 state,
             };
@@ -470,6 +472,7 @@ mod tests {
                             label: (*label).into(),
                             value: String::new(),
                             id: String::new(),
+                            alert: false,
                             frame: [0.0, 0.0, 10.0, 10.0],
                             state: vec![],
                         },

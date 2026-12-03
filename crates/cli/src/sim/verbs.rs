@@ -19,7 +19,7 @@ const VALUED: [&str; 8] = [
     "--device", "--expect", "--last", "--app", "--grep", "--ms", "--for", "--query",
 ];
 /// Verbs that change the device: they hold it, and at Ask they ask once a turn.
-const ACTS: [&str; 14] = [
+const ACTS: [&str; 15] = [
     "boot",
     "shutdown",
     "install",
@@ -34,6 +34,7 @@ const ACTS: [&str; 14] = [
     "appearance",
     "button",
     "run",
+    "alert",
 ];
 
 pub(super) struct Words<'a> {
@@ -81,6 +82,9 @@ fn words(args: &[String]) -> Result<Words<'_>, String> {
     }
     if w.verb != "snapshot" && (w.get("--interactive").is_some() || w.get("--query").is_some()) {
         return Err("Only snapshot takes --interactive or --query.".into());
+    }
+    if w.verb == "alert" {
+        super::alert::action(&w.rest)?;
     }
     Ok(w)
 }
@@ -338,7 +342,7 @@ fn on_device(
             w.get("--interactive").is_some(),
             w.get("--query"),
         ),
-        "tap" | "swipe" | "type" | "key" | "button" => act::act(data, here, me, &d, w),
+        "tap" | "swipe" | "type" | "key" | "button" | "alert" => act::act(data, here, me, &d, w),
         "screenshot" => {
             let file = act::screenshot_file(data, me)?;
             simctl::run(&["io", u, "screenshot", &file], 30)?;

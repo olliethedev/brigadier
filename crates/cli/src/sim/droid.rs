@@ -61,7 +61,7 @@ pub(super) fn verb(
             act::after(data, here, me, d, before, w, &format!("opened {url}"), None)
         }
         "snapshot" => screen::snapshot(&d.name, &screen::read(data, here, me, d)?, w.get("--interactive").is_some(), w.get("--query")),
-        "tap" | "swipe" | "type" | "key" | "button" => act::act(data, here, me, d, w),
+        "tap" | "swipe" | "type" | "key" | "button" | "alert" => act::act(data, here, me, d, w),
         "screenshot" => {
             let file = act::screenshot_file(data, me)?;
             android::screenshot(s, &file)?;

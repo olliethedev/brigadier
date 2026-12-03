@@ -5,6 +5,7 @@
 //! hands it to a worker, as computer use (holder.rs).
 
 mod act;
+mod alert;
 mod android;
 mod asks;
 mod droid;

@@ -6,8 +6,10 @@ use std::path::Path;
 use std::time::Duration;
 
 const MOST: usize = 32;
-const STEPS: [&str; 7] = ["tap", "type", "key", "swipe", "open", "launch", "wait"];
-const HELP: &str = "Not sent: give 1 to 32 steps, each in quotes: brigadier sim run 'tap e5' 'type \"hello world\"' 'wait \"hello world\"'. A step is tap, type, key, swipe, open, launch or wait.";
+const STEPS: [&str; 8] = [
+    "tap", "type", "key", "swipe", "open", "launch", "wait", "alert",
+];
+const HELP: &str = "Not sent: give 1 to 32 steps, each in quotes: brigadier sim run 'tap e5' 'type \"hello world\"' 'wait \"hello world\"'. A step is tap, type, key, swipe, open, launch, alert or wait.";
 
 pub(super) fn parse(rest: &[&str]) -> Result<Vec<Vec<String>>, String> {
     if rest.is_empty() || rest.len() > MOST {
@@ -171,6 +173,9 @@ mod tests {
         for step in [
             "",
             "snapshot",
+            "alert",
+            "alert yes",
+            "alert accept extra",
             "run 'tap e1'",
             "tap e1 --device other",
             "tap e1 --json",
@@ -188,7 +193,15 @@ mod tests {
         ] {
             assert!(parse(&[step]).is_err(), "{step}");
         }
-        assert!(parse(&["wait 'hello world' --for 0.5", "wait x --for 100"]).is_ok());
+        assert!(
+            parse(&[
+                "wait 'hello world' --for 0.5",
+                "wait x --for 100",
+                "alert accept",
+                "alert dismiss"
+            ])
+            .is_ok()
+        );
     }
 
     #[test]
