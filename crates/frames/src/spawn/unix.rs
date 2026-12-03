@@ -112,9 +112,15 @@ pub fn alone(command: &mut Command) -> io::Result<Child> {
     crate::procs::spawn(command)
 }
 
-/// KILL for a `grouped` child's whole group, its own exit notwithstanding.
+/// KILL for a `grouped` child's whole group, its own exit notwithstanding, and for whatever it
+/// started that left the group while it runs: OpenCode starts its own server in a group of its own.
 pub fn kill_tree(pid: u32) {
+    let all = crate::procs::all();
+    let strays = crate::procs::descendants(&all, pid as i32);
     unsafe { libc::killpg(pid as i32, libc::SIGKILL) };
+    for p in strays.iter().filter(|p| p.pgid != pid as i32) {
+        crate::procs::kill_checked(p.pid, p.start_us);
+    }
 }
 
 /// Starts `command` in a session of its own: no terminal, and no signal to whoever started it
