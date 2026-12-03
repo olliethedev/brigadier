@@ -87,6 +87,7 @@ pub(super) struct Screen {
     pub cut: bool,
     pub settled: bool,
     pub offscreen: usize,
+    pub scrollable: bool,
 }
 
 impl Screen {
@@ -250,6 +251,7 @@ pub(super) fn read(
         cut: r["cut"] == true,
         settled: false,
         offscreen,
+        scrollable: r["scrollable"] == true,
     })
 }
 
@@ -333,6 +335,7 @@ pub(super) fn snapshot(
         cut: s.cut,
         settled: s.settled,
         offscreen: s.offscreen,
+        scrollable: s.scrollable,
     };
     let mut out = shown(device, &filtered);
     if filtered.items.is_empty() {
@@ -346,6 +349,9 @@ pub(super) fn snapshot(
             "\n(off-screen: {} elements; scroll to reveal them)",
             s.offscreen
         );
+    } else if s.scrollable {
+        out +=
+            "\n(off-screen: scrollable content may continue beyond this read; scroll to reveal it)";
     }
     Ok(out)
 }
@@ -463,6 +469,7 @@ mod tests {
             cut: false,
             settled: false,
             offscreen: 0,
+            scrollable: false,
             items: labels
                 .iter()
                 .enumerate()
@@ -507,6 +514,13 @@ mod tests {
         assert!(short.contains("off-screen: 9"));
         assert!(short.contains("the keyboard is up"));
         assert_eq!(snapshot("device", &s, true, Some("e2")).unwrap(), short);
+        s.offscreen = 0;
+        s.scrollable = true;
+        assert!(
+            snapshot("device", &s, true, None)
+                .unwrap()
+                .contains("scrollable content")
+        );
         for q in ["e999", "NaN,0,1,1", "0,0,-1,1", "0,0,1", "0,0,inf,1"] {
             assert!(snapshot("device", &s, true, Some(q)).is_err(), "{q}");
         }

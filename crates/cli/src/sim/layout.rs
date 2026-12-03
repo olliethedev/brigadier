@@ -17,6 +17,7 @@ struct Node {
     /// x1, y1, x2, y2.
     bounds: [f64; 4],
     clickable: bool,
+    scrollable: bool,
     checkable: bool,
     checked: bool,
     focused: bool,
@@ -65,7 +66,9 @@ pub(super) fn read(data: &Path, serial: &str) -> Result<Value, String> {
         .unwrap_or_default();
     let mut elements = vec![json!({"label": app})];
     elements.extend(nodes.iter().map(element));
-    Ok(json!({"screen": size, "elements": elements, "keyboard": keyboard}))
+    Ok(
+        json!({"screen": size, "elements": elements, "keyboard": keyboard, "scrollable": (nodes.iter().any(|n| n.scrollable))}),
+    )
 }
 
 /// The active window of `android layout --flat`'s list, its size, and whether a keyboard is up.
@@ -96,6 +99,7 @@ fn windows(text: &str) -> Result<([f64; 2], Vec<Node>, bool), String> {
             id: s(n, "resource-id"),
             bounds: bounds(&s(n, "bounds")),
             clickable: has(n, "interactions", "CLICKABLE"),
+            scrollable: has(n, "interactions", "SCROLLABLE"),
             checkable: has(n, "interactions", "CHECKABLE") || has(n, "state", "CHECKED"),
             checked: has(n, "state", "CHECKED"),
             focused: has(n, "state", "FOCUSED"),
@@ -149,6 +153,7 @@ fn dump(serial: &str) -> Result<([f64; 2], Vec<Node>, bool), String> {
                 id: get("resource-id"),
                 bounds: bounds(&get("bounds")),
                 clickable: on("clickable"),
+                scrollable: on("scrollable"),
                 checkable: on("checkable"),
                 checked: on("checked"),
                 focused: on("focused"),

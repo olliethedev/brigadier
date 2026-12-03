@@ -123,6 +123,7 @@ mod tests {
             cut: false,
             settled: false,
             offscreen: 0,
+            scrollable: false,
             items: buttons
                 .iter()
                 .enumerate()
