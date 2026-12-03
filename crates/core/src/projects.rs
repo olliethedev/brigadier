@@ -50,11 +50,8 @@ pub struct Project {
     /// The GitHub login its PRs and sessions use, the first found that can see it, else the user's
     /// pick; None: not found yet [D631].
     pub github_account: Option<String>,
-    /// The provider selected when a new chat opens in this project.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The provider a new chat here opens on, and its login ("" the computer's); None: the last used.
     pub default_agent: Option<String>,
-    /// The default agent's login. An empty ID selects the computer's login.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub default_account: Option<String>,
     /// The browser profile its sessions' tabs open on, the default one when it was added; None, or
     /// one that's gone: the default one now [D769].
@@ -76,9 +73,8 @@ pub const SETUP_MINUTES: u64 = 15;
 
 impl Project {
     pub fn account_for(&self, agent: &str) -> Option<&str> {
-        self.default_account
-            .as_deref()
-            .filter(|_| self.default_agent.as_deref() == Some(agent))
+        let ours = self.default_agent.as_deref() == Some(agent);
+        self.default_account.as_deref().filter(|_| ours)
     }
 
     pub fn setup_minutes(&self) -> u64 {
