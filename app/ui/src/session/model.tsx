@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } fro
 
 import { ErrorLine } from "../components/error-line";
 import { effortLabel, type ModelChoice, type ModelGroup, ProviderMark } from "../components/composer/model-picker";
-import { asGroups, choiceOf, loadModels, type ModelRow, modelState, pickLine, setArgs } from "../../../shared/session/model";
+import { asGroups, choiceOf, loadModels, type ModelRow, modelScope, modelState, pickLine, setArgs } from "../../../shared/session/model";
 import { maskEmails } from "../../../shared/accounts";
 import { afterTurn, MODEL_WORDS } from "../../../shared/session/composer";
 import { ModelPill } from "../components/composer/model-pill";
@@ -16,7 +16,7 @@ import { SetUpAgentDialog } from "./set-up";
 import { newId } from "./store";
 
 const modelLists = modelState();
-export const { takesImages, levelsOf } = modelLists;
+export const { takesImages, levelsOf, of: listOf } = modelLists;
 export { asGroups } from "../../../shared/session/model";
 
 // The sidebar card's names before any view has read a list: one cached read of Rust's, shared by every card.
@@ -125,9 +125,11 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     return () => askModel.removeEventListener("ask", ask);
   }, []);
   const starting = useStart(id)?.asking === true;
-  const scope = JSON.stringify([id, row?.backend, row?.account]);
+  const scope = modelScope(id, row);
   const [listed, setListed] = useState<{ scope: string; groups: ModelGroup[] } | null>(null);
   const ownGroups = listed?.scope === scope ? listed.groups : null;
+  // The composer's image and Auto checks read this chat's own list.
+  if (ownGroups) modelLists.keep(ownGroups, scope);
   // The last list names the model while this chat's catalogue loads.
   const groups = ownGroups ?? modelLists.last();
   const [listError, setListError] = useState<string | null>(null);

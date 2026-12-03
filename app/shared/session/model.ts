@@ -97,18 +97,28 @@ export const asGroups = (groups: Rust[]): ModelGroup[] =>
   groups.map((group) => ({ ...group, models: group.models.map(({ default_effort, ...model }) => ({ ...model, defaultEffort: default_effort ?? undefined })) }));
 
 /** One Mac's last model list, which names a session's model before its own list comes [D58]. */
+/** A chat's own list: its agent's models on its login, which another login's may not match. */
+export const modelScope = (id: string, row?: { backend?: string; account?: string | null }) => JSON.stringify([id, row?.backend, row?.account]);
+
 export function modelState() {
   let lastGroups: ModelGroup[] | null = null;
-  /** Whether a session's model takes images, by the last list read; unknown counts as yes [D2022 #14]. */
-  const takesImages = (provider?: string, model?: string | null) =>
-    lastGroups?.find((group) => group.provider === provider)?.models.find((each) => each.id === model)?.images !== false;
+  const own = new Map<string, ModelGroup[]>();
+  /** A chat's own list once read (`modelScope`), else the last list read. */
+  const of = (scope?: string) => (scope ? own.get(scope) : undefined) ?? lastGroups;
+  /** Whether a session's model takes images, by its own list; unknown counts as yes [D2022 #14]. */
+  const takesImages = (provider?: string, model?: string | null, scope?: string) =>
+    of(scope)?.find((group) => group.provider === provider)?.models.find((each) => each.id === model)?.images !== false;
 
   /** The levels a model runs at, by `groups` (else the last list read): no Auto where its CLI says it has none. */
   const levelsOf = <Level extends string>(levels: readonly Level[], provider?: string, model?: string | null, groups = lastGroups) => {
     const listed = groups?.find((group) => group.provider === provider)?.models.find((each) => each.id === model);
     return listed?.auto === false ? levels.filter((level) => level !== "auto") : levels;
   };
-  return { takesImages, levelsOf, keep: (groups: ModelGroup[]) => void (lastGroups = groups), last: () => lastGroups };
+  const keep = (groups: ModelGroup[], scope?: string) => {
+    if (scope) own.set(scope, groups);
+    lastGroups = groups;
+  };
+  return { takesImages, levelsOf, keep, last: () => lastGroups, of };
 }
 
 /** What the session runs on: the agent picked for its next message, else its own model; null before Rust names one. */

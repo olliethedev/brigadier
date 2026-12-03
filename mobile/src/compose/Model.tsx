@@ -3,7 +3,7 @@
 // ID first (switch-agent.tsx, rows.rs `set`); a worker's shown but fixed [D293].
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
-import { asGroups, choiceOf, effortOf, favorites, isOld as old, loadModels, type Model, type ModelChoice, type ModelGroup, type ModelRow, setArgs, star } from "../../../app/shared/session/model";
+import { asGroups, choiceOf, effortOf, favorites, isOld as old, loadModels, type Model, type ModelChoice, type ModelGroup, type ModelRow, modelScope, setArgs, star } from "../../../app/shared/session/model";
 import { maskEmails } from "../../../app/shared/accounts";
 import { failure } from "../../../app/shared/session/run";
 import { Bolt, Check, ChevronDown, ChevronUp, MagnifyingGlassSmSearch, Star, StarFilled } from "../../../app/ui/src/icons";
@@ -46,9 +46,11 @@ export function warmModels(pk: string) {
 export function ModelPill({ id, row, connected, open: opened = false }: { id: string; row: ModelRow | undefined; connected: boolean; /** Open at first (a sample screen). */ open?: boolean }) {
   const { models: lists, run } = forMac();
   const pk = macNow();
-  const scope = JSON.stringify([id, row?.backend, row?.account]);
+  const scope = modelScope(id, row);
   const [listed, setListed] = useState<{ scope: string; groups: ModelGroup[] } | null>(null);
   const ownGroups = listed?.scope === scope ? listed.groups : null;
+  // The composer's image and Auto checks read this chat's own list.
+  if (ownGroups) lists.keep(ownGroups, scope);
   const groups = ownGroups ?? lists.last() ?? cached<ModelGroup[]>(pk, "models");
   const [pending, setPending] = useState<{ op: string; choice: ModelChoice } | null>(null);
   const [error, setError] = useState<string | null>(null);
