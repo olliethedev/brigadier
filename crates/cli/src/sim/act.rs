@@ -27,7 +27,7 @@ pub(super) fn act(
             return Ok(None);
         };
         match before.get(n) {
-            Some(e) => Ok(Some((n, e.centre()))),
+            Some(e) => Ok(Some((n, e.aim()))),
             None => Err(format!(
                 "Not sent: e{n} isn't on the screen as it was read, so nothing was done: snapshot again for its refs."
             )),
@@ -244,8 +244,11 @@ pub(super) fn logs(u: &str, w: &Words) -> Result<String, String> {
     let mut p = vec![];
     if let Some(app) = w.get("--app") {
         let q = simctl::quoted(app);
-        let exe = simctl::app_key(u, app, "CFBundleExecutable")
-            .map(|e| format!(" OR process == \"{}\"", simctl::quoted(&e)));
+        let exe = simctl::app_key(u, app, "CFBundleExecutable").map(|e| {
+            // Its own lines and prints, not the system frameworks' chatter in its process.
+            let e = simctl::quoted(&e);
+            format!(" OR (process == \"{e}\" AND NOT subsystem BEGINSWITH \"com.apple\")")
+        });
         p.push(format!("(subsystem == \"{q}\"{})", exe.unwrap_or_default()));
     }
     if w.get("--errors").is_some() {

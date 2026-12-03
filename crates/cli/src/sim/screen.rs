@@ -1,5 +1,5 @@
 //! The screen as elements with refs, as the browser's snapshot: `e<n>` names one element for as
-//! long as it stays where it was with the same role and name, across reads and actions; a ref whose
+//! long as it stays where it was with the same role and name (or is the only one with them), across reads and actions; a ref whose
 //! element left or moved is refused, never guessed at. An action settles, then says what changed.
 
 use super::{helper, lock};
@@ -22,14 +22,27 @@ pub(super) struct El {
 }
 
 impl El {
+    fn who(&self) -> (&str, &str, &str) {
+        (&self.role, &self.label, &self.id)
+    }
+
     fn same(&self, o: &El) -> bool {
         let near = (0..4).all(|i| (self.frame[i] - o.frame[i]).abs() <= 2.0);
-        (&self.role, &self.label, &self.id) == (&o.role, &o.label, &o.id) && near
+        self.who() == o.who() && near
     }
 
     pub fn centre(&self) -> (f64, f64) {
         let [x, y, w, h] = self.frame;
         ((x + w / 2.0).round(), (y + h / 2.0).round())
+    }
+
+    /// Where a tap goes: the centre, but a switch row's knob end, as its label doesn't toggle it.
+    pub fn aim(&self) -> (f64, f64) {
+        let [x, _, w, h] = self.frame;
+        match matches!(self.role.as_str(), "CheckBox" | "Switch") && w > 3.0 * h {
+            true => ((x + w - 25.0).round(), self.centre().1),
+            false => self.centre(),
+        }
     }
 
     /// `Button "Wi-Fi" = "On" (selected) @201,406`.
@@ -100,12 +113,13 @@ pub(super) fn forget(me: &str, udid: Option<&str>) {
 }
 
 /// Roles that do something when tapped, kept even with no words.
-const ACTS: [&str; 9] = [
+const ACTS: [&str; 10] = [
     "Button",
     "TextField",
     "SecureTextField",
     "TextArea",
     "Switch",
+    "CheckBox",
     "Slider",
     "Link",
     "Cell",
@@ -184,12 +198,19 @@ pub(super) fn read(
         .get_or_insert_default()
         .entry((me.into(), udid.into()))
         .or_default();
-    let mut items = vec![];
-    for el in els {
+    let mut items: Vec<(u32, El)> = vec![];
+    for el in &els {
+        let taken = |n: &u32| items.iter().any(|(m, _)| m == n);
+        let one =
+            |e: &El| e.who() == el.who() && (2..4).all(|i| (e.frame[i] - el.frame[i]).abs() <= 2.0);
+        // A layout shift (the keyboard coming up) moves everything: an element alone with its
+        // role, name and size in both reads is still the same one.
+        let alone = els.iter().filter(|e| one(e)).count() == 1
+            && refs.live.iter().filter(|(_, e)| one(e)).count() == 1;
         let r = match refs
             .live
             .iter()
-            .find(|(n, old)| old.same(&el) && !items.iter().any(|(m, _)| m == n))
+            .find(|(n, old)| (old.same(el) || alone && one(old)) && !taken(n))
         {
             Some((n, _)) => *n,
             None => {
@@ -197,7 +218,7 @@ pub(super) fn read(
                 refs.next
             }
         };
-        items.push((r, el));
+        items.push((r, el.clone()));
     }
     refs.live = items.clone();
     Ok(Screen {
