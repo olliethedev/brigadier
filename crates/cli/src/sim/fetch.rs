@@ -1,7 +1,8 @@
 //! Brigadier Simulator isn't in the package: it downloads on an agent's first `brigadier sim`,
 //! pinned by simulator.json beside this daemon (scripts/package), as computer use's helper is.
-//! One download at a time, to `<data>/simulator/<sha256>/`, which only appears whole; its cdhash is
-//! checked again before each launch, as that folder is the user's to write.
+//! One download at a time, to `<data>/simulator/<sha256>/`, which only appears whole; its seal is
+//! checked again before each launch, as that folder is the user's to write: on macOS the app's
+//! cdhash, on Linux and Windows the sha256 of brigadier-android, the one helper there.
 
 use super::lock;
 use crate::download;
@@ -12,10 +13,14 @@ use std::time::{Duration, Instant};
 use std::{fs, process, thread};
 
 pub(super) const NAME: &str = "Brigadier Simulator";
-const APP: &str = "Brigadier Simulator.app";
+const APP: &str = if cfg!(target_os = "macos") {
+    "Brigadier Simulator.app"
+} else {
+    "Brigadier Simulator"
+};
 const ID: &str = "sh.brigadier.simulator";
 const OFFLINE: &str =
-    "Couldn't download Brigadier Simulator. Check that this Mac is online, then try again.";
+    "Couldn't download Brigadier Simulator. Check that this computer is online, then try again.";
 const MISMATCH: &str = "The download of Brigadier Simulator didn't match the one this Brigadier expects, so it wasn't used. Try again.";
 /// How long after a failed download an agent's call may start another.
 const AGAIN: Duration = Duration::from_secs(60);
@@ -26,7 +31,7 @@ const FIRST: Duration = Duration::from_secs(90);
 struct Manifest {
     url: String,
     sha256: String,
-    cdhash: String,
+    seal: String,
     size: u64,
 }
 
@@ -38,15 +43,18 @@ fn manifest() -> Option<Manifest> {
         serde_json::from_slice(&fs::read(me.with_file_name("simulator.json")).ok()?).ok()?;
     let hex = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_hexdigit());
     let sha256 = m["sha256"].as_str()?.to_ascii_lowercase();
-    let cdhash = m["cdhash"].as_str()?.to_ascii_lowercase();
-    // One names a folder, the other goes into a code requirement.
-    if !hex(&sha256, 64) || !hex(&cdhash, 40) {
+    let mac = cfg!(target_os = "macos");
+    let seal = m[if mac { "cdhash" } else { "exe" }]
+        .as_str()?
+        .to_ascii_lowercase();
+    // One names a folder, the other goes into a code requirement or is compared.
+    if !hex(&sha256, 64) || !hex(&seal, if mac { 40 } else { 64 }) {
         return None;
     }
     Some(Manifest {
         url: m["url"].as_str()?.into(),
         sha256,
-        cdhash,
+        seal,
         size: m["size"].as_u64().filter(|s| *s > 0)?,
     })
 }
@@ -63,13 +71,44 @@ fn built(name: &str) -> Result<PathBuf, String> {
     }
 }
 
-/// brigadier-android, from the same download: beside Brigadier Simulator inside it on macOS.
-// shortcut: Linux and Windows have no download yet (w10 packages it there); until then only a dev build's.
+/// brigadier-android, from the same download: beside Brigadier Simulator inside it on macOS, alone
+/// in it on Linux and Windows.
 pub(super) fn android(data: &Path, here: &dyn Fn() -> bool) -> Result<PathBuf, String> {
-    if manifest().is_none() || !cfg!(target_os = "macos") {
+    if manifest().is_none() {
         return built("brigadier-android");
     }
-    Ok(need(data, here)?.with_file_name("brigadier-android"))
+    let exe = need(data, here)?;
+    Ok(match cfg!(target_os = "macos") {
+        true => exe.with_file_name("brigadier-android"),
+        false => exe,
+    })
+}
+
+/// The download's helper inside APP: Brigadier Simulator's on macOS, brigadier-android elsewhere.
+fn exe(app: &Path) -> PathBuf {
+    match cfg!(target_os = "macos") {
+        true => app.join("Contents/MacOS/brigadier-simulator"),
+        false => app.join(format!("brigadier-android{}", std::env::consts::EXE_SUFFIX)),
+    }
+}
+
+/// Whether APP is the download pinned: its signature on macOS, else its one file's sha256.
+fn sealed(app: &Path, m: &Manifest) -> bool {
+    use sha2::{Digest, Sha256};
+    if cfg!(target_os = "macos") {
+        return download::signed(app, ID, &m.seal);
+    }
+    let exe = exe(app);
+    // A link could point the check at one file and the launch at another.
+    let plain = fs::symlink_metadata(&exe).is_ok_and(|e| e.is_file());
+    plain
+        && fs::read(&exe).is_ok_and(|b| {
+            let sha: String = Sha256::digest(&b)
+                .iter()
+                .map(|x| format!("{x:02x}"))
+                .collect();
+            sha == m.seal
+        })
 }
 
 enum State {
@@ -100,8 +139,8 @@ pub(super) fn need(data: &Path, here: &dyn Fn() -> bool) -> Result<PathBuf, Stri
             }
             _ if app.is_dir() => {
                 drop(state);
-                if download::signed(&app, ID, &m.cdhash) {
-                    return Ok(app.join("Contents/MacOS/brigadier-simulator"));
+                if sealed(&app, &m) {
+                    return Ok(exe(&app));
                 }
                 // Changed since: it goes, and the next call downloads it again.
                 let _ = fs::remove_dir_all(app.parent().unwrap_or(&app));
@@ -173,17 +212,36 @@ fn unpacked(dir: &Path, part: &Path, stage: &Path, m: &Manifest) -> Result<(), S
             *done = got;
         }
     })?;
-    let ditto = process::Command::new("/usr/bin/ditto")
-        .args(["-x", "-k"])
-        .arg(part)
-        .arg(stage)
-        .output();
-    match ditto {
+    // A zip on macOS and Windows, a tar.gz on Linux, where stock systems have tar but no unzip.
+    fs::create_dir_all(stage).map_err(|e| e.to_string())?;
+    let unpack = match std::env::consts::OS {
+        "macos" => process::Command::new("/usr/bin/ditto")
+            .args(["-x", "-k"])
+            .arg(part)
+            .arg(stage)
+            .output(),
+        os => {
+            let tar = match os {
+                "windows" => {
+                    PathBuf::from(std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into()))
+                        .join("System32\\tar.exe")
+                }
+                _ => "tar".into(),
+            };
+            brigadier_frames::spawn::windowless(tar)
+                .arg("-xf")
+                .arg(part)
+                .arg("-C")
+                .arg(stage)
+                .output()
+        }
+    };
+    match unpack {
         Ok(o) if o.status.success() => {}
         Ok(o) if String::from_utf8_lossy(&o.stderr).contains("space") => return Err(no_space),
         _ => return Err(format!("Couldn't unpack {NAME}. Try again.")),
     }
-    if !download::signed(&stage.join(APP), ID, &m.cdhash) {
+    if !sealed(&stage.join(APP), m) {
         return Err(MISMATCH.into());
     }
     let dest = dir.join(&m.sha256);

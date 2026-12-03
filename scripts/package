@@ -14,7 +14,8 @@
 # own, which the daemon downloads on first use from the release, pinned by the sha256 in Resources/bin/computer-use.json;
 # COMPUTER_USE_URL replaces the release's address in it, to test one served locally.
 # The iOS Simulator helper is the same: out/Brigadier-Simulator-<version>-<arch>.zip, pinned in Resources/bin/simulator.json,
-# with SIMULATOR_URL for a local one.
+# with SIMULATOR_URL for a local one. On Linux and Windows it holds Android's live view alone, brigadier-android:
+# out/Brigadier-Simulator-<version>-x64-linux.tar.gz (stock Linux has tar, not unzip) and -x64-win.zip.
 # On Windows the separate download is Brigadier-Computer-Use-<version>-x64-win.zip.
 # A Developer ID build, its app and its dmgs, is notarized and stapled when APPLE_API_KEY (the .p8 file's path; release.yml writes the
 # APPLE_API_KEY secret's contents to a file and passes that path instead), APPLE_API_KEY_ID and APPLE_API_ISSUER are set.
@@ -95,6 +96,13 @@ for ARCH in $([ -n "${PREPACKAGED:-}" ] || echo $ARCHS); do
     "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "target/cua/$CUA" -C "$HELPER" cua-driver.exe
     node scripts/notices $TRIPLE --computer-use "$HELPER/THIRD_PARTY_LICENSES.txt" "$CUA_RUST"
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/computer-use-windows.ps1 Pack -Bin "$PKG/bin"
+  fi
+  if [ "$OS" != mac ]; then
+    # Android's live view, downloaded on its own as on macOS, with its crates' licences; afterPack packs and pins it.
+    SIM="$PKG/Brigadier Simulator"
+    mkdir -p "$SIM"
+    cp "$RELEASE/brigadier-android$EXE" LICENSE "$SIM/"
+    node scripts/notices $TRIPLE --simulator "$SIM/THIRD_PARTY_LICENSES.txt"
   fi
   # The panel addon, the launcher and the macOS computer-use app.
   [ $OS = mac ] || continue
@@ -267,7 +275,19 @@ await build({
       }
       execFileSync("node", ["scripts/notices", triple(Arch[arch]), path.join(OS === "mac" ? resources : appOutDir, "LICENSES.chromium.html"),
         path.join(resources, "THIRD_PARTY_LICENSES.txt")], { stdio: "inherit" });
-      if (OS !== "mac") return;
+      if (OS !== "mac") {
+        // shortcut: brigadier-android.exe goes unsigned until SignPath has an artifact configuration for it.
+        const helper = path.resolve(`target/pkg/${Arch[arch]}/Brigadier Simulator`);
+        const file = `Brigadier-Simulator-${packager.appInfo.version}-${Arch[arch]}-${OS}.${OS === "win" ? "zip" : "tar.gz"}`;
+        const tar = OS === "win" ? path.join(process.env.SYSTEMROOT, "System32", "tar.exe") : "tar";
+        execFileSync(tar, [OS === "win" ? "-acf" : "-czf", path.join("out", file), "-C", path.dirname(helper), path.basename(helper)]);
+        const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
+        const bytes = readFileSync(path.join("out", file));
+        const base = process.env.SIMULATOR_URL || `https://github.com/syncra-studio/brigadier/releases/download/v${packager.appInfo.version}`;
+        writeFileSync(path.join(resources, "bin/simulator.json"), JSON.stringify({ url: `${base.replace(/\/$/, "")}/${file}`, sha256: sha(bytes),
+          exe: sha(readFileSync(path.join(helper, `brigadier-android${OS === "win" ? ".exe" : ""}`))), size: bytes.length }) + "\n");
+        return;
+      }
       const keychain = process.env.BRIGADIER_SIGN_KEYCHAIN || (await packager.codeSigningInfo.value)?.keychainFile || undefined;
       const { version } = packager.appInfo;
       for (const [name, pin, url] of [["Computer Use", "computer-use", "COMPUTER_USE_URL"], ["Simulator", "simulator", "SIMULATOR_URL"]]) {

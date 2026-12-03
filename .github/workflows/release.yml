@@ -184,6 +184,8 @@ jobs:
       - name: Contents
         run: |
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/computer-use-windows.ps1 Verify -Bin out/win-unpacked/resources/bin
+          # The simulator's download is the one the app pins.
+          test "$(sha256sum out/Brigadier-Simulator-*-x64-win.zip | cut -d' ' -f1)" = "$(node -p "require('./out/win-unpacked/resources/bin/simulator.json').sha256")"
           (cd out/win-unpacked && find . | sort) | tee out/contents-win.txt | grep -E '\.exe$|THIRD_PARTY|LICENSE|icons|app-update'
       # SignPath, once it accepts the project [D169] (proposed): sign the app's files, build the installer from
       # them, sign the installer, then give latest.yml the signed installer's hash.
@@ -241,6 +243,7 @@ jobs:
           path: |
             out/*.exe
             out/Brigadier-Computer-Use-*-x64-win.zip
+            out/Brigadier-Simulator-*-x64-win.zip
             out/*.blockmap
             out/latest.yml
             out/contents-win.txt
@@ -270,6 +273,8 @@ jobs:
           wc -l out/contents-*.txt
           grep -E 'applications|icons|resources/bin/|THIRD_PARTY' out/contents-deb.txt out/contents-rpm.txt
           dpkg-deb --fsys-tarfile out/*.deb | tar -xO ./usr/share/applications/sh.brigadier.app.desktop
+          # The simulator's download is the one the app pins.
+          test "$(sha256sum out/Brigadier-Simulator-*-x64-linux.tar.gz | cut -d' ' -f1)" = "$(node -p "require('./out/linux-unpacked/resources/bin/simulator.json').sha256")"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: linux
@@ -278,6 +283,7 @@ jobs:
             out/*.deb
             out/*.rpm
             out/latest-linux.yml
+            out/Brigadier-Simulator-*-x64-linux.tar.gz
             out/contents-*.txt
 
   publish:
