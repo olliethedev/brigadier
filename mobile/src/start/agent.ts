@@ -55,7 +55,7 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
   const groups = listed?.key === key ? listed.groups : null;
   const preferred = picked?.provider ?? override?.provider ?? defaultAgent;
   const sameGroups = preferred ? groups?.filter((each) => each.provider === preferred) : groups;
-  const choice = startModel(picked, preferred && last?.backend !== preferred ? undefined : last, sameGroups, true);
+  const choice = startModel(picked, preferred && last?.backend !== preferred ? undefined : last, sameGroups, groups !== null);
   const agent = groups?.find((each) => each.provider === (choice?.provider ?? preferred));
   const account = choice?.provider === override?.provider ? override?.account ?? undefined
     : choice?.provider === defaultAgent ? defaultAccount : undefined;
