@@ -5,7 +5,7 @@ brigadier sim: iOS Simulators (on a Mac) and Android emulators, for building and
   brigadier sim shutdown
   brigadier sim install <path/to/App.app|app.apk>   an iOS simulator build (xcodebuild -sdk iphonesimulator), or an APK
   brigadier sim launch <bundle id|package> [-- <args>]  starts it fresh and shows its first screen (args: iOS only)
-  brigadier sim open <url>                    a deep link or web page
+  brigadier sim open <url> [--app <bundle id>]  a deep link or web page (iOS pre-approves declared custom schemes)
   brigadier sim snapshot [--interactive] [--query <ref|x,y,width,height>]  the screen's elements, each with a ref (e5), role, words, state and @x,y
   brigadier sim alert <accept|dismiss>         answer a system popup; unknown or ambiguous choices are refused
   brigadier sim tap <ref|x,y> [--expect "<words>"]
@@ -26,3 +26,5 @@ Actions wait for a 500 ms quiet screen (1.5 s after most elements change). Fewer
 Snapshot filters keep the same refs: --interactive shows enabled tappable elements; --query shows elements whose centres fall inside a ref’s frame or an area. Filtered snapshots summarize off-screen content; the keyboard stays one notice. Omit both for the usual full list.
 
 Alert uses Android permission/button IDs and recognized iOS modal button labels. Unknown iOS translations require snapshot and a direct ref tap. Done means the chosen alert button disappeared after settling; it does not prove a permission was granted.
+
+iOS open pre-approves a custom scheme for its installed handler inside the simulator only. If multiple apps declare it, use --app <bundle id> (also in an open run step); that app must declare the scheme. Web URLs and undeclared system schemes keep their normal handling.

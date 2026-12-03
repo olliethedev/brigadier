@@ -23,8 +23,8 @@ pub(super) fn parse(rest: &[&str]) -> Result<Vec<Vec<String>>, String> {
                 return Err(HELP.into());
             }
             for (i, (flag, _)) in w.flag.iter().enumerate() {
-                if !["--expect", "--ms", "--for"].contains(flag) || w.json {
-                    return Err("Not sent: a step takes --expect or --ms, or wait's --for; give --device outside the steps.".into());
+                if !["--expect", "--ms", "--for", "--app"].contains(flag) || w.json {
+                    return Err("Not sent: a step takes --expect or --ms, wait's --for, or open's --app; give --device outside the steps.".into());
                 }
                 if w.flag[..i].iter().any(|(f, _)| f == flag) {
                     return Err(format!("Not sent: a step gives {flag} twice; give it once."));
@@ -32,6 +32,9 @@ pub(super) fn parse(rest: &[&str]) -> Result<Vec<Vec<String>>, String> {
             }
             if w.json || (w.verb != "wait" && w.get("--for").is_some()) {
                 return Err("Not sent: only wait takes --for; give --json outside the steps.".into());
+            }
+            if w.get("--app").is_some() && w.verb != "open" {
+                return Err("Not sent: only an open step takes --app.".into());
             }
             if w.verb == "wait" {
                 wait_for(&w)?;
@@ -178,6 +181,7 @@ mod tests {
             "alert accept extra",
             "run 'tap e1'",
             "tap e1 --device other",
+            "tap e1 --app other",
             "tap e1 --json",
             "tap e1 --expect x --expect y",
             "tap e1 --for 1",
@@ -198,7 +202,8 @@ mod tests {
                 "wait 'hello world' --for 0.5",
                 "wait x --for 100",
                 "alert accept",
-                "alert dismiss"
+                "alert dismiss",
+                "open myapp://path --app com.example.app"
             ])
             .is_ok()
         );

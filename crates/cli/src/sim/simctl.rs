@@ -156,9 +156,13 @@ pub(super) fn bundle_of(app: &std::path::Path) -> Option<String> {
 /// An installed app's Info.plist `key`: CFBundleExecutable names its process, for its logs;
 /// CFBundleDisplayName or CFBundleName its screen.
 pub(super) fn app_key(udid: &str, bundle: &str, key: &str) -> Option<String> {
+    app_value(udid, bundle, key, "raw")
+}
+
+fn app_value(udid: &str, bundle: &str, key: &str, format: &str) -> Option<String> {
     let dir = run(&["get_app_container", udid, bundle, "app"], 30).ok()?;
     let o = Command::new("/usr/bin/plutil")
-        .args(["-extract", key, "raw", "-o", "-"])
+        .args(["-extract", key, format, "-o", "-"])
         .arg(std::path::Path::new(dir.trim()).join("Info.plist"))
         .output()
         .ok()?;
@@ -169,4 +173,117 @@ pub(super) fn app_key(udid: &str, bundle: &str, key: &str) -> Option<String> {
 /// Text that goes inside a double-quoted predicate string as itself.
 pub(super) fn quoted(text: &str) -> String {
     text.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// Only the guest's LaunchServices preferences change, as Expo's serve-sim preapproves openurl.
+pub(super) fn approve_url(udid: &str, url: &str, app: Option<&str>) -> Result<(), String> {
+    let scheme = scheme(url)?;
+    if matches!(scheme.as_str(), "http" | "https") {
+        return Ok(());
+    }
+    let apps = run(&["listapps", udid], 30)?;
+    let mut command = Command::new("/usr/bin/plutil");
+    command.args(["-convert", "json", "-o", "-", "-"]);
+    let out = setup::run_fed(
+        &mut command,
+        15,
+        &std::sync::atomic::AtomicBool::new(false),
+        Some(&apps),
+    )?;
+    let apps: Value = serde_json::from_slice(&out.stdout)
+        .map_err(|_| "Not sent: the simulator's app list couldn't be read for URL approval.")?;
+    let mut handlers = vec![];
+    for bundle in apps
+        .as_object()
+        .ok_or("Not sent: the simulator's app list wasn't a dictionary.")?
+        .keys()
+    {
+        if app.is_some_and(|wanted| wanted != bundle) {
+            continue;
+        }
+        let types = app_value(udid, bundle, "CFBundleURLTypes", "json")
+            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+            .unwrap_or(Value::Null);
+        if declares(&types, &scheme) {
+            handlers.push(bundle.as_str());
+        }
+    }
+    let Some(bundle) = handler(&handlers, app)? else {
+        return Ok(());
+    };
+    let domain = "com.apple.launchservices.schemeapproval";
+    let key = format!("com.apple.CoreSimulator.CoreSimulatorBridge-->{scheme}");
+    run(
+        &[
+            "spawn", udid, "defaults", "write", domain, &key, "-string", bundle,
+        ],
+        15,
+    )?;
+    if run(&["spawn", udid, "defaults", "read", domain, &key], 15)?.trim() != bundle {
+        return Err("Not sent: the simulator's URL scheme approval didn't read back.".into());
+    }
+    Ok(())
+}
+
+fn scheme(url: &str) -> Result<String, String> {
+    let scheme = url.split_once(':').map(|(s, _)| s).unwrap_or("");
+    if !scheme
+        .as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_alphabetic)
+        || !scheme
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"+.-".contains(&c))
+    {
+        return Err("Not sent: give an absolute URL with a scheme, such as myapp://path.".into());
+    }
+    Ok(scheme.to_ascii_lowercase())
+}
+
+fn declares(types: &Value, scheme: &str) -> bool {
+    types.as_array().into_iter().flatten().any(|kind| {
+        kind["CFBundleURLSchemes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|s| s.as_str().is_some_and(|s| s.eq_ignore_ascii_case(scheme)))
+    })
+}
+
+fn handler<'a>(handlers: &[&'a str], app: Option<&str>) -> Result<Option<&'a str>, String> {
+    match handlers {
+        [bundle] => Ok(Some(bundle)),
+        [] if app.is_some() => Err("Not sent: --app doesn't declare this URL scheme on the simulator.".into()),
+        // Built-in schemes without a declared app keep CoreSimulator's normal handling.
+        [] => Ok(None),
+        _ => Err("Not sent: more than one app declares this URL scheme; name one with --app <bundle id>.".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn url_scheme_validation_and_declared_handlers() {
+        assert_eq!(scheme("MyApp+test://hello").unwrap(), "myapp+test");
+        for url in [
+            "relative",
+            "1app://x",
+            "://x",
+            "bad scheme://x",
+            "app\n://x",
+        ] {
+            assert!(scheme(url).is_err());
+        }
+        let types = json!([{"CFBundleURLSchemes": ["MyApp", "other"]}]);
+        assert!(declares(&types, "myapp"));
+        assert!(!declares(&types, "missing"));
+        assert!(!declares(&Value::Null, "missing"));
+        assert_eq!(handler(&["one"], None).unwrap(), Some("one"));
+        assert!(handler(&["one", "two"], None).is_err());
+        assert_eq!(handler(&[], None).unwrap(), None);
+        assert!(handler(&[], Some("missing")).is_err());
+    }
 }
