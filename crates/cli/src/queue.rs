@@ -110,6 +110,9 @@ struct Editing {
     /// it left meanwhile.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     ahead: Vec<String>,
+    /// Its `Item::sends`: put back, it keeps the command ids it already went under.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    sends: u64,
 }
 
 impl Editing {
@@ -311,6 +314,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     to: item.to,
                     shell: item.shell,
                     ahead: q.items[..slot].iter().map(|i| i.id.clone()).collect(),
+                    sends: item.sends,
                 });
                 Ok(Some(slot))
             })?;
@@ -443,6 +447,7 @@ fn restore(q: &mut Queue) {
             origin: e.origin,
             to: e.to,
             shell: e.shell,
+            sends: e.sends,
             ..Item::default()
         };
         q.items.insert(slot, item);
