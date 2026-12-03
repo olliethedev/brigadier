@@ -13,6 +13,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         crate::queue::later(&dir, name)?;
         return Ok(json!({"ok": true, "queued": true}));
     }
+    now(data, id, name)
+}
+
+/// The command at once; the queue's drain runs a waiting one so, under the queue's lock.
+pub fn now(data: &Path, id: &str, name: &str) -> io::Result<Value> {
     let msg = json!({"kind": "command", "name": name});
     let req = json!({"cid": new_cid(), "control": msg});
     let reply = deliver(data, id, req, false, |f| {

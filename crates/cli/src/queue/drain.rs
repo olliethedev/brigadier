@@ -111,8 +111,7 @@ fn try_first(data: &Path, id: &str, last: bool) -> io::Result<bool> {
         }
         // A command picked mid-turn, now that it ended [D60].
         if let Some(name) = item.command {
-            let args = ["command".into(), id.into(), name];
-            let reply = crate::command::run(data, &args)?;
+            let reply = crate::command::now(data, id, &name)?;
             match reply["ok"] == true {
                 true => drop(q.items.remove(at)),
                 false => q.items[at].error = reply["error"].as_str().map(String::from),
