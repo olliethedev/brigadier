@@ -34,7 +34,7 @@ fn cwd_of(data: &Path, args: &[String]) -> io::Result<(String, bool)> {
     Ok((cwd.unwrap_or_default(), held(data, project)))
 }
 
-/// Whether a project holds its sessions' turns to Ask: untrusted or unanswered [D166]. No project
+/// Whether a project holds its sessions' turns to Ask: marked untrusted [D166, D85]. No project
 /// doesn't; records that can't be read do.
 pub fn held(data: &Path, project: Option<&str>) -> bool {
     project.is_some_and(|id| core::projects::list(data).map_or(true, |all| held_in(&all, id)))

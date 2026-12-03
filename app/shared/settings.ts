@@ -94,7 +94,7 @@ export const CONFIGURATION_WORDS = {
 } as const;
 
 /** Configuration's page line. */
-export const CONFIGURATION_LINE = "Choose how Brigadier works on your tasks. A project you haven’t trusted still starts on Ask.";
+export const CONFIGURATION_LINE = "Choose how Brigadier works on your tasks. A project marked untrusted still starts on Ask.";
 
 /** The numbers Workers at once offers; Rust refuses any other [D3001]. */
 export const WORKER_COUNTS = Array.from({ length: 12 }, (_, at) => ({ value: String(at + 1), label: String(at + 1) }));

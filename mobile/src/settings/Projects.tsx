@@ -111,7 +111,7 @@ export function Project({ id }: { id: string }) {
         </Row>
         <Pick label="Use an image from your computer" onPress={() => setPickPath("icon")} />
       </Section>
-      <Section title="Folder" aside={sessions ? `It has ${plural(sessions, "session")}, so it can't move.` : "A new folder is asked about trust again."}>
+      <Section title="Folder" aside={sessions ? `It has ${plural(sessions, "session")}, so it can't move.` : undefined}>
         <Row label={baseName(project.folder) || project.folder} line={project.folder} error={failed.folder}>
           <CopyButton text={project.folder} copied="Path copied" size="code" tint={color.mutedForeground} />
           <DialogButton title="Change" variant="soft" size="sm" disabled={sessions > 0} onPress={() => setPickPath("folder")} />
