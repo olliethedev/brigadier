@@ -248,11 +248,14 @@ fn main() -> io::Result<()> {
         if let Err(e) = logging::trim(&mut stderr) {
             eprintln!("brigadierd: stderr log: {e}");
         }
-        let all = full.is_none_or(|at| at.elapsed() >= FULL);
+        // A pass cut short goes on with the sessions it didn't reach, which have no entry yet, so
+        // they're looked at at rest or not; a full one comes once it caught up.
+        let all = !index.behind && full.is_none_or(|at| at.elapsed() >= FULL);
         let looked = brigadier_frames::log::now_ms();
         match index.sync(all) {
             Ok((rows, gone)) => {
-                if all {
+                // A full pass is done once it looked at every session.
+                if all && !index.behind {
                     full = Some(Instant::now());
                 }
                 for row in &rows {
@@ -310,7 +313,10 @@ fn main() -> io::Result<()> {
         awake.set(on || remote::awake(&data));
         remote.pass(&data, &index.rows);
         lid.set(&data, on && brigadier_core::lid::wanted(&data));
-        changed = brigadier::queue::wake::changed(changed, TICK);
+        // A pass cut short carries on at once.
+        if !index.behind {
+            changed = brigadier::queue::wake::changed(changed, TICK);
+        }
     }
 }
 

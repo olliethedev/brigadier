@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{fs, io};
 use store::{fold_into, reset};
 
@@ -34,6 +34,8 @@ use store::{fold_into, reset};
 const SCHEMA: i64 = 8;
 /// Longer than the watchdog's TERM, wait, KILL, wait (2 s), so it always goes first.
 const SWEEP_AFTER_MS: u64 = 3_000;
+/// A pass with sessions never folded returns after this much work, so their rows show as they come.
+const BUDGET: Duration = Duration::from_millis(500);
 
 fn version() -> i64 {
     // The fold's own version too: a checkpoint of another one replays every item [C40].
@@ -95,6 +97,8 @@ pub struct Index {
     pub rows: BTreeMap<String, Value>,
     /// The sessions the last pass looked at: all of them in a full one, else those not at rest.
     pub looked: BTreeSet<String>,
+    /// The last pass stopped at its budget with sessions not looked at yet: the next one carries on.
+    pub behind: bool,
     /// A one-shot rebuild: no later pass, so each fold goes once its row is out [D176].
     once: bool,
 }
@@ -136,6 +140,7 @@ impl Index {
             projects: vec![],
             rows: BTreeMap::new(),
             looked: BTreeSet::new(),
+            behind: false,
             once: false,
         })
     }
@@ -146,8 +151,9 @@ impl Index {
     /// folder or inbox changes: nothing runs in it, waits on a clock or on another session. What
     /// shows in none of those (its host's end, a setting) waits for the next full pass.
     pub fn sync(&mut self, full: bool) -> io::Result<(Vec<Value>, Vec<String>)> {
+        let started = Instant::now();
         let all = procs::all();
-        let ids = core::ids(&self.data);
+        let mut ids = core::ids(&self.data);
         let projects = projects::list(&self.data).unwrap_or_default();
         let full = full || projects != self.projects;
         self.looked.clear();
@@ -157,6 +163,17 @@ impl Index {
             .filter(|id| ids.binary_search(id).is_err())
             .cloned()
             .collect();
+        // Sessions never folded (a rebuild's): newest first, each budget's rows out as they're done.
+        let fresh = !self.once
+            && (ids.iter()).any(|id| core::check_id(id).is_ok() && !self.entries.contains_key(id));
+        if fresh {
+            let at = |id: &String| {
+                let log = core::session_dir(&self.data, id).join("log");
+                fs::metadata(log).and_then(|m| m.modified()).ok()
+            };
+            ids.sort_by_cached_key(|id| std::cmp::Reverse(at(id)));
+        }
+        self.behind = false;
         let mut changed = vec![];
         for id in ids.iter().filter(|id| core::check_id(id).is_ok()) {
             let dir = core::session_dir(&self.data, id);
@@ -359,6 +376,11 @@ impl Index {
             }
             if self.once {
                 *e = Entry::default(); // its row is out and no pass follows
+            }
+            // The rest have no entry, so the next pass looks at them, at rest or not.
+            if fresh && started.elapsed() >= BUDGET {
+                self.behind = true;
+                break;
             }
         }
         self.projects = projects;
