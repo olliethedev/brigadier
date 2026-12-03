@@ -16,7 +16,7 @@ import { sheet } from "../sheets/open";
 import { color, fontWeight, opacity, radius, space, spacing, text, touch } from "../theme";
 import { ThreadImage } from "./Image";
 import { CodeSpans, describe } from "./rows/asks";
-import { ChevronRight, Commit, Cursor, Dock, Globe, Key, Pencil, PencilSquare, Sparkle, X } from "../../../app/ui/src/icons";
+import { ChevronRight, Commit, Cursor, Dock, Globe, Key, Pencil, PencilSquare, Phone, Sparkle, X } from "../../../app/ui/src/icons";
 import { type IconType, RowIcon } from "./rows/parts";
 
 /**
@@ -143,7 +143,7 @@ function useWorkerApprovals(session: string): { workers: Approval[]; seen: Set<s
 const FLAG = "It can't start with --.";
 
 /** The card's icon by what it asks, as the desktop's describe gives it. */
-const ICONS: Partial<Record<PendingApproval["action"], IconType>> = { command: Dock, edit: PencilSquare, network: Globe, land: Commit, plan: Sparkle, message: Sparkle, browser: Globe, computer: Cursor };
+const ICONS: Partial<Record<PendingApproval["action"], IconType>> = { command: Dock, edit: PencilSquare, network: Globe, land: Commit, plan: Sparkle, message: Sparkle, browser: Globe, computer: Cursor, simulator: Phone };
 
 /** Where a card stands among those waiting: "1 of 3", with ‹ › to step between them. */
 type Step = { index: number; total: number; onStep: (index: number) => void };
@@ -176,8 +176,8 @@ function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: A
     if (reason.startsWith("--")) return setLocal(FLAG);
     once(reason ? ["deny", "--reason", reason] : ["deny"]);
   };
-  // Computer use lasts for the chat and a permission request for the turn: both are signed, as a session grant is.
-  const lastingAllow = approval.action === "computer" || approval.action === "permission";
+  // Computer use lasts for the chat, a permission request or a simulator for the turn: all are signed, as a session grant is.
+  const lastingAllow = ["computer", "permission", "simulator"].includes(approval.action);
   const sign = (args: string[]) => {
     setLocal(null);
     // Pending at once, as a one-time answer is: a second tap meanwhile isn't a second answer.

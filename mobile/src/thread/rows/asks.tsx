@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { answersLine, answerWords, approvalSubject, approvalWords, ASKED, type AskWords, askWords, PARENT, type PendingApproval, type PendingQuestion, questionWords } from "../../../../app/shared/cards";
 import type { ApprovalAction, Item, SentFile, Turn } from "../../../../app/shared/thread";
 import { color, fontWeight, mono, radius, space, text } from "../../theme";
-import { Chat, Commit, Cursor, Dock, Globe, Key, PencilSquare, QuestionMarkCircle, Sparkle, Tools } from "../../../../app/ui/src/icons";
+import { Chat, Commit, Cursor, Dock, Globe, Key, PencilSquare, Phone, QuestionMarkCircle, Sparkle, Tools } from "../../../../app/ui/src/icons";
 import { type IconType, Line, Opening, s, StepIcon, Words } from "./parts";
 import { lists, thread } from "../../mac/mac";
 
@@ -103,6 +103,7 @@ export function describe(approval: PendingApproval): AskWords & { body?: ReactNo
     case "message":
     case "browser":
     case "computer":
+    case "simulator":
       return { ...words, body: prose };
     default:
       return { ...words, body: prose ?? (input ? <CardBox clamp><CodeSpans exact text={input} /></CardBox> : undefined) };
@@ -120,6 +121,7 @@ const ACTIONS: Record<ApprovalAction, IconType> = {
   message: Chat,
   browser: Globe,
   computer: Cursor,
+  simulator: Phone,
   other: Tools,
 };
 

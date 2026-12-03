@@ -99,6 +99,8 @@ export function askWords(approval: PendingApproval): AskWords {
       return { kind: "Browser", title: reason || "Go ahead in the browser?", allow: "Go ahead", deny: "Don't" };
     case "computer":
       return { kind: "Computer use", title: reason || "Use this app?", allow: "Allow in this chat" };
+    case "simulator":
+      return { kind: "Simulator", title: reason || "Use this simulator?", allow: "Allow in this turn" };
     default:
       return { kind: "Ask permission", title: reason || APPROVAL_WORDS.allowThis };
   }

@@ -98,8 +98,11 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
             };
             let lasting = match (a(3)?, n) {
                 ("allowSession", 4) => true,
-                // Computer use lasts for the chat; a permission request grants for the turn.
-                ("allow", 4) => matches!(asked["action"].as_str(), Some("computer" | "permission")),
+                // Computer use lasts for the chat; a permission request or a simulator grants for the turn.
+                ("allow", 4) => matches!(
+                    asked["action"].as_str(),
+                    Some("computer" | "permission" | "simulator")
+                ),
                 ("deny", 4) => false,
                 ("deny", 6) if a(4)? == "--reason" && !a(5)?.starts_with("--") => false,
                 ("--answers", 5) => {

@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { ApprovalAction } from "../../thread/item";
 import { APPROVAL_WORDS, ASKED, askWords, grantTip, moreWaiting, type ApprovalDecision, type PendingApproval } from "../../../../shared/cards";
-import { Commit, Cursor, Dock, Globe, Key, PencilSquare, Sparkle } from "../../icons";
+import { Commit, Cursor, Dock, Globe, Key, PencilSquare, Phone, Sparkle } from "../../icons";
 import { MentionedWorker, openWorker } from "../../workers/live";
 import { cx } from "../cx";
 import { ErrorLine } from "../error-line";
@@ -75,6 +75,8 @@ export function describe(approval: PendingApproval): Shown {
       return { ...words, icon: <Globe />, body: prose };
     case "computer":
       return { ...words, icon: <Cursor />, body: prose };
+    case "simulator":
+      return { ...words, icon: <Phone />, body: prose };
     default:
       return {
         ...words,
