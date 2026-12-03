@@ -63,6 +63,8 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     Frames.lock.lock()
     Frames.all[id] = frames
     Frames.lock.unlock()
+    // The HID link takes ~0.5 s to open: opened now, the owner's first touch isn't the slow one.
+    DispatchQueue.global().async { _ = try? HID.connection(device) }
     return [:]
   case "press":
     try HID.connection(device).press(req["phase"] as? String ?? "", x: req["x"] as? Double ?? 0, y: req["y"] as? Double ?? 0)
