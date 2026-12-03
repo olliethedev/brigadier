@@ -54,13 +54,19 @@ pub fn agent(
     }
 }
 
-/// A turn of `id`'s ended: its Ask yes goes, and so does its hold on any device.
-pub fn turn_ended(id: &str) {
-    asks::ended(id);
-    holder::release(id);
+/// A turn of `id`'s ended: its Ask yes goes, and so does its hold on any device. Heard late, with
+/// its next turn `running` already: that turn keeps its yes, its card and the device.
+pub fn turn_ended(data: &Path, id: &str, running: bool) {
+    if !running {
+        return gone(id);
+    }
+    let (data, id) = (data.to_path_buf(), id.to_string());
+    // Its log is read, so not on the daemon's own pass.
+    std::thread::spawn(move || asks::ended(&id, asks::turn(&data, &id).as_deref()));
 }
 
 /// Session `id` was removed.
 pub fn gone(id: &str) {
-    turn_ended(id);
+    asks::ended(id, None);
+    holder::release(id);
 }

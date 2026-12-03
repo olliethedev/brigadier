@@ -147,13 +147,20 @@ fn note(data: &Path, session: &str, item: Value) -> io::Result<()> {
     owner::call(data, session, json!({"op": "note", "data": data_of})).map(drop)
 }
 
-/// A turn of `session`'s ended: its yes and no go, and its cards, which asked for that turn only.
-pub(super) fn ended(session: &str) {
+/// `me`'s running turn, if one runs.
+pub(super) fn turn(data: &Path, me: &str) -> Option<String> {
+    level(data, me).1
+}
+
+/// A turn of `session`'s ended: its yes and no go, and its cards, which asked for that turn only;
+/// those of `keep`, a turn begun since, stay.
+pub(super) fn ended(session: &str, keep: Option<&str>) {
     let gone: Vec<(String, Card)> = {
         let mut a = lock(&ASKS);
-        a.said.retain(|k, _| k.0 != session);
+        a.said
+            .retain(|k, _| k.0 != session || Some(k.1.as_str()) == keep);
         let ids: Vec<String> = (a.cards.iter())
-            .filter(|(_, c)| c.session == session)
+            .filter(|(_, c)| c.session == session && Some(c.turn.as_str()) != keep)
             .map(|(id, _)| id.clone())
             .collect();
         ids.into_iter()

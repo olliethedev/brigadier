@@ -281,9 +281,12 @@ fn main() -> io::Result<()> {
                         if was.is_some() || !running {
                             let finished = row["finished"].as_u64().unwrap_or(0);
                             brigadier::computer::turn_ended(id, finished);
-                            brigadier::sim::turn_ended(id);
+                            brigadier::sim::turn_ended(&data, id, running);
                         }
                         check::turn_ended(&data, id);
+                    } else if !running && was.is_some_and(|w| w.1) {
+                        // A host that died wrote no finish: its devices go all the same.
+                        brigadier::sim::turn_ended(&data, id, false);
                     }
                 }
                 for id in &gone {
