@@ -1,0 +1,189 @@
+// Brigadier's Android screen reader: run by `app_process` as adb's shell user, it holds one
+// UiAutomation and answers each `read` on an abstract socket with the screen's windows, in the shape
+// of Google's `android layout --flat`, so crates/cli/src/sim/layout.rs reads both alike. It goes
+// after IDLE_MS unasked, or on `quit`, and the UiAutomation with it, as only one process can hold one.
+// The connection is AOSP uiautomator's UiAutomationShellWrapper's (Apache-2.0); clearing the cache
+// before each read is agent-device's (MIT, Callstack). See THIRD_PARTY_NOTICES.md.
+
+package ai.brigadier.reader;
+
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.app.UiAutomation;
+import android.graphics.Rect;
+import android.net.LocalServerSocket;
+import android.net.LocalSocket;
+import android.os.HandlerThread;
+import android.os.Looper;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
+import java.io.File;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+public final class Main {
+    static final long IDLE_MS = 30_000;
+    static final int MOST_NODES = 5000;
+    static volatile long last = System.currentTimeMillis();
+
+    @SuppressWarnings("deprecation") // prepareMainLooper: app_process has no ActivityThread to do it
+    public static void main(String[] args) throws Exception {
+        // Accessibility's client makes its Handler on the main looper.
+        Looper.prepareMainLooper();
+        // Loaded: its file goes, so nothing of it stays on the device.
+        String cp = System.getenv("CLASSPATH");
+        if (cp != null) new File(cp).delete();
+        // Its name, for `pidof brigadier-reader`.
+        try {
+            android.os.Process.class.getMethod("setArgV0", String.class).invoke(null, "brigadier-reader");
+        } catch (Throwable ignored) {
+        }
+        HandlerThread thread = new HandlerThread("brigadier-reader");
+        thread.start();
+        Class<?> conn = Class.forName("android.app.IUiAutomationConnection");
+        UiAutomation ua = UiAutomation.class
+                .getDeclaredConstructor(Looper.class, conn)
+                .newInstance(thread.getLooper(),
+                        Class.forName("android.app.UiAutomationConnection").getDeclaredConstructor().newInstance());
+        UiAutomation.class.getMethod("connect", int.class)
+                .invoke(ua, UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
+        AccessibilityServiceInfo info = ua.getServiceInfo();
+        info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+        ua.setServiceInfo(info);
+        LocalServerSocket server = new LocalServerSocket(args[0]);
+        Thread idle = new Thread(() -> {
+            while (System.currentTimeMillis() - last < IDLE_MS) {
+                try {
+                    Thread.sleep(1000);
+                } catch (InterruptedException ignored) {
+                }
+            }
+            quit(ua);
+        });
+        idle.setDaemon(true);
+        idle.start();
+        while (true) {
+            try (LocalSocket s = server.accept()) {
+                // adbd's (shell) or root's only: no app on the device reads the screen through this.
+                int uid = s.getPeerCredentials().getUid();
+                if (uid != 2000 && uid != 0) continue;
+                s.setSoTimeout(2000);
+                String line = line(s.getInputStream());
+                last = System.currentTimeMillis();
+                OutputStream out = s.getOutputStream();
+                if ("quit".equals(line)) {
+                    out.write("{}\n".getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                    quit(ua);
+                }
+                if ("read".equals(line)) {
+                    out.write((read(ua) + "\n").getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                }
+            } catch (Exception e) {
+                // That caller's; the next one is served.
+            }
+        }
+    }
+
+    static void quit(UiAutomation ua) {
+        try {
+            UiAutomation.class.getMethod("disconnect").invoke(ua);
+        } catch (Throwable ignored) {
+        }
+        System.exit(0);
+    }
+
+    /** A request's one line, at most 64 bytes. */
+    static String line(InputStream in) throws Exception {
+        StringBuilder b = new StringBuilder();
+        for (int c; (c = in.read()) != -1 && c != '\n' && b.length() < 64; ) b.append((char) c);
+        return b.toString();
+    }
+
+    static String read(UiAutomation ua) throws Exception {
+        ua.clearCache();
+        JSONArray windows = new JSONArray();
+        String focus = "";
+        int[] left = {MOST_NODES};
+        for (AccessibilityWindowInfo w : ua.getWindows()) {
+            JSONObject o = new JSONObject();
+            o.put("type", type(w.getType()));
+            o.put("active", w.isActive());
+            o.put("focused", w.isFocused());
+            Rect r = new Rect();
+            w.getBoundsInScreen(r);
+            o.put("bounds", bounds(r));
+            JSONArray content = new JSONArray();
+            AccessibilityNodeInfo root = w.getRoot();
+            if (root != null) {
+                if (w.isFocused() && root.getPackageName() != null) focus = root.getPackageName().toString();
+                walk(root, content, left, 0);
+            }
+            o.put("content", content);
+            windows.put(o);
+        }
+        return new JSONObject().put("windows", windows).put("focus", focus).toString();
+    }
+
+    @SuppressWarnings("deprecation") // isChecked: getChecked is 36+ only
+    static void walk(AccessibilityNodeInfo n, JSONArray out, int[] left, int depth) throws Exception {
+        if (left[0] <= 0 || depth > 128) return;
+        JSONObject o = new JSONObject();
+        o.put("class", str(n.getClassName()));
+        o.put("text", str(n.getText()));
+        o.put("content-desc", str(n.getContentDescription()));
+        o.put("resource-id", str(n.getViewIdResourceName()));
+        Rect r = new Rect();
+        n.getBoundsInScreen(r);
+        o.put("bounds", bounds(r));
+        JSONArray does = new JSONArray();
+        if (n.isClickable()) does.put("CLICKABLE");
+        if (n.isLongClickable()) does.put("LONG_CLICKABLE");
+        if (n.isScrollable()) does.put("SCROLLABLE");
+        if (n.isCheckable()) does.put("CHECKABLE");
+        if (n.isFocusable()) does.put("FOCUSABLE");
+        if (n.isEditable()) does.put("EDITABLE");
+        o.put("interactions", does);
+        JSONArray state = new JSONArray();
+        if (n.isChecked()) state.put("CHECKED");
+        if (n.isFocused()) state.put("FOCUSED");
+        if (n.isSelected()) state.put("SELECTED");
+        if (!n.isEnabled()) state.put("DISABLED");
+        if (n.isPassword()) state.put("PASSWORD");
+        o.put("state", state);
+        // Google's `android layout` lists what's seen and says or does something; containers go.
+        boolean says = n.getText() != null && n.getText().length() > 0
+                || n.getContentDescription() != null && n.getContentDescription().length() > 0;
+        if (n.isVisibleToUser() && (says || does.length() > 0)) {
+            out.put(o);
+            left[0]--;
+        }
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo c = n.getChild(i);
+            if (c != null) walk(c, out, left, depth + 1);
+        }
+    }
+
+    static String type(int t) {
+        switch (t) {
+            case AccessibilityWindowInfo.TYPE_APPLICATION: return "APPLICATION";
+            case AccessibilityWindowInfo.TYPE_INPUT_METHOD: return "INPUT_METHOD";
+            case AccessibilityWindowInfo.TYPE_SYSTEM: return "SYSTEM";
+            case AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY: return "ACCESSIBILITY_OVERLAY";
+            case AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER: return "SPLIT_SCREEN_DIVIDER";
+            case AccessibilityWindowInfo.TYPE_MAGNIFICATION_OVERLAY: return "MAGNIFICATION_OVERLAY";
+            default: return "UNKNOWN";
+        }
+    }
+
+    static String bounds(Rect r) {
+        return "[" + r.left + "," + r.top + "][" + r.right + "," + r.bottom + "]";
+    }
+
+    static String str(CharSequence s) {
+        return s == null ? "" : s.toString();
+    }
+}

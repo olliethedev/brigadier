@@ -15,6 +15,7 @@ mod helper;
 mod holder;
 mod layout;
 pub mod live;
+mod reader;
 mod records;
 mod screen;
 mod sdk;

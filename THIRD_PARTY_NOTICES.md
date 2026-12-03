@@ -1047,3 +1047,7 @@ brigadier-android, inside the Brigadier Simulator download, is built from the An
 ## serve-sim
 
 Brigadier Simulator's live frames (app/main/simulator/screen.swift) follow serve-sim's (https://github.com/EvanBacon/serve-sim) headless capture: SimulatorKit's framebuffer display port and its `registerScreenCallbacks`, the device-sized surface, the seed recheck and idle floor, and its H.264 rate numbers. Copyright Evan Bacon, under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
+
+## Android screen reader
+
+brigadier-reader.dex, inside the Brigadier Simulator download (app/main/simulator/android-reader), connects to UiAutomation as AOSP uiautomator's `UiAutomationShellWrapper` does, Copyright (C) The Android Open Source Project, under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Clearing the accessibility cache before each read follows Callstack's agent-device (https://github.com/callstack/agent-device), Copyright (c) 2026 Callstack, under the MIT License (https://github.com/callstack/agent-device/blob/main/LICENSE). Neither one's code is copied.

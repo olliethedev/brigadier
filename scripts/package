@@ -72,6 +72,9 @@ fi
 if [ "$OS" = win ] && [ -n "${PREPACKAGED:-}" ]; then
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/computer-use-windows.ps1 Verify -Bin "$PREPACKAGED/resources/bin"
 fi
+# Android's screen reader, one dex for every system and arch, put on the emulator by the daemon: needs a JDK 17+
+# and the Android SDK's platforms;android-36 and build-tools here, nothing on the user's machine.
+[ -n "${PREPACKAGED:-}" ] || app/main/simulator/android-reader/build target/brigadier-reader.dex
 for ARCH in $([ -n "${PREPACKAGED:-}" ] || echo $ARCHS); do
   case $OS-$ARCH in
     mac-arm64) TRIPLE=aarch64-apple-darwin ;;
@@ -101,7 +104,7 @@ for ARCH in $([ -n "${PREPACKAGED:-}" ] || echo $ARCHS); do
     # Android's live view, downloaded on its own as on macOS, with its crates' licences; afterPack packs and pins it.
     SIM="$PKG/Brigadier Simulator"
     mkdir -p "$SIM"
-    cp "$RELEASE/brigadier-android$EXE" LICENSE "$SIM/"
+    cp "$RELEASE/brigadier-android$EXE" target/brigadier-reader.dex LICENSE "$SIM/"
     node scripts/notices $TRIPLE --simulator "$SIM/THIRD_PARTY_LICENSES.txt"
   fi
   # The panel addon, the launcher and the macOS computer-use app.
@@ -154,9 +157,9 @@ EOF
   mkdir -p "$SIM/MacOS" "$SIM/Resources"
   swiftc -O -swift-version 5 -target "$([ $ARCH = x64 ] && echo x86_64 || echo arm64)-apple-macos14" app/main/simulator/*.swift \
     -o "$SIM/MacOS/brigadier-simulator"
-  # Android's live view, brigadier-android, beside it (fetch.rs runs it from here).
+  # Android's live view, brigadier-android, beside it (fetch.rs runs it from here), and its screen reader.
   cp "$RELEASE/brigadier-android" "$SIM/MacOS/"
-  cp LICENSE "$SIM/Resources/"
+  cp LICENSE target/brigadier-reader.dex "$SIM/Resources/"
   node scripts/notices $TRIPLE --simulator "$SIM/Resources/THIRD_PARTY_LICENSES.txt"
   awk '/^## /{p=/^## (idb|serve-sim)$/} p' THIRD_PARTY_NOTICES.md >>"$SIM/Resources/THIRD_PARTY_LICENSES.txt"
   cat >"$SIM/Info.plist" <<EOF
@@ -288,7 +291,8 @@ await build({
         const bytes = readFileSync(path.join("out", file));
         const base = process.env.SIMULATOR_URL || `https://github.com/syncra-studio/brigadier/releases/download/v${packager.appInfo.version}`;
         writeFileSync(path.join(resources, "bin/simulator.json"), JSON.stringify({ url: `${base.replace(/\/$/, "")}/${file}`, sha256: sha(bytes),
-          exe: sha(readFileSync(path.join(helper, `brigadier-android${OS === "win" ? ".exe" : ""}`))), size: bytes.length }) + "\n");
+          exe: sha(readFileSync(path.join(helper, `brigadier-android${OS === "win" ? ".exe" : ""}`))), size: bytes.length,
+          reader: sha(readFileSync(path.join(helper, "brigadier-reader.dex"))) }) + "\n");
         return;
       }
       const keychain = process.env.BRIGADIER_SIGN_KEYCHAIN || (await packager.codeSigningInfo.value)?.keychainFile || undefined;
@@ -303,8 +307,10 @@ await build({
         execFileSync("ditto", ["-c", "-k", "--keepParent", helper, path.join("out", zip)]);
         const bytes = readFileSync(path.join("out", zip));
         const base = process.env[url] || `https://github.com/syncra-studio/brigadier/releases/download/v${version}`;
+        const reader = pin === "simulator"
+          ? { reader: createHash("sha256").update(readFileSync(path.join(helper, "Contents/Resources/brigadier-reader.dex"))).digest("hex") } : {};
         writeFileSync(path.join(resources, `bin/${pin}.json`),
-          JSON.stringify({ url: `${base.replace(/\/$/, "")}/${zip}`, sha256: createHash("sha256").update(bytes).digest("hex"), cdhash, size: bytes.length }) + "\n");
+          JSON.stringify({ url: `${base.replace(/\/$/, "")}/${zip}`, sha256: createHash("sha256").update(bytes).digest("hex"), cdhash, size: bytes.length, ...reader }) + "\n");
       }
     },
     publish: [{ provider: "github", owner: "syncra-studio", repo: "brigadier" }],

@@ -33,6 +33,8 @@ struct Manifest {
     sha256: String,
     seal: String,
     size: u64,
+    /// brigadier-reader.dex's sha256; a pin from before it has none.
+    reader: Option<String>,
 }
 
 /// This build's pin, from the daemon's real build folder; read each time, as a reinstall of the
@@ -56,6 +58,9 @@ fn manifest() -> Option<Manifest> {
         sha256,
         seal,
         size: m["size"].as_u64().filter(|s| *s > 0)?,
+        reader: (m["reader"].as_str())
+            .map(|r| r.to_ascii_lowercase())
+            .filter(|r| hex(r, 64)),
     })
 }
 
@@ -84,6 +89,49 @@ pub(super) fn android(data: &Path, here: &dyn Fn() -> bool) -> Result<PathBuf, S
     })
 }
 
+/// Brigadier's Android screen reader (layout.rs), named for its sha256: the pin's, or in a dev build
+/// with none the one app/main/simulator/android-reader/build put beside it. Read each call, no file but the pin.
+pub(super) fn reader() -> Option<String> {
+    match manifest() {
+        Some(m) => m.reader,
+        None => dev_reader()
+            .and_then(|d| fs::read(d).ok())
+            .map(|b| sha256(&b)),
+    }
+}
+
+/// The reader's file for that pin, checked just now; None till the download is here (asking starts it).
+pub(super) fn reader_file(data: &Path, pin: &str) -> Option<PathBuf> {
+    let dex = match manifest() {
+        None => dev_reader()?,
+        Some(_) => {
+            let exe = need(data, &|| false).ok()?;
+            match cfg!(target_os = "macos") {
+                true => exe.parent()?.parent()?.join("Resources").join(DEX),
+                false => exe.with_file_name(DEX),
+            }
+        }
+    };
+    // Not a link: the check and the push read one file.
+    let plain = fs::symlink_metadata(&dex).is_ok_and(|e| e.is_file());
+    (plain && sha256(&fs::read(&dex).ok()?) == pin).then_some(dex)
+}
+
+const DEX: &str = "brigadier-reader.dex";
+
+fn dev_reader() -> Option<PathBuf> {
+    let dex = std::env::current_exe().ok()?.with_file_name(DEX);
+    (cfg!(debug_assertions) && dex.is_file()).then_some(dex)
+}
+
+fn sha256(b: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(b)
+        .iter()
+        .map(|x| format!("{x:02x}"))
+        .collect()
+}
+
 /// The download's helper inside APP: Brigadier Simulator's on macOS, brigadier-android elsewhere.
 fn exe(app: &Path) -> PathBuf {
     match cfg!(target_os = "macos") {
@@ -94,21 +142,13 @@ fn exe(app: &Path) -> PathBuf {
 
 /// Whether APP is the download pinned: its signature on macOS, else its one file's sha256.
 fn sealed(app: &Path, m: &Manifest) -> bool {
-    use sha2::{Digest, Sha256};
     if cfg!(target_os = "macos") {
         return download::signed(app, ID, &m.seal);
     }
     let exe = exe(app);
     // A link could point the check at one file and the launch at another.
     let plain = fs::symlink_metadata(&exe).is_ok_and(|e| e.is_file());
-    plain
-        && fs::read(&exe).is_ok_and(|b| {
-            let sha: String = Sha256::digest(&b)
-                .iter()
-                .map(|x| format!("{x:02x}"))
-                .collect();
-            sha == m.seal
-        })
+    plain && fs::read(&exe).is_ok_and(|b| sha256(&b) == m.seal)
 }
 
 enum State {

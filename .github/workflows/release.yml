@@ -88,6 +88,10 @@ jobs:
           echo "APPLE_API_KEY=$RUNNER_TEMP/notarize.p8" >> "$GITHUB_ENV"
         env:
           KEY: ${{ secrets.APPLE_API_KEY }}
+      # Android's screen reader is built here, with the runner's JDK and Android SDK.
+      - run: (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager$EXT" "platforms;android-36" "build-tools;36.0.0" >/dev/null
+        env:
+          EXT: ${{ runner.os == 'Windows' && '.bat' || '' }}
       - run: ARCHS="arm64 x64" scripts/package
       - name: Contents
         run: |
@@ -158,6 +162,10 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Android's screen reader is built here, with the runner's JDK and Android SDK.
+      - run: (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager$EXT" "platforms;android-36" "build-tools;36.0.0" >/dev/null
+        env:
+          EXT: ${{ runner.os == 'Windows' && '.bat' || '' }}
       - run: scripts/package
       - id: computer-use
         if: env.SIGNPATH == 'true'
@@ -264,6 +272,10 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Android's screen reader is built here, with the runner's JDK and Android SDK.
+      - run: (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager$EXT" "platforms;android-36" "build-tools;36.0.0" >/dev/null
+        env:
+          EXT: ${{ runner.os == 'Windows' && '.bat' || '' }}
       - run: scripts/package
       - name: Contents
         run: |

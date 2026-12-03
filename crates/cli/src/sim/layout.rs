@@ -1,9 +1,10 @@
 //! An Android screen's elements, in the helper's own shape (screen.rs reads both alike), frames in
-//! pixels as `adb shell input` takes them: from Google's `android layout --flat`, else (no CLI, or
-//! it failed) `uiautomator dump`. Only one of the two can hold the device's UiAutomation at a time,
-//! so the CLI, once there, is always asked first.
+//! pixels as `adb shell input` takes them: from Brigadier's reader on the device (reader.rs), else
+//! Google's `android layout --flat`, which it answers in the shape of, else (no CLI, or it failed)
+//! `uiautomator dump`. Only one of them can hold the device's UiAutomation at a time, so each is
+//! asked only once the one before is gone.
 
-use super::{android, setup};
+use super::{android, lock, reader, setup};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -28,6 +29,28 @@ struct Node {
 
 /// `{"screen": [w, h], "elements": [{the app}, …], "keyboard": bool}` for the front window.
 pub(super) fn read(data: &Path, serial: &str) -> Result<Value, String> {
+    let one = reader::one_at_a_time(serial);
+    let _one = lock(&one);
+    let ((size, nodes, keyboard), app) = match reader::read(data, serial) {
+        Some(r) => (
+            windows(r["windows"].as_array().cloned().unwrap_or_default())?,
+            Some(r["focus"].as_str().unwrap_or_default().to_string())
+                .filter(|p| p.contains('.'))
+                .unwrap_or_default(),
+        ),
+        None => google(data, serial)?,
+    };
+    let mut elements = vec![json!({"label": app})];
+    elements.extend(nodes.iter().map(element));
+    Ok(
+        json!({"screen": size, "elements": elements, "keyboard": keyboard, "scrollable": (nodes.iter().any(|n| n.scrollable))}),
+    )
+}
+
+type Read = ([f64; 2], Vec<Node>, bool);
+
+/// The screen through Google's tools, and the front app by `dumpsys window`.
+fn google(data: &Path, serial: &str) -> Result<(Read, String), String> {
     let laid = android::sdk()
         .and_then(|sdk| setup::android_cli(data, &sdk))
         .map(|mut c| {
@@ -35,7 +58,9 @@ pub(super) fn read(data: &Path, serial: &str) -> Result<Value, String> {
             let o = brigadier_core::adapters::setup::run(&mut c, 30)?;
             let out = String::from_utf8_lossy(&o.stdout).into_owned();
             match out.find('[') {
-                Some(i) if o.status.success() => windows(&out[i..]),
+                Some(i) if o.status.success() => serde_json::from_str(&out[i..])
+                    .map_err(|e| format!("android layout didn't read: {e}"))
+                    .and_then(windows),
                 _ => Err(format!(
                     "android layout: {}",
                     String::from_utf8_lossy(&o.stderr).trim()
@@ -64,17 +89,11 @@ pub(super) fn read(data: &Path, serial: &str) -> Result<Value, String> {
         })
         .filter(|p| p.contains('.'))
         .unwrap_or_default();
-    let mut elements = vec![json!({"label": app})];
-    elements.extend(nodes.iter().map(element));
-    Ok(
-        json!({"screen": size, "elements": elements, "keyboard": keyboard, "scrollable": (nodes.iter().any(|n| n.scrollable))}),
-    )
+    Ok(((size, nodes, keyboard), app))
 }
 
 /// The active window of `android layout --flat`'s list, its size, and whether a keyboard is up.
-fn windows(text: &str) -> Result<([f64; 2], Vec<Node>, bool), String> {
-    let all: Vec<Value> =
-        serde_json::from_str(text).map_err(|e| format!("android layout didn't read: {e}"))?;
+fn windows(all: Vec<Value>) -> Result<Read, String> {
     let keyboard = all.iter().any(|w| w["type"] == "INPUT_METHOD");
     let apps: Vec<&Value> = all.iter().filter(|w| w["type"] == "APPLICATION").collect();
     let w = (apps.iter().find(|w| w["active"] == true))
@@ -112,7 +131,7 @@ fn windows(text: &str) -> Result<([f64; 2], Vec<Node>, bool), String> {
 }
 
 /// `uiautomator dump`'s front window, its size, and whether the keyboard is up.
-fn dump(serial: &str) -> Result<([f64; 2], Vec<Node>, bool), String> {
+fn dump(serial: &str) -> Result<Read, String> {
     let dump = "uiautomator dump /dev/tty; dumpsys input_method | grep -c mInputShown=true";
     let mut out = android::adb(&["-s", serial, "exec-out", dump], 30)?;
     // Mid-animation it can't find an idle moment; once more after one.
