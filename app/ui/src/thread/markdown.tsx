@@ -334,7 +334,8 @@ const fences = (keep: string, chip?: (n: number) => ReactNode, openEnd = -1): Co
     if (code?.tagName !== "code") return <pre>{children}</pre>;
     const classes = Array.isArray(code.properties?.className) ? (code.properties.className as string[]) : [];
     const language = classes.find((name) => name.startsWith("language-"))?.slice("language-".length) ?? "";
-    const text = (code.children ?? []).map((child) => child.value ?? "").join("");
+    // Its text whole, as a chunk still fading wraps some of it in a span (the phone's fenceIn reads it so too).
+    const text = textOf(code);
     // Keyed by where the code starts, so two code blocks in one list keep their own fold.
     const at = `${keep}:${code.position?.start.offset ?? 0}`;
     // Still being written: no copy of half its text, and a card's JSON isn't shown raw while it arrives [D520].
