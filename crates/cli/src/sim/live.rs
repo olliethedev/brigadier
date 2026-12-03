@@ -4,7 +4,7 @@
 //! buttons, in order. The owner's first touch while an agent holds the device pauses that agent
 //! until Continue, as the browser's takeover does.
 
-use super::{android, helper, holder, lock, verbs};
+use super::{android, emulator, helper, holder, lock, verbs};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -108,7 +108,7 @@ pub fn boot(data: &Path, device: &str) -> Value {
         super::records::booted(data, &d.udid);
     }
     let done = match d.android() {
-        true if !d.booted => android::boot(data, &d.udid).map(drop),
+        true if !d.booted => emulator::boot(data, &d.udid).map(drop),
         true => Ok(()),
         false => super::simctl::boot(&d.udid),
     };
