@@ -307,9 +307,13 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past, listed: bool) -> String {
         listed.join("; ")
     };
     out += &format!("- Your own background jobs still running: {listed}\n");
-    let commands: Vec<String> = (open::commands(spec).into_iter())
+    let all = open::commands(spec);
+    let mut commands: Vec<String> = (all.iter().take(JOBS))
         .map(|(line, t)| format!("`{line}` (`brigadier terminal read {t}`)"))
         .collect();
+    if all.len() > JOBS {
+        commands.push(format!("and {} more", all.len() - JOBS));
+    }
     if !commands.is_empty() {
         out += &format!(
             "- The user's `!` commands still running, each telling you when it ends: {}\n",

@@ -145,6 +145,12 @@ pub fn veto(spec: &Spec) -> Option<Value> {
     Some(json!({"permissions": all, "veto": true, "must": true}))
 }
 
+/// The level's rules at a launch, and a summary turn's veto after them.
+pub fn permissions(spec: &Spec) -> Vec<Value> {
+    let rules = json!({"permissions": rules(spec), "must": true});
+    std::iter::once(rules).chain(veto(spec)).collect()
+}
+
 /// The Auto rules that ask for a command naming an absolute, home or `..` path [D130].
 pub(super) const PATHS: [&str; 3] = ["* /*", "* ~*", "*..*"];
 
@@ -252,6 +258,15 @@ pub fn answers(r: &Value, msg: &Value) -> Value {
 /// A message as the helper's line: one whose chip names its own command goes as that command, the
 /// rest of the message its text; any other as a prompt [D164].
 pub fn message(spec: &Spec, text: &str) -> Value {
+    let mut line = said(spec, text);
+    // The summary turn's own prompt, which runs under its veto [D92].
+    if spec.opts.contains_key("summary") {
+        line["summary"] = true.into();
+    }
+    line
+}
+
+fn said(spec: &Spec, text: &str) -> Value {
     let picked = (spec.commands.iter()).find(|c| c["kind"] == "command" && c["instant"] != true);
     let Some(name) = picked.and_then(|c| c["name"].as_str()) else {
         return json!({"prompt": prompt(spec, text), "id": spec.cid});
@@ -313,10 +328,12 @@ pub(super) fn before_2(version: &str) -> bool {
 
 /// The servers the session's proxy couldn't connect OpenCode to, to connect again ahead of the
 /// message: it never dials a failed one again itself.
+/// A summary turn's veto goes first too [D92].
 pub fn redial(spec: &Spec) -> String {
     let names = crate::library::unreached(spec);
+    let veto = veto(spec).map_or(String::new(), |v| format!("{v}\n"));
     match names.is_empty() {
-        true => String::new(),
-        false => format!("{}\n", json!({"redial": names})),
+        true => veto,
+        false => format!("{}\n{veto}", json!({"redial": names})),
     }
 }

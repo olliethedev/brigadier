@@ -119,7 +119,7 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
         return Ok(());
     }
     // A message after a summary turn runs on the level's rules again, never on its veto [D92].
-    let message = c["prompt"].is_object() || c["command"].is_object();
+    let message = (c["prompt"].is_object() || c["command"].is_object()) && c["summary"].is_null();
     let back = message
         .then(|| state.lock().unwrap().vetoed.take())
         .flatten();

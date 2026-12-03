@@ -4,6 +4,7 @@
 //! continuity drill picks one: `a` keeps the user's newest words verbatim, `b` points at them
 //! only. Unset, the growing hand-off stays. The budgets are proposed (NH-3.2).
 
+use super::estimate::tokens;
 use super::records::{asked, key, when};
 use super::state::{newest, rows, short};
 use super::{Past, pointers};
@@ -195,27 +196,29 @@ pub(super) fn must(spec: &Spec, p: &Past, v: &str, fresh: &[String], cut: &str) 
     out
 }
 
-/// `out` with the user's words put in at `words_at` and the summary at `summary_at` (before
-/// it), within the cap: past it, the oldest words go first, then the summary's end.
+/// `out` with the summary put in at `at.0` and the user's words at `at.1`, within the cap and the
+/// fresh conversation's `room` in estimated tokens: past either, the oldest words go first, then
+/// the summary's end. The other sections are each bounded, so they fit the cap by themselves.
 pub(super) fn fit(
-    mut out: String,
-    summary_at: usize,
-    words_at: usize,
+    out: String,
+    at: (usize, usize),
+    room: usize,
     words: impl Fn(usize) -> String,
     summary: impl Fn(usize) -> String,
 ) -> String {
     let (mut w, mut s) = (WORDS, SUMMARY);
     loop {
-        let (a, b) = (words(w), summary(s));
-        let over = (out.len() + a.len() + b.len()).saturating_sub(CAP);
+        let mut note = out.clone();
+        note.insert_str(at.1, &words(w));
+        note.insert_str(at.0, &summary(s));
+        // A token is about three bytes of text (`estimate`).
+        let over = (note.len().saturating_sub(CAP)).max(3 * tokens(&note).saturating_sub(room));
         if over == 0 || (w == 0 && s == 0) {
-            out.insert_str(words_at, &a);
-            out.insert_str(summary_at, &b);
-            return out;
+            return note;
         }
         match w > 0 {
             true => w = w.saturating_sub(over),
-            false => s = s.saturating_sub(over.div_ceil(4)),
+            false => s = s.saturating_sub(over.div_ceil(3)),
         }
     }
 }

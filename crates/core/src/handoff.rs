@@ -461,13 +461,9 @@ pub fn build(
                 check::section(id, at, n, *ago, shown)
             })
         };
-        return Ok(note::fit(
-            out,
-            summary_at,
-            conv_at,
-            |max| note::words(spec, &p, v, max),
-            summary,
-        ));
+        let room = room::room(spec, f, to, model, pending);
+        let words = |max| note::words(spec, &p, v, max);
+        return Ok(note::fit(out, (summary_at, conv_at), room, words, summary));
     }
     let room = room::room(spec, f, to, model, pending);
     let less = |n: usize| n.saturating_sub(estimate::tokens(&out));

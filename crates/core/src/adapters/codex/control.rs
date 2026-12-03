@@ -73,7 +73,7 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
     }
     // Brigadier's own `show_draft`, never asked about: it only shows the user a message [D529, D530].
     if tools {
-        super::veto::add(spec, &mut open, &me);
+        veto::add(spec, &mut open, &me);
         open["config"]["mcp_servers.brigadier.command"] = me.display().to_string().into();
         open["config"]["mcp_servers.brigadier.args"] = json!(["mcp-server"]);
         open["config"]["mcp_servers.brigadier.tools.show_draft.approval_mode"] = "approve".into();
@@ -252,6 +252,7 @@ fn skills_config(
 }
 
 mod mcp;
+mod veto;
 
 /// Its servers in `spec`'s home and folder, including ones that run only inside Codex.
 pub fn servers(spec: &Spec) -> Vec<Value> {
