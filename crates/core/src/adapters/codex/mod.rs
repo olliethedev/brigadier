@@ -21,6 +21,7 @@ mod record;
 mod rules;
 mod server;
 mod trust;
+mod veto;
 use record::{diff, forget_thread, held, helpers, rollouts, thread_files};
 
 pub struct Codex;

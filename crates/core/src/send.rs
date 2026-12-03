@@ -279,10 +279,11 @@ fn sent(
         if replace.is_none() {
             let mut req = base.clone();
             req["op"] = "input".into();
-            let run = Spec {
+            let mut run = Spec {
                 cid: Some(cid.into()),
                 ..run.clone()
             };
+            crate::summary::mark(&mut run, origin);
             bytes += &a.encode(&run, &crate::agent::retold(spec, f, &req["setup"], text));
             req["bytes"] = bytes.into();
             if let Some(spawn) = child.filter(|spawn| *spawn > 0) {
@@ -324,6 +325,7 @@ fn sent(
         }
     };
     (run.effort, run.ruled) = (ruled.effort.clone().or(run.effort), ruled);
+    crate::summary::mark(&mut run, origin);
     let launch = a.launch(&run, resume, Some(&sent));
     let env: serde_json::Map<String, Value> =
         launch.env.into_iter().map(|(k, v)| (k, v.into())).collect();

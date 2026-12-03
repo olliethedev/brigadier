@@ -31,7 +31,7 @@ pub const USAGE: &str = concat!("usage: brigadier start <id> [--backend B] (B: f
        brigadier jobs <id> history | servers | stop <pid> <start_us> [--copy <data>]
        brigadier workers <id> [stop [<wid>...] | pause|resume <wid>] | peers <id> send <mid> | mockup <wid> [draft '<notes>' | send '<notes>' | use <letter> '<notes>']
        brigadier level <id> [ask|auto|full] [--op OP] | overnight <id> on|start|off [--op OP] | queue <id> add <text> --qid Q [--at N] [--from F] [--origin O] [--parts JSON] [--to W | --shell] [--edited] [--draft JSON [--draft-rev R] [--chips <id,…>]] | move <qid> <to> | remove|edit <qid> | steer <qid> [--stops N] | restore | resume | background <command id>
-       brigadier read <id> [--follow] [--hash] [--tail N] | audit <id> [--recall] [--json]
+       brigadier read <id> [--follow] [--hash] [--tail N] | audit <id> [--recall] [--json] [--handoff]
        brigadier git <id>|--project P [--watch]
        brigadier source <id> | source --project P [review <scope> | review-file <scope> <path> [<from>] | review-file last <before> <after> <path> [<from>] | file <path> | image <path>]
        brigadier source <id>|--project P truth | status | source <id> restore-checkout | use-branch | switch-back | update

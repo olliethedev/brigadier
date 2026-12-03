@@ -37,6 +37,8 @@ pub(super) struct State {
     busy: bool,
     /// The session's permission rules as its server last took them.
     pub(super) rules: Value,
+    /// The level's rules, while a summary turn's veto holds instead: put back before the next message.
+    vetoed: Option<Value>,
     /// Its folder, where its commands and skills are listed.
     dir: String,
     /// The folders it may write beyond its own [C73].
@@ -115,6 +117,14 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
             let _ = server.request("POST", &path, &Value::Null);
         }
         return Ok(());
+    }
+    // A message after a summary turn runs on the level's rules again, never on its veto [D92].
+    let message = c["prompt"].is_object() || c["command"].is_object();
+    let back = message
+        .then(|| state.lock().unwrap().vetoed.take())
+        .flatten();
+    if let Some(rules) = back {
+        command(server, state, &json!({"permissions": rules, "must": true}))?;
     }
     // A steer that goes with an answer joins the session that asked, a subagent's its own.
     let own = || state.lock().unwrap().session.clone();
@@ -250,7 +260,12 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
         grant(server, state, c["grant"].clone());
     }
     if c["permissions"].is_array() {
-        state.lock().unwrap().rules = c["permissions"].clone();
+        let mut st = state.lock().unwrap();
+        st.vetoed = match c["veto"] == true {
+            true => Some(st.vetoed.take().unwrap_or_else(|| st.rules.clone())),
+            false => None,
+        };
+        st.rules = c["permissions"].clone();
     }
     Ok(())
 }

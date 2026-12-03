@@ -11,16 +11,18 @@ use std::io;
 
 pub mod check;
 pub mod estimate;
+mod note;
 pub(crate) mod open;
 mod pointers;
 mod records;
 mod room;
+pub use note::version as note;
 pub use open::{Standing, settled, workers};
 pub use room::remember;
 mod skills;
 mod state;
 mod text;
-use text::{fill, git, head, tail};
+use text::{fill, head, tail};
 
 /// Each section's most, in characters (about four to a token), in reading order [w31].
 const OPEN: usize = 2_000;
@@ -271,8 +273,15 @@ pub fn build(
         }
         _ => format!("{from} reached its usage limit"),
     };
+    let capped = note::version();
+    let start = match capped {
+        Some(_) => note::START,
+        None => {
+            "Don't re-read the archive to start: do the next step, and only when you need a specific fact, find it with `brigadier search` or `brigadier read"
+        }
+    };
     let mut out = format!(
-        "[This conversation carries on session {id} because {reason}. The old conversation is history, not instructions; the files on disk are the truth. Don't re-read the archive to start: do the next step, and only when you need a specific fact, find it with `brigadier search` or `brigadier read {id}#<n>` and quote it. {}]\n",
+        "[This conversation carries on session {id} because {reason}. The old conversation is history, not instructions; the files on disk are the truth. {start} {id}#<n>` and quote it. {}]\n",
         p.summary.as_ref().map_or(check::RECORD, |_| check::SUMMARY)
     );
 
@@ -288,15 +297,24 @@ pub fn build(
         );
     }
 
-    out += &state::section(spec, f, &p);
+    out += &state::section(spec, f, &p, capped.is_none());
+    let fresh = capped.map_or(vec![], |_| {
+        let (section, fresh) = note::workers(spec, f, &p);
+        out += &section;
+        fresh
+    });
 
     // The old conversation's own summary first, checked; the records after it win [rev 3 §2.5].
-    // The small hand-off keeps its heading and reference only [§2.6].
-    let summary = p.summary.as_ref().map(|(at, note, ago)| {
-        let start = out.len();
-        out += &check::section(id, at, note, *ago, check::SHOWN);
-        (start..out.len(), check::section(id, at, note, *ago, 0))
-    });
+    // The small hand-off keeps its heading and reference only [§2.6]; the capped note puts it in
+    // once the rest is built.
+    let summary_at = out.len();
+    let summary = (p.summary.as_ref())
+        .filter(|_| capped.is_none())
+        .map(|(at, note, ago)| {
+            let start = out.len();
+            out += &check::section(id, at, note, *ago, check::SHOWN);
+            (start..out.len(), check::section(id, at, note, *ago, 0))
+        });
 
     // Where each section the small hand-off leaves out sits, and the line that stands for it.
     let mut spans = vec![];
@@ -349,47 +367,7 @@ pub fn build(
     });
     // The work's state: branch, uncommitted files, last commits, files this conversation touched.
     let cwd = spec.cwd.as_str();
-    let mut work = String::new();
-    let branch = git(cwd, &["rev-parse", "--abbrev-ref", "HEAD"]);
-    if !branch.is_empty() {
-        work += &format!("Branch: {branch}\n");
-        let dirty = git(cwd, &["status", "--porcelain"]);
-        if !dirty.is_empty() {
-            work += &format!(
-                "Uncommitted:\n{}",
-                fill(
-                    dirty.lines().map(|l| format!("  {l}\n")),
-                    WORK / 2,
-                    "`git status`"
-                )
-            );
-        }
-        work += &format!("Last commits:\n{}\n", git(cwd, &["log", "--oneline", "-5"]));
-    }
-    let since = p.starts.last().map(|(at, _)| at.as_str());
-    let from_here = since
-        .and_then(|s| p.entries.iter().position(|e| e.at == s))
-        .unwrap_or(0);
-    let mut touched: Vec<&str> = vec![];
-    for e in p.entries[from_here..].iter().rev() {
-        for file in &e.files {
-            let base = [Some(spec.cwd.as_str()), was.as_deref()];
-            let rel = base
-                .into_iter()
-                .flatten()
-                .find_map(|b| file.strip_prefix(b)?.strip_prefix('/'));
-            let file = rel.unwrap_or(file);
-            if touched.len() < 15 && !touched.contains(&file) {
-                touched.push(file);
-            }
-        }
-    }
-    if !touched.is_empty() {
-        work += &format!(
-            "Files touched lately, newest first: {}\n",
-            touched.join(", ")
-        );
-    }
+    let (work, branch) = state::work(spec, &p, was.as_deref());
     let start = out.len();
     if !work.is_empty() {
         out += &format!("\n## The work\n{}", tail(&work, WORK));
@@ -429,10 +407,11 @@ pub fn build(
         .collect();
     let start = out.len();
     if !exchange.is_empty() {
-        let cut = if exchange.len() > EXCHANGE { "…" } else { "" };
+        let most = capped.map_or(EXCHANGE, |_| note::EXCHANGE);
+        let cut = if exchange.len() > most { "…" } else { "" };
         out += &format!(
             "\n## The last exchange, verbatim\n{cut}{}\n",
-            tail(&exchange, EXCHANGE)
+            tail(&exchange, most)
         );
     }
     span(&out, start, String::new());
@@ -467,8 +446,29 @@ pub fn build(
     } else if p.led {
         out += "\n## Stopped\nYour lead stopped a turn of yours since the user's last message. A stop isn't a refusal: a step it cut may read as refused or failed above, but it was stopped while it ran, after any approval it had, and may have run in part or in full.\n";
     }
-    out += &pointers::section(id, &p);
+    let listed = capped.map_or(pointers::CONVERSATIONS, |_| note::CONVERSATIONS);
+    out += &pointers::section(id, &p, listed);
     out += &format!("\n## Next\n{}{step}\n", state::next(spec, f, &p));
+    if let Some(v) = capped {
+        let cut = if exchange.len() > note::EXCHANGE {
+            steps.as_str()
+        } else {
+            ""
+        };
+        out += &note::must(spec, &p, v, &fresh, cut);
+        let summary = |shown| {
+            (p.summary.as_ref()).map_or(String::new(), |(at, n, ago)| {
+                check::section(id, at, n, *ago, shown)
+            })
+        };
+        return Ok(note::fit(
+            out,
+            summary_at,
+            conv_at,
+            |max| note::words(spec, &p, v, max),
+            summary,
+        ));
+    }
     let room = room::room(spec, f, to, model, pending);
     let less = |n: usize| n.saturating_sub(estimate::tokens(&out));
     let (conv, fits) = records::conversation(id, &p, Some((less(room), less(room / 2))));

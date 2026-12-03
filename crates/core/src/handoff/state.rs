@@ -4,8 +4,8 @@
 
 use super::open::{self, Standing};
 use super::records::{key, when};
-use super::text::{clock, fill, head};
-use super::{OPEN, Past, pointers};
+use super::text::{clock, fill, git, head};
+use super::{OPEN, Past, WORK, pointers};
 use crate::{Spec, fold::Fold};
 use serde_json::Value;
 
@@ -18,7 +18,7 @@ const FILES: usize = 20;
 const UNSENT: [&str; 6] = ["written", "held", "quiet", "sent", "uncertain", "dropped"];
 
 /// The first `max` characters of `s`, cut at a word.
-fn short(s: &str, max: usize) -> String {
+pub(super) fn short(s: &str, max: usize) -> String {
     let cut = head(s, max);
     match cut.strip_suffix('…').and_then(|c| c.rsplit_once(' ')) {
         Some((words, _)) => format!("{words}…"),
@@ -133,20 +133,20 @@ pub(super) fn next(spec: &Spec, f: &Fold, p: &Past) -> String {
     out
 }
 
-pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
-    let mut out = format!(
-        "\n## State now (from Brigadier's record, {})\n",
-        when(p.end)
-    );
-    let newest = newest(spec, p);
-    let since = newest.as_ref().map(|n| n.1);
-    if let Some((_, _, words, message, _)) = &newest {
-        let message = message
-            .as_ref()
-            .map_or(String::new(), |m| format!(". Newest message: {m}"));
-        out += &format!("- Newest from the user: {words}{message}\n");
-    }
+/// One of the session's own workers as the state says it, its result's first line when one is
+/// in: `before`, delivered before the user's newest words; `running`, its result still to come.
+pub(super) struct Row {
+    pub wid: String,
+    pub title: String,
+    pub words: String,
+    pub said: String,
+    pub before: bool,
+    pub running: bool,
+}
 
+/// The session's own workers, oldest first, and how many reviews reported to their workers.
+pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
+    let since = newest(spec, p).map(|n| n.1);
     let (records, results) = (open::records(&spec.dir), open::results(&spec.dir));
     let record = |wid: &str| {
         records
@@ -168,13 +168,17 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
             && crate::fold(&dir, true).is_ok_and(|f| f.fold.turn.is_none())
     };
     let at = |r: Option<&Value>, k: &str| clock(r.and_then(|r| r[k].as_u64()).unwrap_or(0), p.end);
-    let (mut lines, mut before, mut reviews) = (vec![], 0, 0);
+    let (mut rows, mut reviews) = (vec![], 0);
     for (wid, title, s) in &mine {
         let (r, file) = (record(wid), open::newest(&results, wid));
         let res = file.map(|(_, x)| x);
+        let (mut before, mut running) = (false, true);
         let words = match s {
             Standing::Reviewing(of) => format!("review of {of}: reports to it, not you; running"),
-            Standing::Working if stopped(wid) => "stopped; no result".into(),
+            Standing::Working if stopped(wid) => {
+                running = false;
+                "stopped; no result".into()
+            }
             Standing::Working => "running; its result comes to you by itself".into(),
             Standing::Reviewed(by) if !back(by) => format!(
                 "finished; its result comes after its review {by} (since {})",
@@ -190,6 +194,7 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
                 continue;
             }
             Standing::Back => {
+                running = false;
                 // Delivered only when the session's log holds the result, given and not held back;
                 // or the lead's own `wait` took it, or its carrier message reached the agent: then
                 // its record was rewritten at that moment.
@@ -214,11 +219,8 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
                     Some(at.as_millis() as u64)
                 });
                 match (logged.or(took), res) {
-                    (Some(ts), _) if since.is_none_or(|n| ts < n) => {
-                        before += 1;
-                        continue;
-                    }
                     (Some(ts), _) => {
+                        before = since.is_none_or(|n| ts < n);
                         format!("finished, result delivered to you at {}", clock(ts, p.end))
                     }
                     (None, Some(x)) => format!(
@@ -236,11 +238,42 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
                 }
             }
         };
-        lines.push(format!("  - {wid} ({}): {words}\n", short(title, 30)));
+        let said = res.and_then(|x| x["text"].as_str()).unwrap_or("");
+        let said = said.lines().map(str::trim).find(|l| !l.is_empty());
+        rows.push(Row {
+            wid: wid.clone(),
+            title: title.clone(),
+            words,
+            said: said.unwrap_or("").into(),
+            before,
+            running,
+        });
     }
-    if mine.is_empty() {
+    (rows, reviews)
+}
+
+/// `listed`: the workers go here one by one, as the growing hand-off has them; the capped note
+/// lists them in a section of their own.
+pub(super) fn section(spec: &Spec, f: &Fold, p: &Past, listed: bool) -> String {
+    let mut out = format!(
+        "\n## State now (from Brigadier's record, {})\n",
+        when(p.end)
+    );
+    let newest = newest(spec, p);
+    if let Some((_, _, words, message, _)) = &newest {
+        let message = message
+            .as_ref()
+            .map_or(String::new(), |m| format!(". Newest message: {m}"));
+        out += &format!("- Newest from the user: {words}{message}\n");
+    }
+
+    let (rows, reviews) = rows(spec, f, p);
+    let before = rows.iter().filter(|r| r.before).count();
+    let lines = (rows.iter().filter(|r| !r.before))
+        .map(|r| format!("  - {} ({}): {}\n", r.wid, short(&r.title, 30), r.words));
+    if listed && rows.is_empty() && reviews == 0 {
         out += "- Your workers: none\n";
-    } else {
+    } else if listed {
         out += "- Your workers:\n";
         out += &fill(lines, OPEN, "`brigadier sessions` lists them");
         let to = newest
@@ -300,4 +333,52 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
         None => "- Your to-do list: none\n".into(),
     };
     out
+}
+
+/// The work's state: branch, uncommitted files, last commits, files this conversation touched,
+/// under `was` too, a fork's source folder; and the branch, empty outside a git checkout.
+pub(super) fn work(spec: &Spec, p: &Past, was: Option<&str>) -> (String, String) {
+    let cwd = spec.cwd.as_str();
+    let mut work = String::new();
+    let branch = git(cwd, &["rev-parse", "--abbrev-ref", "HEAD"]);
+    if !branch.is_empty() {
+        work += &format!("Branch: {branch}\n");
+        let dirty = git(cwd, &["status", "--porcelain"]);
+        if !dirty.is_empty() {
+            work += &format!(
+                "Uncommitted:\n{}",
+                fill(
+                    dirty.lines().map(|l| format!("  {l}\n")),
+                    WORK / 2,
+                    "`git status`"
+                )
+            );
+        }
+        work += &format!("Last commits:\n{}\n", git(cwd, &["log", "--oneline", "-5"]));
+    }
+    let since = p.starts.last().map(|(at, _)| at.as_str());
+    let from_here = since
+        .and_then(|s| p.entries.iter().position(|e| e.at == s))
+        .unwrap_or(0);
+    let mut touched: Vec<&str> = vec![];
+    for e in p.entries[from_here..].iter().rev() {
+        for file in &e.files {
+            let base = [Some(spec.cwd.as_str()), was];
+            let rel = base
+                .into_iter()
+                .flatten()
+                .find_map(|b| file.strip_prefix(b)?.strip_prefix('/'));
+            let file = rel.unwrap_or(file);
+            if touched.len() < 15 && !touched.contains(&file) {
+                touched.push(file);
+            }
+        }
+    }
+    if !touched.is_empty() {
+        work += &format!(
+            "Files touched lately, newest first: {}\n",
+            touched.join(", ")
+        );
+    }
+    (work, branch)
 }

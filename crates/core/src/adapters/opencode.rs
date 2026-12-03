@@ -261,6 +261,7 @@ impl Adapter for OpenCode {
         // With none picked, OpenCode's own default.
         lines.extend(model_ref(spec).map(|m| json!({"model": m, "must": true})));
         lines.push(json!({"permissions": rules(spec), "must": true}));
+        lines.extend(control::veto(spec));
         lines.extend(text.map(|t| message(spec, t)));
         Launch {
             argv,
@@ -271,7 +272,8 @@ impl Adapter for OpenCode {
     }
 
     fn encode(&self, spec: &Spec, text: &str) -> String {
-        format!("{}{}\n", control::redial(spec), message(spec, text))
+        let veto = control::veto(spec).map_or(String::new(), |v| format!("{v}\n"));
+        format!("{}{veto}{}\n", control::redial(spec), message(spec, text))
     }
 
     /// Auto as its own per-tool rules [D130].

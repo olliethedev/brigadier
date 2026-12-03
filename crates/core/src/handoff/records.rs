@@ -174,7 +174,7 @@ fn item(l: &str) -> bool {
 
 /// A short answer reads with what it answered [bugfix-1112 D221]: the agent's message just before
 /// it, its numbered items for a numbered answer, the list it ends with, or else its end.
-fn asked(id: &str, entries: &[Entry], i: usize, e: &Entry) -> String {
+pub(super) fn asked(id: &str, entries: &[Entry], i: usize, e: &Entry) -> String {
     let q = (entries[..i].iter().rev())
         .find(|q| q.from == "agent")
         .filter(|_| e.from == "user" && e.text.split_whitespace().count() <= 5);

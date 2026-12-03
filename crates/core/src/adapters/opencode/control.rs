@@ -136,6 +136,15 @@ const RISKY: &str = concat!(
     "pip3 install *|uv add *|cargo install *|brew install *|gem install *",
 );
 
+/// A summary turn's rules [D92]: the level's, then every tool denied, so OpenCode offers it none
+/// and refuses any call before it runs; the helper puts the level's back before the next message.
+pub fn veto(spec: &Spec) -> Option<Value> {
+    spec.opts.contains_key("summary").then_some(())?;
+    let mut all = rules(spec).as_array().cloned().unwrap_or_default();
+    all.push(json!({"action": "*", "resource": "*", "effect": "deny"}));
+    Some(json!({"permissions": all, "veto": true, "must": true}))
+}
+
 /// The Auto rules that ask for a command naming an absolute, home or `..` path [D130].
 pub(super) const PATHS: [&str; 3] = ["* /*", "* ~*", "*..*"];
 

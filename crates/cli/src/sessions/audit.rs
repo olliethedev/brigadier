@@ -1,7 +1,7 @@
 //! `brigadier audit <id>` [D221]: a read-only report of one session from its log: its
 //! conversations, their cost and context, each fresh start and what it carried, every turn, the
 //! processes that ended, and the user's corrections. `--recall` prints the standard recall prompt
-//! and a checklist from the record to grade the answer against. Nothing is written.
+//! and a checklist to grade it by; `--handoff` the hand-off a renewal sends now. Nothing is written.
 
 use crate::{has, heard};
 use brigadier_core::{self as core, Spec, archive};
