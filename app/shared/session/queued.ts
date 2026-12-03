@@ -3,7 +3,9 @@ import type { Draft } from "../draft";
 import type { Row } from "../rows";
 import { asShell, asWords } from "../shell";
 import type { Session } from "../thread";
+import { QUEUE_WORDS } from "./composer";
 import type { ModelRow } from "./model";
+import { failure } from "./run";
 import type { Going } from "./uncertain";
 
 // Rust's queue as a session's rows show it, for both apps [D58].
@@ -22,7 +24,7 @@ export type QueuedMessage = {
   peer?: { title: string | null };
   /** The user's message for one of the session's workers, held until its turn is over: that worker's name; `ended`:
    * it can't go to that worker any more [D96]. */
-  to?: { name: string | null; ended?: boolean };
+  to?: { name: string | null; ended?: boolean; /** Its worker can't take it now: paused till Resume, or in a turn it can't steer. */ paused?: boolean };
   /** A `!` command, run in its turn; never steered. */
   shell?: boolean;
   /** Why it waits, once the session decided so. */
@@ -46,9 +48,13 @@ export function queuedOf(items: readonly RustQueued[], rows: readonly Row[]): Qu
     const row = rows.find((r) => r.id === id);
     return row ? row.title || "New session" : null;
   };
+  const paused = (id: string) => {
+    const row = rows.find((r) => r.id === id) as (Row & ComposerRow) | undefined;
+    return row?.worker?.kind === "paused" || (row?.running === true && row.steer !== true);
+  };
   return items.map((each) => {
     // Rust's error on one for a worker: that worker has ended [D96].
-    const to = each.to ? { to: { name: title(each.to), ended: each.error !== undefined } } : {};
+    const to = each.to ? { to: { name: title(each.to), ended: each.error !== undefined, paused: paused(each.to) } } : {};
     if (each.shell) {
       const line = each.shell === "ended" ? (each.parts?.shell ?? each.text) : each.text;
       return { id: each.id, draft: { parts: [line], attachmentIds: [] }, state: each.shell === "ended" ? "delivered" : "queued", shell: true, refused: each.error !== undefined };
@@ -96,7 +102,7 @@ export const preview = (draft: Draft): string =>
 /** A session's row with what the composer needs from Rust: its queue, whether its agent can steer, whether a turn is open. */
 export type ComposerRow = ModelRow & {
   /** `error`: why Rust couldn't send it; the queue waits on it. `editing`: the message pulled back to edit, kept by Rust; any device's. */
-  queue?: { paused: boolean; items: RustQueued[]; editing?: { id: string; text: string; parts?: Draft; slot: number; to?: string; shell?: string } | null; /** The `!` commands what waits here goes after. */ running?: string[] } | null;
+  queue?: { paused: boolean; items: RustQueued[]; editing?: { id: string; text: string; parts?: Draft; slot: number; to?: string; shell?: string } | null; /** The `!` commands what waits here goes after. */ running?: string[]; /** Stops so far: a push clicked before one never goes. */ stops?: number; /** A Stop is under way. */ stopping?: boolean } | null;
   steer?: boolean;
   running?: boolean;
   /** The last turn was the user's Stop: Resume carries it on, from Send or the queue [D373]. */
@@ -122,10 +128,101 @@ export function liveOps(ops: readonly Op[], row: ComposerRow | undefined, sessio
 }
 /** The action for the row's Steer: held in its place till the thread shows it; one for a worker goes into that worker's
  * turn, not this thread, so it leaves at once. */
-export function steerOp(items: readonly QueuedMessage[], qid: string): Omit<Op, "key"> {
+export function steerOp(items: readonly QueuedMessage[], qid: string, slot?: number): Omit<Op, "key"> {
   const at = items.findIndex((each) => each.id === qid);
+  // One not shown yet (an edited one just put back): in its slot.
+  const n = slot ?? items.length;
+  if (at < 0) return { kind: "steer", qid, ahead: items.slice(0, n).map((each) => each.id), behind: items.slice(n).map((each) => each.id) };
   return items[at]?.to ? { kind: "remove", qid } : { kind: "steer", qid, draft: items[at]?.draft, ...around(items, at) };
 }
+
+/** What a waiting row's push button does: `steer`, into the turn that runs or its worker's; `now`, as the next turn, where
+ * pushing starts one (`now`), paused or not; never for another session's, which only joins a turn that runs. None for a
+ * `!` command, one Rust may not hold, one the session has, or a worker's that ended or is paused; none either while a `!` command
+ * runs, whose report goes to the agent first, or a turn runs that the agent can't steer: the button is never one that
+ * can only fail. */
+export const pushOf = (item: QueuedMessage, steer: boolean, now: boolean, lost: boolean): "steer" | "now" | null =>
+  item.shell || lost || item.to?.ended || item.to?.paused || item.state === "delivered" ? null : steer || item.to ? "steer" : now && !item.peer ? "now" : null;
+
+/** The push buttons' state from the turn's: `steer`, the agent takes it into a turn Rust runs; `now`, pushing starts a
+ * turn, there being none in Rust's log or only a block workers hold open [D521]. Neither beside a running `!` command
+ * when it would start a turn. */
+export const pushes = (row: { running?: boolean; holding?: boolean } | undefined, running: boolean, canSteer: boolean, commands: boolean) => {
+  const starts = row?.running !== true;
+  return { steer: canSteer && running && !(commands && starts), now: !commands && (!running || (starts && row?.holding === true)) };
+};
+
+const lines = new Map<string, Promise<unknown>>();
+/** Past this a command still unanswered lets the next go: a request lost on a connection still open never holds the
+ * line for ever. Above Rust's longest, a push answered within 28 s. */
+const LINE_WAIT_MS = 45_000;
+/** One session's queue commands (`line`: its id, or its steers'), one at a time as they were made: the daemon runs each
+ * request on a thread of its own, so two sent together could land either way round. Each one's wait starts as it's
+ * sent, so those behind one unanswered still go one by one. */
+export function inOrder<T>(line: string, call: () => Promise<T>): Promise<T> {
+  const before = lines.get(line) ?? Promise.resolve();
+  const next = before.then(call, call);
+  lines.set(line, Promise.race([next.catch(() => {}), before.then(() => new Promise((resolve) => setTimeout(resolve, LINE_WAIT_MS)))]));
+  return next;
+}
+
+/** The message Rust holds as edited, any device's. */
+export type Kept = NonNullable<NonNullable<ComposerRow["queue"]>["editing"]>;
+/** An Edit asked for, by session, till its words are shown: one at a time, though the composer closes and reopens
+ * meanwhile. `at`: Rust's claim, answered. */
+const asked = new Map<string, { qid: string; at?: number }>();
+/** The composer showing each session now: its row, and how it fills its field with what Rust holds as edited. */
+const shown = new Map<string, { row: ComposerRow | undefined; show: (kept: Kept) => void }>();
+export const editAsked = (id: string) => asked.has(id);
+/** The row the composer showing session `id` drew last. */
+export const rowShown = (id: string) => shown.get(id)?.row;
+/** The pauses (Stops) each session's rows have shown so far: an older Mac's row counts none itself. */
+const pauses = new Map<string, number>();
+export const pausesSeen = (id: string) => pauses.get(id) ?? 0;
+export const askEdit = (id: string, qid: string) => void asked.set(id, { qid });
+/** Rust's answer to the Edit: refused, it's over; claimed, the field fills once the row has caught up with the claim,
+ * and only from what Rust holds then: one put back, sent or saved again from another client meanwhile never comes back
+ * as it was, to be sent a second time or over the newer words. */
+export function editAnswered(id: string, reply: Record<string, any>) {
+  const claim = asked.get(id);
+  if (!claim) return;
+  if (!reply.ok) return void asked.delete(id);
+  claim.at = reply.at ?? 0;
+  settle(id);
+}
+/** Called by the composer showing session `id` as it draws; `null` once it closes. */
+export function showing(id: string, now: { row: ComposerRow | undefined; show: (kept: Kept) => void } | null) {
+  if (!now) return void shown.delete(id);
+  // A Stop while paused already shows only as `stopping`.
+  const [was, queue] = [shown.get(id)?.row?.queue, now.row?.queue];
+  if ((queue?.paused && !was?.paused) || (queue?.stopping && !was?.stopping)) pauses.set(id, pausesSeen(id) + 1);
+  shown.set(id, now);
+  settle(id);
+}
+function settle(id: string) {
+  const [claim, now] = [asked.get(id), shown.get(id)];
+  if (claim?.at === undefined || !now || (now.row?.touched ?? 0) < claim.at) return;
+  asked.delete(id);
+  const kept = now.row?.queue?.editing;
+  if (kept?.id === claim.qid) now.show(kept);
+}
+
+/** A queue command on a message no longer queued: it went, or was deleted, meanwhile. A Mac on 0.1.3 says so only in
+ * words. */
+export const goneReply = (reply: Record<string, any>) => reply.gone === true || /^no queued message /.test(String(reply.error ?? ""));
+
+/** A queue action's refusal as its card says it: nothing for a message that went or was deleted meanwhile (`gone`), or
+ * a Stop that came first; a session between states (a switch, a restart, a turn not begun) in words, never its code. */
+export const queueFailure = (reply: Record<string, any>): string | null =>
+  goneReply(reply) || reply.error === "paused" ? null : ["not_running", "busy", "changed", "busy: a turn is running", "no_child"].includes(reply.error) ? QUEUE_WORDS.notReady : failure(reply);
+
+/** A move's command: its slot, and on the desktop the row it lands before, which holds its place though the turn's
+ * end took the queue's first meanwhile. */
+export const moveArgs = (items: readonly QueuedMessage[], live: readonly Op[], qid: string, to: number, named: boolean): string[] => {
+  const held = (each: QueuedMessage) => live.some((op) => op.kind === "steer" && op.qid === each.id);
+  const before = items.filter((each) => each.id !== qid).slice(to).find((each) => !held(each));
+  return ["move", qid, String(moveSlot(items, live, qid, to)), ...(named && before ? [before.id] : [])];
+};
 
 /** A move's slot in Rust's queue, from its place among the card's rows: a row held for the thread has left Rust's
  * queue, so it isn't counted, and a row moved past it keeps its place among the rest. */
@@ -193,4 +290,4 @@ export function queueShown(row: ComposerRow | undefined, rows: readonly Row[], d
 }
 
 /** A queued message's parts as the field takes it back to edit: a command with its `!`, a message's words escaped. */
-export const editedParts = (item: RustQueued | undefined, text: string): Draft["parts"] => (item?.shell ? asShell([text]) : (item?.parts?.parts ?? asWords([text])));
+export const editedParts = (item: { shell?: string; parts?: Draft } | null | undefined, text: string): Draft["parts"] => (item?.shell ? asShell([text]) : (item?.parts?.parts ?? asWords([text])));

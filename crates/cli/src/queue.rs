@@ -4,8 +4,8 @@
 //! own id as its command id, so the log proves whether it went and nothing is sent twice [D54].
 
 use crate::{arg, control, flag, index, owner};
+use brigadier_core as core;
 use brigadier_core::fold::{self, Owner};
-use brigadier_core::{self as core, check_id};
 use brigadier_frames::{procs, take_lock};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -15,10 +15,12 @@ use std::io;
 use std::path::Path;
 use std::thread;
 
+mod add;
 mod cut;
 mod drain;
 mod judge;
 mod peer;
+mod push;
 mod stop;
 mod to;
 pub mod wake;
@@ -27,6 +29,7 @@ pub use cut::{goes_on, off as cut_off, recover};
 pub use drain::{drain, takes, will_go};
 pub(crate) use peer::own;
 pub use peer::{UNSURE, add_peer, pending, send_back, waits_for};
+use push::{gone, passing};
 pub use stop::stop;
 pub use to::held as give_held;
 
@@ -36,6 +39,9 @@ struct Queue {
     /// A Stop is under way: whatever is added meanwhile waits for Resume.
     #[serde(default)]
     stopping: bool,
+    /// Stops so far: a push being retried ends at one, though a Resume came after it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    stops: u64,
     items: Vec<Item>,
     /// The user's `!` commands running now that their messages wait for, till one ends or is sent to
     /// the background.
@@ -85,7 +91,7 @@ impl Item {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Default, Clone, PartialEq)]
 struct Editing {
     id: String,
     text: String,
@@ -98,6 +104,21 @@ struct Editing {
     to: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shell: Option<String>,
+    /// The messages ahead of it when it was pulled: it goes back after the last of them still queued, though one before
+    /// it left meanwhile.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    ahead: Vec<String>,
+}
+
+impl Editing {
+    /// Where it goes back.
+    fn place(&self, q: &Queue) -> usize {
+        if self.ahead.is_empty() {
+            return self.slot.min(q.items.len());
+        }
+        let last = q.items.iter().rposition(|i| self.ahead.contains(&i.id));
+        last.map_or(0, |at| at + 1)
+    }
 }
 
 impl Queue {
@@ -128,6 +149,10 @@ fn read(dir: &Path) -> io::Result<Queue> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Queue::default()),
         Err(e) => Err(e),
     }
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// Changes the queue under its lock; a change is written as a new file renamed into place.
@@ -164,7 +189,8 @@ pub fn held_still(dir: &Path) -> io::Result<bool> {
 fn locked<T>(dir: &Path, f: impl FnOnce(&mut Queue) -> io::Result<T>) -> io::Result<T> {
     let (was, mut q) = (read(dir)?, read(dir)?);
     let out = f(&mut q)?;
-    if q.items.is_empty() && !q.stopping {
+    // One being edited still waits for Resume once it's put back.
+    if q.items.is_empty() && q.editing.is_none() && !q.stopping {
         q.paused = false;
     }
     if q != was {
@@ -201,8 +227,8 @@ fn missing(what: &str) -> io::Error {
     io::Error::other(format!("no queued message {what}"))
 }
 
-/// `queue <id> add <text> --qid Q [--at N] [--to W | --shell] | move <qid> <to> | remove <qid> | edit <qid> |
-/// restore | steer <qid> | resume | background <command id>`. Each answers the folder's time after
+/// `queue <id> add <text> --qid Q [--at N] [--to W | --shell] [--edited] | move <qid> <to> [<before qid>] | remove <qid> | edit <qid> |
+/// restore | steer <qid> [--stops N] | resume | background <command id>`. Each answers the folder's time after
 /// its write, which the row reaches once it shows the change [D30].
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let id = arg(args, 1)?;
@@ -211,106 +237,73 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let qid = || arg(args, 3).map(String::from);
     match arg(args, 2)? {
         "add" => {
-            let text = arg(args, 3)?.to_string();
-            let qid = flag(args, "--qid").ok_or_else(|| io::Error::other(crate::USAGE))?;
-            check_id(qid)?;
-            let at = flag(args, "--at").and_then(|n| n.parse().ok());
-            let (parts, from) = (crate::parts(args)?, flag(args, "--from"));
-            let parts = core::message::notes::taken(data, &dir, parts, from)?;
-            // Only another session's message names its sender; anything else is the user's [D2034].
-            let origin = flag(args, "--origin").map(String::from);
-            if origin.as_ref().is_some_and(|o| !o.starts_with("peer:")) {
-                return Err(io::Error::other("--origin takes only peer:<id>"));
+            if let Some(reply) = add::add(data, id, &dir, args)? {
+                return Ok(reply);
             }
-            let to = flag(args, "--to").map(String::from);
-            if let Some(wid) = &to {
-                to::check(data, id, wid)?;
-            }
-            let shell = crate::has(args, "--shell").then(|| "wait".to_string());
-            change(&dir, |q| {
-                // Sending an edited message puts it back: the edit is over.
-                if q.editing.as_ref().is_some_and(|e| e.id == qid) {
-                    q.editing = None;
-                }
-                if shell.is_some() && crate::tabs::terminal::shell::begun(data, id, qid) {
-                    return Ok(());
-                }
-                // A command it's put back as never ran.
-                if shell.is_some() && at.is_none() && at_once(data, id, q)? {
-                    crate::tabs::terminal::shell::start(data, id, qid, &text)?;
-                    q.running.push(qid.into());
-                    return Ok(());
-                }
-                let item = Item {
-                    id: qid.into(),
-                    text,
-                    parts,
-                    at: brigadier_frames::log::now_ms(),
-                    deciding: origin.is_none()
-                        && to.is_none()
-                        && shell.is_none()
-                        && judge::judges(data, id, q, qid, at),
-                    shell,
-                    origin,
-                    to: to.clone(),
-                    ..Item::default()
-                };
-                // The same id again (a retry) replaces it in place.
-                match q.items.iter_mut().find(|i| i.id == qid) {
-                    Some(old) => *old = item,
-                    None => {
-                        let slot = at.unwrap_or(q.items.len()).min(q.items.len());
-                        q.items.insert(slot, item);
-                    }
-                }
-                q.paused |= q.stopping;
-                // A worker between turns takes it at once.
-                match to.as_deref().and_then(|wid| to::first(q, wid)) {
-                    Some(first) => to::give(data, id, q, &first, false).map(drop),
-                    None => Ok(()),
-                }
-            })?;
         }
         "move" => {
             let (qid, to) = (qid()?, arg(args, 4)?);
             let to: usize = to.parse().map_err(|_| io::Error::other(crate::USAGE))?;
-            change(&dir, |q| {
-                let from = q.items.iter().position(|i| i.id == qid);
-                let mut item = q.items.remove(from.ok_or_else(|| missing(&qid))?);
+            // The row it was dropped before, where the client names one: its place holds though the
+            // drain took the queue's first meanwhile, which an index alone would miss by one.
+            let before = args.get(5);
+            let there = change(&dir, |q| {
+                let Some(from) = q.items.iter().position(|i| i.id == qid) else {
+                    return Ok(false);
+                };
+                let mut item = q.items.remove(from);
                 // The user placed it: the judge's answer is dropped.
                 (item.deciding, item.fits, item.waits) = (false, false, None);
-                let to = to.min(q.items.len());
+                let named = before.and_then(|b| q.items.iter().position(|i| i.id == *b));
+                let to = named.unwrap_or(to).min(q.items.len());
                 // What goes after a command is steered nowhere by itself.
                 if item.shell.is_some() {
                     q.items[to..].iter_mut().for_each(|i| i.deciding = false);
                 }
                 q.items.insert(to, item);
-                Ok(())
+                Ok(true)
             })?;
+            if !there {
+                return Ok(gone(&qid));
+            }
         }
         "remove" => {
             let qid = qid()?;
-            change(&dir, |q| {
+            let there = change(&dir, |q| {
                 let item = q.items.iter().find(|i| i.id == qid);
                 // Its report goes, unless it can't.
                 if item.is_some_and(|i| i.shell.as_deref() == Some("ended") && i.error.is_none()) {
                     return Err(io::Error::other("That command already ran"));
                 }
+                let (was, editing) = (
+                    q.items.len(),
+                    q.editing.as_ref().is_some_and(|e| e.id == qid),
+                );
                 q.items.retain(|i| i.id != qid);
-                if q.editing.as_ref().is_some_and(|e| e.id == qid) {
+                if editing {
                     q.editing = None;
                 }
-                Ok(())
+                Ok(editing || q.items.len() != was)
             })?;
+            // Ok, as before: what's asked is done, and a client that doesn't know `gone` shows nothing.
+            if !there {
+                return Ok(json!({"ok": true, "gone": true}));
+            }
         }
+        // Answers the slot it's taken from, which a send of the one before may have moved.
         "edit" => {
             let qid = qid()?;
-            change(&dir, |q| {
+            let slot = change(&dir, |q| {
+                // The turn's end sent it first: nothing is pulled, and what's being edited stays.
+                let held = q.editing.as_ref().is_some_and(|e| e.id == qid);
+                if !held && !q.items.iter().any(|i| i.id == qid) {
+                    return Ok(None);
+                }
                 restore(q);
                 let ended = |i: &Item| i.shell.as_deref() == Some("ended");
-                let slot = q.items.iter().position(|i| i.id == qid && !ended(i));
-                let item = q.items.remove(slot.ok_or_else(|| missing(&qid))?);
-                let slot = slot.unwrap_or(0);
+                let slot = (q.items.iter().position(|i| i.id == qid && !ended(i)))
+                    .ok_or_else(|| missing(&qid))?;
+                let item = q.items.remove(slot);
                 q.editing = Some(Editing {
                     id: item.id,
                     text: item.text,
@@ -319,9 +312,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     origin: item.origin,
                     to: item.to,
                     shell: item.shell,
+                    ahead: q.items[..slot].iter().map(|i| i.id.clone()).collect(),
                 });
-                Ok(())
+                Ok(Some(slot))
             })?;
+            let reply = slot.map(|n| json!({"ok": true, "at": index::touched(&dir), "slot": n}));
+            return Ok(reply.unwrap_or_else(|| gone(&qid)));
         }
         "restore" => change(&dir, |q| {
             restore(q);
@@ -329,37 +325,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         })?,
         // Into the running turn under its queued id: gone from the queue once the log has it.
         "steer" => {
-            let qid = qid()?;
-            let (reply, went) = change(&dir, |q| {
-                let item = q
-                    .items
-                    .iter()
-                    .find(|i| i.id == qid && i.shell.is_none())
-                    .ok_or_else(|| missing(&qid))?;
-                if item.to.is_some() {
-                    let n = q.items.len();
-                    return Ok(match to::give(data, id, q, &qid, true)? {
-                        Some(reply) => (reply, q.items.len() < n),
-                        None => (Value::Null, true),
-                    });
-                }
-                let origin = item.origin.as_deref().unwrap_or("user");
-                let reply = control::steer_as(
-                    data,
-                    id,
-                    &item.text.clone(),
-                    &item.parts.clone(),
-                    Some(&qid),
-                    origin,
-                    true,
-                )?;
-                let went = went(&dir, &reply, &qid);
-                if went {
-                    q.items.retain(|i| i.id != qid);
-                }
-                Ok((reply, went))
-            })?;
-            if !went {
+            if let Some(reply) = push::steer(data, id, &dir, &qid()?, args)? {
                 return Ok(reply);
             }
         }
@@ -469,7 +435,7 @@ fn go_on(q: &mut Queue) {
 /// The message being edited goes back to its place, unchanged.
 fn restore(q: &mut Queue) {
     if let Some(e) = q.editing.take() {
-        let slot = e.slot.min(q.items.len());
+        let slot = e.place(q);
         let at = brigadier_frames::log::now_ms();
         let item = Item {
             id: e.id,
@@ -492,4 +458,35 @@ fn went(dir: &Path, reply: &Value, cid: &str) -> bool {
         reply["result"].as_str(),
         Some("delivered" | "logged" | "sent")
     ) || core::fold(dir, true).is_ok_and(|f| f.fold.cids.contains_key(cid))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn queue(ids: &[&str]) -> Queue {
+        let item = |id: &&str| Item {
+            id: id.to_string(),
+            ..Item::default()
+        };
+        Queue {
+            items: ids.iter().map(item).collect(),
+            ..Queue::default()
+        }
+    }
+
+    #[test]
+    fn an_edit_goes_back_after_what_was_ahead_of_it() {
+        let edit = |slot, ahead: &[&str]| Editing {
+            slot,
+            ahead: ahead.iter().map(|a| a.to_string()).collect(),
+            ..Editing::default()
+        };
+        // [A,B,C], B pulled: A left meanwhile, D came after.
+        assert_eq!(edit(1, &["A"]).place(&queue(&["C", "D"])), 0);
+        assert_eq!(edit(1, &["A"]).place(&queue(&["A", "C", "D"])), 1);
+        // The first one, or a file from before `ahead`: its slot.
+        assert_eq!(edit(0, &[]).place(&queue(&["C"])), 0);
+        assert_eq!(edit(5, &[]).place(&queue(&["C"])), 1);
+    }
 }

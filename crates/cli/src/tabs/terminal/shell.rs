@@ -7,7 +7,7 @@
 //!
 //! `shell <session> stop <command id>`, `output <command id>` (its plain tail and whether it runs),
 //! and `shell settle` at the daemon's start: a command whose end was never noted gets it, or a
-//! waiter again.
+//! waiter again; `shell wait <session> <command id>`, the waiter of one the CLI started.
 
 use super::{lock_sweep, tail};
 use crate::{arg, owner};
@@ -31,6 +31,13 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         settle(data);
         return Ok(json!({"ok": true}));
     }
+    // A command the CLI started, waited for here past its process; `why` it failed to start.
+    if arg(args, 1)? == "wait" {
+        let (sid, cmd) = (arg(args, 2)?, arg(args, 3)?);
+        core::check_id(cmd)?;
+        wait(data, sid, cmd, args.get(4).cloned());
+        return Ok(json!({"ok": true}));
+    }
     let (sid, op, cmd) = (arg(args, 1)?, arg(args, 2)?, arg(args, 3)?);
     core::check_id(cmd)?;
     let id = format!("{TERM}{cmd}");
@@ -45,14 +52,17 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "output" => {
             let dir = core::session_dir(data, &id);
             let text = plain(&tail(&dir, LIVE));
-            Ok(json!({"ok": true, "output": text, "running": ended(&dir).is_none()}))
+            // One that never started has no end of its own: its mark says it's over.
+            let marked =
+                fs::read_to_string(mark_of(data, sid, cmd)).is_ok_and(|m| m.starts_with('!'));
+            Ok(json!({"ok": true, "output": text, "running": marked && ended(&dir).is_none()}))
         }
         _ => Err(io::Error::other(format!("unknown shell command {op}"))),
     }
 }
 
 /// Its file in the session's `commands/`: `!` and its line while it runs, its end's note (JSON) till
-/// that is logged, then `ended`.
+/// that is logged, then `ended` and its line on the next.
 fn mark_of(data: &Path, sid: &str, cmd: &str) -> PathBuf {
     core::session_dir(data, sid).join("commands").join(cmd)
 }
@@ -60,6 +70,21 @@ fn mark_of(data: &Path, sid: &str, cmd: &str) -> PathBuf {
 /// Whether `cmd` was started: an add of it again changes nothing.
 pub(crate) fn begun(data: &Path, sid: &str, cmd: &str) -> bool {
     mark_of(data, sid, cmd).exists()
+}
+
+/// The line `cmd` ran, once begun.
+/// shortcut: a mark ended before marks kept their line has none, so a retry across that upgrade is
+/// answered gone and may run again; fine once those commands are past.
+pub(crate) fn ran(data: &Path, sid: &str, cmd: &str) -> Option<String> {
+    let mark = fs::read_to_string(mark_of(data, sid, cmd)).ok()?;
+    let line = mark
+        .strip_prefix('!')
+        .or_else(|| mark.strip_prefix("ended\n"));
+    line.map(String::from).or_else(|| {
+        serde_json::from_str::<Value>(&mark).ok()?["line"]
+            .as_str()
+            .map(String::from)
+    })
 }
 
 /// Runs queued command `cmd`, once: safe to ask again. Its own failure to start is its end; an
@@ -85,6 +110,16 @@ pub(crate) fn start(data: &Path, sid: &str, cmd: &str, line: &str) -> io::Result
         Ok(reply) => Some(reply["error"].as_str().unwrap_or("it didn't start").into()),
         Err(e) => Some(e.to_string()),
     };
+    // The CLI is gone once it answers: its wait goes on in a process of its own.
+    if crate::ALONE.load(std::sync::atomic::Ordering::Relaxed) {
+        let mut waiter = std::process::Command::new(std::env::current_exe()?);
+        waiter.args(["shell", "wait", sid, cmd]).args(&failed);
+        let null = std::process::Stdio::null;
+        waiter.stdin(null()).stdout(null()).stderr(null());
+        if brigadier_frames::spawn::detached(&mut waiter).is_ok() {
+            return Ok(());
+        }
+    }
     let (data, sid, cmd) = (data.to_path_buf(), sid.to_string(), cmd.to_string());
     thread::spawn(move || wait(&data, &sid, &cmd, failed));
     Ok(())
@@ -229,6 +264,15 @@ pub(super) fn over(data: &Path, sid: &str, cmd: &str, failed: Option<&str>) -> i
 /// Notes its end in the session's log, then queues it for the agent, each once; its host goes, its
 /// log stays. Safe to ask again.
 fn end(data: &Path, sid: &str, cmd: &str, failed: Option<&str>) -> io::Result<()> {
+    // One waiter at a time (the CLI's and the daemon's, started meanwhile): the next finds it ended.
+    let dir = core::session_dir(data, &format!("{TERM}{cmd}"));
+    fs::create_dir_all(&dir)?;
+    let one = (fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true))
+    .open(dir.join("end.lock"))?;
+    one.lock()?;
     let kept = {
         let _sweep = lock_sweep(data)?;
         over(data, sid, cmd, failed)?
@@ -237,7 +281,13 @@ fn end(data: &Path, sid: &str, cmd: &str, failed: Option<&str>) -> io::Result<()
         owner::ensure(data, &core::load(data, sid)?)?;
         owner::call(data, sid, json!({"op": "note", "data": kept["note"]}))?;
         crate::queue::ended(data, sid, cmd, &kept)?;
-        fs::write(mark_of(data, sid, cmd), "ended")?;
+        let line = kept["line"].as_str().unwrap_or_default();
+        // Under the queue's lock, so an add asking what ran never reads it half written; in place, as
+        // its birth orders the commands.
+        // shortcut: a crash mid-write leaves it empty, so a lost reply's retry is answered gone and may
+        // run again; write it whole once the list orders by something else.
+        let _queue = crate::queue::hold(&core::session_dir(data, sid))?.0;
+        fs::write(mark_of(data, sid, cmd), format!("ended\n{line}"))?;
     }
     let _ = owner::release(data, &format!("{TERM}{cmd}"));
     Ok(())
@@ -249,7 +299,8 @@ fn settle(data: &Path) {
         let dir = core::session_dir(data, &sid).join("commands");
         for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
             let cmd = entry.file_name().to_string_lossy().to_string();
-            if fs::read_to_string(entry.path()).is_ok_and(|m| m == "ended")
+            if fs::read_to_string(entry.path())
+                .is_ok_and(|m| m == "ended" || m.starts_with("ended\n"))
                 || core::check_id(&cmd).is_err()
             {
                 continue;

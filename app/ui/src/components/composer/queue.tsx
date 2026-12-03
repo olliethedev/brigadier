@@ -15,7 +15,7 @@ import { FromPeer } from "../../peers/message";
 import { ToWorker } from "../../workers/to-chip";
 import { RailItem } from "./rail";
 
-import { preview, type QueuedMessage } from "../../../../shared/session/queued";
+import { preview, pushOf, type QueuedMessage } from "../../../../shared/session/queued";
 import { attached, QUEUE_WORDS } from "../../../../shared/session/composer";
 export type { QueuedMessage };
 
@@ -38,6 +38,7 @@ export function QueueCard({
   paused = false,
   resuming = false,
   steer = false,
+  now = false,
   canEdit,
   error,
   onResume,
@@ -54,6 +55,8 @@ export function QueueCard({
   resuming?: boolean;
   /** The agent can steer a running turn (offers Steer). */
   steer?: boolean;
+  /** Pushing starts a turn and no `!` command runs: a waiting row offers Send now, paused or not (`pushes`). */
+  now?: boolean;
   /** Edit message pulls a message back into the field, so only into an empty one. */
   canEdit: boolean;
   /** An action that failed. */
@@ -64,8 +67,8 @@ export function QueueCard({
   onEdit: (id: string) => void;
   /** A message for a worker that ended goes to the session instead [D96]. */
   onToSession: (id: string) => void;
-  /** Moves it to `to` in the new order; settles when Rust has it. */
-  onMove: (id: string, to: number) => Promise<unknown> | void;
+  /** Moves it to `to` among the rows as shown (`shown`, a move before maybe still on its way); settles when Rust has it. */
+  onMove: (id: string, to: number, shown: readonly QueuedMessage[]) => Promise<unknown> | void;
   /** A message not added goes again under its id. */
   onAddAgain?: (id: string) => void;
 }) {
@@ -75,7 +78,7 @@ export function QueueCard({
   const shown = held ? items.toSorted((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity)) : items;
   const move = (id: string, to: number) => {
     setHeld((now) => ({ order: moved(shown, id, to).map((each) => each.id), moving: (now?.moving ?? 0) + 1 }));
-    void Promise.resolve(onMove(id, to))
+    void Promise.resolve(onMove(id, to, shown))
       .catch(() => {}) // the failure comes back as `error`
       .finally(() => setHeld((now) => (now && now.moving > 1 ? { ...now, moving: now.moving - 1 } : null)));
   };
@@ -110,6 +113,7 @@ export function QueueCard({
               draggable={items.length > 1 && !["local", "uncertain", "unadded"].includes(item.state)}
               last={shown.length - 1}
               steer={steer}
+              now={now}
               canEdit={canEdit}
               onSteer={onSteer}
               onRemove={onRemove}
@@ -153,6 +157,7 @@ function QueueRow({
   draggable,
   last,
   steer,
+  now,
   canEdit,
   onSteer,
   onRemove,
@@ -167,6 +172,7 @@ function QueueRow({
   /** The last index, for ↑/↓. */
   last: number;
   steer: boolean;
+  now: boolean;
   canEdit: boolean;
   onSteer: (id: string) => void;
   onRemove: (id: string) => void;
@@ -179,6 +185,7 @@ function QueueRow({
   const unadded = item.state === "unadded";
   const lost = unadded || item.state === "uncertain";
   const deciding = item.state === "deciding";
+  const push = pushOf(item, steer, now, lost);
   const { ref, handleRef, isDragging, isDropping } = useSortable({ id: item.id, index, disabled: !draggable });
   // Grabbed, the grip stays up until the drop or Esc has settled, wherever the pointer goes (D127).
   const grabbed = isDragging || isDropping;
@@ -250,9 +257,9 @@ function QueueRow({
         </Button>
       )}
       {/* A judged one waits while workers hold the session too, no turn running: Rust's steer then starts one [D521]. */}
-      {(steer || item.to || item.waits) && !item.to?.ended && !item.shell && !lost && (
+      {push && (
         <TooltipIconButton
-          tooltip="Submit without interrupting the model"
+          tooltip={push === "steer" ? QUEUE_WORDS.steerTip : QUEUE_WORDS.sendNowTip}
           side="top"
           size="xs"
           className="text-muted-foreground"
@@ -260,7 +267,7 @@ function QueueRow({
           onClick={() => onSteer(item.id)}
         >
           <ArrowCurvedRight />
-          Steer
+          {push === "steer" ? QUEUE_WORDS.steer : QUEUE_WORDS.sendNow}
         </TooltipIconButton>
       )}
       <TooltipIconButton tooltip={item.shell ? QUEUE_WORDS.deleteCommand : QUEUE_WORDS.deleteMessage} side="top" className="text-muted-foreground" disabled={local || (item.state === "delivered" && !item.refused)} onClick={() => onRemove(item.id)}>

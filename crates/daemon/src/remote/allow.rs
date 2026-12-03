@@ -314,9 +314,15 @@ fn run(
                     slot = true;
                 }
                 ("remove" | "edit" | "steer", 4) => plain(a(3)?)?,
-                ("move", 5) => {
+                // The stops its row showed: one since ends it.
+                ("steer", 6) if a(4)? == "--stops" => {
+                    plain(a(3)?)?;
+                    number(a(5)?)?;
+                }
+                ("move", 5 | 6) => {
                     plain(a(3)?)?;
                     number(a(4)?)?;
+                    rest(5).iter().try_for_each(|b| plain(b))?;
                 }
                 ("restore" | "resume", 3) => {}
                 ("background", 4) => {

@@ -67,8 +67,11 @@ fn main() {
     }
     let args = typed(args);
     let out = match agent_call(&data, &args) {
-        None => brigadier::run(&data, &args)
-            .unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()})),
+        None => {
+            brigadier::ALONE.store(true, std::sync::atomic::Ordering::Relaxed);
+            brigadier::run(&data, &args)
+                .unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()}))
+        }
         Some(mut reply) => {
             reply.as_object_mut().map(|o| o.remove("re"));
             match reply["text"].as_str() {
