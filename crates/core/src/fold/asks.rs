@@ -57,6 +57,16 @@ impl Fold {
         };
         child.exited = true;
         (self.agents, self.pending) = Default::default();
+        // The strip's rows still in its inbox never ran: they wait in the strip again, never a
+        // turn of their own here [D65 Q19, D75 T2].
+        for t in self.waiting.extract_if(.., |t| t.inbox) {
+            let cid = t.cid.unwrap_or_default();
+            if self.acking.remove(&cid).is_some() {
+                let gone =
+                    serde_json::json!({"id": cid, "error": "Its agent ended before it read it."});
+                self.replies.insert(cid, gone);
+            }
+        }
         let per_turn = adapters::get(&child.backend).is_some_and(|a| a.per_turn());
         let clean = item["code"].as_i64() == Some(0);
         let delivered = self.turn.as_ref().is_some_and(|t| t.delivered.is_some());

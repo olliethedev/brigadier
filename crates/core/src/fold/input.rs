@@ -235,6 +235,7 @@ impl Fold {
                 || item["switch"]["quiet"] == true,
             direct,
             took: item["took"] == true,
+            inbox: item["delivery"] == "queue",
             ..Default::default()
         };
         match mid {

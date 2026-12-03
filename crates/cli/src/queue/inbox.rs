@@ -29,7 +29,7 @@ pub(super) fn cancel(data: &Path, id: &str, q: &mut Queue, qid: &str) -> io::Res
     let gone = reply["error"] == "not_running";
     match reply["result"].as_str() {
         Some("delivered") => {}
-        Some("refused") if reply["error"] == "agent" => {
+        Some("refused") if reply["why"] == adapters::ALREADY_SENT => {
             q.items.retain(|i| i.id != qid);
             return Ok(Some(false));
         }
@@ -51,7 +51,7 @@ pub(super) fn steer(data: &Path, id: &str, q: &Queue, qid: &str) -> io::Result<O
         Some("delivered") => {
             json!({"ok": true, "at": index::touched(&core::session_dir(data, id))})
         }
-        Some("refused") if reply["error"] == "agent" => gone(qid),
+        Some("refused") if reply["why"] == adapters::ALREADY_SENT => gone(qid),
         _ => json!({"ok": false, "error": "busy", "message": cant(&reply)}),
     }))
 }

@@ -114,6 +114,9 @@ pub struct Turn {
     /// start came in it: its end has dealt with it [D48].
     #[serde(default)]
     pub took: bool,
+    /// The strip's row, waiting in its agent's own inbox till its receipt [D65 Q19].
+    #[serde(default)]
+    pub inbox: bool,
     /// Opened only for an ask a subagent made while its parent's ended turn was held for it: it
     /// lasts while that ask waits, and leaves no end of its own [D118, D131].
     #[serde(default)]

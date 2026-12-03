@@ -301,7 +301,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             let qid = qid()?;
             let slot = change(&dir, |q| {
                 step::mine(q, &qid)?;
-                if inbox::cancel(data, id, q, &qid)? == Some(false) {
+                let native = inbox::cancel(data, id, q, &qid)?;
+                if native == Some(false) {
                     return Ok(None);
                 }
                 // The turn's end sent it first: nothing is pulled, and what's being edited stays.
@@ -314,6 +315,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 let slot = (q.items.iter().position(|i| i.id == qid && !ended(i)))
                     .ok_or_else(|| missing(&qid))?;
                 let item = q.items.remove(slot);
+                // Sent again, it goes in after what still waits in its agent's inbox.
+                let after = q.items.iter().rposition(|i| i.inbox).map(|n| n + 1);
+                let slot = slot.max(after.filter(|_| native == Some(true)).unwrap_or(0));
                 q.editing = Some(Editing {
                     id: item.id,
                     text: item.text,

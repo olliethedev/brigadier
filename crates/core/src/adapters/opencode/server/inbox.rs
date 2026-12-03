@@ -113,18 +113,22 @@ pub(super) fn change(server: &Server, state: &Shared, c: &Value) {
         waiting(server, &session).is_some_and(|w| w.iter().any(|item| item["id"] == i.as_str()))
     };
     let error = match inbox.filter(held) {
-        None => Some("Already sent.".to_string()),
+        None => Some(crate::adapters::ALREADY_SENT.to_string()),
         Some(i) => {
             let path = format!("/api/session/{session}/inbox/{i}");
             let done = match steer {
                 true => server.request("PATCH", &path, &json!({"delivery": "steer"})),
                 false => server.request("DELETE", &path, &Value::Null),
             };
+            let ok = done.as_ref().is_ok_and(|(code, _)| *code < 300);
             if steer {
                 state.lock().unwrap().queued.remove(&i);
+            } else if ok {
+                // Settled here, not by its `cancelled` event, which a stream down would miss.
+                receipt(&mut state.lock().unwrap(), &i, true);
             }
             match done {
-                Ok((code, _)) if code < 300 => None,
+                Ok(_) if ok => None,
                 Ok((code, body)) => Some(format!("OpenCode said {code}: {body}")),
                 Err(e) => Some(e.to_string()),
             }
@@ -142,7 +146,12 @@ pub(super) fn withdraw(server: &Server, state: &Shared) {
     };
     for i in queued {
         let path = format!("/api/session/{session}/inbox/{i}");
-        let _ = server.request("DELETE", &path, &Value::Null);
+        if server
+            .request("DELETE", &path, &Value::Null)
+            .is_ok_and(|(code, _)| code < 300)
+        {
+            receipt(&mut state.lock().unwrap(), &i, true);
+        }
     }
 }
 

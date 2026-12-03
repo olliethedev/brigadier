@@ -10,6 +10,10 @@ const REPLY: &str =
 /// The states a session takes its next queued message in: between turns, however the last ended
 /// but at a limit, a sign-in or a cut-off run, which need the user (D237); but for a cut-off
 /// worker, which its parent's message carries on (`cut`).
+/// Sessions handing rows into their agent's inbox now.
+static HANDING: std::sync::Mutex<std::collections::BTreeSet<String>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
 pub(super) const DRAINS: [&str; 4] = ["idle", "idle_jobs", "stopped", "failed"];
 
 /// The daemon's pass: each session between turns whose queue waits and isn't paused sends its
@@ -36,12 +40,15 @@ pub fn drain(data: &Path, rows: &BTreeMap<String, Value>) {
             && !q.paused
             && !q.stopping
             && q.items.iter().any(waits)
+            && HANDING.lock().unwrap().insert(id.clone())
         {
-            let dir = core::session_dir(data, id);
+            // One hand-over at a time each, so its inbox takes them in the strip's order.
+            let (dir, id) = (core::session_dir(data, id), id.clone());
             thread::spawn(move || {
                 if let Err(e) = step::hand(&dir, "queue") {
                     eprintln!("brigadierd: queue: {e}");
                 }
+                HANDING.lock().unwrap().remove(&id);
             });
         }
         let held = (row["holding"] == true).then(|| row["dealt"].as_u64().unwrap_or(0));

@@ -112,6 +112,9 @@ pub fn setup(spec: &Spec) -> Value {
     crate::agent::with_jobs(spec, setup)
 }
 
+/// An inbox agent's answer to a change of a row it took in first: that row is sent [D65 Q19].
+pub const ALREADY_SENT: &str = "Already sent.";
+
 pub trait Adapter: Sync {
     fn name(&self) -> &'static str;
     /// The name people know it by.
