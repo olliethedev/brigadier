@@ -13,7 +13,7 @@ use std::{fs, io, path::Path, sync::Mutex, thread};
 mod link;
 pub(crate) mod reset;
 mod start;
-pub(crate) use start::{check_as, fell_back, login_ok, picked, starting, tell, told};
+pub(crate) use start::{check_as, fell_back, login_ok, picked, starting, tell, told, writing};
 
 pub(crate) static STORE: Mutex<()> = Mutex::new(());
 
@@ -107,6 +107,8 @@ pub(crate) fn check(a: &dyn Adapter, data: &Path, id: &str, cwd: &str) -> Value 
         return json!({"installed": false});
     };
     if let Some(unavailable) = link::unavailable(data, id) {
+        // Kept unusable, so worker placement doesn't pick it from an older check.
+        usage::checked(data, a.name(), id, &adapters::Check::default());
         return unavailable;
     }
     let spec = on_account(a, data, id, cwd);

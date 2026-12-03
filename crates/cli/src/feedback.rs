@@ -167,13 +167,19 @@ fn written(data: &Path, prompt: &str) -> Result<String, String> {
         .filter_map(|g| adapters::get(g["provider"].as_str()?));
     let mut why = "no agent can write it now".to_string();
     for a in ready {
-        let spec = accounts::starting(
+        let spec = match accounts::writing(
             data,
             Spec {
                 backend: a.name().into(),
                 ..base.clone()
             },
-        );
+        ) {
+            Ok(spec) => spec,
+            Err(e) => {
+                why = e;
+                continue;
+            }
+        };
         let mut f = Fold::default();
         f.accounts
             .extend(spec.starts_on.clone().map(|id| (a.name().to_string(), id)));

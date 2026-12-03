@@ -13,6 +13,13 @@ pub(crate) fn starting(data: &Path, spec: Spec) -> Spec {
     picked(data, spec).0
 }
 
+/// `starting` for a commit or feedback writer, which has no thread to tell: Err where a chat on
+/// its Use pick wouldn't start, such as a linked profile that's unavailable.
+pub(crate) fn writing(data: &Path, spec: Spec) -> Result<Spec, String> {
+    let (spec, c) = picked(data, spec);
+    fell_back(data, &spec, c.as_ref(), "writer").map(|_| spec)
+}
+
 /// The same, with what the check of its Use pick said, where one ran.
 pub(crate) fn picked(data: &Path, spec: Spec) -> (Spec, Option<Value>) {
     let v = load(data);
