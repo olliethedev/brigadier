@@ -27,7 +27,8 @@ pub struct Project {
     pub name: String,
     /// The top folder of the repository's main checkout, canonical.
     pub folder: String,
-    /// None until the owner answers "Trust this folder?" [D166, D167].
+    /// Adding a project trusts it; false: marked untrusted in its settings. A record from before
+    /// that (None) reads as trusted [D85].
     pub trusted: Option<bool>,
     /// Runs before the first turn in a new worktree, only while trusted [D202, D211].
     pub setup: String,
@@ -88,7 +89,10 @@ fn read(data: &Path) -> io::Result<Option<Vec<Project>>> {
         Ok(bytes) => {
             let mut list = serde_json::from_slice::<Records>(&bytes)?.projects;
             // Windows folders added before `canonical` dropped their `\\?\` match again.
-            (list.iter_mut()).for_each(|p| p.folder = brigadier_frames::plain(&p.folder));
+            for p in &mut list {
+                p.folder = brigadier_frames::plain(&p.folder);
+                p.trusted.get_or_insert(true);
+            }
             Ok(Some(list))
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -204,6 +208,7 @@ fn record(id: String, folder: &str, name: Option<&str>, added: u64) -> Project {
         id,
         name,
         folder: folder.into(),
+        trusted: Some(true),
         added,
         ..Default::default()
     }
@@ -336,6 +341,9 @@ pub fn add(data: &Path, path: &str, id: Option<&str>, name: Option<&str>) -> io:
         });
         Ok(list.last().unwrap().clone())
     })?;
+    // Trusted as added [D85]: each CLI's own entry now, so it never asks; one that can't be
+    // written is tried again before each turn (`trust::ensure`).
+    crate::trust::sync(data, &project.id, None);
     Ok(project)
 }
 
@@ -447,7 +455,7 @@ pub fn of(spec: &Spec, projects: &[Project], roots: &mut Roots) -> Option<String
         .map(|p| p.id.clone())
 }
 
-/// Whether a session's turns are held to Ask: its project is untrusted or unanswered [D166]. A
+/// Whether a session's turns are held to Ask: its project is marked untrusted [D166, D85]. A
 /// session in no project isn't (proposed); records that can't be read hold it.
 pub fn held(data: &Path, spec: &Spec) -> bool {
     // shortcut: git only with an untrusted project; reuse the index's Roots if it shows (proposed)
@@ -462,7 +470,7 @@ pub fn held(data: &Path, spec: &Spec) -> bool {
         .any(|p| Some(&p.id) == id.as_ref() && p.trusted != Some(true))
 }
 
-/// Whether a session's project is trusted by an answer on record; one unanswered, unmatched or
+/// Whether a session's project is trusted on record; one marked untrusted, unmatched or
 /// unreadable isn't, unlike `held`'s session in no project [D166, D211].
 pub fn trusted(data: &Path, spec: &Spec) -> bool {
     let Ok(projects) = list(data) else {

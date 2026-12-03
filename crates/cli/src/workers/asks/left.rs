@@ -122,6 +122,8 @@ fn unbuild(data: &Path, wid: &str, items: &Value) {
     std::thread::spawn(move || {
         match unbuilt(&data, &wid) {
             Ok(false) => {}
+            // A build can still append to the set-aside folder: the existing retry must finish it.
+            Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => {}
             done => {
                 if let Err(e) = done {
                     eprintln!("brigadierd: worker {wid}'s build output: {e}");
@@ -150,7 +152,7 @@ fn parent_idle(data: &Path, wid: &str) -> bool {
         return true;
     };
     let f = core::fold(&core::session_dir(data, &p), true);
-    !f.is_ok_and(|r| !r.fold.turns.is_empty()) || owner::state(data, &p) == core::fold::Owner::Dead
+    !f.is_ok_and(|r| !r.fold.turn.is_none()) || owner::state(data, &p) == core::fold::Owner::Dead
 }
 
 /// Whether nothing is left to take: it's gone, or the worker has none. Free up space's too.
@@ -165,7 +167,7 @@ pub fn unbuilt(data: &Path, wid: &str) -> io::Result<bool> {
     let f = core::fold(&spec.dir, true)?.fold;
     let live = core::fold::live(&f, owner::state(data, wid), &spec.dir, &procs::all());
     let frozen = live.owner == core::fold::Owner::Frozen;
-    if (live.jobs, live.left.len(), f.turns.len()) != (0, 0, 0) || frozen || busy(data, wid) {
+    if (live.jobs, live.left.len(), f.turns().count()) != (0, 0, 0) || frozen || busy(data, wid) {
         return Ok(false);
     }
     let built = core::session::built(data, &spec)?;
@@ -210,7 +212,7 @@ fn close(data: &Path, wid: &str) -> io::Result<()> {
     let wakes = f.pending.wakes() || !f.agents.is_empty();
     if live.child.is_none()
         || (live.jobs, live.left.len()) != (0, 0)
-        || !f.turns.is_empty()
+        || !f.turn.is_none()
         || wakes
         || busy(data, wid)
         || quiet.is_ok_and(|q| q < IDLE)

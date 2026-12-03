@@ -122,7 +122,7 @@ fn run(data: &Path, spec: &Spec, op: &str, live: Lives) -> Result<Value, Value> 
         .filter(|r: &Restored| r.op == op)
         .ok_or_else(gone)?;
     let f = folded(spec)?;
-    if !f.turns.is_empty() {
+    if !f.turn.is_none() {
         return Err(refused("running", "Stop the turn or let it finish first."));
     }
     if live(spec, &f).jobs > 0 {

@@ -6,6 +6,7 @@ import { File, Paths } from "expo-file-system";
 import * as MediaLibrary from "expo-media-library/legacy";
 import { type ComponentType, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Alert, Animated, FlatList, Image as Native, type ImageStyle, Modal, Pressable, ScrollView, type ScrollViewInstance, Share, type StyleProp, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import * as Haptics from "expo-haptics";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Download, type IconProps, X } from "../../../app/ui/src/icons";
 import { Glass } from "../Glass";
@@ -82,12 +83,12 @@ async function saveToPhotos(uri: string) {
 
 /** The desktop's right-click menu on an image (Copy, Download), for a finger held on it; Share is the phone's own. */
 const offer = (uri: string) =>
-  choose(undefined, ["Copy", "Save to Photos", "Share…"]).then((at) => {
+  (void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light), choose(undefined, ["Copy", "Save to Photos", "Share…"]).then((at) => {
     if (at === null) return;
     if (at === 0) void Clipboard.setImageAsync(uri.slice(uri.indexOf(",") + 1)).catch(() => Alert.alert("Couldn't copy the image"));
     else if (at === 1) void saveToPhotos(uri);
     else if (at === 2) void asFile(uri, (file) => Share.share({ url: file.uri })).catch(() => undefined);
-  });
+  }));
 
 /** One image a viewer shows, as the desktop's ViewerImage: whose it is, its id there, and its name. */
 export type Picture = { owner?: string | null; attachment: string; mime?: string; rev?: string; label: string };
@@ -215,7 +216,7 @@ function Page({ picture, width, height, pull, onClose }: { picture: Picture; wid
 }
 
 /** A round glass button with a desktop icon, as the Browser's bar has. */
-function Round({ icon: Icon, label, disabled, onPress }: { icon: ComponentType<IconProps>; label: string; disabled?: boolean; onPress: () => void }) {
+export function Round({ icon: Icon, label, disabled, onPress }: { icon: ComponentType<IconProps>; label: string; disabled?: boolean; onPress: () => void }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}>
       <Glass interactive style={vs.round}>

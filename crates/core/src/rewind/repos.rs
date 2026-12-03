@@ -32,7 +32,7 @@ pub(super) fn stores(spec: &Spec) -> impl Iterator<Item = Store> {
 /// the claim puts the repo back as it was claimed. The turn, if one is open.
 pub fn claimed(spec: &Spec, rec: &Path) -> Option<String> {
     let f = crate::fold(&spec.dir, true).ok()?.fold;
-    let turn = f.turns.first()?.id.clone();
+    let turn = f.turn.as_ref()?.id.clone();
     if let Some(store) = Store::claim(rec)
         && let Ok(before) = store.capture()
     {

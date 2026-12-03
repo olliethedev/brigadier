@@ -16,6 +16,31 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+/// What a worker reads and searches: its own session tree, the session the user started and every
+/// worker under it. None for that session itself, which reaches every session [D65 Q6].
+pub fn tree(data: &Path, me: &str) -> Option<Vec<String>> {
+    let (root, depth) = place(data, me);
+    // Itself and its own workers too, should its root be deleted first.
+    let under = |id: &str| below(data, id).into_iter().map(|r| r.wid);
+    let all = || {
+        [root.clone(), me.to_string()]
+            .into_iter()
+            .chain(under(&root))
+            .chain(under(me))
+    };
+    (depth > 0).then(|| all().collect())
+}
+
+/// The refusal when `id` lies outside `me`'s session tree.
+pub fn outside(data: &Path, me: &str, id: &str) -> Option<Value> {
+    let no = format!(
+        "{id} isn't in your session tree. A worker reads only its lead, the lead's workers and itself."
+    );
+    tree(data, me)
+        .filter(|t| !t.iter().any(|w| w == id))
+        .map(|_| json!({"ok": false, "error": no}))
+}
+
 /// `delete <id> [--branch keep|delete] [--delete-in <repo>]…`: its workers, deepest first, then itself. With none,
 /// the plain delete.
 pub fn delete(data: &Path, id: &str, drop: &Chosen) -> io::Result<Value> {

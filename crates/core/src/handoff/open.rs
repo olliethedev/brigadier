@@ -63,14 +63,16 @@ pub(crate) fn newest<'a>(results: &'a [(String, Value)], wid: &str) -> Option<&'
 
 /// How an input logged under `id` came out, by the session's fold and state; none while open.
 pub fn settled(f: &fold::Fold, id: &str, state: &str) -> Option<&'static str> {
-    let turn = f.turns.iter().find(|t| t.id == id);
+    let turn = f.turns().find(|t| t.id == id);
     let last = f.last.as_ref().filter(|l| l["id"] == id);
     Some(match (turn, last) {
         (Some(t), _) if t.delivered.is_some() => "delivered",
         // The agent may have taken it or not: shown, never sent again by itself [D54, D82].
         (Some(_), _) if matches!(state, "uncertain" | "undelivered") => "uncertain",
         // The turn before it was cut off: one that carries that on is `state` a moment behind.
-        (Some(t), _) if state == "interrupted" && f.turns[0].id != t.id => "uncertain",
+        (Some(t), _) if state == "interrupted" && f.turn.as_ref().is_some_and(|o| o.id != t.id) => {
+            "uncertain"
+        }
         (Some(_), _) => return None,
         (None, Some(l)) if l["delivered"] == true => "delivered",
         (None, Some(_)) => "uncertain",

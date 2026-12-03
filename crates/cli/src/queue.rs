@@ -18,9 +18,10 @@ use std::thread;
 mod add;
 mod cut;
 mod drain;
-mod judge;
+mod inbox;
 mod peer;
 mod push;
+mod step;
 mod stop;
 mod to;
 pub mod wake;
@@ -30,6 +31,7 @@ pub use drain::{drain, takes, will_go};
 pub(crate) use peer::own;
 pub use peer::{UNSURE, add_peer, pending, send_back, waits_for};
 use push::{gone, passing};
+pub use step::{later, settle, step};
 pub use stop::stop;
 pub use to::held as give_held;
 
@@ -69,19 +71,23 @@ struct Item {
     /// The user's message for this worker of the session's (the To chip), held while it works.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     to: Option<String>,
-    /// Being judged whether it joins the work in progress (`judge`): its row reads Deciding [D521].
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    deciding: bool,
-    /// Decided to join a block its workers or subagents hold open: it may go now.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    fits: bool,
-    /// Why it waits, once judged: the judge said so (`judged`), gave no answer in time (`late`) or
-    /// couldn't (`failed`). Kept through a restart: it isn't judged again.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    waits: Option<String>,
     /// The user's `!` command: `wait` till its turn to run, `ended` as its report to the agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shell: Option<String>,
+    /// When a step's end handed it to the agent [D49]: no longer the user's to edit, move or
+    /// delete, it leaves on the agent's receipt, or goes back to waiting once [D75 T2].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    handed: Option<u64>,
+    /// Handed into its agent's own inbox, still the user's to change there (`inbox`) [D65 Q19].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    inbox: bool,
+    /// How often it went back to waiting: the log takes each command id once, so it goes again
+    /// under a new one.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    sends: u64,
+    /// One of the agent's own commands picked mid-turn: it runs when this turn ends [D60].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    command: Option<String>,
 }
 
 impl Item {
@@ -108,6 +114,9 @@ struct Editing {
     /// it left meanwhile.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     ahead: Vec<String>,
+    /// Its `Item::sends`: put back, it keeps the command ids it already went under.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    sends: u64,
 }
 
 impl Editing {
@@ -122,21 +131,20 @@ impl Editing {
 }
 
 impl Queue {
-    /// Whether its item `at` may go to this session now: the one rule of the drain, a worker's
-    /// result and the judge. While a command runs the user's messages wait, and the commands behind
-    /// it; a command's report and another session's message don't. While workers or subagents hold
-    /// its block open, `held` is when its agent last dealt with a worker's result: one that fits goes
-    /// as the block's next turn, the rest of the user's, all decided, at the end of the turn that
-    /// deals with the next worker's result, or of the block (repo-merge D39, D48, C29); a command
-    /// that is first goes at once.
+    /// Whether its item `at` may go to this session now: the one rule of the drain and a worker's
+    /// result. While a command runs the user's messages wait, and the commands behind it; a
+    /// command's report and another session's message don't. While workers or subagents hold its
+    /// block open, the user's messages go at once between turns, as the next turn in that block
+    /// (D79); `held` is when its agent last dealt with a worker's result: a command goes once that
+    /// turn ended or it is first. Mid-turn, only the user's Steer puts one in [D14].
     fn goes(&self, at: usize, held: Option<u64>) -> bool {
         let i = &self.items[at];
         let open = held.is_none_or(|ended| {
-            let decided = !self.items[..=at].iter().any(|i| i.deciding);
             let first = || self.items.iter().position(Item::own) == Some(at);
-            i.fits || (decided && i.at < ended) || (i.shell.is_some() && first())
+            i.shell.is_none() || i.at < ended || first()
         });
         i.to.is_none()
+            && i.handed.is_none()
             && (i.origin.is_some()
                 || i.shell.as_deref() == Some("ended")
                 || (self.running.is_empty() && open))
@@ -248,18 +256,14 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             // drain took the queue's first meanwhile, which an index alone would miss by one.
             let before = args.get(5);
             let there = change(&dir, |q| {
+                step::mine(q, &qid)?;
+                inbox::fixed(q, &qid)?;
                 let Some(from) = q.items.iter().position(|i| i.id == qid) else {
                     return Ok(false);
                 };
-                let mut item = q.items.remove(from);
-                // The user placed it: the judge's answer is dropped.
-                (item.deciding, item.fits, item.waits) = (false, false, None);
+                let item = q.items.remove(from);
                 let named = before.and_then(|b| q.items.iter().position(|i| i.id == *b));
                 let to = named.unwrap_or(to).min(q.items.len());
-                // What goes after a command is steered nowhere by itself.
-                if item.shell.is_some() {
-                    q.items[to..].iter_mut().for_each(|i| i.deciding = false);
-                }
                 q.items.insert(to, item);
                 Ok(true)
             })?;
@@ -270,6 +274,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "remove" => {
             let qid = qid()?;
             let there = change(&dir, |q| {
+                step::mine(q, &qid)?;
+                inbox::cancel(data, id, q, &qid)?;
                 let item = q.items.iter().find(|i| i.id == qid);
                 // Its report goes, unless it can't.
                 if item.is_some_and(|i| i.shell.as_deref() == Some("ended") && i.error.is_none()) {
@@ -294,6 +300,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "edit" => {
             let qid = qid()?;
             let slot = change(&dir, |q| {
+                step::mine(q, &qid)?;
+                let native = inbox::cancel(data, id, q, &qid)?;
+                if native == Some(false) {
+                    return Ok(None);
+                }
                 // The turn's end sent it first: nothing is pulled, and what's being edited stays.
                 let held = q.editing.as_ref().is_some_and(|e| e.id == qid);
                 if !held && !q.items.iter().any(|i| i.id == qid) {
@@ -304,6 +315,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 let slot = (q.items.iter().position(|i| i.id == qid && !ended(i)))
                     .ok_or_else(|| missing(&qid))?;
                 let item = q.items.remove(slot);
+                // Sent again, it goes in after what still waits in its agent's inbox.
+                let after = q.items.iter().rposition(|i| i.inbox).map(|n| n + 1);
+                let slot = slot.max(after.filter(|_| native == Some(true)).unwrap_or(0));
                 q.editing = Some(Editing {
                     id: item.id,
                     text: item.text,
@@ -313,6 +327,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     to: item.to,
                     shell: item.shell,
                     ahead: q.items[..slot].iter().map(|i| i.id.clone()).collect(),
+                    sends: item.sends,
                 });
                 Ok(Some(slot))
             })?;
@@ -368,18 +383,6 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         _ => return Err(io::Error::other(crate::USAGE)),
     }
     Ok(json!({"ok": true, "at": index::touched(&dir)}))
-}
-
-/// Whether a `!` command runs at once: no turn runs, no command waits or holds the queue, and
-/// nothing of the user's goes first.
-fn at_once(data: &Path, id: &str, q: &Queue) -> io::Result<bool> {
-    let (f, state) = cut::now(data, id)?;
-    let first = q.items.iter().find(|i| i.own());
-    let goes = !q.paused
-        && drain::DRAINS.contains(&state.as_str())
-        && first.is_some_and(|i| i.error.is_none());
-    let waits = q.items.iter().any(|i| i.shell.as_deref() == Some("wait"));
-    Ok(f.turns.is_empty() && q.running.is_empty() && !waits && !goes)
 }
 
 /// A `!` command ended: its report waits for the agent ahead of what waits already but other
@@ -445,6 +448,7 @@ fn restore(q: &mut Queue) {
             origin: e.origin,
             to: e.to,
             shell: e.shell,
+            sends: e.sends,
             ..Item::default()
         };
         q.items.insert(slot, item);

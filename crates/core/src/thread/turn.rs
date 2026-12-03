@@ -21,43 +21,6 @@ impl Thread {
         self.summary_ended(t);
     }
 
-    /// A steer's bubble goes where the turn is now: its steps still running move below it, the
-    /// same tool's row under a new id [D78]. It stays where it arrived, never folded, the user's
-    /// as another session's [D332, D548].
-    pub(super) fn steered(&mut self, row: Value) {
-        let steer = self.kept_row(row);
-        let from = self.open.as_ref().map_or(steer, |o| o.from);
-        let running: Vec<usize> = (from..steer)
-            .filter(|&at| {
-                let row = &self.items[at];
-                row["progress"] == "running"
-                    && row["hidden"] != true
-                    && matches!(row["kind"].as_str(), Some("tool" | "fileChange"))
-            })
-            .collect();
-        for at in running {
-            self.move_down(at);
-        }
-    }
-
-    /// A step's row moves to the turn's end under a new id, its old row hidden: what finds it by
-    /// tool id finds the new one. Its own visibility comes along unhidden.
-    pub(super) fn move_down(&mut self, at: usize) {
-        let mut row = self.items[at].clone();
-        self.items[at]["hidden"] = true.into();
-        self.changed_items.insert(at);
-        for key in ["id", "n", "turnId", "hidden"] {
-            row.as_object_mut().map(|o| o.remove(key));
-        }
-        if let Some(g) = self.member.remove(&at) {
-            self.recount(g);
-        }
-        let moved = self.step(row);
-        (self.keys.values_mut().chain(self.children.values_mut()))
-            .filter(|v| **v == at)
-            .for_each(|v| *v = moved);
-    }
-
     pub(super) fn interrupted_line(&mut self) {
         if self.open.is_some() {
             self.kept_row(json!({"kind": "line", "reason": "interrupted"}));
@@ -190,6 +153,13 @@ impl Thread {
                     }
                     row["streaming"] = false.into();
                     self.streaming = None;
+                    if let Some(o) = self
+                        .open
+                        .as_mut()
+                        .filter(|o| item["commentary"] == true && o.answer == Some(at as u64 + 1))
+                    {
+                        o.answer = None;
+                    }
                     if let Some(o) = self.open.as_mut() {
                         o.after = None;
                     }
@@ -209,7 +179,9 @@ impl Thread {
             "streaming": streaming, "sentAt": ts}),
         );
         self.streaming = streaming.then_some(at);
-        if let Some(o) = self.open.as_mut() {
+        // The turn's answer is its last text, unless its CLI marks that text as said on the way
+        // (Codex's commentary) or its turn as having none (Claude's empty result) [D6].
+        if let Some(o) = self.open.as_mut().filter(|_| item["commentary"] != true) {
             o.answer = Some(at as u64 + 1);
         }
     }
@@ -250,14 +222,18 @@ impl Thread {
         let resume = resume || reconnect;
         // Brigadier's send-back of a turn's reply goes on in its block [D529, D20-D22].
         let back = t.origin == "system" && crate::rules::sent_back(&t.text);
+        // A message the last turn showed but its CLI took in only as its next turn (a steer after
+        // its last step, Claude's ⌘Enter split) goes on in that block, its bubble already there [D75, D73].
+        let carried = self.cids.contains(&t.id);
         let resumed = (self.ended.take())
             .filter(|o| o.at + 1 == self.turns.len())
             .filter(|o| match back {
                 true => self.turns[o.at]["status"] == "done",
                 // A stopped worker's result, let go after the turn, follows on in its block [D316].
                 false => {
-                    (t.origin == "agent" || t.origin.starts_with("result:stopped:"))
-                        && !self.held.contains_key(&o.id)
+                    carried
+                        || ((t.origin == "agent" || t.origin.starts_with("result:stopped:"))
+                            && !self.held.contains_key(&o.id))
                 }
             });
         let resuming = resumed.is_some();
@@ -388,7 +364,7 @@ impl Thread {
         // A worker's result is its wake's input: the agent's work on it folds under it [D151].
         if let Some(rest) = t.origin.strip_prefix("result:") {
             self.team_result(rest, ts);
-        } else if t.cid.is_some() {
+        } else if t.cid.is_some() && !carried {
             let origin = if t.origin == "user" { "user" } else { "system" };
             let peer = t.origin.strip_prefix("peer:");
             let mut row = match peer {

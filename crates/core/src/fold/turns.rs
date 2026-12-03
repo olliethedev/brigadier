@@ -68,6 +68,9 @@ pub struct Turn {
     /// Its input came while another turn ran: no clean boundary of its own.
     #[serde(default)]
     pub mid: bool,
+    /// The messages it took in after its first, by cid: steers, and waiting ones its CLI took [D75 T1].
+    #[serde(default)]
+    pub joined: Vec<String>,
     /// Its place in the CLI's own record, for a rewind: first entry, latest entry.
     #[serde(default)]
     pub start: Option<String>,
@@ -111,6 +114,9 @@ pub struct Turn {
     /// start came in it: its end has dealt with it [D48].
     #[serde(default)]
     pub took: bool,
+    /// The strip's row, waiting in its agent's own inbox till its receipt [D65 Q19].
+    #[serde(default)]
+    pub inbox: bool,
     /// Opened only for an ask a subagent made while its parent's ended turn was held for it: it
     /// lasts while that ask waits, and leaves no end of its own [D118, D131].
     #[serde(default)]
@@ -165,7 +171,7 @@ impl Turn {
     pub(super) fn output(&mut self, kind: &str, item: &Value) {
         match kind {
             "context" if item["opens"] == true => self.replying = true,
-            "text" | "text_delta" | "reasoning" => self.replying = true,
+            "text" | "text_delta" | "reasoning" | "reasoning_delta" => self.replying = true,
             "tool" | "tool_done" | "question" | "approval" | "plan" => self.replying = false,
             _ => {}
         }
@@ -186,6 +192,7 @@ impl Turn {
             "text_delta",
             "tool",
             "reasoning",
+            "reasoning_delta",
             "question",
             "approval",
             "plan",
@@ -256,7 +263,7 @@ impl Fold {
         // A mockup worker holds no block of its lead's, messaged or not [D560].
         let to = (item["to"].as_str())
             .filter(|w| item["worker"] == true && !self.mockups.opened.iter().any(|o| o == w));
-        if let (Some(to), Some(t)) = (to, self.turns.first_mut()) {
+        if let (Some(to), Some(t)) = (to, self.turn.as_mut()) {
             t.messaged.insert(to.into());
             self.workers.insert(to.into());
         }
@@ -268,7 +275,7 @@ impl Fold {
     pub(super) fn worker(&mut self, item: &Value) {
         let ids = item["ids"].as_array().into_iter().flatten();
         match item["phase"].as_str() {
-            Some("started") if !self.turns.is_empty() => {
+            Some("started") if !self.turn.is_none() => {
                 self.workers.extend(item["id"].as_str().map(String::from));
             }
             Some("ended" | "still" | "held") => ids.filter_map(Value::as_str).for_each(|w| {
@@ -276,7 +283,7 @@ impl Fold {
             }),
             Some("result") => {
                 // Only a take's note, never a review's for the work it reviewed; no ask's [D48, D115].
-                if let Some(t) = self.turns.first_mut().filter(|_| item["took"] == true) {
+                if let Some(t) = self.turn.as_mut().filter(|_| item["took"] == true) {
                     t.took = true;
                 }
                 if let Some(w) = item["result"].as_str().and_then(result_of) {
@@ -292,16 +299,17 @@ impl Fold {
     /// thread, the row, a send, a Steer, the queue and results [D118, D151, D521].
     pub fn holding(&self, child: bool, over: impl Fn(&str) -> bool) -> bool {
         let agents = child && !self.agents.is_empty();
-        self.turns.is_empty() && (agents || self.workers.iter().any(|w| !over(w)))
+        self.turn.is_none() && (agents || self.workers.iter().any(|w| !over(w)))
     }
 
     /// One logged item, and the time its turn waits on an answer, which a worker's measured
     /// time leaves out [D2032].
     pub fn push(&mut self, item: &Value) {
+        (self.closed_now, self.joined_now) = Default::default();
         let ts = item["ts"].as_u64().unwrap_or(0);
-        let before = (self.turns.first()).map(|t| (t.id.clone(), t.asks.is_empty()));
+        let before = (self.turn.as_ref()).map(|t| (t.id.clone(), t.asks.is_empty()));
         self.take(item);
-        if let Some(t) = self.turns.first_mut() {
+        if let Some(t) = self.turn.as_mut() {
             let was = before.filter(|b| b.0 == t.id).is_none_or(|b| b.1);
             match (was, t.asks.is_empty()) {
                 (true, false) => t.asked_at = ts,
@@ -342,22 +350,21 @@ impl Fold {
     }
 
     pub(super) fn close(&mut self, outcome: &str, reason: Value, ts: u64) {
-        if let Some(turn) = self.turns.first().cloned() {
-            if turn.held {
-                self.end_asks(if outcome == "interrupted" {
-                    "withdrawn"
-                } else {
-                    outcome
-                });
-                self.turns.remove(0);
-                return;
-            }
+        if let Some(turn) = self.turn.as_ref().cloned() {
             self.end_asks(if outcome == "interrupted" {
                 "withdrawn"
             } else {
                 outcome
             });
-            self.turns.remove(0);
+            if turn.held {
+                return self.close_held();
+            }
+            self.turn = None;
+            // Steers it never took in that its CLI still holds go on as its next turn, in order;
+            // a stop or a death drops what the CLI held, for a Recover to settle [D75 T2, D66].
+            if matches!(outcome, "done" | "failed") {
+                self.carry(&turn);
+            }
             // Only a turn that ended well, or one Brigadier cut to carry on, waits on its workers
             // [D3011, D108]; the turn a worker's result woke ends that worker's hold [D151]. A summary
             // turn that failed or Brigadier stopped leaves them: only the user's Stop or Pause, or a lead's, ends it.
@@ -410,12 +417,14 @@ impl Fold {
                        // The log's proof by command id that no child read it: no `spawned` record, and its spawn failed or its owner died [D300].
                        "never_ran": turn.delivered.is_none() && turn.spawning && turn.orphaned}),
             );
+            self.closed_now.push(turn);
+            self.promote();
         }
     }
 
     /// A subagent the open turn started, by its id: the wake its end starts is that turn's.
     pub(super) fn started(&mut self, id: String) {
-        if let Some(t) = self.turns.first() {
+        if let Some(t) = self.turn.as_ref() {
             self.pending.by.insert(id, t.report().into());
         }
     }
@@ -436,13 +445,13 @@ impl Fold {
 
     /// A Stop between turns ends the wait to resume the one the network cut [D339].
     pub(super) fn halt(&mut self) {
-        if let Some(l) = self.last.as_mut().filter(|_| self.turns.is_empty()) {
+        if let Some(l) = self.last.as_mut().filter(|_| self.turn.is_none()) {
             l["halted"] = true.into();
         }
     }
 
     pub(super) fn close_all(&mut self, outcome: &str, reason: Value, ts: u64) {
-        while !self.turns.is_empty() {
+        while self.turn.is_some() {
             self.close(outcome, reason.clone(), ts);
         }
     }

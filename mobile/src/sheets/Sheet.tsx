@@ -5,10 +5,11 @@
 // blur, as the desktop's [D109].
 import { BottomSheet, Button as UIButton, Group, Host, Mask, Rectangle, RNHostView, VStack, ZStack } from "@expo/ui/swift-ui";
 import { buttonBorderShape, buttonStyle, controlSize, foregroundStyle, frame, labelStyle, presentationBackground, presentationDetents, presentationDragIndicator } from "@expo/ui/swift-ui/modifiers";
+import * as Haptics from "expo-haptics";
 import { isGlassEffectAPIAvailable, isLiquidGlassAvailable } from "expo-glass-effect";
 import { type ComponentType, createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { store } from "../../../app/shared/store";
-import { AccessibilityInfo, type LayoutChangeEvent, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { AccessibilityInfo, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import type { IconProps } from "../../../app/ui/src/icons";
 import { DeskLabel } from "../desk";
@@ -25,10 +26,13 @@ export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, 
   const under = useContext(Under);
   const wait = useRef(fit && open && !!under?.low.current);
   const [shown, setShown] = useState(open && !wait.current);
-  useEffect(() => (shown ? (sheetsUp.set(sheetsUp.get() + 1), () => sheetsUp.set(sheetsUp.get() - 1)) : undefined), [shown]);
+  // Only glass shows what is under it; a solid sheet hides nothing, so nothing waits on its slow close.
+  useEffect(() => (shown && !fill ? (sheetsUp.set(sheetsUp.get() + 1), () => sheetsUp.set(sheetsUp.get() - 1)) : undefined), [shown, fill]);
   const [detent, setDetent] = useState<"medium" | "large">("medium");
   const [over, setOver] = useState(0);
   const low = rest ? { height: rest } : "medium";
+  // A light tap as a drag settles on the other detent; the selection the sheet is given back also reports, silently.
+  const snap = (to: "medium" | "large") => to !== detent && (void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light), setDetent(to));
   const lowNow = useRef(true);
   lowNow.current = !over && detent !== "large";
   // Let go a moment late, so a confirm right after a menu finds it still up.
@@ -60,7 +64,7 @@ export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, 
   return (
     <Host style={st.host} pointerEvents="none">
       <BottomSheet isPresented={shown} onIsPresentedChange={setShown} onDismiss={dismissed} fitToContents={fit}>
-        <Group modifiers={[...(fit ? [] : [presentationDetents([low, "large"], { selection: over || detent === "large" ? "large" : low, onSelectionChange: (to) => over || setDetent(to === "large" ? "large" : "medium") })]), presentationDragIndicator("visible"), ...(fill ? [presentationBackground(fill)] : [])]}>
+        <Group modifiers={[...(fit ? [] : [presentationDetents([low, "large"], { selection: over || detent === "large" ? "large" : low, onSelectionChange: (to) => over || snap(to === "large" ? "large" : "medium") })]), presentationDragIndicator("visible"), ...(fill ? [presentationBackground(fill)] : [])]}>
           {fade ? (
             // What scrolls fades out at the sheet's top and foot, on its glass [phone-polish D31].
             <ZStack alignment="top">
@@ -93,8 +97,8 @@ export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, 
 const sheetsUp = store(0);
 const InSheet = createContext(false);
 /**
- * A sheet is up over this page's control: a white one there shines through the glass as a bright blur, so it hides
- * till the sheet has gone [phone-polish D185]. Inside a sheet, false.
+ * A glass sheet is up over this page's control: a white one there shines through as a bright blur, so it hides till
+ * the sheet has gone [phone-polish D185]. Inside a sheet, false.
  */
 export function useUnderSheet() {
   const inside = useContext(InSheet);
@@ -126,7 +130,7 @@ const Edge = ({ down, height = 24 }: { down: boolean; height?: number }) => (
  * tall as what it holds (a confirm, a prompt); else iOS's half and full heights. `hero`: a confirm's coloured icon over
  * a big centred question instead of the small title. ✕ or a drag down cancels, so no Cancel button.
  */
-export function Sheet({ title, description, hero, footer, fit, pin, shut, onClose, children }: { title: string; description?: ReactNode; hero?: { Icon: ComponentType<IconProps>; tone: string; tint: string }; /** Its one button. */ footer?: ReactNode; fit?: boolean; /** Its button stays in sight under what scrolls, at half height too [D166]. */ pin?: boolean; /** Slides it down, as ✕ does: `onClose` once it has gone. */ shut?: boolean; onClose: () => void; children?: ReactNode }) {
+export function Sheet({ title, description, hero, footer, fit, pin, shut, follow, onClose, children }: { title: string; description?: ReactNode; hero?: { Icon: ComponentType<IconProps>; tone: string; tint: string }; /** Its one button. */ footer?: ReactNode; fit?: boolean; /** Its button stays in sight under what scrolls, at half height too [D166]. */ pin?: boolean; /** Slides it down, as ✕ does: `onClose` once it has gone. */ shut?: boolean; /** Opens at its end and stays there as rows come, while the reader is there (a live thread). */ follow?: boolean; onClose: () => void; children?: ReactNode }) {
   const { height } = useWindowDimensions();
   const top = useSafeAreaInsets().top;
   const glassy = useGlassy();
@@ -142,6 +146,13 @@ export function Sheet({ title, description, hero, footer, fit, pin, shut, onClos
     if (inFlow && shut) inFlow.shut();
   }, [inFlow, shut]);
   const foot = footer ? <View style={st.footer}>{footer}</View> : null;
+  const scroll = useRef<ScrollViewInstance>(null);
+  const atEnd = useRef(true);
+  const following = follow && {
+    scrollEventThrottle: 100,
+    onScroll: ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => void (atEnd.current = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height < 40),
+    onContentSizeChange: () => atEnd.current && scroll.current?.scrollToEnd({ animated: false }),
+  };
   const pinned = pin && !fit;
   const body = (
     <>
@@ -166,7 +177,7 @@ export function Sheet({ title, description, hero, footer, fit, pin, shut, onClos
           </ScrollView>
         </Wide>
       ) : (
-        <ScrollView style={st.page} contentContainerStyle={[st.card, hero && st.cardHero]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>{body}</ScrollView>
+        <ScrollView ref={scroll} {...following} style={st.page} contentContainerStyle={[st.card, hero && st.cardHero]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>{body}</ScrollView>
       )}
       {pinned && foot ? <SafeAreaView edges={["bottom"]} style={st.pinned}>{foot}</SafeAreaView> : null}
       <SheetBar title={hero ? "" : title} onClose={() => (inFlow ? inFlow.shut() : setOpen(false))} />

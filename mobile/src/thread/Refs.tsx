@@ -8,7 +8,7 @@ import { useNavigation } from "@react-navigation/native";
 import { createContext, type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { Text } from "react-native";
 import { openLink } from "../browser/links";
-import { LINE, refPaths } from "../../../app/shared/markdown";
+import { LINE, pathsSeen, refPaths, sawPaths } from "../../../app/shared/markdown";
 import { SIDEBAR_WORDS } from "../../../app/shared/words";
 import { Chat, File, Folder, PR_LOOK } from "../../../app/ui/src/icons";
 import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
@@ -33,7 +33,7 @@ let asking: Promise<unknown> = Promise.resolve();
 export function AnswerRefs({ text, done, children }: { text: string; done: boolean; children: ReactNode }) {
   const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
   const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
-  const [found, setFound] = useState<Record<string, Hit>>({});
+  const [found, setFound] = useState(() => pathsSeen<Hit>(owner));
   useEffect(() => {
     const paths = refPaths(text);
     if (!owner || !done || !ready || !paths.length) return;
@@ -51,7 +51,11 @@ export function AnswerRefs({ text, done, children }: { text: string; done: boole
     };
     const asked = sample ? Promise.resolve(sample) : asking.then(mac);
     if (!sample) asking = asked.catch(() => {});
-    void asked.then((reply) => live && reply?.ok && setFound(reply.found), () => {});
+    void asked.then((reply) => {
+      if (!reply?.ok) return;
+      if (!sample) sawPaths(owner, paths, reply.found);
+      if (live) setFound(reply.found);
+    }, () => {});
     return () => {
       live = false;
     };

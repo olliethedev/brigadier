@@ -11,7 +11,7 @@ import { useKept } from "./kept";
 import "./code.css";
 
 /** A reply's code block, a card [D92], or a file change's diff card: the same drawing, each in its own frame. */
-const LOOKS = {
+export const LOOKS = {
   code: {
     card: "my-4.5 rounded-thread bg-code-card first:mt-0 last:mb-0",
     head: "h-12 gap-2 ps-5 pe-1.5 text-sm text-chat-foreground",

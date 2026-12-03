@@ -1,7 +1,8 @@
 // The sessions list's rows (Sessions.tsx): a project's, a session's, iOS's swipe on one, and the styles both share.
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { SvgXml } from "react-native-svg";
+import * as Haptics from "expo-haptics";
+import { SvgCss } from "react-native-svg/css";
 import { ContextMenu, Host, menuOf, RNHostView, Section as UISection, disabled } from "../menu";
 import { hueOf, type Project, projectInitials, type Row, statusWords } from "../../../app/shared/rows";
 import { closed } from "../../../app/shared/session/actions";
@@ -22,6 +23,18 @@ type Logo = { kind: string; data: string } | null;
 // Per computer, project and pick: keep the logo on device too, and retry a failed read when its live list returns.
 const logos = new Map<string, Promise<Logo>>();
 const MIME: Record<string, string> = { jpg: "jpeg", ico: "x-icon" };
+
+/**
+ * An SVG logo as the desktop's <img> draws it, which react-native-svg doesn't on its own: a root sized but with no
+ * viewBox scales to fit rather than being cut to its corner, and a dark scheme's rules win, the app being dark.
+ */
+function asImage(xml: string) {
+  const root = /<svg\b[^>]*>/i.exec(xml)?.[0] ?? "";
+  const [w, h] = ["width", "height"].map((name) => new RegExp(`\\s${name}\\s*=\\s*["']?([\\d.]+)`, "i").exec(root)?.[1]);
+  const sized = !/\sviewBox\s*=/i.test(root) && w && h;
+  // Only when added: an undefined viewBox would override the root's own.
+  return { xml: xml.replace(/@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*\{((?:[^{}]*\{[^{}]*\})*)\s*\}/gi, "$1"), ...(sized && { viewBox: `0 0 ${w} ${h}` }) };
+}
 
 /** A project's logo, as the desktop's `/project-icon/` gives it: a picked image, else one its folder has [D27]. */
 function useLogo(project: Pick<Project, "id" | "icon"> & { mac?: string } | undefined) {
@@ -58,7 +71,7 @@ export function ProjectBadge({ project }: { project: Pick<Project, "id" | "name"
   if (!project) return <Chat className="size-icon-md" />;
   if (logo?.kind === "svg") {
     try {
-      return <View style={st.badge}><SvgXml xml={atob(logo.data)} width={spacing.iconMd} height={spacing.iconMd} /></View>;
+      return <View style={st.badge}><SvgCss {...asImage(atob(logo.data))} width={spacing.iconMd} height={spacing.iconMd} /></View>;
     } catch {
       // An unreadable logo falls back to the project's badge.
     }
@@ -92,12 +105,12 @@ function SidebarMark({ mark, label }: { mark: Row["mark"]; label: string }) {
 }
 
 /** A project's row, the desktop's ProjectRow: its badge, its name, a dot while folded over a session that needs you, and its New session; held, the desktop's project menu. */
-export function ProjectRow({ project, open, dot, onToggle, onNew, menu }: { project: Project; open: boolean; dot: boolean; onToggle: () => void; onNew: () => void; menu?: Choice[] }) {
+export function ProjectRow({ project, computer, open, dot, onToggle, onNew, menu }: { project: Project; computer?: string; open: boolean; dot: boolean; onToggle: () => void; onNew: () => void; menu?: Choice[] }) {
   const line = (
     <View>
-      <Pressable accessibilityRole="button" accessibilityLabel={project.name} accessibilityState={{ expanded: open }} onPress={onToggle} style={({ pressed }) => [st.row, st.indent, st.projectRow, pressed && st.pressed]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={computer ? `${project.name}, ${computer}` : project.name} accessibilityState={{ expanded: open }} onPress={onToggle} style={({ pressed }) => [st.row, st.indent, st.projectRow, pressed && st.pressed]}>
         {/* The desktop's project row: its badge, its name, no chevron; a tap folds it [D51]. */}
-        <Text style={st.title} numberOfLines={1}>{project.name}</Text>
+        <Text style={st.title} numberOfLines={1}>{project.name}{computer ? <Text style={st.computer}>{` · ${computer}`}</Text> : null}</Text>
         <View style={{ flex: 1 }} />
         {dot && <SidebarMark mark="unread" label={SIDEBAR_WORDS.attention} />}
       </Pressable>
@@ -196,6 +209,7 @@ function Swipe({ onArchive, children }: { onArchive?: () => void; children: Reac
   const [width, setWidth] = useState(useWindowDimensions().width);
   const x = useRef(new Animated.Value(0)).current;
   const open = useRef(false);
+  const past = useRef(false);
   // The responder is made once: it reads these as they are now.
   const latest = useRef({ onArchive, width });
   latest.current = { onArchive, width };
@@ -204,15 +218,23 @@ function Swipe({ onArchive, children }: { onArchive?: () => void; children: Reac
   const pan = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponder: (_, g) => Boolean(latest.current.onArchive) && Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
-      onPanResponderMove: (_, g) => x.setValue(at(g.dx)),
+      onPanResponderMove: (_, g) => {
+        x.setValue(at(g.dx));
+        // A tick as the row crosses the point past which letting go archives, either way.
+        const beyond = at(g.dx) <= -latest.current.width / 2;
+        if (beyond === past.current) return;
+        past.current = beyond;
+        void Haptics.selectionAsync();
+      },
       onPanResponderRelease: (_, g) => {
+        past.current = false;
         const end = at(g.dx);
         const half = -latest.current.width / 2;
         open.current = end > half && end < -ACTION / 2;
         to(open.current ? -ACTION : 0);
         if (end <= half) latest.current.onArchive?.();
       },
-      onPanResponderTerminate: () => ((open.current = false), to(0)),
+      onPanResponderTerminate: () => ((open.current = past.current = false), to(0)),
     }),
   ).current;
   useEffect(() => {
@@ -272,6 +294,7 @@ export const st = StyleSheet.create({
   title: { fontSize: 16, color: color.foreground, flexShrink: 1 },
   chatTitle: { fontSize: 16, color: color.foreground },
   snippet: { fontSize: 13, color: color.mutedForeground, marginTop: 2 },
+  computer: { fontSize: 13, color: color.mutedForeground },
   slot: { width: space(5.25), height: space(5), alignItems: "center", justifyContent: "center" },
   dot: { width: space(1.5), height: space(1.5), borderRadius: radius.capsule, backgroundColor: color.link },
   // RowAction: 21×20, its 14 glyph.
@@ -279,7 +302,8 @@ export const st = StyleSheet.create({
   badge: { width: spacing.iconMd, height: spacing.iconMd, borderRadius: radius.badge, overflow: "hidden", alignItems: "center", justifyContent: "center" },
   // Over the room the row leaves it, 5 in, as RowAction's 22 square there.
   badgeAt: { position: "absolute", top: 0, bottom: 0, left: space(1.25), width: space(5.5), alignItems: "center", justifyContent: "center" },
-  heading: { fontSize: 34, lineHeight: 41, fontWeight: "700", color: color.foreground, paddingLeft: space(2) },
   offline: { alignItems: "center", paddingVertical: space(1) },
+  // Nothing to show and its computer down: what went wrong as pairing's card has it, in the middle.
+  trouble: { alignItems: "center", justifyContent: "center", gap: space(2), paddingHorizontal: space(6) },
   empty: { ...text.sm, color: color.faintForeground, minHeight: spacing.navRow, paddingHorizontal: space(2), lineHeight: spacing.navRow },
 });

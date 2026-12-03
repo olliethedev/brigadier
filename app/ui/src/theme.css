@@ -439,8 +439,6 @@
   /* Plugins › View: the size of a file tab (the old app's Open). */
   --container-plugin-file: min(96rem, calc(100vw - 4rem));
   --spacing-plugin-file-height: min(64rem, calc(100dvh - 6rem));
-  /* Trust this folder? and Remove project (the old app's). */
-  --container-trust: 26.25rem;
   --container-project-dialog: 35rem;
   /* A plugin's install dialog: a step wider, Feedback's width, so its choices' lines don't crowd [D658]. */
   --container-install-dialog: 37.5rem;

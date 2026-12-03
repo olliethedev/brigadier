@@ -51,17 +51,10 @@ export function swapWords(parts: Draft["parts"], was: string, now: string): Draf
 /** How a message goes: at once, or while a turn runs, queued after it or steered into it. */
 export type SendMode = "now" | "queue" | "steer";
 
-/** The session's default way for a message sent while a turn runs. */
-export type FollowUp = "queue" | "steer";
-
-/**
- * The way a send goes. Enter takes the default follow-up, ⌥Enter (`other`) the other one; steering only
- * where the agent can (`canSteer`).
- */
-export function sendMode(running: boolean, followUp: FollowUp, other: boolean, canSteer: boolean): SendMode {
+/** The way a send goes: while a turn runs Enter queues, ⌘Enter (`other`) steers where the agent can [D65 Q7]. */
+export function sendMode(running: boolean, other: boolean, canSteer: boolean): SendMode {
   if (!running) return "now";
-  const way = other ? (followUp === "queue" ? "steer" : "queue") : followUp;
-  return way === "steer" && !canSteer ? "queue" : way;
+  return other && canSteer ? "steer" : "queue";
 }
 
 /** The draft as Rust takes it, when it holds more than words; none for plain text [D109]. */

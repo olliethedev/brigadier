@@ -1,7 +1,6 @@
 // The Mac's Settings and accounts on the phone, power (d) (D57, crates/daemon/src/remote/settings.rs): reads go as they
-// are while the Mac has the power on for this iPhone; every change is signed by this iPhone's key over the exact command,
-// with no prompt. And the one setting the composer needs with the power off too: Queue or Steer.
-import type { FollowUp } from "../../../app/shared/draft";
+// are; every change is signed by this iPhone's key over the exact command, with no prompt. Every paired iPhone has the
+// power (D55).
 import type { Runner } from "../../../app/shared/session/run";
 import type { Settings } from "../../../app/shared/settings";
 import { store } from "../../../app/shared/store";
@@ -11,18 +10,14 @@ import type { Power } from "../powers/powers";
 
 export { readOrder };
 
-/** Queue or Steer, the Mac's Follow-up behaviour (Settings › General), as its composer reads it [D188]. */
-export const followUp = store<FollowUp>("queue");
-
-/** Refresh the thread's settings too; with Settings power off the Mac answers only Queue or Steer. */
-export const loadFollowUp = (run: Runner) => {
+/** Refresh the thread's settings. */
+export const loadThreadSettings = (run: Runner) => {
   const pk = macNow();
-  const current = readOrder(pk, "follow-up");
+  const current = readOrder(pk, "thread-settings");
   const keep = keepSettings(pk);
   settings.set(keptOf(pk));
   return run(["settings"]).then((reply) => {
     if (!current()) return;
-    if (reply.follow_up) followUp.set(reply.follow_up === "steer" ? "steer" : "queue");
     if (reply.message_layout === "bubbles" || reply.message_layout === "stacked") keep(reply);
   });
 };
@@ -46,13 +41,12 @@ export const onOff = (on: boolean) => (on ? "On" : "Off");
 /** The Mac's settings as its last reply gave them, once read. */
 export const settings = store<Settings | null>(null);
 
-/** A reply that holds the whole of Settings (`settings`, and each change of one) keeps it, Follow-up included. */
+/** A reply that holds the whole of Settings (`settings`, and each change of one) keeps it. */
 export function kept(reply: Record<string, any>, pk = macNow()) {
   if (macNow() !== pk) return;
-  if (!reply.ok || typeof reply.follow_up !== "string") return;
+  if (!reply.ok || typeof reply.default_level !== "string") return;
   keep(pk, "settings", reply);
   settings.set(reply as Settings);
-  followUp.set(reply.follow_up === "steer" ? "steer" : "queue");
 }
 
 /** The sheet before a change: what it is, its value whole, the command it signs. */

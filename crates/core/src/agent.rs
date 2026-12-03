@@ -47,7 +47,7 @@ pub const LINE: &str = include_str!("agent-line.txt");
 /// The standing text's parts, each one where its rule can't live in a tool, a check or the
 /// renderer, their bytes held by `scripts/limits` [D527, D529]: the commit style [D1029], a
 /// session's lead rule, which a worker doesn't get [D181, D387], asking [D484, D526] and the voice.
-const COMMITS: &str = include_str!("standing/commits.txt");
+pub const COMMITS: &str = include_str!("standing/commits.txt");
 const LEAD: &str = include_str!("standing/lead.txt");
 const ASK: &str = include_str!("standing/ask.txt");
 const VOICE: &str = include_str!("standing/voice.txt");

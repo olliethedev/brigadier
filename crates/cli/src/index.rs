@@ -11,7 +11,7 @@ mod store;
 use brigadier_core::fold::{self, Owner};
 use brigadier_core::{self as core, Folded, adapters, projects};
 use brigadier_frames::{log, procs, take_lock};
-pub use find::{find, listed, newer};
+pub use find::found;
 use marks::Marks;
 use rusqlite::{Connection, params};
 pub use search::search;
@@ -261,7 +261,7 @@ impl Index {
                 e.orphaned_since = None;
             }
             let works = e.error.is_none() && fold::works(&f.fold, &live);
-            let rests = f.fold.turns.is_empty()
+            let rests = f.fold.turn.is_none()
                 && f.fold.workers.is_empty()
                 && (live.jobs, live.orphans) == (0, 0)
                 && live.left.is_empty()
@@ -305,7 +305,7 @@ impl Index {
                              "effort": run.as_ref().and_then(|s| s.effort.as_ref()), "fast": run.as_ref().is_some_and(|s| s.fast), "picked": f.fold.picked, "setup_op": f.fold.setup_op,
                              "queue": e.marks.queue, "steer": steer, "prs": e.marks.prs, "pr": e.marks.pr,
                              // A turn whose host is gone has nothing left to stop or queue behind [D60].
-                             "running": !f.fold.turns.is_empty() && !matches!(state.as_str(), Some("interrupted" | "undelivered")),
+                             "running": !f.fold.turn.is_none() && !matches!(state.as_str(), Some("interrupted" | "undelivered")),
                              "levels": levels, "level": level.as_ref().ok(), "level_refused": level.as_ref().err(), "held": held,
                              "level_op": e.spec.as_ref().and_then(|s| s.level_op.as_ref()), "forkOf": e.spec.as_ref().and_then(|s| s.fork_of.as_ref()),
                              // Its last turn was the user's Stop: Send and the queue offer Resume [D373, D2004].
@@ -332,7 +332,7 @@ impl Index {
             );
             row["computerUse"] = crate::computer::shown(id); // running or queued, its app, window and step [D907]
             row["holding"] = holds.into(); // answered, its block open on its subagents or workers: a message waits or steers [D521]
-            row["dealt"] = f.fold.dealt.into(); // when it last dealt with a worker's result: a held message goes after [D48]
+            row["dealt"] = f.fold.dealt.into(); // when it last dealt with a worker's result: a held `!` command goes after [D48]
             row["unchecked"] = json!(f.fold.unchecked()); // its check gave no verdict: it asks, then back [D455]
             row["child"] = live.child.is_some().into(); // its agent's process is up: a finished worker's idle one is closed
             fold::background_row(&mut row, &dir, &live);
@@ -355,8 +355,9 @@ impl Index {
             row["context"] = json!(f.fold.context); // how full its context is; a rebirth due now below [D88, D108]
             // A cut's input lost before its CLI read it, or a summary turn whose host died: the new
             // host ends that one failed, never sent again, and the renewal goes ahead [rev 3 §2.2].
-            let first = f.fold.turns.first();
-            let lost = (state == "undelivered" && first.is_some_and(|t| t.switch["why"] == "cut"))
+            let first = f.fold.turn.as_ref();
+            let lost = (state == "undelivered"
+                && first.is_some_and(|t| t.switch["why"] == "cut" || t.switch["quiet"] == true))
                 || (state == "interrupted" && first.is_some_and(|t| t.origin == "summary"));
             let due = e.spec.as_ref().and_then(|s| core::rebirth::due(s, &f.fold));
             row["rebirth"] = json!(due.or(lost.then_some("cut")));
@@ -375,11 +376,11 @@ impl Index {
             // A cut for a model picked mid-turn is no rebirth [D124].
             let cut = f.fold.cut.as_deref().filter(|_| !f.fold.switched);
             // The user's Continue, till its fresh conversation starts.
-            let last = f.fold.last.as_ref().filter(|_| f.fold.turns.is_empty());
+            let last = f.fold.last.as_ref().filter(|_| f.fold.turn.is_none());
             let going = last.is_some_and(|l| f.fold.go_on.as_deref() == l["id"].as_str());
             row["optimizing"] = json!(
                 going
-                    || f.fold.turns.first().is_some_and(|t| cut == Some(&t.id)
+                    || f.fold.turn.as_ref().is_some_and(|t| cut == Some(&t.id)
                         || (!t.began
                             && matches!(t.switch["why"].as_str(), Some("rebirth" | "cut"))))
             );

@@ -1,8 +1,9 @@
 // CDP's own screencast, with one frame handed to the phone until it draws and acknowledges it.
 import type { WebContents } from "electron";
+import { keepAwake } from "./browserAgentSecrets";
 
 type Frame = { op: "frame"; seq: number; w: number; h: number; jpeg: string };
-type Watch = { dialogs: Set<() => void>; control: boolean; input: Promise<unknown>; ready: Promise<void>; dialog?: object; ended: boolean; token: unknown; seq: number; delivered: number; sessions: number[]; frame?: Frame; queued?: Record<string, any>; next?: (frame: object) => void; timer?: ReturnType<typeof setTimeout>; end: () => Promise<void> };
+type Watch = { awake?: ReturnType<typeof setInterval>; dialogs: Set<() => void>; control: boolean; input: Promise<unknown>; ready: Promise<void>; dialog?: object; ended: boolean; token: unknown; seq: number; delivered: number; sessions: number[]; frame?: Frame; queued?: Record<string, any>; next?: (frame: object) => void; timer?: ReturnType<typeof setTimeout>; end: () => Promise<void> };
 const watches = new Map<number, Watch>();
 const requested = new Map<number, unknown>();
 export const watching = (id: number) => watches.has(id);
@@ -99,6 +100,8 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
   let ending: Promise<void> | undefined;
   watch.end = () => ending ??= (async () => {
     watch.ended = true;
+    clearInterval(watch.awake);
+    if (!guest.isDestroyed()) guest.setBackgroundThrottling(true);
     if (requested.get(guest.id) === watch.token) requested.delete(guest.id);
     clearTimeout(watch.timer);
     watch.next?.({ ended: true });
@@ -115,6 +118,11 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
     if (watches.get(guest.id) === watch) watches.delete(guest.id);
   })();
   watches.set(guest.id, watch);
+  // A hidden, covered or minimised window draws nothing: kept drawing while the phone watches, as for an agent.
+  keepAwake(guest);
+  // keepAwake spares the window only; a minimised window still hides the tab's own page.
+  guest.setBackgroundThrottling(false);
+  watch.awake = setInterval(() => { if (!guest.isDestroyed()) keepAwake(guest); }, 2000);
   guest.debugger.on("message", message);
   guest.debugger.once("detach", watch.end);
   guest.once("destroyed", watch.end);

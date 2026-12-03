@@ -3,7 +3,7 @@
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { GlassView } from "expo-glass-effect";
 import { Pressable, ScrollView, type StyleProp, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
-import { APPROVAL_WORDS, moreWaiting, type PendingApproval, type PendingQuestion, QUESTION_WORDS, WAITING_FOR_YOU } from "../../../app/shared/cards";
+import { APPROVAL_WORDS, moreWaiting, optionLook, type PendingApproval, type PendingQuestion, QUESTION_WORDS, WAITING_FOR_YOU } from "../../../app/shared/cards";
 import { signed } from "../act/act";
 import { answering, begin, forget, send, settle } from "../cards/answers";
 import { DialogButton } from "../Button";
@@ -332,8 +332,8 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
                 <Marker chosen={marked}>{n + 1}</Marker>
                 <View style={[st.shrink, { flex: 1, gap: space(0.5) }]}>
                   <View style={st.labelRow}>
-                    <Text style={st.label}><CodeSpans text={option.label} /></Text>
-                    {item.recommended === n ? <View style={st.badge}><Text style={st.badgeText}>Recommended</Text></View> : null}
+                    <Text style={st.label}><CodeSpans text={optionLook(item, n).label} /></Text>
+                    {optionLook(item, n).recommended ? <View style={st.badge}><Text style={st.badgeText}>Recommended</Text></View> : null}
                   </View>
                   {option.description ? <Text style={st.description}><CodeSpans text={option.description} /></Text> : null}
                 </View>

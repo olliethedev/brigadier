@@ -75,7 +75,7 @@ pub(super) fn stoppable(data: &Path, id: &str) -> bool {
 
 /// Whether the cut-off run was stopped since.
 pub(super) fn stopped(f: &Fold) -> bool {
-    let last = f.last.as_ref().filter(|_| f.turns.is_empty());
+    let last = f.last.as_ref().filter(|_| f.turn.is_none());
     last.is_some_and(|l| l["outcome"] == "interrupted" && l["halted"] == true)
 }
 

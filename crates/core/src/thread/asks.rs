@@ -67,8 +67,8 @@ impl Thread {
         let id = item["id"].as_str().unwrap_or("");
         let r = self
             .fold
-            .turns
-            .first()
+            .turn
+            .as_ref()
             .and_then(|t| t.asks.get(id))
             .cloned();
         let at = (self.pending.iter()).find(|&&at| self.items[at]["request"]["id"] == id);

@@ -27,22 +27,19 @@ fn level(spec: &Spec) -> (&'static str, &'static str, &'static str, &'static str
 /// Codex's own Default mode says to assume rather than ask, so its question tool is named [D484].
 const ASK: &str = include_str!("../../standing/codex-ask.txt");
 
-/// Its sandbox blocks the daemon's socket, and weak models stop at that refusal instead of asking
-/// to leave it, so it's said before the first call [D2026].
-const ESCALATE: &str = include_str!("../../standing/codex-escalate.txt");
-
 /// `thread/start` or `thread/resume`'s settings.
 pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
     let (policy, reviewer, sandbox, _) = level(spec);
-    let escalate = if sandbox == "danger-full-access" {
-        String::new()
-    } else {
-        format!(" {ESCALATE}")
-    };
     // A run with no tools gets none of Brigadier's, and no rule about them [D771].
     let tools = !spec.opts.contains_key("no_tools");
+    let me = brigadier_frames::beside("brigadier");
+    let executable = brigadier_frames::canonical(&me).unwrap_or_else(|_| me.clone());
     let asks = if tools {
-        format!("\n\n{ASK}{escalate}")
+        // Exec-policy prefixes match literal argv, including its executable's resolved path.
+        format!(
+            "\n\n{ASK}\nUse {} for every brigadier command.",
+            json!(executable)
+        )
     } else {
         String::new()
     };
@@ -76,7 +73,6 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
     }
     // Brigadier's own `show_draft`, never asked about: it only shows the user a message [D529, D530].
     if tools {
-        let me = brigadier_frames::beside("brigadier");
         open["config"]["mcp_servers.brigadier.command"] = me.display().to_string().into();
         open["config"]["mcp_servers.brigadier.args"] = json!(["mcp-server"]);
         open["config"]["mcp_servers.brigadier.tools.show_draft.approval_mode"] = "approve".into();
@@ -86,8 +82,9 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
     let memory = super::super::memory(spec);
     open["config"]["features.memories"] = memory.into();
     open["config"]["memories.generate_memories"] = memory.into();
-    // Its compaction can't be turned off: as late as it lets, so Brigadier's rebirth comes first [D88, D98].
-    open["config"]["model_auto_compact_token_limit"] = 1_000_000_000u64.into();
+    // Its compaction only past the ceiling, which it keeps under 90% of the window: Brigadier's
+    // rebirth comes first, and its own catches one turn that keeps growing [D7, D31].
+    open["config"]["model_auto_compact_token_limit"] = crate::rebirth::ceiling().into();
     // Its plan tool, off unless asked for (codex-rs config `tools.update_plan`) [D104, D116].
     open["config"]["tools.update_plan.enabled"] = crate::rebirth::todo().into();
     // Where a rule names Codex, its subagents start on the session's model and capped effort; its
@@ -129,7 +126,6 @@ const SEALED: &[&str] = &[
 ];
 
 /// A worker's overrides: no plugins, apps, skills or MCP servers of its own [D89].
-/// Codex can't turn its compaction off, so it keeps its own late one [D98].
 fn naked(spec: &Spec) -> Value {
     let mut config = json!({"features.plugins": false,
         "features.apps": false, "skills.include_instructions": false, "skills.bundled.enabled": false});

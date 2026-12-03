@@ -250,7 +250,7 @@ pub fn sha1(data: &[u8]) -> String {
 /// (`by: parent`), or Brigadier in a night, with their reason when they gave one [D192, D131].
 pub fn denied(msg: &Value) -> String {
     let who = match msg["by"].as_str() {
-        Some("parent") => "The session that started you",
+        Some("parent") => "Your lead",
         Some("overnight") => "Brigadier",
         _ => "The user",
     };

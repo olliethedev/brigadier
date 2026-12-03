@@ -1,14 +1,12 @@
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { Button } from "../components/button";
 import { ErrorLine } from "../components/error-line";
 import { effortLabel, type ModelChoice, type ModelGroup, ProviderMark } from "../components/composer/model-picker";
 import { asGroups, choiceOf, loadModels, type ModelRow, modelState, pickLine, setArgs } from "../../../shared/session/model";
-import { afterTurn, couldntSwitch, MODEL_WORDS } from "../../../shared/session/composer";
+import { afterTurn, MODEL_WORDS } from "../../../shared/session/composer";
 import { ModelPill } from "../components/composer/model-pill";
 import { SwitchDivider } from "../components/thread/cards";
 import { ChangeLine } from "../components/thread/line";
-import { showToast } from "../components/toast";
 import { threadSource } from "../daemon";
 import { useStart } from "../home/start";
 import { errorText, run, store } from "../onboarding/api";
@@ -200,7 +198,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   return (
     <div className="flex min-w-0 items-center justify-end gap-2">
       <ErrorLine error={error ?? listError} className="min-w-0 truncate" />
-      {picked && row?.running ? <SwitchAfter key={row.setup_op ?? ""} id={id} name={groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend} now={picked.now === true} /> : null}
+      {picked && row?.running ? <span className="truncate text-sm text-muted-foreground">{afterTurn(groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend)}</span> : null}
       <ModelPill groups={groups ?? []} value={value} onChange={change} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} />
       <SetUpAgentDialog
         name={setUp}
@@ -213,29 +211,3 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   );
 }
 
-/**
- * Another agent picked while a turn runs: "Codex after this turn", it takes over as the turn ends; Switch now stops the
- * turn and it carries on from the conversation, "Switching to Codex…" till Rust's row has it there [D557]. Keyed by its
- * pick's op, so a newer pick starts afresh.
- */
-function SwitchAfter({ id, name, now }: { id: string; name: string; now: boolean }) {
-  const [asked, setAsked] = useState(false);
-  const going = now || asked;
-  const go = () => {
-    setAsked(true);
-    run(["set", id, "--now", "--op", newId()]).catch((cause) => {
-      setAsked(false);
-      showToast(couldntSwitch(errorText(cause)), { tone: "error" });
-    });
-  };
-  return (
-    <span className="flex min-w-0 items-center gap-1 text-sm text-muted-foreground">
-      <span className="truncate">{afterTurn(name, going)}</span>
-      {!going && (
-        <Button size="xs" variant="ghost" onClick={go}>
-          {MODEL_WORDS.switchNow}
-        </Button>
-      )}
-    </span>
-  );
-}

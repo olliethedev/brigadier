@@ -83,7 +83,7 @@ fn refused(error: &str, message: impl Into<String>) -> Value {
 /// Takes the folder as a new turn starts, once the last one's end is settled. Called only where
 /// no turn is open; a snapshot that fails leaves that turn keep-only and the message still goes.
 pub fn before(spec: &Spec, f: &Fold, cid: &str) {
-    if !f.turns.is_empty() {
+    if !f.turn.is_none() {
         return;
     }
     let at = now_ms();
@@ -108,7 +108,7 @@ pub fn ends(spec: &Spec, f: &Fold) {
 /// `before`'s capture, kept by none, under no lock: the one under them hashes only what's new.
 pub fn warm(spec: &Spec, f: &Fold) {
     for store in
-        (Store::of(spec).into_iter().chain(repos::stores(spec))).filter(|_| f.turns.is_empty())
+        (Store::of(spec).into_iter().chain(repos::stores(spec))).filter(|_| f.turn.is_none())
     {
         let _ = store.capture();
     }
@@ -157,7 +157,7 @@ fn gate(f: &Fold, live: &Live, ping: &Value, cid: &str) -> Result<(), Value> {
             "This session isn't reachable right now.",
         ));
     }
-    if !f.turns.is_empty() {
+    if !f.turn.is_none() {
         return Err(refused("running", "Stop the turn or let it finish first."));
     }
     if live.jobs > 0 {
@@ -233,7 +233,7 @@ fn note(spec: &Spec, op: &Op, call: Call) -> Result<(), String> {
         if f.rewinds.contains(&op.op) {
             return Ok(());
         }
-        if !f.turns.is_empty() {
+        if !f.turn.is_none() {
             return Err("a turn started during the rewind".into());
         }
         let reply =

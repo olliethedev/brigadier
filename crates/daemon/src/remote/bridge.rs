@@ -108,9 +108,8 @@ fn pump(mut from: wire::Stream, id: u32, n: u64) {
             if let Some(signs) = (key.split_once(' ')).and_then(|(k, _)| super::settings::kind(k)) {
                 super::settings::passed(&data, stream, &mut frame, signs);
             } else {
-                let device = stream.device.clone();
                 no_paths(&data, &mut frame);
-                super::rows::found(&data, &device, &mut frame);
+                super::rows::found(&mut frame);
             }
         }
         if link::reply(&mut s, id, &frame).is_err() {
@@ -220,9 +219,8 @@ pub(super) fn request(
             .map(|a| a.as_str().map(String::from).ok_or(allow::REFUSED))
             .collect::<Result<_, _>>()
             .unwrap_or_default();
-        // Its browser tabs, and "Open on the computer", answered here too.
+        // "Open on the computer", answered here too.
         let answer = match args.get(2).map(String::as_str) {
-            Some("tabs") => super::site::tabs(&cx, &args),
             Some("open") => match (super::site::open(&cx, &args), signed) {
                 (Ok(argv), Some(signed)) => {
                     let (device, re) = (device.to_string(), req["id"].clone());
@@ -270,11 +268,6 @@ pub(super) fn request(
             let mut refused = serde_json::json!({"re": req["id"], "ok": false, "error": why});
             if why == super::paths::NOT_CANONICAL {
                 refused["path"] = cx.resolved.take().into();
-            }
-            // Off, the phone's composer still sends as the Mac's does: that one setting, alone.
-            if why == fresh::OFF && req["args"] == serde_json::json!(["settings"]) {
-                let all = brigadier::run(&data, &["settings".into()]).unwrap_or_default();
-                refused["follow_up"] = all["follow_up"].clone();
             }
             return link::reply(s, id, &refused).map_err(|e| e.to_string());
         }

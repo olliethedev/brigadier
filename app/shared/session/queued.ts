@@ -12,14 +12,13 @@ import type { Going } from "./uncertain";
 
 /**
  * A message waiting for the running turn, as Rust holds it. PROPOSED to the owning runs. `local`: just sent,
- * not yet confirmed (its actions wait); `deciding`: the session is judging whether it joins the work in
- * progress; `delivered`: the session has it, so it can't be pulled back to edit. `uncertain`: no reply said where it
+ * not yet confirmed (its actions wait); `delivered`: the session has it, so it can't be pulled back to edit. `uncertain`: no reply said where it
  * is, so it may not be there; `unadded`: no add of it ever ran. Both have Add again, Edit and Delete. PROPOSED.
  */
 export type QueuedMessage = {
   id: string;
   draft: Draft;
-  state: "local" | "queued" | "deciding" | "delivered" | "uncertain" | "unadded";
+  state: "local" | "queued" | "delivered" | "uncertain" | "unadded";
   /** Another session's message: who sent it (null once that session is gone). It's never the user's to edit. */
   peer?: { title: string | null };
   /** The user's message for one of the session's workers, held until its turn is over: that worker's name; `ended`:
@@ -27,17 +26,16 @@ export type QueuedMessage = {
   to?: { name: string | null; ended?: boolean; /** Its worker can't take it now: paused till Resume, or in a turn it can't steer. */ paused?: boolean };
   /** A `!` command, run in its turn; never steered. */
   shell?: boolean;
-  /** Why it waits, once the session decided so. */
-  waits?: string;
   /** The agent couldn't be given it. */
   refused?: boolean;
+  /** Its note: handed to the agent at a step's end (state `delivered`), or one of the agent's commands for the turn's end. */
+  note?: "handed" | "command";
+  /** Waiting in its agent's own queue, which keeps its own order: editable there, never moved [D65 Q19]. */
+  fixed?: boolean;
 };
 
-/** What a judged message's row says it waits for (proposed words) [D39]. */
-const WAITS = { judged: "Waits", late: "No answer in time · waits", failed: "Couldn't decide · waits" };
-
 /** A message in Rust's queue: `origin` names another session's; `to` the user's for one of this session's workers. */
-export type RustQueued = { id: string; text: string; parts?: Draft; error?: string; origin?: string; to?: string; deciding?: boolean; /** Why it waits, once judged. */ waits?: keyof typeof WAITS; /** The user's `!` command: waiting to run, or ended and its report waiting to go. */ shell?: "wait" | "ended" };
+export type RustQueued = { id: string; text: string; parts?: Draft; error?: string; origin?: string; to?: string; /** The user's `!` command: waiting to run, or ended and its report waiting to go. */ shell?: "wait" | "ended"; /** When a step's end handed it to the agent. */ handed?: number; /** Handed into the agent's own queue: still the user's there. */ inbox?: boolean; /** One of the agent's own commands, run at the turn's end. */ command?: string };
 
 /**
  * Rust's queue as the card's rows: another session's message without the envelope's first line, with who sent it
@@ -59,8 +57,10 @@ export function queuedOf(items: readonly RustQueued[], rows: readonly Row[]): Qu
       const line = each.shell === "ended" ? (each.parts?.shell ?? each.text) : each.text;
       return { id: each.id, draft: { parts: [line], attachmentIds: [] }, state: each.shell === "ended" ? "delivered" : "queued", shell: true, refused: each.error !== undefined };
     }
+    if (each.handed && !each.inbox) return { id: each.id, draft: each.parts ?? { parts: [each.text], attachmentIds: [] }, state: "delivered", note: "handed" };
+    if (each.command) return { id: each.id, draft: { parts: [each.text], attachmentIds: [] }, state: "queued", note: "command" };
     const peer = each.origin?.startsWith("peer:") && each.origin.slice(5);
-    if (!peer) return { id: each.id, draft: each.parts ?? { parts: [each.text], attachmentIds: [] }, state: each.deciding ? "deciding" : "queued", ...(each.waits ? { waits: WAITS[each.waits] } : {}), ...to };
+    if (!peer) return { id: each.id, draft: each.parts ?? { parts: [each.text], attachmentIds: [] }, state: "queued", ...to, ...(each.inbox && { fixed: true }) };
     const at = each.text.indexOf("]\n\n");
     const words = at < 0 ? each.text : each.text.slice(at + 3);
     return { id: each.id, draft: { parts: [words], attachmentIds: [] }, state: "queued", peer: { title: title(peer) } };
@@ -142,7 +142,7 @@ export function steerOp(items: readonly QueuedMessage[], qid: string, slot?: num
  * runs, whose report goes to the agent first, or a turn runs that the agent can't steer: the button is never one that
  * can only fail. */
 export const pushOf = (item: QueuedMessage, steer: boolean, now: boolean, lost: boolean): "steer" | "now" | null =>
-  item.shell || lost || item.to?.ended || item.to?.paused || item.state === "delivered" ? null : steer || item.to ? "steer" : now && !item.peer ? "now" : null;
+  item.shell || item.note || lost || item.to?.ended || item.to?.paused || item.state === "delivered" ? null : steer || item.to ? "steer" : now && !item.peer ? "now" : null;
 
 /** The push buttons' state from the turn's: `steer`, the agent takes it into a turn Rust runs; `now`, pushing starts a
  * turn, there being none in Rust's log or only a block workers hold open [D521]. Neither beside a running `!` command
@@ -240,20 +240,6 @@ export function movedOps(ops: readonly Op[], items: readonly QueuedMessage[], qi
 
 const around = (items: readonly QueuedMessage[], at: number) => ({ ahead: items.slice(0, at).map((each) => each.id), behind: items.slice(at + 1).map((each) => each.id) });
 
-/** How long a judged message gone from Rust's queue is held for the thread: the thread has a steered one within a
- * frame or two, and one deleted from another client never comes, so its row isn't left for the turn. */
-export const JUDGED_HOLD_MS = 2000;
-
-/** Judged messages (`was`, the rows last shown) Rust's queue no longer holds, which the thread doesn't show yet: steered
- * by the judge, so held in their place as a Steer is till the thread shows them. None the user acted on. */
-export function judgedGone(was: readonly QueuedMessage[], row: ComposerRow | undefined, session: Session | null, live: readonly Op[]): Op[] {
-  const delivered = inThread(session);
-  return was.flatMap((each, at) =>
-    each.state === "deciding" && !row?.queue?.items.some((one) => one.id === each.id) && !delivered.has(each.id) && !live.some((op) => op.qid === each.id)
-      ? [{ key: `judged-${each.id}`, kind: "steer" as const, qid: each.id, draft: each.draft, ...around(was, at), at: 0 }]
-      : [],
-  );
-}
 /** The field's draft a message was sent from, its revision then, and its chips: what Rust gives back if it's refused. */
 export type Sub = { draft: Draft; rev: number | null; chips: readonly Chip[] };
 

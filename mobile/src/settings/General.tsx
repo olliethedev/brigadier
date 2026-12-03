@@ -1,12 +1,12 @@
 // Settings › General and Configuration, as the desktop's settings/general.tsx and configuration.tsx draw them, cut to
-// what means something away from the Mac (and Git's message writer, Computer use, and where Browser's links open): Follow-up behaviour, the notifications Brigadier sends, Keep awake and the
+// what means something away from the Mac (and Git's message writer, Computer use, and where Browser's links open): the notifications Brigadier sends, Keep awake and the
 // lid; chat layout, the default level, workers at once and the agents' own memory. Not here: macOS's
 // own notification settings, the tour, and the version.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { FULL_ACCESS_WORDS, LEVEL_WORDS } from "../../../app/shared/session/composer";
 import { asGroups, type ModelGroup } from "../../../app/shared/session/model";
 import { refusal } from "../powers/powers";
-import { CHAT_LAYOUTS, BROWSER_ROWS, COMPUTER_USE_ROWS, CONFIGURATION_LINE, CONFIGURATION_WORDS, FOLLOW_UPS, GENERAL_WORDS, GIT_ROWS, LINK_TARGETS, KEEP_AWAKE, type LidState, lidHint, NOTIFY_FINISHED, NOTICE_SOUNDS, type Settings, WORKER_COUNTS } from "../../../app/shared/settings";
+import { CHAT_LAYOUTS, BROWSER_ROWS, COMPUTER_USE_ROWS, CONFIGURATION_LINE, CONFIGURATION_WORDS, GENERAL_WORDS, GIT_ROWS, LINK_TARGETS, KEEP_AWAKE, type LidState, lidHint, NOTIFY_FINISHED, NOTICE_SOUNDS, type Settings, WORKER_COUNTS } from "../../../app/shared/settings";
 import { DialogButton } from "../Button";
 import { Skeleton } from "../Loader";
 import { SettingsSlider } from "../../../app/ui/src/icons/sidebar";
@@ -78,12 +78,6 @@ export function General() {
               return (ok) => { layout(ok); column(ok); };
             });
           }} />
-        </Row>
-      </Section>
-      <Section title="Composer">
-        {/* The desktop's Segmented as iOS's, under the words on a phone's width. */}
-        <Row label={W.followUp.label} line={`${W.followUp.description}; holding Send does the other for one message`} error={failed.follow_up}>
-          <Choice label={W.followUp.label} value={now.follow_up} options={FOLLOW_UPS} onChange={(v) => set("follow_up", W.followUp.label, v, labelOf(FOLLOW_UPS, v))} />
         </Row>
       </Section>
       <Section title="Notifications">

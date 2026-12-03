@@ -110,6 +110,7 @@ function send(pk: string, req: object, onReply: (f: Frame) => void): number {
 
 /** Computer `pk` (named `name`) signed in: its lists, and the open thread if it is on it, start again from fresh snapshots. */
 export function start(pk: string, name: string) {
+  linkOf(pk).settle();
   put(pk, { name });
   linkOf(pk).onPush((frame) => {
     // A push that can't be applied is asked for again whole, once per push: the list's snapshot, or the thread's.
@@ -127,12 +128,12 @@ export function start(pk: string, name: string) {
   if (open && threadMac === pk) watch(open.id, open.session, pk);
 }
 
-/** Computer `pk`'s stream ended: what is shown stays, marked not live, until its next sign-in. */
+/** Computer `pk`'s stream ended: what is shown stays, marked not live (unless its end is hushed), until its next sign-in. */
 export function stop(pk: string) {
   linkOf(pk).onPush(null);
   subOf(pk).n = undefined;
   if (threadMac === pk) [threadN, olderRe] = [undefined, 0];
-  if (computers.get()[pk]) put(pk, { ready: false });
+  if (computers.get()[pk] && linkOf(pk).shownNow() < 0) put(pk, { ready: false });
 }
 
 /** Computer `pk` was forgotten: nothing of it stays shown. */
@@ -234,7 +235,9 @@ function applyThread(frame: Frame) {
   // No island here: the phone holds its newest rows. Applied before its number is taken, as the list's.
   const session = applyThreadFrame(open.session, frame, open.session.before ?? null, null);
   threadN = frame.n;
-  thread.set({ ...open, session: frame.mockups ? { ...session, mockups: frame.mockups as Session["mockups"] } : session });
+  const mockups = frame.mockups ? { mockups: frame.mockups as Session["mockups"] } : {};
+  const tabs = frame.tabs ? { tabs: frame.tabs as Session["tabs"] } : {};
+  thread.set({ ...open, session: { ...session, ...mockups, ...tabs } });
 }
 
 /** The live rows the lists show: not closed (archived, or a delete under way or left unfinished: the Archived dock's), not a note's side chat, not a worker (those sit in their lead's thread). */

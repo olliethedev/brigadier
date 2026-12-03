@@ -10,7 +10,7 @@ import { openChip } from "../../session/commands";
 import type { Runner } from "../../session/composer";
 import { dropTiles, forgetTiles, tilesOf, useComposerFiles } from "../../session/files";
 import { type Draft, isEmpty, plainText } from "./draft";
-import { type Given, type PendingQuestion, QUESTION_WORDS, type QuestionItem } from "../../../../shared/cards";
+import { type Given, optionLook, type PendingQuestion, QUESTION_WORDS, type QuestionItem } from "../../../../shared/cards";
 import { type ComposerFieldHandle, ComposerField } from "./field";
 
 export type { Given, PendingQuestion, QuestionItem } from "../../../../shared/cards";
@@ -398,9 +398,9 @@ function QuestionPage({
                   aria-checked={multiple ? marked.includes(index) : index === highlight}
                   number={index + 1}
                   name={option.label.replaceAll("`", "")}
-                  label={<CodeSpans text={option.label} />}
+                  label={<CodeSpans text={optionLook(item, index).label} />}
                   description={option.description && <CodeSpans text={option.description} />}
-                  recommended={item.recommended === index}
+                  recommended={optionLook(item, index).recommended}
                   highlighted={index === highlight}
                   chosen={index === chosen || (multiple && marked.includes(index))}
                   disabled={busy}

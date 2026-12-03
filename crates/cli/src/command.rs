@@ -8,23 +8,25 @@ use std::path::Path;
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let (id, name) = (crate::arg(args, 1)?, crate::arg(args, 2)?);
+    let dir = brigadier_core::session_dir(data, id);
+    let f = brigadier_core::fold(&dir, true)?.fold;
+    if f.turn.is_some() && listed(&f, name) {
+        crate::queue::later(&dir, name)?;
+        return Ok(json!({"ok": true, "queued": true}));
+    }
+    now(data, id, name)
+}
+
+/// The command at once; the queue's drain runs a waiting one so, under the queue's lock.
+pub fn now(data: &Path, id: &str, name: &str) -> io::Result<Value> {
     let msg = json!({"kind": "command", "name": name});
     let req = json!({"cid": new_cid(), "control": msg});
-    let reply = deliver(data, id, req, false, |f| {
-        let listed = (f
-            .commands
-            .get(&f.backend)
-            .and_then(Value::as_array)
-            .into_iter())
-        .flatten()
-        .any(|c| c["name"] == name && c["instant"] == true);
-        match listed {
-            true => Ok(msg.clone()),
-            false => Err(refused(
-                "unsupported",
-                "This agent has no command by that name".into(),
-            )),
-        }
+    let reply = deliver(data, id, req, false, |f| match listed(f, name) {
+        true => Ok(msg.clone()),
+        false => Err(refused(
+            "unsupported",
+            "This agent has no command by that name".into(),
+        )),
     })?;
     if reply["ok"] == true {
         return Ok(json!({"ok": true}));
@@ -37,4 +39,14 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         _ => "The agent couldn't run it.",
     };
     Ok(json!({"ok": false, "error": error}))
+}
+
+/// One of its agent's own instant commands, as its `/` list says.
+fn listed(f: &brigadier_core::fold::Fold, name: &str) -> bool {
+    (f.commands
+        .get(&f.backend)
+        .and_then(Value::as_array)
+        .into_iter())
+    .flatten()
+    .any(|c| c["name"] == name && c["instant"] == true)
 }

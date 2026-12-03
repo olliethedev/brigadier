@@ -8,9 +8,18 @@ pub enum Event {
     TurnStart,
     TurnEnd(bool),
     Text(String),
+    /// Text its CLI marks as said on the way, never the turn's answer (Codex's `phase:"commentary"`).
+    Commentary(String),
+    /// The turn ends with no answer of its own, by its CLI's word: Claude's `result:""`, as a
+    /// ⌘Enter split leaves the turn it cut [research/delivery §1b].
+    Unanswered,
     /// A piece of the reply as the agent writes it; its whole text follows as `Text` [D147].
     TextDelta(String),
     Reasoning(String),
+    /// A piece of its thinking as its CLI writes it; the whole thought follows [D6].
+    ReasoningDelta(String),
+    /// A piece of a running tool's output as its CLI sends it, by the tool's id [D6].
+    OutputDelta(String, String),
     ToolStart(Tool),
     ToolEnd(Done),
     /// All its CLI runs in the background, by id (each one's end wakes the agent), then the

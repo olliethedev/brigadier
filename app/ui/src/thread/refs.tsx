@@ -21,7 +21,7 @@ import { menuSurface } from "../components/menu";
 import { Skeleton } from "../components/skeleton";
 import { showToast } from "../components/toast";
 import { urlOf } from "../session/files";
-import { LINE, refPaths } from "../../../shared/markdown";
+import { LINE, pathsSeen, refPaths, sawPaths } from "../../../shared/markdown";
 
 // Each read of an image's copy gets its own address: the copy's may hold a newer picture.
 let peeks = 0;
@@ -58,13 +58,17 @@ export function AnswerRefs({ text, done, children }: { text: string; done: boole
   const owner = useContext(SessionOfThread)?.id;
   const rows = useDaemon().rows;
   const listed = useListedCommands(owner);
-  const [found, setFound] = useState<Found>({});
+  const [found, setFound] = useState<Found>(() => pathsSeen<Hit>(owner));
   useEffect(() => {
     if (!owner || !done) return;
     const paths = refPaths(text);
     if (!paths.length) return;
     let live = true;
-    ask({ op: "paths", owner, paths }, (reply) => live && reply.ok && setFound(reply.found));
+    ask({ op: "paths", owner, paths }, (reply) => {
+      if (!reply.ok) return;
+      sawPaths(owner, paths, reply.found);
+      if (live) setFound(reply.found);
+    });
     return () => {
       live = false;
     };

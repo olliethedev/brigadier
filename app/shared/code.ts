@@ -40,3 +40,7 @@ export const foldWords = (open: boolean, count: number) => (open ? "Show less" :
 /** A code block's or card's Copy, and its words once copied: a long block's say how many lines. */
 export const wrapWords = (wrap: boolean) => (wrap ? "Don't wrap lines" : "Wrap lines");
 export const copyWords = (copied: boolean, lines?: number) => (!copied ? "Copy" : lines ? `Copied ${lines.toLocaleString()} lines` : "Copied");
+/** A diagram's toggle between its drawing and its Mermaid source, its enlarge, and why it can't be drawn [D53]. */
+export const sourceWords = (shown: boolean) => (shown ? "Show diagram" : "Show code");
+export const ENLARGE = "Enlarge";
+export const undrawnWords = (why: string) => `Can't draw this diagram: ${why}`;

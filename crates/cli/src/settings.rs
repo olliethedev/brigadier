@@ -18,9 +18,7 @@ const SWITCH: &[&str] = &["true", "false"];
 const SWITCH_OFF: &[&str] = &["false", "true"];
 
 /// Each setting: its key, its choices and its default, the first.
-const KEYS: [(&str, &[&str]); 21] = [
-    // What a message sent while a turn runs does [D188].
-    ("follow_up", &["queue", "steer"]),
+const KEYS: [(&str, &[&str]); 20] = [
     // The level a new session starts on where its project is trusted [D187].
     ("default_level", &["auto", "ask", "full"]),
     // When a finished session sends a notice [D200, D2022].

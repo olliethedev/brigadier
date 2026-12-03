@@ -5,12 +5,18 @@ use super::super::{ModelInfo, s};
 use crate::Spec;
 use serde_json::{Value, json};
 
-/// Its inline config: the instructions file and no compaction of its own, as Brigadier's rebirth
-/// stands in for it [D88]; for a worker also no MCP servers, skills or plugins, its `.claude`
+/// Its inline config: the instructions file, and its compaction at 90% of whatever window it runs
+/// on, so Brigadier's rebirth comes first and its own catches one turn that keeps growing; a
+/// percentage, as a model picked mid-turn keeps one, and in the turn, as one counted path
+/// (proposed) [D31, D64]; for a worker also no MCP servers, skills or plugins, its `.claude`
 /// folders unread [D89].
 pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, String)>) -> Value {
     let mut config =
         json!({"instructions": [style.display().to_string()], "compaction": {"auto": false}});
+    // A percentage buffer is 2.2.5's: an older one keeps no compaction of its own [D88].
+    if super::super::setup::newer(&crate::cli_version(spec, &super::OpenCode), "2.2.4") {
+        config["compaction"] = json!({"auto": true, "buffer": "10%", "background": false});
+    }
     // Its to-do tool, an experimental flag (packages/schema/src/config/flag.ts) [D104, D116].
     config["experimental"] = json!({"todo": crate::rebirth::todo()});
     // Where a rule names OpenCode, its subagent-mode agents start on the session's model and
@@ -272,6 +278,22 @@ pub fn stopped(spec: &Spec, msg: &Value) -> Value {
     let mut p = prompt(spec, &super::super::stopped(msg));
     p["delivery"] = "steer".into();
     p
+}
+
+/// A message into the running turn. A worker's result is a message the model reads as user input
+/// that the user didn't type, shown by its label (`POST .../synthetic`) [D48; research/opencode §3].
+/// The strip's waiting row (`priority: "queue"`) goes into its inbox for the turn's end, then is
+/// cancelled with `DELETE inbox/:id` or made a steer with `PATCH` (`inbox` lines) [D65 Q19].
+pub fn steer(spec: &Spec, msg: &Value, session: &Value) -> Value {
+    if msg["description"].is_string() {
+        let synthetic =
+            json!({"text": msg["text"], "description": msg["description"], "delivery": "steer"});
+        return json!({"synthetic": synthetic, "session": session});
+    }
+    let mut p = prompt(spec, s(msg, &["text"]));
+    let queue = msg["priority"] == "queue";
+    p["delivery"] = if queue { "queue" } else { "steer" }.into();
+    json!({"prompt": p, "session": session})
 }
 
 /// Its `--version` line ("1.19.5", "opencode v2.2.7") names a version before 2.

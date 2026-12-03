@@ -15,7 +15,7 @@ use std::path::Path;
 /// no limit.
 pub fn row(data: &Path, spec: &Spec, f: &Fold, worker: bool) -> Option<Value> {
     let off = f.limit.is_none()
-        || !f.turns.is_empty()
+        || !f.turn.is_none()
         || worker
         || core::session::retired(&spec.dir).is_some()
         || core::overnight::load(&spec.dir).night()

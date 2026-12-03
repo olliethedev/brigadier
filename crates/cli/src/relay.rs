@@ -32,7 +32,7 @@ pub fn spec(cmd: &str) -> Option<Spec> {
         "search" => (
             "brigadier search \"<words>\" [--in <id>] [--from F] [--file <path>] [--json]
 
-Every session's past, yours and archived ones too: the messages, tool calls and errors holding every
+Every session's past, yours and archived ones too (a worker's: its own session tree only): the messages, tool calls and errors holding every
 word, newest first, each with its local time under a reference like s-abc#123 that `brigadier read s-abc#123` opens.
 With none and two words or more, the closest by any of them, best first, under a line saying so.
 --in keeps one session, --from one sender (user, agent, worker, peer, tool, error, brigadier: its own
@@ -148,7 +148,13 @@ pub fn run(
         "mockup" => Some(mockup::run(data, me, arg, value, here)),
         "skill" => Some(skill(data, me, arg)),
         "notes" => Some(notes(data, me, arg)),
-        "search" => Some(search(data, arg.unwrap_or(""), value, rows)),
+        "search" => Some(crate::index::found(
+            data,
+            me,
+            arg.unwrap_or(""),
+            value,
+            rows,
+        )),
         "show" => Some(show::show(data, me, arg.unwrap_or(""))),
         "repo" => Some(
             core::load(data, me)
@@ -322,60 +328,6 @@ fn skill(data: &Path, me: &str, name: Option<&str>) -> Value {
     let text = head(read(k), &format!("the rest is in {path}"));
     json!({"ok": true, "name": name, "path": path, "folder": folder,
         "text": format!("{text}\n\n[Its folder: {folder}]")})
-}
-
-/// `search`: the archive entries holding every word, each with its session's title [D103].
-fn search(
-    data: &Path,
-    words: &str,
-    value: &dyn Fn(&str) -> Option<String>,
-    rows: &[Value],
-) -> Value {
-    let (within, from, file) = (value("--in"), value("--from"), value("--file"));
-    if words.trim().is_empty() && file.is_none() {
-        return json!({"ok": false, "error": "`brigadier search` needs words, in quotes, or --file."});
-    }
-    let senders = [
-        "user",
-        "agent",
-        "worker",
-        "peer",
-        "tool",
-        "error",
-        "brigadier",
-    ];
-    if from.as_deref().is_some_and(|f| !senders.contains(&f)) {
-        return json!({"ok": false, "error": format!("--from takes one of {}.", senders.join(", "))});
-    }
-    let (mut hits, closest) = match crate::index::find(
-        data,
-        words,
-        within.as_deref(),
-        from.as_deref(),
-        file.as_deref(),
-    ) {
-        Ok(h) => h,
-        Err(e) => return json!({"ok": false, "error": e.to_string()}),
-    };
-    if let Err(e) = crate::index::newer(data, &mut hits) {
-        return json!({"ok": false, "error": e.to_string()});
-    }
-    let title = |id: &Value| {
-        let row = rows.iter().find(|r| r["id"] == *id);
-        row.and_then(|r| r["title"].as_str())
-            .filter(|t| !t.is_empty())
-            .unwrap_or("Untitled")
-            .to_string()
-    };
-    let list: Vec<Value> = (hits.iter())
-        .map(|h| {
-            let at = format!("{}#{}", h["id"].as_str().unwrap_or(""), h["at"].as_str().unwrap_or(""));
-            json!({"ref": at, "session": h["id"], "title": title(&h["id"]), "from": h["from"], "ts": h["ts"],
-                "line": h["snippet"], "files": h["files"], "newer": h["newer"]})
-        })
-        .collect();
-    let text = crate::index::listed(&list, closest);
-    json!({"ok": true, "found": list, "closest": closest, "text": text})
 }
 
 /// An archive entry's sender as `read` names it.

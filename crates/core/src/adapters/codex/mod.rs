@@ -18,6 +18,7 @@ mod events;
 mod grants;
 mod models;
 mod record;
+mod rules;
 mod server;
 mod trust;
 use record::{diff, forget_thread, held, helpers, rollouts, thread_files};
@@ -25,6 +26,10 @@ use record::{diff, forget_thread, held, helpers, rollouts, thread_files};
 pub struct Codex;
 
 impl Adapter for Codex {
+    fn uninstall(&self, data: &Path) -> std::io::Result<()> {
+        rules::uninstall(data)
+    }
+
     fn name(&self) -> &'static str {
         "codex"
     }

@@ -103,7 +103,7 @@ fn brief(
     // Your own folder: the listed files the agent's edit steps confirm it changed, the open turn's
     // too; the rest are "Other changes", never called the user's [D1192, D1213].
     if !checkout.worktree {
-        let open = f.turns.first().map(|t| &t.edited);
+        let open = f.turn.as_ref().map(|t| &t.edited);
         let agent: Vec<String> = (f.runs.agent.iter().chain(open.into_iter().flatten()))
             .filter_map(|p| {
                 Some(

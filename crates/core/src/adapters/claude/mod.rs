@@ -236,7 +236,7 @@ impl Adapter for Claude {
                 argv.push("--fork-session".into());
             }
         }
-        let input = text.map(|t| control::user(t, &spec.images, spec.cid.as_deref()));
+        let input = text.map(|t| turn::user(t, &spec.images, spec.cid.as_deref()));
         let mut env = control::env(spec, &exe);
         control::own(spec, &mut env);
         mcp::launch(spec, &mut argv, &mut env);
@@ -253,7 +253,7 @@ impl Adapter for Claude {
     }
 
     fn encode(&self, spec: &Spec, text: &str) -> String {
-        control::redial(spec) + &control::user(text, &spec.images, spec.cid.as_deref())
+        control::redial(spec) + &turn::user(text, &spec.images, spec.cid.as_deref())
     }
 
     /// Anthropic's own limits for an image in a message: 5 MB, 8,000 pixels a side.
@@ -380,12 +380,14 @@ impl Adapter for Claude {
                 vec![Event::Failed("blocked", s(&v, &["content"]).into())]
             }
             ("system", "permission_denied") => vec![control::denied(&v)],
-            // The reply as it's written; its whole text follows in its message [D147].
-            ("stream_event", _)
-                if parent.is_none() && v["event"]["delta"]["type"] == "text_delta" =>
-            {
-                vec![Event::TextDelta(s(&v, &["event", "delta", "text"]).into())]
-            }
+            // The reply and its thinking as they're written; the whole follows in its message [D147, D6].
+            ("stream_event", _) if parent.is_none() => match s(&v, &["event", "delta", "type"]) {
+                "text_delta" => vec![Event::TextDelta(s(&v, &["event", "delta", "text"]).into())],
+                "thinking_delta" => vec![Event::ReasoningDelta(
+                    s(&v, &["event", "delta", "thinking"]).into(),
+                )],
+                _ => vec![],
+            },
             ("system", "hook_response") => tools::cwd(&v).into_iter().collect(),
             // A running subagent's heartbeat, and a prompt's queued/started/completed, say nothing to show.
             ("system", _)

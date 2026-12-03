@@ -21,7 +21,7 @@ const PLAN_BRIEF: &str = "Try to break this plan. For each finding say what in t
 pub(super) fn plan_of(data: &Path, me: &str, mark: Value) -> Result<Plan, Value> {
     let spec = core::load(data, me).map_err(|e| refuse(&e.to_string()))?;
     let f = core::fold(&spec.dir, true).map_err(|e| refuse(&e.to_string()))?;
-    let asked = (f.fold.turns.first()).and_then(|t| t.asks.get(mark["plan"].as_str()?));
+    let asked = (f.fold.turn.as_ref()).and_then(|t| t.asks.get(mark["plan"].as_str()?));
     let Some(plan) = asked.and_then(|r| r["body"].as_str()) else {
         return Err(refuse("The plan no longer waits."));
     };
@@ -52,7 +52,7 @@ pub(crate) fn plan_held(data: &Path, id: &str, request: &str) {
     let Ok(f) = core::fold(&core::session_dir(data, id), true) else {
         return;
     };
-    let held = (f.fold.turns.first()).and_then(|t| t.asks.get(request));
+    let held = (f.fold.turn.as_ref()).and_then(|t| t.asks.get(request));
     let now = &f.fold.plans.now;
     if held.is_none_or(|r| r["to"] != "review")
         || !matches!(now["state"].as_str(), None | Some("running" | "sent"))
@@ -140,7 +140,7 @@ pub(crate) fn plan_gone(data: &Path, id: &str) {
     };
     let all = procs::all();
     for x in open {
-        let asked = (f.fold.turns.first()).and_then(|t| t.asks.get(x.review["plan"].as_str()?));
+        let asked = (f.fold.turn.as_ref()).and_then(|t| t.asks.get(x.review["plan"].as_str()?));
         if asked.is_some_and(|r| r["to"] == "review")
             || !crate::sessions::working(data, &x.wid, &all)
         {
