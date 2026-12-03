@@ -95,22 +95,25 @@ jobs:
             app="out/Brigadier-darwin-$arch/Brigadier.app"
             (cd "$app" && find . | sort) > "out/contents-mac-$arch.txt"
             codesign --verify --deep --strict "$app"
-            # Computer use's helper downloads on first use: never in the app, its zip on the release, named by the app's manifest.
-            [ -z "$(find "$app" -name 'Brigadier Computer Use.app')" ] || { echo "::error::the app holds Brigadier Computer Use"; exit 1; }
-            zip=$(echo out/Brigadier-Computer-Use-*-$arch.zip)
-            [ "$(shasum -a 256 "$zip" | cut -d' ' -f1)" = "$(node -p "require('./$app/Contents/Resources/bin/computer-use.json').sha256")" ] || { echo "::error::$zip isn't the one computer-use.json pins"; exit 1; }
+            # Computer use's and the simulator's helpers download on first use: never in the app, each zip on the release,
+            # named by the app's manifest.
             rm -rf "$RUNNER_TEMP/helper-$arch"
-            ditto -x -k "$zip" "$RUNNER_TEMP/helper-$arch"
-            helper="$RUNNER_TEMP/helper-$arch/Brigadier Computer Use.app"
-            codesign --verify --deep --strict "$helper"
-            (cd "$helper" && find . | sort) > "out/contents-mac-computer-use-$arch.txt"
-            # Every Mach-O is the package's own arch, the helper's thinned driver too.
-            find "$app" "$helper" -type f | while read -r f; do
+            for h in "Computer Use:computer-use" "Simulator:simulator"; do
+              name=${h%%:*} pin=${h#*:}
+              [ -z "$(find "$app" -name "Brigadier $name.app")" ] || { echo "::error::the app holds Brigadier $name"; exit 1; }
+              zip=$(echo out/Brigadier-${name// /-}-*-$arch.zip)
+              [ "$(shasum -a 256 "$zip" | cut -d' ' -f1)" = "$(node -p "require('./$app/Contents/Resources/bin/$pin.json').sha256")" ] || { echo "::error::$zip isn't the one $pin.json pins"; exit 1; }
+              ditto -x -k "$zip" "$RUNNER_TEMP/helper-$arch"
+              codesign --verify --deep --strict "$RUNNER_TEMP/helper-$arch/Brigadier $name.app"
+              (cd "$RUNNER_TEMP/helper-$arch/Brigadier $name.app" && find . | sort) > "out/contents-mac-$pin-$arch.txt"
+            done
+            # Every Mach-O is the package's own arch, the helpers' thinned driver too.
+            find "$app" "$RUNNER_TEMP/helper-$arch" -type f | while read -r f; do
               file -b "$f" | grep -q Mach-O || continue
               archs=$(lipo -archs "$f")
               [ "$archs" = "$([ $arch = x64 ] && echo x86_64 || echo arm64)" ] || { echo "::error::$f is $archs"; exit 1; }
             done
-            echo "$arch: $(wc -l < "out/contents-mac-$arch.txt") files, helper $(wc -l < "out/contents-mac-computer-use-$arch.txt")"
+            echo "$arch: $(wc -l < "out/contents-mac-$arch.txt") files, helpers $(cat out/contents-mac-{computer-use,simulator}-$arch.txt | wc -l)"
           done
       - id: check
         name: Signed and notarized
@@ -118,8 +121,8 @@ jobs:
           signed=false
           if [ -n "${BRIGADIER_SIGN_IDENTITY:-}" ]; then
             signed=true
-            # The apps, the dmgs they ship in [D235], and computer use's helpers as their zips unpack (Contents).
-            for f in out/Brigadier-darwin-*/Brigadier.app out/*.dmg "$RUNNER_TEMP"/helper-*/"Brigadier Computer Use.app"; do xcrun stapler validate "$f" || signed=false; done
+            # The apps, the dmgs they ship in [D235], and the helpers as their zips unpack (Contents).
+            for f in out/Brigadier-darwin-*/Brigadier.app out/*.dmg "$RUNNER_TEMP"/helper-*/*.app; do xcrun stapler validate "$f" || signed=false; done
           fi
           echo "signed=$signed" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

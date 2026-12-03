@@ -13,6 +13,8 @@
 # Computer use's helper isn't in the app: each arch's is out/Brigadier-Computer-Use-<version>-<arch>.zip, signed (and notarized) on its
 # own, which the daemon downloads on first use from the release, pinned by the sha256 in Resources/bin/computer-use.json;
 # COMPUTER_USE_URL replaces the release's address in it, to test one served locally.
+# The iOS Simulator helper is the same: out/Brigadier-Simulator-<version>-<arch>.zip, pinned in Resources/bin/simulator.json,
+# with SIMULATOR_URL for a local one.
 # On Windows the separate download is Brigadier-Computer-Use-<version>-x64-win.zip.
 # A Developer ID build, its app and its dmgs, is notarized and stapled when APPLE_API_KEY (the .p8 file's path; release.yml writes the
 # APPLE_API_KEY secret's contents to a file and passes that path instead), APPLE_API_KEY_ID and APPLE_API_ISSUER are set.
@@ -138,6 +140,29 @@ for ARCH in $([ -n "${PREPACKAGED:-}" ] || echo $ARCHS); do
 </dict>
 </plist>
 EOF
+  # The iOS Simulator helper, also downloaded on its own: Swift on the user's Xcode, no entitlements, run as
+  # the daemon's child over pipes, with idb's licence for the code ported from it.
+  SIM="$PKG/Brigadier Simulator.app/Contents"
+  mkdir -p "$SIM/MacOS" "$SIM/Resources"
+  swiftc -O -swift-version 5 -target "$([ $ARCH = x64 ] && echo x86_64 || echo arm64)-apple-macos14" app/main/simulator/*.swift \
+    -o "$SIM/MacOS/brigadier-simulator"
+  cp LICENSE "$SIM/Resources/"
+  awk '/^## /{p=/^## idb$/} p' THIRD_PARTY_NOTICES.md >"$SIM/Resources/THIRD_PARTY_LICENSES.txt"
+  cat >"$SIM/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>sh.brigadier.simulator</string>
+  <key>CFBundleName</key><string>Brigadier Simulator</string>
+  <key>CFBundleExecutable</key><string>brigadier-simulator</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>$BUILD</string>
+  <key>CFBundleShortVersionString</key><string>$BUILD</string>
+  <key>LSBackgroundOnly</key><true/>
+</dict>
+</plist>
+EOF
 done
 node --input-type=module <<'EOF'
 import { build, Arch, Platform } from "electron-builder";
@@ -185,6 +210,7 @@ const daemon = ["automation.apple-events", "device.audio-input", "device.camera"
 const optionsForFile = (file) =>
   file.includes("/Brigadier Computer Use.app")
     ? { timestamp, hardenedRuntime: true, entitlements: ["com.apple.security.automation.apple-events", "com.apple.security.device.screen-capture"] }
+    : file.includes("/Brigadier Simulator.app") ? { timestamp, hardenedRuntime: true, entitlements: [] }
     : { timestamp, hardenedRuntime, entitlements: defaults,
         // Hardened, the app gets only the resources it declares: every one the daemon does too [D951].
         ...(file.endsWith("/Brigadier.app") && { entitlements: hardenedRuntime ? [...new Set([...entitlements, ...daemon])] : entitlements }),
@@ -242,19 +268,21 @@ await build({
       execFileSync("node", ["scripts/notices", triple(Arch[arch]), path.join(OS === "mac" ? resources : appOutDir, "LICENSES.chromium.html"),
         path.join(resources, "THIRD_PARTY_LICENSES.txt")], { stdio: "inherit" });
       if (OS !== "mac") return;
-      const helper = path.resolve(`target/pkg/${Arch[arch]}/Brigadier Computer Use.app`);
       const keychain = process.env.BRIGADIER_SIGN_KEYCHAIN || (await packager.codeSigningInfo.value)?.keychainFile || undefined;
-      await signAsync({ app: helper, platform: "darwin", identity, identityValidation: false, keychain, optionsForFile, preAutoEntitlements: false });
-      if (hardenedRuntime) await packager.helper.notarizeIfProvided(helper);
       const { version } = packager.appInfo;
-      const zip = `Brigadier-Computer-Use-${version}-${Arch[arch]}.zip`;
-      // The helper is one arch, so one cdhash names all its code; the daemon checks it at each launch of its cached copy.
-      const cdhash = /^CDHash=([0-9a-f]{40})$/m.exec(spawnSync("codesign", ["-dvvv", helper], { encoding: "utf8" }).stderr)[1];
-      execFileSync("ditto", ["-c", "-k", "--keepParent", helper, path.join("out", zip)]);
-      const bytes = readFileSync(path.join("out", zip));
-      const base = process.env.COMPUTER_USE_URL || `https://github.com/syncra-studio/brigadier/releases/download/v${version}`;
-      writeFileSync(path.join(resources, "bin/computer-use.json"),
-        JSON.stringify({ url: `${base.replace(/\/$/, "")}/${zip}`, sha256: createHash("sha256").update(bytes).digest("hex"), cdhash, size: bytes.length }) + "\n");
+      for (const [name, pin, url] of [["Computer Use", "computer-use", "COMPUTER_USE_URL"], ["Simulator", "simulator", "SIMULATOR_URL"]]) {
+        const helper = path.resolve(`target/pkg/${Arch[arch]}/Brigadier ${name}.app`);
+        await signAsync({ app: helper, platform: "darwin", identity, identityValidation: false, keychain, optionsForFile, preAutoEntitlements: false });
+        if (hardenedRuntime) await packager.helper.notarizeIfProvided(helper);
+        const zip = `Brigadier-${name.replace(" ", "-")}-${version}-${Arch[arch]}.zip`;
+        // The helper is one arch, so one cdhash names all its code; the daemon checks it at each launch of its cached copy.
+        const cdhash = /^CDHash=([0-9a-f]{40})$/m.exec(spawnSync("codesign", ["-dvvv", helper], { encoding: "utf8" }).stderr)[1];
+        execFileSync("ditto", ["-c", "-k", "--keepParent", helper, path.join("out", zip)]);
+        const bytes = readFileSync(path.join("out", zip));
+        const base = process.env[url] || `https://github.com/syncra-studio/brigadier/releases/download/v${version}`;
+        writeFileSync(path.join(resources, `bin/${pin}.json`),
+          JSON.stringify({ url: `${base.replace(/\/$/, "")}/${zip}`, sha256: createHash("sha256").update(bytes).digest("hex"), cdhash, size: bytes.length }) + "\n");
+      }
     },
     publish: [{ provider: "github", owner: "syncra-studio", repo: "brigadier" }],
     mac: {
