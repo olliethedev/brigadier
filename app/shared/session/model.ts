@@ -75,7 +75,7 @@ export type ModelRow = Row & {
   effort?: string | null;
   /** On its model's fast tier. */
   fast?: boolean;
-  /** `now`: the user said Switch now, so the turn stops for it [D557]. */
+  /** `now`: picked while a turn ran, so it takes over as that turn ends [D98]. */
   picked?: { backend: string; model: string; effort: string | null; fast?: boolean; now?: boolean } | null;
   running?: boolean;
   /** The last `set` Rust took, by the app's op id [D30]. */

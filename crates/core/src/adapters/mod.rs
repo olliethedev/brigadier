@@ -52,7 +52,7 @@ pub struct Timing {
 pub struct Accounts {
     /// The variable that points the CLI at a home folder.
     pub var: &'static str,
-    /// Its default home under HOME, the computer's own login, which Brigadier never touches.
+    /// Its default home under HOME, the computer's own login.
     pub home: &'static str,
     /// Entries of the default home linked into each account's home, so a conversation resumes on
     /// any account: history and instructions, never a credential.
@@ -111,6 +111,9 @@ pub fn setup(spec: &Spec) -> Value {
     }
     crate::agent::with_jobs(spec, setup)
 }
+
+/// An inbox agent's answer to a change of a row it took in first: that row is sent [D65 Q19].
+pub const ALREADY_SENT: &str = "Already sent.";
 
 pub trait Adapter: Sync {
     fn name(&self) -> &'static str;
@@ -200,6 +203,12 @@ pub trait Adapter: Sync {
     }
     /// True when each turn is its own process; false when one child reads every message.
     fn per_turn(&self) -> bool;
+    /// True when its CLI keeps the strip's waiting messages in an inbox of its own, durable and
+    /// cancellable: Enter hands each over at once, with `priority: "queue"`, and Edit, Delete and
+    /// Send now go through that inbox until the CLI takes it in [D65 Q19].
+    fn inbox(&self) -> bool {
+        false
+    }
     /// Its CLI's own helper processes, by name: never work the agent left running [D105].
     fn helpers(&self) -> &[&str] {
         &[]
@@ -221,6 +230,10 @@ pub trait Adapter: Sync {
     /// …`): for a CLI reached over a server, it holds the server and speaks lines on stdin/stdout.
     fn helper(&self, _args: &[String]) -> Result<(), String> {
         Err("This agent has no helper.".into())
+    }
+    /// Removes only Brigadier's own provider files when the app is uninstalled.
+    fn uninstall(&self, _data: &Path) -> std::io::Result<()> {
+        Ok(())
     }
     fn launch(&self, spec: &Spec, resume: Option<&str>, text: Option<&str>) -> Launch;
     /// Bytes for a message to a child that is already running.

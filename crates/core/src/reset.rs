@@ -16,7 +16,7 @@ pub fn reset_due(f: &Fold, accepted: impl FnOnce(&Value) -> bool) -> Option<Valu
     let last = f
         .last
         .as_ref()
-        .filter(|_| f.turns.is_empty() && f.limit.is_some() && !f.credits)?;
+        .filter(|_| f.turn.is_none() && f.limit.is_some() && !f.credits)?;
     let Some(resets) = f.resets else {
         return Some(json!({"held": "unknown"}));
     };

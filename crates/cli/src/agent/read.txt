@@ -11,3 +11,4 @@ messages from before it was forked are its own. Long output is cut from the olde
 --around reads fewer. --to reads every entry from <a> to <b>, steps included (--user: only the user's),
 a page at a time; each page ends with the command for the next. --raw writes everything under one
 reference whole, a tool's input or output uncut, to a file in your session's tmp folder, and prints its path.
+A worker reads only its own session tree: its lead, the lead's workers and itself.

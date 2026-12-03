@@ -2,13 +2,14 @@ import { createContext, Fragment, memo, type ReactNode, useContext, useEffect, u
 import ReactMarkdown, { type Components, defaultUrlTransform } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
-import { marked } from "marked";
+import { marked, type TokensList } from "marked";
 
 import { calloutLabel, callouts, calloutWarns, codeWord, fenceOf, fenceWalk, nestUnderItems, type Node, remarkRefs, textOf } from "../../../shared/markdown";
 import { SessionOfThread } from "../accounts/limit";
 import { drawable, ImageWords, InLink, ReplyImage, Streaming } from "../components/thread/image";
 import { Code, Eye, FENCE_ICONS, Info, Warning } from "../icons";
 import { CodeBlock } from "./code";
+import { Diagram } from "./diagram";
 import { Draft, MessageCard, MessageFrame, WritingCard } from "./reply-cards";
 import { linkPath } from "../../../shared/markdown";
 import { RefWord } from "./refs";
@@ -29,7 +30,7 @@ export function Markdown({ text: written, keep, chip, streaming }: { text: strin
   const within = useContext(Streaming);
   const text = nestUnderItems(written);
   const chunks = useChunks(text);
-  const tokens = marked.lexer(text);
+  const tokens = useTokens(text);
   const tail = streaming ? tokens.findLastIndex((token) => token.type !== "space") : -1;
   let start = 0;
   // A block alone can't see link definitions in the others (nested ones too), so a block gets the ones it names,
@@ -72,6 +73,33 @@ export function Markdown({ text: written, keep, chip, streaming }: { text: strin
       </div>
     </Streaming>
   );
+}
+
+/** Keeps finished blocks; a partial block opener can still join the preceding block. */
+function useTokens(text: string): TokensList {
+  text = text.replace(/\r\n|\r/g, "\n");
+  const seen = useRef<{ text: string; from: number; prefix: TokensList; tokens: TokensList } | null>(null);
+  let last = seen.current;
+  if (last?.text === text) return last.tokens;
+  if (!last || !text.startsWith(last.text)) {
+    const prefix: TokensList = Object.assign([], { links: Object.create(null) });
+    last = { text: "", from: 0, prefix, tokens: prefix };
+  }
+  const tail = marked.lexer(text.slice(last.from));
+  const tokens = Object.assign([...last.prefix, ...tail], { links: { ...tail.links, ...last.prefix.links } });
+  const open = tail.findLastIndex((token) => token.type !== "space");
+  const before = tail.findLastIndex((token, n) => n < open && token.type !== "space");
+  const closed = tail.slice(0, Math.max(0, before));
+  // A definition in a still-growing block isn't kept yet; the first definition of a name wins.
+  marked.walkTokens(closed, (token) => {
+    if (token.type === "def" && !Object.hasOwn(last.prefix.links, token.tag)) {
+      last.prefix.links[token.tag] = { href: token.href, title: token.title };
+    }
+  });
+  last.from += closed.reduce((length, token) => length + token.raw.length, 0);
+  last.prefix.push(...closed);
+  seen.current = { ...last, text, tokens };
+  return tokens;
 }
 
 /** GitHub's heading slug (github-slugger's): lower case, punctuation and `²`-like numbers dropped, spaces as `-`; a repeat gets `-1`, `-2`. */
@@ -306,7 +334,8 @@ const fences = (keep: string, chip?: (n: number) => ReactNode, openEnd = -1): Co
     if (code?.tagName !== "code") return <pre>{children}</pre>;
     const classes = Array.isArray(code.properties?.className) ? (code.properties.className as string[]) : [];
     const language = classes.find((name) => name.startsWith("language-"))?.slice("language-".length) ?? "";
-    const text = (code.children ?? []).map((child) => child.value ?? "").join("");
+    // Its text whole, as a chunk still fading wraps some of it in a span (the phone's fenceIn reads it so too).
+    const text = textOf(code);
     // Keyed by where the code starts, so two code blocks in one list keep their own fold.
     const at = `${keep}:${code.position?.start.offset ?? 0}`;
     // Still being written: no copy of half its text, and a card's JSON isn't shown raw while it arrives [D520].
@@ -327,6 +356,8 @@ const fences = (keep: string, chip?: (n: number) => ReactNode, openEnd = -1): Co
     if (fence.kind === "message") return fence.message ? <MessageCard {...fence.message} keep={at} /> : <MessageFrame />;
     // Words to paste somewhere are a writing card in the reply's own font [D520].
     if (fence.kind === "writing") return <WritingCard title={fence.title} text={said} keep={at} live={live} />;
+    // A finished Mermaid fence is its diagram; until it closes, its code [D53].
+    if (fence.kind === "diagram") return <Diagram code={said} keep={at} />;
     // The words after a fence's language name what it is: a draft's destination, a diff's file [D477].
     const Icon = FENCE_ICONS[language] ?? Code;
     const title = fence.title ? (

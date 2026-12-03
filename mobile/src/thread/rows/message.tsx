@@ -1,17 +1,20 @@
 // The messages, after the desktop's components/thread/message.tsx and peers/message.tsx.
 import type { ReactNode } from "react";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { PASTE_LABEL, PR_FIX } from "../../../../app/shared/chips";
 import { UNKNOWN_SESSION, sentByCaption } from "../../../../app/shared/peers";
 import { kindOf } from "../../../../app/shared/session/composer";
-import type { Item, SentFile } from "../../../../app/shared/thread";
-import { sentAt } from "../../../../app/shared/words";
+import type { Item, SentFile, Session } from "../../../../app/shared/thread";
+import { datedAfter, datedWords, sentAt } from "../../../../app/shared/words";
+import { plainText } from "../../../../app/shared/draft";
+import { type ComposerRow, inThread } from "../../../../app/shared/session/queued";
+import { sends } from "../../../../app/shared/session/sent";
 import { copiedReply, tidy } from "../../../../app/shared/markdown";
 import { NOTE_WORDS } from "../../../../app/shared/notes";
 import { failure } from "../../../../app/shared/session/run";
 import { CopyButton, ToggleIconButton } from "../../Button";
-import { Card } from "../../compose/parts";
+import { Card, OnItsWay } from "../../compose/parts";
 import { forMac, newId } from "../../compose/state";
 import { lists, thread } from "../../mac/mac";
 import { ReplyImages } from "../../powers/View";
@@ -23,12 +26,42 @@ import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
 import { AnswerRefs } from "../Refs";
 import { BranchAlt, Chat, ChevronRightAlt, EditPencil, FileDocument, FileImage, Lightbulb, Paperclip, StickyNote } from "../../../../app/ui/src/icons";
-import { Live, Opening, RowIcon, StepIcon, useKept, Words } from "./parts";
+import { Live, Opening, RowIcon, s, StepIcon, useKept, Words } from "./parts";
 
 type Message = Extract<Item, { kind: "message" }>;
 
 /** A user's message past this many lines folds with Show more. */
 const FOLD_LINES = 20;
+
+/**
+ * Messages on their way, after the thread's last row, as the desktop's SentBubbles: in their row's gap, dated as it
+ * will be, so the row takes a bubble's place without a shift [D30]. Rust's queue may show one instead: never both.
+ */
+/** `session` is null before the thread's first rows come: what's sent meanwhile still shows. */
+export function SentBubbles({ id, session, onSent }: { id: string; session: Session | null; onSent: () => void }) {
+  const { uncertain } = forMac();
+  const going = useSyncExternalStore(uncertain.subscribe, () => uncertain.goingOf(id));
+  const queued = useSyncExternalStore(lists.subscribe, () => (lists.get().rows.find((each) => each.id === id) as ComposerRow | undefined)?.queue?.items);
+  const delivered = inThread(session);
+  const shown = sends(going).filter((each) => !delivered.has(each.cid) && !queued?.some((item) => item.id === each.cid));
+  // A new one sent here is brought into view, as the desktop's follow.ts glides to a send.
+  const count = useRef(shown.length);
+  useEffect(() => {
+    if (shown.length > count.current) onSent();
+    count.current = shown.length;
+  });
+  let previous: { sentAt?: number } | undefined = session?.items.findLast((item) => item.kind === "message");
+  return shown.map((each) => {
+    const dated = datedAfter(previous, each.at);
+    previous = { sentAt: each.at };
+    return (
+      <View key={each.cid} style={{ paddingTop: space(8) }}>
+        {dated && <Text style={[s.row, s.label, { textAlign: "center", paddingBottom: space(3) }]}>{datedWords(each.at!)}</Text>}
+        <Bubble keep={each.cid} text={each.op[2] ?? plainText(each.draft.parts)} time={each.at} actions={<OnItsWay id={id} entry={each} />} />
+      </View>
+    );
+  });
+}
 
 /** The user's message: its files over it, and over those "PR fix" when it asks to repair a PR [D171, D2107]. */
 export function UserBubble({ item }: { item: Message }) {

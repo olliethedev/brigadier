@@ -15,19 +15,19 @@ mod result;
 mod review;
 pub(crate) mod row;
 pub use asks::{answer, asks_parent, for_user};
-pub(crate) use asks::{bring_back, built_goes, question, told_held, unbuilt};
+pub(crate) use asks::{bring_back, built_goes, relay, tell_lead, told_held, unbuilt};
 pub(crate) use busy::at_work;
 use busy::busy_in;
 pub use busy::{busy, owes};
+pub use family::{delete, outside, tree};
 pub(crate) use make::{begin, full};
-pub use pause::held;
 pub use result::{deliver, take, take_ask, told_take, went_with, with_next};
 pub(crate) use result::{
     hop as result_hop, settled, standing, take_shell, told_notice, told_shell, unrun,
 };
 pub(crate) use review::{at, last_of_turn, moves};
 pub use row::{holding, holds, row};
-pub use {family::delete, make::start};
+pub use {make::start, pause::held};
 
 use crate::{arg, owner, queue, settings};
 use brigadier_core as core;

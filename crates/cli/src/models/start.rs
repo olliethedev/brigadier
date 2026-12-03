@@ -1,6 +1,6 @@
 //! Account and model checks for preparing a new session.
 
-use super::{allow_named_login, has_effort};
+use super::has_effort;
 use crate::attach::book::{has_opt, opt};
 use crate::setup;
 use brigadier_core::adapters;
@@ -41,7 +41,7 @@ fn start_folder(cwd: &str, project: Option<&core::projects::Project>) -> PathBuf
 }
 
 /// Warm the session's catalogue before start takes the projects lock.
-pub(crate) fn prepare_start(data: &Path, args: &[String], named_login: bool) -> io::Result<()> {
+pub(crate) fn prepare_start(data: &Path, args: &[String]) -> io::Result<()> {
     if args
         .get(1)
         .is_some_and(|id| core::session_dir(data, id).join("session.json").exists())
@@ -54,7 +54,6 @@ pub(crate) fn prepare_start(data: &Path, args: &[String], named_login: bool) -> 
     let backend = start_backend(args, project.as_ref());
     let fixed = project.as_ref().and_then(|p| p.default_agent.as_deref()) == Some(backend);
     let account = start_account(args, project.as_ref(), backend);
-    allow_named_login(named_login || account.is_none())?;
     if has_opt(args, "--account") && opt(args, "--account").is_none() {
         return Err(io::Error::other("--account needs an account ID."));
     }

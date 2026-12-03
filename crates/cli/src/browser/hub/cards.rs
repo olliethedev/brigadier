@@ -120,7 +120,7 @@ pub(crate) fn answered(
     }
     let open = |f: core::Folded| {
         f.fold.kept.contains_key(request)
-            || (f.fold.turns.first()).is_some_and(|t| t.asks.contains_key(request))
+            || (f.fold.turn.as_ref()).is_some_and(|t| t.asks.contains_key(request))
     };
     let lost =
         mine.is_none() && allow && core::fold(&core::session_dir(data, id), true).is_ok_and(open);

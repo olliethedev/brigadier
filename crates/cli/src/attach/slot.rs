@@ -33,12 +33,6 @@ pub(crate) fn made(dir: &Path) -> io::Result<PathBuf> {
 /// `args`, its `--slot <device>` taken off, run in that device's slot.
 pub fn run(data: &Path, args: &[String], device: &str) -> io::Result<Value> {
     check(device)?;
-    let named_login = args.last().is_some_and(|a| a == "--account-authorized");
-    let args = if named_login {
-        &args[..args.len() - 1]
-    } else {
-        args
-    };
     let d = Some(device);
     let session = || -> io::Result<Place> {
         let dir = core::load(data, arg(args, 1)?)?.dir;
@@ -50,9 +44,7 @@ pub fn run(data: &Path, args: &[String], device: &str) -> io::Result<Value> {
             let place = super::place(data, arg(args, 1)?, d)?;
             book::ops(&place, args, |a| match a[0].as_str() {
                 "send" => lent(data, &place, a, |a| crate::send(data, a)),
-                "start" => lent(data, &place, a, |a| {
-                    crate::start::with_account_access(data, a, named_login)
-                }),
+                "start" => lent(data, &place, a, |a| crate::start::start(data, a)),
                 _ => lent(data, &place, a, |a| crate::queue::run(data, a)),
             })
         }
@@ -87,9 +79,7 @@ pub fn run(data: &Path, args: &[String], device: &str) -> io::Result<Value> {
             let place = super::place(data, &key, d)?;
             let args = [args, &["--home".into(), key]].concat();
             book::going(&place, &args, |a| {
-                lent(data, &place, a, |a| {
-                    crate::start::with_account_access(data, a, named_login)
-                })
+                lent(data, &place, a, |a| crate::start::start(data, a))
             })
         }
         "attach" => super::run(data, args, d),

@@ -1,9 +1,10 @@
-//! Rebirth [D88, D108, D113; repo-merge D86, D88]: no CLI compacts on its own, so once a conversation's context passes
+//! Rebirth [D88, D108, D113; repo-merge D86, D88]: once a conversation's context passes
 //! its threshold Brigadier carries the session on in a fresh conversation of the same agent,
-//! account, model and effort, started from the hand-off. A turn that ended past it rebirths with
-//! the next input; a running one is stopped once no tool runs, and one whose window filled
-//! rebirths at once ("cut"). With summaries on, the old conversation first writes one in a
-//! tool-free turn, which the renewal carries [repo-merge D92; rev 3 §2.2].
+//! account, model and effort, started from the hand-off. A running turn is never cut for it: one
+//! that ended past it rebirths right after, a message queued meanwhile its first input, and one
+//! whose window refused it at once ("cut") [D7, D10]. Past a ceiling a bit above the line, the CLI's own compaction catches one
+//! turn that keeps growing [D31]. With summaries on, the old conversation first writes one in a
+//! tool-free turn, right after the turn ends, which the renewal carries [repo-merge D92; rev 3 §2.2].
 
 use crate::fold::Fold;
 use crate::{Spec, as_run};
@@ -26,6 +27,14 @@ pub fn threshold(window: Option<u64>) -> u64 {
         return at;
     }
     window.map_or(250_000, |w| (w / 4 * 3).min(250_000))
+}
+
+/// The ceiling each CLI's own compaction waits for, the safety net for one turn that keeps growing
+/// past the line: 1.2 × it [D31; D65 Q13]. One number for every model, as each CLI holds it under
+/// its window itself (Claude caps it at the window, Codex at 90% of it), so a model picked
+/// mid-turn, with another window, keeps it right [D17].
+pub fn ceiling() -> u64 {
+    threshold(None) / 5 * 6
 }
 
 /// The backend the session runs on now.
@@ -97,13 +106,13 @@ pub fn full(spec: &Spec, f: &Fold) -> bool {
     c["used"].as_u64().is_some_and(|u| u >= at) && began
 }
 
-/// Why the session needs a rebirth on its own, now: "cut" for a running turn past its threshold
-/// with no tool running and no message under way (it's stopped first) or a last turn the window
-/// refused; "switch" for a running turn whose model or agent the user picked another of, or the
-/// turn cut for that [D124]; "stall" for a running turn past it that the guard stops instead [D144]; none
-/// otherwise. A stopped or paused session is left as the user left it.
+/// Why the session needs a rebirth on its own, now: "cut" for a last turn the window refused;
+/// "renew" for one ended done past its threshold, or with another agent picked while it ran, right
+/// after it [D10, D98]; "switch" for a running turn a stricter level stops, or the turn cut for that
+/// [D17]; none otherwise, a running turn past its threshold or with another agent picked included:
+/// it finishes, and rebirths after [D7, D10, D98]. A stopped or paused session is left as the user left it.
 pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
-    if let Some(t) = f.turns.first() {
+    if let Some(t) = f.turn.as_ref() {
         // A summary turn is never cut: its own minutes bound it, then it's "late" [rev 3 §2.2]. A
         // tool it called got past the veto, open or done since the last look, or one that asks
         // (a question, an approval) and has no step of its own: it's stopped at once, as a
@@ -117,31 +126,35 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
         // A safe point: no tool runs, nothing waits on the user, and no turn its CLI queued
         // behind it would be stopped with it.
         let calm = !t.stopping && t.question.is_none() && t.began;
-        let calm = calm && t.asks.is_empty() && f.turns.len() == 1;
-        // A stricter level, picked, held or a night ended, doesn't wait for the running tool [D166, C39].
-        if calm && switching(spec, f, &t.backend) && (t.tools.is_empty() || stricter(spec, f, t)) {
-            return Some("switch");
-        }
-        let idle = calm && t.tools.is_empty();
-        // A message under way may be the reply that ends the turn: a cut waits for a step or the end.
-        let idle = idle && !t.replying;
-        return (idle && full(spec, f)).then_some(match again(f, &t.id, &t.switch, t.moved) {
-            true => "cut",
-            false => "stall",
-        });
+        let calm = calm && t.asks.is_empty() && f.turns().count() == 1;
+        // Only a stricter level, picked, held or a night ended, stops it, not waiting for the
+        // running tool [D17, D166, C39]. A model, an effort or a wider level goes on live [D17];
+        // another agent picked waits for the turn's end [D98].
+        return (calm && stricter(spec, f, t)).then_some("switch");
     }
     // The last turn: the window refused it, Brigadier stopped it for this, or this rebirth's own
     // input provably never reached a CLI; one that may have, isn't sent twice [D54]. The user's
     // Continue carries a stalled one on.
     let last = f.last.as_ref()?;
-    // Its summary turn ended, however: a cut or a Switch now renews at once, said before it or
-    // while it ran; a turn ended done or an agent picked between turns at the next message.
+    // Another agent picked while the turn ran takes over as it ends [D98, D10].
+    let after = f.picked.as_ref().is_some_and(|p| p.now) && last["outcome"] == "done";
+    // Its summary turn ended, however: a cut renews at once, said before it or while it ran, and
+    // so does a turn ended done past its line or with an agent picked while it ran [D10, D98]; an
+    // agent picked between turns at the next message.
     if let Some(r) = f.renewing.as_ref().filter(|r| r["turn"] == last["id"]) {
-        let now = f.picked.as_ref().is_some_and(|p| p.now).then_some("switch");
         let why = ["cut", "switch"].into_iter().find(|w| r["why"] == *w);
-        return why.or(now);
+        // Judged by the turn it served, so a failed summary doesn't strand the pick; not one the
+        // user stopped or paused.
+        let served = crate::summary::served(f).unwrap_or_default();
+        let left = matches!(last["reason"].as_str(), Some("user" | "pause" | "lead"));
+        let after =
+            f.picked.as_ref().is_some_and(|p| p.now) && served["outcome"] == "done" && !left;
+        // Not a summary written for an agent picked for the next message: that one waits [D90].
+        let due = after || f.picked.is_none() && full(spec, f);
+        let renew = (r["why"] == "rebirth" && due && !busy(f)).then_some("renew");
+        return why.or(renew);
     }
-    // A cut its turn beat by ending on its own is none: it rebirths at the next message [D108].
+    // A switch's stop the turn beat by ending on its own is none [D108].
     let stopped = f.cut.as_deref() == last["id"].as_str() && last["outcome"] != "done";
     if stopped && f.switched {
         return Some("switch");
@@ -152,17 +165,32 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
         .picked
         .as_ref()
         .is_some_and(|p| p.backend != backend(spec, f));
-    if (other || last["outcome"] == "done" && full(spec, f))
+    if (other || last["outcome"] == "done" && full(spec, f) && !busy(f))
         && last["origin"] != "summary"
         && crate::summary::runs(f, last)
         && crate::summary::applies(spec, f)
     {
         return Some("summary");
     }
+    // With no summary, it renews from the hand-off at once all the same, while the user reads [D10, D76].
+    if last["outcome"] == "done"
+        && (after || f.picked.is_none() && full(spec, f))
+        && !busy(f)
+        && last["origin"] != "summary"
+        && crate::summary::runs(f, last)
+    {
+        return Some("renew");
+    }
     let refused = last["outcome"] == "failed" && last["why"] == "context" && again_last(f, last);
     let lost = last["switch"]["why"] == "cut" && last["never_ran"] == true;
     let going = f.go_on.is_some() && f.go_on.as_deref() == last["id"].as_str();
-    (refused || stopped || lost || going).then_some("cut")
+    (refused || lost || going).then_some("cut")
+}
+
+/// Subagents or background tasks its live CLI still runs: a renewal's new child would stop them
+/// and lose the wake their end brings, so it waits for them [D10].
+fn busy(f: &Fold) -> bool {
+    f.child.as_ref().is_some_and(|c| !c.exited) && (f.pending.wakes() || !f.agents.is_empty())
 }
 
 /// Whether the session's level, its project's trust included, is stricter than the one the
@@ -170,24 +198,13 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
 fn stricter(spec: &Spec, f: &Fold, t: &crate::fold::Turn) -> bool {
     let rank = |l: Option<&str>| ["ask", "auto", "full"].iter().position(|x| Some(*x) == l);
     let held = crate::projects::held(&crate::data_of(spec), spec);
-    let now = crate::adapters::get(&t.backend).and_then(|a| crate::level(spec, a, held).ok());
-    let given = rank(f.given.as_ref().and_then(|g| g["level"].as_str()));
+    // A refused level still stops a running command; it cannot keep its previous Full access.
+    let now = crate::adapters::get(&t.backend)
+        .map(|a| crate::level(spec, a, held).unwrap_or(Some("ask")));
+    // An unconfirmed retune's wider level counts too: the child may run with it.
+    let given = |k: &str| rank(f.given.as_ref().and_then(|g| g[k].as_str()));
+    let given = given("level").max(given("tried"));
     !t.unchecked && rank(now.flatten()).zip(given).is_some_and(|(o, g)| o < g)
-}
-
-/// Whether the user picked another agent and said Switch now [D557], or another model of `backend`
-/// than the running turn was given [D124], or a level its agent couldn't take mid-turn
-/// (`send::relevel`) [D166]. Another agent picked otherwise waits for the turn's end.
-fn switching(spec: &Spec, f: &Fold, backend: &str) -> bool {
-    let model = as_run(spec, f, backend, None).model;
-    let held = || crate::projects::held(&crate::data_of(spec), spec);
-    let level = || crate::adapters::get(backend).and_then(|a| crate::level(spec, a, held()).ok());
-    f.picked.as_ref().is_some_and(|p| p.now)
-        || (f.given.as_ref()).is_some_and(|g| {
-            g["model"].as_str() != model.as_deref()
-                // Asking where its check gave no verdict is no switch: it goes back as the turn ends [D455].
-                || (!f.turns.first().is_some_and(|t| t.unchecked) && level().is_some_and(|l| g["level"].as_str() != l))
-        })
 }
 
 /// The fresh conversations in a row, this turn's the last, that a cut began and that did nothing
@@ -217,14 +234,14 @@ pub fn again_last(f: &Fold, last: &Value) -> bool {
 
 /// The guard stopped the last turn: Continue carries it on [D144].
 pub fn stalled(f: &Fold) -> bool {
-    let last = f.last.as_ref().filter(|_| f.turns.is_empty());
+    let last = f.last.as_ref().filter(|_| f.turn.is_none());
     last.is_some_and(|l| !again_last(f, l))
 }
 
 /// Whether the running turn, its window full, goes on in a fresh conversation.
 pub fn goes_on(f: &Fold) -> bool {
-    f.turns
-        .first()
+    f.turn
+        .as_ref()
         .is_some_and(|t| again(f, &t.id, &t.switch, t.moved))
 }
 

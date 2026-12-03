@@ -58,7 +58,7 @@ pub fn recover(
     let note = |data: Value| call(json!({"op": "note", "data": data}));
     match state {
         "uncertain" => {
-            let (Some(turn), true) = (f.turns.first(), child.is_none()) else {
+            let (Some(turn), true) = (f.turn.as_ref(), child.is_none()) else {
                 return json!({"ok": false, "recovered": "uncertain", "error": "The agent is still running and hasn't confirmed this message. Stop it to move on."});
             };
             let Some(a) = adapters::get(&turn.backend) else {
@@ -85,7 +85,7 @@ pub fn recover(
             taken(spec, child, call, more, cid)
         }
         "undelivered" => {
-            let Some(turn) = f.turns.iter().find(|t| t.delivered.is_none()) else {
+            let Some(turn) = f.turns().find(|t| t.delivered.is_none()) else {
                 return json!({"ok": false});
             };
             // The agent is asked first: one its record shows it took never goes twice [D66].
@@ -104,8 +104,8 @@ pub fn recover(
         "interrupted" => {
             let swept = sweep(f, &spec.dir);
             let last = f
-                .turns
-                .first()
+                .turn
+                .as_ref()
                 .map(|t| (t.cid.clone(), t.retry_of.clone(), t.backend.clone()));
             let last = last.or_else(|| {
                 f.last.as_ref().map(|l| {
@@ -201,7 +201,7 @@ pub fn recover(
             reply
         }
         // Steers its turn ended before confirming, with no turn left to recover [D66].
-        _ if f.turns.is_empty() && f.acking.values().any(|i| gone(f, child, i)) => {
+        _ if f.turn.is_none() && f.acking.values().any(|i| gone(f, child, i)) => {
             left(spec, f, child, call, more)
         }
         _ => json!({"ok": false, "error": format!("nothing to recover: {state}")}),

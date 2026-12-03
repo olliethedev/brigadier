@@ -153,7 +153,7 @@ impl Fold {
     pub(super) fn planned(&mut self, steps: &Value) {
         self.plan.wrote(steps);
         let new = self.new_work(json!(["plan", steps]));
-        if let Some(t) = self.turns.first_mut() {
+        if let Some(t) = self.turn.as_mut() {
             t.moved |= new;
         }
     }

@@ -111,7 +111,7 @@ fn found(path: &Path, repo: &Path, picks: &[String], names: &[&str]) -> io::Resu
 /// (APFS, btrfs), so each writes only its own copy; its sources take `from`'s times, so cargo's
 /// checks keep what was built from them. How many it copied.
 pub fn reuse_built(from: &Path, to: &Path, picks: &[String]) -> io::Result<usize> {
-    // shortcut: no copy on Windows, which has no clone through `cp`; a reviewer there builds its own.
+    // shortcut: no clone on Windows; a reviewer there builds its own.
     let (Some(a), Some(b)) = (read(from)?, read(to)?) else {
         return Ok(0);
     };
@@ -137,17 +137,7 @@ pub fn reuse_built(from: &Path, to: &Path, picks: &[String]) -> io::Result<usize
         if let Some(up) = at.parent() {
             fs::create_dir_all(up)?;
         }
-        let clone = if cfg!(target_os = "macos") {
-            "-cR"
-        } else {
-            "-R"
-        };
-        let mut cp = std::process::Command::new("cp");
-        cp.arg(clone);
-        if cfg!(target_os = "linux") {
-            cp.arg("--reflink=auto");
-        }
-        match cp.arg(&dir).arg(&at).status()?.success() {
+        match seed::clone(&dir, &at).is_ok() {
             true => copied += 1,
             // A part copy would pass for a whole one.
             false => fs::remove_dir_all(&at).or_else(|e| match e.kind() {

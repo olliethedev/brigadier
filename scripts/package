@@ -302,8 +302,8 @@ await build({
       description: "Run all your AI coding agents side by side, in one app.",
     },
     // Removing the package stops each user's background service [D233].
-    deb: { afterRemove: "build/linux/after-remove.sh" },
-    rpm: { afterRemove: "build/linux/after-remove.sh" },
+    deb: { beforeRemove: "build/linux/before-remove.sh", afterRemove: "build/linux/after-remove.sh" },
+    rpm: { beforeRemove: "build/linux/before-remove.sh", afterRemove: "build/linux/after-remove.sh" },
   },
 });
 EOF

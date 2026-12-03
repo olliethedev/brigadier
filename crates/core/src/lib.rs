@@ -5,6 +5,7 @@ mod account;
 pub mod adapters;
 pub mod agent;
 pub mod archive;
+mod atomic;
 pub mod background;
 pub mod checked;
 pub mod feedback;
@@ -61,6 +62,7 @@ use std::path::{Path, PathBuf};
 
 pub(crate) use account::starts_on;
 pub use account::{account_home, as_run, data_of, gone, leaving, marked, taken};
+pub use atomic::write_atomic;
 pub use kept::{fold, keep};
 pub use send::{
     Call, CallIn, Running, applied, level, reconnect, recover, relevel, send, with_back,
@@ -102,8 +104,8 @@ pub struct Spec {
     /// A chosen initial login is checked again before the first delivery, with "" for the computer's login.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_account: Option<String>,
-    /// A worker's: its CLI loads no skills, MCP servers or memory of its own and doesn't compact;
-    /// it reaches them through `brigadier` [D89, D98].
+    /// A worker's: its CLI loads no skills, MCP servers or memory of its own, and compacts only past
+    /// the ceiling [D31]; it reaches them through `brigadier` [D89, D98].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub naked: bool,
     #[serde(skip)]
@@ -270,12 +272,6 @@ pub fn awake_mode(data: &Path) -> &'static str {
         .unwrap_or("work")
 }
 
-pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, bytes)?;
-    fs::rename(tmp, path)
-}
-
 pub fn create(data: &Path, spec: &Spec) -> io::Result<Spec> {
     check_id(&spec.id)?;
     let dir = session_dir(data, &spec.id);
@@ -320,8 +316,9 @@ pub fn load(data: &Path, id: &str) -> io::Result<Spec> {
 /// A fold with the reader position it reached.
 /// A checkpoint's version: the normaliser's, and the fold's own shape (1: `limit_on`, [C40]; 2: a
 /// pick card is no turn's, [C78]; 3: the guard's new work, [D144]; 4: a child gone before printing
-/// fails its turn; 5: the first input's retry lineage).
-pub const FOLDED: u32 = norm::VERSION | 5 << 24;
+/// fails its turn; 5: one open turn, messages waiting behind it [D75]; 7: `heard` [N6]; 8: the first
+/// input's retry lineage).
+pub const FOLDED: u32 = norm::VERSION | 8 << 24;
 
 #[derive(Serialize, Deserialize, Default, Clone)]
 pub struct Folded {

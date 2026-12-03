@@ -7,7 +7,7 @@ import { askText, choose, confirm } from "../ask";
 import * as Clipboard from "expo-clipboard";
 import { Alert } from "react-native";
 import type { Project, Row } from "../../../app/shared/rows";
-import { archiveAsk, closed, deleteFailed, type Lost, sessionActions, unchecked } from "../../../app/shared/session/actions";
+import { closed, deleteFailed, sessionActions } from "../../../app/shared/session/actions";
 import { failure } from "../../../app/shared/session/run";
 import { store } from "../../../app/shared/store";
 import { plural } from "../../../app/shared/words";
@@ -117,7 +117,7 @@ export function projectChoices(project: Project, chats: Row[], mac: string, open
           if (name !== project.name) sign(["projects", "set", project.id, "--name", name], { name })();
         }),
     },
-    ...(chats.length ? [{ label: "Archive chats", icon: "Archive", run: () => void archiveAll(project, chats, mac), cut: true }] : []),
+    ...(chats.length ? [{ label: "Archive chats", icon: "Archive", run: () => archiveRows(chats, mac), cut: true }] : []),
     { label: "Remove…", icon: "X", run: () => void askRemove(project, mac), cut: !chats.length, destructive: true },
   ];
 }
@@ -192,37 +192,19 @@ async function renamed(row: Row, mac: string, value: string) {
 /** Rust's check first: with nothing to say it archives at once, else its confirm says it [D1197]. */
 const archive = (row: Row, mac: string) => archiveRows([row], mac);
 
-/** A project's Archive chats: as many rows' archive, the confirm naming the project. */
-const archiveAll = (project: Project, rows: Row[], mac: string) => archiveRows(rows, mac, (n) => `Archive ${n === 1 ? "1 chat" : `${n} chats`} in ${project.name}?`);
-
 /** What was just archived, with Undo over the list a few seconds, as the desktop's toast [D198]. */
 export const archived = store<{ mac: string; rows: Row[] } | null>(null);
 let undoTimer: ReturnType<typeof setTimeout> | undefined;
 
-/**
- * Archives `rows` of computer `mac`: Rust's check of each first; with nothing to say all go at once, else one confirm
- * says it (`title`, its own title). Then Undo shows.
- */
-export async function archiveRows(rows: Row[], mac: string, title?: (n: number) => string) {
+/** Archives at once with Undo, as the desktop: ignored files stay in the folder until delete. */
+export function archiveRows(rows: Row[], mac: string) {
   front(mac);
   const m = onMac(mac);
-  if (!m) return;
-  const checks = await Promise.all(rows.map((row) => m.run(["archive", row.id, "--check"])));
-  if (!onMac(mac)) return;
-  const closedNow = checks.find((check) => check.error === "closed");
-  if (closedNow) return Alert.alert(unchecked(failure(closedNow)));
-  const running = checks.reduce((n, check) => n + (check.running?.length ?? 0), 0);
-  const lost = checks.some((check) => check.lost?.length);
-  const go = () => {
-    rows.forEach((row, at) => onMac(mac)?.actions.archive(row, checks[at]!.named ?? []));
-    clearTimeout(undoTimer);
-    archived.set({ mac, rows });
-    undoTimer = setTimeout(() => archived.set(null), 5000);
-  };
-  const failed = checks.find((check) => !check.ok);
-  if (!failed && running === 0 && !lost) return go();
-  const words = archiveAsk(rows, running, lost);
-  if (await confirm({ title: title?.(rows.length) ?? words.title, body: failed ? `${words.description}\n\n${unchecked(failure(failed))}` : words.description, confirm: words.confirm, destructive: lost })) go();
+  if (!m || rows.length === 0) return;
+  for (const row of rows) m.actions.archive(row);
+  clearTimeout(undoTimer);
+  archived.set({ mac, rows });
+  undoTimer = setTimeout(() => archived.set(null), 5000);
 }
 
 /** Undo: what was just archived comes back. */

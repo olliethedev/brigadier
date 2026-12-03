@@ -3,7 +3,6 @@
 
 /** The app's settings as Rust keeps them, each with Rust's default [D71, D2004]. */
 export type Settings = {
-  follow_up: "queue" | "steer";
   default_level: "ask" | "auto" | "full";
   notify_finished: "background" | "always" | "never";
   notify_needs_you: boolean;
@@ -49,7 +48,6 @@ export type GitStyle = "repository" | "conventional" | "custom";
 /** General's rows both apps show (the old app's words). */
 export const GENERAL_WORDS = {
   chatLayout: { label: "Chat layout", description: "Centered with your messages in bubbles, or stacked across the panel", section: "Thread" },
-  followUp: { label: "Follow-up behaviour", description: "What a message sent while an agent works does", section: "Composer" },
   notifyFinished: { label: "Notify when a session finishes", description: "A notification when a chat or session is done", section: "Notifications" },
   needsYou: { label: "When something needs you", description: "Approvals and questions waiting for your answer", section: "Notifications" },
   keepAwake: { label: "Keep the computer awake", description: "Whether this computer may sleep while Brigadier is open", section: "Power" },
@@ -76,11 +74,6 @@ export const NOTIFY_FINISHED: readonly { value: Settings["notify_finished"]; lab
   { value: "never", label: "Never", hint: "No notification when work is done" },
 ];
 
-export const FOLLOW_UPS = [
-  { value: "queue", label: "Queue" },
-  { value: "steer", label: "Steer" },
-] as const;
-
 /** Configuration's rows both apps show; its levels' are `LEVEL_WORDS`'. The workers' description is proposed [D3029]. */
 export const CONFIGURATION_WORDS = {
   permission: { label: "Default permission level", description: "Choose how much new sessions may do without asking" },
@@ -94,7 +87,7 @@ export const CONFIGURATION_WORDS = {
 } as const;
 
 /** Configuration's page line. */
-export const CONFIGURATION_LINE = "Choose how Brigadier works on your tasks. A project you haven’t trusted still starts on Ask.";
+export const CONFIGURATION_LINE = "Choose how Brigadier works on your tasks. A project marked untrusted still starts on Ask.";
 
 /** The numbers Workers at once offers; Rust refuses any other [D3001]. */
 export const WORKER_COUNTS = Array.from({ length: 12 }, (_, at) => ({ value: String(at + 1), label: String(at + 1) }));

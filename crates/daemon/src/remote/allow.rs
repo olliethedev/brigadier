@@ -395,10 +395,7 @@ fn run(
                     ("--older", false),
                 ],
             )?;
-            if !super::start::models(cx, &f)? {
-                // The CLI must refuse a named project default added after this check.
-                args.push("--without-named-account".into());
-            }
+            super::start::models(cx, &f)?;
         }
         "commands" => match a(1)? {
             "@home" => {
@@ -460,8 +457,7 @@ fn run(
         "jobs" => {
             cx.visible(a(1)?)?;
             match (a(2)?, n) {
-                // The session's Local servers, for its site preview [D16].
-                ("history" | "servers", 3) => {}
+                ("history", 3) => {}
                 ("stop", 5) => {
                     number(a(3)?)?;
                     number(a(4)?)?;
@@ -472,13 +468,6 @@ fn run(
         _ => return Err(REFUSED),
     }
     if slot && top {
-        // The bridge verifies the Settings signature before this reaches the device's slot.
-        if need
-            .as_ref()
-            .is_some_and(|n| n.powers.contains(&"settings"))
-        {
-            args.push("--account-authorized".into());
-        }
         args.extend(["--slot".into(), cx.device.into()]);
     }
     Ok(args)

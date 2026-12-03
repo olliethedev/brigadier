@@ -4,7 +4,7 @@ import { projectAgentChoices } from "../../../app/shared/projects";
 import type { Project } from "../../../app/shared/rows";
 import type { PermissionLevel } from "../../../app/shared/session/composer";
 import { asGroups, type ModelChoice, type ModelGroup, type ModelRow, startModel } from "../../../app/shared/session/model";
-import { failure, type Runner } from "../../../app/shared/session/run";
+import type { Runner } from "../../../app/shared/session/run";
 import { pick } from "../ask";
 
 type LevelGroup = ModelGroup & { levels?: PermissionLevel[]; level?: PermissionLevel | null; held?: boolean };
@@ -31,7 +31,7 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
   const agentOptions = useProjectAgents(run, connected).filter((each) => !each.disabled);
   const [picked, setPicked] = useState<ModelChoice | null>(null);
   const [override, setOverride] = useState<Override | null>(null);
-  const [listed, setListed] = useState<{ key: string; groups: LevelGroup[]; refused?: string }>();
+  const [listed, setListed] = useState<{ key: string; groups: LevelGroup[] }>();
   const id = project?.id;
   const defaultAgent = project?.default_agent;
   const defaultAccount = defaultAgent ? project?.default_account ?? undefined : undefined;
@@ -42,24 +42,13 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
     let current = true;
     let refreshed = false;
     const args = ["models", ...(id ? ["--project", id] : []), ...accountArgs];
-    const land = async (reply: Awaited<ReturnType<Runner>>) => {
-      if (!current) return;
-      if (reply.ok) setListed({ key, groups: asGroups(reply.groups) });
-      else if (String(reply.error).startsWith("Turned off for this iPhone")) {
-        const fallback = await run(["models"]);
-        if (current) setListed({
-          key,
-          refused: failure(reply),
-          groups: fallback.ok ? asGroups(fallback.groups).filter((group) =>
-            !(defaultAccount !== undefined && group.provider === defaultAgent) &&
-            !(override?.account != null && group.provider === override.provider)) : [],
-        });
-      }
+    const land = (reply: Awaited<ReturnType<Runner>>) => {
+      if (current && reply.ok) setListed({ key, groups: asGroups(reply.groups) });
     };
-    void run(args).then((reply) => { if (!refreshed) void land(reply); });
+    void run(args).then((reply) => { if (!refreshed) land(reply); });
     if (defaultAgent || override) void run([...args, "--fresh"]).then((reply) => {
       refreshed = reply.ok === true;
-      if (refreshed) void land(reply);
+      if (refreshed) land(reply);
     });
     return () => { current = false; };
   }, [connected, key, run]);
@@ -78,7 +67,7 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
     : agent?.provider === defaultAgent ? defaultAccount ?? agent?.account : agent?.account;
   const label = agentOptions.find((each) => each.provider === agent?.provider && each.account === (actual ?? null))?.label;
   const blocked = groups && preferred && !choice
-    ? (listed?.refused ?? "Choose an available agent and account to start this chat.") : undefined;
+    ? "Choose an available agent and account to start this chat." : undefined;
   const pickAgent = () => {
     const labels = agentOptions.map((each) => each.label);
     return pick({ title: "Agent account", options: labels, selected: labels.indexOf(label ?? "") }).then((at) => {

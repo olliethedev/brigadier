@@ -13,7 +13,7 @@ use std::path::PathBuf;
 /// across a turn with no record can't put its files back. Under the switch's fence, with the log
 /// as `f` read it, no turn of `cid` has begun, so one a refused try left is taken anew.
 pub fn switched(spec: &Spec, f: &Fold, cid: &str) {
-    if !f.turns.is_empty() {
+    if !f.turn.is_none() {
         return;
     }
     for store in Store::of(spec)
@@ -57,7 +57,7 @@ impl Store {
     /// user's, not the agent's, and it stays missing: that range offers keep only. `at`: when this
     /// pass began, so a folder chat's earlier repos can't use up a later one's time [D3105].
     pub(super) fn ended(&self, f: &Fold, at: u64) {
-        let Some(last) = f.last.as_ref().filter(|_| f.turns.is_empty()) else {
+        let Some(last) = f.last.as_ref().filter(|_| f.turn.is_none()) else {
             return;
         };
         let (Some(id), Some(ts)) = (last["id"].as_str(), last["ts"].as_u64()) else {

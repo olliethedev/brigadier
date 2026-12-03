@@ -18,7 +18,20 @@ pub(crate) use start::{
 
 /// The folder a session runs in, a project's folder, or `--cwd`; and whether that project holds
 /// its turns to Ask.
-fn cwd_of(data: &Path, args: &[String]) -> (String, bool) {
+fn cwd_of(data: &Path, args: &[String]) -> io::Result<(String, bool)> {
+    if let Some(id) = flag(args, "--session") {
+        core::check_id(id)?;
+        let spec = core::load(data, id)?;
+        let held = core::projects::held(data, &spec);
+        // Its worktree not made yet (its start runs) or freed: its project's folder lists the same.
+        let cwd = Path::new(&spec.cwd);
+        let made = cwd.is_dir() || !cwd.ends_with(Path::new(id).join("worktree"));
+        let project = (spec.project.as_deref()).filter(|_| !made).and_then(|p| {
+            let all = core::projects::list(data).ok()?;
+            all.into_iter().find(|r| r.id == p).map(|r| r.folder)
+        });
+        return Ok((project.unwrap_or(spec.cwd), held));
+    }
     let project = flag(args, "--project");
     let folder = project
         .and_then(|p| {
@@ -29,10 +42,10 @@ fn cwd_of(data: &Path, args: &[String]) -> (String, bool) {
         })
         .map(|r| r.folder);
     let cwd = flag(args, "--cwd").map(String::from).or(folder);
-    (cwd.unwrap_or_default(), held(data, project))
+    Ok((cwd.unwrap_or_default(), held(data, project)))
 }
 
-/// Whether a project holds its sessions' turns to Ask: untrusted or unanswered [D166]. No project
+/// Whether a project holds its sessions' turns to Ask: marked untrusted [D166, D85]. No project
 /// doesn't; records that can't be read do.
 pub fn held(data: &Path, project: Option<&str>) -> bool {
     project.is_some_and(|id| core::projects::list(data).map_or(true, |all| held_in(&all, id)))
@@ -109,20 +122,6 @@ fn group(check: &Value, held: bool, chosen: &str, hidden: &[Value], older: &[Val
         "levels": levels, "level": level, "held": held, "from": check["from"], "account": check["account"]})
 }
 
-pub(crate) fn allow_named_login(allowed: bool) -> io::Result<()> {
-    if allowed {
-        Ok(())
-    } else {
-        #[cfg(target_os = "macos")]
-        let host = "Mac";
-        #[cfg(not(target_os = "macos"))]
-        let host = "computer";
-        Err(io::Error::other(format!(
-            "Turned off for this iPhone on your {host}"
-        )))
-    }
-}
-
 fn active_agent<'a>(spec: &'a Spec, fold: &'a Fold) -> &'a str {
     if fold.backend.is_empty() {
         &spec.backend
@@ -157,9 +156,6 @@ fn account_picks(
     if let Some(overrides) = flag(args, "--accounts") {
         picks.extend(serde_json::from_str::<BTreeMap<String, String>>(overrides)?);
     }
-    allow_named_login(
-        picks.is_empty() || !args.last().is_some_and(|a| a == "--without-named-account"),
-    )?;
     Ok(picks)
 }
 
@@ -181,10 +177,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             Ok((spec, fold))
         })
         .transpose()?;
-    let (cwd, held) = session.as_ref().map_or_else(
-        || cwd_of(data, args),
-        |(spec, _)| (spec.cwd.clone(), core::projects::held(data, spec)),
-    );
+    let (cwd, held) = cwd_of(data, args)?;
     // A folder that's gone has no agent to check: it says so, never that no model is there.
     if let Some(why) = Some(&cwd)
         .filter(|c| !c.is_empty())
@@ -278,10 +271,10 @@ fn has_effort(model: &Value, effort: &str) -> bool {
         .any(|e| e == effort)
 }
 
-/// `set <session> --agent B --model M [--effort E] [--fast] --op OP` [D129, D557]: the
-/// conversation's own agent takes M, E and the fast tier (where M has one) from its next turn;
+/// `set <session> --agent B --model M [--effort E] [--fast] --op OP` [D129]: the
+/// conversation's own agent takes M, E and the fast tier (where M has one) live [D17];
 /// another agent is picked, and the next message goes to it in a new conversation with the
-/// hand-off [D90]. Checked against B's last check in the
+/// hand-off, or right after the running turn ends [D90, D98]. Checked against B's last check in the
 /// session's folder. One note in the log carries it, with the app's op id to reconcile by [D30].
 fn set(data: &Path, args: &[String]) -> io::Result<Value> {
     let id = args.get(1).map_or("", String::as_str);
@@ -289,17 +282,6 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
     let refuse = |error: &str, message: &str| {
         Ok(json!({"ok": false, "op": op, "error": error, "message": message}))
     };
-    // Switch now: the agent picked mid-turn stops the turn and carries on from there [D557].
-    if args.iter().any(|a| a == "--now") {
-        let spec = core::load(data, id)?;
-        if core::fold(&spec.dir, true)?.fold.picked.is_none() {
-            return refuse("no_pick", "No other agent is picked.");
-        }
-        let note = json!({"event": "switch_now", "op": op});
-        owner::ensure(data, &spec)?;
-        owner::call(data, id, json!({"op": "note", "data": note}))?;
-        return Ok(json!({"ok": true, "op": op}));
-    }
     let (Some(b), Some(m)) = (flag(args, "--agent"), flag(args, "--model")) else {
         return Err(io::Error::other(
             "usage: brigadier set <session> --agent B --model M [--effort E] [--fast] --op OP [--same]",
@@ -381,5 +363,9 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
         "from_label": label(current), "to_label": label(b)});
     owner::ensure(data, &spec)?;
     owner::call(data, id, json!({"op": "note", "data": note}))?;
+    // Its own agent's running turn takes it live [D17]; one that can't, from its next turn start.
+    if b == current {
+        let _ = crate::control::live(data, &spec, &core::fold(&spec.dir, true)?.fold);
+    }
     Ok(json!({"ok": true, "op": op}))
 }

@@ -105,8 +105,9 @@ fn head(r: &mut impl BufRead) -> io::Result<(u16, bool)> {
 /// The next chunk of a chunked body; None at its end.
 fn next_chunk(r: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
     let mut size = String::new();
+    // Only the empty last chunk ends a body; running out before it means the stream was cut.
     if r.read_line(&mut size)? == 0 {
-        return Ok(None);
+        return Err(io::ErrorKind::UnexpectedEof.into());
     }
     let n = usize::from_str_radix(size.trim().split(';').next().unwrap_or(""), 16)
         .map_err(|_| io::Error::other("bad chunk"))?;

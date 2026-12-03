@@ -23,8 +23,7 @@ pub fn set(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
         .map(|value| match value {
             "true" => Ok(Some(true)),
             "false" => Ok(Some(false)),
-            "none" => Ok(None),
-            _ => Err(io::Error::other("--trusted must be true, false or none")),
+            _ => Err(io::Error::other("--trusted must be true or false")),
         })
         .transpose()?;
     // `--include` is one path a line; empty copies none [D178].

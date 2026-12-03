@@ -24,7 +24,7 @@ export function usePulse() {
   return glow;
 }
 
-/** Words that pulse while something is under way ("Deciding", "Optimizing context…"). */
+/** Words that pulse while something is under way ("Optimizing context…"). */
 export function Shimmer({ style, children }: { style?: StyleProp<TextStyle>; children: string }) {
   return <Animated.Text numberOfLines={1} style={[style, { opacity: usePulse() }]}>{children}</Animated.Text>;
 }

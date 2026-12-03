@@ -15,7 +15,6 @@ import { errorText, run, useAgents, useProfile } from "../onboarding/api";
 import { useProjects } from "../projects/projects";
 import { showToast } from "../components/toast";
 import { openAddProject } from "../projects/store";
-import { enterProject } from "../projects/trust";
 import { daemonRun } from "../session/composer";
 import type { Draft } from "../components/composer/draft";
 import { draftOf, keepDraft, loadDraft } from "../session/draft";
@@ -72,10 +71,6 @@ export function HomeDraft() {
   // A review reads the local checkout, or a worktree from it while a session holds it.
   const held = (place: string) => rows?.some((row) => row.project === place && row.local && !row.archived);
   const workIn = draft.review ? (id && held(id) ? "worktree" : "local") : project?.kind === "folder" ? "worktree" : once ? "existing" : draft.workIn;
-  // Trust this folder? asks about the project Home is drafted in [D167].
-  useEffect(() => {
-    enterProject(id ?? null);
-  }, [id]);
   const trusted = savedProjects?.find((each) => each.id === id)?.trusted;
   const globalPicks = (accounts ?? []).map((agent) => [agent.name, agent.accounts?.use]);
   const listKey = JSON.stringify([id, trusted, project?.default_agent, project?.default_account, draft.accounts, globalPicks]);

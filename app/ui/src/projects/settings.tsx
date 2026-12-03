@@ -216,8 +216,8 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
       const picked = await source.pick(project.folder);
       if (!picked) return;
       const check = await source.check(picked);
-      // A new folder is asked about trust again [D166], its account found again.
-      if (check.kind === "repo" || check.kind === "folder") save("folder", { folder: check.kind === "repo" ? check.repo : picked, trusted: null, github_account: null, github: null }, ["--folder", check.kind === "repo" ? check.repo : picked]);
+      // A new folder keeps its trust [D85], its account found again.
+      if (check.kind === "repo" || check.kind === "folder") save("folder", { folder: check.kind === "repo" ? check.repo : picked, github_account: null, github: null }, ["--folder", check.kind === "repo" ? check.repo : picked]);
       else setErrors((now) => ({ ...now, folder: check.kind === "invalid" ? check.reason : `${picked} is not in a git repository` }));
     } catch (cause) {
       setErrors((now) => ({ ...now, folder: errorText(cause) }));
@@ -260,7 +260,7 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
           <IconPicker id={project.id} name={project.name} icon={project.icon} onChange={(icon) => save("icon", icon.startsWith("image:") ? {} : { icon: icon || null }, ["--icon", icon])} />
           <SavedInput aria-label="Name" value={project.name} onSave={(name) => (name.trim() ? save("name", { name: name.trim() }, ["--name", name.trim()]) : refuse("name", "Name can't be empty."))} onBack={() => clear("name")} />
         </Row>
-        <Row label="Folder" line={sessions > 0 ? `Where it is on ${HERE}; it has ${plural(sessions, "session", "sessions")}, so it can't move` : `Where it is on ${HERE}; a new folder is asked about trust again`} error={errors.folder}>
+        <Row label="Folder" line={sessions > 0 ? `Where it is on ${HERE}; it has ${plural(sessions, "session", "sessions")}, so it can't move` : `Where it is on ${HERE}`} error={errors.folder}>
           <span className="min-w-0 flex-1 truncate text-end font-mono text-xs text-foreground">{shortPath(project.folder)}</span>
           <TooltipIconButton tooltip={`Reveal in ${fileManager(window.brigadier?.platform)}`} size="icon-sm" onClick={() => void run(["projects", "reveal", project.id]).catch((cause) => showToast(`Couldn't reveal ${project.name}: ${errorText(cause)}`, { tone: "error" }))}>
             <FolderOpen />

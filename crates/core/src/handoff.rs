@@ -439,7 +439,7 @@ pub fn build(
 
     // The next step, by a fixed rule.
     let step = match why {
-        // A Switch now its served turn's summary waited for, that turn done: said as done.
+        // Another agent picked carries on a turn the window refused as a cut does.
         "cut" | "switched" if why == "cut" || last["outcome"] != "done" => {
             let tool = p.entries.iter().rev().find(|e| e.from == "tool" && !e.who.is_empty());
             let at = tool.map_or(String::new(), |t| format!(", its last step {} ({id}#{})", t.who, t.at));
@@ -448,7 +448,6 @@ pub fn build(
             let check = if branch.is_empty() { "Carry on" } else { "Check `git status` first, then carry on" };
             // One sentence for each cause (O50, NF-2).
             let cause = match why {
-                "switched" => format!("The user picked another agent or model while your last turn ran, so Brigadier stopped it mid-way{at}"),
                 _ if last["outcome"] == "failed" && last["why"] == "context" => format!("The model's window refused your last turn{at}: the old conversation was too full to go on"),
                 _ => format!("Brigadier stopped your last turn mid-way{at} to renew its full context"),
             };
@@ -457,7 +456,7 @@ pub fn build(
             let cut = if cut { " A step it stopped while starting is listed as stopped: redo it if still needed." } else { "" };
             format!("{cause}; nobody refused anything.{cut} Any other that failed is listed as failed, the rest went through. {check} with the next step{asked}; don't redo what's done, nor what an older message asked. A step above that returned output gives its size and reference: take what you need from it, or for a file read only the lines you need, rather than running it again.")
         }
-        "rebirth" | "picked" | "forked" => "The new message follows: take it from here.".into(),
+        "rebirth" | "picked" | "forked" if !pending.is_empty() => "The new message follows: take it from here.".into(),
         _ if last["outcome"] == "done" => "Your last turn was done. Say only that you're ready for the next message.".into(),
         _ if last["began"] == true => "The last turn stopped early. Check the files, carry on from where it stopped, and don't redo anything already done.".into(),
         _ => "The last message wasn't worked on yet. Do it now.".into(),

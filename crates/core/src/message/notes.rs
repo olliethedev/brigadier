@@ -425,7 +425,7 @@ pub struct Takes {
 impl Takes {
     pub(super) fn of(spec: &Spec, backend: Option<&str>) -> io::Result<Self> {
         let f = crate::fold(&spec.dir, true)?.fold;
-        let picked = (f.picked.as_ref()).filter(|_| backend.is_none() && f.turns.is_empty());
+        let picked = (f.picked.as_ref()).filter(|_| backend.is_none() && f.turn.is_none());
         let name = backend
             .or(picked.map(|p| p.backend.as_str()))
             .or(Some(f.backend.as_str()).filter(|b| !b.is_empty()))

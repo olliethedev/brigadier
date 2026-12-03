@@ -146,12 +146,12 @@ export function uncertainState(prefix: string) {
       .flatMap((id) => of(id).filter((one) => one.offline && !one.removing).map((entry) => ({ id, entry })))
       .sort((a, b) => (a.entry.at ?? 0) - (b.entry.at ?? 0));
 
-  const telling = new Map<string, Promise<void>>();
+  const telling = new Map<string, Promise<Record<string, any>>>();
   /**
    * Tells Rust each Delete in session `id` it hasn't heard (`drop`), before its draft is read or saved, so a message
    * Rust gave back for one never comes in, and words typed since stay [D363]. Gone, its chips wait again.
    */
-  function tellDrops(run: Runner, id: string): Promise<unknown> {
+  function tellDrops(run: Runner, id: string): Promise<Record<string, any>[]> {
     const tell = (each: Going) => {
       const job = run(["draft", id, "drop", each.cid]).then((reply) => {
         telling.delete(each.cid);
@@ -161,6 +161,7 @@ export function uncertainState(prefix: string) {
         if (reply.maybe) markGoing(id, each.cid, { removing: false, reached: true });
         // Back already (a drop whose reply was lost), Rust names none: the ones a chip read held back for it show.
         if (reply.ok) keptChipsBack(id, each, reply.chips);
+        return reply;
       });
       telling.set(each.cid, job);
       return job;

@@ -315,7 +315,7 @@ pub fn restore(data: &Path, spec: &Spec) -> io::Result<()> {
 pub fn busy(f: &Fold, live: &Live) -> bool {
     match live.owner {
         Owner::Frozen => true,
-        Owner::Alive => !f.turns.is_empty() || live.jobs > 0,
+        Owner::Alive => !f.turn.is_none() || live.jobs > 0,
         Owner::Dead => false,
     }
 }

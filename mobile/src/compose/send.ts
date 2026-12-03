@@ -11,7 +11,6 @@ import { failure } from "../../../app/shared/session/run";
 import { addArgs, draftArgs, sendOp } from "../../../app/shared/session/sent";
 import type { Going } from "../../../app/shared/session/uncertain";
 import { lists } from "../mac/mac";
-import { followUp } from "../settings/state";
 import { refusal, shellArgs, type Signing } from "../powers/powers";
 import { shellLine } from "../../../app/shared/shell";
 import { type ComposerRow, isNew, isWide, lostReply, type Op, type Pulled, type Sub, type To, unsigned, unsure } from "./parts";
@@ -221,8 +220,8 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     // The Mac reads words that start with `--` as a flag, so it refuses them.
     if (message.startsWith("--")) return setError("A message can't start with --");
     const draft = body(parts, tiles, sent);
-    // Queue or Steer is the Mac's setting, as its composer takes it [D188]. A paused worker's waits till Resume [D3041].
-    const mode = chosen ?? (!connected ? "now" : row?.worker?.kind === "paused" ? "queue" : sendMode(running || commands, followUp.get(), other, canSteer && running));
+    // Enter queues, held it steers [D65 Q7]. A paused worker's waits till Resume [D3041].
+    const mode = chosen ?? (!connected ? "now" : row?.worker?.kind === "paused" ? "queue" : sendMode(running || commands, other, canSteer && running));
     if (!chosen && mode === "now" && paused && items.length > 0) {
       const words = pausedWords(items.length);
       return Alert.alert(words.title, words.body, [
@@ -244,7 +243,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     if (message.startsWith("--")) return setError("A message can't start with --");
     // A steer can't take files from here, nor another worker's mention, which the Mac reads as the target's [allow.rs
     // `send --from`]: with them it goes through the queue.
-    const steer = tiles.length === 0 && !parts.some((part) => typeof part !== "string" && part.kind === "mention" && part.type === "worker") && sendMode(true, followUp.get(), other, (lists.get().rows.find((each) => each.id === target.id) as ComposerRow | undefined)?.steer === true) === "steer";
+    const steer = tiles.length === 0 && !parts.some((part) => typeof part !== "string" && part.kind === "mention" && part.type === "worker") && sendMode(true, other, (lists.get().rows.find((each) => each.id === target.id) as ComposerRow | undefined)?.steer === true) === "steer";
     // A message pulled back to edit is never one for a worker here: it goes back to its place.
     const pulled = take();
     if (pulled) act({ kind: "add", qid: pulled.qid, text: pulled.text, slot: pulled.slot }, ["restore"]);

@@ -13,15 +13,7 @@ use std::path::Path;
 use std::{fs, io};
 
 pub(crate) fn start(data: &Path, args: &[String]) -> io::Result<Value> {
-    with_account_access(data, args, true)
-}
-
-pub(crate) fn with_account_access(
-    data: &Path,
-    args: &[String],
-    named_login: bool,
-) -> io::Result<Value> {
-    let (spec, parts) = match ready(data, args, named_login).map_err(unsent)? {
+    let (spec, parts) = match ready(data, args).map_err(unsent)? {
         Ok(ready) => ready,
         // No account it could start on: refused before any host [C36].
         Err(refused) => return Ok(refused),
@@ -38,11 +30,7 @@ pub(crate) fn with_account_access(
 
 /// The session made, or loaded on a retry, with its files and worktree, and its host up; else the
 /// reply refusing it for want of a signed-in account.
-fn ready(
-    data: &Path,
-    args: &[String],
-    named_login: bool,
-) -> io::Result<Result<(Spec, Value), Value>> {
+fn ready(data: &Path, args: &[String]) -> io::Result<Result<(Spec, Value), Value>> {
     let id = arg(args, 1)?;
     if [core::SETUP, core::TERM].iter().any(|p| id.starts_with(p)) {
         let kept = format!("{id:?} is kept for setup runs and terminals");
@@ -54,7 +42,7 @@ fn ready(
         .filter_map(|w| w[1].split_once('='))
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect();
-    models::prepare_start(data, args, named_login)?;
+    models::prepare_start(data, args)?;
     // New project sessions have their own worktree unless Local checkout is chosen [D160].
     let (projects_lock, projects) = core::projects::locked(data)?;
     let project = flag(args, "--project")
@@ -68,7 +56,6 @@ fn ready(
     }
     let backend = models::start_backend(args, project.as_ref());
     let account = models::start_account(args, project.as_ref(), backend);
-    models::allow_named_login(named_login || account.is_none())?;
     if adapters::get(backend).is_none() {
         return Err(io::Error::other(format!("unknown backend {backend}")));
     }
@@ -97,7 +84,7 @@ fn ready(
         ..Default::default()
     };
     if let Some(a) = adapters::get(backend) {
-        core::level(&spec, a, false).map_err(io::Error::other)?;
+        core::level(&spec, a, core::projects::held(data, &spec)).map_err(io::Error::other)?;
     }
     let fresh = !core::session_dir(data, id).join("session.json").exists();
     let mut told = None;
@@ -126,11 +113,7 @@ fn ready(
         core::share::one_local(data, project.as_ref(), &spec)?;
         core::create(data, &spec)?
     } else {
-        let stored = core::load(data, id)?;
-        let names_login = stored.start_account.is_some()
-            && adapters::get(&stored.backend).is_some_and(|a| a.accounts().is_some());
-        models::allow_named_login(named_login || !names_login)?;
-        stored
+        core::load(data, id)?
     };
     // Before its first message, which tells its agent.
     if fresh && has(args, "--overnight") {

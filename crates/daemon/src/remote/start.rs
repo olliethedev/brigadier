@@ -150,22 +150,17 @@ const MINUTE: Duration = Duration::from_secs(60);
 static FRESH: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Mutex::default);
 
 /// A phone may refresh a cached model list for a new chat or its explicit one-chat account.
-pub(super) fn models(cx: &Ctx, f: &Flags) -> Result<bool, Fail> {
+pub(super) fn models(cx: &Ctx, f: &Flags) -> Result<(), Fail> {
     let session = f.get("--session");
     let project = f.get("--project");
     let accounts = f.get("--accounts");
-    let named_project = match (session, project) {
+    match (session, project) {
         (Some(id), None) if accounts.is_none() => {
             cx.visible(id)?;
-            false
         }
-        (None, Some(project)) => project_record(cx, project)?.default_account.is_some(),
-        (None, None) => false,
+        (None, Some(project)) => cx.project(project)?,
+        (None, None) => {}
         _ => return Err(REFUSED),
-    };
-    let settings = super::settings::switched_on(cx);
-    if accounts.is_some() || named_project {
-        settings?;
     }
     let account_key = accounts
         .map(|raw| -> Result<_, Fail> {
@@ -214,7 +209,7 @@ pub(super) fn models(cx: &Ctx, f: &Flags) -> Result<bool, Fail> {
         }
         last.insert(key, Instant::now());
     }
-    Ok(settings.is_ok())
+    Ok(())
 }
 
 pub(super) fn valid_default_agent(value: &str) -> bool {

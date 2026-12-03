@@ -15,8 +15,8 @@ pub struct Picked {
     /// Its name as the picker shows it; the id where none was given.
     #[serde(default)]
     pub name: String,
-    /// Picked mid-turn, it waits for that turn's end, unless the user said Switch now: the turn
-    /// stops, and it carries on from the conversation [D557].
+    /// Picked mid-turn: never cut, it takes over from the hand-off right after that turn ends;
+    /// picked between turns, with the next message [D98, D10].
     #[serde(default)]
     pub now: bool,
 }
@@ -62,7 +62,7 @@ impl Fold {
                 model,
                 effort,
                 fast,
-                now: false,
+                now: self.turn.is_some(),
             });
             return;
         }
@@ -79,6 +79,16 @@ impl Fold {
     }
 
     pub(super) fn input(&mut self, item: &Value, ts: u64) {
+        // The user's message, or their own answer to a card, or theirs a lead passed on: another's
+        // answer names its `by`.
+        let control = &item["control"];
+        let relayed = control["by"] == "parent"
+            && (control["reply"].as_str()).is_some_and(|r| r.starts_with(super::RELAYED));
+        if control.is_null() && item["origin"] == "user"
+            || control["kind"] == "answer" && (control["by"].is_null() || relayed)
+        {
+            self.heard = ts;
+        }
         let str_of = |k: &str| item[k].as_str().unwrap_or("").to_string();
         let cid = str_of("cid");
         if self.cids.is_empty()
@@ -108,8 +118,8 @@ impl Fold {
             self.replies.insert(of.into(), went);
         }
         if item["ack"] == true {
-            let keep =
-                ["text", "parts", "origin", "backend", "steer", "n"].map(|k| (k, item[k].clone()));
+            let keep = ["text", "parts", "origin", "backend", "steer", "n", "ts"]
+                .map(|k| (k, item[k].clone()));
             let mut keep: serde_json::Map<String, Value> =
                 keep.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
             // A steer is the running child's to confirm: none other ever will [D66].
@@ -147,7 +157,7 @@ impl Fold {
             self.runs.ran.clear();
         }
         // A message ends what a held turn's subagent asked, as any new turn ends what waits.
-        if self.turns.first().is_some_and(|t| t.held) {
+        if self.turn.as_ref().is_some_and(|t| t.held) {
             self.close("withdrawn", Value::Null, ts);
         }
         (self.limit, self.resets) = (None, None);
@@ -199,12 +209,12 @@ impl Fold {
             }
         }
         // An input while the agent waits on a question is its answer, not a new turn.
-        if let Some(t) = self.turns.first_mut().filter(|t| t.question.is_some()) {
+        if let Some(t) = self.turn.as_mut().filter(|t| t.question.is_some()) {
             t.question = None;
             let asked = t.asks.iter().filter(|(_, r)| r["items"].is_array());
             let asked: Vec<String> = asked.map(|(id, _)| id.clone()).collect();
             asked.iter().for_each(|id| self.end_ask(id, "answered"));
-            let t = &mut self.turns[0];
+            let Some(t) = self.turn.as_mut() else { return };
             t.delivered = None;
             t.cid = Some(cid);
             t.ts = ts;
@@ -220,8 +230,9 @@ impl Fold {
         let retry_of = item["retry_of"].as_str().map(String::from);
         // A switch's or recovery's continuation of a turn the user started stays the user's [D305].
         let direct = item["direct"] == true || retry_of.as_deref().is_some_and(|t| self.told(t));
-        let mid = !self.turns.is_empty();
-        self.turns.push(Turn {
+        // One logged while a turn is open waits behind it, never a second open turn [D75 T1].
+        let mid = self.turn.is_some();
+        let turn = Turn {
             mid,
             id: cid.clone(),
             cid: Some(cid),
@@ -234,12 +245,20 @@ impl Fold {
             switch: item["switch"].clone(),
             ts,
             spawning: item["starts_child"] == true,
-            // A worker's ask its parent answers, or a summary turn: no news of its own [D119, D92].
-            quiet: str_of("origin").starts_with("result:asks:") || item["origin"] == "summary",
+            // A worker's ask its parent answers, a summary turn or a renewal's reply to its hand-off:
+            // no news of its own [D119, D92, D76].
+            quiet: str_of("origin").starts_with("result:asks:")
+                || item["origin"] == "summary"
+                || item["switch"]["quiet"] == true,
             direct,
             took: item["took"] == true,
+            inbox: item["delivery"] == "queue",
             ..Default::default()
-        });
+        };
+        match mid {
+            true => self.waiting.push(turn),
+            false => self.turn = Some(turn),
+        }
         // A picked mockup's worker builds it: this turn's block is held by it [mockup-rebuild D43].
         self.workers.extend(self.mockups.building.drain(..));
     }

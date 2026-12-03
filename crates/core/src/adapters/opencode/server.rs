@@ -15,6 +15,7 @@ use std::time::Duration;
 use std::{mem, thread};
 
 mod catch_up;
+mod inbox;
 use catch_up::catch_up;
 
 /// What the helper keeps while it runs: never written anywhere [D193].
@@ -44,6 +45,12 @@ pub(super) struct State {
     shells: BTreeSet<String>,
     /// Shells that exited, as their exit can come before their call says it went to the background.
     exited: HashSet<String>,
+    /// Steers OpenCode holds in its inbox, by its inbox id → Brigadier's cid: each is confirmed when
+    /// OpenCode says it took it in (`session.inbox.delivered`), never when it was only accepted [D6].
+    steering: HashMap<String, String>,
+    /// Of those, the strip's rows waiting in its inbox for the turn's end (`delivery: "queue"`):
+    /// withdrawn at a Stop, so they wait in the strip again [D75 T2].
+    pub(super) queued: HashSet<String>,
 }
 
 pub(super) type Shared = Arc<Mutex<State>>;
@@ -94,6 +101,14 @@ pub(super) fn start(
 /// One line from the adapter. A failed `must` line (the setup before a first message) ends the
 /// helper, so no message runs on a setup it didn't take [D222].
 pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), String> {
+    if c["inbox"].is_object() {
+        inbox::change(server, state, c);
+        return Ok(());
+    }
+    // What waits in its inbox goes back to the strip before the Stop, never run after it.
+    if c["interrupt"] == true {
+        inbox::withdraw(server, state);
+    }
     if let Some(names) = c["redial"].as_array() {
         for name in names.iter().filter_map(Value::as_str) {
             let path = format!("/api/experimental/mcp/{name}/connect");
@@ -125,6 +140,8 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
             true => ("POST", at("/command"), c["command"].clone()),
             false => ("POST", at("/prompt"), c["prompt"].clone()),
         }
+    } else if c["synthetic"].is_object() {
+        ("POST", at("/synthetic"), c["synthetic"].clone())
     } else if c["compact"] == true {
         ("POST", at("/compact"), json!({}))
     } else if c["interrupt"] == true {
@@ -172,8 +189,19 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
             return Ok(());
         }
     };
-    if let Some(id) = id {
-        say(json!({"type": "brigadier.reply", "data": {"id": id, "error": error}}));
+    // A steer accepted into the running turn's inbox is taken in at its next step, a queued one
+    // after the turn's work: that says so.
+    let queue = body["delivery"] == "queue";
+    let inbox = (result.as_ref().ok())
+        .filter(|_| error.is_none() && (body["delivery"] == "steer" || queue))
+        .and_then(|(_, out)| serde_json::from_str::<Value>(out).ok())
+        .and_then(|v| v["data"]["id"].as_str().map(String::from));
+    match (id, inbox) {
+        (Some(id), Some(inbox)) => inbox::answered(state, id, inbox, queue),
+        (Some(id), None) => {
+            say(json!({"type": "brigadier.reply", "data": {"id": id, "error": error}}))
+        }
+        _ => {}
     }
     // Its id for this message is where a later rewind cuts [D384].
     if let (Ok((_, out)), None, true) = (
@@ -215,6 +243,7 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
         st.writes = serde_json::from_value(c["writes"].clone()).unwrap_or_default();
         let dir = st.dir.clone();
         drop(st);
+        inbox::left_behind(server, state);
         super::commands::list(server, &dir);
     }
     if c["grant"].is_object() {
@@ -296,6 +325,16 @@ fn event(server: &Server, state: &Shared, mut v: Value) {
         "permission.replied" => {
             let id = d["requestID"].as_str().unwrap_or("");
             st.asked.remove(id);
+        }
+        // A subagent's too: an answer with images steers into its own session.
+        "session.inbox.delivered" | "session.inbox.cancelled"
+            if d["sessionID"] == st.session.as_str()
+                || st
+                    .children
+                    .contains_key(d["sessionID"].as_str().unwrap_or("")) =>
+        {
+            let took_back = kind == "session.inbox.cancelled";
+            inbox::receipt(&mut st, d["inboxID"].as_str().unwrap_or(""), took_back);
         }
         "form.created" if d["form"]["metadata"]["kind"] == "question" => {
             st.forms
@@ -404,6 +443,9 @@ fn event(server: &Server, state: &Shared, mut v: Value) {
                 }
                 // The reply as it's written, its piece alone: one line per piece adds up [D147].
                 "session.text.delta" => {
+                    return say(json!({"type": k, "data": {"delta": d["delta"]}}));
+                }
+                "session.reasoning.delta" => {
                     return say(json!({"type": k, "data": {"delta": d["delta"]}}));
                 }
                 k if k.ends_with(".delta") || k.starts_with("session.tool.input.") => return,

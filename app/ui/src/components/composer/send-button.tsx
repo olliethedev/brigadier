@@ -5,7 +5,6 @@ import { keysOf, matches } from "../../shortcuts";
 import { Button } from "../button";
 import { cx } from "../cx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
-import type { FollowUp } from "./draft";
 import { COMPOSER_WORDS as W, sendTo } from "../../../../shared/session/composer";
 
 /** A second Esc within this long stops the run (the first one arms the button). */
@@ -85,7 +84,6 @@ export function SendButton({
   running,
   canStop,
   canResume = false,
-  followUp = "queue",
   blocked,
   shell = false,
   to,
@@ -98,7 +96,6 @@ export function SendButton({
   running: boolean;
   canStop: boolean;
   canResume?: boolean;
-  followUp?: FollowUp;
   /** Why it can't send now ("Reconnecting…"): disabled, with this as its tip. */
   blocked?: string;
   /** What's typed is a shell command, or will be: Run. */
@@ -117,7 +114,7 @@ export function SendButton({
   const modHeld = useModHeld(onSendNew !== undefined, button);
   const run = state === "send" && shell;
   const asNew = state === "send" && !shell && onSendNew !== undefined && modHeld && !empty;
-  const verb = running && !empty ? (followUp === "steer" ? W.steer : W.queue) : onSendNew ? "Send" : W.send;
+  const verb = running && !empty ? W.queue : onSendNew ? "Send" : W.send;
   const tip =
     state === "stop"
       ? armed

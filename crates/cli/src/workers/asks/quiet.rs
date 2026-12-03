@@ -92,7 +92,7 @@ fn close(data: &Path, id: &str) -> io::Result<bool> {
     let quiet = fs::metadata(dir.join("log"))?.modified()?.elapsed();
     let coming = |r: &result::Res| matches!(r.state.as_str(), "written" | "sent");
     let held = !CALM.contains(&state.as_str().unwrap_or(""))
-        || !f.turns.is_empty()
+        || !f.turn.is_none()
         || f.pending.wakes()
         || !f.agents.is_empty()
         || f.workers.iter().any(|w| busy(data, w))

@@ -20,7 +20,7 @@ import { fuzzyMatch, MatchedText } from "./Menus";
 import { filled, Pill } from "./Pill";
 import type { Runner } from "../../../app/shared/session/run";
 import { forMac, newId } from "./state";
-import { afterTurn, couldntSwitch, effortLabel, MODEL_WORDS, noFast, noMatch, notSetUp, showOlder, switchAsk } from "../../../app/shared/session/composer";
+import { afterTurn, effortLabel, MODEL_WORDS, noFast, noMatch, notSetUp, showOlder, switchAsk } from "../../../app/shared/session/composer";
 import { Confirm } from "../act/Confirm";
 import { refusal } from "../powers/powers";
 
@@ -42,7 +42,7 @@ export function warmModels(pk: string) {
   });
 }
 
-/** The pill in the footer, and "‹Agent› after this turn · Switch now" while another agent waits for the turn's end [D557]. */
+/** The pill in the footer, and "‹Agent› after this turn" while another agent waits for the turn's end [D98]. */
 export function ModelPill({ id, row, connected, open: opened = false }: { id: string; row: ModelRow | undefined; connected: boolean; /** Open at first (a sample screen). */ open?: boolean }) {
   const { models: lists, run } = forMac();
   const pk = macNow();
@@ -104,7 +104,7 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
     <>
       {connected && !ownGroups && !error ? <Spinning words="Loading models…" /> : null}
       {error ? <Text style={st.error} numberOfLines={2}>{error}</Text> : null}
-      {picked && row?.running ? <SwitchAfter key={row.setup_op ?? ""} id={id} name={groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend} now={picked.now === true} onError={setError} /> : null}
+      {picked && row?.running ? <Text style={st.muted} numberOfLines={1}>{afterTurn(groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend)}</Text> : null}
       <Pill label={`Model: ${modelName}${fast ? ", Fast" : ""}${effort ? `, ${effort}` : ""}`} open={open} disabled={!connected || !ownGroups || Boolean(row?.worker)} onPress={show} style={st.pill}>
         <ProviderMark mark={groups?.find((group) => group.provider === value.provider)?.mark} />
         <Text style={st.pillText} numberOfLines={1}>{modelName}</Text>
@@ -138,27 +138,6 @@ function SwitchAsk({ id, to, groups, onDone }: { id: string; to: { op: string; c
   return <Confirm title={ask.title} body={ask.description} confirm={ask.confirm} shown={`${name} · ${model}${to.choice.fast ? ", Fast" : ""}${effort}`} args={setArgs(id, to.choice, to.op)} onDone={onDone} />;
 }
 
-function SwitchAfter({ id, name, now, onError }: { id: string; name: string; now: boolean; onError: (error: string) => void }) {
-  const { run } = forMac();
-  const [asked, setAsked] = useState(false);
-  const go = () => {
-    setAsked(true);
-    void run(["set", id, "--op", newId(), "--now"]).then((reply) => {
-      if (reply.ok) return;
-      setAsked(false);
-      onError(couldntSwitch(failure(reply)));
-    });
-  };
-  if (now || asked) return <Text style={st.muted} numberOfLines={1}>{afterTurn(name, true)}</Text>;
-  return (
-    <View style={st.switch}>
-      <Text style={st.muted} numberOfLines={1}>{afterTurn(name, false)}</Text>
-      <Pressable accessibilityRole="button" onPress={go} hitSlop={space(3)}>
-        <Text style={st.link}>{MODEL_WORDS.switchNow}</Text>
-      </Pressable>
-    </View>
-  );
-}
 
 /**
  * The agent's models, as the desktop's model-columns.tsx stacked in a sheet: a search over them, the starred ones first,
@@ -296,9 +275,7 @@ const st = StyleSheet.create({
   pill: { maxWidth: 200, ...filled },
   pillText: { fontSize: 15, color: color.foreground, flexShrink: 1 },
   effort: { fontSize: 15, color: color.mutedForeground, flexShrink: 0 },
-  switch: { flexDirection: "row", alignItems: "center", gap: space(2), flexShrink: 1 },
   muted: { ...text.sm, color: color.mutedForeground, flexShrink: 1 },
-  link: { ...text.sm, color: color.link },
   error: { ...text.xs, color: color.destructive, flexShrink: 1 },
   item: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: touch, paddingHorizontal: 16 },
   pressed: { backgroundColor: color.fillHover },

@@ -55,7 +55,7 @@ export function useLevel(id: string, row: LevelRow | undefined, chosen?: Chosen)
   };
   const pick = (level: Level) => {
     void Haptics.selectionAsync();
-    if (level === value) return;
+    if (level === value && !row?.level_refused) return;
     setError(null);
     const asked = { op: newId(), level };
     if (level === "full") setAsking(asked);

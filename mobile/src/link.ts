@@ -25,6 +25,10 @@ const ended = new Set<(pk: string, paused?: number) => void>();
 const closed = new Set<(paused?: number) => void>();
 const moved = new Set<() => void>();
 let focused = "";
+// Until when (ms) a stream's end isn't shown: iOS cuts the app's sockets once it is suspended, and the app signs in
+// again quietly on its way back before anything says it is reconnecting [w01].
+let hushed = 0;
+export const hush = (until: number) => void (hushed = until);
 
 /** What a request whose reply its page couldn't read is answered with: an error and Try again, not a page waiting on. */
 const BAD_REPLY = { ok: false, error: "bad_reply", message: "Couldn't read your computer's answer" };
@@ -42,6 +46,8 @@ function make(pk: string) {
   let live = false;
   // The open stream's number; the native module's events for any other are stale.
   let stream = -1;
+  // The stream the screens show as live: the open one, or the one that ended while hushed until it comes back.
+  let shown = -1;
   // Moves on at each connect and close, so an older connect's late result changes nothing.
   let attempt = 0;
   // How many times `close` was called: a flow that saw it change was cancelled.
@@ -97,6 +103,7 @@ function make(pk: string) {
   function lost() {
     live = false;
     stream = -1;
+    if (Date.now() >= hushed) shown = -1;
     forget();
     endProbe();
     setWay(pk, { via: null });
@@ -115,6 +122,8 @@ function make(pk: string) {
     const was = live;
     Link.close(pk);
     lost();
+    // Only a cut iOS made is hushed, never a close of our own (a forget, a stream found dead).
+    shown = -1;
     // Its native `closed` event is dropped now (the stream's number is gone), so the open stream's end is told here.
     if (was) tellClosed();
   }
@@ -153,6 +162,17 @@ function make(pk: string) {
     closeCount: () => closes,
     /** The open stream's number, -1 when none: a flow that saw it change is on another stream, or none. */
     streamNow: () => stream,
+    /** The stream the screens take as live (`shown`), -1 when none. */
+    shownNow: () => shown,
+    /** Signed in on the open stream: the screens take it as live, and only now ask on it (a request sent before the
+     * sign-in would be read as one, and refused). */
+    settle: () => void (shown = stream),
+    /** A hushed end shows now; whether there was one. */
+    reveal() {
+      const was = shown >= 0 && shown !== stream;
+      if (was) shown = -1;
+      return was;
+    },
     /** Keeps the open stream from moving to a better way until the returned release is called [D11]. */
     holdStream() {
       holds++;
@@ -177,6 +197,8 @@ function make(pk: string) {
       if (mine !== attempt) return { error: "closed" as const };
       live = r.stream !== undefined;
       stream = r.stream ?? -1;
+      // A hushed end keeps showing its stream until the sign-in on this one (`settle`).
+      if (live && shown < 0) shown = stream;
       setWay(pk, { via: r.via ?? null });
       return r;
     },
@@ -218,6 +240,7 @@ function make(pk: string) {
         probe = -1;
         if (!Link.promote(pk)) return null;
         stream = n;
+        shown = n;
         forget();
         if (pk === focused) for (const f of moved) f();
         setWay(pk, { via: r.via ?? null });
@@ -292,6 +315,8 @@ const on = () => linkOf(focused);
 /** How the focused computer's stream reaches it, and its relay use [D11]. */
 export const way = { get: () => ways.get()[focused] ?? NO_WAY, subscribe: ways.subscribe };
 export const streamNow = () => on().streamNow();
+/** The focused computer's stream as its screens show it: a hushed end still counts as live. */
+export const shownStream = () => on().shownNow();
 export const holdStream = () => on().holdStream();
 export const close = (n?: number) => on().close(n);
 export const send = (frame: object) => on().send(frame);

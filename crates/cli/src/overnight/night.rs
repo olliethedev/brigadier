@@ -117,7 +117,7 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
 fn ask(data: &Path, id: &str) -> io::Result<u64> {
     let dir = core::session_dir(data, id);
     let (o, f) = (load(&dir), core::fold(&dir, true)?.fold);
-    let Some(last) = f.last.as_ref().filter(|_| f.turns.is_empty()) else {
+    let Some(last) = f.last.as_ref().filter(|_| f.turn.is_none()) else {
         return Ok(MINUTE);
     };
     if o.told || o.state != "asking" {
@@ -176,7 +176,7 @@ fn unstick(data: &Path, id: &str, row: &Value) -> io::Result<u64> {
             let dir = core::session_dir(data, id);
             let f = core::fold(&dir, true)?.fold;
             // The user's own Stop on it stays theirs.
-            if (f.last.as_ref()).is_some_and(|l| f.turns.is_empty() && l["halted"] == true) {
+            if (f.last.as_ref()).is_some_and(|l| f.turn.is_none() && l["halted"] == true) {
                 return Ok(MINUTE);
             }
             let r = queue::recover(data, id, false)?;
@@ -186,7 +186,7 @@ fn unstick(data: &Path, id: &str, row: &Value) -> io::Result<u64> {
             eprintln!("brigadierd: overnight {id}: {}", r["error"]);
             // Never sent again unproven [D66, D80]: a worker's result tells its parent; a lead's cut,
             // once logged closed (the refusal logs it), counts once its message goes.
-            match (workers::link(data, id).is_some(), f.turns.is_empty()) {
+            match (workers::link(data, id).is_some(), f.turn.is_none()) {
                 (true, _) => Ok(NEVER),
                 (_, false) => Ok(2_000),
                 _ if load(&dir).tries.failed >= FAILURES => finish(data, id, Some(FAILING)),
@@ -234,7 +234,7 @@ fn answer(data: &Path, id: &str) -> io::Result<()> {
         let choice = at.map(|o| str_of(o, "label")).unwrap_or_default();
         return choose(&str_of(hold, "id"), &choice);
     }
-    let Some(turn) = f.turns.first() else {
+    let Some(turn) = f.turn.as_ref() else {
         return Ok(());
     };
     for (card, _) in f.mockups.cards.iter().filter(|(_, t)| **t == turn.id) {
@@ -284,7 +284,7 @@ fn step(data: &Path, id: &str, row: &Value, team: &[Value]) -> io::Result<u64> {
     let o = load(&dir);
     let f = core::fold(&dir, true)?.fold;
     let state = row["state"].as_str().unwrap_or("");
-    let Some(last) = f.last.as_ref().filter(|_| f.turns.is_empty()) else {
+    let Some(last) = f.last.as_ref().filter(|_| f.turn.is_none()) else {
         return Ok(2_000);
     };
     if !o.night()

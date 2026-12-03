@@ -1,6 +1,10 @@
 // Sample lists and a thread for `-screen sessions`, `-screen thread`, the powers', P4a's sheets and the composer's
 // (simulator screenshots: no Mac, no network).
-import Link from "../../modules/link";
+import Link, { type Mac } from "../../modules/link";
+import type { At } from "../../App";
+import type { Problem } from "../pair/pair";
+import { FULL_ACCESS } from "../powers/Level";
+import type { Power } from "../powers/powers";
 import type { Row } from "../../../app/shared/rows";
 import type { ModelGroup } from "../../../app/shared/session/model";
 import approvals from "../../../app/shared/samples/approval-cards.json";
@@ -61,8 +65,18 @@ export function loadSample(powers = false, reply = false) {
   thread.set({ id: "s1", status: "ready", session: { id: "s1", title: "Fix the failing login test", before: null, turns: [], items, work: [], approvals: (reply ? [] : [approvals[0]]) as PendingApproval[], questions: (reply ? [] : [questions[2]]) as PendingQuestion[] } });
 }
 
+/** `-screen computers`: two computers, brigadier on both, for the drawer's switch and All's computer names. */
+export function loadComputers() {
+  loadSample();
+  const mac = lists.get();
+  computers.set({
+    sample: { ...mac, name: "MacBook Pro" },
+    win: { ...mac, name: "Windows PC", projects: mac.projects.slice(0, 1), rows: [row("w1", "Port the launcher to Windows", "p1", "working", 3), row("w2", "Fix the path separators", "p1", null, 90)] },
+  });
+}
+
 /** `-screen <one>` of P4a's: New chat, the thread's ⋯ menu, or one of its sheets, on canned replies. */
-export const SHEETS = ["start", "menu", "changes", "files", "file", "mac-files", "background", "shell-output", "plan", "fork", "rewind", "sites"];
+export const SHEETS = ["start", "menu", "changes", "files", "file", "mac-files", "background", "shell-output", "plan", "fork", "rewind", "tabs", "workers"];
 const BEFORE = "import { login } from './auth';\n\ntest('logs in', async () => {\n  const user = await login('a@b.c', 'pw');\n  expect(user).toBeTruthy();\n});\n";
 const AFTER = "import { login } from './auth';\n\ntest('logs in', async () => {\n  const user = await login('a@b.c', 'secret');\n  expect(user.id).toBe('u1');\n  expect(user.name).toBe('Ada');\n});\n";
 const FILE = { path: "src/auth/login.test.ts", from: null, status: "modified", insertions: 3, deletions: 2 };
@@ -97,7 +111,17 @@ export function loadSheets(screen: string) {
     background: [{ pid: 4242, start_us: (Date.now() - 40 * 60_000) * 1000, started: Date.now() - 40 * 60_000, label: "pnpm dev", ports: [5173], apps: [] }],
     plan: [{ text: "Reproduce the failing login test", status: "completed" }, { text: "Fix the password check in login.ts", status: "in_progress" }, { text: "Run the whole suite", status: "pending" }],
   };
-  lists.set({ ...lists.get(), rows: [{ ...s1, ...extra } as Row, ...lists.get().rows.slice(1)] });
+  // s1's workers (`-screen workers`): at work, waiting, paused and done.
+  const worker = (id: string, title: string, kind: string, word: string, ago: number) =>
+    ({ ...row(id, title, "p1", null, ago), worker: { parent: "s1", root: "s1", depth: 1, brief: "", started: Date.now() - ago * 60_000, kind, word, ended: kind === "done" ? Date.now() - 60_000 : null, model: "", receipt: "" } }) as Row;
+  const team = [
+    worker("w1", "Outline review of the sync plan", "working", "Working", 3),
+    worker("w2", "Fix the flaky login redirect test", "working", "Working", 7),
+    worker("w3", "Write the release notes for 1.4", "paused", "Paused", 12),
+    worker("w4", "Audit", "needsYou", "Needs you", 20),
+    worker("w5", "Rename the settings keys", "done", "Done", 40),
+  ];
+  lists.set({ ...lists.get(), rows: [{ ...s1, ...extra } as Row, ...lists.get().rows.slice(1), ...team] });
   const open = thread.get()!;
   if (open.session) thread.set({ ...open, session: { ...open.session, items: [...open.session.items, ...(shell.items as Item[])] } });
   const at = { id: "s1" };
@@ -108,7 +132,23 @@ export function loadSheets(screen: string) {
   if (screen === "mac-files") sheet.set({ ...at, kind: "files", mac: "~" });
   if (screen === "background") sheet.set({ ...at, kind: "background" });
   if (screen === "shell-output") sheet.set({ ...at, kind: "shell", cmd: "c-sh2", command: "pnpm test" });
-  if (screen === "sites") sheet.set({ ...at, kind: "sites" });
+  if (screen === "tabs") {
+    // s1's tabs on the computer, as Rust pushes them with its thread.
+    const now = thread.get()!;
+    const tab = (id: string, kind: string, target?: string, driver?: string, at?: number) => ({ id, kind, target, driver, at });
+    const tabs = {
+      open: [tab("b1", "browser", "http://localhost:5173/login", "s1"), tab("m1", "mockup", "w9"), tab("t1", "terminal"), tab("t2", "terminal"), tab("p1", "pr", "12"), tab("f1", "file", "src/auth/login.test.ts"), tab("d1", "device")],
+      closed: [tab("b2", "browser", "http://localhost:5173/signup-with-a-much-longer-path?next=/settings", undefined, Date.now() - 2 * 60_000)],
+    };
+    if (now.session) thread.set({ ...now, session: { ...now.session, approvals: [], questions: [], tabs } });
+    sheet.set({ ...at, kind: "tabs" });
+  }
+  if (screen === "workers") {
+    // No card in the composer's place, so it shows when the sheet goes.
+    const now = thread.get()!;
+    if (now.session) thread.set({ ...now, session: { ...now.session, approvals: [], questions: [] } });
+    sheet.set({ ...at, kind: "workers" });
+  }
   if (screen === "plan") sheet.set({ ...at, kind: "plan" });
   if (screen === "fork") sheet.set({ ...at, kind: "fork" });
   if (screen === "rewind") sheet.set({ ...at, kind: "rewind", cid: "c1", text: "The login test fails on CI, can you fix it?" });
@@ -173,4 +213,45 @@ export function loadComposerSample(name: string) {
     );
     mac.drafts.keepDraft(mac.run, "s1", { parts: ["What's wrong in this screenshot?"], attachmentIds: ["a1", "a2"] });
   }
+}
+
+// `-screen <name>` opens one screen with sample data and no network, for simulator screenshots.
+export const sample = Link.screen;
+// `-screen thread-offline`, `sessions-offline`: its computer offline; keyed as the sample's rows are ("").
+export const offline = !!sample?.endsWith("-offline");
+export const SAMPLE_MAC: Mac = { pk: offline ? "" : "sample", name: "MacBook Pro", device: "", addresses: [] };
+export const SAMPLE_MACS = sample === "computers" ? [SAMPLE_MAC, { ...SAMPLE_MAC, pk: "win", name: "Windows PC" }] : [SAMPLE_MAC];
+/** `-screen power-full`: Full access's confirm over the sample thread (`-screen powers`), with sample args. */
+export const POWER_SHEETS: Record<string, Power> = {
+  "power-full": { ...FULL_ACCESS, args: ["level", "s1", "full", "--op", "o1"] },
+};
+export const powers = sample === "powers" || (sample !== null && sample in POWER_SHEETS);
+export function sampleAt(): At {
+  if (sample === "finishing") return { at: "finishing", check: "042917" };
+  if (sample === "connected") return { at: "connected", mac: SAMPLE_MAC };
+  if (composerSample) {
+    loadComposerSample(composerSample);
+    return { at: "mac", mac: SAMPLE_MAC };
+  }
+  if (sample === "computers") {
+    loadComputers();
+    return { at: "mac", mac: SAMPLE_MAC };
+  }
+  if (sample === "sessions" || sample === "thread" || sample === "markdown" || powers || SHEETS.includes(sample!)) {
+    loadSample(powers, sample === "markdown");
+    if (SHEETS.includes(sample!)) loadSheets(sample!);
+    return { at: "mac", mac: SAMPLE_MAC };
+  }
+  // What a thread with no rows shows when it's gone or its computer is offline, and the list with none while offline.
+  if (sample === "thread-missing" || sample === "thread-offline") {
+    loadSample();
+    thread.set({ id: "s1", status: sample === "thread-missing" ? "missing" : "loading", session: null });
+    return { at: "mac", mac: SAMPLE_MAC };
+  }
+  if (sample === "sessions-offline") return { at: "mac", mac: SAMPLE_MAC };
+  if (sample?.startsWith("notice-")) return { at: "notice", problem: sample.slice(7) as Problem };
+  if (sample === "scan" || sample === "code") return { at: sample };
+  if (sample === "help") return { at: "help", back: { at: "connect" } };
+  if (sample === "loading") return { at: "loading" };
+  return { at: "connect" };
 }
