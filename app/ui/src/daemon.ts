@@ -19,6 +19,8 @@ export type View = {
   stuck?: boolean;
   /** undefined until the first list; kept while disconnected, so it never flashes empty. */
   rows?: Row[];
+  /** While the daemon's first pass still folds sessions: the rows so far, which only the sidebar's list shows. */
+  indexing?: Row[];
   /** The same for the projects, which come with the rows [D40, D71]. */
   projects?: Project[]; /** Keep awake's lid, which comes with them. */ lid?: import("./settings/api").LidHold;
 };
@@ -180,7 +182,7 @@ function applyThread(frame: Record<string, any>): void {
 
 function subscribe(): void {
   n = undefined;
-  listId = send({ op: "subscribe" });
+  listId = send({ op: "subscribe", partial: true });
 }
 
 function onFrame(frame: Record<string, any>): void {
@@ -199,10 +201,9 @@ function onFrame(frame: Record<string, any>): void {
     set({ daemon: null, refused: frame.error }); // an app a session's agent opened: told by the list's answer, with no rows then
   } else if (frame.re === listId) {
     rows = new Map(frame.rows.map((row: Row) => [row.id, row]));
-    pruneUncertain(new Set(rows.keys()));
     projects = new Map(frame.projects.map((project: Project) => [project.id, project]));
     n = frame.n;
-    set({ rows: [...rows.values()], projects: [...projects.values()], lid: frame.lid });
+    listed(frame, true);
   } else if (thread && frame.re === threadRe) {
     if (!frame.ok) return setThread({ id: thread.id, status: frame.error === "not_found" ? "missing" : "error", error: frame.error });
     const next: Session = frame.session;
@@ -227,9 +228,16 @@ function onFrame(frame: Record<string, any>): void {
     if (frame.n !== n + 1) return subscribe();
     n = frame.n;
     applyListFrame(frame, rows, projects);
-    if ((frame.gone as string[]).length > 0) pruneUncertain(new Set(rows.keys()));
-    set({ rows: [...rows.values()], projects: [...projects.values()], lid: frame.lid });
+    listed(frame, (frame.gone as string[]).length > 0 || view.indexing !== undefined);
   }
+}
+
+/** The rows to all, or while the daemon still folds sessions to the sidebar's list alone: the rest take a row missing for one gone. */
+function listed(frame: Record<string, any>, prune: boolean): void {
+  const [all, known] = [[...rows.values()], [...projects.values()]];
+  if (frame.indexing) return set({ indexing: all, projects: known, lid: frame.lid });
+  if (prune) pruneUncertain(new Set(rows.keys()));
+  set({ rows: all, indexing: undefined, projects: known, lid: frame.lid });
 }
 
 /** How long after the page loads a daemon that hasn't answered yet counts as still starting. */

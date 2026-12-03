@@ -185,7 +185,7 @@ function App() {
 // shell [D69]: no frame, the strip and sidebar flush at the window's start and the main area from its edge to the window's
 // end, the titlebar row across both. Settings keeps the sidebar shown with its nav in place of the sessions [D2004].
 function Shell({ hash, launched, active, rows, settings, prs, notes, children }: { hash: string; launched: string; active: string | null; rows: Row[] | undefined; settings?: string; prs?: string; notes?: OpenNote | null; children: ReactNode }) {
-  const { daemon } = useDaemon();
+  const { daemon, indexing } = useDaemon();
   // With this window's unanswered changes on top, so a pin shows at once [D30, D808].
   const projects = useProjects();
   const [open, setOpen] = useStored("sidebar.open", true);
@@ -213,7 +213,8 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
       <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth}>
         {/* One sidebar for every page: Settings' nav crossfades over the sessions in it [D2004 D225]; Pull Requests keeps them. */}
         <AppSidebar
-          rows={rows}
+          // A rebuild's rows as they're folded, till the first whole list.
+          rows={rows ?? indexing}
           projects={projects ?? []}
           active={active}
           offline={daemon === null}

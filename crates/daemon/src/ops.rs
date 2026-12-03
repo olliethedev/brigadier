@@ -148,9 +148,11 @@ pub(super) fn serve(
         match req["op"].as_str().unwrap_or("") {
             "subscribe" => {
                 let mut s = state.lock().unwrap();
-                let ready = s.ready;
+                // The app's sidebar takes the rows as they're folded; the rest wait for every one.
+                let partial = req["partial"] == true;
+                let ready = s.ready && (partial || !s.indexing);
                 if ready {
-                    let _ = out.send(snapshot(&re, s.n, &s.rows, &s.projects, &s.lid));
+                    let _ = out.send(snapshot(&re, s.n, &s.rows, &s.projects, &s.lid, s.indexing));
                 }
                 let waiting = (!ready).then_some(re);
                 s.subs.insert(
@@ -158,6 +160,7 @@ pub(super) fn serve(
                     Sub {
                         out: out.clone(),
                         waiting,
+                        partial,
                     },
                 );
             }
@@ -370,7 +373,7 @@ pub(super) fn serve(
                     // leave as the reply lands [D30]. Before the first pass, that pass sends it.
                     let ready = state.lock().unwrap().ready;
                     if ready && args.first().is_some_and(|c| c == "projects") {
-                        publish(&state, &data, vec![], vec![], None);
+                        publish(&state, &data, vec![], vec![], None, None);
                     }
                     reply["re"] = re;
                     let _ = out.send(reply.to_string());

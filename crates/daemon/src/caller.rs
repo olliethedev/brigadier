@@ -139,7 +139,11 @@ pub(super) fn serve(
                 let here = || here.load(Ordering::SeqCst);
                 // Till the first list no session is in it: a moment, unless it's rebuilt from nothing.
                 let started = Instant::now();
-                while !state.lock().unwrap().ready && here() && started.elapsed() < FIRST_LIST {
+                let listed = || {
+                    let s = state.lock().unwrap();
+                    s.ready && !s.indexing
+                };
+                while !listed() && here() && started.elapsed() < FIRST_LIST {
                     thread::sleep(Duration::from_millis(20));
                 }
                 let mut reply = match args.first().map(String::as_str) {

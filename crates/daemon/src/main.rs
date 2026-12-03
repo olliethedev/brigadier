@@ -7,6 +7,8 @@
 //! then pushes `{"n": N+1, "rows", "gone", "projects", "projects_gone", "lid"}`, `{"n": N+2, …}` in
 //! order, each naming what changed by id [D40, D71]; `lid` comes whole (`Lid::shown`). A client that
 //! sees a gap subscribes again for a fresh snapshot; a new connection always starts with one.
+//! While a pass is cut short with sessions not folded yet (a rebuild's), the lists say `indexing`
+//! and only a subscribe with `"partial": true` is answered: the others wait for every row.
 //!
 //! `{"id", "op": "thread", "session"}` answers `{"re", "ok", "n", "session"}`, the session's thread
 //! (`item.ts`) at N, and then pushes `{"thread", "n": N+1, "items", "turns", "work"}`, each replacing
@@ -82,12 +84,16 @@ struct Sub {
     out: Sender<String>,
     /// The subscribe request still waiting for the first list.
     waiting: Option<Value>,
+    /// Takes a list with sessions not folded yet.
+    partial: bool,
 }
 
 #[derive(Default)]
 struct State {
     n: u64,
     ready: bool,
+    /// The rows lack sessions not folded yet.
+    indexing: bool,
     rows: BTreeMap<String, Value>,
     projects: BTreeMap<String, Value>,
     lid: Value,
@@ -280,9 +286,15 @@ fn main() -> io::Result<()> {
                     ends.remove(id);
                     brigadier::browser::gone(id);
                 }
-                publish(&state, &data, rows, gone, Some(lid.shown(&data)))
+                let lid = Some(lid.shown(&data));
+                publish(&state, &data, rows, gone, lid, Some(index.behind))
             }
             Err(e) => eprintln!("brigadierd: {e}"),
+        }
+        // The passes below take a row missing for a session gone: they wait for every row, as the
+        // app's do, and the next pass carries on at once.
+        if index.behind {
+            continue;
         }
         switch::auto_switch(&data, &index.rows, &mut seen);
         // A switch begun shows at once, one that failed tells its limit, whatever the log says.
@@ -290,7 +302,7 @@ fn main() -> io::Result<()> {
             .filter_map(|id| index.rows.get(id).cloned())
             .collect();
         if !again.is_empty() {
-            publish(&state, &data, again, vec![], None);
+            publish(&state, &data, again, vec![], None, None);
         }
         switch::rebirth(&data, &index.rows);
         switch::reconnect(&data, &index.rows);
@@ -313,10 +325,7 @@ fn main() -> io::Result<()> {
         awake.set(on || remote::awake(&data));
         remote.pass(&data, &index.rows);
         lid.set(&data, on && brigadier_core::lid::wanted(&data));
-        // A pass cut short carries on at once.
-        if !index.behind {
-            changed = brigadier::queue::wake::changed(changed, TICK);
-        }
+        changed = brigadier::queue::wake::changed(changed, TICK);
     }
 }
 
@@ -396,6 +405,7 @@ fn publish(
     mut rows: Vec<Value>,
     gone: Vec<String>,
     lid: Option<Value>,
+    indexing: Option<bool>,
 ) {
     switch::hold(data, &mut rows);
     let mut s = state.lock().unwrap();
@@ -453,7 +463,10 @@ fn publish(
         .filter(|id| s.rows.contains_key(*id))
         .collect();
     prs::turned(&seen);
-    let delta = !rows.is_empty()
+    let flipped = indexing.is_some_and(|i| i != s.indexing);
+    s.indexing = indexing.unwrap_or(s.indexing);
+    let delta = flipped
+        || !rows.is_empty()
         || !gone.is_empty()
         || !projects.is_empty()
         || !projects_gone.is_empty()
@@ -476,15 +489,19 @@ fn publish(
         projects: all_projects,
         lid,
         subs,
+        indexing,
         ..
     } = &mut *s;
     let update = json!({"n": *n, "rows": rows, "gone": gone, "projects": projects,
-        "projects_gone": projects_gone, "lid": lid});
+        "projects_gone": projects_gone, "lid": lid, "indexing": indexing});
     let update = update.to_string();
     subs.retain(|_, sub| match sub.waiting.take() {
-        Some(re) => sub
-            .out
-            .send(snapshot(&re, *n, all, all_projects, lid))
+        Some(re) if *indexing && !sub.partial => {
+            sub.waiting = Some(re);
+            true
+        }
+        Some(re) => (sub.out)
+            .send(snapshot(&re, *n, all, all_projects, lid, *indexing))
             .is_ok(),
         None => !delta || sub.out.send(update.clone()).is_ok(),
     });
@@ -496,8 +513,9 @@ fn snapshot(
     rows: &BTreeMap<String, Value>,
     projects: &BTreeMap<String, Value>,
     lid: &Value,
+    indexing: bool,
 ) -> String {
     let (rows, projects) = (rows.values(), projects.values());
-    json!({"re": re, "n": n, "rows": rows.collect::<Vec<_>>(), "projects": projects.collect::<Vec<_>>(), "lid": lid})
+    json!({"re": re, "n": n, "rows": rows.collect::<Vec<_>>(), "projects": projects.collect::<Vec<_>>(), "lid": lid, "indexing": indexing})
         .to_string()
 }

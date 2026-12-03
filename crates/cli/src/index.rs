@@ -151,7 +151,6 @@ impl Index {
     /// folder or inbox changes: nothing runs in it, waits on a clock or on another session. What
     /// shows in none of those (its host's end, a setting) waits for the next full pass.
     pub fn sync(&mut self, full: bool) -> io::Result<(Vec<Value>, Vec<String>)> {
-        let started = Instant::now();
         let all = procs::all();
         let mut ids = core::ids(&self.data);
         let projects = projects::list(&self.data).unwrap_or_default();
@@ -163,7 +162,8 @@ impl Index {
             .filter(|id| ids.binary_search(id).is_err())
             .cloned()
             .collect();
-        // Sessions never folded (a rebuild's): newest first, each budget's rows out as they're done.
+        // Sessions never folded (a rebuild's) go after the rest, newest first, each budget's rows
+        // out as they're done; the budget runs from the first of them.
         let fresh = !self.once
             && (ids.iter()).any(|id| core::check_id(id).is_ok() && !self.entries.contains_key(id));
         if fresh {
@@ -171,8 +171,11 @@ impl Index {
                 let log = core::session_dir(&self.data, id).join("log");
                 fs::metadata(log).and_then(|m| m.modified()).ok()
             };
-            ids.sort_by_cached_key(|id| std::cmp::Reverse(at(id)));
+            let new = |id: &String| !self.entries.contains_key(id);
+            ids.sort_by_cached_key(|id| (new(id), std::cmp::Reverse(at(id))));
         }
+        let mut started: Option<Instant> = None;
+        let catching = fresh && self.behind;
         self.behind = false;
         let mut changed = vec![];
         for id in ids.iter().filter(|id| core::check_id(id).is_ok()) {
@@ -183,9 +186,17 @@ impl Index {
                 .and_then(|m| m.modified().ok())
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map_or(0, |d| d.as_millis() as u64);
+            let new = !self.entries.contains_key(id);
+            // Catching up, one done already only when its log grew: the full pass after sees all.
+            if catching && !new && self.entries[id].seen_len == len {
+                continue;
+            }
             let time = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
             // Read before all else, so a change meanwhile shows in the next pass.
             let key = (len, time(&dir), time(&dir.join("peers/in")));
+            if fresh && new {
+                started.get_or_insert_with(Instant::now);
+            }
             let e = self.entries.entry(id.clone()).or_default();
             if !full && e.rest == Some(key) {
                 continue;
@@ -378,7 +389,7 @@ impl Index {
                 *e = Entry::default(); // its row is out and no pass follows
             }
             // The rest have no entry, so the next pass looks at them, at rest or not.
-            if fresh && started.elapsed() >= BUDGET {
+            if started.is_some_and(|t| t.elapsed() >= BUDGET) {
                 self.behind = true;
                 break;
             }
