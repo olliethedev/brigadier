@@ -35,6 +35,7 @@ import { useProjects } from "./projects/projects";
 import { RemoveProjectHost } from "./projects/remove";
 import { ProjectSettingsHost } from "./projects/settings";
 import { ArchivedPage } from "./sessions/archived";
+import { DoneLine } from "./sessions/archive";
 import { Demo } from "./session/Demo";
 import { ArrivingBubbles, useArriving } from "./peers/live";
 import { SessionComposer } from "./session/composer";
@@ -316,6 +317,8 @@ function SessionThread({ id, rows, offline, docked }: { id: string; rows: Row[] 
     // The agent's own retry and safety hold, in its words' place (D487).
     row?.state === "retrying" ? <WorkingLine state="live">{retryWords(row.reason)}</WorkingLine> :
     row?.state === "checking" && <WorkingLine state="live">Running extra safety checks · this can take a little longer</WorkingLine>;
+  // Nothing at work, open or unmerged, and nothing of the user's on its way: Archive at its end [D65 Q4].
+  const done = row?.done && !line && !sending && !sides && arriving.length === 0 ? row : null;
   // Started from Home and not made yet: "not found" means "not yet" [D30].
   const starting = useStart(id);
   const missing = state?.status === "missing" && !starting;
@@ -341,7 +344,7 @@ function SessionThread({ id, rows, offline, docked }: { id: string; rows: Row[] 
                     ref={thread}
                     source={answeringSource}
                     footer={
-                      (line || sending || starting || sides || picking || arriving.length > 0) && (
+                      (line || sending || starting || sides || picking || arriving.length > 0 || done) && (
                         <>
                           <StartingBubble id={id} />
                           <StartingSetup id={id} />
@@ -351,6 +354,7 @@ function SessionThread({ id, rows, offline, docked }: { id: string; rows: Row[] 
                           <ArrivingBubbles list={arriving} />
                           <PendingSideLines source={id} />
                           <PendingModelLine id={id} />
+                          {done && <DoneLine row={done} />}
                         </>
                       )
                     }

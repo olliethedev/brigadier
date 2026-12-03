@@ -5,7 +5,7 @@ import { SvgXml } from "react-native-svg";
 import { ContextMenu, Host, menuOf, RNHostView, Section as UISection, disabled } from "../menu";
 import { hueOf, type Project, projectInitials, type Row, statusWords } from "../../../app/shared/rows";
 import { closed } from "../../../app/shared/session/actions";
-import { newSessionIn, sentAt, SIDEBAR_WORDS } from "../../../app/shared/words";
+import { DONE_WORDS, newSessionIn, sentAt, SIDEBAR_WORDS } from "../../../app/shared/words";
 import { Archive, Chat, CheckCircle, ChevronDown, ChevronRight, ComposeEditSquare, SidebarSpinner } from "../../../app/ui/src/icons";
 import { forMac } from "../compose/state";
 import { Spin } from "../compose/motion";
@@ -75,7 +75,7 @@ export function ProjectBadge({ project }: { project: Pick<Project, "id" | "name"
 }
 
 /** A row's one trailing mark, the desktop's SidebarMark: a spinner while it runs, a small blue dot when it has news or needs you. */
-function SidebarMark({ mark, label }: { mark: Row["mark"]; label: string }) {
+function SidebarMark({ mark, label, done }: { mark: Row["mark"]; label: string; done?: boolean }) {
   if (mark === "working")
     return (
       <View accessible accessibilityRole="progressbar" accessibilityLabel={label} style={st.slot}>
@@ -88,6 +88,8 @@ function SidebarMark({ mark, label }: { mark: Row["mark"]; label: string }) {
         <View accessible accessibilityRole="image" accessibilityLabel={label} style={st.dot} />
       </View>
     );
+  // Nothing at work, open or unmerged: a swipe archives it [D65 Q4].
+  if (done) return <Text style={[st.snippet, { marginTop: 0, marginHorizontal: space(1) }]}>{DONE_WORDS.done}</Text>;
   return null;
 }
 
@@ -150,7 +152,7 @@ export function SessionRow({ row, badged, project, computer, indent, snippet, ma
         {snippet ? <Text style={st.snippet} numberOfLines={1}>{snippet}</Text> : null}
       </View>
       <View style={!closed(row) && { marginRight: space(0.5) }}>
-        <SidebarMark mark={row.mark} label={words ?? ""} />
+        <SidebarMark mark={row.mark} label={words ?? ""} done={row.done} />
       </View>
     </Pressable>
   );

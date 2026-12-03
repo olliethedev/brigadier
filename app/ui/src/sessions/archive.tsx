@@ -1,17 +1,20 @@
 import { useEffect } from "react";
 
+import { Button } from "../components/button";
 import { ErrorLine } from "../components/error-line";
 import { DropdownMenuItem, DropdownMenuShortcut } from "../components/menu";
 import { RowAction } from "../components/row-action";
 import { named } from "../components/thread/rewind";
 import { toastManager } from "../components/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { Archive } from "../icons";
+import { Archive, CheckCircle } from "../icons";
 import { store } from "../onboarding/api";
 import { keysOf, matches } from "../shortcuts";
 import { archivedOf, closed, deleting as underWay, type Lost, lostLead, lostText } from "../../../shared/session/actions";
 import { archive, restore } from "../sidebar/actions";
 import type { SessionRow } from "../sidebar/words";
+import { ThreadLine } from "../components/thread/line";
+import { DONE_WORDS } from "../../../shared/words";
 
 /*
  * Archive from anywhere, at once, with Undo and ⌘Z [D180, D185, D198], as the old app did: the row menu,
@@ -74,6 +77,18 @@ export function archiveRows(rows: SessionRow[]) {
     data: { actions: [{ label: "Undo", run: back }] },
     onClose: () => undo === back && (undo = null),
   });
+}
+
+/** The thread's end once nothing is at work, open or unmerged: "Done" and its Archive, no question to its agent [D65 Q4]. */
+export function DoneLine({ row }: { row: SessionRow }) {
+  return (
+    <ThreadLine icon={CheckCircle} tip={DONE_WORDS.why}>
+      {DONE_WORDS.done}{"\u00a0· "}
+      <Button variant="link-blue" size={null} onClick={() => archiveRows([row])}>
+        {DONE_WORDS.archive}
+      </Button>
+    </ThreadLine>
+  );
 }
 
 /** What one folder loses for good, in delete's and Remove project's confirm, or why it couldn't be listed. */

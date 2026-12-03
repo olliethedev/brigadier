@@ -25,6 +25,7 @@ import { color, space, text } from "../theme";
 import { type Line, lineMaker, withSetup, workKey } from "../../../app/shared/lines";
 import { FindBar, findGoTo, finding } from "./Find";
 import { DrawBoundary, Row } from "./Row";
+import { DoneLine } from "./rows/moments";
 
 /** The open session's thread, read only: its rows as the desktop draws them; what waits on you is in the composer's place [D104]. */
 export function Thread({ navigation, route, paired, onConnect }: NativeStackScreenProps<Screens, "thread"> & { paired: Paired; onConnect: (mac: Mac) => void }) {
@@ -201,6 +202,7 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
       }),
     [],
   );
+  const done = <DoneLine id={session.id} />;
   const loading = session.before != null ? <Spinning style={{ padding: space(4) }} words="Loading older messages…" /> : undefined;
   // shortcut: two list paths because iOS 27.2 does not draw a flipped scroll view under Reduce Transparency, move to one non-inverted path when the thread list is next reworked
   const shape = flat
@@ -239,6 +241,7 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
         onStartReached: scrolled ? () => void onOlder() : undefined,
         onStartReachedThreshold: 0.5,
         ListHeaderComponent: loading,
+        ListFooterComponent: done,
       }
     : {
         inverted: true,
@@ -252,8 +255,9 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
         maintainVisibleContentPosition: pinned ? undefined : { minIndexForVisible: 0 },
         onEndReached: () => void onOlder(),
         onEndReachedThreshold: 0.5,
-        // Inverted: the footer is at the top, over the oldest row.
+        // Inverted: the footer is at the top, over the oldest row; the header at the newest end.
         ListFooterComponent: loading,
+        ListHeaderComponent: done,
       };
   const newest = () => list.current?.scrollToOffset({ offset: end(), animated: true });
   const gap = space(2);

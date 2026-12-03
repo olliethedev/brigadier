@@ -428,6 +428,8 @@ export const IMAGE_WORDS = {
 
 /** The sidebar's words: an untitled row, its sections, an empty project's line, a folded list's dot, a project's pencil. */
 export const SIDEBAR_WORDS = { untitled: "New session", pinned: "Pinned", projects: "Projects", chats: "Chats", archived: "Archived", noChats: "No chats", noChatsYet: "No chats yet", attention: "A session needs your attention" } as const;
+/** A session with nothing at work, open or unmerged, on its row and at its thread's end [D65 Q4]. */
+export const DONE_WORDS = { done: "Done", why: "Its last turn ended, nothing runs or waits on you, and its work is merged.", archive: "Archive" } as const;
 export const newSessionIn = (project: string) => `New session in ${project}`;
 
 /** A chat's own tab, the title over its thread: untitled, and its "…" [D45]. */
