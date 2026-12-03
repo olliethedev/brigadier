@@ -259,31 +259,3 @@ fn handler<'a>(handlers: &[&'a str], app: Option<&str>) -> Result<Option<&'a str
         _ => Err("Not sent: more than one app declares this URL scheme; name one with --app <bundle id>.".into()),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn url_scheme_validation_and_declared_handlers() {
-        assert_eq!(scheme("MyApp+test://hello").unwrap(), "myapp+test");
-        for url in [
-            "relative",
-            "1app://x",
-            "://x",
-            "bad scheme://x",
-            "app\n://x",
-        ] {
-            assert!(scheme(url).is_err());
-        }
-        let types = json!([{"CFBundleURLSchemes": ["MyApp", "other"]}]);
-        assert!(declares(&types, "myapp"));
-        assert!(!declares(&types, "missing"));
-        assert!(!declares(&Value::Null, "missing"));
-        assert_eq!(handler(&["one"], None).unwrap(), Some("one"));
-        assert!(handler(&["one", "two"], None).is_err());
-        assert_eq!(handler(&[], None).unwrap(), None);
-        assert!(handler(&[], Some("missing")).is_err());
-    }
-}

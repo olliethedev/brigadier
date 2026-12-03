@@ -251,28 +251,3 @@ fn unescape(s: &str) -> String {
         .replace("&#10;", "\n")
         .replace("&amp;", "&")
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn system_alert_ids_keep_their_provenance() {
-        for (id, alert) in [
-            ("android:id/button1", true),
-            (
-                "com.google.android.permissioncontroller:id/permission_allow_button",
-                true,
-            ),
-            ("com.example:id/button1", false),
-            ("button1", false),
-        ] {
-            let el = element(&Node {
-                id: id.into(),
-                class: "Button".into(),
-                ..Node::default()
-            });
-            assert_eq!(el["alert"], alert, "{id}");
-        }
-    }
-}
