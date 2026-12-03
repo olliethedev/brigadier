@@ -36,6 +36,9 @@ impl tonic::service::Interceptor for Auth {
 
 type Client = EmulatorControllerClient<InterceptedService<Channel, Auth>>;
 
+/// A `touch` on a screen turned from the panel's frame: the daemon sends it by adb instead (droid.rs).
+const TURNED: &str = "turned";
+
 /// One emulator: its client, its screen in pixels in its natural frame, and the turns Rotate made.
 struct Emu {
     client: Client,
@@ -162,6 +165,100 @@ async fn key(e: &Emu, key: &str, kind: KeyEventType) -> Result<(), String> {
         .map(|_| ())
 }
 
+/// The verbs' key names as the W3C key values the emulator takes (android.rs `keycode`'s list).
+fn w3c(name: &str) -> Option<String> {
+    let k = match name.to_lowercase().as_str() {
+        "return" | "enter" => "Enter",
+        "escape" | "esc" => "Escape",
+        "delete" | "backspace" => "Backspace",
+        "tab" => "Tab",
+        "space" => " ",
+        "up" => "ArrowUp",
+        "down" => "ArrowDown",
+        "left" => "ArrowLeft",
+        "right" => "ArrowRight",
+        "home" => "GoHome",
+        "back" => "GoBack",
+        "menu" => "ContextMenu",
+        "recents" | "apps" => "AppSwitch",
+        "power" | "lock" => "Power",
+        "volume_up" | "volumeup" => "AudioVolumeUp",
+        "volume_down" | "volumedown" => "AudioVolumeDown",
+        "cmd" | "ctrl" | "control" => "Control",
+        "shift" => "Shift",
+        "alt" | "option" => "Alt",
+        k if k.len() == 1 && k.chars().all(|c| c.is_ascii_alphanumeric()) => return Some(k.into()),
+        _ => return None,
+    };
+    Some(k.into())
+}
+
+/// Keys held down around the last: `cmd+a`, `shift+tab`.
+async fn combo(e: &Emu, keys: &[String]) -> Result<(), String> {
+    let Some((last, held)) = keys.split_last() else {
+        return Err("No key given.".into());
+    };
+    for m in held {
+        key(e, m, KeyEventType::Keydown).await?;
+    }
+    let sent = key(e, last, KeyEventType::Keypress).await;
+    for m in held.iter().rev() {
+        key(e, m, KeyEventType::Keyup).await?;
+    }
+    sent
+}
+
+async fn touch(e: &Emu, x: i32, y: i32, down: bool) -> Result<(), String> {
+    let touch = pb::Touch {
+        x,
+        y,
+        identifier: 0,
+        pressure: i32::from(down),
+        expiration: pb::touch::EventExpiration::NeverExpire as i32,
+        ..Default::default()
+    };
+    let ev = pb::TouchEvent {
+        touches: vec![touch],
+        display: 0,
+    };
+    e.client
+        .clone()
+        .send_touch(ev)
+        .await
+        .map_err(words)
+        .map(|_| ())
+}
+
+/// An agent's text: printable ASCII as key events; anything else pasted from the clipboard, which is
+/// put back after (the emulator's keyboard has no keys for it).
+async fn text(e: &Emu, text: &str) -> Result<(), String> {
+    if text.chars().all(|c| (' '..='~').contains(&c)) {
+        let chars: Vec<char> = text.chars().collect();
+        // The proto warns against more than ~1 kB a call.
+        for part in chars.chunks(500) {
+            let ev = pb::KeyboardEvent {
+                text: part.iter().collect(),
+                ..Default::default()
+            };
+            e.client.clone().send_key(ev).await.map_err(words)?;
+        }
+        return Ok(());
+    }
+    let mut c = e.client.clone();
+    let was = c.get_clipboard(()).await.ok().map(|r| r.into_inner());
+    c.set_clipboard(pb::ClipData { text: text.into() })
+        .await
+        .map_err(words)?;
+    // The guest hears the host's clipboard a moment later.
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    let pasted = combo(e, &["Control".into(), "v".into()]).await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    if let Some(was) = was {
+        let _ = c.set_clipboard(was).await;
+    }
+    pasted
+}
+
 async fn handle(req: &Value) -> Result<Value, String> {
     let op = req["op"].as_str().unwrap_or("");
     if op == "version" {
@@ -183,40 +280,66 @@ async fn handle(req: &Value) -> Result<Value, String> {
         "keyframe" => {}
         "press" => {
             let at = |k: &str, n: f64| (req[k].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * n) as i32;
-            let touch = pb::Touch {
-                x: at("x", e.size.0),
-                y: at("y", e.size.1),
-                identifier: 0,
-                pressure: if req["phase"] == "up" { 0 } else { 1 },
-                expiration: pb::touch::EventExpiration::NeverExpire as i32,
-                ..Default::default()
+            touch(
+                &e,
+                at("x", e.size.0),
+                at("y", e.size.1),
+                req["phase"] != "up",
+            )
+            .await?;
+        }
+        // An agent's tap or swipe, in pixels of the screen as it read (`screen`).
+        "touch" => {
+            let (w, h) = (
+                req["screen"][0].as_f64().unwrap_or(e.size.0),
+                req["screen"][1].as_f64().unwrap_or(e.size.1),
+            );
+            // The emulator's touches are in the panel's unturned frame; a turned screen goes by adb.
+            if (w > h) != (e.size.0 > e.size.1) {
+                return Err(TURNED.into());
+            }
+            let points: Vec<(i32, i32)> = (req["points"].as_array().into_iter().flatten())
+                .map(|p| {
+                    let v = |i: usize, n: f64, of: f64| {
+                        (p[i].as_f64().unwrap_or(0.0) * n / of).clamp(0.0, n) as i32
+                    };
+                    (v(0, e.size.0, w), v(1, e.size.1, h))
+                })
+                .collect();
+            let (Some(first), Some(last)) = (points.first(), points.last()) else {
+                return Err("No points.".into());
             };
-            let ev = pb::TouchEvent {
-                touches: vec![touch],
-                display: 0,
-            };
-            e.client.clone().send_touch(ev).await.map_err(words)?;
+            let step = req["ms"].as_f64().unwrap_or(0.0) / (points.len().max(2) - 1) as f64;
+            touch(&e, first.0, first.1, true).await?;
+            for p in &points[1..] {
+                tokio::time::sleep(std::time::Duration::from_millis(step as u64)).await;
+                touch(&e, p.0, p.1, true).await?;
+            }
+            touch(&e, last.0, last.1, false).await?;
+        }
+        "keys" if req["text"].is_string() => text(&e, req["text"].as_str().unwrap_or("")).await?,
+        "keys" => {
+            let combo_ = req["combo"].as_str().unwrap_or("");
+            let keys: Option<Vec<String>> = combo_.split('+').map(w3c).collect();
+            let keys = keys.ok_or(format!(
+                "Not sent: there's no {combo_} key on Android: brigadier sim --help."
+            ))?;
+            combo(&e, &keys).await?;
         }
         "key" => {
             let k = req["key"].as_str().ok_or("No key given.")?;
             // Shift is already in a printable key's value; the rest are held around it.
-            let held: Vec<&str> = (req["mods"].as_array().into_iter().flatten())
+            let mut keys: Vec<String> = (req["mods"].as_array().into_iter().flatten())
                 .filter_map(|m| match m.as_str()? {
-                    "ctrl" => Some("Control"),
-                    "alt" => Some("Alt"),
-                    "meta" => Some("Meta"),
-                    "shift" if k.chars().count() > 1 => Some("Shift"),
+                    "ctrl" => Some("Control".into()),
+                    "alt" => Some("Alt".into()),
+                    "meta" => Some("Meta".into()),
+                    "shift" if k.chars().count() > 1 => Some("Shift".into()),
                     _ => None,
                 })
                 .collect();
-            for m in &held {
-                key(&e, m, KeyEventType::Keydown).await?;
-            }
-            let sent = key(&e, k, KeyEventType::Keypress).await;
-            for m in held.iter().rev() {
-                key(&e, m, KeyEventType::Keyup).await?;
-            }
-            sent?;
+            keys.push(k.into());
+            combo(&e, &keys).await?;
         }
         "button" => match req["name"].as_str().unwrap_or("") {
             "home" => key(&e, "GoHome", KeyEventType::Keypress).await?,
@@ -242,7 +365,12 @@ async fn handle(req: &Value) -> Result<Value, String> {
                     .await
                     .map_err(words)?;
             }
-            other => return Err(format!("No button {other}.")),
+            other => {
+                let k = w3c(other).ok_or(format!(
+                    "Not sent: there's no {other} key on Android: brigadier sim --help."
+                ))?;
+                key(&e, &k, KeyEventType::Keypress).await?
+            }
         },
         other => return Err(format!("No helper op `{other}`.")),
     }

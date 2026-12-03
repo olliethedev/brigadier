@@ -42,7 +42,7 @@ fn tell(udid: &str, frame: Value) {
     map.retain(|id, w| w.udid != udid || push(w, id, frame.clone()));
 }
 
-fn target(d: &super::simctl::Device) -> Result<Value, String> {
+pub(super) fn target(d: &super::simctl::Device) -> Result<Value, String> {
     if !d.android() {
         return Ok(json!({"udid": d.udid}));
     }
@@ -52,7 +52,6 @@ fn target(d: &super::simctl::Device) -> Result<Value, String> {
 }
 
 /// A running emulator's gRPC port and token, from its discovery ini (`-grpc-use-token`).
-// shortcut: the Linux and Windows folders follow the emulator's code as read, not yet seen; the PC worker checks them.
 fn grpc(serial: &str) -> Option<(u16, String)> {
     let console = serial.strip_prefix("emulator-")?;
     let dir = match std::env::consts::OS {

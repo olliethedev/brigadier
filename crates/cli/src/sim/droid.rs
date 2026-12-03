@@ -4,7 +4,8 @@
 use super::screen::{self, Screen};
 use super::simctl::Device;
 use super::verbs::Words;
-use super::{act, android, emulator, records};
+use super::{act, android, emulator, helper, live, records};
+use serde_json::Value;
 use std::path::Path;
 use std::time::Duration;
 
@@ -107,4 +108,29 @@ pub(super) fn verb(
         }
         v => Err(format!("No verb `{v}`.")),
     }
+}
+
+/// An agent's input: through the emulator's own gRPC, as the live view's, so it doesn't wait on adb's
+/// shell; by adb when the gRPC isn't open (an emulator started without it) or the screen is turned
+/// from the panel's frame, which the gRPC's touches are in, or the helper isn't there to send it.
+pub(super) fn input(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    d: &Device,
+    serial: &str,
+    mut req: Value,
+    wait: Duration,
+) -> Result<(), String> {
+    if let Ok(t) = live::target(d) {
+        req["grpc"] = t["grpc"].clone();
+        req["token"] = t["token"].clone();
+        match helper::call(data, here, req.clone(), wait) {
+            // Maybe done already: not sent twice.
+            Err(e) if e.contains("may or may not") => return Err(e),
+            // Not sent: the screen is turned, or the helper or the gRPC isn't there.
+            Err(e) => eprintln!("sim: {} by adb: {e}", d.name),
+            Ok(_) => return Ok(()),
+        }
+    }
+    android::input(serial, &req)
 }

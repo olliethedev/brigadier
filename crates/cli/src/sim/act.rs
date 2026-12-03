@@ -4,7 +4,7 @@
 use super::screen::{self, Screen};
 use super::simctl::{self, Device};
 use super::verbs::Words;
-use super::{alert, android, helper};
+use super::{alert, helper};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
@@ -43,7 +43,9 @@ pub(super) fn act(
     let call = |req: Value| send(data, here, d, req, Duration::from_secs(15));
     let tap = |(x, y): (f64, f64)| {
         super::live::tapped(u, x / before.size.0, y / before.size.1);
-        call(json!({"op": "touch", "udid": u, "points": [[x, y]]}))
+        call(
+            json!({"op": "touch", "udid": u, "points": [[x, y]], "screen": [before.size.0, before.size.1]}),
+        )
     };
     let arg = w
         .rest
@@ -98,7 +100,9 @@ pub(super) fn act(
                     [a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t]
                 })
                 .collect();
-            call(json!({"op": "touch", "udid": u, "points": path, "ms": ms}))?;
+            call(
+                json!({"op": "touch", "udid": u, "points": path, "ms": ms, "screen": [before.size.0, before.size.1]}),
+            )?;
             (format!("swiped {arg}"), None)
         }
         "type" => {
@@ -138,7 +142,7 @@ pub(super) fn act(
     after(data, here, me, d, Some(before), w, &what, aim)
 }
 
-/// One input to the device: the helper's on iOS, adb's on Android.
+/// One input to the device: the helper's on iOS, the emulator's gRPC or adb on Android (droid.rs).
 fn send(
     data: &Path,
     here: &dyn Fn() -> bool,
@@ -147,7 +151,7 @@ fn send(
     wait: Duration,
 ) -> Result<(), String> {
     match &d.serial {
-        Some(s) if d.android() => android::input(s, &req),
+        Some(s) if d.android() => super::droid::input(data, here, d, s, req, wait),
         _ => helper::call(data, here, req, wait).map(drop),
     }
 }
