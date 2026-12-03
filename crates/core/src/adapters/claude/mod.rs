@@ -287,6 +287,9 @@ impl Adapter for Claude {
     fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
         mcp::mcp_servers(folder)
     }
+    fn mcp_profile(&self, spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
+        mcp::profile(spec, folder)
+    }
     fn locate(&self, run: &Spec, list: &mut [Value]) {
         commands::locate(run, list)
     }

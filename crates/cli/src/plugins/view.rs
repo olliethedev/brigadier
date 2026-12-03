@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// What View draws, the old app's Open [D582, D600]: each skill's SKILL.md, `own` where the user
-/// added it; or a server's settings as `<name>.json`, every header and env value hidden.
+/// added it; or a server's settings as `<name>.json`, every header and env value hidden, a URL to its host [D112].
 pub(super) fn show(data: &Path, key: &str) -> io::Result<Value> {
     let items = library::items(data);
     let gone = || refuse("That item is no longer in the library.");
@@ -20,7 +20,7 @@ pub(super) fn show(data: &Path, key: &str) -> io::Result<Value> {
                     .collect()
             };
             let mut s = match i["url"].is_string() {
-                true => json!({"url": i["url"]}),
+                true => json!({"url": library::shown(i)}),
                 false => json!({"command": i["command"], "args": i["args"]}),
             };
             for (field, names) in [("headers", &i["headers"]), ("env", &i["secrets"])] {

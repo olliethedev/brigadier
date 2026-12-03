@@ -5,7 +5,7 @@
 
 use super::super::{Delivery, Event, Retune, s, uuid};
 use crate::Spec;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::path::Path;
 
 /// A level as Claude's own permission mode: Auto is its real auto mode [D175].
@@ -86,9 +86,8 @@ pub fn retune(last: &Spec, next: &Spec) -> Retune {
 /// others. A subagent's final result comes back without `SendMessage` [D311].
 /// A worker's launch: no MCP servers, skills or user settings, only the project's [D89], and
 /// `servers`, Slack's when its project has it on [D586]. `standing` turns its Workflow tool off [D29].
-pub fn naked(argv: &mut Vec<String>, servers: Map<String, Value>) {
-    let servers = json!({ "mcpServers": servers }).to_string();
-    let flags = ["--strict-mcp-config", "--mcp-config", &servers];
+pub fn naked(argv: &mut Vec<String>, config: &str) {
+    let flags = ["--strict-mcp-config", "--mcp-config", config];
     let more = [
         "--disable-slash-commands",
         "--setting-sources",
