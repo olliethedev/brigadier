@@ -71,6 +71,7 @@ export function ConfirmDialog({
   onOpenChange,
   title,
   container,
+  frame,
   ...form
 }: Omit<ConfirmFormProps, "onCancel" | "title"> & {
   open: boolean;
@@ -78,10 +79,12 @@ export function ConfirmDialog({
   title: ReactNode | null;
   /** Where the dialog is placed; the window by default. */
   container?: HTMLElement | null;
+  /** Its width, padding and gap, as DialogContent's: a wider one for long text. */
+  frame?: string;
 }) {
   return (
     <Dialog open={open} onOpenChange={(next) => !form.busy && onOpenChange(next)}>
-      <DialogContent container={container} showCloseButton={false}>
+      <DialogContent container={container} frame={frame} showCloseButton={false}>
         {title !== null && <ConfirmForm title={title} onCancel={() => onOpenChange(false)} {...form} />}
       </DialogContent>
     </Dialog>

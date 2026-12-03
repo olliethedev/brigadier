@@ -162,6 +162,7 @@ export function SimulatorsView({
             open={licence !== null}
             onOpenChange={(open) => !open && setLicence(null)}
             title={W.licenceTitle}
+            frame="max-w-install-dialog gap-4 p-5"
             description={licence?.error ?? W.licenceLine}
             confirm={W.licenceAccept}
             disabled={!licence?.text}
