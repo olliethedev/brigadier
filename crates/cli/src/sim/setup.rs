@@ -4,7 +4,7 @@
 //! unpacked, under `<data>/android/` and goes with Remove; the SDK goes in the standard folder,
 //! shared with Android Studio, and stays. iOS's runtime comes from `xcodebuild -downloadPlatform`.
 
-use super::{android, fetch, helper, lock, records, sdk, simctl, verbs};
+use super::{android, emulator, fetch, helper, lock, records, sdk, simctl, verbs};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{self, Read};
@@ -199,7 +199,7 @@ fn rows(data: &Path) -> Value {
 fn tilde(p: &Path) -> String {
     let home = std::env::home_dir().unwrap_or_default();
     match p.strip_prefix(&home) {
-        Ok(rest) if !home.as_os_str().is_empty() => format!("~/{}", rest.display()),
+        Ok(rest) if !home.as_os_str().is_empty() => Path::new("~").join(rest).display().to_string(),
         _ => p.display().to_string(),
     }
 }
@@ -238,7 +238,7 @@ pub(super) fn cli(data: &Path) -> Option<PathBuf> {
 /// `android --no-metrics …` with its unpacked self kept under `<data>/android/`, and the user's
 /// AVDs where the emulator finds them.
 pub(super) fn android_cli(data: &Path, sdk: &Path) -> Option<Command> {
-    let mut c = Command::new(cli(data)?);
+    let mut c = brigadier_frames::spawn::windowless(cli(data)?);
     c.env("ANDROID_USER_HOME", data.join("android/home"))
         .arg("--no-metrics")
         .arg(format!("--sdk={}", sdk.display()));
@@ -346,7 +346,7 @@ fn remove(data: &Path) -> Result<(), String> {
     let mut failed = None;
     for name in records::take_booted(data) {
         let stopped = match all.iter().find(|d| d.udid == name && d.booted) {
-            Some(d) if d.android() => android::shutdown(d.serial.as_deref().unwrap_or("")),
+            Some(d) if d.android() => emulator::shutdown(d.serial.as_deref().unwrap_or("")),
             Some(d) => simctl::shutdown(&d.udid),
             None => Ok(()),
         };

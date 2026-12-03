@@ -24,8 +24,13 @@ pub(super) fn install(
         ("macos", _) => "darwin_x86_64",
         ("linux", "aarch64") => "linux_arm64",
         ("linux", _) => "linux_x86_64",
-        // shortcut: Google's Windows build of the CLI isn't checked yet; upgrade with the port.
-        _ => return Err("Installing the Android SDK from Brigadier isn't on this system yet: install Android Studio.".into()),
+        ("windows", "x86_64") => "windows_x86_64",
+        _ => return Err("Google has no Android SDK for this computer.".into()),
+    };
+    let exe = if cfg!(windows) {
+        "android.exe"
+    } else {
+        "android"
     };
     let sdk = android::sdk()
         .or_else(android::standard)
@@ -35,14 +40,14 @@ pub(super) fn install(
     progress("tool", 0, 0);
     if cli(data).is_none() {
         let part = home.join(".android.part");
-        let url = format!("https://dl.google.com/android/cli/latest/{os}/android");
+        let url = format!("https://dl.google.com/android/cli/latest/{os}/{exe}");
         curl(&["-o", &part.to_string_lossy(), &url], 300)?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let _ = fs::set_permissions(&part, fs::Permissions::from_mode(0o755));
         }
-        fs::rename(&part, home.join("android")).map_err(|e| e.to_string())?;
+        fs::rename(&part, home.join(exe)).map_err(|e| e.to_string())?;
     }
     let list = step(data, &sdk, &["sdk", "list", "--all"], &|| {})?;
     let list = String::from_utf8_lossy(&list);
@@ -154,6 +159,7 @@ fn phone(image: &str, abi: &str) -> Result<&'static str, String> {
                  abi.type={abi}\nhw.cpu.arch={cpu}\nimage.sysdir.1={image}/\ntag.id=google_apis\n\
                  tag.display=Google APIs\nPlayStore.enabled=false\nhw.device.name=medium_phone\n\
                  hw.lcd.width=1080\nhw.lcd.height=2400\nhw.lcd.density=420\nhw.ramSize=2048\n\
+                 hw.cpu.ncore=4\n\
                  disk.dataPartition.size=6G\nhw.gpu.enabled=yes\nhw.keyboard=yes\n"
             ),
         )?;

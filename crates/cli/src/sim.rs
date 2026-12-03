@@ -8,6 +8,7 @@ mod act;
 mod android;
 mod asks;
 mod droid;
+mod emulator;
 mod fetch;
 mod helper;
 mod holder;

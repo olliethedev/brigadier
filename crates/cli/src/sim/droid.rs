@@ -4,7 +4,7 @@
 use super::screen::{self, Screen};
 use super::simctl::Device;
 use super::verbs::Words;
-use super::{act, android, records};
+use super::{act, android, emulator, records};
 use std::path::Path;
 use std::time::Duration;
 
@@ -24,7 +24,7 @@ pub(super) fn verb(
     };
     match w.verb {
         "shutdown" => {
-            android::shutdown(s)?;
+            emulator::shutdown(s)?;
             super::holder::put_down(me, &d.udid);
             screen::forget(me, Some(&d.udid));
             Ok(format!("Done: {} is shut down.", d.name))

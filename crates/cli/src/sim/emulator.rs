@@ -1,0 +1,122 @@
+//! An emulator's boot and shutdown: headless on the host GPU, with its gRPC behind a token for the
+//! Device tab's frames (S.4).
+
+use super::android::{adb, exe, running, sdk, shell};
+use std::fs;
+use std::net::TcpListener;
+use std::path::Path;
+use std::process::Stdio;
+use std::sync::Mutex;
+use std::thread;
+use std::time::{Duration, Instant};
+
+static PORTS: Mutex<()> = Mutex::new(());
+
+fn free(port: u16) -> bool {
+    TcpListener::bind(("127.0.0.1", port)).is_ok()
+}
+
+/// Starts `avd` headless and waits until Android has booted; its serial.
+pub(super) fn boot(data: &Path, avd: &str) -> Result<String, String> {
+    let sdk = sdk().ok_or("No Android SDK: install it in Settings › Simulators.")?;
+    let _ = adb(&["start-server"], 30);
+    // Ports are picked one boot at a time and held till this emulator has bound them: free()
+    // lets go of each at once, so a second boot meanwhile would pick the same ones.
+    let ports = super::lock(&PORTS);
+    let taken: Vec<String> = running().into_iter().map(|(s, _)| s).collect();
+    let port = (5554..5682u16)
+        .step_by(2)
+        .find(|p| !taken.contains(&format!("emulator-{p}")) && free(*p) && free(p + 1))
+        .ok_or("No free emulator port.")?;
+    let grpc = (8554..8654u16)
+        .find(|p| free(*p))
+        .ok_or("No free gRPC port.")?;
+    let dir = data.join("sim-records");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let log_path = dir.join(format!("emulator-{avd}.log"));
+    let log = fs::File::create(&log_path).map_err(|e| e.to_string())?;
+    let mut c = brigadier_frames::spawn::windowless(sdk.join("emulator").join(exe("emulator")));
+    let (console, grpc_port) = (port.to_string(), grpc.to_string());
+    // Nobody sees the boot animation, and on two cores under Windows' hypervisor it starved
+    // system_server till Android's watchdog restarted it, over and over.
+    c.args([
+        "-avd",
+        avd,
+        "-port",
+        &console,
+        "-no-window",
+        "-no-audio",
+        "-no-boot-anim",
+    ])
+    // The software renderer costs 4–7 cores; gRPC never runs without its token.
+    .args(["-gpu", "host", "-grpc", &grpc_port, "-grpc-use-token"])
+    .stdin(Stdio::null())
+    .stdout(log.try_clone().map_err(|e| e.to_string())?)
+    .stderr(log);
+    // Its own group: a daemon restart leaves it running, as simctl's devices.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut c, 0);
+    let mut child = c
+        .spawn()
+        .map_err(|e| format!("The emulator didn't start: {e}"))?;
+    let bound = Instant::now() + Duration::from_secs(60);
+    while (free(port) || free(grpc))
+        && Instant::now() < bound
+        && matches!(child.try_wait(), Ok(None))
+    {
+        thread::sleep(Duration::from_millis(250));
+    }
+    drop(ports);
+    let serial = format!("emulator-{port}");
+    let until = Instant::now() + Duration::from_secs(300);
+    loop {
+        if let Ok(Some(_)) = child.try_wait() {
+            let text = fs::read_to_string(&log_path).unwrap_or_default();
+            let why = (text.lines().rev())
+                .find(|l| l.contains("ERROR") || l.contains("FATAL"))
+                .or(text.lines().rev().find(|l| !l.trim().is_empty()))
+                .unwrap_or("no reason given");
+            // Its own advice for the one that needs the user: hardware acceleration's.
+            let fix = match text.contains("requires hardware acceleration") {
+                true if cfg!(windows) => {
+                    " Turn on Windows Hypervisor Platform in Windows Features, then restart."
+                }
+                true => {
+                    " Let this user use KVM: `sudo gpasswd -a $USER kvm`, then log out and back in."
+                }
+                false => "",
+            };
+            return Err(format!(
+                "The emulator stopped while starting: {}{fix}",
+                why.trim()
+            ));
+        }
+        let booted = shell(&serial, &["getprop", "sys.boot_completed"], 10);
+        if booted.is_ok_and(|b| b.trim() == "1") {
+            break;
+        }
+        if Instant::now() > until {
+            // On Windows the child is only the launcher: killing it leaves qemu running.
+            let _ = adb(&["-s", &serial, "emu", "kill"], 15);
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("The emulator didn't finish booting in 5 minutes, and was stopped.".into());
+        }
+        thread::sleep(Duration::from_secs(1));
+    }
+    // Reaped when it ends.
+    thread::spawn(move || child.wait());
+    Ok(serial)
+}
+
+pub(super) fn shutdown(serial: &str) -> Result<(), String> {
+    adb(&["-s", serial, "emu", "kill"], 30)?;
+    let until = Instant::now() + Duration::from_secs(30);
+    while running().iter().any(|(s, _)| s == serial) {
+        if Instant::now() > until {
+            return Err("Asked the emulator to stop, and it's still running.".into());
+        }
+        thread::sleep(Duration::from_millis(500));
+    }
+    Ok(())
+}

@@ -1,20 +1,15 @@
-//! Android emulators: lifecycle, apps, logs and input through adb and the emulator, each call
-//! with its own timeout; the screen's elements in layout.rs. The emulator starts headless on the
-//! host GPU with its gRPC behind a token, for the Device tab's frames (S.4); nothing here speaks
-//! gRPC. The user's own AVDs are used as they are.
+//! Android emulators: apps, logs and input through adb, each call with its own timeout; boot and
+//! shutdown in emulator.rs, the screen's elements in layout.rs. Nothing here speaks gRPC. The
+//! user's own AVDs are used as they are.
 
 use super::simctl::Device;
 use brigadier_core::adapters::setup;
 use serde_json::Value;
 use std::fs;
-use std::net::TcpListener;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::Mutex;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::path::PathBuf;
+use std::process::Command;
 
-fn exe(name: &str) -> String {
+pub(super) fn exe(name: &str) -> String {
     if cfg!(windows) {
         format!("{name}.exe")
     } else {
@@ -28,7 +23,7 @@ pub(super) fn standard() -> Option<PathBuf> {
     Some(if cfg!(target_os = "macos") {
         home.join("Library/Android/sdk")
     } else if cfg!(windows) {
-        PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Android/Sdk")
+        PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"Android\Sdk")
     } else {
         home.join("Android/Sdk")
     })
@@ -50,7 +45,7 @@ pub(super) fn avd_home() -> Option<PathBuf> {
     var("ANDROID_AVD_HOME")
         .or_else(|| var("ANDROID_EMULATOR_HOME").map(|p| p.join("avd")))
         .or_else(|| var("ANDROID_USER_HOME").map(|p| p.join("avd")))
-        .or_else(|| Some(std::env::home_dir()?.join(".android/avd")))
+        .or_else(|| Some(std::env::home_dir()?.join(".android").join("avd")))
 }
 
 fn adb_exe() -> Result<PathBuf, String> {
@@ -96,7 +91,7 @@ pub(super) fn shell(serial: &str, args: &[&str], secs: u64) -> Result<String, St
 }
 
 /// The running emulators: serial and AVD name.
-fn running() -> Vec<(String, String)> {
+pub(super) fn running() -> Vec<(String, String)> {
     let Ok(list) = adb(&["devices"], 15) else {
         return vec![];
     };
@@ -155,95 +150,6 @@ pub(super) fn devices() -> Vec<Device> {
         .collect();
     all.sort_by(|a, b| a.name.cmp(&b.name));
     all
-}
-
-static PORTS: Mutex<()> = Mutex::new(());
-
-fn free(port: u16) -> bool {
-    TcpListener::bind(("127.0.0.1", port)).is_ok()
-}
-
-/// Starts `avd` headless and waits until Android has booted; its serial.
-pub(super) fn boot(data: &Path, avd: &str) -> Result<String, String> {
-    let sdk = sdk().ok_or("No Android SDK: install it in Settings › Simulators.")?;
-    let _ = adb(&["start-server"], 30);
-    // Ports are picked one boot at a time and held till this emulator has bound them: free()
-    // lets go of each at once, so a second boot meanwhile would pick the same ones.
-    let ports = super::lock(&PORTS);
-    let taken: Vec<String> = running().into_iter().map(|(s, _)| s).collect();
-    let port = (5554..5682u16)
-        .step_by(2)
-        .find(|p| !taken.contains(&format!("emulator-{p}")) && free(*p) && free(p + 1))
-        .ok_or("No free emulator port.")?;
-    let grpc = (8554..8654u16)
-        .find(|p| free(*p))
-        .ok_or("No free gRPC port.")?;
-    let dir = data.join("sim-records");
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let log_path = dir.join(format!("emulator-{avd}.log"));
-    let log = fs::File::create(&log_path).map_err(|e| e.to_string())?;
-    let mut c = Command::new(sdk.join("emulator").join(exe("emulator")));
-    let (console, grpc_port) = (port.to_string(), grpc.to_string());
-    c.args(["-avd", avd, "-port", &console, "-no-window", "-no-audio"])
-        // The software renderer costs 4–7 cores; gRPC never runs without its token.
-        .args(["-gpu", "host", "-grpc", &grpc_port, "-grpc-use-token"])
-        .stdin(Stdio::null())
-        .stdout(log.try_clone().map_err(|e| e.to_string())?)
-        .stderr(log);
-    // Its own group: a daemon restart leaves it running, as simctl's devices.
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut c, 0);
-    let mut child = c
-        .spawn()
-        .map_err(|e| format!("The emulator didn't start: {e}"))?;
-    let bound = Instant::now() + Duration::from_secs(60);
-    while (free(port) || free(grpc))
-        && Instant::now() < bound
-        && matches!(child.try_wait(), Ok(None))
-    {
-        thread::sleep(Duration::from_millis(250));
-    }
-    drop(ports);
-    let serial = format!("emulator-{port}");
-    let until = Instant::now() + Duration::from_secs(300);
-    loop {
-        if let Ok(Some(_)) = child.try_wait() {
-            let text = fs::read_to_string(&log_path).unwrap_or_default();
-            let why = (text.lines().rev())
-                .find(|l| l.contains("ERROR") || l.contains("FATAL"))
-                .or(text.lines().rev().find(|l| !l.trim().is_empty()))
-                .unwrap_or("no reason given");
-            return Err(format!(
-                "The emulator stopped while starting: {}",
-                why.trim()
-            ));
-        }
-        let booted = shell(&serial, &["getprop", "sys.boot_completed"], 10);
-        if booted.is_ok_and(|b| b.trim() == "1") {
-            break;
-        }
-        if Instant::now() > until {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("The emulator didn't finish booting in 5 minutes, and was stopped.".into());
-        }
-        thread::sleep(Duration::from_secs(1));
-    }
-    // Reaped when it ends.
-    thread::spawn(move || child.wait());
-    Ok(serial)
-}
-
-pub(super) fn shutdown(serial: &str) -> Result<(), String> {
-    adb(&["-s", serial, "emu", "kill"], 30)?;
-    let until = Instant::now() + Duration::from_secs(30);
-    while running().iter().any(|(s, _)| s == serial) {
-        if Instant::now() > until {
-            return Err("Asked the emulator to stop, and it's still running.".into());
-        }
-        thread::sleep(Duration::from_millis(500));
-    }
-    Ok(())
 }
 
 /// `pm list packages -f`: each install gets a new folder, so a reinstall shows as a new line.

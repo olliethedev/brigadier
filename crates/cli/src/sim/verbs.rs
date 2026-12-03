@@ -5,7 +5,7 @@
 
 use super::screen::{self, Screen};
 use super::simctl::{self, Device};
-use super::{act, android, asks, droid, helper, holder, lock, records};
+use super::{act, android, asks, droid, emulator, helper, holder, lock, records};
 use crate::agent::refuse;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -195,7 +195,7 @@ fn verb(
             records::booted(data, &d.udid);
         }
         match d.android() {
-            true if !d.booted => drop(android::boot(data, &d.udid)?),
+            true if !d.booted => drop(emulator::boot(data, &d.udid)?),
             true => {}
             false => simctl::boot(&d.udid)?,
         }
