@@ -176,5 +176,7 @@ pub(super) fn stop() {
     for l in lock(&LINKS).iter_mut().filter_map(Option::take) {
         let mut l = l;
         let _ = l.child.kill();
+        // Gone before Remove deletes its files (Windows can't delete a running exe).
+        let _ = l.child.wait();
     }
 }

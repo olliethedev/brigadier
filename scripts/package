@@ -13,7 +13,7 @@
 # Computer use's helper isn't in the app: each arch's is out/Brigadier-Computer-Use-<version>-<arch>.zip, signed (and notarized) on its
 # own, which the daemon downloads on first use from the release, pinned by the sha256 in Resources/bin/computer-use.json;
 # COMPUTER_USE_URL replaces the release's address in it, to test one served locally.
-# The iOS Simulator helper is the same: out/Brigadier-Simulator-<version>-<arch>.zip, pinned in Resources/bin/simulator.json,
+# The iOS Simulator helper, with brigadier-android beside it, is the same: out/Brigadier-Simulator-<version>-<arch>.zip, pinned in Resources/bin/simulator.json,
 # with SIMULATOR_URL for a local one. On Linux and Windows it holds Android's live view alone, brigadier-android:
 # out/Brigadier-Simulator-<version>-x64-linux.tar.gz (stock Linux has tar, not unzip) and -x64-win.zip.
 # On Windows the separate download is Brigadier-Computer-Use-<version>-x64-win.zip.
@@ -149,13 +149,16 @@ for ARCH in $([ -n "${PREPACKAGED:-}" ] || echo $ARCHS); do
 </plist>
 EOF
   # The iOS Simulator helper, also downloaded on its own: Swift on the user's Xcode, no entitlements, run as
-  # the daemon's child over pipes, with idb's licence for the code ported from it.
+  # the daemon's child over pipes, with idb's and serve-sim's licences for the code ported from them.
   SIM="$PKG/Brigadier Simulator.app/Contents"
   mkdir -p "$SIM/MacOS" "$SIM/Resources"
   swiftc -O -swift-version 5 -target "$([ $ARCH = x64 ] && echo x86_64 || echo arm64)-apple-macos14" app/main/simulator/*.swift \
     -o "$SIM/MacOS/brigadier-simulator"
+  # Android's live view, brigadier-android, beside it (fetch.rs runs it from here).
+  cp "$RELEASE/brigadier-android" "$SIM/MacOS/"
   cp LICENSE "$SIM/Resources/"
-  awk '/^## /{p=/^## idb$/} p' THIRD_PARTY_NOTICES.md >"$SIM/Resources/THIRD_PARTY_LICENSES.txt"
+  node scripts/notices $TRIPLE --simulator "$SIM/Resources/THIRD_PARTY_LICENSES.txt"
+  awk '/^## /{p=/^## (idb|serve-sim)$/} p' THIRD_PARTY_NOTICES.md >>"$SIM/Resources/THIRD_PARTY_LICENSES.txt"
   cat >"$SIM/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
