@@ -434,18 +434,22 @@ impl Takes {
             Some(p) => Some(p.model.clone()),
             None => crate::as_run(spec, &f, name, None).model,
         };
-        // As its CLI's list last said, in any folder it was checked in: the session's account's
-        // own list, and the one kept before lists were per account.
+        // As its CLI's list last said, in any folder it was checked in: the session's account's own
+        // list, else the one kept before lists were per account.
         let account = f.accounts.get(name).map_or("", String::as_str);
-        let lists = [None, Some(account)].map(|a| crate::checked::name(name, a));
-        let checks: Vec<Value> = (lists.iter())
-            .filter_map(|n| fs::read(data_of(spec).join(format!("agents/{n}.json"))).ok())
-            .filter_map(|b| serde_json::from_slice(&b).ok())
-            .collect();
-        let blind = (checks.iter())
-            .flat_map(|c| c.as_object().into_iter().flatten())
-            .flat_map(|(_, check)| check["models"].as_array().into_iter().flatten())
-            .any(|m| m["images"] == false && model.as_deref().is_some_and(|id| m["id"] == id));
+        let said = |list: String| -> Option<bool> {
+            let bytes = fs::read(data_of(spec).join(format!("agents/{list}.json"))).ok()?;
+            let checks: Value = serde_json::from_slice(&bytes).ok()?;
+            let all = checks.as_object()?.values();
+            let models = all.flat_map(|c| c["models"].as_array().into_iter().flatten());
+            let mine: Vec<&Value> = models
+                .filter(|m| model.as_deref() == m["id"].as_str())
+                .collect();
+            (!mine.is_empty()).then(|| mine.iter().any(|m| m["images"] == false))
+        };
+        let blind = said(crate::checked::name(name, Some(account)))
+            .or_else(|| said(name.to_string()))
+            .unwrap_or(false);
         Ok(Takes {
             agent: adapters::get(name),
             images: !blind,
