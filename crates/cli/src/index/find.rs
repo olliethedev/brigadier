@@ -14,14 +14,23 @@ const FOUND: usize = 30;
 /// session (`within`), one sender (`from`), and touching a file (`file`, a path's words in order),
 /// as any of these asks. Each as `{id, at, from, ts, snippet}`. With none and two words or more,
 /// the closest by any of the words, best first by bm25, and `true` [H-1, D14].
-pub fn find(
+fn find(
     data: &Path,
     q: &str,
     within: Option<&str>,
     from: Option<&str>,
     file: Option<&str>,
+    only: Option<&[String]>,
 ) -> io::Result<(Vec<Value>, bool)> {
-    let all = query(data, &words(q).join(" "), within, from, file, "ts DESC")?;
+    let all = query(
+        data,
+        &words(q).join(" "),
+        within,
+        from,
+        file,
+        only,
+        "ts DESC",
+    )?;
     if !all.is_empty() || words(q).len() < 2 {
         return Ok((all, false));
     }
@@ -31,9 +40,75 @@ pub fn find(
         within,
         from,
         file,
+        only,
         "bm25(text)",
     )?;
     Ok((any, true))
+}
+
+/// `search`: the archive entries holding every word, each with its session's title [D103].
+pub fn found(
+    data: &Path,
+    me: &str,
+    words: &str,
+    value: &dyn Fn(&str) -> Option<String>,
+    rows: &[Value],
+) -> Value {
+    let (within, from, file) = (value("--in"), value("--from"), value("--file"));
+    if words.trim().is_empty() && file.is_none() {
+        return json!({"ok": false, "error": "`brigadier search` needs words, in quotes, or --file."});
+    }
+    let senders = [
+        "user",
+        "agent",
+        "worker",
+        "peer",
+        "tool",
+        "error",
+        "brigadier",
+    ];
+    if from.as_deref().is_some_and(|f| !senders.contains(&f)) {
+        return json!({"ok": false, "error": format!("--from takes one of {}.", senders.join(", "))});
+    }
+    // A worker searches only its own session tree [D65 Q6].
+    let tree = crate::workers::tree(data, me);
+    if let Some(no) = within
+        .as_deref()
+        .and_then(|id| crate::workers::outside(data, me, id))
+    {
+        return no;
+    }
+    let found = find(
+        data,
+        words,
+        within.as_deref(),
+        from.as_deref(),
+        file.as_deref(),
+        tree.as_deref(),
+    );
+    let (mut hits, closest) = match found {
+        Ok(h) => h,
+        Err(e) => return json!({"ok": false, "error": e.to_string()}),
+    };
+    if let Err(e) = newer(data, &mut hits) {
+        return json!({"ok": false, "error": e.to_string()});
+    }
+    let title = |id: &Value| {
+        let row = rows.iter().find(|r| r["id"] == *id);
+        row.and_then(|r| r["title"].as_str())
+            .filter(|t| !t.is_empty())
+            .unwrap_or("Untitled")
+            .to_string()
+    };
+    let list: Vec<Value> = (hits.iter())
+        .map(|h| {
+            let at = format!("{}#{}", h["id"].as_str().unwrap_or(""), h["at"].as_str().unwrap_or(""));
+            json!({"ref": at, "session": h["id"], "title": title(&h["id"]), "from": h["from"], "ts": h["ts"],
+                "line": h["snippet"], "files": h["files"], "newer": h["newer"]})
+        })
+        .collect();
+    let text = listed(&list, closest);
+    json!({"ok": true, "found": list, "closest": closest, "text": text})
 }
 
 fn query(
@@ -42,6 +117,7 @@ fn query(
     within: Option<&str>,
     from: Option<&str>,
     file: Option<&str>,
+    only: Option<&[String]>,
     order: &str,
 ) -> io::Result<Vec<Value>> {
     let mut parts = vec![];
@@ -59,12 +135,13 @@ fn query(
     let sql = format!(
         "SELECT id, at, src, ts, snippet(text, 4, char(2), char(3), '…', 16), files, body FROM text
                WHERE text MATCH ?1 AND (?2 IS NULL OR id = ?2) AND (?3 IS NULL OR src = ?3)
+               AND (?5 IS NULL OR id IN (SELECT value FROM json_each(?5)))
                ORDER BY {order} LIMIT ?4"
     );
     let mut stmt = db.prepare(&sql).map_err(db_err)?;
     let rows = stmt
         .query_map(
-            params![parts.join(" AND "), within, from, FOUND as i64],
+            params![parts.join(" AND "), within, from, FOUND as i64, only.map(|o| json!(o).to_string())],
             |r| {
                 let marked: String = r.get(4)?;
                 let snippet: String = marked.chars().filter(|c| ![OPEN, CLOSE].contains(c)).collect();
