@@ -16,8 +16,18 @@ fn free(port: u16) -> bool {
     TcpListener::bind(("127.0.0.1", port)).is_ok()
 }
 
-/// Starts `avd` headless and waits until Android has booted; its serial.
+const NO_GPU: &str = "The host GPU couldn't start the emulator's renderer.";
+
+/// Starts `avd` headless and waits until Android has booted; its serial. On the host GPU, else in
+/// software where it has none to give, as in WSL: the software renderer costs cores.
 pub(super) fn boot(data: &Path, avd: &str) -> Result<String, String> {
+    match start(data, avd, "host") {
+        Err(e) if e == NO_GPU => start(data, avd, "swiftshader_indirect"),
+        done => done,
+    }
+}
+
+fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, String> {
     let sdk = sdk().ok_or("No Android SDK: install it in Settings › Simulators.")?;
     let _ = adb(&["start-server"], 30);
     // Ports are picked one boot at a time and held till this emulator has bound them: free()
@@ -48,8 +58,8 @@ pub(super) fn boot(data: &Path, avd: &str) -> Result<String, String> {
         "-no-audio",
         "-no-boot-anim",
     ])
-    // The software renderer costs 4–7 cores; gRPC never runs without its token.
-    .args(["-gpu", "host", "-grpc", &grpc_port, "-grpc-use-token"])
+    // gRPC never runs without its token.
+    .args(["-gpu", gpu, "-grpc", &grpc_port, "-grpc-use-token"])
     .stdin(Stdio::null())
     .stdout(log.try_clone().map_err(|e| e.to_string())?)
     .stderr(log);
@@ -95,12 +105,29 @@ pub(super) fn boot(data: &Path, avd: &str) -> Result<String, String> {
         if booted.is_ok_and(|b| b.trim() == "1") {
             break;
         }
-        if Instant::now() > until {
-            // On Windows the child is only the launcher: killing it leaves qemu running.
+        // Without a renderer it runs on and never boots.
+        let no_gpu = (fs::read_to_string(&log_path).unwrap_or_default())
+            .contains("Could not start renderer");
+        if no_gpu || Instant::now() > until {
             let _ = adb(&["-s", &serial, "emu", "kill"], 15);
+            // On Windows the child is only the launcher: its qemu goes with its tree. Elsewhere
+            // the launcher becomes qemu.
+            #[cfg(windows)]
+            let _ = brigadier_core::adapters::setup::run(
+                std::process::Command::new("taskkill").args([
+                    "/F",
+                    "/T",
+                    "/PID",
+                    &child.id().to_string(),
+                ]),
+                15,
+            );
             let _ = child.kill();
             let _ = child.wait();
-            return Err("The emulator didn't finish booting in 5 minutes, and was stopped.".into());
+            return Err(match no_gpu {
+                true => NO_GPU.into(),
+                false => "The emulator didn't finish booting in 5 minutes, and was stopped.".into(),
+            });
         }
         thread::sleep(Duration::from_secs(1));
     }
