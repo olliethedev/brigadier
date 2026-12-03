@@ -131,12 +131,7 @@ fn naked(spec: &Spec) -> Value {
         "features.apps": false, "skills.include_instructions": false, "skills.bundled.enabled": false});
     // Its servers can only be turned off by name: the user's and the project's; its plugins' go
     // with `features.plugins`.
-    let home = super::super::cli_home(spec, ".codex", "");
-    for server in servers(
-        &crate::data_of(spec),
-        &home,
-        std::path::Path::new(&spec.cwd),
-    ) {
+    for server in servers(spec) {
         let name = server["name"].as_str().unwrap_or("");
         if !name.starts_with("plugin:") {
             config[format!("mcp_servers.{name}.enabled")] = false.into();
@@ -157,7 +152,7 @@ fn library(spec: &Spec, open: &mut Value) -> Value {
     // Its own servers the library holds off here; a plugin's by its plugin's own switch for it
     // (config reference, `plugins.<plugin>.mcp_servers.<server>`).
     let data = crate::data_of(spec);
-    let own = servers(&data, &home, cwd);
+    let own = servers(spec);
     let held = crate::library::own_off(&data, spec.project.as_deref(), &own);
     for s in own
         .iter()
@@ -257,31 +252,22 @@ fn skills_config(
 
 mod mcp;
 
-/// Its servers, including ones that run only inside Codex.
-pub fn servers(
-    data: &std::path::Path,
-    home: &std::path::Path,
-    folder: &std::path::Path,
-) -> Vec<Value> {
-    mcp::read(data, home, Some(folder))
+/// Its servers in `spec`'s home and folder, including ones that run only inside Codex.
+pub fn servers(spec: &Spec) -> Vec<Value> {
+    let home = super::super::cli_home(spec, ".codex", "");
+    mcp::read(
+        &crate::data_of(spec),
+        &home,
+        Some(std::path::Path::new(&spec.cwd)),
+    )
 }
 
 /// Its servers but those that work only inside Codex, not shared with other agents: its bundled
 /// plugins' (codex_app, cua_repl) and the ChatGPT app's (node_repl) [D722].
-pub fn shared(
-    data: &std::path::Path,
-    home: &std::path::Path,
-    folder: &std::path::Path,
-) -> Vec<Value> {
-    profile(data, home, Some(folder))
-}
-
-pub(super) fn profile(
-    data: &std::path::Path,
-    home: &std::path::Path,
-    folder: Option<&std::path::Path>,
-) -> Vec<Value> {
-    let mut all = mcp::read(data, home, folder);
+/// Without a folder, the home's only.
+pub fn shared(spec: &Spec, folder: Option<&std::path::Path>) -> Vec<Value> {
+    let home = super::super::cli_home(spec, ".codex", "");
+    let mut all = mcp::read(&crate::data_of(spec), &home, folder);
     let app = |c: &str| c.contains("/ChatGPT.app/") || c.contains("/Codex.app/");
     all.retain(|s| {
         let source = s["source"].as_str().unwrap_or("");

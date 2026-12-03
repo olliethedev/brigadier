@@ -233,16 +233,13 @@ impl Adapter for Codex {
     }
 
     fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
-        control::shared(&crate::data_dir(), &home_path(".codex"), folder)
+        control::shared(&Spec::default(), Some(folder))
     }
-
     fn mcp_profile(&self, spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
-        let home = cli_home(spec, ".codex", "");
-        control::profile(&crate::data_of(spec), &home, folder)
+        control::shared(spec, folder)
     }
     fn launched_servers(&self, spec: &Spec) -> Vec<Value> {
-        let home = cli_home(spec, ".codex", "");
-        control::servers(&crate::data_of(spec), &home, Path::new(&spec.cwd))
+        control::servers(spec)
     }
 
     /// Its compact and the repo's, account's and user's `.agents` skills (ext/skills host_roots.rs).
@@ -317,8 +314,7 @@ impl Adapter for Codex {
     /// The thread and the Auto reviewers that worked for it, each by its own id; the thread goes
     /// last, so a retry after a failure can still find them [D35].
     fn forget(&self, spec: &Spec, resume: &str) -> Result<(), String> {
-        let home = cli_home(spec, ".codex", "");
-        let mut ids = helpers(&home, &spawned(self, spec, resume));
+        let mut ids = helpers(&cli_home(spec, ".codex", ""), &spawned(self, spec, resume));
         ids.push(resume.to_string());
         for id in &ids {
             forget_thread(self, spec, id)?;
