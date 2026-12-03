@@ -101,8 +101,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let st = state.clone();
     thread::spawn(move || {
         for line in out.lines().map_while(Result::ok) {
-            if let Ok(v) = serde_json::from_str::<Value>(&line) {
-                from_server(&st, v);
+            match serde_json::from_str::<Value>(&line) {
+                Ok(v) => from_server(&st, v),
+                Err(e) => eprintln!("Codex's server sent a line that isn't JSON ({e}): {line}"),
             }
         }
         // Its stdout closed: the server is gone, and with it this session's channel.
