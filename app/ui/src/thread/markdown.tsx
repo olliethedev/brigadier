@@ -2,7 +2,7 @@ import { createContext, Fragment, memo, type ReactNode, useContext, useEffect, u
 import ReactMarkdown, { type Components, defaultUrlTransform } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
-import { marked } from "marked";
+import { marked, type TokensList } from "marked";
 
 import { calloutLabel, callouts, calloutWarns, codeWord, fenceOf, fenceWalk, nestUnderItems, type Node, remarkRefs, textOf } from "../../../shared/markdown";
 import { SessionOfThread } from "../accounts/limit";
@@ -29,7 +29,7 @@ export function Markdown({ text: written, keep, chip, streaming }: { text: strin
   const within = useContext(Streaming);
   const text = nestUnderItems(written);
   const chunks = useChunks(text);
-  const tokens = marked.lexer(text);
+  const tokens = useTokens(text);
   const tail = streaming ? tokens.findLastIndex((token) => token.type !== "space") : -1;
   let start = 0;
   // A block alone can't see link definitions in the others (nested ones too), so a block gets the ones it names,
@@ -72,6 +72,33 @@ export function Markdown({ text: written, keep, chip, streaming }: { text: strin
       </div>
     </Streaming>
   );
+}
+
+/** Keeps finished blocks; a partial block opener can still join the preceding block. */
+function useTokens(text: string): TokensList {
+  text = text.replace(/\r\n|\r/g, "\n");
+  const seen = useRef<{ text: string; from: number; prefix: TokensList; tokens: TokensList } | null>(null);
+  let last = seen.current;
+  if (last?.text === text) return last.tokens;
+  if (!last || !text.startsWith(last.text)) {
+    const prefix: TokensList = Object.assign([], { links: Object.create(null) });
+    last = { text: "", from: 0, prefix, tokens: prefix };
+  }
+  const tail = marked.lexer(text.slice(last.from));
+  const tokens = Object.assign([...last.prefix, ...tail], { links: { ...tail.links, ...last.prefix.links } });
+  const open = tail.findLastIndex((token) => token.type !== "space");
+  const before = tail.findLastIndex((token, n) => n < open && token.type !== "space");
+  const closed = tail.slice(0, Math.max(0, before));
+  // A definition in a still-growing block isn't kept yet; the first definition of a name wins.
+  marked.walkTokens(closed, (token) => {
+    if (token.type === "def" && !Object.hasOwn(last.prefix.links, token.tag)) {
+      last.prefix.links[token.tag] = { href: token.href, title: token.title };
+    }
+  });
+  last.from += closed.reduce((length, token) => length + token.raw.length, 0);
+  last.prefix.push(...closed);
+  seen.current = { ...last, text, tokens };
+  return tokens;
 }
 
 /** GitHub's heading slug (github-slugger's): lower case, punctuation and `²`-like numbers dropped, spaces as `-`; a repeat gets `-1`, `-2`. */
