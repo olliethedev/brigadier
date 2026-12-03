@@ -37,6 +37,8 @@ let n: number | undefined;
 const listeners = new Set<() => void>();
 /** Every open terminal's handler, each taking only its own stream's frames, by its watch id [D315]. */
 export const termHandlers = new Set<(frame: Record<string, any>) => void>();
+/** Every live Device view's handler, each taking only its own `sim` watch's pushes (shared/device.ts SimPush). */
+export const simHandlers = new Set<(frame: Record<string, any>) => void>();
 let onGit: ((frame: Record<string, any>) => void) | undefined;
 let onBrowser: ((call: Record<string, any>) => void) | undefined;
 
@@ -187,6 +189,7 @@ function subscribe(): void {
 
 function onFrame(frame: Record<string, any>): void {
   if (frame.term !== undefined) return termHandlers.forEach((handler) => handler(frame));
+  if (frame.sim !== undefined && frame.re === undefined) return simHandlers.forEach((handler) => handler(frame));
   if (frame.git !== undefined && frame.re === undefined) return onGit?.(frame);
   if (frame.browser !== undefined && frame.re === undefined) return onBrowser?.(frame.browser);
   if (frame.status === "running") {

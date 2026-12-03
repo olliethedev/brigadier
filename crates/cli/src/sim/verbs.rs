@@ -184,6 +184,7 @@ fn verb(
             ));
         }
         asks::ask(data, me, &d.udid, &d.name, here).map_err(|v| refused(&v))?;
+        super::live::wait_for_owner(&d.udid)?;
     }
     if !here() {
         return Err("Stopped.".into());

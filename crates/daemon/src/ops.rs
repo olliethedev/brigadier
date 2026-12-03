@@ -250,6 +250,26 @@ pub(super) fn serve(
                     });
                 }
             }
+            // The Device tab's live view (brigadier::sim::live): `stop` ends it.
+            "sim_watch" => match req["stop"] == true {
+                true => {
+                    brigadier::sim::live::unwatch(req["watch"].as_str().unwrap_or(""));
+                    let _ = out.send(json!({"re": re, "ok": true}).to_string());
+                }
+                false => {
+                    let device = req["device"].as_str().unwrap_or("").to_string();
+                    let (out, data) = (out.clone(), PathBuf::from(data));
+                    thread::spawn(move || {
+                        brigadier::sim::live::watch(&data, conn, &device, re, out)
+                    });
+                }
+            },
+            // In order on this connection, so a drag's moves never pass its down.
+            "sim_input" => {
+                let mut reply = brigadier::sim::live::input(conn, &req);
+                reply["re"] = re;
+                let _ = out.send(reply.to_string());
+            }
             "git" => {
                 let mine = gitting.fetch_add(1, Ordering::SeqCst) + 1;
                 let (out, data, gitting) = (out.clone(), PathBuf::from(data), gitting.clone());
@@ -398,6 +418,7 @@ pub(super) fn serve(
     git::leave(conn);
     brigadier::browser::leave(conn);
     brigadier::computer::leave(data, conn);
+    brigadier::sim::live::leave(conn);
     state.lock().unwrap().subs.remove(&conn);
     Ok(())
 }

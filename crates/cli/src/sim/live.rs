@@ -1,0 +1,242 @@
+//! The Device tab's live view (simulator.md "The tab"). The page's `sim_watch` starts a helper
+//! stream for one device; its frames, the device's state, its logs and an agent's taps are pushed
+//! as `{"sim": <watch>, "ev", …}`. The page's `sim_input` relays the owner's touches, keys and
+//! buttons, in order. The owner's first touch while an agent holds the device pauses that agent
+//! until Continue, as the browser's takeover does.
+
+use super::{android, helper, holder, lock, verbs};
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Condvar, Mutex};
+use std::time::Duration;
+
+struct Watch {
+    conn: u64,
+    udid: String,
+    /// What the helper's ops take to reach the device: `udid`, or Android's `grpc` and `token`.
+    target: Value,
+    out: Sender<String>,
+}
+
+static WATCHES: Mutex<Option<HashMap<String, Watch>>> = Mutex::new(None);
+static NEXT: AtomicU64 = AtomicU64::new(1);
+/// Devices the owner took over, by UDID, and the agents' calls waiting on them.
+static PAUSED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+static RESUMED: Condvar = Condvar::new();
+/// How long an agent's action waits for Continue before it answers that the owner has the device.
+const PAUSE_WAIT: Duration = Duration::from_secs(50);
+
+fn push(w: &Watch, id: &str, mut frame: Value) -> bool {
+    frame["sim"] = id.into();
+    w.out.send(frame.to_string()).is_ok()
+}
+
+/// Every view of `udid` hears `frame`.
+fn tell(udid: &str, frame: Value) {
+    let mut all = lock(&WATCHES);
+    let Some(map) = all.as_mut() else { return };
+    map.retain(|id, w| w.udid != udid || push(w, id, frame.clone()));
+}
+
+fn target(d: &super::simctl::Device) -> Result<Value, String> {
+    if !d.android() {
+        return Ok(json!({"udid": d.udid}));
+    }
+    let serial = d.serial.as_deref().ok_or("The emulator isn't running.")?;
+    let (port, token) = grpc(serial).ok_or("The emulator's gRPC port isn't open yet.")?;
+    Ok(json!({"grpc": format!("127.0.0.1:{port}"), "token": token}))
+}
+
+/// A running emulator's gRPC port and token, from its discovery ini (`-grpc-use-token`).
+// shortcut: the Linux and Windows folders follow the emulator's code as read, not yet seen; the PC worker checks them.
+fn grpc(serial: &str) -> Option<(u16, String)> {
+    let console = serial.strip_prefix("emulator-")?;
+    let dir = match std::env::consts::OS {
+        "macos" => PathBuf::from(std::env::var_os("HOME")?).join("Library/Caches/TemporaryItems"),
+        "linux" => std::env::var_os("XDG_RUNTIME_DIR").map_or(std::env::temp_dir(), PathBuf::from),
+        _ => std::env::temp_dir(),
+    };
+    let ini = android::ini;
+    fs::read_dir(dir.join("avd/running"))
+        .ok()?
+        .filter_map(Result::ok)
+        .find_map(|e| {
+            let text = fs::read_to_string(e.path()).ok()?;
+            (ini(&text, "port.serial")? == console).then_some(())?;
+            Some((
+                ini(&text, "grpc.port")?.parse().ok()?,
+                ini(&text, "grpc.token")?,
+            ))
+        })
+}
+
+fn state(udid: &str) -> Value {
+    match lock(&PAUSED).as_ref().is_some_and(|p| p.contains(udid)) {
+        true => json!({"kind": "paused", "driver": holder::holder(udid).unwrap_or_default()}),
+        false => json!({"kind": "live", "driver": holder::holder(udid)}),
+    }
+}
+
+/// `{"op": "sim_watch", "session", "device"}`: answers `{"re", "ok", "watch", "platform"}`, then
+/// pushes until `unwatch` or the connection goes.
+pub fn watch(data: &Path, conn: u64, device: &str, re: Value, out: Sender<String>) {
+    let answer = |v: Value| {
+        let mut v = v;
+        v["re"] = re.clone();
+        let _ = out.send(v.to_string());
+    };
+    let all = match verbs::devices() {
+        Ok(all) => all,
+        Err(e) => return answer(json!({"ok": false, "error": e})),
+    };
+    let Some(d) = all.into_iter().find(|d| d.udid == device) else {
+        return answer(json!({"ok": false, "error": format!("No device {device}.")}));
+    };
+    if !d.booted {
+        return answer(json!({"ok": false, "error": "The device isn't booted."}));
+    }
+    let target = match target(&d) {
+        Ok(t) => t,
+        Err(e) => return answer(json!({"ok": false, "error": e})),
+    };
+    let id = format!("{conn}.{}", NEXT.fetch_add(1, Ordering::SeqCst));
+    let w = Watch {
+        conn,
+        udid: d.udid.clone(),
+        target: target.clone(),
+        out: out.clone(),
+    };
+    lock(&WATCHES).get_or_insert_default().insert(id.clone(), w);
+    let mut req = target;
+    req["op"] = "watch".into();
+    req["watch"] = id.as_str().into();
+    if let Err(e) = helper::call(data, &|| true, req, Duration::from_secs(20)) {
+        lock(&WATCHES).get_or_insert_default().remove(&id);
+        return answer(json!({"ok": false, "error": e}));
+    }
+    let platform = if d.android() { "android" } else { "ios" };
+    answer(json!({"ok": true, "watch": id, "platform": platform}));
+    if let Some(w) = lock(&WATCHES).get_or_insert_default().get(&id) {
+        push(w, &id, json!({"ev": "state", "state": state(&d.udid)}));
+    }
+}
+
+/// `{"op": "sim_watch", "watch", "stop": true}`.
+pub fn unwatch(id: &str) {
+    if lock(&WATCHES).get_or_insert_default().remove(id).is_some() {
+        let _ = helper::post(json!({"op": "unwatch", "watch": id}));
+    }
+}
+
+/// The connection went: its views stop.
+pub fn leave(conn: u64) {
+    let gone: Vec<String> = (lock(&WATCHES).get_or_insert_default().iter())
+        .filter(|(_, w)| w.conn == conn)
+        .map(|(id, _)| id.clone())
+        .collect();
+    gone.iter().for_each(|id| unwatch(id));
+}
+
+/// `{"op": "sim_input", "watch", "press" | "key" | "button" | "paused"}`, from this connection's view.
+pub fn input(conn: u64, req: &Value) -> Value {
+    let (udid, target) = match lock(&WATCHES)
+        .get_or_insert_default()
+        .get(req["watch"].as_str().unwrap_or(""))
+    {
+        Some(w) if w.conn == conn => (w.udid.clone(), w.target.clone()),
+        _ => return json!({"ok": false, "error": "not_watching"}),
+    };
+    if req["paused"] == false {
+        resume(&udid);
+        return json!({"ok": true});
+    }
+    // The owner's first touch while an agent holds the device is the take-over.
+    if req["press"]["phase"] == "down" && holder::holder(&udid).is_some() {
+        pause(&udid);
+    }
+    let mut call = target;
+    if let Some(p) = req.get("press") {
+        call["op"] = "press".into();
+        call["phase"] = p["phase"].clone();
+        call["x"] = p["x"].clone();
+        call["y"] = p["y"].clone();
+    } else if let Some(k) = req.get("key") {
+        call["op"] = "key".into();
+        call["key"] = k["key"].clone();
+        call["mods"] = k["mods"].clone();
+    } else if let Some(b) = req["button"].as_str() {
+        call["op"] = "button".into();
+        call["name"] = b.into();
+    } else {
+        return json!({"ok": false, "error": "no input"});
+    }
+    match helper::post(call) {
+        Ok(()) => json!({"ok": true}),
+        Err(e) => json!({"ok": false, "error": e}),
+    }
+}
+
+fn pause(udid: &str) {
+    if lock(&PAUSED).get_or_insert_default().insert(udid.into()) {
+        tell(udid, json!({"ev": "state", "state": state(udid)}));
+    }
+}
+
+fn resume(udid: &str) {
+    if lock(&PAUSED).get_or_insert_default().remove(udid) {
+        RESUMED.notify_all();
+        tell(udid, json!({"ev": "state", "state": state(udid)}));
+    }
+}
+
+/// Before an agent acts on `udid`: waits while the owner has it. Its refs aren't reset; the
+/// action reads the screen afresh after Continue, so a ref that went is refused (act.rs).
+pub(super) fn wait_for_owner(udid: &str) -> Result<(), String> {
+    let paused = lock(&PAUSED);
+    let (paused, wait) = RESUMED
+        .wait_timeout_while(paused, PAUSE_WAIT, |p| {
+            p.as_ref().is_some_and(|p| p.contains(udid))
+        })
+        .unwrap_or_else(|e| e.into_inner());
+    drop(paused);
+    match wait.timed_out() {
+        true => Err("Not sent: the owner is using this device. Wait for them to press Continue, then snapshot again.".into()),
+        false => Ok(()),
+    }
+}
+
+/// An agent's tap at 0–1 `x, y` shows on every view of the device.
+pub(super) fn tapped(udid: &str, x: f64, y: f64) {
+    tell(udid, json!({"ev": "tap", "x": x, "y": y}));
+}
+
+/// A helper line with an `ev`: a view's `frame`, or its stream's `ended`.
+pub(super) fn event(mut v: Value) {
+    let Some(id) = v["watch"].as_str().map(String::from) else {
+        return;
+    };
+    let mut all = lock(&WATCHES);
+    let map = all.get_or_insert_default();
+    if let Some(w) = map.get(&id) {
+        v.as_object_mut().map(|o| o.remove("watch"));
+        if !push(w, &id, v.clone()) || v["ev"] == "ended" {
+            map.remove(&id);
+        }
+    }
+}
+
+/// The helper died: each view ends with words; the page's Retry watches again, which starts another.
+pub(super) fn helper_gone() {
+    let all = lock(&WATCHES).take().unwrap_or_default();
+    for (id, w) in all {
+        push(
+            &w,
+            &id,
+            json!({"ev": "ended", "error": "Brigadier Simulator stopped."}),
+        );
+    }
+}

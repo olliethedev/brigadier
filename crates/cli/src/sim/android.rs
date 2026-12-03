@@ -110,7 +110,7 @@ fn running() -> Vec<(String, String)> {
         .collect()
 }
 
-fn ini(text: &str, key: &str) -> Option<String> {
+pub(super) fn ini(text: &str, key: &str) -> Option<String> {
     (text.lines())
         .find_map(|l| l.strip_prefix(key)?.trim_start().strip_prefix('='))
         .map(|v| v.trim().to_string())

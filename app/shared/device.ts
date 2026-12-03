@@ -19,6 +19,28 @@ export type DeviceState =
   | { kind: "inUse"; session: string };
 export type LogLine = { at: string; error?: boolean; text: string };
 
+/**
+ * The live tab's wire (S.4). `{op: "sim_watch", device}` answers `{watch, platform}`, then pushes `SimPush`es until
+ * `{op: "sim_watch", watch, stop: true}`; `{op: "sim_input", watch, ...SimInput}` relays the owner's input, in order.
+ * A frame is one H.264 Annex B access unit (SPS and PPS in-band on each key frame), or a whole PNG where the helper
+ * has no encoder; `data` is base64.
+ */
+export type SimPush = { sim: string } & (
+  | { ev: "frame"; codec: "h264" | "png"; key: boolean; w: number; h: number; data: string }
+  | { ev: "state"; state: DeviceState }
+  | { ev: "logs"; lines: LogLine[] }
+  /** An agent's tap, 0–1 of the screen. */
+  | { ev: "tap"; x: number; y: number }
+  /** The stream stopped: the helper died or the device went. Retry watches again. */
+  | { ev: "ended"; error: string }
+);
+/** Touches are 0–1 of the screen; a key is `KeyboardEvent.key` and its held modifiers. `paused: false` is Continue. */
+export type SimInput =
+  | { press: { phase: "down" | "move" | "up"; x: number; y: number } }
+  | { key: { key: string; mods: ("shift" | "ctrl" | "alt" | "meta")[] } }
+  | { button: "home" | "back" | "rotate" }
+  | { paused: false };
+
 /** An Android install's step: its tool, the download in bytes, unpacking it, the phone. */
 export type SetupStep = "tool" | "download" | "unpack" | "phone";
 /** One download or install: being checked, not there, going (done of size), failed with its words, or there. */

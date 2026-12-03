@@ -38,7 +38,10 @@ pub(super) fn act(
         Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
     };
     let call = |req: Value| send(data, here, d, req, Duration::from_secs(15));
-    let tap = |(x, y): (f64, f64)| call(json!({"op": "touch", "udid": u, "points": [[x, y]]}));
+    let tap = |(x, y): (f64, f64)| {
+        super::live::tapped(u, x / before.size.0, y / before.size.1);
+        call(json!({"op": "touch", "udid": u, "points": [[x, y]]}))
+    };
     let arg = w
         .rest
         .first()

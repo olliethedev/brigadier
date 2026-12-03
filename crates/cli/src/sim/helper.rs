@@ -1,6 +1,8 @@
 //! The one Brigadier Simulator this daemon runs: its child, spoken to in JSON lines on its pipes.
 //! It needs no macOS permissions, so it isn't started through LaunchServices as computer use's is;
 //! the pipe is private to the two, and its signature is checked before each launch (fetch.rs).
+//! A line with an `id` answers a call; one with an `ev` is the helper's own news, a live view's
+//! frame or its end, and goes to live.rs. When the helper dies, live.rs hears it at once.
 
 use super::{fetch, lock};
 use serde_json::{Value, json};
@@ -72,6 +74,15 @@ pub(super) fn call(
     }
 }
 
+/// `req` written to the running helper with no answer awaited: a live view's input, in order.
+pub(super) fn post(mut req: Value) -> Result<(), String> {
+    req["id"] = Value::Null;
+    let mut link = lock(&LINK);
+    let l = (link.as_mut()).ok_or("Brigadier Simulator isn't running; nothing was sent.")?;
+    (l.stdin.write_all(format!("{req}\n").as_bytes()))
+        .map_err(|_| "Brigadier Simulator stopped; nothing was sent.".to_string())
+}
+
 /// A line for the results while CoreSimulator is one this helper wasn't checked on.
 pub(super) fn unchecked() -> Option<String> {
     let link = lock(&LINK);
@@ -102,6 +113,10 @@ fn launch(data: &Path, here: &dyn Fn() -> bool) -> Result<Link, String> {
             let Ok(reply) = serde_json::from_str::<Value>(&line) else {
                 continue;
             };
+            if reply.get("ev").is_some() {
+                super::live::event(reply);
+                continue;
+            }
             let to = reply["id"]
                 .as_u64()
                 .and_then(|id| lock(&replies).remove(&id));
@@ -109,8 +124,9 @@ fn launch(data: &Path, here: &dyn Fn() -> bool) -> Result<Link, String> {
                 let _ = to.send(reply);
             }
         }
-        // Gone: whoever waits hears it at once.
+        // Gone: whoever waits hears it at once, and so does every live view.
         lock(&replies).clear();
+        super::live::helper_gone();
     });
     let mut link = Link {
         child,
