@@ -369,7 +369,15 @@ pub(super) fn settled(
 ) -> Result<Screen, String> {
     let until = Instant::now() + most;
     thread::sleep(Duration::from_millis(250).min(most));
-    let mut last = read(data, here, me, d)?;
+    // Between two windows Android has no app window for a moment: such a read is still changing.
+    let mut last = loop {
+        match read(data, here, me, d) {
+            Err(_) if here() && Instant::now() + Duration::from_millis(250) < until => {
+                thread::sleep(Duration::from_millis(250))
+            }
+            r => break r?,
+        }
+    };
     let mut quiet_since = Instant::now();
     let mut broad = before.is_some_and(|b| replaced(b, &last));
     loop {
@@ -382,7 +390,10 @@ pub(super) fn settled(
         if !here() || Instant::now() >= until {
             return Ok(last);
         }
-        let mut now = read(data, here, me, d)?;
+        let Ok(mut now) = read(data, here, me, d) else {
+            quiet_since = Instant::now();
+            continue;
+        };
         broad |= replaced(&last, &now);
         if now.app != last.app || now.keyboard != last.keyboard || now.key() != last.key() {
             quiet_since = Instant::now();

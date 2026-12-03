@@ -31,15 +31,22 @@ struct Node {
 pub(super) fn read(data: &Path, serial: &str) -> Result<Value, String> {
     let one = reader::one_at_a_time(serial);
     let _one = lock(&one);
-    let ((size, nodes, keyboard), app) = match reader::read(data, serial) {
+    let ((mut size, nodes, keyboard), app, screen) = match reader::read(data, serial) {
         Some(r) => (
             windows(r["windows"].as_array().cloned().unwrap_or_default())?,
             Some(r["focus"].as_str().unwrap_or_default().to_string())
                 .filter(|p| p.contains('.'))
                 .unwrap_or_default(),
+            r["screen"]
+                .as_array()
+                .map(|s| s.iter().filter_map(Value::as_f64).collect()),
         ),
         None => google(data, serial)?,
     };
+    // The display's own size, where windows only span a dialog's: taps and swipes are scaled by it.
+    if let Some([w, h]) = screen.as_deref() {
+        size = [*w, *h];
+    }
     let mut elements = vec![json!({"label": app})];
     elements.extend(nodes.iter().map(element));
     Ok(
@@ -49,8 +56,8 @@ pub(super) fn read(data: &Path, serial: &str) -> Result<Value, String> {
 
 type Read = ([f64; 2], Vec<Node>, bool);
 
-/// The screen through Google's tools, and the front app by `dumpsys window`.
-fn google(data: &Path, serial: &str) -> Result<(Read, String), String> {
+/// The screen through Google's tools, and the front app and display size by `dumpsys window`.
+fn google(data: &Path, serial: &str) -> Result<(Read, String, Option<Vec<f64>>), String> {
     let laid = android::sdk()
         .and_then(|sdk| setup::android_cli(data, &sdk))
         .map(|mut c| {
@@ -77,7 +84,7 @@ fn google(data: &Path, serial: &str) -> Result<(Read, String), String> {
             "-s",
             serial,
             "shell",
-            "dumpsys window | grep -m1 mCurrentFocus",
+            "dumpsys window | grep -m1 mCurrentFocus; dumpsys window displays | grep -m1 -o 'cur=[0-9]*x[0-9]*'",
         ],
         15,
     )
@@ -89,15 +96,22 @@ fn google(data: &Path, serial: &str) -> Result<(Read, String), String> {
         })
         .filter(|p| p.contains('.'))
         .unwrap_or_default();
-    Ok(((size, nodes, keyboard), app))
+    // `cur=1080x2400`: the display as it's turned now.
+    let screen = (focus.split_once("cur="))
+        .and_then(|(_, s)| s.trim().split_once('x'))
+        .and_then(|(w, h)| Some(vec![w.parse().ok()?, h.parse().ok()?]));
+    Ok(((size, nodes, keyboard), app, screen))
 }
 
 /// The active window of `android layout --flat`'s list, its size, and whether a keyboard is up.
 fn windows(all: Vec<Value>) -> Result<Read, String> {
     let keyboard = all.iter().any(|w| w["type"] == "INPUT_METHOD");
     let apps: Vec<&Value> = all.iter().filter(|w| w["type"] == "APPLICATION").collect();
-    let w = (apps.iter().find(|w| w["active"] == true))
-        .or(apps.last())
+    // With no app's, the active one: the notification shade or lock screen is the system's.
+    let active = all.iter().find(|w| w["active"] == true && w["type"] != "INPUT_METHOD");
+    let w = (apps.iter().find(|w| w["active"] == true).copied())
+        .or(apps.last().copied())
+        .or(active)
         .ok_or("No app window is on the screen.")?;
     // The screen's size, not a dialog's.
     let b = (all
@@ -124,7 +138,7 @@ fn windows(all: Vec<Value>) -> Result<Read, String> {
             focused: has(n, "state", "FOCUSED"),
             selected: has(n, "state", "SELECTED"),
             enabled: !has(n, "state", "DISABLED"),
-            password: has(n, "state", "PASSWORD"),
+            password: has(n, "interactions", "PASSWORD"),
         })
         .collect();
     Ok(([b[2], b[3]], nodes, keyboard))

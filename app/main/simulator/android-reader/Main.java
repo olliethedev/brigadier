@@ -125,7 +125,17 @@ public final class Main {
             o.put("content", content);
             windows.put(o);
         }
-        return new JSONObject().put("windows", windows).put("focus", focus).toString();
+        return new JSONObject().put("windows", windows).put("focus", focus).put("screen", screen()).toString();
+    }
+
+    /** The display's size as it's turned now: a dialog's windows don't span it. */
+    @SuppressWarnings("deprecation") // getRealSize: app_process has no Context for WindowMetrics
+    static JSONArray screen() throws Exception {
+        Object dm = Class.forName("android.hardware.display.DisplayManagerGlobal").getMethod("getInstance").invoke(null);
+        android.view.Display d = (android.view.Display) dm.getClass().getMethod("getRealDisplay", int.class).invoke(dm, 0);
+        android.graphics.Point p = new android.graphics.Point();
+        d.getRealSize(p);
+        return new JSONArray().put(p.x).put(p.y);
     }
 
     @SuppressWarnings("deprecation") // isChecked: getChecked is 36+ only
@@ -146,18 +156,21 @@ public final class Main {
         if (n.isCheckable()) does.put("CHECKABLE");
         if (n.isFocusable()) does.put("FOCUSABLE");
         if (n.isEditable()) does.put("EDITABLE");
+        boolean acts = does.length() > 0;
+        // As Google's tool: these two are interactions too, but keep no node by themselves.
+        if (n.isPassword()) does.put("PASSWORD");
+        if (n.isTextSelectable()) does.put("TEXT_SELECTABLE");
         o.put("interactions", does);
         JSONArray state = new JSONArray();
         if (n.isChecked()) state.put("CHECKED");
         if (n.isFocused()) state.put("FOCUSED");
         if (n.isSelected()) state.put("SELECTED");
         if (!n.isEnabled()) state.put("DISABLED");
-        if (n.isPassword()) state.put("PASSWORD");
         o.put("state", state);
         // Google's `android layout` lists what's seen and says or does something; containers go.
         boolean says = n.getText() != null && n.getText().length() > 0
                 || n.getContentDescription() != null && n.getContentDescription().length() > 0;
-        if (n.isVisibleToUser() && (says || does.length() > 0)) {
+        if (n.isVisibleToUser() && (says || acts)) {
             out.put(o);
             left[0]--;
         }
