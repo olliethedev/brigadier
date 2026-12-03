@@ -180,7 +180,14 @@ pub(super) fn after(
     // Words already on the screen before the action prove nothing about it.
     let had = before.as_ref().is_some_and(want);
     let expect = expect.filter(|_| !had);
-    let most = Duration::from_secs(if expect.is_some() { 8 } else { 3 });
+    // Android's one-shot layout needs three ~0.9 s reads to confirm a broad replacement.
+    let most = Duration::from_secs(if expect.is_some() {
+        8
+    } else if d.android() {
+        4
+    } else {
+        3
+    });
     let now = screen::settled(
         data,
         here,
@@ -276,15 +283,8 @@ fn typed(
                 }
         })
     };
-    let now = screen::settled(
-        data,
-        here,
-        me,
-        d,
-        Duration::from_secs(3),
-        Some(before),
-        Some(&holds),
-    )?;
+    let most = Duration::from_secs(if d.android() { 4 } else { 3 });
+    let now = screen::settled(data, here, me, d, most, Some(before), Some(&holds))?;
     let changed = if w.batch {
         String::new()
     } else {
@@ -297,7 +297,8 @@ fn typed(
     };
     if !now.settled {
         return Ok(format!(
-            "Sent: typed {shown}, but the screen didn't settle in 3 s. {changed}"
+            "Sent: typed {shown}, but the screen didn't settle in {} s. {changed}",
+            most.as_secs()
         ));
     }
     match (holds(&now), w.get("--expect")) {
