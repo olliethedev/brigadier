@@ -25,7 +25,6 @@ export function DeviceTab({
   screen,
   landscape,
   logs,
-  bare,
 }: {
   devices: Device[];
   device: Device;
@@ -36,8 +35,6 @@ export function DeviceTab({
   screen?: ReactNode;
   landscape?: boolean;
   logs: LogLine[];
-  /** shortcut: look B for the owner's choice, a state with no screen drawn without the frame; goes once they pick. */
-  bare?: boolean;
 }) {
   const on = state.kind === "live" || state.kind === "paused";
   const notice = on ? null : <Notice state={state} />;
@@ -94,18 +91,15 @@ export function DeviceTab({
               </div>
             </div>
           )}
-          {bare && notice ? (
-            <div className="w-full max-w-sm">{notice}</div>
-          ) : (
-            <div
-              className={cx(
-                "relative flex max-h-full max-w-full overflow-hidden rounded-alert border-4 border-muted bg-surface-under",
-                landscape ? "aspect-19/9 w-full" : "aspect-9/19 h-full",
-              )}
-            >
-              {notice ? <div className="m-auto w-full px-5">{notice}</div> : screen}
-            </div>
-          )}
+          {/* With no screen yet, what's happening shows inside the frame, so the tab keeps its shape (run D5). */}
+          <div
+            className={cx(
+              "relative flex max-h-full max-w-full overflow-hidden rounded-alert border-4 border-muted bg-surface-under",
+              landscape ? "aspect-19/9 w-full" : "aspect-9/19 h-full",
+            )}
+          >
+            {notice ? <div className="m-auto w-full px-5">{notice}</div> : screen}
+          </div>
         </div>
         <aside aria-label={W.logs} className="flex w-80 shrink-0 flex-col border-l border-divider">
           <div className="flex h-control-lg shrink-0 items-center px-3 text-label font-medium">{W.logs}</div>

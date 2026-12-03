@@ -50,7 +50,7 @@ function Screen({ tap }: { tap?: boolean }) {
   );
 }
 
-const tab = (state: DeviceState, more: { device?: Device; landscape?: boolean; logs?: LogLine[]; bare?: boolean; tap?: boolean } = {}) => (
+const tab = (state: DeviceState, more: { device?: Device; landscape?: boolean; logs?: LogLine[]; tap?: boolean } = {}) => (
   <DeviceTab
     devices={DEVICES}
     device={more.device ?? IPHONE}
@@ -60,7 +60,6 @@ const tab = (state: DeviceState, more: { device?: Device; landscape?: boolean; l
     screen={<Screen tap={more.tap} />}
     landscape={more.landscape}
     logs={more.logs ?? (state.kind === "live" || state.kind === "paused" ? LOGS : [])}
-    bare={more.bare}
   />
 );
 
@@ -87,9 +86,6 @@ const STATES: Record<string, ReactNode> = {
   "missing-runtime": tab({ kind: "missing", what: "runtime" }),
   "missing-android": tab({ kind: "missing", what: "androidSdk" }, { device: PIXEL }),
   "in-use": tab({ kind: "inUse", session: "Onboarding sound" }),
-  "booting-b": tab({ kind: "booting", seconds: 12 }, { bare: true }),
-  "not-downloaded-b": tab({ kind: "notDownloaded", size: 38 * MB }, { bare: true }),
-  "helper-failed-b": tab({ kind: "helperFailed", reason: "The simulator helper quit: CoreSimulator 1051.9 isn't one it was checked on." }, { bare: true }),
   "settings-ready": settings(HELPER, installed.xcode, installed.runtime, installed.android),
   "settings-fresh": settings({ kind: "absent" }, { kind: "absent" }, { kind: "absent" }, { kind: "absent" }),
   "settings-going": settings({ kind: "going", done: 14 * MB, size: 38 * MB }, installed.xcode, { kind: "going", done: 3.1e9, size: 8.4e9 }, { kind: "going", done: 1.2e9, size: 6e9 }),
