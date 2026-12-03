@@ -9,16 +9,11 @@
 use super::fetch_windows::{APP, OFFLINE, Pin, pin, unpack, verify};
 use super::start::{launch, open_helper, start_guard};
 use super::{lock, on};
-use brigadier_core::adapters::setup;
+use crate::download::sweep;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
-use std::io::Read;
 use std::path::{Path, PathBuf};
 #[cfg(not(windows))]
 use std::process::Command;
-use std::process::Stdio;
-#[cfg(not(windows))]
-use std::sync::LazyLock;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use std::{fs, process, thread};
@@ -81,22 +76,6 @@ fn manifest() -> Option<Manifest> {
         size,
     })
 }
-
-/// The daemon's own Team ID when it's Developer ID signed; ad hoc and dev builds have none.
-#[cfg(not(windows))]
-static TEAM: LazyLock<Option<String>> = LazyLock::new(|| {
-    let me = std::env::current_exe().ok()?;
-    let out = Command::new("/usr/bin/codesign")
-        .arg("-dv")
-        .arg(me)
-        .output()
-        .ok()?;
-    let text = String::from_utf8_lossy(&out.stderr);
-    let team = text
-        .lines()
-        .find_map(|l| l.strip_prefix("TeamIdentifier="))?;
-    (team != "not set" && team.bytes().all(|b| b.is_ascii_alphanumeric())).then(|| team.into())
-});
 
 enum State {
     Idle,
@@ -264,72 +243,20 @@ fn unpacked(dir: &Path, part: &Path, stage: &Path, m: &Manifest) -> Result<(), S
     if brigadier_core::os::free_bytes(dir).is_some_and(|free| free < need) {
         return Err(no_space);
     }
-    let curl =
-        setup::find("curl", &[]).ok_or("Couldn't find curl to download Brigadier Computer Use.")?;
-    let size = m.size.to_string();
-    let mut child = brigadier_frames::spawn::windowless(curl)
-        .args([
-            "-fsSL",
-            "--connect-timeout",
-            "15",
-            "--speed-limit",
-            "1024",
-            "--speed-time",
-            "30",
-        ])
-        .args(["--max-time", "900", "--max-filesize", &size, "-o"])
-        .arg(part)
-        .arg(&m.url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    let status = loop {
-        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-            break status;
-        }
-        let got = fs::metadata(part).map_or(0, |f| f.len());
+    let z = crate::download::Zip {
+        name: "Brigadier Computer Use",
+        url: &m.url,
+        size: m.size,
+        sha256: &m.sha256,
+        offline: OFFLINE,
+        mismatch: MISMATCH,
+        no_space: &no_space,
+    };
+    crate::download::zip(&z, part, &|got| {
         if let State::Running { done, .. } = &mut *lock(&FETCH) {
             *done = got;
         }
-        thread::sleep(Duration::from_millis(250));
-    };
-    match status.code() {
-        Some(0) => {}
-        // Couldn't resolve, connect, or send; timed out, too slow, or cut off.
-        Some(6 | 7 | 18 | 28 | 35 | 52 | 55 | 56) => return Err(OFFLINE.into()),
-        Some(23) => return Err(no_space),
-        Some(63) => return Err(MISMATCH.into()),
-        Some(22) => {
-            return Err(
-                "Couldn't download Brigadier Computer Use: the server refused. Try again later."
-                    .into(),
-            );
-        }
-        code => {
-            return Err(format!(
-                "Couldn't download Brigadier Computer Use (curl {}). Try again.",
-                code.unwrap_or(-1)
-            ));
-        }
-    }
-    let mut file = fs::File::open(part).map_err(|e| e.to_string())?;
-    if file.metadata().map_err(|e| e.to_string())?.len() != m.size {
-        return Err(MISMATCH.into());
-    }
-    let mut hash = Sha256::new();
-    let mut buf = vec![0; 1 << 16];
-    loop {
-        match file.read(&mut buf).map_err(|e| e.to_string())? {
-            0 => break,
-            n => hash.update(&buf[..n]),
-        }
-    }
-    let sha: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    if sha != m.sha256 {
-        return Err(MISMATCH.into());
-    }
+    })?;
     #[cfg(windows)]
     unpack(part, stage, &no_space)?;
     #[cfg(not(windows))]
@@ -364,48 +291,7 @@ pub(super) fn cached(app: &Path) -> Result<(), String> {
 /// the same Developer ID team when it has one.
 #[cfg(not(windows))]
 fn verify(app: &Path, cdhash: &str) -> Result<(), String> {
-    let mut req = format!("identifier \"{ID}\" and cdhash H\"{cdhash}\"");
-    if let Some(team) = TEAM.as_ref() {
-        req += &format!(
-            " and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"{team}\""
-        );
-    }
-    let signed = Command::new("/usr/bin/codesign")
-        .args(["--verify", "--deep", "--strict", "-R"])
-        .arg(format!("={req}"))
-        .arg(app)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success());
-    let id = Command::new("/usr/bin/plutil")
-        .args(["-extract", "CFBundleIdentifier", "raw", "-o", "-"])
-        .arg(app.join("Contents/Info.plist"))
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim() == ID);
-    (signed && id == Some(true))
+    (crate::download::signed(app, ID, cdhash))
         .then_some(())
         .ok_or_else(|| MISMATCH.into())
-}
-
-/// Removes a cut-off download's files, and every other build's helper no process runs from.
-fn sweep(dir: &Path, keep: &str) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let procs = brigadier_frames::procs::all();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let left = name.starts_with(".part-") || name.starts_with(".stage-");
-        let running = || {
-            (procs.iter())
-                .any(|p| brigadier_frames::procs::exe(p.pid).is_some_and(|e| e.starts_with(&path)))
-        };
-        if left || (name != keep && name.len() == 64 && !running()) {
-            let _ = fs::remove_dir_all(&path).or_else(|_| fs::remove_file(&path));
-        }
-    }
 }

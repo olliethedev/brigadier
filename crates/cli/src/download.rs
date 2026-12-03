@@ -1,0 +1,157 @@
+//! A helper downloaded on first use, as computer use's and the simulator's are: the zip its build
+//! pins by length and sha256, then, on macOS, the app's signature against the pinned cdhash.
+
+use brigadier_core::adapters::setup;
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::io::Read;
+use std::path::Path;
+#[cfg(not(windows))]
+use std::process::Command;
+use std::process::Stdio;
+#[cfg(not(windows))]
+use std::sync::LazyLock;
+use std::thread;
+use std::time::Duration;
+
+/// The pinned zip, and the words a failure says.
+pub(crate) struct Zip<'a> {
+    pub name: &'a str,
+    pub url: &'a str,
+    pub size: u64,
+    pub sha256: &'a str,
+    pub offline: &'a str,
+    pub mismatch: &'a str,
+    pub no_space: &'a str,
+}
+
+/// Downloads `z` to `part`, telling `progress` its bytes so far, and checks its length and sha256.
+pub(crate) fn zip(z: &Zip, part: &Path, progress: &dyn Fn(u64)) -> Result<(), String> {
+    let name = z.name;
+    let curl = setup::find("curl", &[]).ok_or(format!("Couldn't find curl to download {name}."))?;
+    let size = z.size.to_string();
+    let mut child = brigadier_frames::spawn::windowless(curl)
+        .args([
+            "-fsSL",
+            "--connect-timeout",
+            "15",
+            "--speed-limit",
+            "1024",
+            "--speed-time",
+            "30",
+        ])
+        .args(["--max-time", "900", "--max-filesize", &size, "-o"])
+        .arg(part)
+        .arg(z.url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            break status;
+        }
+        progress(fs::metadata(part).map_or(0, |f| f.len()));
+        thread::sleep(Duration::from_millis(250));
+    };
+    match status.code() {
+        Some(0) => {}
+        // Couldn't resolve, connect, or send; timed out, too slow, or cut off.
+        Some(6 | 7 | 18 | 28 | 35 | 52 | 55 | 56) => return Err(z.offline.into()),
+        Some(23) => return Err(z.no_space.into()),
+        Some(63) => return Err(z.mismatch.into()),
+        Some(22) => {
+            return Err(format!(
+                "Couldn't download {name}: the server refused. Try again later."
+            ));
+        }
+        code => {
+            return Err(format!(
+                "Couldn't download {name} (curl {}). Try again.",
+                code.unwrap_or(-1)
+            ));
+        }
+    }
+    let mut file = fs::File::open(part).map_err(|e| e.to_string())?;
+    if file.metadata().map_err(|e| e.to_string())?.len() != z.size {
+        return Err(z.mismatch.into());
+    }
+    let mut hash = Sha256::new();
+    let mut buf = vec![0; 1 << 16];
+    loop {
+        match file.read(&mut buf).map_err(|e| e.to_string())? {
+            0 => break,
+            n => hash.update(&buf[..n]),
+        }
+    }
+    let sha: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    match sha == z.sha256 {
+        true => Ok(()),
+        false => Err(z.mismatch.into()),
+    }
+}
+
+/// The daemon's own Team ID when it's Developer ID signed; ad hoc and dev builds have none.
+#[cfg(not(windows))]
+static TEAM: LazyLock<Option<String>> = LazyLock::new(|| {
+    let me = std::env::current_exe().ok()?;
+    let out = Command::new("/usr/bin/codesign")
+        .arg("-dv")
+        .arg(me)
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stderr);
+    let team = text
+        .lines()
+        .find_map(|l| l.strip_prefix("TeamIdentifier="))?;
+    (team != "not set" && team.bytes().all(|b| b.is_ascii_alphanumeric())).then(|| team.into())
+});
+
+/// The app is whole, its bundle `id`, the very code the build pinned by its cdhash, and signed as
+/// this daemon is: the same Developer ID team when it has one.
+#[cfg(not(windows))]
+pub(crate) fn signed(app: &Path, id: &str, cdhash: &str) -> bool {
+    let mut req = format!("identifier \"{id}\" and cdhash H\"{cdhash}\"");
+    if let Some(team) = TEAM.as_ref() {
+        req += &format!(
+            " and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"{team}\""
+        );
+    }
+    let signed = Command::new("/usr/bin/codesign")
+        .args(["--verify", "--deep", "--strict", "-R"])
+        .arg(format!("={req}"))
+        .arg(app)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    let named = Command::new("/usr/bin/plutil")
+        .args(["-extract", "CFBundleIdentifier", "raw", "-o", "-"])
+        .arg(app.join("Contents/Info.plist"))
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .is_some_and(|o| String::from_utf8_lossy(&o.stdout).trim() == id);
+    signed && named
+}
+
+/// Removes a cut-off download's files, and every other build's helper no process runs from.
+pub(crate) fn sweep(dir: &Path, keep: &str) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let procs = brigadier_frames::procs::all();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let left = name.starts_with(".part-") || name.starts_with(".stage-");
+        let running = || {
+            (procs.iter())
+                .any(|p| brigadier_frames::procs::exe(p.pid).is_some_and(|e| e.starts_with(&path)))
+        };
+        if left || (name != keep && name.len() == 64 && !running()) {
+            let _ = fs::remove_dir_all(&path).or_else(|_| fs::remove_file(&path));
+        }
+    }
+}

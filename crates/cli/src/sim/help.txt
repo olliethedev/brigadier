@@ -1,0 +1,18 @@
+brigadier sim: iOS Simulators on this Mac, for building and testing apps. A device is yours from your first action till your turn ends.
+
+  brigadier sim list                          the simulators: name, OS, booted, who has it, UDID
+  brigadier sim boot [--device <name|udid>]   boot one (a free iPhone if none is named) and wait till it's settled
+  brigadier sim shutdown
+  brigadier sim install <path/to/App.app>     a simulator build (xcodebuild -sdk iphonesimulator)
+  brigadier sim launch <bundle id> [-- <args>]  starts it fresh and shows its first screen
+  brigadier sim open <url>                    a deep link or web page
+  brigadier sim snapshot                      the screen's elements, each with a ref (e5), role, words, state and @x,y
+  brigadier sim tap <ref|x,y> [--expect "<words>"]
+  brigadier sim type [<ref>] "<text>"         into the field <ref> (tapped first), else the focused one
+  brigadier sim key <return|escape|delete|tab|up|down|left|right|home|cmd+a…>
+  brigadier sim swipe <up|down|left|right|x1,y1,x2,y2> [--ms 300]   the finger's way: up scrolls down
+  brigadier sim screenshot [file.png]         only when you need to see it; saved to a file
+  brigadier sim logs [--app <bundle id>] [--errors] [--grep "<words>"] [--last 2m]
+  brigadier sim location <lat,lon|clear>   ·   push <bundle id> <payload.json>   ·   appearance <light|dark>
+
+Every verb takes --device. Refs last while their element stays where it was; an action on one that left is refused: snapshot again. An action answers what changed. "Done:" means its effect was read back (the element changed state, the text is in the field, or --expect's words appeared); "Sent:" means it was sent and not proven: check before you go on. Add --expect "<words>" to a tap that should open a screen. The first snapshot of an app takes a few seconds.

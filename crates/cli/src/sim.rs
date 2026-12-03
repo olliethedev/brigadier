@@ -1,0 +1,71 @@
+//! `brigadier sim …`: agents drive iOS Simulators, as they drive the browser. Lifecycle goes
+//! through `simctl`; touch, keys and the screen's elements through Brigadier Simulator, a helper
+//! downloaded on first use (fetch.rs). Each device is one session's at a time, and a chat's lead
+//! hands it to a worker, as computer use (holder.rs).
+
+mod act;
+mod asks;
+mod fetch;
+mod helper;
+mod holder;
+mod screen;
+mod simctl;
+mod verbs;
+
+pub use asks::answered;
+pub use fetch::started;
+
+use serde_json::Value;
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
+
+pub(crate) const HELP: &str = include_str!("sim/help.txt");
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// An agent's `brigadier sim …`. A chat's lead hands it to a worker, as computer use [D931].
+pub fn agent(
+    data: &Path,
+    me: &str,
+    args: &[String],
+    rows: &dyn Fn() -> Vec<Value>,
+    here: &dyn Fn() -> bool,
+) -> Value {
+    let help = args.get(1).is_none_or(|v| v == "help") || args.iter().any(|a| a == "--help");
+    if help {
+        return serde_json::json!({"ok": true, "text": HELP});
+    }
+    if !cfg!(target_os = "macos") {
+        return crate::agent::refuse(
+            "iOS Simulators run only on macOS; Android emulators come later.",
+        );
+    }
+    let lead = brigadier_core::load(data, me).is_ok_and(|s| !s.naked);
+    match lead
+        .then(|| crate::routing::job_for(data, &["simulator", "computer"]))
+        .flatten()
+    {
+        Some(job) => crate::agent::refuse(&format!(
+            "Simulators run in a worker: brigadier start --job \"{job}\" \"<brief>\""
+        )),
+        None => verbs::run(data, me, &args[1..], rows, here),
+    }
+}
+
+/// A turn of `id`'s ended: its Ask yes goes, and so does its hold on any device.
+pub fn turn_ended(id: &str) {
+    asks::ended(id);
+    holder::release(id);
+}
+
+/// Session `id` was removed.
+pub fn gone(id: &str) {
+    turn_ended(id);
+}
+
+/// Whether card `id` is a simulator's.
+pub(crate) fn ours(id: &str) -> bool {
+    id.starts_with("simulator-")
+}

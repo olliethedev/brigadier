@@ -1,0 +1,175 @@
+//! Brigadier Simulator isn't in the package: it downloads on an agent's first `brigadier sim`,
+//! pinned by simulator.json beside this daemon (scripts/package), as computer use's helper is.
+//! One download at a time, to `<data>/simulator/<sha256>/`, which only appears whole; its cdhash is
+//! checked again before each launch, as that folder is the user's to write.
+
+use super::lock;
+use crate::download;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+use std::{fs, process, thread};
+
+pub(super) const NAME: &str = "Brigadier Simulator";
+const APP: &str = "Brigadier Simulator.app";
+const ID: &str = "sh.brigadier.simulator";
+const OFFLINE: &str =
+    "Couldn't download Brigadier Simulator. Check that this Mac is online, then try again.";
+const MISMATCH: &str = "The download of Brigadier Simulator didn't match the one this Brigadier expects, so it wasn't used. Try again.";
+/// How long after a failed download an agent's call may start another.
+const AGAIN: Duration = Duration::from_secs(60);
+/// How long an agent's first call waits on the download.
+const FIRST: Duration = Duration::from_secs(90);
+
+#[derive(Clone)]
+struct Manifest {
+    url: String,
+    sha256: String,
+    cdhash: String,
+    size: u64,
+}
+
+/// This build's pin, from the daemon's real build folder; read each time, as a reinstall of the
+/// same build may pin another zip (install.rs). None in a build without one.
+fn manifest() -> Option<Manifest> {
+    let me = fs::canonicalize(std::env::current_exe().ok()?).ok()?;
+    let m: Value =
+        serde_json::from_slice(&fs::read(me.with_file_name("simulator.json")).ok()?).ok()?;
+    let hex = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_hexdigit());
+    let sha256 = m["sha256"].as_str()?.to_ascii_lowercase();
+    let cdhash = m["cdhash"].as_str()?.to_ascii_lowercase();
+    // One names a folder, the other goes into a code requirement.
+    if !hex(&sha256, 64) || !hex(&cdhash, 40) {
+        return None;
+    }
+    Some(Manifest {
+        url: m["url"].as_str()?.into(),
+        sha256,
+        cdhash,
+        size: m["size"].as_u64().filter(|s| *s > 0)?,
+    })
+}
+
+enum State {
+    Idle,
+    Running(u64, u64),
+    Failed(String, Instant),
+}
+
+static FETCH: Mutex<State> = Mutex::new(State::Idle);
+
+/// The helper's executable, checked against the pin just now; a download under way is waited on up
+/// to FIRST while the caller waits, one that failed is tried again once it failed AGAIN ago.
+pub(super) fn need(data: &Path, here: &dyn Fn() -> bool) -> Result<PathBuf, String> {
+    let Some(m) = manifest() else {
+        return Err(format!("This build of Brigadier has no {NAME}."));
+    };
+    let app = data.join("simulator").join(&m.sha256).join(APP);
+    let until = Instant::now() + FIRST;
+    loop {
+        let mut state = lock(&FETCH);
+        match &*state {
+            State::Running(..) if Instant::now() < until && here() => {}
+            State::Running(done, size) => {
+                return Err(format!(
+                    "{NAME} is still downloading ({}%). Try again in a moment.",
+                    done * 100 / size.max(&1)
+                ));
+            }
+            _ if app.is_dir() => {
+                drop(state);
+                if download::signed(&app, ID, &m.cdhash) {
+                    return Ok(app.join("Contents/MacOS/brigadier-simulator"));
+                }
+                // Changed since: it goes, and the next call downloads it again.
+                let _ = fs::remove_dir_all(app.parent().unwrap_or(&app));
+                return Err(MISMATCH.into());
+            }
+            State::Failed(why, at) if at.elapsed() < AGAIN => return Err(why.clone()),
+            _ => {
+                *state = State::Running(0, m.size);
+                let (data, m) = (data.to_path_buf(), m.clone());
+                thread::spawn(move || {
+                    let done = download(&data, &m);
+                    if let Err(why) = &done {
+                        eprintln!("brigadierd: the simulator's download: {why}");
+                    }
+                    *lock(&FETCH) = match done {
+                        Ok(()) => State::Idle,
+                        Err(why) => State::Failed(why, Instant::now()),
+                    };
+                });
+            }
+        }
+        drop(state);
+        thread::sleep(Duration::from_millis(250));
+    }
+}
+
+/// At the daemon's start: what a cut-off download left and other builds' helpers go.
+pub fn started(data: &Path) {
+    if let Some(m) = manifest() {
+        download::sweep(&data.join("simulator"), &m.sha256);
+    }
+}
+
+fn download(data: &Path, m: &Manifest) -> Result<(), String> {
+    let dir = data.join("simulator");
+    let part = dir.join(format!(".part-{}", process::id()));
+    let stage = dir.join(format!(".stage-{}", process::id()));
+    let done = unpacked(&dir, &part, &stage, m);
+    let _ = fs::remove_file(&part);
+    let _ = fs::remove_dir_all(&stage);
+    if done.is_ok() {
+        download::sweep(&dir, &m.sha256);
+    }
+    done
+}
+
+fn unpacked(dir: &Path, part: &Path, stage: &Path, m: &Manifest) -> Result<(), String> {
+    // shortcut: room for the zip and its app at 3× the zip, unmeasured, as computer use's.
+    let need = m.size * 4;
+    let no_space = format!(
+        "Not enough disk space to download {NAME}: it needs {} MB free.",
+        need.div_ceil(1_000_000)
+    );
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    if brigadier_core::os::free_bytes(dir).is_some_and(|free| free < need) {
+        return Err(no_space);
+    }
+    let z = download::Zip {
+        name: NAME,
+        url: &m.url,
+        size: m.size,
+        sha256: &m.sha256,
+        offline: OFFLINE,
+        mismatch: MISMATCH,
+        no_space: &no_space,
+    };
+    download::zip(&z, part, &|got| {
+        if let State::Running(done, _) = &mut *lock(&FETCH) {
+            *done = got;
+        }
+    })?;
+    let ditto = process::Command::new("/usr/bin/ditto")
+        .args(["-x", "-k"])
+        .arg(part)
+        .arg(stage)
+        .output();
+    match ditto {
+        Ok(o) if o.status.success() => {}
+        Ok(o) if String::from_utf8_lossy(&o.stderr).contains("space") => return Err(no_space),
+        _ => return Err(format!("Couldn't unpack {NAME}. Try again.")),
+    }
+    if !download::signed(&stage.join(APP), ID, &m.cdhash) {
+        return Err(MISMATCH.into());
+    }
+    let dest = dir.join(&m.sha256);
+    // One there without its app is broken: this one takes its place.
+    if !dest.join(APP).is_dir() {
+        let _ = fs::remove_dir_all(&dest).or_else(|_| fs::remove_file(&dest));
+        fs::rename(stage, &dest).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}

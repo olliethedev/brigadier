@@ -1,0 +1,343 @@
+//! Each `brigadier sim` verb. An action says `Done:` only once its asked effect was read back:
+//! the ref's element changed state, the typed text is in the field, or `--expect`'s words appeared;
+//! else `Sent:` with what changed. A refusal before any input is `Not sent:`. Android (S.2) is a
+//! second platform behind `device`; iOS is the only one now.
+
+use super::screen::{self, Screen};
+use super::simctl::{self, Device};
+use super::{act, asks, helper, holder};
+use crate::agent::refuse;
+use serde_json::{Value, json};
+use std::path::Path;
+use std::time::Duration;
+
+/// Flags that take a value.
+const VALUED: [&str; 6] = ["--device", "--expect", "--last", "--app", "--grep", "--ms"];
+/// Verbs that change the device: they hold it, and at Ask they ask once a turn.
+const ACTS: [&str; 13] = [
+    "boot",
+    "shutdown",
+    "install",
+    "launch",
+    "open",
+    "tap",
+    "swipe",
+    "type",
+    "key",
+    "location",
+    "push",
+    "appearance",
+    "button",
+];
+
+pub(super) struct Words<'a> {
+    pub verb: &'a str,
+    pub rest: Vec<&'a str>,
+    flag: Vec<(&'a str, &'a str)>,
+    json: bool,
+}
+
+impl Words<'_> {
+    pub fn get(&self, name: &str) -> Option<&str> {
+        self.flag.iter().find(|(k, _)| *k == name).map(|(_, v)| *v)
+    }
+}
+
+fn words(args: &[String]) -> Result<Words<'_>, String> {
+    let mut w = Words {
+        verb: "",
+        rest: vec![],
+        flag: vec![],
+        json: false,
+    };
+    let mut it = args.iter().map(String::as_str);
+    while let Some(a) = it.next() {
+        match a {
+            "--json" => w.json = true,
+            // After `--`, all is the app's own arguments.
+            "--" => w.rest.extend(&mut it),
+            f if VALUED.contains(&f) => {
+                let v = it.next().ok_or(format!("{f} takes a value."))?;
+                w.flag.push((f, v));
+            }
+            f if f.starts_with("--") && f != "--errors" => {
+                return Err(format!("No flag {f}: brigadier sim --help."));
+            }
+            v if w.verb.is_empty() => w.verb = v,
+            v => w.rest.push(v),
+        }
+    }
+    if args.iter().any(|a| a == "--errors") {
+        w.flag.push(("--errors", ""));
+    }
+    Ok(w)
+}
+
+pub(super) fn run(
+    data: &Path,
+    me: &str,
+    args: &[String],
+    rows: &dyn Fn() -> Vec<Value>,
+    here: &dyn Fn() -> bool,
+) -> Value {
+    let w = match words(args) {
+        Ok(w) => w,
+        Err(e) => return refuse(&e),
+    };
+    let done = verb(data, me, &w, rows, here).map(|text| match helper::unchecked() {
+        Some(note) if ACTS.contains(&w.verb) || w.verb == "snapshot" => format!("{text}\n{note}"),
+        _ => text,
+    });
+    match done {
+        Ok(text) if w.json => json!({"ok": true, "result": crate::agent::cap(&text)}),
+        Ok(text) => json!({"ok": true, "text": crate::agent::cap(&text)}),
+        Err(e) => refuse(&e),
+    }
+}
+
+/// The device a verb is for: `--device`'s name or UDID, else the one `me` holds, else the one
+/// booted device no other session holds.
+fn device(me: &str, w: &Words, all: &[Device]) -> Result<Device, String> {
+    if let Some(d) = w.get("--device") {
+        let found = (all.iter())
+            .find(|x| x.udid.eq_ignore_ascii_case(d))
+            .or_else(|| {
+                let named = all.iter().filter(|x| x.name.eq_ignore_ascii_case(d));
+                named.clone().find(|x| x.booted).or(named.clone().next())
+            });
+        return found
+            .cloned()
+            .ok_or(format!("No simulator {d}: brigadier sim list."));
+    }
+    let mine = all
+        .iter()
+        .find(|x| holder::holder(&x.udid).as_deref() == Some(me));
+    let free: Vec<&Device> = (all.iter())
+        .filter(|x| x.booted && holder::holder(&x.udid).is_none_or(|h| h == me))
+        .collect();
+    match (mine, free.as_slice()) {
+        (Some(d), _) => Ok(d.clone()),
+        (None, [d]) => Ok((*d).clone()),
+        (None, []) if w.verb == "boot" => (all.iter())
+            .find(|x| x.name.starts_with("iPhone") && holder::holder(&x.udid).is_none())
+            .cloned()
+            .ok_or(
+                "No free iPhone simulator: create one in Xcode, or name one with --device.".into(),
+            ),
+        (None, []) => Err("No simulator of yours is booted: brigadier sim boot.".into()),
+        (None, _) => Err(format!(
+            "More than one simulator is booted: name one with --device ({}).",
+            free.iter()
+                .map(|d| format!("\"{}\"", d.name))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+}
+
+fn label(d: &Device) -> String {
+    format!("{} ({}, {})", d.name, d.os, d.udid)
+}
+
+fn verb(
+    data: &Path,
+    me: &str,
+    w: &Words,
+    rows: &dyn Fn() -> Vec<Value>,
+    here: &dyn Fn() -> bool,
+) -> Result<String, String> {
+    let all = simctl::devices()?;
+    if w.verb == "list" {
+        return Ok(list(me, &all, rows));
+    }
+    if !ACTS.contains(&w.verb) && !["snapshot", "screenshot", "logs"].contains(&w.verb) {
+        return Err(format!("No verb `{}`: brigadier sim --help.", w.verb));
+    }
+    let d = device(me, w, &all)?;
+    if ACTS.contains(&w.verb) {
+        if let Err(other) = holder::take(me, &d.udid) {
+            let title = (rows().iter())
+                .find(|r| r["id"] == other.as_str())
+                .and_then(|r| r["title"].as_str().map(String::from))
+                .unwrap_or(other);
+            return Err(format!(
+                "Not sent: the {} simulator is in use by the session \"{title}\". Boot another with brigadier sim boot --device \"<name>\" (brigadier sim list).",
+                d.name
+            ));
+        }
+        asks::ask(data, me, &d.udid, &d.name, here).map_err(|v| refused(&v))?;
+    }
+    if !here() {
+        return Err("Stopped.".into());
+    }
+    if w.verb == "boot" {
+        let at = std::time::Instant::now();
+        simctl::boot(&d.udid)?;
+        return Ok(format!(
+            "Done: {} is booted and settled ({} s). It's yours till your turn ends; brigadier sim install <app> next.",
+            label(&d),
+            at.elapsed().as_secs()
+        ));
+    }
+    if !d.booted {
+        return Err(format!(
+            "Not sent: {} isn't booted: brigadier sim boot --device \"{}\".",
+            d.name, d.name
+        ));
+    }
+    simctl::settle(&d.udid)?;
+    let u = d.udid.as_str();
+    let arg = |i: usize, what: &str| {
+        w.rest
+            .get(i)
+            .copied()
+            .ok_or(format!("Not sent: give {what}: brigadier sim --help."))
+    };
+    match w.verb {
+        "shutdown" => {
+            simctl::shutdown(u)?;
+            holder::put_down(me, u);
+            screen::forget(me, Some(u));
+            Ok(format!("Done: {} is shut down.", d.name))
+        }
+        "install" => {
+            let app = arg(0, "the built .app's path")?;
+            simctl::run(&["install", u, app], 300)?;
+            let bundle = simctl::bundle_of(Path::new(app));
+            let id = bundle.as_deref().unwrap_or("?");
+            // Proven installed when the device has its container.
+            match bundle
+                .as_deref()
+                .map(|b| simctl::run(&["get_app_container", u, b, "app"], 30))
+            {
+                Some(Ok(_)) => Ok(format!(
+                    "Done: installed {id} on {}; brigadier sim launch {id} next.",
+                    d.name
+                )),
+                _ => Ok(format!(
+                    "Sent: simctl installed {app}, but its bundle id couldn't be read back."
+                )),
+            }
+        }
+        "launch" => {
+            let bundle = arg(0, "the app's bundle id")?;
+            let rest: Vec<String> = w.rest[1..].iter().map(|s| s.to_string()).collect();
+            let name = (simctl::app_key(u, bundle, "CFBundleDisplayName"))
+                .or_else(|| simctl::app_key(u, bundle, "CFBundleName"));
+            let pid = simctl::launch(u, bundle, &rest)?;
+            // Its own screen, not the one it came up over.
+            let front =
+                |s: &Screen| !s.items.is_empty() && name.as_ref().is_none_or(|n| &s.app == n);
+            let s = screen::settled(data, here, me, u, Duration::from_secs(10), Some(&front))?;
+            let shown = screen::shown(&d.name, &s);
+            Ok(match front(&s) {
+                true => format!("Done: launched {bundle} (pid {pid}).\n{shown}"),
+                false => format!(
+                    "Sent: launched {bundle} (pid {pid}), but its screen isn't up yet: snapshot again.\n{shown}"
+                ),
+            })
+        }
+        "open" => {
+            let url = arg(0, "a URL")?;
+            let before = screen::read(data, here, me, u).ok();
+            simctl::run(&["openurl", u, url], 30)?;
+            act::after(
+                data,
+                here,
+                me,
+                &d,
+                before,
+                w,
+                &format!("opened {url}"),
+                None,
+            )
+        }
+        "snapshot" => Ok(screen::shown(&d.name, &screen::read(data, here, me, u)?)),
+        "tap" | "swipe" | "type" | "key" | "button" => act::act(data, here, me, &d, w),
+        "screenshot" => {
+            let file = match w.rest.first() {
+                Some(f) => f.to_string(),
+                None => {
+                    let dir = brigadier_core::session_dir(data, me).join("simulator");
+                    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                    let at = brigadier_frames::log::now_ms();
+                    dir.join(format!("screen-{at}.png"))
+                        .to_string_lossy()
+                        .into_owned()
+                }
+            };
+            simctl::run(&["io", u, "screenshot", &file], 30)?;
+            Ok(format!("Saved {file}"))
+        }
+        "logs" => act::logs(u, w),
+        "location" => {
+            let at = arg(0, "lat,lon or clear")?;
+            match at {
+                "clear" => simctl::run(&["location", u, "clear"], 30)?,
+                _ => simctl::run(&["location", u, "set", at], 30)?,
+            };
+            Ok(format!("Done: the location is {at}."))
+        }
+        "push" => {
+            let (bundle, file) = (
+                arg(0, "the app's bundle id")?,
+                arg(1, "a .json payload file")?,
+            );
+            simctl::run(&["push", u, bundle, file], 30)?;
+            Ok(format!("Sent: the push to {bundle}; snapshot to see it."))
+        }
+        "appearance" => {
+            let mode = arg(0, "light or dark")?;
+            simctl::run(&["ui", u, "appearance", mode], 30)?;
+            match simctl::run(&["ui", u, "appearance"], 30)?.trim() == mode {
+                true => Ok(format!("Done: the appearance is {mode}.")),
+                false => Ok(format!(
+                    "Sent: asked for {mode}, and it doesn't read so yet."
+                )),
+            }
+        }
+        v => Err(format!("No verb `{v}`.")),
+    }
+}
+
+/// A card's words as plain text: its waiting words are no failure, a refusal is.
+fn refused(v: &Value) -> String {
+    v["text"]
+        .as_str()
+        .or(v["error"].as_str())
+        .unwrap_or("Not sent.")
+        .into()
+}
+
+fn list(me: &str, all: &[Device], rows: &dyn Fn() -> Vec<Value>) -> String {
+    let rows = rows();
+    let held = |d: &Device| match holder::holder(&d.udid) {
+        Some(h) if h == me => " · yours".to_string(),
+        Some(h) => {
+            let t = rows
+                .iter()
+                .find(|r| r["id"] == h.as_str())
+                .and_then(|r| r["title"].as_str());
+            format!(" · in use by \"{}\"", t.unwrap_or(&h))
+        }
+        None => String::new(),
+    };
+    let lines: Vec<String> = (all.iter())
+        .map(|d| {
+            format!(
+                "{} · {} · {}{} · {}",
+                d.name,
+                d.os,
+                if d.booted { "booted" } else { "shut down" },
+                held(d),
+                d.udid
+            )
+        })
+        .collect();
+    match lines.is_empty() {
+        true => {
+            "No iOS simulators: install an iOS runtime in Xcode › Settings › Components.".into()
+        }
+        false => lines.join("\n"),
+    }
+}

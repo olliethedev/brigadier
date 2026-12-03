@@ -30,6 +30,7 @@ pub const COMMANDS: [&str; 22] = [
     "repo",
     "mockup",
     "computer",
+    "sim",
     "terminal",
     "new",
     "overnight",

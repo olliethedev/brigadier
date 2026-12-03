@@ -1,0 +1,303 @@
+//! The screen as elements with refs, as the browser's snapshot: `e<n>` names one element for as
+//! long as it stays where it was with the same role and name, across reads and actions; a ref whose
+//! element left or moved is refused, never guessed at. An action settles, then says what changed.
+
+use super::{helper, lock};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Mutex;
+use std::thread;
+use std::time::{Duration, Instant};
+
+#[derive(Clone, PartialEq)]
+pub(super) struct El {
+    pub role: String,
+    pub label: String,
+    pub value: String,
+    pub id: String,
+    /// x, y, width, height in points.
+    pub frame: [f64; 4],
+    pub state: Vec<&'static str>,
+}
+
+impl El {
+    fn same(&self, o: &El) -> bool {
+        let near = (0..4).all(|i| (self.frame[i] - o.frame[i]).abs() <= 2.0);
+        (&self.role, &self.label, &self.id) == (&o.role, &o.label, &o.id) && near
+    }
+
+    pub fn centre(&self) -> (f64, f64) {
+        let [x, y, w, h] = self.frame;
+        ((x + w / 2.0).round(), (y + h / 2.0).round())
+    }
+
+    /// `Button "Wi-Fi" = "On" (selected) @201,406`.
+    pub fn line(&self) -> String {
+        let mut s = self.role.clone();
+        if !self.label.is_empty() {
+            s += &format!(" \"{}\"", clip(&self.label));
+        }
+        if !self.value.is_empty() {
+            s += &format!(" = \"{}\"", clip(&self.value));
+        }
+        if !self.state.is_empty() {
+            s += &format!(" ({})", self.state.join(", "));
+        }
+        let (x, y) = self.centre();
+        s + &format!(" @{x},{y}")
+    }
+
+    /// Its words or value hold `text`.
+    pub fn says(&self, text: &str) -> bool {
+        let t = text.to_lowercase();
+        self.label.to_lowercase().contains(&t) || self.value.to_lowercase().contains(&t)
+    }
+}
+
+fn clip(s: &str) -> String {
+    let s: String = s.chars().filter(|c| !c.is_control()).collect();
+    match s.chars().count() > 120 {
+        true => s.chars().take(117).collect::<String>() + "…",
+        false => s,
+    }
+}
+
+pub(super) struct Screen {
+    pub app: String,
+    pub size: (f64, f64),
+    /// In reading order, each with its ref.
+    pub items: Vec<(u32, El)>,
+    pub keyboard: bool,
+    pub cut: bool,
+}
+
+impl Screen {
+    pub fn get(&self, r: u32) -> Option<&El> {
+        self.items.iter().find(|(n, _)| *n == r).map(|(_, e)| e)
+    }
+
+    /// What `me` was last shown of it, for a diff.
+    fn key(&self) -> Vec<String> {
+        self.items.iter().map(|(_, e)| e.line()).collect()
+    }
+}
+
+#[derive(Default)]
+struct Refs {
+    next: u32,
+    live: Vec<(u32, El)>,
+}
+
+/// By session and device, the elements its refs name now.
+static REFS: Mutex<Option<HashMap<(String, String), Refs>>> = Mutex::new(None);
+
+/// `me`'s refs on `udid` go: the device was shut down or the session left it.
+pub(super) fn forget(me: &str, udid: Option<&str>) {
+    if let Some(r) = lock(&REFS).as_mut() {
+        r.retain(|(s, d), _| s != me || udid.is_some_and(|u| u != d));
+    }
+}
+
+/// Roles that do something when tapped, kept even with no words.
+const ACTS: [&str; 9] = [
+    "Button",
+    "TextField",
+    "SecureTextField",
+    "TextArea",
+    "Switch",
+    "Slider",
+    "Link",
+    "Cell",
+    "Tab",
+];
+
+/// The front app's screen, read just now, with `me`'s refs carried over to what stayed.
+pub(super) fn read(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    me: &str,
+    udid: &str,
+) -> Result<Screen, String> {
+    let r = helper::call(
+        data,
+        here,
+        json!({"op": "elements", "udid": udid}),
+        Duration::from_secs(30),
+    )?;
+    let size = (
+        r["screen"][0].as_f64().unwrap_or(0.0),
+        r["screen"][1].as_f64().unwrap_or(0.0),
+    );
+    let text = |e: &Value, k: &str| e[k].as_str().unwrap_or("").to_string();
+    let all = r["elements"].as_array().cloned().unwrap_or_default();
+    let app = all.first().map(|e| text(e, "label")).unwrap_or_default();
+    let mut els: Vec<El> = all
+        .iter()
+        .skip(1)
+        .filter_map(|e| {
+            let f = e["frame"].as_array()?;
+            let frame = [0, 1, 2, 3].map(|i| f.get(i).and_then(Value::as_f64).unwrap_or(0.0));
+            let mut state = vec![];
+            for (k, word) in [("focused", "focused"), ("selected", "selected")] {
+                if e[k] == true {
+                    state.push(word);
+                }
+            }
+            if e["enabled"] == false {
+                state.push("disabled");
+            }
+            let el = El {
+                role: text(e, "role"),
+                label: text(e, "label"),
+                value: text(e, "value"),
+                id: text(e, "id"),
+                frame,
+                state,
+            };
+            // Off the screen, of no size, or a bare container: not the agent's.
+            let [x, y, w, h] = frame;
+            let seen =
+                w >= 1.0 && h >= 1.0 && x < size.0 && y < size.1 && x + w > 0.0 && y + h > 0.0;
+            let worded =
+                !el.label.is_empty() || !el.value.is_empty() || ACTS.contains(&el.role.as_str());
+            (seen && worded).then_some(el)
+        })
+        .collect();
+    // The software keyboard's keys are one line: `type` types.
+    let keys = |e: &El| e.role == "Button" && e.label.chars().count() == 1;
+    let keyboard = els.iter().any(|e| e.role == "Button" && e.label == "shift")
+        && els
+            .iter()
+            .any(|e| e.role == "Button" && e.label == "delete");
+    if keyboard
+        && let Some(top) = els
+            .iter()
+            .filter(|e| keys(e))
+            .map(|e| e.frame[1])
+            .reduce(f64::min)
+    {
+        els.retain(|e| e.frame[1] < top - 1.0);
+    }
+    let mut refs = lock(&REFS);
+    let refs = refs
+        .get_or_insert_default()
+        .entry((me.into(), udid.into()))
+        .or_default();
+    let mut items = vec![];
+    for el in els {
+        let r = match refs
+            .live
+            .iter()
+            .find(|(n, old)| old.same(&el) && !items.iter().any(|(m, _)| m == n))
+        {
+            Some((n, _)) => *n,
+            None => {
+                refs.next += 1;
+                refs.next
+            }
+        };
+        items.push((r, el));
+    }
+    refs.live = items.clone();
+    Ok(Screen {
+        app,
+        size,
+        items,
+        keyboard,
+        cut: r["cut"] == true,
+    })
+}
+
+/// The whole screen as the agent reads it.
+pub(super) fn shown(device: &str, s: &Screen) -> String {
+    let mut out = format!(
+        "{device} · {}\n",
+        if s.app.is_empty() {
+            "no app in front"
+        } else {
+            &s.app
+        }
+    );
+    for (r, e) in &s.items {
+        out += &format!("e{r} {}\n", e.line());
+    }
+    if s.items.is_empty() {
+        out += "(no elements: the app may still be starting; snapshot again)\n";
+    }
+    if s.keyboard {
+        out +=
+            "(the keyboard is up: `brigadier sim type \"<text>\"` types into the focused field)\n";
+    }
+    if s.cut {
+        out += "(cut at 600 elements)\n";
+    }
+    out.trim_end().into()
+}
+
+/// Reads from a moment after an action until two reads in a row agree, or with `want` until it
+/// holds; at most `most` either way.
+pub(super) fn settled(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    me: &str,
+    udid: &str,
+    most: Duration,
+    want: Option<&dyn Fn(&Screen) -> bool>,
+) -> Result<Screen, String> {
+    let until = Instant::now() + most;
+    thread::sleep(Duration::from_millis(250));
+    let mut last = read(data, here, me, udid)?;
+    loop {
+        if !here() || Instant::now() >= until || want.is_some_and(|w| w(&last)) {
+            return Ok(last);
+        }
+        thread::sleep(Duration::from_millis(250));
+        let now = read(data, here, me, udid)?;
+        let still = now.key() == last.key();
+        last = now;
+        if want.is_none() && still {
+            return Ok(last);
+        }
+    }
+}
+
+/// What changed from `a` to `b`, a line each, at most 40.
+pub(super) fn diff(a: &Screen, b: &Screen) -> String {
+    let mut lines = vec![];
+    if a.app != b.app {
+        lines.push(format!(
+            "now in {}",
+            if b.app.is_empty() { "no app" } else { &b.app }
+        ));
+    }
+    for (r, e) in &b.items {
+        match a.get(*r) {
+            None => lines.push(format!("+ e{r} {}", e.line())),
+            Some(was) if was != e => {
+                lines.push(format!("~ e{r} {} (was {})", e.line(), was.line()))
+            }
+            _ => {}
+        }
+    }
+    for (r, e) in &a.items {
+        if b.get(*r).is_none() {
+            lines.push(format!("- e{r} {}", e.line()));
+        }
+    }
+    if a.keyboard != b.keyboard {
+        lines.push(format!(
+            "the keyboard is {}",
+            if b.keyboard { "up" } else { "down" }
+        ));
+    }
+    if lines.is_empty() {
+        return "Nothing on the screen changed.".into();
+    }
+    let more = lines.len().saturating_sub(40);
+    lines.truncate(40);
+    if more > 0 {
+        lines.push(format!("… {more} more: snapshot for the whole screen"));
+    }
+    format!("Changed:\n{}", lines.join("\n"))
+}

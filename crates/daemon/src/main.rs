@@ -182,6 +182,7 @@ fn main() -> io::Result<()> {
     brigadier_core::worktrees::sweep(&data);
     brigadier::rewind::sweep(&data);
     brigadier::computer::started(&data);
+    brigadier::sim::started(&data);
     // Terminals nothing holds any more, from a cleanup cut short [repo D35].
     let _ = brigadier::run(&data, &["terminal".into(), "sweep".into()]);
     let _ = brigadier::run(&data, &["shell".into(), "settle".into()]);
@@ -280,6 +281,7 @@ fn main() -> io::Result<()> {
                         if was.is_some() || !running {
                             let finished = row["finished"].as_u64().unwrap_or(0);
                             brigadier::computer::turn_ended(id, finished);
+                            brigadier::sim::turn_ended(id);
                         }
                         check::turn_ended(&data, id);
                     }
@@ -287,6 +289,7 @@ fn main() -> io::Result<()> {
                 for id in &gone {
                     ends.remove(id);
                     brigadier::browser::gone(id);
+                    brigadier::sim::gone(id);
                 }
                 let lid = Some(lid.shown(&data));
                 publish(&state, &data, rows, gone, lid, Some(index.behind))

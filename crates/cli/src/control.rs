@@ -260,6 +260,9 @@ fn answered(
     if request.starts_with("computer-") {
         return crate::computer::answered(data, id, request, &control);
     }
+    if crate::sim::ours(request) {
+        return crate::sim::answered(data, id, request, &control);
+    }
     let decision = control["decision"].as_str().map(String::from);
     let answers = control["answers"].as_array().cloned();
     let images = beside(data, id, given, Some(request))?;

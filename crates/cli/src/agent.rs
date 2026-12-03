@@ -191,6 +191,7 @@ pub fn run(
         Some("overnight") => return crate::overnight::agent::run(data, me, args),
         Some("browser") if help => return json!({"ok": true, "text": crate::browser::HELP}),
         Some("browser") => return crate::browser::agent(data, me, args, here),
+        Some("sim") => return crate::sim::agent(data, me, args, rows, here),
         // Its snapshot and results; the command itself runs in the caller's shell [D45].
         Some("check") if !help => return crate::check::daemon(me, args, rows, here),
         _ => {}
@@ -220,6 +221,7 @@ pub fn run(
             Some("browser") => crate::browser::HELP,
             Some("overnight") => crate::overnight::agent::HELP,
             Some("computer") => crate::computer::HELP,
+            Some("sim") => crate::sim::HELP,
             Some(c) => match spec(c) {
                 Some((h, ..)) => h,
                 None => return refuse(&format!("No command `{c}`. `brigadier help` lists yours.")),

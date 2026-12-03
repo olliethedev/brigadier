@@ -47,11 +47,18 @@ fn read(path: &Path) -> Value {
 /// The job a lead names to start computer use's worker [D941]: the one whose line covers it; None
 /// when the user has no job to start one on.
 pub(crate) fn computer_job(data: &Path) -> Option<String> {
+    job_for(data, &["computer"])
+}
+
+/// The job whose line names the first of `words` that one names, else a list of the real jobs to
+/// pick from; None when the user has none.
+pub(crate) fn job_for(data: &Path, words: &[&str]) -> Option<String> {
     let t = current(data);
     let all: Vec<&Value> =
         jobs::startable(t["jobs"].as_array().map_or(&[], Vec::as_slice)).collect();
-    let covers = |j: &&&Value| str_of(j, "for").to_lowercase().contains("computer");
-    match all.iter().find(covers) {
+    let line = |j: &Value| str_of(j, "for").to_lowercase();
+    let found = (words.iter()).find_map(|w| all.iter().find(|j| line(j).contains(w)));
+    match found {
         Some(j) => Some(str_of(j, "name").into()),
         // No line names it: the lead picks one of the real jobs, not a placeholder.
         None if !all.is_empty() => Some(format!(

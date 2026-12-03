@@ -116,7 +116,7 @@ fn main() {
         }
         return;
     }
-    let args = typed(args);
+    let args = sim_paths(typed(args));
     let mut out = match agent_call(&data, &args) {
         None => {
             brigadier::ALONE.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -157,6 +157,24 @@ fn print(text: impl Display) {
 /// `eprintln!`, but for its panic where nobody reads what a command says went wrong.
 fn complain(text: impl Display) {
     let _ = writeln!(std::io::stderr(), "{text}");
+}
+
+/// `sim install`, `push` and `screenshot` name files from this shell's folder; the daemon has none.
+fn sim_paths(mut args: Vec<String>) -> Vec<String> {
+    let at = match (
+        args.first().map(String::as_str),
+        args.get(1).map(String::as_str),
+    ) {
+        (Some("sim"), Some("install" | "screenshot")) => 2,
+        (Some("sim"), Some("push")) => 3,
+        _ => return args,
+    };
+    if let (Some(a), Ok(here)) = (args.get_mut(at), std::env::current_dir())
+        && !a.starts_with("--")
+    {
+        *a = here.join(&*a).to_string_lossy().into_owned();
+    }
+    args
 }
 
 /// `computer type` takes its text on stdin, never on the command line, where others could read it [D902].
@@ -243,7 +261,7 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
         Some("signin" | "wait" | "cancel" | "signout")
     );
     // So does computer use's helper connection [D913].
-    // So do computer use's, the browser's and mockup offers' cards: answered elsewhere, they'd go
+    // So do computer use's, the browser's, simulators' and mockup offers' cards: answered elsewhere, they'd go
     // without a decision.
     // Computer use's switch too: Off lands under the daemon's start guard and ends its helper.
     // Voice's download and loaded model too [D151].
@@ -256,7 +274,7 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
                 .is_some_and(|k| k == brigadier::computer::SETTING)
         || args.first().is_some_and(|a| a == "answer")
             && (args.get(2)).is_some_and(|r| {
-                ["computer-", "browser-", "mockup-"]
+                ["computer-", "browser-", "mockup-", "simulator-"]
                     .iter()
                     .any(|p| r.starts_with(p))
             });

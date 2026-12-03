@@ -1,0 +1,212 @@
+// Touch, keys and buttons through Xcode 27's dtuhidd digitizer service, which takes plain XPC
+// dictionaries. Ported from idb (https://github.com/facebook/idb), FBSimulatorControl/HID and
+// FBSimulatorControl/XPC: MIT License, Copyright (c) Meta Platforms, Inc. and affiliates.
+// The legacy Indigo route isn't used: from Xcode 27 the guest drops its keys and buttons.
+import Foundation
+import XPC
+
+final class HID {
+  static let service = "com.apple.coredevice.feature.remote.hid.digitizer"
+  private static var open: [String: HID] = [:]
+  private static let lock = NSLock()
+
+  private let connection: xpc_connection_t
+  private var invalid = false
+
+  /// This device's connection, made and proven live on first use, made again once it's gone.
+  static func connection(_ device: NSObject) throws -> HID {
+    let udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
+    lock.lock()
+    let had = open[udid]
+    lock.unlock()
+    if let had, !had.invalid { return had }
+    let made = try HID(device)
+    lock.lock()
+    open[udid] = made
+    lock.unlock()
+    return made
+  }
+
+  private typealias Lookup = @convention(c) (AnyObject, Selector, NSString, UnsafeMutablePointer<NSError?>?) -> mach_port_t
+  private typealias EndpointFromPort = @convention(c) (mach_port_t, UInt64, UInt64) -> Unmanaged<AnyObject>?
+  private typealias ConnectionFromEndpoint = @convention(c) (xpc_object_t) -> Unmanaged<AnyObject>?
+  private typealias EnableSim2Host = @convention(c) (xpc_connection_t) -> Void
+
+  private init(_ device: NSObject) throws {
+    // The service's port in the simulator's bootstrap namespace, as an endpoint marked
+    // simulator-to-host, without which the service sees the peer and never a payload.
+    let sel = NSSelectorFromString("lookup:error:")
+    guard device.responds(to: sel), let handle = dlopen(nil, RTLD_NOW),
+      let ep = dlsym(handle, "xpc_endpoint_create_mach_port_4sim"),
+      let ce = dlsym(handle, "xpc_connection_create_from_endpoint"),
+      let s2h = dlsym(handle, "xpc_connection_enable_sim2host_4sim")
+    else { throw Failure(words: "This Xcode's simulator has no dtuhidd route for input.") }
+    var error: NSError?
+    let port = unsafeBitCast(device.method(for: sel), to: Lookup.self)(device, sel, HID.service as NSString, &error)
+    guard port != MACH_PORT_NULL else {
+      throw Failure(words: "The simulator's input service wasn't found\(error.map { ": \($0.localizedDescription)" } ?? ".")")
+    }
+    guard let endpoint = unsafeBitCast(ep, to: EndpointFromPort.self)(port, 0, 0)?.takeRetainedValue() as? xpc_object_t,
+      let connection = unsafeBitCast(ce, to: ConnectionFromEndpoint.self)(endpoint)?.takeRetainedValue() as? xpc_connection_t
+    else { throw Failure(words: "Couldn't connect to the simulator's input service.") }
+    unsafeBitCast(s2h, to: EnableSim2Host.self)(connection)
+    self.connection = connection
+    xpc_connection_set_target_queue(connection, DispatchQueue(label: "sim.hid"))
+    xpc_connection_set_event_handler(connection) { [weak self] event in
+      if xpc_get_type(event) == XPC_TYPE_ERROR { self?.invalid = true }
+    }
+    xpc_connection_resume(connection)
+    // dtuhidd starts on demand: a barrier's reply proves it's there before anything is sent.
+    for attempt in 1...3 {
+      if live() { return }
+      if attempt < 3 { Thread.sleep(forTimeInterval: 1) }
+    }
+    xpc_connection_cancel(connection)
+    throw Failure(words: "The simulator's input service didn't answer, so nothing was sent.")
+  }
+
+  private func live() -> Bool {
+    invalid = false
+    let done = DispatchSemaphore(value: 0)
+    var ok = false
+    let barrier = message("IndigoKeyboardButtonEvent", ["usageCode": UInt64(0), "state": UInt64(2)], barrier: true)
+    xpc_connection_send_message_with_reply(connection, barrier, DispatchQueue.global()) { reply in
+      ok = xpc_get_type(reply) == XPC_TYPE_DICTIONARY
+      done.signal()
+    }
+    return done.wait(timeout: .now() + 4) == .success && ok
+  }
+
+  private func message(_ type: String, _ payload: [String: Any], barrier: Bool = false) -> xpc_object_t {
+    let m = xpc_dictionary_create(nil, nil, 0)
+    xpc_dictionary_set_string(m, "messageType", type)
+    xpc_dictionary_set_bool(m, "isBarrier", barrier)
+    xpc_dictionary_set_string(m, "featureIdentifier", HID.service)
+    xpc_dictionary_set_value(m, "payload", HID.dictionary(payload))
+    return m
+  }
+
+  private static func dictionary(_ values: [String: Any]) -> xpc_object_t {
+    let d = xpc_dictionary_create(nil, nil, 0)
+    for (key, value) in values {
+      switch value {
+      case let v as UInt64: xpc_dictionary_set_uint64(d, key, v)
+      case let v as Double: xpc_dictionary_set_double(d, key, v)
+      case let v as [String: Any]: xpc_dictionary_set_value(d, key, dictionary(v))
+      default: break
+      }
+    }
+    return d
+  }
+
+  private func send(_ type: String, _ payload: [String: Any]) throws {
+    guard !invalid else { throw Failure(words: "The simulator's input service went away mid-gesture; it wasn't finished.") }
+    xpc_connection_send_message(connection, message(type, payload))
+  }
+
+  /// Waits until every message is out, then the drain that lets the guest take them.
+  private func flush() {
+    let done = DispatchSemaphore(value: 0)
+    xpc_connection_send_barrier(connection) { done.signal() }
+    _ = done.wait(timeout: .now() + 2)
+    Thread.sleep(forTimeInterval: 0.08)
+  }
+
+  /// One finger along `points` (screen points) over `ms`: a single point is a tap.
+  func touch(_ points: [[Double]], ms: Double, screen: (width: Double, height: Double, scale: Double)) throws {
+    func event(_ p: [Double], _ type: UInt64) throws {
+      let ratio = ["x": p[0] * screen.scale / screen.width, "y": p[1] * screen.scale / screen.height]
+      try send("IndigoDigitizerEvent", ["pointOne": ratio, "eventType": type, "edge": UInt64(0), "target": UInt64(0)])
+    }
+    let path = points.count == 1 ? [points[0], points[0]] : points
+    let gap = max(ms, 16) / 1000 / Double(path.count - 1)
+    try event(path[0], 0)
+    for p in path.dropFirst().dropLast() {
+      Thread.sleep(forTimeInterval: gap)
+      try event(p, 1)
+    }
+    Thread.sleep(forTimeInterval: gap)
+    try event(path[path.count - 1], 2)
+    flush()
+  }
+
+  /// Each stroke's modifiers down, its key down and up, the modifiers up.
+  func keys(_ strokes: [(usage: UInt64, mods: [UInt64])]) throws {
+    func key(_ usage: UInt64, _ state: UInt64) throws {
+      try send("IndigoKeyboardButtonEvent", ["usageCode": usage, "state": state])
+      Thread.sleep(forTimeInterval: 0.008)
+    }
+    for s in strokes {
+      for m in s.mods { try key(m, 1) }
+      try key(s.usage, 1)
+      try key(s.usage, 2)
+      for m in s.mods.reversed() { try key(m, 2) }
+    }
+    flush()
+  }
+
+  func button(_ name: String) throws {
+    // Consumer page usages: Menu is home, Power the side button.
+    let usages: [String: UInt64] = ["home": 0x40, "lock": 0x30, "side": 0x30, "siri": 0xCF, "volumeup": 0xE9, "volumedown": 0xEA]
+    guard let code = usages[name.lowercased()] else {
+      throw Failure(words: "No button `\(name)`: home, lock, siri, volumeup or volumedown.")
+    }
+    try send("IndigoButtonEvent", ["usagePage": UInt64(0x0C), "usageCode": code, "state": UInt64(1)])
+    Thread.sleep(forTimeInterval: 0.05)
+    try send("IndigoButtonEvent", ["usagePage": UInt64(0x0C), "usageCode": code, "state": UInt64(2)])
+    flush()
+  }
+}
+
+/// A key press carries a key's place, not a character: text becomes the presses that type it.
+enum Keyboard {
+  static let shift: UInt64 = 225
+  static let modifiers: [String: UInt64] = ["ctrl": 224, "shift": 225, "alt": 226, "option": 226, "cmd": 227]
+  static let named: [String: UInt64] = [
+    "return": 40, "enter": 40, "escape": 41, "esc": 41, "delete": 42, "backspace": 42, "tab": 43, "space": 44,
+    "right": 79, "left": 80, "down": 81, "up": 82,
+  ]
+  // shortcut: a US layout only; read the runtime's layout data as idb does if users type on others.
+  static let plain = Array("abcdefghijklmnopqrstuvwxyz")
+  static let row: [Character: UInt64] = [
+    "1": 30, "2": 31, "3": 32, "4": 33, "5": 34, "6": 35, "7": 36, "8": 37, "9": 38, "0": 39,
+    "\n": 40, "\t": 43, " ": 44, "-": 45, "=": 46, "[": 47, "]": 48, "\\": 49, ";": 51, "'": 52, "`": 53,
+    ",": 54, ".": 55, "/": 56,
+  ]
+  static let shifted: [Character: Character] = [
+    "!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6", "&": "7", "*": "8", "(": "9", ")": "0",
+    "_": "-", "+": "=", "{": "[", "}": "]", "|": "\\", ":": ";", "\"": "'", "~": "`", "<": ",", ">": ".", "?": "/",
+  ]
+
+  static func stroke(_ c: Character) -> (usage: UInt64, mods: [UInt64])? {
+    if let i = plain.firstIndex(of: c) { return (UInt64(4 + i), []) }
+    if let lower = c.lowercased().first, c.isUppercase, let i = plain.firstIndex(of: lower) { return (UInt64(4 + i), [shift]) }
+    if let u = row[c] { return (u, []) }
+    if let base = shifted[c], let u = row[base] { return (u, [shift]) }
+    return nil
+  }
+
+  /// All of `text`'s presses, or a refusal before any is sent.
+  static func strokes(_ text: String) throws -> [(usage: UInt64, mods: [UInt64])] {
+    try text.map { c in
+      guard let s = stroke(c) else { throw Failure(words: "Can't type \"\(c)\": only US-keyboard characters, so nothing was typed.") }
+      return s
+    }
+  }
+
+  /// A key by name or character, with modifiers: `return`, `cmd+a`, `shift+tab`.
+  static func combo(_ combo: String) throws -> (usage: UInt64, mods: [UInt64]) {
+    var parts = combo.lowercased().split(separator: "+").map(String.init)
+    guard let last = parts.popLast() else { throw Failure(words: "No key given.") }
+    var mods = try parts.map { m in
+      guard let u = modifiers[m] else { throw Failure(words: "No modifier `\(m)`: cmd, ctrl, alt or shift.") }
+      return u
+    }
+    if let u = named[last] { return (u, mods) }
+    guard last.count == 1, let s = stroke(Character(last)) else {
+      throw Failure(words: "No key `\(last)`: a character, return, escape, delete, tab, space or an arrow (up, down, left, right).")
+    }
+    mods += s.mods
+    return (s.usage, mods)
+  }
+}
