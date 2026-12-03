@@ -404,8 +404,8 @@ pub(super) fn row(
             *need = fresh::power("paths", args);
         }
         // Archive, as the sidebar's (`sidebar/actions.ts`): its `--named` workers only narrow which
-        // of its finished workers lose their ignored files.
-        "archive" if n == 3 => {
+        // of its finished workers lose their ignored files; lossless keeps them until delete.
+        "archive" if n == 3 || (n == 4 && a(2)? == "--named=" && a(3)? == "--lossless") => {
             cx.visible(a(1)?)?;
             match a(2)?.strip_prefix("--named=") {
                 Some("") => {}
