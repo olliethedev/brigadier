@@ -19,7 +19,14 @@ fn cwd_of(data: &Path, args: &[String]) -> io::Result<(String, bool)> {
         core::check_id(id)?;
         let spec = core::load(data, id)?;
         let held = core::projects::held(data, &spec);
-        return Ok((spec.cwd, held));
+        // Its worktree not made yet (its start runs) or freed: its project's folder lists the same.
+        let cwd = Path::new(&spec.cwd);
+        let made = cwd.is_dir() || !cwd.ends_with(Path::new(id).join("worktree"));
+        let project = (spec.project.as_deref()).filter(|_| !made).and_then(|p| {
+            let all = core::projects::list(data).ok()?;
+            all.into_iter().find(|r| r.id == p).map(|r| r.folder)
+        });
+        return Ok((project.unwrap_or(spec.cwd), held));
     }
     let project = flag(args, "--project");
     let folder = project
