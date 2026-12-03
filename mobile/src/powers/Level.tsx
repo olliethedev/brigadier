@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { StyleSheet, Text } from "react-native";
 import { FULL_ACCESS_WORDS, LEVEL_MENU, LEVEL_WORDS, type LevelRow, type PermissionLevel as Level } from "../../../app/shared/session/composer";
+import { modelScope } from "../../../app/shared/session/model";
 import type { Frame } from "../../../app/shared/client";
 import { signed } from "../act/act";
 import { Confirm } from "../act/Confirm";
@@ -43,7 +44,7 @@ export function useLevel(id: string, row: LevelRow | undefined, chosen?: Chosen)
   const [asking, setAsking] = useState<{ op: string; level: Level } | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (pending && row?.level_op === pending.op) setPending(null);
-  const levels = chosen?.levels ?? models.levelsOf(row?.levels ?? [], row?.backend, row?.model);
+  const levels = chosen?.levels ?? models.levelsOf(row?.levels ?? [], row?.backend, row?.model, models.of(modelScope(id, row)));
   const held = chosen ? chosen.held : row?.held === true;
   const value = held ? "ask" : (chosen?.level ?? pending?.level ?? row?.level ?? levels[0] ?? "ask");
   const shown = LEVELS.find((each) => each.level === value)!;

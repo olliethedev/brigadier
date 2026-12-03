@@ -16,7 +16,9 @@ use std::{fs, thread};
 
 pub(crate) mod reset;
 mod start;
-pub(crate) use start::{check_as, fell_back, login_ok, picked, starting, tell, told};
+pub(crate) use start::{
+    check_as, fell_back, for_account, login_ok, picked, session_label, starting, tell, told,
+};
 
 pub(crate) static STORE: Mutex<()> = Mutex::new(());
 

@@ -91,6 +91,13 @@ impl Fold {
         }
         let str_of = |k: &str| item[k].as_str().unwrap_or("").to_string();
         let cid = str_of("cid");
+        if self.cids.is_empty()
+            || item["retry_of"]
+                .as_str()
+                .is_some_and(|id| self.first_inputs.contains(id))
+        {
+            self.first_inputs.insert(cid.clone());
+        }
         *self.cids.entry(cid.clone()).or_default() += 1;
         // Steers a Recover gave back went with this input once it was logged, whatever came of
         // the send: only its own confirmation, or a resend of it, settles them now [D66].

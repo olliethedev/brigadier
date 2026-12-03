@@ -3,7 +3,8 @@ import { useRef, useState } from "react";
 import { type PermissionLevel, PermissionPicker } from "../components/composer/pickers";
 import { ErrorLine } from "../components/error-line";
 import { errorText, run } from "../onboarding/api";
-import { levelsOf } from "./model";
+import { levelsOf, listOf } from "./model";
+import { modelScope } from "../../../shared/session/model";
 import { newId } from "./store";
 import type { LevelRow } from "../../../shared/session/composer";
 
@@ -54,7 +55,7 @@ export function SessionLevel({ id, row }: { id: string; row: LevelRow | undefine
 
   return (
     <>
-      <LevelPicker levels={levelsOf(row?.levels ?? [], row?.backend, row?.model)} level={pending?.level ?? row?.level ?? null} held={row?.held === true} onChange={pick} />
+      <LevelPicker levels={levelsOf(row?.levels ?? [], row?.backend, row?.model, listOf(modelScope(id, row)))} level={pending?.level ?? row?.level ?? null} held={row?.held === true} onChange={pick} />
       <ErrorLine error={error ?? row?.level_refused ?? null} className="min-w-0 truncate" />
     </>
   );

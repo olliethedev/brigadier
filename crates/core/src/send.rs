@@ -113,8 +113,11 @@ fn sent(
     let Some(a) = adapters::get(&b) else {
         return json!({"ok": false, "error": format!("unknown backend {b}")});
     };
+    let Some(mut run) = crate::account::first_run(spec, f, &b, retry_of) else {
+        return crate::account::unavailable_login();
+    };
     // Its CLI holds the project's trust answer before the turn, "untrusted" included [D182].
-    if let Err(e) = crate::trust::ensure(&as_run(spec, f, &b, None), a) {
+    if let Err(e) = crate::trust::ensure(&run, a) {
         return json!({"ok": false, "result": "refused", "error": e});
     }
     // Each turn runs with the level its spec says now, re-checked here [D129, D170], and the model
@@ -131,7 +134,9 @@ fn sent(
         commands: msg.commands.clone(),
         ..spec.clone()
     };
-    let mut run = as_run(spec, f, &b, None);
+    run.level.clone_from(&spec.level);
+    run.images.clone_from(&spec.images);
+    run.commands.clone_from(&spec.commands);
     let handoff = picked.is_none() && crate::fork::handoff(spec, f, &b);
     // A summary turn's reply, checked, is noted before the hand-off that carries it; a renewal
     // never waits on it [rev 3 §4].

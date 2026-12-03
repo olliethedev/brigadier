@@ -124,7 +124,7 @@ fn model(id: &str) -> Result<(), Fail> {
 }
 
 /// An account of an agent: an added one's plain id, or "" for the computer's own login.
-fn account(id: &str) -> Result<(), Fail> {
+pub(super) fn account(id: &str) -> Result<(), Fail> {
     if id.is_empty() { Ok(()) } else { plain(id) }
 }
 
@@ -434,6 +434,7 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
                     words(value).is_ok() && !value.chars().any(char::is_whitespace)
                 }
                 "--github-account" => value.is_empty() || plain(value).is_ok(),
+                "--default-agent" => super::start::valid_default_agent(value),
                 _ => false,
             };
             ok.then(write).ok_or(REFUSED)?

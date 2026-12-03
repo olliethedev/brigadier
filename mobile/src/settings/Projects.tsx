@@ -1,13 +1,15 @@
 // Project settings: the phone's few from the desktop's (projects/settings.tsx), in iOS Settings' look: its name and icon,
-// trust, browser profile and GitHub account, and Remove last, apart. Folder, branch prefix, secret files and scripts stay on the computer.
+// trust, default agent, browser profile and GitHub account, and Remove last, apart. Folder, branch prefix, secret files and scripts stay on the computer.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, View } from "react-native";
 import { baseName } from "../../../app/shared/files";
-import { githubWords, PROJECT_ICONS, PROJECT_WORDS } from "../../../app/shared/projects";
+import { AUTOMATIC_AGENT, githubWords, PROJECT_ICONS, projectDefaultValue, PROJECT_WORDS } from "../../../app/shared/projects";
+import { INHERIT_ACCOUNT } from "../../../app/shared/accounts";
 import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
 import { Input } from "../kit";
 import { macNow } from "../link";
+import { useProjectAgents } from "../start/agent";
 import { askRemove } from "../lists/actions";
 import { Folders } from "../lists/Folders";
 import { ProjectBadge } from "../lists/rows";
@@ -59,6 +61,8 @@ export function Project({ id }: { id: string }) {
   const { projects } = useSyncExternalStore(lists.subscribe, lists.get);
   const project = projects.find((each) => each.id === id);
   const { ask, failed, sheet } = useChanges();
+  const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
+  const agentOptions = useProjectAgents(run, ready);
   const [pickIcon, setPickIcon] = useState(false);
   const [profiles, setProfiles] = useState<{ id: string; name: string }[]>([]);
   const [name, setName] = useState<string | null>(null);
@@ -84,6 +88,20 @@ export function Project({ id }: { id: string }) {
   const { sees, line } = githubWords(github ?? null, false);
   const logins = github?.logins ?? [];
   const icon = project.icon ?? "";
+  const defaultAgent = projectDefaultValue(project);
+  const currentDefault = agentOptions.find((each) => each.value === defaultAgent);
+  const defaults = [AUTOMATIC_AGENT,
+    ...(defaultAgent !== INHERIT_ACCOUNT && !currentDefault ? [{ value: defaultAgent, label: "Agent unavailable" }] : []),
+    ...agentOptions.filter((each) => !each.disabled || each === currentDefault),
+  ];
+  const saveDefault = (value: string) => {
+    const pk = macNow();
+    const selection = agentOptions.find((each) => each.value === value && !each.disabled);
+    if (!selection && value !== INHERIT_ACCOUNT) return;
+    ask("default_agent", change(`${project.name}: Default agent`, selection?.label ?? AUTOMATIC_AGENT.label,
+      ["projects", "set", id, "--default-agent", selection?.value ?? "null"]), (reply) =>
+      showProject(pk, id, { default_agent: reply.project.default_agent, default_account: reply.project.default_account }));
+  };
   return (
     <Page title={project.name}>
       <Section aside="What the sidebar calls it, and its icon there.">
@@ -98,6 +116,9 @@ export function Project({ id }: { id: string }) {
       <Section title="Sessions">
         <Row label={W.trust.label} line={W.trust.line} error={failed.trusted}>
           <Toggle label={W.trust.label} on={project.trusted === true} onChange={(on) => set("trusted", W.trust.label, "--trusted", String(on), on ? "On" : "Off")} />
+        </Row>
+        <Row label="Default agent" line="For new chats in this project" error={failed.default_agent}>
+          <Choice label="Default agent" value={defaultAgent} options={defaults} disabled={!ready || agentOptions.length === 0} onChange={saveDefault} />
         </Row>
         <Row label={W.browserProfile.label} line={W.browserProfile.line} error={failed.browser_profile}>
           <Choice label={W.browserProfile.label} value={profiles.some((p) => p.id === project.browser_profile) ? project.browser_profile! : ""} options={[{ value: "", label: "Default" }, ...profiles.map((p) => ({ value: p.id, label: p.name }))]} onChange={(v) => set("browser_profile", W.browserProfile.label, "--browser-profile", v, profiles.find((p) => p.id === v)?.name ?? "Default")} />

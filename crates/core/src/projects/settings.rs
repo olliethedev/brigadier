@@ -24,6 +24,8 @@ pub struct Change {
     pub include: Option<Vec<String>>,
     /// `Some(None)`: found again.
     pub github_account: Option<Option<String>>,
+    /// Some(None) clears the project's default.
+    pub default_agent: Option<Option<(String, Option<String>)>>,
     /// `Some(None)`: the default one.
     pub browser_profile: Option<Option<String>>,
     pub pinned: Option<Option<u64>>,
@@ -87,6 +89,8 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
             p.folder = folder.display().to_string();
             p.kind = crate::folder::kind(&folder);
             p.github_account = None;
+            p.default_agent = None;
+            p.default_account = None;
         }
         let p = find(list, id)?;
         if let Some(prefix) = new.branch_prefix {
@@ -112,6 +116,10 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
         }
         if let Some(account) = new.github_account {
             p.github_account = account;
+        }
+        if let Some(default) = new.default_agent {
+            let (agent, account) = default.map_or((None, None), |(a, id)| (Some(a), id));
+            (p.default_agent, p.default_account) = (agent, account);
         }
         if let Some(profile) = new.browser_profile {
             p.browser_profile = profile.or_else(|| default_profile(data));

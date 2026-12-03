@@ -7,6 +7,18 @@ use std::io;
 use std::path::Path;
 
 pub fn set(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
+    let default_agent = flag(args, "--default-agent")
+        .map(serde_json::from_str::<Option<(String, Option<String>)>>)
+        .transpose()?;
+    if let Some(Some((provider, account))) = &default_agent {
+        let a = core::adapters::get(provider)
+            .ok_or_else(|| io::Error::other("Choose a supported agent."))?;
+        if let Some(account) = account {
+            crate::accounts::for_account(data, a, account, &core::adapters::home_path(""))?;
+        } else if a.accounts().is_some() {
+            return Err(io::Error::other("Choose an account for this agent."));
+        }
+    }
     let trusted = flag(args, "--trusted")
         .map(|value| match value {
             "true" => Ok(Some(true)),
@@ -38,6 +50,7 @@ pub fn set(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
         // Empty: the first account that can see it, found again [D631].
         github_account: flag(args, "--github-account")
             .map(|v| Some(v.to_string()).filter(|v| !v.is_empty())),
+        default_agent,
         // Empty: the default one, saved [D769].
         browser_profile: browser.map(|id| Some(id.to_string()).filter(|id| !id.is_empty())),
         pinned: None,
