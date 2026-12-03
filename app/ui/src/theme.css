@@ -2430,9 +2430,13 @@
 /* An unfolded project's sessions: five rows tall at most, the rest scrolling inside it under its ScrollFades; a row
    focused or opened past an end scrolls in clear of them [D282]. */
 @utility project-chats {
-  max-height: calc(var(--spacing-nav-row) * 5 + 4px);
+  max-height: calc(var(--spacing-nav-row) * var(--chats-rows, 5) + 4px);
   overflow-y: auto;
   scroll-padding-block: var(--spacing-fade-bottom);
+}
+/* Chats, the sessions in no project: the same, ten rows tall (owner, 2026-12-03). */
+@utility chats-rows-10 {
+  --chats-rows: 10;
 }
 /* The old sidebar's fade lengths, only while there is more to scroll that way. */
 @utility edge-fade-sidebar {

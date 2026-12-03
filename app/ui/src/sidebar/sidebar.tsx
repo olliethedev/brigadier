@@ -5,6 +5,7 @@ import { EmptyState } from "../components/empty-state";
 import { TooltipIconButton } from "../components/icon-button";
 import { NavHeader, NavList, NavRow, NavSection } from "../components/nav";
 import { RowAction } from "../components/row-action";
+import { ScrollFade } from "../components/scroll-fade";
 import { SidebarPanel } from "../components/sidebar";
 import { Skeleton } from "../components/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
@@ -357,10 +358,17 @@ export function AppSidebar({
                       </Tooltip>
                     }
                   >
-                    <NavList>
-                      {homeless.map((each) => row(each))}
-                      {homeless.length === 0 && <EmptyState as="li" title={SIDEBAR_WORDS.noChatsYet} />}
-                    </NavList>
+                    {/* Ten rows at most; more scroll inside, faded at an end while there is more that way, as a project's five. */}
+                    <div className="scroll-fade-scope relative">
+                      <div className="project-chats chats-rows-10 scroll-fade-source hide-scrollbar">
+                        <NavList>
+                          {homeless.map((each) => row(each))}
+                          {homeless.length === 0 && <EmptyState as="li" title={SIDEBAR_WORDS.noChatsYet} />}
+                        </NavList>
+                      </div>
+                      <ScrollFade side="top" surface="sidebar" whileMore />
+                      <ScrollFade surface="sidebar" whileMore />
+                    </div>
                   </NavSection>
                 )}
               </>
