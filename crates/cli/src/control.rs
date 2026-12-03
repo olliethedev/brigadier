@@ -254,14 +254,11 @@ fn answered(
     mut control: Value,
     given: &Answers,
 ) -> io::Result<Value> {
-    if request.starts_with("browser-") {
-        return crate::browser::answered(data, id, request, &control);
-    }
-    if request.starts_with("computer-") {
-        return crate::computer::answered(data, id, request, &control);
-    }
-    if crate::sim::ours(request) {
-        return crate::sim::answered(data, id, request, &control);
+    match request.split('-').next() {
+        Some("browser") => return crate::browser::answered(data, id, request, &control),
+        Some("computer") => return crate::computer::answered(data, id, request, &control),
+        Some("simulator") => return crate::sim::answered(data, id, request, &control),
+        _ => {}
     }
     let decision = control["decision"].as_str().map(String::from);
     let answers = control["answers"].as_array().cloned();

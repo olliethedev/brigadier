@@ -64,8 +64,3 @@ pub fn turn_ended(id: &str) {
 pub fn gone(id: &str) {
     turn_ended(id);
 }
-
-/// Whether card `id` is a simulator's.
-pub(crate) fn ours(id: &str) -> bool {
-    id.starts_with("simulator-")
-}

@@ -99,6 +99,7 @@ impl Screen {
 #[derive(Default)]
 struct Refs {
     next: u32,
+    app: String,
     live: Vec<(u32, El)>,
 }
 
@@ -198,6 +199,11 @@ pub(super) fn read(
         .get_or_insert_default()
         .entry((me.into(), udid.into()))
         .or_default();
+    // Another app in front: none of the last one's refs name anything in it.
+    if refs.app != app {
+        refs.live.clear();
+        refs.app = app.clone();
+    }
     let mut items: Vec<(u32, El)> = vec![];
     for el in &els {
         let taken = |n: &u32| items.iter().any(|(m, _)| m == n);

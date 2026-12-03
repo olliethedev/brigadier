@@ -5,7 +5,7 @@
 
 use super::screen::{self, Screen};
 use super::simctl::{self, Device};
-use super::{act, asks, helper, holder};
+use super::{act, asks, helper, holder, lock};
 use crate::agent::refuse;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -154,6 +154,8 @@ fn verb(
         return Err(format!("No verb `{}`: brigadier sim --help.", w.verb));
     }
     let d = device(me, w, &all)?;
+    let busy = holder::one_at_a_time(&d.udid);
+    let _one = ACTS.contains(&w.verb).then(|| lock(&busy));
     if ACTS.contains(&w.verb) {
         if let Err(other) = holder::take(me, &d.udid) {
             let title = (rows().iter())

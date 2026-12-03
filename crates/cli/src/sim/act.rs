@@ -132,6 +132,9 @@ pub(super) fn after(
 ) -> Result<String, String> {
     let expect = w.get("--expect");
     let want = |s: &Screen| expect.is_some_and(|t| s.items.iter().any(|(_, e)| e.says(t)));
+    // Words already on the screen before the action prove nothing about it.
+    let had = before.as_ref().is_some_and(want);
+    let expect = expect.filter(|_| !had);
     let most = Duration::from_secs(if expect.is_some() { 8 } else { 3 });
     let now = screen::settled(
         data,
@@ -159,6 +162,12 @@ pub(super) fn after(
             ));
         }
         None if own => Some("it changed state".into()),
+        None if had => {
+            return Ok(format!(
+                "Sent: {what}, but \"{}\" was on the screen before it too, so that proves nothing. {changed}",
+                w.get("--expect").unwrap_or_default()
+            ));
+        }
         None => None,
     };
     Ok(match proof {
@@ -194,11 +203,15 @@ fn typed(
         }
     };
     let secure = |e: &screen::El| e.role == "SecureTextField";
-    let had = field(before).map_or(0, |e| e.value.chars().count());
+    let was = field(before).map(|e| e.value).unwrap_or_default();
+    let had = was.chars().count();
     let holds = |s: &Screen| {
-        field(s).is_some_and(|e| match secure(&e) {
-            true => e.value.chars().count() >= had + text.chars().count(),
-            false => e.value.contains(text),
+        field(s).is_some_and(|e| {
+            e.value != was
+                && match secure(&e) {
+                    true => e.value.chars().count() >= had + text.chars().count(),
+                    false => e.value.contains(text),
+                }
         })
     };
     let now = screen::settled(

@@ -6,10 +6,8 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Read;
 use std::path::Path;
-#[cfg(not(windows))]
 use std::process::Command;
 use std::process::Stdio;
-#[cfg(not(windows))]
 use std::sync::LazyLock;
 use std::thread;
 use std::time::Duration;
@@ -93,7 +91,6 @@ pub(crate) fn zip(z: &Zip, part: &Path, progress: &dyn Fn(u64)) -> Result<(), St
 }
 
 /// The daemon's own Team ID when it's Developer ID signed; ad hoc and dev builds have none.
-#[cfg(not(windows))]
 static TEAM: LazyLock<Option<String>> = LazyLock::new(|| {
     let me = std::env::current_exe().ok()?;
     let out = Command::new("/usr/bin/codesign")
@@ -110,7 +107,6 @@ static TEAM: LazyLock<Option<String>> = LazyLock::new(|| {
 
 /// The app is whole, its bundle `id`, the very code the build pinned by its cdhash, and signed as
 /// this daemon is: the same Developer ID team when it has one.
-#[cfg(not(windows))]
 pub(crate) fn signed(app: &Path, id: &str, cdhash: &str) -> bool {
     let mut req = format!("identifier \"{id}\" and cdhash H\"{cdhash}\"");
     if let Some(team) = TEAM.as_ref() {

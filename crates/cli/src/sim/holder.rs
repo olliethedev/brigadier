@@ -4,7 +4,19 @@
 
 use super::lock;
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+
+/// By device, held through one action's read, send and read back, so parallel calls can't send
+/// one's points into the screen another just changed.
+static BUSY: Mutex<Option<HashMap<String, Arc<Mutex<()>>>>> = Mutex::new(None);
+
+pub(super) fn one_at_a_time(udid: &str) -> Arc<Mutex<()>> {
+    lock(&BUSY)
+        .get_or_insert_default()
+        .entry(udid.into())
+        .or_default()
+        .clone()
+}
 
 /// Device UDID to the session that holds it.
 static HELD: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
