@@ -46,7 +46,7 @@ const HELP: &str = "brigadier: your tools for your own session and workers, the 
   brigadier mockup \"<what>\" --title \"<name>\" [--count N]   before a big UI change, never a small fix: offer the user a mockup first
   brigadier overnight …       the user's Overnight, only once they turned it on: ready, decided, proven, left, report
   brigadier repo <name>       in a chat on a folder of repos: your own copy of a repo, before your first edit there
-  brigadier help [command]    this, or one command's help
+  brigadier help [command]    this, or one command's help; `help commits` for the commit style
 
 Every command takes --help, and --json for JSON. Output is capped; each says how to read less.
 Do small work yourself, code changes of a few files with their checks too; start no worker for it. A worker (`start`) is for independent parallel parts, long jobs (a build, a live run, research, an audit), work needing its own worktree or another agent, and computer use, web pages aside (`brigadier browser`). Your own subagents are for read-only look-ups. If the user says who does a job, that wins.";
@@ -194,8 +194,7 @@ fn parse(args: &[String]) -> Result<Call<'_>, Value> {
     Ok(call)
 }
 
-/// Runs one agent call for session `me`. `rows` gives the daemon's session rows now; `here` is
-/// false once the caller has gone, which ends a wait.
+/// Runs one agent call for `me`. `rows`: the session rows now; `here`: false once the caller left.
 pub fn run(
     data: &Path,
     me: &str,
@@ -216,7 +215,9 @@ pub fn run(
         Err(e) => return e,
     };
     if call.has("--help") || call.cmd == "help" {
-        let text = match call.id {
+        let commits = core::writer::style(core::agent::COMMITS);
+        let text: &str = match call.id {
+            Some("commits" | "commit") => &commits,
             Some("reviews") => include_str!("agent/reviews.txt"),
             Some("browser") => crate::browser::HELP,
             Some("overnight") => crate::overnight::agent::HELP,
