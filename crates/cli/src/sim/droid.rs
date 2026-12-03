@@ -46,7 +46,7 @@ pub(super) fn verb(
             let pid = if pid.is_empty() { "not read yet".into() } else { pid };
             let front = |sc: &Screen| !sc.items.is_empty() && sc.app == p;
             let sc = screen::settled(data, here, me, d, Duration::from_secs(10), Some(&front))?;
-            let shown = screen::shown(&d.name, &sc);
+            let shown = if w.batch { String::new() } else { screen::shown(&d.name, &sc) };
             Ok(match front(&sc) {
                 true => format!("Done: launched {p} (pid {pid}).\n{shown}"),
                 false => format!(

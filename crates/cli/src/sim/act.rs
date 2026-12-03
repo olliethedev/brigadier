@@ -185,6 +185,8 @@ pub(super) fn after(
         .map_or("(the screen before it wasn't read)".into(), |b| {
             screen::diff(b, &now)
         });
+    let unchanged = changed.starts_with("Nothing");
+    let changed = if w.batch { "" } else { &changed };
     // The tapped element itself changed state: a switch, a selection, a focused field.
     let own = aim
         .and_then(|n| Some((before.as_ref()?.get(n)?, now.get(n)?)))
@@ -208,7 +210,7 @@ pub(super) fn after(
     };
     Ok(match proof {
         Some(p) => format!("Done: {what}; {p}. {changed}"),
-        None if changed.starts_with("Nothing") => format!(
+        None if unchanged => format!(
             "Sent: {what}, and nothing on the screen changed, so it may not have landed. Snapshot, or add --expect \"<words>\" to check for a screen."
         ),
         None => format!("Sent: {what} (add --expect \"<words>\" to prove a screen). {changed}"),
@@ -251,7 +253,11 @@ fn typed(
         })
     };
     let now = screen::settled(data, here, me, d, Duration::from_secs(3), Some(&holds))?;
-    let changed = screen::diff(before, &now);
+    let changed = if w.batch {
+        String::new()
+    } else {
+        screen::diff(before, &now)
+    };
     let shown = if field(&now).as_ref().is_some_and(secure) {
         "the text".to_string()
     } else {

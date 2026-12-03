@@ -11,10 +11,15 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
 
+#[path = "run.rs"]
+mod batch;
+
 /// Flags that take a value.
-const VALUED: [&str; 6] = ["--device", "--expect", "--last", "--app", "--grep", "--ms"];
+const VALUED: [&str; 7] = [
+    "--device", "--expect", "--last", "--app", "--grep", "--ms", "--for",
+];
 /// Verbs that change the device: they hold it, and at Ask they ask once a turn.
-const ACTS: [&str; 13] = [
+const ACTS: [&str; 14] = [
     "boot",
     "shutdown",
     "install",
@@ -28,6 +33,7 @@ const ACTS: [&str; 13] = [
     "push",
     "appearance",
     "button",
+    "run",
 ];
 
 pub(super) struct Words<'a> {
@@ -35,6 +41,7 @@ pub(super) struct Words<'a> {
     pub rest: Vec<&'a str>,
     flag: Vec<(&'a str, &'a str)>,
     json: bool,
+    pub batch: bool,
 }
 
 impl Words<'_> {
@@ -49,6 +56,7 @@ fn words(args: &[String]) -> Result<Words<'_>, String> {
         rest: vec![],
         flag: vec![],
         json: false,
+        batch: false,
     };
     let mut it = args.iter().map(String::as_str);
     while let Some(a) = it.next() {
@@ -162,6 +170,9 @@ fn verb(
     rows: &dyn Fn() -> Vec<Value>,
     here: &dyn Fn() -> bool,
 ) -> Result<String, String> {
+    let steps = (w.verb == "run")
+        .then(|| batch::parse(&w.rest))
+        .transpose()?;
     let all = devices()?;
     if w.verb == "list" {
         return Ok(list(me, &all, rows));
@@ -212,8 +223,26 @@ fn verb(
             d.name, d.name
         ));
     }
+    match steps {
+        Some(steps) => batch::run(data, here, me, &d, &steps),
+        None => on_device(data, here, me, &d, w),
+    }
+}
+
+/// The device is held and approved for the whole call, including every step of a run.
+fn on_device(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    me: &str,
+    d: &Device,
+    w: &Words,
+) -> Result<String, String> {
+    super::live::wait_for_owner(&d.udid)?;
+    if !here() {
+        return Err("Not sent: stopped.".into());
+    }
     if d.android() {
-        return droid::verb(data, here, me, &d, w);
+        return droid::verb(data, here, me, d, w);
     }
     simctl::settle(&d.udid)?;
     let u = d.udid.as_str();
@@ -264,7 +293,11 @@ fn verb(
             let front =
                 |s: &Screen| !s.items.is_empty() && name.as_ref().is_none_or(|n| &s.app == n);
             let s = screen::settled(data, here, me, &d, Duration::from_secs(10), Some(&front))?;
-            let shown = screen::shown(&d.name, &s);
+            let shown = if w.batch {
+                String::new()
+            } else {
+                screen::shown(&d.name, &s)
+            };
             Ok(match front(&s) {
                 true => format!("Done: launched {bundle} (pid {pid}).\n{shown}"),
                 false => format!(
