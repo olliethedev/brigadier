@@ -1,10 +1,10 @@
 //! The verbs that touch the screen, and the log: each settles, then says `Done:` only once its
 //! asked effect was read back, else `Sent:` with what changed.
 
-use super::helper;
 use super::screen::{self, Screen};
 use super::simctl::{self, Device};
 use super::verbs::Words;
+use super::{android, helper};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
@@ -21,7 +21,7 @@ pub(super) fn act(
     w: &Words,
 ) -> Result<String, String> {
     let u = d.udid.as_str();
-    let before = screen::read(data, here, me, u)?;
+    let before = screen::read(data, here, me, d)?;
     let target = |s: &str| -> Result<Aim, String> {
         let Some(n) = s.strip_prefix('e').and_then(|n| n.parse::<u32>().ok()) else {
             return Ok(None);
@@ -37,7 +37,7 @@ pub(super) fn act(
         let (x, y) = s.split_once(',')?;
         Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
     };
-    let call = |req: Value| helper::call(data, here, req, Duration::from_secs(15)).map(drop);
+    let call = |req: Value| send(data, here, d, req, Duration::from_secs(15));
     let tap = |(x, y): (f64, f64)| call(json!({"op": "touch", "udid": u, "points": [[x, y]]}));
     let arg = w
         .rest
@@ -101,7 +101,13 @@ pub(super) fn act(
             };
             // Up to four key events of 8 ms each per character, a shifted one.
             let most = Duration::from_millis(15_000 + 50 * text.chars().count() as u64);
-            helper::call(data, here, json!({"op": "keys", "udid": u, "text": text}), most)?;
+            send(
+                data,
+                here,
+                d,
+                json!({"op": "keys", "udid": u, "text": text}),
+                most,
+            )?;
             return typed(data, here, me, d, &before, aim, text, w);
         }
         "key" if arg == "home" => {
@@ -118,6 +124,34 @@ pub(super) fn act(
         }
     };
     after(data, here, me, d, Some(before), w, &what, aim)
+}
+
+/// One input to the device: the helper's on iOS, adb's on Android.
+fn send(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    d: &Device,
+    req: Value,
+    wait: Duration,
+) -> Result<(), String> {
+    match &d.serial {
+        Some(s) if d.android() => android::input(s, &req),
+        _ => helper::call(data, here, req, wait).map(drop),
+    }
+}
+
+/// Where `screenshot` saves: the path given, else the session's own folder.
+pub(super) fn screenshot_file(data: &Path, me: &str, w: &Words) -> Result<String, String> {
+    if let Some(f) = w.rest.first() {
+        return Ok(f.to_string());
+    }
+    let dir = brigadier_core::session_dir(data, me).join("simulator");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let at = brigadier_frames::log::now_ms();
+    Ok(dir
+        .join(format!("screen-{at}.png"))
+        .to_string_lossy()
+        .into_owned())
 }
 
 /// Settles, then `Done:` if the asked effect is read back, else `Sent:`, with what changed.
@@ -142,7 +176,7 @@ pub(super) fn after(
         data,
         here,
         me,
-        &d.udid,
+        d,
         most,
         expect.map(|_| &want as &dyn Fn(&Screen) -> bool),
     )?;
@@ -216,14 +250,7 @@ fn typed(
                 }
         })
     };
-    let now = screen::settled(
-        data,
-        here,
-        me,
-        &d.udid,
-        Duration::from_secs(3),
-        Some(&holds),
-    )?;
+    let now = screen::settled(data, here, me, d, Duration::from_secs(3), Some(&holds))?;
     let changed = screen::diff(before, &now);
     let shown = if field(&now).as_ref().is_some_and(secure) {
         "the text".to_string()

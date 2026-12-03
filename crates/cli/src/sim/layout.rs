@@ -1,0 +1,210 @@
+//! An Android screen's elements, in the helper's own shape (screen.rs reads both alike), frames in
+//! pixels as `adb shell input` takes them: from Google's `android layout --flat`, else (no CLI, or
+//! it failed) `uiautomator dump`. Only one of the two can hold the device's UiAutomation at a time,
+//! so the CLI, once there, is always asked first.
+
+use super::{android, setup};
+use serde_json::{Value, json};
+use std::path::Path;
+
+#[derive(Default)]
+struct Node {
+    class: String,
+    text: String,
+    desc: String,
+    hint: String,
+    id: String,
+    /// x1, y1, x2, y2.
+    bounds: [f64; 4],
+    clickable: bool,
+    checkable: bool,
+    checked: bool,
+    focused: bool,
+    selected: bool,
+    enabled: bool,
+    password: bool,
+}
+
+/// `{"screen": [w, h], "elements": [{the app}, …], "keyboard": bool}` for the front window.
+pub(super) fn read(data: &Path, serial: &str) -> Result<Value, String> {
+    let laid = android::sdk()
+        .and_then(|sdk| setup::android_cli(data, &sdk))
+        .map(|mut c| {
+            c.args(["layout", "--flat", &format!("--device={serial}")]);
+            let o = brigadier_core::adapters::setup::run(&mut c, 30)?;
+            let out = String::from_utf8_lossy(&o.stdout).into_owned();
+            match out.find('[') {
+                Some(i) if o.status.success() => windows(&out[i..]),
+                _ => Err(format!("android layout: {}", String::from_utf8_lossy(&o.stderr).trim())),
+            }
+        });
+    let (size, nodes, keyboard) = match laid {
+        Some(Ok(read)) => read,
+        _ => dump(serial)?,
+    };
+    // Whose window is in front: `mCurrentFocus=Window{… u0 com.example/.Main}`.
+    let focus = android::adb(&["-s", serial, "shell", "dumpsys window | grep -m1 mCurrentFocus"], 15).unwrap_or_default();
+    let app = (focus.split_whitespace())
+        .find_map(|w| w.split_once('/').map(|(p, _)| p.trim_start_matches('{').to_string()))
+        .filter(|p| p.contains('.'))
+        .unwrap_or_default();
+    let mut elements = vec![json!({"label": app})];
+    elements.extend(nodes.iter().map(element));
+    Ok(json!({"screen": size, "elements": elements, "keyboard": keyboard}))
+}
+
+/// The active window of `android layout --flat`'s list, its size, and whether a keyboard is up.
+fn windows(text: &str) -> Result<([f64; 2], Vec<Node>, bool), String> {
+    let all: Vec<Value> =
+        serde_json::from_str(text).map_err(|e| format!("android layout didn't read: {e}"))?;
+    let keyboard = all.iter().any(|w| w["type"] == "INPUT_METHOD");
+    let apps: Vec<&Value> = all.iter().filter(|w| w["type"] == "APPLICATION").collect();
+    let w = (apps.iter().find(|w| w["active"] == true))
+        .or(apps.last())
+        .ok_or("No app window is on the screen.")?;
+    // The screen's size, not a dialog's.
+    let b = (all.iter().map(|w| bounds(w["bounds"].as_str().unwrap_or(""))))
+        .fold([0.0f64; 4], |m, b| [0.0, 0.0, m[2].max(b[2]), m[3].max(b[3])]);
+    let s = |n: &Value, k: &str| n[k].as_str().unwrap_or("").to_string();
+    let has = |n: &Value, k: &str, v: &str| n[k].as_array().is_some_and(|a| a.iter().any(|x| x == v));
+    let nodes = (w["content"].as_array().into_iter().flatten())
+        .map(|n| Node {
+            class: s(n, "class"),
+            text: s(n, "text"),
+            desc: s(n, "content-desc"),
+            hint: s(n, "hint"),
+            id: s(n, "resource-id"),
+            bounds: bounds(&s(n, "bounds")),
+            clickable: has(n, "interactions", "CLICKABLE"),
+            checkable: has(n, "interactions", "CHECKABLE") || has(n, "state", "CHECKED"),
+            checked: has(n, "state", "CHECKED"),
+            focused: has(n, "state", "FOCUSED"),
+            selected: has(n, "state", "SELECTED"),
+            enabled: !has(n, "state", "DISABLED"),
+            password: has(n, "state", "PASSWORD"),
+        })
+        .collect();
+    Ok(([b[2], b[3]], nodes, keyboard))
+}
+
+/// `uiautomator dump`'s front window, its size, and whether the keyboard is up.
+fn dump(serial: &str) -> Result<([f64; 2], Vec<Node>, bool), String> {
+    let dump = "uiautomator dump /dev/tty; dumpsys input_method | grep -c mInputShown=true";
+    let mut out = android::adb(&["-s", serial, "exec-out", dump], 30)?;
+    // Mid-animation it can't find an idle moment; once more after one.
+    if !out.contains("<hierarchy") {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        out = android::adb(&["-s", serial, "exec-out", dump], 30)?;
+    }
+    let Some(start) = out.find("<hierarchy") else {
+        let why = out.lines().find(|l| !l.trim().is_empty()).unwrap_or("nothing");
+        return Err(format!("The screen couldn't be read: uiautomator said {}", why.trim()));
+    };
+    let keyboard = (out.rsplit("</hierarchy>").next())
+        .and_then(|t| t.trim().lines().last())
+        .is_some_and(|n| n.trim() != "0");
+    let nodes: Vec<Node> = out[start..]
+        .split("<node ")
+        .skip(1)
+        .map(|n| {
+            let a = attrs(n);
+            let get = |k: &str| a.iter().find(|(x, _)| x == k).map(|(_, v)| v.clone()).unwrap_or_default();
+            let on = |k: &str| get(k) == "true";
+            Node {
+                class: get("class"),
+                text: get("text"),
+                desc: get("content-desc"),
+                hint: get("hint"),
+                id: get("resource-id"),
+                bounds: bounds(&get("bounds")),
+                clickable: on("clickable"),
+                checkable: on("checkable"),
+                checked: on("checked"),
+                focused: on("focused"),
+                selected: on("selected"),
+                enabled: on("enabled"),
+                password: on("password"),
+            }
+        })
+        .collect();
+    let b = nodes.first().map_or([0.0; 4], |n| n.bounds);
+    Ok(([b[2], b[3]], nodes, keyboard))
+}
+
+/// A node in the helper's element shape, its role in iOS's words.
+fn element(n: &Node) -> Value {
+    let kind = n.class.rsplit('.').next().unwrap_or("");
+    let field = kind.contains("EditText") || kind.contains("TextField");
+    let role = match () {
+        _ if field && n.password => "SecureTextField",
+        _ if field => "TextField",
+        _ if kind.contains("Switch") => "Switch",
+        _ if kind.contains("CheckBox") || n.checkable => "CheckBox",
+        _ if kind.contains("RadioButton") => "RadioButton",
+        _ if kind.contains("SeekBar") || kind.contains("Slider") => "Slider",
+        _ if kind.contains("Button") || n.clickable => "Button",
+        _ if kind.contains("Image") => "Image",
+        _ => "StaticText",
+    };
+    let words = |a: &str, b: &str| if a.is_empty() { b } else { a }.to_string();
+    let (label, value) = match role {
+        // An empty field reads its hint as its text.
+        "TextField" | "SecureTextField" => (
+            words(&n.desc, &n.hint),
+            if n.text == n.hint { String::new() } else { n.text.clone() },
+        ),
+        "CheckBox" | "Switch" | "RadioButton" => {
+            (words(&n.desc, &n.text), if n.checked { "on" } else { "off" }.into())
+        }
+        _ => (words(&n.desc, &n.text), String::new()),
+    };
+    let [x1, y1, x2, y2] = n.bounds;
+    json!({
+        "role": role,
+        "label": label,
+        "value": value,
+        "id": n.id.rsplit(":id/").next().unwrap_or(""),
+        "frame": [x1, y1, x2 - x1, y2 - y1],
+        "focused": n.focused,
+        "selected": n.selected,
+        "enabled": n.enabled,
+    })
+}
+
+/// `[0,63][1080,210]` as x1, y1, x2, y2.
+fn bounds(b: &str) -> [f64; 4] {
+    let n: Vec<f64> = b
+        .split(['[', ']', ','])
+        .filter_map(|p| p.parse().ok())
+        .collect();
+    match n[..] {
+        [a, b, c, d] => [a, b, c, d],
+        _ => [0.0; 4],
+    }
+}
+
+/// A node's `key="value"` pairs, up to its tag's end.
+fn attrs(node: &str) -> Vec<(String, String)> {
+    let mut out = vec![];
+    let mut rest = node;
+    while let Some(eq) = rest.find("=\"") {
+        let key = rest[..eq].trim();
+        if key.contains('>') {
+            break;
+        }
+        let after = &rest[eq + 2..];
+        let Some(end) = after.find('"') else { break };
+        out.push((key.to_string(), unescape(&after[..end])));
+        rest = &after[end + 1..];
+    }
+    out
+}
+
+fn unescape(s: &str) -> String {
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&#10;", "\n")
+        .replace("&amp;", "&")
+}

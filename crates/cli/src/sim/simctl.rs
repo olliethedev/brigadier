@@ -15,9 +15,17 @@ use std::time::{Duration, Instant};
 pub(super) struct Device {
     pub udid: String,
     pub name: String,
-    /// "iOS 27.2".
+    /// "iOS 27.2", "Android 36".
     pub os: String,
     pub booted: bool,
+    /// An Android emulator's adb serial while it runs; iOS has none.
+    pub serial: Option<String>,
+}
+
+impl Device {
+    pub fn android(&self) -> bool {
+        self.os.starts_with("Android")
+    }
 }
 
 /// `simctl <args>`'s output, or its words on a failure.
@@ -53,6 +61,7 @@ pub(super) fn devices() -> Result<Vec<Device>, String> {
                 name: d["name"].as_str().unwrap_or("").into(),
                 os: os.clone(),
                 booted: d["state"] == "Booted",
+                serial: None,
             });
         }
     }

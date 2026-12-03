@@ -209,7 +209,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "index" | "awake" | "settings" | "agents" | "setup" | "profile" | "projects" | "forges"
         | "accounts" | "switching" | "models" | "title" | "feedback" | "git" | "source"
         | "panel" | "routing" | "plugins" | "browser" | "computer" | "terminal" | "storage"
-        | "voice" => &[][..],
+        | "voice" | "sim" => &[][..],
         _ => &args[1.min(args.len())..2.min(args.len())],
     };
     let home = matches!(cmd, "draft" | "tabs" | "attach" | "note" | "commands");
@@ -321,6 +321,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "tabs" | "terminal" | "shell" => tabs::run(data, args),
         "browser" => browser::run(data, args),
         "computer" => computer::run(data, args),
+        "sim" => sim::run(data, args),
         #[cfg(feature = "voice")]
         "voice" => voice::run(data, args),
         "chips" => chips::run(data, args),

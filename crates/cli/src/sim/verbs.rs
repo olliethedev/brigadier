@@ -1,11 +1,11 @@
 //! Each `brigadier sim` verb. An action says `Done:` only once its asked effect was read back:
 //! the ref's element changed state, the typed text is in the field, or `--expect`'s words appeared;
-//! else `Sent:` with what changed. A refusal before any input is `Not sent:`. Android (S.2) is a
-//! second platform behind `device`; iOS is the only one now.
+//! else `Sent:` with what changed. A refusal before any input is `Not sent:`. A device is an iOS
+//! Simulator or an Android emulator (droid.rs); both read and act through screen.rs and act.rs.
 
 use super::screen::{self, Screen};
 use super::simctl::{self, Device};
-use super::{act, asks, helper, holder, lock};
+use super::{act, android, asks, droid, helper, holder, lock, records};
 use crate::agent::refuse;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -115,18 +115,30 @@ fn device(me: &str, w: &Words, all: &[Device]) -> Result<Device, String> {
     let free: Vec<&Device> = (all.iter())
         .filter(|x| x.booted && holder::holder(&x.udid).is_none_or(|h| h == me))
         .collect();
+    if let (None, "boot") = (mine, w.verb) {
+        // `boot android` or `boot ios`; else an iPhone, else an emulator: one that's down first.
+        let kind = w.rest.first().copied().unwrap_or("");
+        let fits = |x: &&Device| match kind {
+            "android" => x.android(),
+            "ios" => !x.android() && x.name.starts_with("iPhone"),
+            _ => x.android() || x.name.starts_with("iPhone"),
+        };
+        let down = (all.iter()).filter(fits).find(|x| !x.booted && holder::holder(&x.udid).is_none());
+        return (down.or(free.iter().copied().find(fits))).cloned().ok_or(format!(
+            "No free {} to boot: name one with --device (brigadier sim list), or install one in Settings › Simulators.",
+            match kind {
+                "android" => "Android emulator",
+                "ios" => "iPhone simulator",
+                _ => "simulator or emulator",
+            }
+        ));
+    }
     match (mine, free.as_slice()) {
         (Some(d), _) => Ok(d.clone()),
         (None, [d]) => Ok((*d).clone()),
-        (None, []) if w.verb == "boot" => (all.iter())
-            .find(|x| x.name.starts_with("iPhone") && holder::holder(&x.udid).is_none())
-            .cloned()
-            .ok_or(
-                "No free iPhone simulator: create one in Xcode, or name one with --device.".into(),
-            ),
-        (None, []) => Err("No simulator of yours is booted: brigadier sim boot.".into()),
+        (None, []) => Err("No device of yours is booted: brigadier sim boot.".into()),
         (None, _) => Err(format!(
-            "More than one simulator is booted: name one with --device ({}).",
+            "More than one device is booted: name one with --device ({}).",
             free.iter()
                 .map(|d| format!("\"{}\"", d.name))
                 .collect::<Vec<_>>()
@@ -146,7 +158,7 @@ fn verb(
     rows: &dyn Fn() -> Vec<Value>,
     here: &dyn Fn() -> bool,
 ) -> Result<String, String> {
-    let all = simctl::devices()?;
+    let all = devices()?;
     if w.verb == "list" {
         return Ok(list(me, &all, rows));
     }
@@ -174,7 +186,15 @@ fn verb(
     }
     if w.verb == "boot" {
         let at = std::time::Instant::now();
-        simctl::boot(&d.udid)?;
+        if !d.booted {
+            records::booted(data, &d.udid);
+        }
+        match d.android() {
+            true if !d.booted => drop(android::boot(data, &d.udid)?),
+            true => {}
+            false => simctl::boot(&d.udid)?,
+        }
+        owed(data);
         return Ok(format!(
             "Done: {} is booted and settled ({} s). It's yours till your turn ends; brigadier sim install <app> next.",
             label(&d),
@@ -186,6 +206,9 @@ fn verb(
             "Not sent: {} isn't booted: brigadier sim boot --device \"{}\".",
             d.name, d.name
         ));
+    }
+    if d.android() {
+        return droid::verb(data, here, me, &d, w);
     }
     simctl::settle(&d.udid)?;
     let u = d.udid.as_str();
@@ -204,18 +227,25 @@ fn verb(
         }
         "install" => {
             let app = arg(0, "the built .app's path")?;
-            simctl::run(&["install", u, app], 300)?;
             let bundle = simctl::bundle_of(Path::new(app));
+            let new = (bundle.as_deref())
+                .is_some_and(|b| simctl::run(&["get_app_container", u, b, "app"], 30).is_err());
+            simctl::run(&["install", u, app], 300)?;
             let id = bundle.as_deref().unwrap_or("?");
             // Proven installed when the device has its container.
             match bundle
                 .as_deref()
                 .map(|b| simctl::run(&["get_app_container", u, b, "app"], 30))
             {
-                Some(Ok(_)) => Ok(format!(
-                    "Done: installed {id} on {}; brigadier sim launch {id} next.",
-                    d.name
-                )),
+                Some(Ok(_)) => Ok({
+                    if new {
+                        records::installed(data, me, u, id);
+                    }
+                    format!(
+                        "Done: installed {id} on {}; brigadier sim launch {id} next.",
+                        d.name
+                    )
+                }),
                 _ => Ok(format!(
                     "Sent: simctl installed {app}, but its bundle id couldn't be read back."
                 )),
@@ -230,7 +260,7 @@ fn verb(
             // Its own screen, not the one it came up over.
             let front =
                 |s: &Screen| !s.items.is_empty() && name.as_ref().is_none_or(|n| &s.app == n);
-            let s = screen::settled(data, here, me, u, Duration::from_secs(10), Some(&front))?;
+            let s = screen::settled(data, here, me, &d, Duration::from_secs(10), Some(&front))?;
             let shown = screen::shown(&d.name, &s);
             Ok(match front(&s) {
                 true => format!("Done: launched {bundle} (pid {pid}).\n{shown}"),
@@ -241,7 +271,7 @@ fn verb(
         }
         "open" => {
             let url = arg(0, "a URL")?;
-            let before = screen::read(data, here, me, u).ok();
+            let before = screen::read(data, here, me, &d).ok();
             simctl::run(&["openurl", u, url], 30)?;
             act::after(
                 data,
@@ -254,20 +284,10 @@ fn verb(
                 None,
             )
         }
-        "snapshot" => Ok(screen::shown(&d.name, &screen::read(data, here, me, u)?)),
+        "snapshot" => Ok(screen::shown(&d.name, &screen::read(data, here, me, &d)?)),
         "tap" | "swipe" | "type" | "key" | "button" => act::act(data, here, me, &d, w),
         "screenshot" => {
-            let file = match w.rest.first() {
-                Some(f) => f.to_string(),
-                None => {
-                    let dir = brigadier_core::session_dir(data, me).join("simulator");
-                    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-                    let at = brigadier_frames::log::now_ms();
-                    dir.join(format!("screen-{at}.png"))
-                        .to_string_lossy()
-                        .into_owned()
-                }
-            };
+            let file = act::screenshot_file(data, me, w)?;
             simctl::run(&["io", u, "screenshot", &file], 30)?;
             Ok(format!("Saved {file}"))
         }
@@ -337,9 +357,41 @@ fn list(me: &str, all: &[Device], rows: &dyn Fn() -> Vec<Value>) -> String {
         })
         .collect();
     match lines.is_empty() {
-        true => {
-            "No iOS simulators: install an iOS runtime in Xcode › Settings › Components.".into()
-        }
+        true => "No simulators or emulators: Settings › Simulators installs them.".into(),
         false => lines.join("\n"),
     }
+}
+
+/// iOS Simulators (on a Mac with Xcode) and Android emulators (with an SDK), iOS first.
+pub(super) fn devices() -> Result<Vec<Device>, String> {
+    let ios = match cfg!(target_os = "macos") {
+        true => simctl::devices(),
+        false => Ok(vec![]),
+    };
+    let android = android::devices();
+    match ios {
+        Ok(mut all) => {
+            all.extend(android);
+            Ok(all)
+        }
+        Err(e) if android.is_empty() => Err(e),
+        Err(_) => Ok(android),
+    }
+}
+
+/// Takes `app` off `device` if it's up; whether it's gone.
+fn uninstall(d: &Device, app: &str) -> bool {
+    match (&d.serial, d.booted) {
+        (Some(s), true) => android::uninstall(s, app),
+        (None, true) => simctl::run(&["uninstall", &d.udid, app], 60).is_ok(),
+        _ => false,
+    }
+}
+
+/// The apps deleted sessions left, off every device that's up.
+pub(super) fn owed(data: &Path) {
+    let all = devices().unwrap_or_default();
+    records::settle_owed(data, &|device, app| {
+        (all.iter()).any(|d| d.udid == device && uninstall(d, app))
+    });
 }

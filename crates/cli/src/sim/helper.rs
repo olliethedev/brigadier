@@ -137,3 +137,10 @@ fn launch(data: &Path, here: &dyn Fn() -> bool) -> Result<Link, String> {
     link.version = (version, v["checked"] == true);
     Ok(link)
 }
+
+/// Remove: the helper ends now; a later call would start it again.
+pub(super) fn stop() {
+    if let Some(mut l) = lock(&LINK).take() {
+        let _ = l.child.kill();
+    }
+}

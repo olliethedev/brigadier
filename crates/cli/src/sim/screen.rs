@@ -2,7 +2,8 @@
 //! long as it stays where it was with the same role and name (or is the only one with them), across reads and actions; a ref whose
 //! element left or moved is refused, never guessed at. An action settles, then says what changed.
 
-use super::{helper, lock};
+use super::simctl::Device;
+use super::{helper, layout, lock};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::Path;
@@ -132,14 +133,18 @@ pub(super) fn read(
     data: &Path,
     here: &dyn Fn() -> bool,
     me: &str,
-    udid: &str,
+    d: &Device,
 ) -> Result<Screen, String> {
-    let r = helper::call(
-        data,
-        here,
-        json!({"op": "elements", "udid": udid}),
-        Duration::from_secs(30),
-    )?;
+    let udid = d.udid.as_str();
+    let r = match &d.serial {
+        Some(s) if d.android() => layout::read(data, s)?,
+        _ => helper::call(
+            data,
+            here,
+            json!({"op": "elements", "udid": udid}),
+            Duration::from_secs(30),
+        )?,
+    };
     let size = (
         r["screen"][0].as_f64().unwrap_or(0.0),
         r["screen"][1].as_f64().unwrap_or(0.0),
@@ -181,11 +186,13 @@ pub(super) fn read(
         .collect();
     // The software keyboard's keys are one line: `type` types.
     let keys = |e: &El| e.role == "Button" && e.label.chars().count() == 1;
-    let keyboard = els.iter().any(|e| e.role == "Button" && e.label == "shift")
+    let keys_up = els.iter().any(|e| e.role == "Button" && e.label == "shift")
         && els
             .iter()
             .any(|e| e.role == "Button" && e.label == "delete");
-    if keyboard
+    // Android's keyboard is its own window, not in the app's elements.
+    let keyboard = r["keyboard"] == true || keys_up;
+    if keys_up
         && let Some(top) = els
             .iter()
             .filter(|e| keys(e))
@@ -268,19 +275,19 @@ pub(super) fn settled(
     data: &Path,
     here: &dyn Fn() -> bool,
     me: &str,
-    udid: &str,
+    d: &Device,
     most: Duration,
     want: Option<&dyn Fn(&Screen) -> bool>,
 ) -> Result<Screen, String> {
     let until = Instant::now() + most;
     thread::sleep(Duration::from_millis(250));
-    let mut last = read(data, here, me, udid)?;
+    let mut last = read(data, here, me, d)?;
     loop {
         if !here() || Instant::now() >= until || want.is_some_and(|w| w(&last)) {
             return Ok(last);
         }
         thread::sleep(Duration::from_millis(250));
-        let now = read(data, here, me, udid)?;
+        let now = read(data, here, me, d)?;
         let still = now.key() == last.key();
         last = now;
         if want.is_none() && still {

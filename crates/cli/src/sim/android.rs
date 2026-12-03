@@ -1,0 +1,481 @@
+//! Android emulators: lifecycle, apps, logs and input through adb and the emulator, each call
+//! with its own timeout; the screen's elements in layout.rs. The emulator starts headless on the
+//! host GPU with its gRPC behind a token, for the Device tab's frames (S.4); nothing here speaks
+//! gRPC. The user's own AVDs are used as they are.
+
+use super::simctl::Device;
+use brigadier_core::adapters::setup;
+use serde_json::Value;
+use std::fs;
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+fn exe(name: &str) -> String {
+    if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.into()
+    }
+}
+
+/// Where Android Studio and Brigadier's Install put the SDK.
+pub(super) fn standard() -> Option<PathBuf> {
+    let home = std::env::home_dir()?;
+    Some(if cfg!(target_os = "macos") {
+        home.join("Library/Android/sdk")
+    } else if cfg!(windows) {
+        PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Android/Sdk")
+    } else {
+        home.join("Android/Sdk")
+    })
+}
+
+/// The SDK in use: `ANDROID_HOME`, else `ANDROID_SDK_ROOT`, else the standard folder.
+pub(super) fn sdk() -> Option<PathBuf> {
+    ["ANDROID_HOME", "ANDROID_SDK_ROOT"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from)
+        .chain(standard())
+        .find(|p| p.join("platform-tools").join(exe("adb")).is_file())
+}
+
+/// Where the emulator looks for AVDs, in its documented order.
+pub(super) fn avd_home() -> Option<PathBuf> {
+    let var = |k: &str| std::env::var_os(k).map(PathBuf::from);
+    var("ANDROID_AVD_HOME")
+        .or_else(|| var("ANDROID_EMULATOR_HOME").map(|p| p.join("avd")))
+        .or_else(|| var("ANDROID_USER_HOME").map(|p| p.join("avd")))
+        .or_else(|| Some(std::env::home_dir()?.join(".android/avd")))
+}
+
+fn adb_exe() -> Result<PathBuf, String> {
+    sdk()
+        .map(|s| s.join("platform-tools").join(exe("adb")))
+        .ok_or("No Android SDK: install it in Settings › Simulators.".into())
+}
+
+/// `adb <args>`'s output, or its words on a failure.
+pub(super) fn adb(args: &[&str], secs: u64) -> Result<String, String> {
+    let o = setup::run(Command::new(adb_exe()?).args(args), secs).map_err(|e| {
+        match e.starts_with("timed out") {
+            true => format!("`adb {}` {e}.", args.first().unwrap_or(&"")),
+            false => format!("Couldn't run adb: {e}"),
+        }
+    })?;
+    let out = String::from_utf8_lossy(&o.stdout).into_owned();
+    match o.status.success() {
+        true => Ok(out),
+        false => {
+            let err = String::from_utf8_lossy(&o.stderr);
+            let line = (err.lines().chain(out.lines()))
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("it failed");
+            Err(format!(
+                "adb {}: {}",
+                args.first().unwrap_or(&""),
+                line.trim()
+            ))
+        }
+    }
+}
+
+/// A word as the device's shell reads it: itself.
+fn quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// `adb -s <serial> shell <args>`, each argument reaching the device as itself.
+pub(super) fn shell(serial: &str, args: &[&str], secs: u64) -> Result<String, String> {
+    let line: Vec<String> = args.iter().map(|a| quote(a)).collect();
+    adb(&["-s", serial, "shell", &line.join(" ")], secs)
+}
+
+/// The running emulators: serial and AVD name.
+fn running() -> Vec<(String, String)> {
+    let Ok(list) = adb(&["devices"], 15) else {
+        return vec![];
+    };
+    (list.lines())
+        .filter_map(|l| l.strip_suffix("\tdevice"))
+        .filter(|s| s.starts_with("emulator-"))
+        .filter_map(|s| {
+            let name = adb(&["-s", s, "emu", "avd", "name"], 10).ok()?;
+            Some((s.to_string(), name.lines().next()?.trim().to_string()))
+        })
+        .collect()
+}
+
+fn ini(text: &str, key: &str) -> Option<String> {
+    (text.lines())
+        .find_map(|l| l.strip_prefix(key)?.trim_start().strip_prefix('='))
+        .map(|v| v.trim().to_string())
+}
+
+/// The AVDs, each with its serial while it runs.
+pub(super) fn devices() -> Vec<Device> {
+    let Some(home) = avd_home() else {
+        return vec![];
+    };
+    let Ok(dir) = fs::read_dir(&home) else {
+        return vec![];
+    };
+    let up = running();
+    let mut all: Vec<Device> = (dir.filter_map(Result::ok))
+        .filter_map(|e| {
+            let p = e.path();
+            let name = p.file_stem()?.to_str()?.to_string();
+            (p.extension()? == "ini").then_some(())?;
+            let avd = fs::read_to_string(&p).ok()?;
+            let at = ini(&avd, "path").map_or(home.join(format!("{name}.avd")), PathBuf::from);
+            let config = fs::read_to_string(at.join("config.ini")).unwrap_or_default();
+            let level = (ini(&config, "image.sysdir.1"))
+                .and_then(|s| {
+                    s.split('/')
+                        .find_map(|p| p.strip_prefix("android-").map(String::from))
+                })
+                .or_else(|| {
+                    ini(&avd, "target")?
+                        .strip_prefix("android-")
+                        .map(String::from)
+                });
+            let serial = up.iter().find(|(_, n)| *n == name).map(|(s, _)| s.clone());
+            Some(Device {
+                name: ini(&config, "avd.ini.displayname").unwrap_or(name.replace('_', " ")),
+                udid: name,
+                os: format!("Android {}", level.unwrap_or("?".into())),
+                booted: serial.is_some(),
+                serial,
+            })
+        })
+        .collect();
+    all.sort_by(|a, b| a.name.cmp(&b.name));
+    all
+}
+
+fn free(port: u16) -> bool {
+    TcpListener::bind(("127.0.0.1", port)).is_ok()
+}
+
+/// Starts `avd` headless and waits until Android has booted; its serial.
+pub(super) fn boot(data: &Path, avd: &str) -> Result<String, String> {
+    let sdk = sdk().ok_or("No Android SDK: install it in Settings › Simulators.")?;
+    let _ = adb(&["start-server"], 30);
+    let taken: Vec<String> = running().into_iter().map(|(s, _)| s).collect();
+    let port = (5554..5682u16)
+        .step_by(2)
+        .find(|p| !taken.contains(&format!("emulator-{p}")) && free(*p) && free(p + 1))
+        .ok_or("No free emulator port.")?;
+    let grpc = (8554..8654u16)
+        .find(|p| free(*p))
+        .ok_or("No free gRPC port.")?;
+    let dir = data.join("sim-records");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let log_path = dir.join(format!("emulator-{avd}.log"));
+    let log = fs::File::create(&log_path).map_err(|e| e.to_string())?;
+    let mut c = Command::new(sdk.join("emulator").join(exe("emulator")));
+    c.args([
+        "-avd",
+        avd,
+        "-port",
+        &port.to_string(),
+        "-no-window",
+        "-no-audio",
+    ])
+    // The software renderer costs 4–7 cores; gRPC never runs without its token.
+    .args([
+        "-gpu",
+        "host",
+        "-grpc",
+        &grpc.to_string(),
+        "-grpc-use-token",
+    ])
+    .stdin(Stdio::null())
+    .stdout(log.try_clone().map_err(|e| e.to_string())?)
+    .stderr(log);
+    // Its own group: a daemon restart leaves it running, as simctl's devices.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut c, 0);
+    let mut child = c
+        .spawn()
+        .map_err(|e| format!("The emulator didn't start: {e}"))?;
+    let serial = format!("emulator-{port}");
+    let until = Instant::now() + Duration::from_secs(300);
+    loop {
+        if let Ok(Some(_)) = child.try_wait() {
+            let text = fs::read_to_string(&log_path).unwrap_or_default();
+            let why = (text.lines().rev())
+                .find(|l| l.contains("ERROR") || l.contains("FATAL"))
+                .or(text.lines().rev().find(|l| !l.trim().is_empty()))
+                .unwrap_or("no reason given");
+            return Err(format!(
+                "The emulator stopped while starting: {}",
+                why.trim()
+            ));
+        }
+        let booted = shell(&serial, &["getprop", "sys.boot_completed"], 10);
+        if booted.is_ok_and(|b| b.trim() == "1") {
+            break;
+        }
+        if Instant::now() > until {
+            let _ = child.kill();
+            return Err("The emulator didn't finish booting in 5 minutes, and was stopped.".into());
+        }
+        thread::sleep(Duration::from_secs(1));
+    }
+    // Reaped when it ends.
+    thread::spawn(move || child.wait());
+    Ok(serial)
+}
+
+pub(super) fn shutdown(serial: &str) -> Result<(), String> {
+    adb(&["-s", serial, "emu", "kill"], 30)?;
+    let until = Instant::now() + Duration::from_secs(30);
+    while running().iter().any(|(s, _)| s == serial) {
+        if Instant::now() > until {
+            return Err("Asked the emulator to stop, and it's still running.".into());
+        }
+        thread::sleep(Duration::from_millis(500));
+    }
+    Ok(())
+}
+
+/// `pm list packages -f`: each install gets a new folder, so a reinstall shows as a new line.
+fn packages(serial: &str) -> Result<Vec<String>, String> {
+    Ok(shell(serial, &["pm", "list", "packages", "-f"], 30)?
+        .lines()
+        .map(|l| l.trim().to_string())
+        .collect())
+}
+
+fn package_of(line: &str) -> &str {
+    line.rsplit('=').next().unwrap_or("")
+}
+
+/// Installs `apk`; the package read back as just installed, and whether it wasn't there before.
+pub(super) fn install(serial: &str, apk: &str) -> Result<Option<(String, bool)>, String> {
+    let before = packages(serial)?;
+    let out = adb(&["-s", serial, "install", "-r", "-t", apk], 300)?;
+    if !out.contains("Success") {
+        let line = out.lines().rev().find(|l| !l.trim().is_empty());
+        return Err(format!(
+            "adb install: {}",
+            line.unwrap_or("it failed").trim()
+        ));
+    }
+    let after = packages(serial)?;
+    Ok(after.iter().find(|l| !before.contains(l)).map(|l| {
+        let p = package_of(l);
+        (p.to_string(), !before.iter().any(|b| package_of(b) == p))
+    }))
+}
+
+pub(super) fn uninstall(serial: &str, package: &str) -> bool {
+    adb(&["-s", serial, "uninstall", package], 60).is_ok_and(|o| o.contains("Success"))
+}
+
+/// Starts `package` fresh at its launcher activity; its pid.
+pub(super) fn launch(serial: &str, package: &str) -> Result<String, String> {
+    let found = shell(
+        serial,
+        &["cmd", "package", "resolve-activity", "--brief", package],
+        30,
+    )?;
+    let Some(activity) = found.lines().rev().map(str::trim).find(|l| l.contains('/')) else {
+        return Err(format!(
+            "Not sent: {package} has no launcher activity on this device: is it installed?"
+        ));
+    };
+    let out = shell(serial, &["am", "start", "-W", "-S", "-n", activity], 60)?;
+    if let Some(e) = out.lines().find(|l| l.starts_with("Error")) {
+        return Err(format!("am start: {}", e.trim()));
+    }
+    Ok(shell(serial, &["pidof", package], 10)
+        .unwrap_or_default()
+        .trim()
+        .into())
+}
+
+pub(super) fn open(serial: &str, url: &str) -> Result<(), String> {
+    let a = [
+        "am",
+        "start",
+        "-W",
+        "-a",
+        "android.intent.action.VIEW",
+        "-d",
+        url,
+    ];
+    let out = shell(serial, &a, 60)?;
+    match out.lines().find(|l| l.starts_with("Error")) {
+        Some(e) => Err(format!("am start: {}", e.trim())),
+        None => Ok(()),
+    }
+}
+
+pub(super) fn screenshot(serial: &str, file: &str) -> Result<(), String> {
+    let o = setup::run(
+        Command::new(adb_exe()?).args(["-s", serial, "exec-out", "screencap", "-p"]),
+        30,
+    )?;
+    match o.status.success() && o.stdout.starts_with(b"\x89PNG") {
+        true => fs::write(file, &o.stdout).map_err(|e| format!("Couldn't save {file}: {e}")),
+        false => Err("screencap gave no picture.".into()),
+    }
+}
+
+/// The device's log for the last `secs`, newest last: one app's, errors only, lines holding `grep`.
+pub(super) fn logs(
+    serial: &str,
+    secs: u64,
+    app: Option<&str>,
+    errors: bool,
+    grep: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let since = format!("{}.000", now.saturating_sub(secs));
+    let mut a = vec![
+        "-s",
+        serial,
+        "logcat",
+        "-d",
+        "-v",
+        "threadtime",
+        "-t",
+        &since,
+    ];
+    let uid = match app {
+        Some(p) => {
+            let list = shell(serial, &["pm", "list", "packages", "-U", p], 30)?;
+            let line = list
+                .lines()
+                .find(|l| l.starts_with(&format!("package:{p} ")));
+            let uid = line.and_then(|l| l.rsplit("uid:").next());
+            let uid = uid.ok_or(format!("No app {p} on this device."))?.trim();
+            Some(format!("--uid={uid}"))
+        }
+        None => None,
+    };
+    if let Some(u) = &uid {
+        a.push(u);
+    }
+    if errors {
+        a.push("*:E");
+    }
+    let out = adb(&a, 60)?;
+    let g = grep.map(str::to_lowercase);
+    Ok(out
+        .lines()
+        .filter(|l| !l.starts_with("---------") && !l.trim().is_empty())
+        .filter(|l| g.as_ref().is_none_or(|g| l.to_lowercase().contains(g)))
+        .map(String::from)
+        .collect())
+}
+
+pub(super) fn location(serial: &str, lat: &str, lon: &str) -> Result<(), String> {
+    let out = adb(&["-s", serial, "emu", "geo", "fix", lon, lat], 30)?;
+    match out.contains("KO") {
+        true => Err(format!("The emulator refused the location: {}", out.trim())),
+        false => Ok(()),
+    }
+}
+
+/// Sets night mode; whether it reads back so.
+pub(super) fn appearance(serial: &str, mode: &str) -> Result<bool, String> {
+    let night = if mode == "dark" { "yes" } else { "no" };
+    shell(serial, &["cmd", "uimode", "night", night], 30)?;
+    Ok(shell(serial, &["cmd", "uimode", "night"], 30)?.contains(&format!("Night mode: {night}")))
+}
+
+fn keycode(name: &str) -> Option<String> {
+    let k = match name.to_lowercase().as_str() {
+        "return" | "enter" => "ENTER",
+        "escape" | "esc" => "ESCAPE",
+        "delete" | "backspace" => "DEL",
+        "tab" => "TAB",
+        "space" => "SPACE",
+        "up" => "DPAD_UP",
+        "down" => "DPAD_DOWN",
+        "left" => "DPAD_LEFT",
+        "right" => "DPAD_RIGHT",
+        "home" => "HOME",
+        "back" => "BACK",
+        "menu" => "MENU",
+        "recents" | "apps" => "APP_SWITCH",
+        "power" | "lock" => "POWER",
+        "volume_up" | "volumeup" => "VOLUME_UP",
+        "volume_down" | "volumedown" => "VOLUME_DOWN",
+        "cmd" | "ctrl" | "control" => "CTRL_LEFT",
+        "shift" => "SHIFT_LEFT",
+        "alt" | "option" => "ALT_LEFT",
+        k if k.len() == 1 && k.chars().all(|c| c.is_ascii_alphanumeric()) => {
+            return Some(format!("KEYCODE_{}", k.to_uppercase()));
+        }
+        _ => return None,
+    };
+    Some(format!("KEYCODE_{k}"))
+}
+
+/// The helper's input requests (touch, keys, button), sent through `adb shell input`.
+pub(super) fn input(serial: &str, req: &Value) -> Result<(), String> {
+    let n = |v: &Value| format!("{}", v.as_f64().unwrap_or(0.0).round() as i64);
+    let none =
+        |what: &str| format!("Not sent: there's no {what} key on Android: brigadier sim --help.");
+    match req["op"].as_str() {
+        Some("touch") => {
+            let p = req["points"].as_array().cloned().unwrap_or_default();
+            let (Some(a), Some(b)) = (p.first(), p.last()) else {
+                return Err("Not sent: no points.".into());
+            };
+            let (x1, y1, x2, y2) = (n(&a[0]), n(&a[1]), n(&b[0]), n(&b[1]));
+            match p.len() {
+                1 => shell(serial, &["input", "tap", &x1, &y1], 15)?,
+                _ => {
+                    let ms = n(&req["ms"]);
+                    shell(serial, &["input", "swipe", &x1, &y1, &x2, &y2, &ms], 30)?
+                }
+            };
+        }
+        Some("keys") if req["text"].is_string() => {
+            let text = req["text"].as_str().unwrap_or("");
+            if !text.chars().all(|c| c.is_ascii_graphic() || c == ' ') {
+                return Err(
+                    "Not sent: Android emulators type plain ASCII only for now; nothing was typed."
+                        .into(),
+                );
+            }
+            // `input text` reads %s as a space.
+            shell(
+                serial,
+                &["input", "text", &text.replace(' ', "%s")],
+                15 + text.len() as u64 / 10,
+            )?;
+        }
+        Some("keys") => {
+            let combo = req["combo"].as_str().unwrap_or("");
+            let codes: Option<Vec<String>> = combo.split('+').map(keycode).collect();
+            let codes = codes.ok_or_else(|| none(combo))?;
+            let mut a = vec![
+                "input",
+                if codes.len() > 1 {
+                    "keycombination"
+                } else {
+                    "keyevent"
+                },
+            ];
+            a.extend(codes.iter().map(String::as_str));
+            shell(serial, &a, 15)?;
+        }
+        _ => {
+            let name = req["name"].as_str().unwrap_or("");
+            let code = keycode(name).ok_or_else(|| none(name))?;
+            shell(serial, &["input", "keyevent", &code], 15)?;
+        }
+    }
+    Ok(())
+}

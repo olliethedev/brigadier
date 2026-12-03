@@ -173,3 +173,32 @@ fn unpacked(dir: &Path, part: &Path, stage: &Path, m: &Manifest) -> Result<(), S
     }
     Ok(())
 }
+
+/// The download as Settings shows it: `{kind: absent|going|failed|ready}`, and the pin's size; none
+/// in a build without one.
+pub(super) fn state(data: &Path) -> Option<(serde_json::Value, u64)> {
+    use serde_json::json;
+    let m = manifest()?;
+    let here = data.join("simulator").join(&m.sha256).join(APP).is_dir();
+    let s = match &*lock(&FETCH) {
+        State::Running(done, size) => json!({"kind": "going", "done": done, "size": size}),
+        State::Failed(why, _) => json!({"kind": "failed", "reason": why}),
+        State::Idle if here => json!({"kind": "ready"}),
+        State::Idle => json!({"kind": "absent"}),
+    };
+    Some((s, m.size))
+}
+
+/// Settings' Download: starts it, or tries again at once after a failure.
+pub(super) fn start(data: &Path) {
+    {
+        let mut s = lock(&FETCH);
+        if matches!(*s, State::Failed(..)) {
+            *s = State::Idle;
+        }
+    }
+    let data = data.to_path_buf();
+    thread::spawn(move || {
+        let _ = need(&data, &|| true);
+    });
+}

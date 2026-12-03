@@ -22,6 +22,9 @@ export type LogLine = { at: string; error?: boolean; text: string };
 /** One download or install: not there, going (done of size), failed with its words, or there. */
 export type Setup = { kind: "absent" } | { kind: "going"; done: number; size: number } | { kind: "failed"; reason: string } | { kind: "ready"; line: string };
 
+/** What Remove leaves: the Android SDK, or Brigadier's own emulator, with its size and folder. */
+export type Kept = { what: "sdk" | "avd"; name?: string; path: string; size: number };
+
 export const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
 export const percent = (done: number, size: number) => `${Math.floor((done * 100) / size)}%`;
 
@@ -78,7 +81,15 @@ export const SIMULATOR_WORDS = {
   install: "Install",
   installXcode: "Open App Store",
   androidInstall: "Install · about 6 GB",
-  androidAbsent: "The command-line tools, platform-tools, the emulator and one Google APIs image, in ~/Library/Android/sdk.",
+  androidAbsent: "Platform-tools, the emulator, one Google APIs image and a phone to run it, in the standard SDK folder.",
+  androidTools: "Google's android tool, kept in Brigadier's data folder",
+  licenceTitle: "Android SDK License Agreement",
+  licenceLine: "Google's terms for the SDK, the emulator and its system image. Installing means you accept them.",
+  licenceLoading: "Reading Google's licence…",
+  licenceAccept: "Accept and install · about 6 GB",
+  appStore: "https://apps.apple.com/app/xcode/id497799835",
+  kept: (items: Kept[], gb: (size: number) => string) =>
+    items.length ? items.map((each) => `${each.what === "sdk" ? "the Android SDK" : `the ${each.name} emulator`}, ${gb(each.size)} in ${each.path}`).join("; ") : "where they are",
   xcodeAbsent: "Xcode can't be installed for you. Get it from the App Store.",
   runtimeAbsent: "Installs with Xcode's own download from Apple.",
   tryAgain: "Try again",

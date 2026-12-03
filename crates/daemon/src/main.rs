@@ -292,7 +292,7 @@ fn main() -> io::Result<()> {
                 for id in &gone {
                     ends.remove(id);
                     brigadier::browser::gone(id);
-                    brigadier::sim::gone(id);
+                    brigadier::sim::removed(&data, id);
                 }
                 let lid = Some(lid.shown(&data));
                 publish(&state, &data, rows, gone, lid, Some(index.behind))

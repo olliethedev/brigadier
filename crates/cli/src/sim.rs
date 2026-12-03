@@ -1,19 +1,26 @@
-//! `brigadier sim …`: agents drive iOS Simulators, as they drive the browser. Lifecycle goes
-//! through `simctl`; touch, keys and the screen's elements through Brigadier Simulator, a helper
-//! downloaded on first use (fetch.rs). Each device is one session's at a time, and a chat's lead
+//! `brigadier sim …`: agents drive iOS Simulators and Android emulators, as they drive the browser.
+//! iOS's lifecycle goes through `simctl`, its touch, keys and elements through Brigadier Simulator,
+//! a helper downloaded on first use (fetch.rs); Android's all through adb (android.rs).
+//! Settings › Simulators sets them up (setup.rs). Each device is one session's at a time, and a chat's lead
 //! hands it to a worker, as computer use (holder.rs).
 
 mod act;
+mod android;
 mod asks;
+mod droid;
 mod fetch;
 mod helper;
 mod holder;
+mod layout;
+mod records;
 mod screen;
+mod setup;
 mod simctl;
 mod verbs;
 
 pub use asks::answered;
 pub use fetch::started;
+pub use setup::run;
 
 use serde_json::Value;
 use std::path::Path;
@@ -36,11 +43,6 @@ pub fn agent(
     let help = args.get(1).is_none_or(|v| v == "help") || args.iter().any(|a| a == "--help");
     if help {
         return serde_json::json!({"ok": true, "text": HELP});
-    }
-    if !cfg!(target_os = "macos") {
-        return crate::agent::refuse(
-            "iOS Simulators run only on macOS; Android emulators come later.",
-        );
     }
     let lead = brigadier_core::load(data, me).is_ok_and(|s| !s.naked);
     match lead
@@ -65,8 +67,16 @@ pub fn turn_ended(data: &Path, id: &str, running: bool) {
     std::thread::spawn(move || asks::ended(&id, asks::turn(&data, &id).as_deref()));
 }
 
-/// Session `id` was removed.
-pub fn gone(id: &str) {
+fn gone(id: &str) {
     asks::ended(id, None);
     holder::release(id);
+}
+
+/// Session `id` was deleted: its hold and asks go, and so do the apps it installed.
+pub fn removed(data: &Path, id: &str) {
+    gone(id);
+    records::gone(data, id);
+    let data = data.to_path_buf();
+    // adb and simctl take seconds: not on the daemon's own pass.
+    std::thread::spawn(move || verbs::owed(&data));
 }

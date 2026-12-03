@@ -1,0 +1,109 @@
+//! Each `brigadier sim` verb on an Android emulator, after verbs.rs has found the device, held it
+//! and asked: the same words and the same Done/Sent rule as on iOS, through android.rs.
+
+use super::screen::{self, Screen};
+use super::simctl::Device;
+use super::verbs::Words;
+use super::{act, android, records};
+use std::path::Path;
+use std::time::Duration;
+
+pub(super) fn verb(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    me: &str,
+    d: &Device,
+    w: &Words,
+) -> Result<String, String> {
+    let s = d.serial.as_deref().unwrap_or("");
+    let arg = |i: usize, what: &str| {
+        w.rest
+            .get(i)
+            .copied()
+            .ok_or(format!("Not sent: give {what}: brigadier sim --help."))
+    };
+    match w.verb {
+        "shutdown" => {
+            android::shutdown(s)?;
+            super::holder::put_down(me, &d.udid);
+            screen::forget(me, Some(&d.udid));
+            Ok(format!("Done: {} is shut down.", d.name))
+        }
+        "install" => {
+            let apk = arg(0, "the built .apk's path")?;
+            match android::install(s, apk)? {
+                Some((p, new)) => {
+                    if new {
+                        records::installed(data, me, &d.udid, &p);
+                    }
+                    Ok(format!("Done: installed {p} on {}; brigadier sim launch {p} next.", d.name))
+                }
+                None => Ok(format!("Sent: adb installed {apk}, but its package couldn't be read back.")),
+            }
+        }
+        "launch" => {
+            let p = arg(0, "the app's package")?;
+            let pid = android::launch(s, p)?;
+            let front = |sc: &Screen| !sc.items.is_empty() && sc.app == p;
+            let sc = screen::settled(data, here, me, d, Duration::from_secs(10), Some(&front))?;
+            let shown = screen::shown(&d.name, &sc);
+            Ok(match front(&sc) {
+                true => format!("Done: launched {p} (pid {pid}).\n{shown}"),
+                false => format!(
+                    "Sent: launched {p} (pid {pid}), but its screen isn't up yet: snapshot again.\n{shown}"
+                ),
+            })
+        }
+        "open" => {
+            let url = arg(0, "a URL")?;
+            let before = screen::read(data, here, me, d).ok();
+            android::open(s, url)?;
+            act::after(data, here, me, d, before, w, &format!("opened {url}"), None)
+        }
+        "snapshot" => Ok(screen::shown(&d.name, &screen::read(data, here, me, d)?)),
+        "tap" | "swipe" | "type" | "key" | "button" => act::act(data, here, me, d, w),
+        "screenshot" => {
+            let file = act::screenshot_file(data, me, w)?;
+            android::screenshot(s, &file)?;
+            Ok(format!("Saved {file}"))
+        }
+        "logs" => {
+            let last = w.get("--last").unwrap_or("2m");
+            let n: u64 = last
+                .trim_end_matches(['s', 'm', 'h'])
+                .parse()
+                .map_err(|_| "--last takes a time such as 30s, 2m or 1h.")?;
+            let secs = n * match last.chars().last() {
+                Some('m') => 60,
+                Some('h') => 3600,
+                _ => 1,
+            };
+            let lines = android::logs(s, secs, w.get("--app"), w.get("--errors").is_some(), w.get("--grep"))?;
+            let tail = &lines[lines.len().saturating_sub(150)..];
+            Ok(match tail.is_empty() {
+                true => format!("No log lines in the last {last} for that."),
+                false => tail.join("\n"),
+            })
+        }
+        "location" => {
+            let at = arg(0, "lat,lon")?;
+            let Some((lat, lon)) = at.split_once(',') else {
+                return Err("Not sent: an emulator's location is set as lat,lon; it can't be cleared.".into());
+            };
+            android::location(s, lat.trim(), lon.trim())?;
+            Ok(format!("Sent: the location {at} to the emulator's GPS."))
+        }
+        "push" => Err("Not sent: Android emulators have no simulated push; send a real one through your push service.".into()),
+        "appearance" => {
+            let mode = arg(0, "light or dark")?;
+            if !["light", "dark"].contains(&mode) {
+                return Err("Not sent: appearance light or dark.".into());
+            }
+            match android::appearance(s, mode)? {
+                true => Ok(format!("Done: the appearance is {mode}.")),
+                false => Ok(format!("Sent: asked for {mode}, and it doesn't read so yet.")),
+            }
+        }
+        v => Err(format!("No verb `{v}`.")),
+    }
+}

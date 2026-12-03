@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 
 import { PROVIDERS_ROWS, ProvidersPage } from "../accounts/providers";
-import { Archive, Cursor, Download, Globe, type IconProps, KeyboardShortcut, Plug, Plugin, RobotHead, SettingsCog, SettingsSlider, Shuffle, Storage } from "../icons";
+import { Archive, Cursor, Download, Globe, type IconProps, KeyboardShortcut, Phone, Plug, Plugin, RobotHead, SettingsCog, SettingsSlider, Shuffle, Storage } from "../icons";
 import { BROWSER_ROWS, BrowserPage } from "./browser";
 import { BROWSER_IMPORT_ROWS, BrowserImportPage } from "./browser-import";
 import { ARCHIVED_ROWS, ArchivedPage } from "./archived";
@@ -12,6 +12,8 @@ import { GENERAL_ROWS, GeneralPage } from "./general";
 import { PLUGINS_ROWS, PluginsSettings } from "./plugins";
 import { ROUTING_ROWS, RoutingSettings } from "./routing";
 import { SHORTCUTS_ROWS, ShortcutsPage } from "./shortcuts";
+import { SimulatorsPage } from "./simulators";
+import { SIMULATOR_WORDS } from "../../../shared/device";
 import { STORAGE_ROWS, StoragePage } from "./storage";
 
 /**
@@ -25,7 +27,7 @@ export type SettingsRowCopy = { readonly label: string; readonly description?: s
 /** A group of the nav; "end" is the last, untitled. */
 type SettingsGroup = "Personal" | "Agents" | "Browser" | "end";
 
-export type SettingsPageId = "general" | "configuration" | "shortcuts" | "providers" | "plugins" | "routing" | "computerUse" | "connections" | "browser" | "browserImport" | "storage" | "archived";
+export type SettingsPageId = "general" | "configuration" | "shortcuts" | "providers" | "plugins" | "routing" | "computerUse" | "simulators" | "connections" | "browser" | "browserImport" | "storage" | "archived";
 
 type SettingsPageEntry = {
   id: SettingsPageId;
@@ -55,6 +57,8 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
   ...(window.brigadier?.platform === "darwin" || window.brigadier?.platform === "win32"
     ? [{ id: "computerUse", label: "Computer Use", icon: Cursor, group: "Agents", component: ComputerUsePage, rows: Object.values(computerUseRows) } as const]
     : []),
+  // iOS Simulators and Android emulators for agents, and their installs.
+  { id: "simulators", label: SIMULATOR_WORDS.title, icon: Phone, group: "Agents", component: SimulatorsPage, rows: [SIMULATOR_WORDS.helper, SIMULATOR_WORDS.xcode, SIMULATOR_WORDS.runtime, SIMULATOR_WORDS.androidSdk].map((label) => ({ label })) },
   { id: "browser", label: "Browser", icon: Globe, group: "Browser", component: BrowserPage, rows: Object.values(BROWSER_ROWS) },
   // Importing reads other browsers' profiles, each system's own way (crates/browser-data).
   { id: "browserImport", label: "Import Browser Data", icon: Download, group: "Browser", component: BrowserImportPage, rows: Object.values(BROWSER_IMPORT_ROWS) },

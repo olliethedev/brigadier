@@ -1,0 +1,77 @@
+//! What the feature leaves on devices, by exact name: the devices it booted (Remove stops them) and
+//! the apps each session newly installed (uninstalled when the session is deleted, on a device that
+//! is down then at its next boot). In `<data>/sim-records/`.
+
+use super::lock;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+static WRITE: Mutex<()> = Mutex::new(());
+
+fn dir(data: &Path) -> PathBuf {
+    data.join("sim-records")
+}
+
+fn add(file: &Path, line: &str) {
+    let _one = lock(&WRITE);
+    let had = fs::read_to_string(file).unwrap_or_default();
+    if had.lines().any(|l| l == line) {
+        return;
+    }
+    let _ = fs::create_dir_all(file.parent().unwrap_or(file));
+    let _ = fs::write(file, format!("{had}{line}\n"));
+}
+
+/// This feature booted `device` (a UDID or AVD name).
+pub(super) fn booted(data: &Path, device: &str) {
+    add(&dir(data).join("booted"), device);
+}
+
+/// Every device this feature booted, which Remove stops; then forgotten.
+pub(super) fn take_booted(data: &Path) -> Vec<String> {
+    let _one = lock(&WRITE);
+    let file = dir(data).join("booted");
+    let all = fs::read_to_string(&file).unwrap_or_default();
+    let _ = fs::remove_file(file);
+    all.lines().map(String::from).collect()
+}
+
+/// Session `me` installed `app` on `device`, where it wasn't before.
+pub(super) fn installed(data: &Path, me: &str, device: &str, app: &str) {
+    add(
+        &dir(data).join("apps").join(me),
+        &format!("{device}\t{app}"),
+    );
+}
+
+/// Session `me` is gone: its apps are owed an uninstall.
+pub(super) fn gone(data: &Path, me: &str) {
+    let apps = dir(data).join("apps");
+    let _one = lock(&WRITE);
+    let Ok(text) = fs::read_to_string(apps.join(me)) else {
+        return;
+    };
+    let owed = apps.join(".owed");
+    let had = fs::read_to_string(&owed).unwrap_or_default();
+    if fs::write(&owed, had + &text).is_ok() {
+        let _ = fs::remove_file(apps.join(me));
+    }
+}
+
+/// Each owed uninstall `remove(device, app)` does (true) is struck off; the rest stay owed.
+pub(super) fn settle_owed(data: &Path, remove: &dyn Fn(&str, &str) -> bool) {
+    let owed = dir(data).join("apps").join(".owed");
+    let _one = lock(&WRITE);
+    let Ok(text) = fs::read_to_string(&owed) else {
+        return;
+    };
+    let left: String = (text.lines())
+        .filter(|l| l.split_once('\t').is_none_or(|(d, a)| !remove(d, a)))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let _ = match left.is_empty() {
+        true => fs::remove_file(&owed),
+        false => fs::write(&owed, left),
+    };
+}
