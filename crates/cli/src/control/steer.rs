@@ -36,7 +36,9 @@ pub fn steer_as(
         }
         unanswered = reply["answered"] == false;
     }
-    let mut reply = steer_turn(data, &spec, text, parts, &cid, origin)?;
+    // The user's own goes in now, ⌘Enter's "send now"; another session's at the next step [D34].
+    let priority = if origin == "user" { "now" } else { "next" };
+    let mut reply = steer_turn(data, &spec, text, parts, &cid, origin, priority)?;
     // A send before it that got no answer may still be logged: this refusal proves nothing [D54].
     if unanswered && reply["ok"] != true {
         reply["answered"] = false.into();
@@ -44,7 +46,8 @@ pub fn steer_as(
     Ok(reply)
 }
 
-/// The same, its files taken, into a running turn alone: it never starts one.
+/// The same, its files taken, into a running turn alone: it never starts one. `priority`, where
+/// the agent orders what it takes: `now`, or `next` at its next step [D34].
 pub fn steer_turn(
     data: &Path,
     spec: &core::Spec,
@@ -52,6 +55,7 @@ pub fn steer_turn(
     parts: &Value,
     cid: &str,
     origin: &str,
+    priority: &str,
 ) -> io::Result<Value> {
     let msg = core::message::compose(spec, text, parts.clone(), None).map_err(unsent)?;
     let mut req = json!({"cid": cid, "text": text, "steer": true, "origin": origin});
@@ -78,7 +82,7 @@ pub fn steer_turn(
             (false, _) => Err(refused("not_running", Value::Null)),
             (_, false) => Err(refused("unsupported", Value::Null)),
             _ => Ok(
-                json!({"kind": "steer", "text": agent, "images": images, "commands": msg.commands}),
+                json!({"kind": "steer", "text": agent, "images": images, "commands": msg.commands, "priority": priority}),
             ),
         }
     })?;

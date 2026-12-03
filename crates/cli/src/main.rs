@@ -66,6 +66,14 @@ fn main() {
         }
         return;
     }
+    // Claude's step ended: what waits in the strip goes in at its next one [D34, D49].
+    if hook.is_some_and(|h| h == "step") {
+        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+        if let Some(dir) = env::var_os(brigadier_core::agent::SESSION) {
+            let _ = brigadier::queue::step(std::path::Path::new(&dir));
+        }
+        return;
+    }
     if let Some(hook @ ("stop" | "edit")) = hook.map(String::as_str) {
         let input = serde_json::from_reader(std::io::stdin()).unwrap_or_default();
         let dir = env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);

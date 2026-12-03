@@ -3,10 +3,10 @@
 //! requests (a stop, a new level or model) get a reply by theirs. Shapes per the Agent SDK's
 //! public docs and types (code.claude.com/docs/en/agent-sdk/user-input).
 
-use super::super::{Delivery, Event, Retune, s, uuid, uuid_of};
+use super::super::{Delivery, Event, Retune, s, uuid};
 use crate::Spec;
 use serde_json::{Map, Value, json};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// A level as Claude's own permission mode: Auto is its real auto mode [D175].
 pub fn mode(level: &str) -> &'static str {
@@ -35,26 +35,6 @@ pub fn denied(v: &Value) -> Event {
 /// The level a permission mode Claude reports runs at, `mode`'s inverse; None for a mode no level names.
 fn level_of(m: &str) -> Option<&'static str> {
     ["ask", "auto", "full"].into_iter().find(|l| mode(l) == m)
-}
-
-/// A user message on stdin, its images as Claude's own base64 blocks [D2008]. Under its command id's
-/// UUID, which the turn that takes it echoes (the Agent SDK's `SDKUserMessage.uuid`) [D66].
-pub fn user(text: &str, images: &[PathBuf], cid: Option<&str>) -> String {
-    let mut content = json!(text);
-    if !images.is_empty() {
-        let blocks = images.iter().filter_map(|p| {
-            let data = brigadier_frames::base64(&std::fs::read(p).ok()?);
-            Some(json!({"type": "image", "source": {"type": "base64", "media_type": crate::message::mime(p), "data": data}}))
-        });
-        content = std::iter::once(json!({"type": "text", "text": text}))
-            .chain(blocks)
-            .collect();
-    }
-    let mut line = json!({"type": "user", "message": {"role": "user", "content": content}});
-    if let Some(cid) = cid {
-        line["uuid"] = uuid_of(cid).into();
-    }
-    format!("{line}\n")
 }
 
 /// A request of Brigadier's own, and the id its reply will carry.
@@ -156,7 +136,8 @@ pub fn own(spec: &Spec, env: &mut Vec<(String, String)>) {
 pub fn standing(spec: &Spec) -> Vec<String> {
     let load = concat!("\n\n", include_str!("../../standing/claude-todo.txt"));
     let fresh = crate::adapters::setup::newer(&crate::cli_version(spec, &super::Claude), "2.1.321");
-    // Its `Stop` hook sends a reply that asks in prose back once, inside the turn [D529], and
+    // Its `PostToolUse` hook hands what waits in the strip over at each step's end [D49]. Its
+    // `Stop` hook sends a reply that asks in prose back once, inside the turn [D529], and
     // `show_draft` shows a message for someone as a card [D529, D530].
     let me = brigadier_frames::beside("brigadier");
     let stop = format!(
@@ -181,6 +162,8 @@ pub fn standing(spec: &Spec) -> Vec<String> {
             {"matcher": "Skill", "hooks": [{"type": "command", "command": skill}]}]},
         "permissions": {"allow": allow}});
     super::veto::add(spec, &mut settings, &me);
+    let step = stop.replace("hook stop", "hook step");
+    settings["hooks"]["PostToolUse"] = json!([{"hooks": [{"type": "command", "command": step}]}]);
     // A worker's last words go to its lead as its result, a question included.
     if !spec.naked {
         settings["hooks"]["Stop"] = json!([{"hooks": [{"type": "command", "command": stop}]}]);
@@ -423,9 +406,16 @@ const SKIPPED: &str = "The user skipped this question. Use your own judgment.";
 /// A control message as the line Claude reads [D159, D192, D193].
 pub fn control(spec: &Spec, msg: &Value) -> Result<Delivery, String> {
     let line = match msg["kind"].as_str() {
+        // `now` stops the running tool, but only said as the human's [D34; research/delivery §1b].
         Some("steer") => {
-            let cid = spec.cid.as_deref();
-            return Ok(Delivery::Stdin(user(s(msg, &["text"]), &spec.images, cid)));
+            let mut line =
+                super::turn::user_line(s(msg, &["text"]), &spec.images, spec.cid.as_deref());
+            let priority = msg["priority"].as_str().unwrap_or("next");
+            line["priority"] = priority.into();
+            if priority == "now" {
+                line["origin"] = json!({"kind": "human"});
+            }
+            return Ok(Delivery::Stdin(format!("{line}\n")));
         }
         Some("interrupt") => {
             // Messages Claude still holds would run after a stop: they go with it.

@@ -44,6 +44,7 @@ pub(super) fn steer(
     let mut stops = flag(args, "--stops").and_then(|n| n.parse().ok());
     loop {
         let (reply, went) = change(dir, |q| {
+            super::step::mine(q, qid)?;
             if !q.items.iter().any(|i| i.id == qid) {
                 return Ok((gone(qid), false));
             }

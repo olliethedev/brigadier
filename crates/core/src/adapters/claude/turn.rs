@@ -1,7 +1,8 @@
 //! A turn as its stream reads: which inputs it took, and how it ended.
 
-use super::super::{Event, classify, s};
-use serde_json::Value;
+use super::super::{Event, classify, s, uuid_of};
+use serde_json::{Value, json};
+use std::path::PathBuf;
 
 /// The inputs this frame says the turn took, by the `uuid` each was written with: the Agent SDK's
 /// `user_message_uuid(s)` on the turn's first reply, its `thinking_tokens` and its result [D66].
@@ -99,4 +100,28 @@ pub fn api_error(v: &Value, text: String) -> Option<Event> {
         "authentication_failed" => Event::SignIn(text),
         _ => classify(&text).unwrap_or(Event::Failed("", text)),
     })
+}
+
+/// A user message on stdin, its images as Claude's own base64 blocks [D2008]. Under its command id's
+/// UUID, which the turn that takes it echoes (the Agent SDK's `SDKUserMessage.uuid`) [D66].
+pub fn user(text: &str, images: &[PathBuf], cid: Option<&str>) -> String {
+    format!("{}\n", user_line(text, images, cid))
+}
+
+pub fn user_line(text: &str, images: &[PathBuf], cid: Option<&str>) -> Value {
+    let mut content = json!(text);
+    if !images.is_empty() {
+        let blocks = images.iter().filter_map(|p| {
+            let data = brigadier_frames::base64(&std::fs::read(p).ok()?);
+            Some(json!({"type": "image", "source": {"type": "base64", "media_type": crate::message::mime(p), "data": data}}))
+        });
+        content = std::iter::once(json!({"type": "text", "text": text}))
+            .chain(blocks)
+            .collect();
+    }
+    let mut line = json!({"type": "user", "message": {"role": "user", "content": content}});
+    if let Some(cid) = cid {
+        line["uuid"] = uuid_of(cid).into();
+    }
+    line
 }

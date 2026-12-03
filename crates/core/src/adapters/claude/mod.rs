@@ -236,7 +236,7 @@ impl Adapter for Claude {
                 argv.push("--fork-session".into());
             }
         }
-        let input = text.map(|t| control::user(t, &spec.images, spec.cid.as_deref()));
+        let input = text.map(|t| turn::user(t, &spec.images, spec.cid.as_deref()));
         let mut env = control::env(spec, &exe);
         control::own(spec, &mut env);
         mcp::launch(spec, &mut argv, &mut env);
@@ -253,7 +253,7 @@ impl Adapter for Claude {
     }
 
     fn encode(&self, spec: &Spec, text: &str) -> String {
-        control::redial(spec) + &control::user(text, &spec.images, spec.cid.as_deref())
+        control::redial(spec) + &turn::user(text, &spec.images, spec.cid.as_deref())
     }
 
     /// Anthropic's own limits for an image in a message: 5 MB, 8,000 pixels a side.

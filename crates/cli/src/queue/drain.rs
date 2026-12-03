@@ -23,6 +23,9 @@ pub fn drain(data: &Path, rows: &BTreeMap<String, Value>) {
         let Ok(q) = serde_json::from_value::<Queue>(q.clone()) else {
             continue;
         };
+        if q.items.iter().any(|i| i.handed.is_some()) {
+            step::settle(data, id);
+        }
         let held = (row["holding"] == true).then(|| row["dealt"].as_u64().unwrap_or(0));
         let first = (q.items.iter().enumerate()).find(|(at, i)| {
             q.goes(*at, held)
@@ -101,8 +104,19 @@ fn try_first(data: &Path, id: &str, last: bool) -> io::Result<bool> {
         if q.paused || item.error.is_some() {
             return Ok(false);
         }
-        if f.cids.contains_key(&item.id) {
+        let cid = item.cid();
+        if f.cids.contains_key(&cid) {
             q.items.remove(at);
+            return Ok(false);
+        }
+        // A command picked mid-turn, now that it ended [D60].
+        if let Some(name) = item.command {
+            let args = ["command".into(), id.into(), name];
+            let reply = crate::command::run(data, &args)?;
+            match reply["ok"] == true {
+                true => drop(q.items.remove(at)),
+                false => q.items[at].error = reply["error"].as_str().map(String::from),
+            }
             return Ok(false);
         }
         if item.shell.as_deref() == Some("wait") {
@@ -166,13 +180,13 @@ fn try_first(data: &Path, id: &str, last: bool) -> io::Result<bool> {
             &f.fold,
             child,
             &call,
-            &item.id,
+            &cid,
             item.origin.as_deref().unwrap_or("user"),
             &msg,
             None,
             None,
         );
-        if went(&dir, &reply, &item.id) {
+        if went(&dir, &reply, &cid) {
             crate::workers::went_with(data, id, held);
             q.items.remove(at);
         } else if unanswered.get() && !last {

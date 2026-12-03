@@ -340,6 +340,8 @@ impl Fold {
             self.closed.insert(id, "refused".into());
         }
         self.granting.remove(cid);
+        // Never taken in, it's no turn to come: a stop's promote mustn't open it [D75 T2].
+        self.waiting.retain(|w| w.cid.as_deref() != Some(cid));
         // A Stop's own (its interrupt cancelled the message unread): its turn ends as the Stop
         // has it, so Resume carries it on [D66].
         if (self.turn.as_ref()).is_some_and(|t| t.cid.as_deref() == Some(cid) && !t.stopping) {

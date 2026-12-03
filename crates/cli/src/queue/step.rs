@@ -1,0 +1,190 @@
+//! A Claude step's end: what waits in the strip is handed over then, each under its row's id with
+//! `priority:"next"`, so it goes in at the very next step and stays editable till then [D34, D49].
+//! A row moves only forward, waiting, handed, taken in; one its agent didn't take goes back to
+//! waiting once, in its place [D75 T2].
+
+use super::*;
+use brigadier_core::adapters::uuid_of;
+use brigadier_frames::log::{self, Reader};
+use std::collections::BTreeSet;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// How long the hook holds Claude for its acknowledgement, at most [D49].
+const ACK: Duration = Duration::from_secs(3);
+/// A hand-over the log never had by then failed on its way: the row waits again.
+const LOST_MS: u64 = 10_000;
+
+/// `hook step`: hands what waits over and holds Claude till it says it has it. A hand-over that
+/// fails leaves the row waiting, so it goes as the next turn: one step late, never lost [D49].
+pub fn step(dir: &Path) -> io::Result<()> {
+    let (Some(id), Some(data)) = (
+        dir.file_name().and_then(|n| n.to_str()),
+        dir.parent().and_then(Path::parent),
+    ) else {
+        return Ok(());
+    };
+    let now = log::now_ms();
+    // Claimed under the queue's lock and kept on disk: an Edit or Delete after this is refused.
+    // A `/` command waits for the turn's end [D60].
+    let rows: Vec<Item> = change(dir, |q| {
+        if q.paused || q.stopping {
+            return Ok(vec![]);
+        }
+        let waits =
+            |i: &Item| i.own() && i.shell.is_none() && i.error.is_none() && i.handed.is_none();
+        Ok((q.items.iter_mut())
+            .filter(|i| waits(i) && i.command.is_none() && !i.text.starts_with('/'))
+            .map(|i| {
+                i.handed = Some(now);
+                i.clone()
+            })
+            .collect())
+    })?;
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let path = dir.join("log");
+    let from = fs::metadata(&path).map_or(0, |m| m.len());
+    let spec = core::load(data, id)?;
+    let mut sent = vec![];
+    for item in &rows {
+        let cid = item.cid();
+        let reply = core::message::take(data, dir, &item.parts, None)
+            .map_err(io::Error::other)
+            .and_then(|_| {
+                let (text, parts) = (&item.text, &item.parts);
+                crate::control::steer_turn(data, &spec, text, parts, &cid, "user", "next")
+            });
+        match reply {
+            Ok(r) if r["ok"] == true => sent.push(uuid_of(&cid)),
+            _ => change(dir, |q| {
+                back(q, &item.id);
+                Ok(())
+            })?,
+        }
+    }
+    held(&path, from, &sent);
+    Ok(())
+}
+
+/// Till Claude says it holds each (its `command_lifecycle` for it), [`ACK`] at most.
+fn held(path: &Path, from: u64, uuids: &[String]) {
+    let Ok(mut r) = Reader::open(path, 0, 0) else {
+        return;
+    };
+    if uuids.is_empty() || r.sync_to(from).is_err() {
+        return;
+    }
+    let mut left: Vec<&String> = uuids.iter().collect();
+    let mut text = String::new();
+    let end = Instant::now() + ACK;
+    while !left.is_empty() && Instant::now() < end {
+        match r.frame() {
+            Ok(Some(f)) if f.kind == log::OUT => {
+                text.push_str(&String::from_utf8_lossy(&f.data));
+                let whole = text.rfind('\n').map_or(0, |n| n + 1);
+                for line in text[..whole].lines() {
+                    if line.contains("\"command_lifecycle\"") {
+                        left.retain(|u| !line.contains(u.as_str()));
+                    }
+                }
+                text.drain(..whole);
+            }
+            Ok(Some(_)) => {}
+            Ok(None) => thread::sleep(Duration::from_millis(5)),
+            Err(_) => return,
+        }
+    }
+}
+
+/// A command picked mid-turn waits in the strip, and runs when this turn ends [D60].
+pub fn later(dir: &Path, name: &str) -> io::Result<()> {
+    change(dir, |q| {
+        q.items.push(Item {
+            id: crate::control::new_cid(),
+            text: format!("/{name}"),
+            at: log::now_ms(),
+            command: Some(name.into()),
+            ..Item::default()
+        });
+        q.paused |= q.stopping;
+        Ok(())
+    })
+}
+
+/// Back to waiting in its place, to go again under a new command id.
+fn back(q: &mut Queue, qid: &str) {
+    if let Some(i) = q.items.iter_mut().find(|i| i.id == qid) {
+        i.handed = None;
+        i.sends += 1;
+    }
+}
+
+/// Sessions being settled now: one pass at a time each.
+static SETTLING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// The daemon's pass: each handed row against its agent's receipts, at a turn's end and a Stop
+/// too [D75 T2]. Taken in (or settled by a Recover), it leaves the strip; refused, as a Stop's
+/// cancel leaves it unread, or never logged, it waits again, paused with the queue after a Stop.
+pub fn settle(data: &Path, id: &str) {
+    if !SETTLING.lock().unwrap().insert(id.into()) {
+        return;
+    }
+    let (data, id) = (data.to_path_buf(), id.to_string());
+    thread::spawn(move || {
+        if let Err(e) = settle_now(&data, &id) {
+            eprintln!("brigadierd: queue {id}: {e}");
+        }
+        SETTLING.lock().unwrap().remove(&id);
+    });
+}
+
+fn settle_now(data: &Path, id: &str) -> io::Result<()> {
+    let dir = core::session_dir(data, id);
+    let f = core::fold(&dir, true)?.fold;
+    let now = log::now_ms();
+    // Taken in: Some(true); back to waiting: Some(false); still the agent's to take: None.
+    let verdict = |i: &Item| {
+        let cid = i.cid();
+        let refused = match f.replies.get(&cid) {
+            Some(r) => r["error"].is_string(),
+            None => !f.cids.contains_key(&cid) && now.saturating_sub(i.handed?) > LOST_MS,
+        };
+        (refused || f.replies.contains_key(&cid)).then_some(!refused)
+    };
+    change(&dir, |q| {
+        let verdicts: Vec<_> = (q.items.iter())
+            .filter(|i| i.handed.is_some())
+            .map(|i| (i.id.clone(), verdict(i)))
+            .collect();
+        for (qid, v) in verdicts {
+            match v {
+                Some(true) => q.items.retain(|i| i.id != qid),
+                Some(false) => back(q, &qid),
+                None => {}
+            }
+        }
+        Ok(())
+    })
+}
+
+impl Item {
+    /// The command id it goes under: its own, or after it went back, a new one of its own.
+    pub(super) fn cid(&self) -> String {
+        match self.sends {
+            0 => self.id.clone(),
+            n => format!("{}.{n}", self.id),
+        }
+    }
+}
+
+/// A handed row is the agent's now: nothing changes it but its receipt [D75 T2].
+pub(super) fn mine(q: &Queue, qid: &str) -> io::Result<()> {
+    match q.items.iter().any(|i| i.id == qid && i.handed.is_some()) {
+        true => Err(io::Error::other(
+            "Already handed to the agent: it goes in at its next step.",
+        )),
+        false => Ok(()),
+    }
+}

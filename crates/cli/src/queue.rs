@@ -20,6 +20,7 @@ mod cut;
 mod drain;
 mod peer;
 mod push;
+mod step;
 mod stop;
 mod to;
 pub mod wake;
@@ -29,6 +30,7 @@ pub use drain::{drain, takes, will_go};
 pub(crate) use peer::own;
 pub use peer::{UNSURE, add_peer, pending, send_back, waits_for};
 use push::{gone, passing};
+pub use step::{later, settle, step};
 pub use stop::stop;
 pub use to::held as give_held;
 
@@ -71,6 +73,17 @@ struct Item {
     /// The user's `!` command: `wait` till its turn to run, `ended` as its report to the agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shell: Option<String>,
+    /// When a step's end handed it to the agent [D49]: no longer the user's to edit, move or
+    /// delete, it leaves on the agent's receipt, or goes back to waiting once [D75 T2].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    handed: Option<u64>,
+    /// How often it went back to waiting: the log takes each command id once, so it goes again
+    /// under a new one.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    sends: u64,
+    /// One of the agent's own commands picked mid-turn: it runs when this turn ends [D60].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    command: Option<String>,
 }
 
 impl Item {
@@ -124,6 +137,7 @@ impl Queue {
             i.shell.is_none() || i.at < ended || first()
         });
         i.to.is_none()
+            && i.handed.is_none()
             && (i.origin.is_some()
                 || i.shell.as_deref() == Some("ended")
                 || (self.running.is_empty() && open))
@@ -235,6 +249,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             // drain took the queue's first meanwhile, which an index alone would miss by one.
             let before = args.get(5);
             let there = change(&dir, |q| {
+                step::mine(q, &qid)?;
                 let Some(from) = q.items.iter().position(|i| i.id == qid) else {
                     return Ok(false);
                 };
@@ -251,6 +266,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "remove" => {
             let qid = qid()?;
             let there = change(&dir, |q| {
+                step::mine(q, &qid)?;
                 let item = q.items.iter().find(|i| i.id == qid);
                 // Its report goes, unless it can't.
                 if item.is_some_and(|i| i.shell.as_deref() == Some("ended") && i.error.is_none()) {
@@ -275,6 +291,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "edit" => {
             let qid = qid()?;
             let slot = change(&dir, |q| {
+                step::mine(q, &qid)?;
                 // The turn's end sent it first: nothing is pulled, and what's being edited stays.
                 let held = q.editing.as_ref().is_some_and(|e| e.id == qid);
                 if !held && !q.items.iter().any(|i| i.id == qid) {

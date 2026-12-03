@@ -8,6 +8,11 @@ use std::path::Path;
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let (id, name) = (crate::arg(args, 1)?, crate::arg(args, 2)?);
+    let dir = brigadier_core::session_dir(data, id);
+    if brigadier_core::fold(&dir, true)?.fold.turn.is_some() {
+        crate::queue::later(&dir, name)?;
+        return Ok(json!({"ok": true, "queued": true}));
+    }
     let msg = json!({"kind": "command", "name": name});
     let req = json!({"cid": new_cid(), "control": msg});
     let reply = deliver(data, id, req, false, |f| {
