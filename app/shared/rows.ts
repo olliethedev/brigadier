@@ -1,6 +1,6 @@
 // A session's row and a project as Rust keeps them, and the facts a row carries, for both apps [D58].
 import type { StepKind } from "./thread";
-import { DONE_WORDS, hhmm, plural, resetWords } from "./words";
+import { hhmm, plural, resetWords } from "./words";
 
 export type Daemon = { pid: number; version: string; build: number };
 /** A project as Rust keeps it [D165, D171]: `trusted`: adding a project trusts it, false marks it untrusted [D85]; `include` (paths to copy into worktrees) and `setup` are Project settings' [D178, D202]; `removing` while Remove project runs [D172]. */
@@ -56,8 +56,6 @@ export type Row = {
   /** Its PRs as Rust's watch keeps them, null before any read [D1009]. */
   prs?: KeptPrs | null;
   /** A turn the network cut that Brigadier resumes by itself once it's back: which try of how many [D339]. */ reconnect?: { turn: string; attempt: number; max: number } | null;
-  /** Its last turn ended with nothing at work, open or unmerged: its row and its thread's end offer Archive [D65 Q4]. */
-  done?: boolean;
   /** A worker's facts, Rust's, for 4.2's parts; absent for a session that isn't one [D3012]. */
   worker?: WorkerRow | null;
 };
@@ -231,9 +229,8 @@ const MARK_WORDS: Record<NonNullable<Mark>, string> = { working: "Working", need
 export const resetAhead = (resets: number | null): resets is number => resets !== null && resets > Date.now();
 
 /** What a row's mark means, in plain words ("Needs you · sign-in", "Usage limit · resets 14:10"); null for nothing. */
-export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset" | "switching" | "done"> & { reason?: unknown }): string | null {
+export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset" | "switching"> & { reason?: unknown }): string | null {
   if (row.mark === "unread") return MARK_WORDS.unread;
-  if (row.done && !row.mark) return DONE_WORDS.done;
   // A worker may move to another model, not only another account [D2037].
   if (row.switching) return "Switching automatically";
   if (row.state === "limited") {

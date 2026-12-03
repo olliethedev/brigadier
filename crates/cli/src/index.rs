@@ -4,7 +4,6 @@
 
 use crate::owner;
 
-mod done;
 mod find;
 mod marks;
 mod search;
@@ -64,7 +63,7 @@ struct Entry {
     /// Other sessions' messages its agent hasn't got yet, read again only when their folder changes.
     held: (Option<SystemTime>, Vec<Value>),
     /// At rest, what its row was worked out from: the log's length, its folder's time, its inbox's.
-    rest: Option<done::Key>,
+    rest: Option<(u64, Option<SystemTime>, Option<SystemTime>)>,
 }
 
 type Row = (String, &'static str, u64, String, String);
@@ -179,11 +178,7 @@ impl Index {
         let catching = fresh && self.behind;
         self.behind = false;
         let mut changed = vec![];
-        // Its place at the computer changed [D907], or whether it's Done.
-        let poked: BTreeSet<_> = crate::computer::poked()
-            .into_iter()
-            .chain(done::fresh())
-            .collect();
+        let poked = crate::computer::poked(); // its place at the computer changed [D907]
         for id in ids.iter().filter(|id| core::check_id(id).is_ok()) {
             let dir = core::session_dir(&self.data, id);
             let meta = fs::metadata(dir.join("log")).ok();
@@ -389,7 +384,6 @@ impl Index {
                         || (!t.began
                             && matches!(t.switch["why"].as_str(), Some("rebirth" | "cut"))))
             );
-            row["done"] = done::done(&self.data, &row, rests, key, &self.rows).into(); // Done: Archive offered [D65 Q4]
             if self.rows.get(id) != Some(&row) {
                 self.rows.insert(id.clone(), row.clone());
                 changed.push(row);

@@ -7,34 +7,19 @@ import { openLink } from "../../browser/links";
 import { exchangeWords, HOPS_STOPPED, peerExchange, peerOf, RATE_STOPPED, sessionSendWords, UNSURE } from "../../../../app/shared/peers";
 import { plainText } from "../../../../app/shared/draft";
 import { changeWords, type Item, MORNING_WORDS, morningOutcome, nextWords } from "../../../../app/shared/thread";
-import { DONE_WORDS, duration, FORKED_FROM, forkedAfter, forkedSource, hhmm, IMAGE_WORDS, STARTED_STATUS, startedStatus, startedWords, startError, startFailed, tooBigToCopy } from "../../../../app/shared/words";
+import { duration, FORKED_FROM, forkedAfter, forkedSource, hhmm, IMAGE_WORDS, STARTED_STATUS, startedStatus, startedWords, startError, startFailed, tooBigToCopy } from "../../../../app/shared/words";
 import { lists, thread } from "../../mac/mac";
 import { sheet } from "../../sheets/open";
 import { DialogButton } from "../../Button";
-import { archiveRows } from "../../lists/actions";
 import { forMac, wordsInto } from "../../compose/state";
 import { color, fontWeight, radius, space, text } from "../../theme";
 import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
-import { BranchAlt, Chat, Check, CheckCircle, Clock, ImageSquare, Moon, Shuffle, Sun, XCircleFilled } from "../../../../app/ui/src/icons";
+import { BranchAlt, Chat, Check, Clock, ImageSquare, Moon, Shuffle, Sun, XCircleFilled } from "../../../../app/ui/src/icons";
 import { Chevron, Divider, ErrorLine, Glyph, Line, Live, Opening, RowIcon, s, useKept } from "./parts";
 
 const rowsNow = () => lists.get().rows;
 const useRows = () => useSyncExternalStore(lists.subscribe, rowsNow);
-
-/** The thread's end once nothing is at work, open or unmerged, as the desktop's DoneLine: "Done · Archive" [D65 Q4]. */
-export function DoneLine({ id }: { id: string }) {
-  const row = useRows().find((each) => each.id === id);
-  const { uncertain } = forMac();
-  // A message of the user's on its way ends it at once, before the Mac's row says so [D30].
-  const going = useSyncExternalStore(uncertain.subscribe, () => uncertain.goingOf(id));
-  if (!row?.done || going.length > 0) return null;
-  return (
-    <Divider icon={CheckCircle} tip={DONE_WORDS.why} after={<DialogButton title={DONE_WORDS.archive} variant="link-blue" size="inline" onPress={() => void archiveRows([row], lists.get().mac)} />}>
-      {`${DONE_WORDS.done}\u00a0· `}
-    </Divider>
-  );
-}
 
 /**
  * A session this one's message started [D204, D206]: "Starting a new session", then "Started a new session from

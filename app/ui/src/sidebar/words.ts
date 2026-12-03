@@ -34,7 +34,7 @@ export type SessionRow = {
   project: string | null;
   /** Its labels' names, in the order given [D3101, D3103]. */
   labels?: string[];
-} & Pick<Row, "pinned" | "touched" | "archived" | "lifecycle" | "forkOf" | "folder" | "worker" | "done">;
+} & Pick<Row, "pinned" | "touched" | "archived" | "lifecycle" | "forkOf" | "folder" | "worker">;
 
 export type Project = { id: string; name: string; folder: string; icon?: string | null };
 

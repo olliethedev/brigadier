@@ -25,7 +25,6 @@ import { type Line, lineMaker, withSetup, workKey } from "../../../app/shared/li
 import { FindBar, findGoTo, finding } from "./Find";
 import { DrawBoundary, Row } from "./Row";
 import { SentBubbles } from "./rows/message";
-import { DoneLine } from "./rows/moments";
 import { Trouble } from "../pair/PairCard";
 
 /** The open session's thread, read only: its rows as the desktop draws them; what waits on you is in the composer's place [D104]. */
@@ -226,15 +225,9 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
       }),
     [],
   );
-  const done = <DoneLine id={session.id} />;
   const loading = session.before != null ? <Spinning style={{ padding: space(4) }} words="Loading older messages…" /> : undefined;
   // What's sent shows at once where its row will be, as the desktop's; not in the composer, which would grow and shrink under the rows.
-  const sent = (
-    <>
-      <SentBubbles id={session.id} session={session} onSent={() => newest()} />
-      {done}
-    </>
-  );
+  const sent = <SentBubbles id={session.id} session={session} onSent={() => newest()} />;
   // shortcut: two list paths because iOS 27.2 does not draw a flipped scroll view under Reduce Transparency, move to one non-inverted path when the thread list is next reworked
   const shape = flat
     ? {

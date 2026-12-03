@@ -14,7 +14,7 @@ import { useMark } from "../session/turn";
 import { ModelLine } from "../session/model";
 import { RowMenuItems } from "./menu";
 import { hueOf, type Mark, type Project, projectInitials, type SessionRow, useStatusWords } from "./words";
-import { DONE_WORDS, SIDEBAR_WORDS } from "../../../shared/words";
+import { SIDEBAR_WORDS } from "../../../shared/words";
 
 const SLOT = "flex size-icon-lg shrink-0 items-center justify-center";
 
@@ -128,7 +128,7 @@ const CARD_LINE = "flex min-h-6 min-w-0 items-center gap-2 text-label text-strip
  * A sidebar row's one trailing mark, and nothing else [D63]: a spinner while it runs, a small dot when it has
  * something new or needs you, blue as the old app's [D173]. `label` names it.
  */
-export function SidebarMark({ mark, label, done }: { mark: Mark; label: string; done?: boolean }) {
+export function SidebarMark({ mark, label }: { mark: Mark; label: string }) {
   if (mark === "working")
     return (
       <span role="status" aria-label={label} className={ROW_SLOT}>
@@ -141,8 +141,6 @@ export function SidebarMark({ mark, label, done }: { mark: Mark; label: string; 
         <span role="img" aria-label={label} className="size-1.5 rounded-capsule bg-link" />
       </span>
     );
-  // Nothing at work, open or unmerged: its Archive is over this on hover [D65 Q4].
-  if (done) return <span className="flex h-5 shrink-0 items-center px-1 text-xs text-muted-foreground">{DONE_WORDS.done}</span>;
   return null;
 }
 
@@ -221,7 +219,7 @@ export function SessionRowItem({
             <span className={cx("min-w-0 flex-1 truncate", Boolean(row.archived) && "text-marker-foreground")}>{title}</span>
             {/* On Archive's square, so the actions take the mark's place [D302]. */}
             <span className={cx("flex shrink-0 empty:hidden", live && cx("me-0.5", HIDE_ON_HOVER), offline && "opacity-disabled")}>
-              <SidebarMark mark={mark} label={words ?? ""} done={row.done} />
+              <SidebarMark mark={mark} label={words ?? ""} />
             </span>
           </TooltipTrigger>
           <BaseTooltip.Portal>
