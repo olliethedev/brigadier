@@ -32,6 +32,7 @@ enum Pending {
     Deny(String, Value, Value),
     Limits,
 }
+const QUIET: Pending = Pending::Reply(String::new()); // A reply nobody waits on.
 
 /// What the helper keeps while it runs: never written anywhere [D193].
 struct State {
@@ -371,13 +372,11 @@ fn notification(state: &Shared, v: &mut Value) {
             if p["turn"]["status"] == "interrupted" && !writing.is_empty() {
                 let said = json!({"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": writing}]});
                 let params = json!({"threadId": st.thread, "items": [said]});
-                ask(
-                    st,
-                    "thread/inject_items",
-                    params,
-                    Pending::Reply(String::new()),
-                );
+                ask(st, "thread/inject_items", params, QUIET);
             }
+            // Commands the turn left running in the background stop with it, never spinning on.
+            let clean = json!({"threadId": st.thread});
+            ask(st, "thread/backgroundTerminals/clean", clean, QUIET);
             if limited(&p["turn"]) {
                 st.held = Some(v.take());
                 ask(st, "account/rateLimits/read", Value::Null, Pending::Limits);
