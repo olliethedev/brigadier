@@ -73,6 +73,12 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
     all[0];
   const held = device?.holder && device.holder !== owner ? device.holder : null;
   const watching = Boolean(daemon && active && device?.booted && !held);
+  // Only a watch hears its holder change: one held elsewhere is asked again till it's free.
+  useEffect(() => {
+    if (!held || !active || !daemon) return;
+    const again = setInterval(list, 3000);
+    return () => clearInterval(again);
+  }, [held, active, daemon, list]);
   const title = (id: string) => rows?.find((row) => row.id === id)?.title || W.agent;
 
   const paint = useCallback(() => {
@@ -169,6 +175,8 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
       simHandlers.delete(handler);
       if (mine) ask({ op: "sim_watch", watch: mine, stop: true });
       mine = watch.current = null;
+      // No stream now (the daemon went, the tab hid): not shown as live; a new watch starts it again.
+      setState({ kind: "starting" });
       if (decoder && decoder.state !== "closed") decoder.close();
       shown.current.picture?.close();
       shown.current = { rot: 0, turn: 0 };

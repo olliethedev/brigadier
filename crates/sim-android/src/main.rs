@@ -6,6 +6,7 @@
 
 #[cfg(target_os = "macos")]
 mod h264;
+mod keys;
 #[allow(clippy::all)]
 mod pb {
     tonic::include_proto!("android.emulation.control");
@@ -78,10 +79,12 @@ fn words(s: tonic::Status) -> String {
 
 async fn emu(req: &Value) -> Result<Arc<Emu>, String> {
     let at = req["grpc"].as_str().ok_or("No emulator given.")?;
-    if let Some(e) = lock(&EMUS).get_or_insert_default().get(at) {
+    let token = req["token"].as_str().ok_or("No gRPC token given.")?;
+    // By token too: an emulator started again on the port has a new one.
+    let key = format!("{at} {token}");
+    if let Some(e) = lock(&EMUS).get_or_insert_default().get(&key) {
         return Ok(e.clone());
     }
-    let token = req["token"].as_str().ok_or("No gRPC token given.")?;
     let auth =
         MetadataValue::try_from(format!("Bearer {token}")).map_err(|_| "A bad gRPC token.")?;
     let channel = (Channel::from_shared(format!("http://{at}")).map_err(|e| e.to_string())?)
@@ -110,9 +113,11 @@ async fn emu(req: &Value) -> Result<Arc<Emu>, String> {
         turns: Mutex::new(0),
         input: Mutex::new(None),
     });
-    lock(&EMUS)
-        .get_or_insert_default()
-        .insert(at.into(), e.clone());
+    let mut emus = lock(&EMUS);
+    let emus = emus.get_or_insert_default();
+    // The port's last emulator went with its token.
+    emus.retain(|k, _| !k.starts_with(&format!("{at} ")));
+    emus.insert(key, e.clone());
     Ok(e)
 }
 
@@ -240,34 +245,6 @@ async fn key(e: &Emu, key: &str, kind: KeyEventType, live: bool) -> Result<(), S
     send(e, pb::input_event::Type::KeyEvent(ev), live).await
 }
 
-/// The verbs' key names as the W3C key values the emulator takes (android.rs `keycode`'s list).
-fn w3c(name: &str) -> Option<String> {
-    let k = match name.to_lowercase().as_str() {
-        "return" | "enter" => "Enter",
-        "escape" | "esc" => "Escape",
-        "delete" | "backspace" => "Backspace",
-        "tab" => "Tab",
-        "space" => " ",
-        "up" => "ArrowUp",
-        "down" => "ArrowDown",
-        "left" => "ArrowLeft",
-        "right" => "ArrowRight",
-        "home" => "GoHome",
-        "back" => "GoBack",
-        "menu" => "ContextMenu",
-        "recents" | "apps" => "AppSwitch",
-        "power" | "lock" => "Power",
-        "volume_up" | "volumeup" => "AudioVolumeUp",
-        "volume_down" | "volumedown" => "AudioVolumeDown",
-        "cmd" | "ctrl" | "control" => "Control",
-        "shift" => "Shift",
-        "alt" | "option" => "Alt",
-        k if k.len() == 1 && k.chars().all(|c| c.is_ascii_alphanumeric()) => return Some(k.into()),
-        _ => return None,
-    };
-    Some(k.into())
-}
-
 /// Keys held down around the last: `cmd+a`, `shift+tab`.
 async fn combo(e: &Emu, keys: &[String], live: bool) -> Result<(), String> {
     let Some((last, held)) = keys.split_last() else {
@@ -299,18 +276,24 @@ async fn touch(e: &Emu, x: i32, y: i32, down: bool, live: bool) -> Result<(), St
     send(e, pb::input_event::Type::TouchEvent(ev), live).await
 }
 
+/// A failure after part of the input went: the daemon mustn't send it all again by adb (droid.rs).
+fn partly(e: String) -> String {
+    format!("{e}; part of it was sent, so it may or may not have been done: read the screen again.")
+}
+
 /// An agent's text: printable ASCII as key events; anything else pasted from the clipboard, which is
 /// put back after (the emulator's keyboard has no keys for it).
 async fn text(e: &Emu, text: &str) -> Result<(), String> {
     if text.chars().all(|c| (' '..='~').contains(&c)) {
         let chars: Vec<char> = text.chars().collect();
         // The proto warns against more than ~1 kB a call.
-        for part in chars.chunks(500) {
+        for (i, part) in chars.chunks(500).enumerate() {
             let ev = pb::KeyboardEvent {
                 text: part.iter().collect(),
                 ..Default::default()
             };
-            send(e, pb::input_event::Type::KeyEvent(ev), false).await?;
+            let sent = send(e, pb::input_event::Type::KeyEvent(ev), false).await;
+            sent.map_err(|err| if i > 0 { partly(err) } else { err })?;
         }
         return Ok(());
     }
@@ -389,16 +372,19 @@ async fn handle(req: &Value) -> Result<Value, String> {
             };
             let step = req["ms"].as_f64().unwrap_or(0.0) / (points.len().max(2) - 1) as f64;
             touch(&e, first.0, first.1, true, false).await?;
-            for p in &points[1..] {
-                tokio::time::sleep(std::time::Duration::from_millis(step as u64)).await;
-                touch(&e, p.0, p.1, true, false).await?;
-            }
-            touch(&e, last.0, last.1, false, false).await?;
+            let rest = async {
+                for p in &points[1..] {
+                    tokio::time::sleep(std::time::Duration::from_millis(step as u64)).await;
+                    touch(&e, p.0, p.1, true, false).await?;
+                }
+                touch(&e, last.0, last.1, false, false).await
+            };
+            rest.await.map_err(partly)?;
         }
         "keys" if req["text"].is_string() => text(&e, req["text"].as_str().unwrap_or("")).await?,
         "keys" => {
             let combo_ = req["combo"].as_str().unwrap_or("");
-            let keys: Option<Vec<String>> = combo_.split('+').map(w3c).collect();
+            let keys: Option<Vec<String>> = combo_.split('+').map(keys::w3c).collect();
             let keys = keys.ok_or(format!(
                 "Not sent: there's no {combo_} key on Android: brigadier sim --help."
             ))?;
@@ -444,7 +430,7 @@ async fn handle(req: &Value) -> Result<Value, String> {
                     .map_err(words)?;
             }
             other => {
-                let k = w3c(other).ok_or(format!(
+                let k = keys::w3c(other).ok_or(format!(
                     "Not sent: there's no {other} key on Android: brigadier sim --help."
                 ))?;
                 key(&e, &k, KeyEventType::Keypress, false).await?

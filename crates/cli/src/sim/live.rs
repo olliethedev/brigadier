@@ -171,8 +171,13 @@ pub fn watch(data: &Path, conn: u64, device: &str, re: Value, out: Sender<String
 
 /// `{"op": "sim_watch", "watch", "stop": true}`.
 pub fn unwatch(id: &str) {
-    if lock(&WATCHES).get_or_insert_default().remove(id).is_some() {
-        let _ = helper::post(json!({"op": "unwatch", "watch": id}));
+    let gone = lock(&WATCHES).get_or_insert_default().remove(id);
+    // To the helper it went to: an Android watch's `grpc` routes it there.
+    if let Some(w) = gone {
+        let mut req = w.target;
+        req["op"] = "unwatch".into();
+        req["watch"] = id.into();
+        let _ = helper::post(req);
     }
 }
 
@@ -198,8 +203,10 @@ pub fn input(conn: u64, req: &Value) -> Value {
         resume(&udid);
         return json!({"ok": true});
     }
-    // The owner's first touch while an agent holds the device is the take-over.
-    if req["press"]["phase"] == "down" && holder::holder(&udid).is_some() {
+    // The owner's first touch, key or button while an agent holds the device is the take-over.
+    let owners =
+        req["press"]["phase"] == "down" || req.get("key").is_some() || req["button"].is_string();
+    if owners && holder::holder(&udid).is_some() {
         pause(&udid);
     }
     let mut call = target;
@@ -278,6 +285,11 @@ fn resume(udid: &str) {
         RESUMED.notify_all();
         tell(udid, json!({"ev": "state", "state": state(udid)}));
     }
+}
+
+/// The owner has `udid` now: an agent's input already on its way isn't sent (act.rs).
+pub(super) fn taken(udid: &str) -> bool {
+    lock(&PAUSED).as_ref().is_some_and(|p| p.contains(udid))
 }
 
 /// Before an agent acts on `udid`: waits while the owner has it. Its refs aren't reset; the

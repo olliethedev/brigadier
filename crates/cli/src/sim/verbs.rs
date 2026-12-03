@@ -306,7 +306,7 @@ fn on_device(
                 data,
                 here,
                 me,
-                &d,
+                d,
                 Duration::from_secs(10),
                 before.as_ref(),
                 Some(&front),
@@ -325,14 +325,14 @@ fn on_device(
         }
         "open" => {
             let url = arg(0, "a URL")?;
-            let before = screen::read(data, here, me, &d).ok();
+            let before = screen::read(data, here, me, d).ok();
             simctl::approve_url(u, url, w.get("--app"))?;
             simctl::run(&["openurl", u, url], 30)?;
             act::after(
                 data,
                 here,
                 me,
-                &d,
+                d,
                 before,
                 w,
                 &format!("opened {url}"),
@@ -341,11 +341,11 @@ fn on_device(
         }
         "snapshot" => screen::snapshot(
             &d.name,
-            &screen::read(data, here, me, &d)?,
+            &screen::read(data, here, me, d)?,
             w.get("--interactive").is_some(),
             w.get("--query"),
         ),
-        "tap" | "swipe" | "type" | "key" | "button" | "alert" => act::act(data, here, me, &d, w),
+        "tap" | "swipe" | "type" | "key" | "button" | "alert" => act::act(data, here, me, d, w),
         "screenshot" => {
             let file = act::screenshot_file(data, me)?;
             simctl::run(&["io", u, "screenshot", &file], 30)?;

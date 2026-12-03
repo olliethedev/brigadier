@@ -150,6 +150,10 @@ fn send(
     req: Value,
     wait: Duration,
 ) -> Result<(), String> {
+    // Taken over since the action began: its screen and refs may be gone.
+    if super::live::taken(&d.udid) {
+        return Err("Stopped: the owner took this device over. Wait for them to press Continue, then snapshot again.".into());
+    }
     match &d.serial {
         Some(s) if d.android() => super::droid::input(data, here, d, s, req, wait),
         _ => helper::call(data, here, req, wait).map(drop),
