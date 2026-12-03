@@ -26,6 +26,24 @@ pub fn drain(data: &Path, rows: &BTreeMap<String, Value>) {
         if q.items.iter().any(|i| i.handed.is_some()) {
             step::settle(data, id);
         }
+        // An agent with an inbox of its own holds what waits there from when it's added, while
+        // its turn runs: Enter means after this turn, on the agent's own timing [D65 Q19, D34].
+        let inbox =
+            core::adapters::get(row["backend"].as_str().unwrap_or("")).is_some_and(|a| a.inbox());
+        let waits = |i: &Item| i.own() && i.handed.is_none() && i.error.is_none();
+        if inbox
+            && matches!(state, "working" | "silent")
+            && !q.paused
+            && !q.stopping
+            && q.items.iter().any(waits)
+        {
+            let dir = core::session_dir(data, id);
+            thread::spawn(move || {
+                if let Err(e) = step::hand(&dir, "queue") {
+                    eprintln!("brigadierd: queue: {e}");
+                }
+            });
+        }
         let held = (row["holding"] == true).then(|| row["dealt"].as_u64().unwrap_or(0));
         let first = (q.items.iter().enumerate()).find(|(at, i)| {
             q.goes(*at, held)

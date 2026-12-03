@@ -1,6 +1,6 @@
 //! `queue <id> add`: a message or `!` command into the session's queue, or an edited one back in its slot.
 
-use super::{Item, at_once, change, to};
+use super::{Item, Queue, change, cut, drain, to};
 use crate::{arg, flag};
 use brigadier_core::{self as core, check_id};
 use serde_json::{Value, json};
@@ -97,4 +97,16 @@ pub(super) fn add(data: &Path, id: &str, dir: &Path, args: &[String]) -> io::Res
         return Ok(Some(json!({"ok": true, "gone": true})));
     }
     Ok(None)
+}
+
+/// Whether a `!` command runs at once: no turn runs, no command waits or holds the queue, and
+/// nothing of the user's goes first.
+fn at_once(data: &Path, id: &str, q: &Queue) -> io::Result<bool> {
+    let (f, state) = cut::now(data, id)?;
+    let first = q.items.iter().find(|i| i.own());
+    let goes = !q.paused
+        && drain::DRAINS.contains(&state.as_str())
+        && first.is_some_and(|i| i.error.is_none());
+    let waits = q.items.iter().any(|i| i.shell.as_deref() == Some("wait"));
+    Ok(f.turn.is_none() && q.running.is_empty() && !waits && !goes)
 }

@@ -296,12 +296,16 @@ impl Fold {
             // A setup the agent confirms before a turn's message: no turn of its own [D222].
             Some("retune") => true,
             Some("stop_task") => true,
+            // A waiting row's change in its agent's own inbox [D65 Q19].
+            Some("inbox") => true,
             // An answer's images, before it.
             Some("beside") => true,
             // A steer joins the turn that runs; with none running it is a message like any other.
+            // One that waits in its agent's inbox for the turn's end waits here too, till its
+            // receipt says the turn took it in [D65 Q19, D75 T1].
             _ => {
                 let t = self.turn.as_mut().filter(|t| t.began);
-                let joins = item["steer"] == true && t.is_some();
+                let joins = item["steer"] == true && item["delivery"] != "queue" && t.is_some();
                 if let Some(t) = t.filter(|_| joins) {
                     // The results that went with it join it too [D48].
                     t.took |= item["took"] == true;

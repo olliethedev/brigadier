@@ -1,5 +1,6 @@
 //! Steers in OpenCode's inbox: each confirmed when OpenCode says it took it in
-//! (`session.inbox.delivered`), never when it was only accepted [D6].
+//! (`session.inbox.delivered`), never when it was only accepted [D6]. The strip's waiting rows
+//! wait there too, for the turn's end (`delivery: "queue"`) [D65 Q19].
 
 use super::super::http::Server;
 use super::{Shared, State, say};
@@ -12,9 +13,12 @@ const TOOK_BACK: &str = "\0took-back";
 const CANCELLED: &str = "Cancelled before the agent read it.";
 
 /// A steer's POST answered with its inbox id: its receipt can beat this answer, then it was taken
-/// in already, or cancelled; else it waits for one.
-pub(super) fn answered(state: &Shared, id: &str, inbox: String) {
+/// in already, or cancelled; else it waits for one, a `queue`d one in the strip's rows.
+pub(super) fn answered(state: &Shared, id: &str, inbox: String, queue: bool) {
     let mut st = state.lock().unwrap();
+    if queue && !st.steering.contains_key(&inbox) {
+        st.queued.insert(inbox.clone());
+    }
     match st.steering.remove(&inbox) {
         Some(how) => {
             drop(st);
@@ -27,6 +31,7 @@ pub(super) fn answered(state: &Shared, id: &str, inbox: String) {
 
 /// OpenCode took an inbox item in, or withdrew it.
 pub(super) fn receipt(st: &mut State, inbox: &str, took_back: bool) {
+    st.queued.remove(inbox);
     match st.steering.remove(inbox) {
         Some(cid) if !cid.starts_with('\0') => {
             let error = took_back.then_some(CANCELLED);
@@ -63,16 +68,7 @@ pub(super) fn took_while_away(server: &Server, state: &Shared) {
     };
     let mut pending = HashSet::new();
     for s in sessions {
-        let Some((_, body)) = server
-            .request("GET", &format!("/api/session/{s}/inbox"), &Value::Null)
-            .ok()
-        else {
-            return;
-        };
-        let Some(items) = serde_json::from_str::<Value>(&body)
-            .ok()
-            .and_then(|v| v["data"].as_array().cloned())
-        else {
+        let Some(items) = waiting(server, &s) else {
             return;
         };
         pending.extend(
@@ -91,5 +87,76 @@ pub(super) fn took_while_away(server: &Server, state: &Shared) {
     };
     for cid in taken {
         say(json!({"type": "brigadier.reply", "data": {"id": cid, "error": null}}));
+    }
+}
+
+/// What waits in session `s`'s inbox, oldest first; None when it can't be read.
+fn waiting(server: &Server, s: &str) -> Option<Vec<Value>> {
+    let path = format!("/api/session/{s}/inbox");
+    let (code, body) = server.request("GET", &path, &Value::Null).ok()?;
+    let v: Value = serde_json::from_str(&body).ok().filter(|_| code < 300)?;
+    v["data"].as_array().cloned()
+}
+
+/// A waiting row's Delete or Edit (`DELETE inbox/:id`), or its Send now (`PATCH` to a steer),
+/// only while OpenCode still holds it; one it took in already is sent, and says so.
+pub(super) fn change(server: &Server, state: &Shared, c: &Value) {
+    let (of, steer) = (&c["inbox"]["of"], c["inbox"]["delivery"] == "steer");
+    let (session, inbox) = {
+        let st = state.lock().unwrap();
+        let inbox = (st.steering.iter())
+            .find(|(_, cid)| **cid == *of)
+            .map(|(i, _)| i.clone());
+        (st.session.clone(), inbox)
+    };
+    let held = |i: &String| {
+        waiting(server, &session).is_some_and(|w| w.iter().any(|item| item["id"] == i.as_str()))
+    };
+    let error = match inbox.filter(held) {
+        None => Some("Already sent.".to_string()),
+        Some(i) => {
+            let path = format!("/api/session/{session}/inbox/{i}");
+            let done = match steer {
+                true => server.request("PATCH", &path, &json!({"delivery": "steer"})),
+                false => server.request("DELETE", &path, &Value::Null),
+            };
+            if steer {
+                state.lock().unwrap().queued.remove(&i);
+            }
+            match done {
+                Ok((code, _)) if code < 300 => None,
+                Ok((code, body)) => Some(format!("OpenCode said {code}: {body}")),
+                Err(e) => Some(e.to_string()),
+            }
+        }
+    };
+    say(json!({"type": "brigadier.reply", "data": {"id": c["id"], "error": error}}));
+}
+
+/// A Stop: the strip's rows still waiting in its inbox are cancelled first, so their receipts
+/// give them back to the strip before the turn ends, and nothing runs after the Stop [D75 T2].
+pub(super) fn withdraw(server: &Server, state: &Shared) {
+    let (session, queued) = {
+        let mut st = state.lock().unwrap();
+        (st.session.clone(), std::mem::take(&mut st.queued))
+    };
+    for i in queued {
+        let path = format!("/api/session/{session}/inbox/{i}");
+        let _ = server.request("DELETE", &path, &Value::Null);
+    }
+}
+
+/// Rows a helper gone before their turn's end left waiting in its inbox: the strip holds them,
+/// and Recover carries any it gave the agent, so they go once, never also from here.
+pub(super) fn left_behind(server: &Server, state: &Shared) {
+    let session = state.lock().unwrap().session.clone();
+    for item in waiting(server, &session).unwrap_or_default() {
+        if item["delivery"] == "queue" && item["type"] == "user" {
+            let path = format!(
+                "/api/session/{session}/inbox/{}",
+                item["id"].as_str().unwrap_or("")
+            );
+            let _ = server.request("DELETE", &path, &Value::Null);
+        }
     }
 }

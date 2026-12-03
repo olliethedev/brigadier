@@ -218,6 +218,11 @@ impl Adapter for OpenCode {
         false
     }
 
+    /// Its own inbox is the strip (research/opencode §2) [D65 Q19].
+    fn inbox(&self) -> bool {
+        true
+    }
+
     /// Its PTY daemon, started at the first shell command; the commands run under it.
     fn helpers(&self) -> &[&str] {
         &["opencode-pty"]
@@ -308,6 +313,7 @@ impl Adapter for OpenCode {
         let r = &msg["request"];
         let mut line = match s(msg, &["kind"]) {
             "steer" => control::steer(spec, msg, &r["cli"]["session"]),
+            "inbox" => json!({"inbox": {"of": msg["of"], "delivery": msg["delivery"]}}),
             "interrupt" => json!({"interrupt": true}),
             "stop_task" => json!({"prompt": stopped(spec, msg)}),
             "answer" if r["items"].is_array() => {

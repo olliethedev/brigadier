@@ -48,6 +48,10 @@ pub(super) fn steer(
             if !q.items.iter().any(|i| i.id == qid) {
                 return Ok((gone(qid), false));
             }
+            // Waiting in its agent's inbox: a steer there; it leaves on its receipt [D65 Q19].
+            if let Some(reply) = super::inbox::steer(data, id, q, qid)? {
+                return Ok((reply, false));
+            }
             let first = *stops.get_or_insert(q.stops);
             if q.stops != first {
                 return Ok((json!({"ok": false, "error": "paused"}), false));

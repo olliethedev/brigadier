@@ -282,6 +282,8 @@ pub fn stopped(spec: &Spec, msg: &Value) -> Value {
 
 /// A message into the running turn. A worker's result is a message the model reads as user input
 /// that the user didn't type, shown by its label (`POST .../synthetic`) [D48; research/opencode §3].
+/// The strip's waiting row (`priority: "queue"`) goes into its inbox for the turn's end, then is
+/// cancelled with `DELETE inbox/:id` or made a steer with `PATCH` (`inbox` lines) [D65 Q19].
 pub fn steer(spec: &Spec, msg: &Value, session: &Value) -> Value {
     if msg["description"].is_string() {
         let synthetic =
@@ -289,7 +291,8 @@ pub fn steer(spec: &Spec, msg: &Value, session: &Value) -> Value {
         return json!({"synthetic": synthetic, "session": session});
     }
     let mut p = prompt(spec, s(msg, &["text"]));
-    p["delivery"] = "steer".into();
+    let queue = msg["priority"] == "queue";
+    p["delivery"] = if queue { "queue" } else { "steer" }.into();
     json!({"prompt": p, "session": session})
 }
 

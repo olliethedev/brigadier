@@ -47,7 +47,8 @@ pub fn steer_as(
 }
 
 /// The same, its files taken, into a running turn alone: it never starts one. `priority`, where
-/// the agent orders what it takes: `now`, or `next` at its next step [D34].
+/// the agent orders what it takes: `now`, `next` at its next step [D34], or `queue` in its own
+/// inbox for the turn's end [D65 Q19].
 pub fn steer_turn(
     data: &Path,
     spec: &core::Spec,
@@ -59,6 +60,10 @@ pub fn steer_turn(
 ) -> io::Result<Value> {
     let msg = core::message::compose(spec, text, parts.clone(), None).map_err(unsent)?;
     let mut req = json!({"cid": cid, "text": text, "steer": true, "origin": origin});
+    // Waiting in its agent's inbox for the turn's end: its bubble comes with its receipt [D65 Q19].
+    if priority == "queue" {
+        req["delivery"] = "queue".into();
+    }
     if core::message::direct(&spec.dir, cid, origin) {
         req["direct"] = true.into();
     }

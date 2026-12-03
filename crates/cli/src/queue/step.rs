@@ -18,6 +18,12 @@ const LOST_MS: u64 = 10_000;
 /// `hook step`: hands what waits over and holds Claude till it says it has it. A hand-over that
 /// fails leaves the row waiting, so it goes as the next turn: one step late, never lost [D49].
 pub fn step(dir: &Path) -> io::Result<()> {
+    hand(dir, "next")
+}
+
+/// What waits, handed over with `priority`: `next` at Claude's step's end, `queue` into an
+/// agent's own inbox for its turn's end, at once [D65 Q19].
+pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
     let (Some(id), Some(data)) = (
         dir.file_name().and_then(|n| n.to_str()),
         dir.parent().and_then(Path::parent),
@@ -41,7 +47,7 @@ pub fn step(dir: &Path) -> io::Result<()> {
             .take_while(|i| !holds(i))
             .filter(|i| waits(i))
             .map(|i| {
-                i.handed = Some(now);
+                (i.handed, i.inbox) = (Some(now), priority == "queue");
                 i.clone()
             })
             .collect())
@@ -57,7 +63,7 @@ pub fn step(dir: &Path) -> io::Result<()> {
         let cid = item.cid();
         let (text, parts) = (&item.text, &item.parts);
         let reply = match core::message::take(data, dir, parts, None) {
-            Ok(_) => crate::control::steer_turn(data, &spec, text, parts, &cid, "user", "next"),
+            Ok(_) => crate::control::steer_turn(data, &spec, text, parts, &cid, "user", priority),
             Err(e) => Ok(json!({"ok": false, "error": e.to_string()})),
         };
         match reply {
@@ -70,7 +76,9 @@ pub fn step(dir: &Path) -> io::Result<()> {
             Err(_) => {}
         }
     }
-    held(&path, from, &sent);
+    if priority == "next" {
+        held(&path, from, &sent);
+    }
     Ok(())
 }
 
@@ -122,7 +130,7 @@ pub fn later(dir: &Path, name: &str) -> io::Result<()> {
 /// Back to waiting in its place, to go again under a new command id.
 fn back(q: &mut Queue, qid: &str) {
     if let Some(i) = q.items.iter_mut().find(|i| i.id == qid) {
-        i.handed = None;
+        (i.handed, i.inbox) = (None, false);
         i.sends += 1;
     }
 }
@@ -199,9 +207,10 @@ impl Item {
     }
 }
 
-/// A handed row is the agent's now: nothing changes it but its receipt [D75 T2].
+/// A handed row is the agent's now: nothing changes it but its receipt [D75 T2]; one in the
+/// agent's own inbox changes there (`inbox`).
 pub(super) fn mine(q: &Queue, qid: &str) -> io::Result<()> {
-    match q.items.iter().any(|i| i.id == qid && i.handed.is_some()) {
+    match (q.items.iter()).any(|i| i.id == qid && i.handed.is_some() && !i.inbox) {
         true => Err(io::Error::other(
             "Already handed to the agent: it goes in at its next step.",
         )),

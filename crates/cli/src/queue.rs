@@ -18,6 +18,7 @@ use std::thread;
 mod add;
 mod cut;
 mod drain;
+mod inbox;
 mod peer;
 mod push;
 mod step;
@@ -77,6 +78,9 @@ struct Item {
     /// delete, it leaves on the agent's receipt, or goes back to waiting once [D75 T2].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     handed: Option<u64>,
+    /// Handed into its agent's own inbox, still the user's to change there (`inbox`) [D65 Q19].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    inbox: bool,
     /// How often it went back to waiting: the log takes each command id once, so it goes again
     /// under a new one.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -253,6 +257,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             let before = args.get(5);
             let there = change(&dir, |q| {
                 step::mine(q, &qid)?;
+                inbox::fixed(q, &qid)?;
                 let Some(from) = q.items.iter().position(|i| i.id == qid) else {
                     return Ok(false);
                 };
@@ -270,6 +275,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             let qid = qid()?;
             let there = change(&dir, |q| {
                 step::mine(q, &qid)?;
+                inbox::cancel(data, id, q, &qid)?;
                 let item = q.items.iter().find(|i| i.id == qid);
                 // Its report goes, unless it can't.
                 if item.is_some_and(|i| i.shell.as_deref() == Some("ended") && i.error.is_none()) {
@@ -295,6 +301,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             let qid = qid()?;
             let slot = change(&dir, |q| {
                 step::mine(q, &qid)?;
+                if inbox::cancel(data, id, q, &qid)? == Some(false) {
+                    return Ok(None);
+                }
                 // The turn's end sent it first: nothing is pulled, and what's being edited stays.
                 let held = q.editing.as_ref().is_some_and(|e| e.id == qid);
                 if !held && !q.items.iter().any(|i| i.id == qid) {
@@ -370,18 +379,6 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         _ => return Err(io::Error::other(crate::USAGE)),
     }
     Ok(json!({"ok": true, "at": index::touched(&dir)}))
-}
-
-/// Whether a `!` command runs at once: no turn runs, no command waits or holds the queue, and
-/// nothing of the user's goes first.
-fn at_once(data: &Path, id: &str, q: &Queue) -> io::Result<bool> {
-    let (f, state) = cut::now(data, id)?;
-    let first = q.items.iter().find(|i| i.own());
-    let goes = !q.paused
-        && drain::DRAINS.contains(&state.as_str())
-        && first.is_some_and(|i| i.error.is_none());
-    let waits = q.items.iter().any(|i| i.shell.as_deref() == Some("wait"));
-    Ok(f.turn.is_none() && q.running.is_empty() && !waits && !goes)
 }
 
 /// A `!` command ended: its report waits for the agent ahead of what waits already but other
