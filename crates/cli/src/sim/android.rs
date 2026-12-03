@@ -449,12 +449,24 @@ pub(super) fn input(serial: &str, req: &Value) -> Result<(), String> {
                         .into(),
                 );
             }
-            // `input text` reads %s as a space.
-            shell(
-                serial,
-                &["input", "text", &text.replace(' ', "%s")],
-                15 + text.len() as u64 / 10,
-            )?;
+            // `input text` reads %s as a space: a space goes as %s, and a typed "%s" as "%" and "s"
+            // in two calls.
+            let parts: Vec<&str> = text.split("%s").collect();
+            for (i, part) in parts.iter().enumerate() {
+                let (s, pct) = (
+                    if i > 0 { "s" } else { "" },
+                    if i + 1 < parts.len() { "%" } else { "" },
+                );
+                let part = format!("{s}{part}{pct}");
+                if !part.is_empty() {
+                    let line = part.replace(' ', "%s");
+                    shell(
+                        serial,
+                        &["input", "text", &line],
+                        15 + line.len() as u64 / 10,
+                    )?;
+                }
+            }
         }
         Some("keys") => {
             let combo = req["combo"].as_str().unwrap_or("");

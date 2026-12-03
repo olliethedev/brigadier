@@ -62,12 +62,20 @@ pub(super) fn gone(data: &Path, me: &str) {
 /// Each owed uninstall `remove(device, app)` does (true) is struck off; the rest stay owed.
 pub(super) fn settle_owed(data: &Path, remove: &dyn Fn(&str, &str) -> bool) {
     let owed = dir(data).join("apps").join(".owed");
-    let _one = lock(&WRITE);
-    let Ok(text) = fs::read_to_string(&owed) else {
+    // The uninstalls run unlocked: a deletion meanwhile adds to the file and mustn't wait on adb.
+    let Ok(text) = ({
+        let _one = lock(&WRITE);
+        fs::read_to_string(&owed)
+    }) else {
         return;
     };
-    let left: String = (text.lines())
-        .filter(|l| l.split_once('\t').is_none_or(|(d, a)| !remove(d, a)))
+    let done: Vec<&str> = (text.lines())
+        .filter(|l| l.split_once('\t').is_some_and(|(d, a)| remove(d, a)))
+        .collect();
+    let _one = lock(&WRITE);
+    let now = fs::read_to_string(&owed).unwrap_or_default();
+    let left: String = (now.lines())
+        .filter(|l| !done.contains(l))
         .map(|l| format!("{l}\n"))
         .collect();
     let _ = match left.is_empty() {

@@ -63,7 +63,7 @@ pub(super) fn verb(
         "snapshot" => Ok(screen::shown(&d.name, &screen::read(data, here, me, d)?)),
         "tap" | "swipe" | "type" | "key" | "button" => act::act(data, here, me, d, w),
         "screenshot" => {
-            let file = act::screenshot_file(data, me, w)?;
+            let file = act::screenshot_file(data, me)?;
             android::screenshot(s, &file)?;
             Ok(format!("Saved {file}"))
         }

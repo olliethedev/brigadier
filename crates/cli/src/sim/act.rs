@@ -140,11 +140,8 @@ fn send(
     }
 }
 
-/// Where `screenshot` saves: the path given, else the session's own folder.
-pub(super) fn screenshot_file(data: &Path, me: &str, w: &Words) -> Result<String, String> {
-    if let Some(f) = w.rest.first() {
-        return Ok(f.to_string());
-    }
+/// Where `screenshot` saves: the session's own folder, gone with it, as computer use's [D35].
+pub(super) fn screenshot_file(data: &Path, me: &str) -> Result<String, String> {
     let dir = brigadier_core::session_dir(data, me).join("simulator");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let at = brigadier_frames::log::now_ms();

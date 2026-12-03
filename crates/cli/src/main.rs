@@ -266,10 +266,17 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
     // So do computer use's, the browser's, simulators' and mockup offers' cards: answered elsewhere, they'd go
     // without a decision.
     // Computer use's switch too: Off lands under the daemon's start guard and ends its helper.
-    // Voice's download and loaded model too [D151].
-    let held = args
-        .first()
-        .is_some_and(|a| a == "computer" || a == "voice")
+    // Voice's download and loaded model too [D151], and Settings › Simulators' installs.
+    let sim_setup = args.first().is_some_and(|a| a == "sim")
+        && match args.get(1).map(String::as_str) {
+            Some("status" | "download" | "licence" | "remove") => true,
+            Some("install") => matches!(args.get(2).map(String::as_str), Some("android" | "ios")),
+            _ => false,
+        };
+    let held = sim_setup
+        || args
+            .first()
+            .is_some_and(|a| a == "computer" || a == "voice")
         || args.first().is_some_and(|a| a == "settings")
             && args
                 .get(1)
