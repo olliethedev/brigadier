@@ -16,7 +16,7 @@ pub mod veto;
 use super::setup::{first_field, newest};
 use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Done, Event, Failed, Fork, Launch, ModelInfo,
-    Retune, Rewound, Seed, Timing, Who, home_path, probe_as, s, version,
+    Retune, Rewound, Seed, Timing, Who, probe_as, s, version,
 };
 use crate::Spec;
 use serde_json::Value;
@@ -152,8 +152,7 @@ impl Adapter for Claude {
 
     /// The folder each transcript was written in, from its own record, linked profiles' too.
     fn projects(&self) -> Vec<PathBuf> {
-        let linked = crate::account::linked_homes(&crate::data_dir(), self.name());
-        (std::iter::once(home_path(".claude")).chain(linked))
+        (crate::account::cli_homes(self.name(), ".claude").iter())
             .flat_map(|home| newest(&home.join("projects"), ".jsonl", 1, 300))
             .filter_map(|p| first_field(&p, &["cwd"]).map(PathBuf::from))
             .collect()

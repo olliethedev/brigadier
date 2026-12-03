@@ -91,6 +91,13 @@ pub(crate) fn linked_homes(data: &Path, agent: &str) -> Vec<PathBuf> {
         .collect()
 }
 
+/// A CLI's own home and its linked profiles': every home its records may be in.
+pub(crate) fn cli_homes(agent: &str, default: &str) -> Vec<PathBuf> {
+    let mut homes = linked_homes(&crate::data_dir(), agent);
+    homes.insert(0, adapters::home_path(default));
+    homes
+}
+
 /// Whether added account entry `e` (accounts.json) is being removed: its mark names the live
 /// process removing it, so one a crash left counts no more [C40].
 pub fn marked(e: &Value) -> bool {
