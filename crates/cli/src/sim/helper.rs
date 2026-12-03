@@ -108,7 +108,8 @@ fn launch(data: &Path, here: &dyn Fn() -> bool, android: bool) -> Result<Link, S
     let mut child = Command::new(&exe)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        // Its own news of what failed goes to the daemon's log.
+        .stderr(Stdio::inherit())
         .spawn()
         .map_err(|e| format!("Brigadier Simulator didn't start: {e}"))?;
     let stdin = child

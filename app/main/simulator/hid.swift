@@ -130,8 +130,14 @@ final class HID {
     flush()
   }
 
+  /// One phase of the owner's live touch, at 0–1 of the screen: sent at once, never waited on.
+  func press(_ phase: String, x: Double, y: Double) throws {
+    let type: UInt64 = phase == "down" ? 0 : phase == "up" ? 2 : 1
+    try send("IndigoDigitizerEvent", ["pointOne": ["x": x, "y": y], "eventType": type, "edge": UInt64(0), "target": UInt64(0)])
+  }
+
   /// Each stroke's modifiers down, its key down and up, the modifiers up.
-  func keys(_ strokes: [(usage: UInt64, mods: [UInt64])]) throws {
+  func keys(_ strokes: [(usage: UInt64, mods: [UInt64])], wait: Bool = true) throws {
     func key(_ usage: UInt64, _ state: UInt64) throws {
       try send("IndigoKeyboardButtonEvent", ["usageCode": usage, "state": state])
       Thread.sleep(forTimeInterval: 0.008)
@@ -142,7 +148,7 @@ final class HID {
       try key(s.usage, 2)
       for m in s.mods.reversed() { try key(m, 2) }
     }
-    flush()
+    if wait { flush() }
   }
 
   func button(_ name: String) throws {

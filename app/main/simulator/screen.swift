@@ -1,0 +1,225 @@
+// A live view's frames: the simulator display's IOSurface, reached as serve-sim does (EvanBacon/serve-sim,
+// Apache-2.0: SimulatorKit's framebuffer display port, `registerScreenCallbacks`, the surface's seed), encoded by a
+// real-time VideoToolbox H.264 session and written as `ev: frame` lines in Annex B (simulator.md "The tab").
+import CoreMedia
+import CoreVideo
+import Foundation
+import IOSurface
+import VideoToolbox
+
+@objc protocol FramebufferDescriptor {
+  @objc(registerScreenCallbacksWithUUID:callbackQueue:frameCallback:surfacesChangedCallback:propertiesChangedCallback:)
+  func registerScreenCallbacks(
+    uuid: UUID, callbackQueue: DispatchQueue, frameCallback: @convention(block) @escaping () -> Void,
+    surfacesChangedCallback: @convention(block) @escaping () -> Void,
+    propertiesChangedCallback: @convention(block) @escaping () -> Void)
+}
+
+final class Frames {
+  static var all: [String: Frames] = [:]
+  static let lock = NSLock()
+
+  let id: String
+  let queue: DispatchQueue
+  let descriptors: [NSObject]
+  let uuid = UUID()
+  /// The screen in pixels: of the display's surfaces, the one this size is the device's own.
+  let native: (Int, Int)
+  var session: VTCompressionSession?
+  var size = (0, 0)
+  var seed: (IOSurfaceID, UInt32)?
+  var key = true
+  var count: Int64 = 0
+  var generation: UInt64 = 0
+  /// The screen's surface, found again when the display says its surfaces changed.
+  var current: IOSurface?
+  /// serve-sim's idle floor: the surface can appear after registering, and a callback can be missed.
+  let idle: DispatchSourceTimer
+
+  init(id: String, device: NSObject) throws {
+    self.id = id
+    queue = DispatchQueue(label: "frames.\(id)", qos: .userInteractive)
+    idle = DispatchSource.makeTimerSource(queue: queue)
+    _ = Sim.kit
+    let s = Sim.screen(device)
+    native = (Int(s.width), Int(s.height))
+    guard let io = device.perform(NSSelectorFromString("io"))?.takeUnretainedValue() as? NSObject else {
+      throw Failure(words: "The simulator has no display to read.")
+    }
+    io.perform(NSSelectorFromString("updateIOPorts"))
+    let ports = io.value(forKey: "deviceIOPorts") as? [NSObject] ?? []
+    descriptors = ports.compactMap { port in
+      guard port.responds(to: NSSelectorFromString("portIdentifier")),
+        "\(port.perform(NSSelectorFromString("portIdentifier"))?.takeUnretainedValue() ?? "" as NSString)"
+          == "com.apple.framebuffer.display",
+        let desc = port.perform(NSSelectorFromString("descriptor"))?.takeUnretainedValue() as? NSObject,
+        desc.responds(to: NSSelectorFromString("framebufferSurface"))
+      else { return nil }
+      return desc
+    }
+    guard !descriptors.isEmpty else { throw Failure(words: "The simulator's display port wasn't found on this Xcode.") }
+    // Registering is what makes SimulatorKit fill `framebufferSurface` for this client.
+    for desc in descriptors {
+      let frame: @convention(block) () -> Void = { [weak self] in self?.changed() }
+      let surfaces: @convention(block) () -> Void = { [weak self] in
+        self?.current = nil
+        self?.changed()
+      }
+      let none: @convention(block) () -> Void = {}
+      (desc as AnyObject).registerScreenCallbacks(
+        uuid: uuid, callbackQueue: queue, frameCallback: frame, surfacesChangedCallback: surfaces,
+        propertiesChangedCallback: none)
+    }
+    idle.schedule(deadline: .now(), repeating: .milliseconds(200))
+    idle.setEventHandler { [weak self] in
+      self?.current = nil
+      self?.capture()
+    }
+    idle.resume()
+  }
+
+  func stop() {
+    idle.cancel()
+    queue.sync {
+      for desc in descriptors {
+        _ = desc.perform(NSSelectorFromString("unregisterScreenCallbacksWithUUID:"), with: uuid)
+      }
+      if let session { VTCompressionSessionInvalidate(session) }
+      session = nil
+    }
+  }
+
+  /// A callback can come before the surface's seed moves: look again soon after, as serve-sim does, so the last
+  /// frame of a motion isn't lost; a newer callback takes over.
+  private func changed() {
+    generation &+= 1
+    if !capture() { recheck(generation, 0) }
+  }
+
+  private func recheck(_ g: UInt64, _ attempt: Int) {
+    let delays = [1, 1, 2, 4, 8, 16]
+    guard attempt < delays.count else { return }
+    queue.asyncAfter(deadline: .now() + .milliseconds(delays[attempt])) {
+      if self.generation == g, !self.capture() { self.recheck(g, attempt + 1) }
+    }
+  }
+
+  private func surface() -> IOSurface? {
+    let surfaces = descriptors.compactMap {
+      $0.perform(NSSelectorFromString("framebufferSurface"))?.takeUnretainedValue()
+    }.map { unsafeBitCast($0, to: IOSurface.self) }
+    // Xcode 27 can show a larger presentation surface too; the device's own size is the screen.
+    return surfaces.first { IOSurfaceGetWidth($0) == native.0 && IOSurfaceGetHeight($0) == native.1 }
+      ?? surfaces.max { IOSurfaceGetWidth($0) * IOSurfaceGetHeight($0) < IOSurfaceGetWidth($1) * IOSurfaceGetHeight($1) }
+  }
+
+  /// On the queue: the surface encoded if it changed since the last frame, or a key frame was asked for. False
+  /// when it hadn't changed.
+  @discardableResult func capture() -> Bool {
+    if current == nil { current = surface() }
+    guard let surface = current else { return true }
+    let stamp = (IOSurfaceGetID(surface), IOSurfaceGetSeed(surface))
+    if let seed, seed == stamp, !key { return false }
+    seed = stamp
+    let w = IOSurfaceGetWidth(surface), h = IOSurfaceGetHeight(surface)
+    guard w > 0, h > 0 else { return true }
+    if session == nil || size != (w, h) {
+      FileHandle.standardError.write(Data("frames \(id): \(w)x\(h), the device's \(native.0)x\(native.1)\n".utf8))
+      size = (w, h)
+      rebuild()
+    }
+    var buffer: Unmanaged<CVPixelBuffer>?
+    guard let session else {
+      FileHandle.standardError.write(Data("frames \(id): no encoder for \(w)x\(h)\n".utf8))
+      return true
+    }
+    guard
+      CVPixelBufferCreateWithIOSurface(kCFAllocatorDefault, surface, nil, &buffer) == kCVReturnSuccess,
+      let pixels = buffer?.takeRetainedValue()
+    else { return true }
+    let props = key ? [kVTEncodeFrameOptionKey_ForceKeyFrame: kCFBooleanTrue!] as CFDictionary : nil
+    key = false
+    count += 1
+    let (w32, h32) = (w, h)
+    VTCompressionSessionEncodeFrame(
+      session, imageBuffer: pixels, presentationTimeStamp: CMTime(value: count, timescale: 60), duration: .invalid,
+      frameProperties: props, infoFlagsOut: nil
+    ) { [id] status, _, sample in
+      guard status == noErr, let sample, let (data, isKey) = Frames.annexB(sample) else {
+        return FileHandle.standardError.write(Data("frames \(id): encode failed \(status)\n".utf8))
+      }
+      emit(["ev": "frame", "watch": id, "codec": "h264", "key": isKey, "w": w32, "h": h32, "data": data.base64EncodedString()])
+    }
+    return true
+  }
+
+  private func rebuild() {
+    if let session { VTCompressionSessionInvalidate(session) }
+    session = nil
+    key = true
+    var made: VTCompressionSession?
+    let spec = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl: kCFBooleanTrue!] as CFDictionary
+    for s in [spec, nil] where made == nil {
+      VTCompressionSessionCreate(
+        allocator: nil, width: Int32(size.0), height: Int32(size.1), codecType: kCMVideoCodecType_H264,
+        encoderSpecification: s, imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil,
+        refcon: nil, compressionSessionOut: &made)
+    }
+    guard let made else { return }
+    // serve-sim's numbers: 0.1 bit a pixel at 60 fps, 6–30 Mbps; less starved full motion down to 15 fps.
+    let rate = min(max(Int(Double(size.0 * size.1 * 60) * 0.1), 6_000_000), 30_000_000)
+    let props: [(CFString, CFTypeRef)] = [
+      (kVTCompressionPropertyKey_RealTime, kCFBooleanTrue),
+      (kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_High_AutoLevel),
+      (kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse),
+      (kVTCompressionPropertyKey_AverageBitRate, rate as NSNumber),
+      (kVTCompressionPropertyKey_ExpectedFrameRate, 60 as NSNumber),
+      (kVTCompressionPropertyKey_MaxKeyFrameInterval, 300 as NSNumber),
+    ]
+    for (k, v) in props { VTSessionSetProperty(made, key: k, value: v) }
+    VTCompressionSessionPrepareToEncodeFrames(made)
+    session = made
+  }
+
+  /// The sample's NAL units with start codes, the SPS and PPS first on a key frame.
+  static func annexB(_ sample: CMSampleBuffer) -> (Data, Bool)? {
+    guard let block = CMSampleBufferGetDataBuffer(sample) else { return nil }
+    let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[CFString: Any]]
+    let isKey = attachments?.first?[kCMSampleAttachmentKey_NotSync] == nil
+    let start: [UInt8] = [0, 0, 0, 1]
+    var out = Data()
+    if isKey, let format = CMSampleBufferGetFormatDescription(sample) {
+      var n = 0
+      _ = CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
+        format, parameterSetIndex: 0, parameterSetPointerOut: nil, parameterSetSizeOut: nil,
+        parameterSetCountOut: &n, nalUnitHeaderLengthOut: nil)
+      for i in 0..<n {
+        var p: UnsafePointer<UInt8>?
+        var len = 0
+        guard CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
+          format, parameterSetIndex: i, parameterSetPointerOut: &p, parameterSetSizeOut: &len,
+          parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr, let p
+        else { return nil }
+        out.append(contentsOf: start)
+        out.append(p, count: len)
+      }
+    }
+    var total = 0
+    var bytes: UnsafeMutablePointer<Int8>?
+    guard CMBlockBufferGetDataPointer(
+      block, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &total, dataPointerOut: &bytes) == noErr,
+      let bytes
+    else { return nil }
+    let avcc = Data(bytes: bytes, count: total)
+    // VideoToolbox writes AVCC: each NAL unit after its 4-byte big-endian length.
+    var at = 0
+    while at + 4 <= avcc.count {
+      let len = avcc[at..<at + 4].reduce(0) { $0 << 8 | Int($1) }
+      guard at + 4 + len <= avcc.count else { return nil }
+      out.append(contentsOf: start)
+      out.append(avcc[at + 4..<at + 4 + len])
+      at += 4 + len
+    }
+    return (out, isKey)
+  }
+}

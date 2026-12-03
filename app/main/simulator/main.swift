@@ -14,6 +14,14 @@ func answer(_ id: Any, _ body: [String: Any]) {
   out.unlock()
 }
 
+/// A line of the helper's own: a live view's frame or its end.
+func emit(_ body: [String: Any]) {
+  guard let data = try? JSONSerialization.data(withJSONObject: body) else { return }
+  out.lock()
+  FileHandle.standardOutput.write(data + Data("\n".utf8))
+  out.unlock()
+}
+
 struct Failure: Error { let words: String }
 
 /// The CoreSimulator versions this helper was checked on; on any other it still tries, and says so.
@@ -38,9 +46,39 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     let version = try Sim.coreSimulatorVersion()
     return ["coreSimulator": version, "checked": checked.contains(version)]
   }
+  if op == "unwatch" || op == "keyframe" {
+    let id = req["watch"] as? String ?? ""
+    Frames.lock.lock()
+    let frames = op == "unwatch" ? Frames.all.removeValue(forKey: id) : Frames.all[id]
+    Frames.lock.unlock()
+    if op == "unwatch" { frames?.stop() } else { frames?.queue.async { frames?.key = true; frames?.capture() } }
+    return [:]
+  }
   guard let udid = req["udid"] as? String else { throw Failure(words: "No device given.") }
   let device = try Sim.device(udid)
   switch op {
+  case "watch":
+    guard let id = req["watch"] as? String else { throw Failure(words: "No watch id.") }
+    let frames = try Frames(id: id, device: device)
+    Frames.lock.lock()
+    Frames.all[id] = frames
+    Frames.lock.unlock()
+    return [:]
+  case "press":
+    try HID.connection(device).press(req["phase"] as? String ?? "", x: req["x"] as? Double ?? 0, y: req["y"] as? Double ?? 0)
+    return [:]
+  case "key":
+    // The owner's key: a character types as itself, a named key with its modifiers as a combo.
+    let key = req["key"] as? String ?? ""
+    let mods = (req["mods"] as? [String] ?? []).map { $0 == "meta" ? "cmd" : $0 }.filter { $0 != "shift" || key.count > 1 }
+    let names = ["Enter": "return", "Escape": "escape", "Backspace": "delete", "Tab": "tab", "ArrowUp": "up",
+      "ArrowDown": "down", "ArrowLeft": "left", "ArrowRight": "right", " ": "space"]
+    let name = names[key] ?? (key.count == 1 ? key : "")
+    guard !name.isEmpty else { return [:] }
+    let hid = try HID.connection(device)
+    let strokes = mods.isEmpty && key.count == 1 ? try Keyboard.strokes(key) : [try Keyboard.combo((mods + [name]).joined(separator: "+"))]
+    try hid.keys(strokes, wait: false)
+    return [:]
   case "elements":
     return try Elements.read(device)
   case "touch":
@@ -77,8 +115,10 @@ Thread.detachNewThread {
       do {
         var body = try handle(req)
         body["ok"] = true
-        answer(id, body)
+        // A posted call (null id) is never answered.
+        if !(id is NSNull) { answer(id, body) }
       } catch let f as Failure {
+        if id is NSNull { return FileHandle.standardError.write(Data("\(req["op"] ?? ""): \(f.words)\n".utf8)) }
         answer(id, ["ok": false, "error": f.words])
       } catch {
         answer(id, ["ok": false, "error": "\(error)"])

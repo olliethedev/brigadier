@@ -35,6 +35,15 @@ enum Sim {
     return .success(set)
   }()
 
+  /// SimulatorKit, for the display: in Xcode 27 under SharedFrameworks, before it under the developer folder.
+  static let kit: Void = {
+    let dev = developerDir()
+    for path in [
+      "\(dev)/../SharedFrameworks/SimulatorKit.framework/SimulatorKit",
+      "\(dev)/Library/PrivateFrameworks/SimulatorKit.framework/SimulatorKit",
+    ] where dlopen(path, RTLD_NOW) != nil { break }
+  }()
+
   static func coreSimulatorVersion() throws -> String {
     _ = try set.get()
     guard let cls = NSClassFromString("SimDevice") else { throw Failure(words: "CoreSimulator has no SimDevice.") }
