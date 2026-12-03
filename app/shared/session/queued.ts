@@ -28,10 +28,12 @@ export type QueuedMessage = {
   shell?: boolean;
   /** The agent couldn't be given it. */
   refused?: boolean;
+  /** Its note: handed to the agent at a step's end (state `delivered`), or one of the agent's commands for the turn's end. */
+  note?: "handed" | "command";
 };
 
 /** A message in Rust's queue: `origin` names another session's; `to` the user's for one of this session's workers. */
-export type RustQueued = { id: string; text: string; parts?: Draft; error?: string; origin?: string; to?: string; /** The user's `!` command: waiting to run, or ended and its report waiting to go. */ shell?: "wait" | "ended" };
+export type RustQueued = { id: string; text: string; parts?: Draft; error?: string; origin?: string; to?: string; /** The user's `!` command: waiting to run, or ended and its report waiting to go. */ shell?: "wait" | "ended"; /** When a step's end handed it to the agent. */ handed?: number; /** One of the agent's own commands, run at the turn's end. */ command?: string };
 
 /**
  * Rust's queue as the card's rows: another session's message without the envelope's first line, with who sent it
@@ -53,6 +55,8 @@ export function queuedOf(items: readonly RustQueued[], rows: readonly Row[]): Qu
       const line = each.shell === "ended" ? (each.parts?.shell ?? each.text) : each.text;
       return { id: each.id, draft: { parts: [line], attachmentIds: [] }, state: each.shell === "ended" ? "delivered" : "queued", shell: true, refused: each.error !== undefined };
     }
+    if (each.handed) return { id: each.id, draft: each.parts ?? { parts: [each.text], attachmentIds: [] }, state: "delivered", note: "handed" };
+    if (each.command) return { id: each.id, draft: { parts: [each.text], attachmentIds: [] }, state: "queued", note: "command" };
     const peer = each.origin?.startsWith("peer:") && each.origin.slice(5);
     if (!peer) return { id: each.id, draft: each.parts ?? { parts: [each.text], attachmentIds: [] }, state: "queued", ...to };
     const at = each.text.indexOf("]\n\n");
@@ -136,7 +140,7 @@ export function steerOp(items: readonly QueuedMessage[], qid: string, slot?: num
  * runs, whose report goes to the agent first, or a turn runs that the agent can't steer: the button is never one that
  * can only fail. */
 export const pushOf = (item: QueuedMessage, steer: boolean, now: boolean, lost: boolean): "steer" | "now" | null =>
-  item.shell || lost || item.to?.ended || item.to?.paused || item.state === "delivered" ? null : steer || item.to ? "steer" : now && !item.peer ? "now" : null;
+  item.shell || item.note || lost || item.to?.ended || item.to?.paused || item.state === "delivered" ? null : steer || item.to ? "steer" : now && !item.peer ? "now" : null;
 
 /** The push buttons' state from the turn's: `steer`, the agent takes it into a turn Rust runs; `now`, pushing starts a
  * turn, there being none in Rust's log or only a block workers hold open [D521]. Neither beside a running `!` command

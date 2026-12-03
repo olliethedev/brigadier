@@ -110,7 +110,7 @@ export function QueueCard({
               key={item.id}
               item={item}
               index={index}
-              draggable={items.length > 1 && !["local", "uncertain", "unadded"].includes(item.state)}
+              draggable={items.length > 1 && !["local", "uncertain", "unadded", "delivered"].includes(item.state)}
               last={shown.length - 1}
               steer={steer}
               now={now}
@@ -200,6 +200,7 @@ function QueueRow({
         ROW,
         !entered && "motion-safe:animate-fade-in",
         isDragging && "bg-fill-hover",
+        item.note === "handed" && "opacity-disabled",
       )}
     >
       <span className="relative flex size-control-xs shrink-0 items-center justify-center text-queue-glyph">
@@ -242,6 +243,7 @@ function QueueRow({
       ) : (
         item.to && <ToWorker name={item.to.name} />
       )}
+      {item.note && <span className="shrink-0 text-xs text-muted-foreground">{QUEUE_WORDS[item.note]}</span>}
       {/* One for a worker steers into that worker's turn, while it has one. */}
       {lost && onAddAgain && (
         <Button size="xs" variant="ghost" className="text-muted-foreground" onClick={() => onAddAgain(item.id)}>
@@ -269,7 +271,7 @@ function QueueRow({
           <DotsHorizontal />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem disabled={!lost && (!canEdit || local || item.state === "delivered" || !!item.peer)} onClick={() => onEdit(item.id)}>
+          <DropdownMenuItem disabled={!lost && (!canEdit || local || item.state === "delivered" || !!item.peer || !!item.note)} onClick={() => onEdit(item.id)}>
             <EditPencil />
             Edit
           </DropdownMenuItem>

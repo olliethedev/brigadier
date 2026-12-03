@@ -19,7 +19,7 @@ import { COMPOSER_WORDS as W, messageTo, nightPlaceholder, sendTo, stuckWords } 
 import { signed } from "../act/act";
 import { streamNow } from "../link";
 import { lists, thread } from "../mac/mac";
-import { followUp, loadFollowUp } from "../settings/state";
+import { loadThreadSettings } from "../settings/state";
 import { color, spacing, opacity, touch } from "../theme";
 import { useLevel } from "../powers/Level";
 import { useNight } from "../powers/Overnight";
@@ -47,9 +47,8 @@ export function Composer({ id }: { id: string }) {
   const { run, unsaved, drafts, sends: sending, uncertain, chips: waitingChips, edits, files: fileStore } = mac;
   const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((each) => each.id === id)) as ComposerRow | undefined;
   const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? streamNow() : -1));
-  const follow = useSyncExternalStore(followUp.subscribe, followUp.get);
-  // The Mac's Queue or Steer, read again at each thread and sign-in, as the desktop reads it at each connect.
-  useEffect(() => void (conn >= 0 && loadFollowUp(run)), [id, conn]);
+  // The Mac's thread settings, read again at each thread and sign-in, as the desktop reads them at each connect.
+  useEffect(() => void (conn >= 0 && loadThreadSettings(run)), [id, conn]);
   // A sample screen draws as if connected: nothing it asks goes anywhere.
   const connected = conn >= 0 || composerSample !== null;
   const session = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? thread.get()?.session : null) ?? null);
@@ -328,7 +327,7 @@ export function Composer({ id }: { id: string }) {
   // also a tap (a steer turns the button into Stop meanwhile).
   const steers = state === "send" && !shell && (toWorker !== null || (running && canSteer));
   const hold = () => (steers ? (tap(), submit(true)) : press());
-  const verb = running && !blank ? (follow === "steer" ? W.steer : W.queue) : W.send;
+  const verb = running && !blank ? W.queue : W.send;
   // Why Send waits, in the desktop's words: offline it says so, as it does, but for a message to this session, which is
   // kept and delivered in turn once its computer is back [D98].
   const held = connected || (!shell && !toWorker && !to) ? undefined : W.reconnecting;
@@ -403,7 +402,7 @@ export function Composer({ id }: { id: string }) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={tip}
-      accessibilityHint={steers ? (follow === "steer" ? "Hold to queue it" : "Hold to steer it into the running turn") : undefined}
+      accessibilityHint={steers ? "Hold to steer it into the running turn" : undefined}
       accessibilityState={{ disabled: off }}
       disabled={off}
       onPress={press}

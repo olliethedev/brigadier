@@ -3,7 +3,6 @@ import { useEffect, useId, useState } from "react";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { Input } from "../components/input";
-import { Segmented } from "../components/segmented";
 import { Select } from "../components/select";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
@@ -11,8 +10,7 @@ import { Switch } from "../components/switch";
 import { useDaemon } from "../daemon";
 import { type UpdateStatus, errorText, setProfile, useProfile } from "../onboarding/api";
 import { startTour } from "../onboarding/tour";
-import { keysOf } from "../shortcuts";
-import { FOLLOW_UPS, GENERAL_WORDS, KEEP_AWAKE, NOTICE_SOUNDS, NOTIFY_FINISHED } from "../../../shared/settings";
+import { GENERAL_WORDS, KEEP_AWAKE, NOTICE_SOUNDS, NOTIFY_FINISHED } from "../../../shared/settings";
 import { type Settings, lidHint, lidShown, setChatLayout, setLid, setSetting, useLid, useSettings } from "./api";
 import { ChatLayoutChoice } from "./chat-layout";
 import { sendNotice } from "./notices";
@@ -34,7 +32,6 @@ const SYSTEM_NOTICES =
 export const GENERAL_ROWS = {
   name: { label: "Your name", description: "What Brigadier calls you", section: "Thread" },
   chatLayout: GENERAL_WORDS.chatLayout,
-  followUp: GENERAL_WORDS.followUp,
   notifyFinished: GENERAL_WORDS.notifyFinished,
   needsYou: GENERAL_WORDS.needsYou,
   sound: { label: "Play a sound", description: `${PLATFORM === "darwin" ? "The sound below" : "The system's notification sound"} with each notification`, section: "Notifications" },
@@ -87,7 +84,7 @@ export function GeneralPage() {
       ) : (
         <div className={cx("flex flex-col gap-10", !daemon && "pointer-events-none opacity-disabled")}>
           <ThreadSection settings={settings} />
-          <ComposerSection settings={settings} />
+          <ComposerSection />
           <NotificationsSection settings={settings} notices={live.state ?? settings.notices} reload={live.load} />
           <PowerSection settings={settings} />
         </div>
@@ -243,14 +240,10 @@ function UpdatesRow() {
   );
 }
 
-function ComposerSection({ settings }: { settings: Settings }) {
-  const save = useSave();
+function ComposerSection() {
   return (
     <SettingsSection title="Composer">
       <SettingsCard>
-        <SettingsRow label={GENERAL_ROWS.followUp.label} description={`${GENERAL_ROWS.followUp.description}; ${keysOf("follow-up-other")[0]} does the other for one message`} error={save.error}>
-          <Segmented label={GENERAL_ROWS.followUp.label} value={settings.follow_up} options={FOLLOW_UPS} onChange={(value) => save.run(() => setSetting("follow_up", value))} />
-        </SettingsRow>
         <VoiceModelRow />
       </SettingsCard>
     </SettingsSection>

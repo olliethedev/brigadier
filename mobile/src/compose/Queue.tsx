@@ -90,8 +90,8 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
           const unadded = item.state === "unadded";
           const lost = unadded || item.state === "uncertain";
           const push = pushOf(item, steer, now, lost);
-          const movable = items.length > 1 && !local && !lost;
-          const editable = lost || (canEdit && !local && item.state !== "delivered" && !item.peer && !item.shell && !item.to && !hasFiles(item.draft));
+          const movable = items.length > 1 && !local && !lost && item.state !== "delivered";
+          const editable = lost || (canEdit && !local && item.state !== "delivered" && !item.peer && !item.note && !item.shell && !item.to && !hasFiles(item.draft));
           const more = () => {
             const actions = [
               { title: "Edit", go: () => onEdit(item.id), off: !editable },
@@ -105,7 +105,7 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
           const files = attached(item.draft);
           return (
             <FadeIn key={item.id}>
-              <View style={st.row}>
+              <View style={[st.row, item.note === "handed" && { opacity: opacity.disabled }]}>
                 <View style={st.glyph}>{item.shell ? <View accessible accessibilityLabel="Shell command"><Terminal width={15} height={15} color={color.queueGlyph} /></View> : <QueueGlyph width={15} height={15} color={color.queueGlyph} />}</View>
                 <Text style={[st.words, item.shell && { fontFamily: mono, fontSize: 15 }]} numberOfLines={1}>
                   {words ? (
@@ -118,6 +118,7 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
                   )}
                 </Text>
                 {item.peer ? <Text style={st.note} numberOfLines={1}>From {item.peer.title ?? "another session"}</Text> : null}
+                {item.note ? <Text style={st.note} numberOfLines={1}>{QUEUE_WORDS[item.note]}</Text> : null}
                 {lost ? (
                   <Text style={st.note} numberOfLines={1}>{unadded ? QUEUE_WORDS.notAdded : QUEUE_WORDS.maybeNotAdded}</Text>
                 ) : item.to ? (

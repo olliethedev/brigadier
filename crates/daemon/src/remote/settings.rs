@@ -1,9 +1,8 @@
 //! Settings and accounts from the phone, power (d) (remote design §4.1 "Settings and accounts",
 //! §4.7; D57) [beat-competitors D51]: the forms the desktop's Settings sends, each field fixed here.
 //! Every one needs the device's Settings and accounts switch on, read before anything else, so
-//! with it off nothing of them is said; but Follow-up behaviour, which the phone's composer needs
-//! (`bridge`). Reads go unsigned; each write is the power's use, signed afresh over the exact
-//! command. The device switches themselves (`remote device … power …`) are no form here, nor
+//! with it off nothing of them is said. Reads go unsigned; each write is the power's use, signed
+//! afresh over the exact command. The device switches themselves (`remote device … power …`) are no form here, nor
 //! anything else of Settings › Connections: those stay the Mac's.
 
 use super::allow::{Ctx, Fail, Flags, REFUSED, json_of, plain, words};
@@ -17,8 +16,7 @@ use std::path::Path;
 
 /// The keys of `settings KEY VALUE` a phone may set: not what the last notice did (the Mac's own
 /// record), nor computer use (`computer on|off`). The thread's layout uses its paired save below.
-const KEYS: [&str; 17] = [
-    "follow_up",
+const KEYS: [&str; 16] = [
     "default_level",
     "notify_finished",
     "notify_needs_you",

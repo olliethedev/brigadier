@@ -9,7 +9,6 @@ import { PausedSendDialog } from "../components/composer/rail";
 import { openWorker, SessionMockupStrip, SessionWorkersStrip, useWorkers } from "../workers/live";
 import { ToWorkerChip } from "../workers/to-chip";
 import { SendButton } from "../components/composer/send-button";
-import { useSettings } from "../settings/api";
 import { ErrorLine } from "../components/error-line";
 import { ask, showStop, threadSource, useDaemon } from "../daemon";
 import { sessionId } from "../home/start";
@@ -112,8 +111,6 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   }, []);
   const { running, busy, resumable, stopping } = useTurn(id, row, source, useOnItsWay(id));
   const canSteer = row?.steer === true;
-  // Queue or Steer, Rust's setting [D188].
-  const followUp = useSettings().value?.follow_up ?? "queue";
   const thread = useSyncExternalStore(source.subscribe, source.get);
   const live = liveOps(ops, row, thread);
   useEffect(() => {
@@ -289,7 +286,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     if (toSending) return;
     const [cid, message, draft] = [newId(), plainText(parts), payload(parts, tiles)];
     const target = rows.find((each) => each.id === worker) as ComposerRow | undefined;
-    const steer = sendMode(true, followUp, other, target?.steer === true) === "steer";
+    const steer = sendMode(true, other, target?.steer === true) === "steer";
     const pulled = take();
     const back = pulled?.to === worker ? pulled : null;
     if (pulled && !back) act({ kind: "add", qid: pulled.qid, text: pulled.text, slot: pulled.slot, shell: pulled.shell }, ["restore"]);
@@ -334,7 +331,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     }
     // The chips go after the words, and leave once it's sent or queued; a failed send keeps them in its message.
     const message = withChips(plainText(parts), chips);
-    const mode = worker && row?.worker?.kind === "paused" ? "queue" : sendMode(running || commands, followUp, other, canSteer && running); // Held till Resume [D3041].
+    const mode = worker && row?.worker?.kind === "paused" ? "queue" : sendMode(running || commands, other, canSteer && running); // Held till Resume [D3041].
     if (mode === "now" && paused && items.length > 0) {
       askingChips.current = chips;
       return setAsking(message);
@@ -433,7 +430,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
       status={row?.optimizing ? <span className="min-w-0 truncate text-xs text-muted-foreground shimmer">Optimizing context…</span> : <ErrorLine error={stopError ?? (items.length === 0 ? error : null)} className="min-w-0 truncate" />}
       model={model}
       voice={<VoiceInput empty={empty && chips.length === 0 && files.tileIds.length === 0} onText={(text) => field.current?.type(text)} onSend={sendWaits === undefined ? () => submit(false) : undefined} />}
-      send={<SendButton shell={shell && !toWorker} followUp={running ? followUp : "queue"} empty={empty && chips.length === 0 && files.tileIds.length === 0} running={busy || (commands && !empty)} canStop={busy && !offline && !worker} canResume={resumable && !worker} to={toWorker?.name} blocked={sendWaits} onSend={() => submit(false)} onSendNew={inProject && !toWorker ? submitNew : undefined} onStop={stop} onResume={resuming || stopping ? undefined : resume} />}
+      send={<SendButton shell={shell && !toWorker} empty={empty && chips.length === 0 && files.tileIds.length === 0} running={busy || (commands && !empty)} canStop={busy && !offline && !worker} canResume={resumable && !worker} to={toWorker?.name} blocked={sendWaits} onSend={() => submit(false)} onSendNew={inProject && !toWorker ? submitNew : undefined} onStop={stop} onResume={resuming || stopping ? undefined : resume} />}
       after={
         <PausedSendDialog
           waiting={asking === null ? null : items.length}

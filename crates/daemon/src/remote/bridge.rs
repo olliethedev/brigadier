@@ -271,11 +271,6 @@ pub(super) fn request(
             if why == super::paths::NOT_CANONICAL {
                 refused["path"] = cx.resolved.take().into();
             }
-            // Off, the phone's composer still sends as the Mac's does: that one setting, alone.
-            if why == fresh::OFF && req["args"] == serde_json::json!(["settings"]) {
-                let all = brigadier::run(&data, &["settings".into()]).unwrap_or_default();
-                refused["follow_up"] = all["follow_up"].clone();
-            }
             return link::reply(s, id, &refused).map_err(|e| e.to_string());
         }
     };
