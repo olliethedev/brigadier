@@ -16,6 +16,7 @@ use std::{mem, thread};
 
 mod catch_up;
 mod inbox;
+mod veto;
 use catch_up::catch_up;
 
 /// What the helper keeps while it runs: never written anywhere [D193].
@@ -118,13 +119,8 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
         }
         return Ok(());
     }
-    // A message after a summary turn runs on the level's rules again, never on its veto [D92].
-    let message = (c["prompt"].is_object() || c["command"].is_object()) && c["summary"].is_null();
-    let back = message
-        .then(|| state.lock().unwrap().vetoed.take())
-        .flatten();
-    if let Some(rules) = back {
-        command(server, state, &json!({"permissions": rules, "must": true}))?;
+    if veto::before(server, state, c)? {
+        return Ok(());
     }
     // A steer that goes with an answer joins the session that asked, a subagent's its own.
     let own = || state.lock().unwrap().session.clone();
@@ -261,10 +257,7 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
     }
     if c["permissions"].is_array() {
         let mut st = state.lock().unwrap();
-        st.vetoed = match c["veto"] == true {
-            true => Some(st.vetoed.take().unwrap_or_else(|| st.rules.clone())),
-            false => None,
-        };
+        veto::took(&mut st, c);
         st.rules = c["permissions"].clone();
     }
     Ok(())

@@ -23,6 +23,8 @@ pub(super) const CONVERSATIONS: usize = 5;
 const MUST: usize = 8;
 /// A worker's last words on its line, in characters.
 const SAID: usize = 160;
+/// Where a note too long even without the words and summary was cut.
+const CUT: &str = "\n(The rest of this part was cut to fit the note: `brigadier read` has it.)\n";
 
 /// Said in the note's first line [D33].
 pub(super) const START: &str = "Read what's under \"Must read\" at the end first, then do the next step. `brigadier` is yours at any time for anything this note doesn't hold: `brigadier help` lists what it gives; find a specific fact with `brigadier search` or `brigadier read";
@@ -83,7 +85,8 @@ pub(super) fn words(spec: &Spec, p: &Past, v: &str, max: usize) -> String {
     // Newest first, each with what a short answer answered; a worker's brief is its first.
     let mut said: Vec<((u8, u64), &str, String)> = (p.entries.iter().enumerate())
         .filter(|(_, e)| e.from == "user" && e.who.is_empty())
-        .skip(usize::from(brief.is_some()))
+        // The brief shown above, where it's logged as the user's; a held worker's is its lead's.
+        .filter(|(_, e)| brief.as_deref() != Some(e.text.trim_end()))
         .map(|(i, e)| {
             let context = asked(id, &p.entries, i, e);
             let head = format!("[{id}#{}, the user, {}{context}]", e.at, when(e.ts));
@@ -213,8 +216,15 @@ pub(super) fn fit(
         note.insert_str(at.0, &summary(s));
         // A token is about three bytes of text (`estimate`).
         let over = (note.len().saturating_sub(CAP)).max(3 * tokens(&note).saturating_sub(room));
-        if over == 0 || (w == 0 && s == 0) {
+        if over == 0 {
             return note;
+        }
+        // Past both budgets (many long paths, a small window): the body is cut before the
+        // must-read list, which stays whole.
+        if w == 0 && s == 0 {
+            let end = note.rfind("\n## Must read").unwrap_or(note.len());
+            let keep = end.saturating_sub(over + CUT.len());
+            return format!("{}{CUT}{}", upto(&note[..end], keep), &note[end..]);
         }
         match w > 0 {
             true => w = w.saturating_sub(over),

@@ -140,9 +140,14 @@ const RISKY: &str = concat!(
 /// and refuses any call before it runs; the helper puts the level's back before the next message.
 pub fn veto(spec: &Spec) -> Option<Value> {
     spec.opts.contains_key("summary").then_some(())?;
-    let mut all = rules(spec).as_array().cloned().unwrap_or_default();
+    Some(json!({"permissions": denied(&rules(spec)), "veto": true, "must": true}))
+}
+
+/// `rules` with every tool denied after them.
+pub fn denied(rules: &Value) -> Value {
+    let mut all = rules.as_array().cloned().unwrap_or_default();
     all.push(json!({"action": "*", "resource": "*", "effect": "deny"}));
-    Some(json!({"permissions": all, "veto": true, "must": true}))
+    all.into()
 }
 
 /// The level's rules at a launch, and a summary turn's veto after them.
