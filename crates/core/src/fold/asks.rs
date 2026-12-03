@@ -345,10 +345,22 @@ impl Fold {
     /// the agent's reason, closing its request or failing its turn. No reply keeps it uncertain.
     pub(super) fn acked(&mut self, item: &Value, ts: u64) {
         let cid = item["id"].as_str().unwrap_or("");
-        if self.acking.remove(cid).is_none() {
+        let Some(input) = self.acking.remove(cid) else {
             return;
-        }
+        };
         let Some(error) = item["error"].as_str() else {
+            // A worker's result taken into the running turn ends the wait on its worker, as one
+            // that woke a turn does at its end, but not on one this turn messaged [D48, D151].
+            let said = input["origin"]
+                .as_str()
+                .and_then(|o| o.strip_prefix("result:"));
+            let messaged = |w: &str| self.turn.as_ref().is_some_and(|t| t.messaged.contains(w));
+            if let Some(w) = said
+                .and_then(super::turns::result_of)
+                .filter(|w| !messaged(w))
+            {
+                self.workers.remove(w);
+            }
             self.join(cid);
             return self.delivered(cid, ts);
         };

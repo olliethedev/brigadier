@@ -245,7 +245,7 @@ impl Turn {
 /// The worker a result (`<how>:<worker>[:…]`) ends the wait on; none for its ask, which ends
 /// nothing [D121], one that came while a later task of its worker was `open`, or one whose worker's
 /// work left running `wakes` it: a wait till then is `over`'s to say.
-fn result_of(said: &str) -> Option<&str> {
+pub(super) fn result_of(said: &str) -> Option<&str> {
     let (how, wid) = said.split_once(':').unwrap_or(("finished", said));
     let on = said.ends_with(":open") || said.ends_with(":wakes");
     (how != "asks" && !on).then(|| wid.split(':').next().unwrap_or(wid))
