@@ -154,3 +154,23 @@ pub(crate) fn end(
         .filter(|r| procs::same(r.0, r.1).is_some())
         .collect())
 }
+
+/// The app's quit: what every session's turns left running ends, as a CLI's own exit ends its
+/// commands; a session at work keeps its turn and what it runs, as through an update [D100, D60].
+/// Twice: a job too young to count yet (`fold::SETTLE_MS`) is looked for again once it counts.
+pub(crate) fn quit(data: &Path) -> Value {
+    for pass in 0..2 {
+        if pass == 1 {
+            std::thread::sleep(Duration::from_millis(fold::SETTLE_MS + 250));
+        }
+        for id in core::ids(data) {
+            if core::session::lifecycle(&core::session_dir(data, &id)).0.is_some() {
+                continue;
+            }
+            if let Err(e) = end(data, &id, |_| false) {
+                eprintln!("brigadier quit: what session {id} left running: {e}");
+            }
+        }
+    }
+    json!({"ok": true})
+}

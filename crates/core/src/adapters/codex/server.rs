@@ -328,9 +328,6 @@ fn notification(state: &Shared, v: &mut Value) {
                 let params = json!({"threadId": st.thread, "items": [said]});
                 ask(st, "thread/inject_items", params, QUIET);
             }
-            // Commands the turn left running in the background stop with it, never spinning on.
-            let clean = json!({"threadId": st.thread});
-            ask(st, "thread/backgroundTerminals/clean", clean, QUIET);
             if limited(&p["turn"]) {
                 st.held = Some(v.take());
                 ask(st, "account/rateLimits/read", Value::Null, Pending::Limits);

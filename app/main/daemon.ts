@@ -4,11 +4,20 @@ import path from "node:path";
 
 import { app, BrowserWindow, ipcMain } from "electron";
 
+import { updating } from "./update";
+
 // Packaged, the bundle's daemon installs its build outside the bundle and execs it there [D40].
 const exe = process.platform === "win32" ? ".exe" : "";
-const [daemonPath, daemonArgs] = app.isPackaged
-  ? [path.join(process.resourcesPath, `bin/brigadierd${exe}`), ["--install"]]
-  : [path.join(__dirname, `../../../target/debug/brigadierd${exe}`), []];
+const bin = app.isPackaged ? path.join(process.resourcesPath, "bin") : path.join(__dirname, "../../../target/debug");
+const [daemonPath, daemonArgs] = [path.join(bin, `brigadierd${exe}`), app.isPackaged ? ["--install"] : []];
+
+// A quit ends what the sessions' turns left running, as a CLI's exit ends its commands; a restart to update keeps it [D100].
+app.on("will-quit", () => {
+  if (updating()) return;
+  const quit = spawn(path.join(bin, `brigadier${exe}`), ["quit"], { detached: true, stdio: "ignore", windowsHide: true });
+  quit.once("error", (error) => console.error("Could not end the sessions' background commands:", error));
+  quit.unref();
+});
 
 let warning = false;
 let started: ChildProcess | undefined;
