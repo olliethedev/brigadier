@@ -13,9 +13,11 @@ import { LOOKS } from "./code";
 import { useKept } from "./kept";
 
 type Drawn = { svg: string } | { error: string };
-// Drawn once per source: a row scrolled back into view, or a thread opened again, shows its diagram at once.
+// Drawn once per block and source: a row scrolled back into view, or a thread opened again, shows its diagram at once.
 // shortcut: never cleared, as kept.ts; bound it if threads ever hold thousands of diagrams.
 const drawn = new Map<string, Drawn>();
+// Each block's own SVG ids, so one diagram's accTitle never labels another's.
+const idOf = (keep: string) => `pele-${keep.replace(/[^\w-]/g, "-")}`;
 
 // The SVG pele writes, with no links, images, foreign HTML or style sheets, as a diagram is the model's text [D53].
 const clean = (svg: string) =>
@@ -25,10 +27,10 @@ const clean = (svg: string) =>
     FORBID_ATTR: ["href", "xlink:href", "src"],
   });
 
-async function draw(code: string, font: string): Promise<Drawn> {
+async function draw(code: string, keep: string, font: string): Promise<Drawn> {
   try {
     const { renderAsync } = await import("pele/lazy");
-    return { svg: clean((await renderAsync(code, { links: false, images: false, fontFamily: font })).svg) };
+    return { svg: clean((await renderAsync(code, { links: false, images: false, fontFamily: font, idPrefix: idOf(keep) })).svg) };
   } catch (error) {
     return { error: undrawnWords(error instanceof Error ? error.message : String(error)) };
   }
@@ -41,16 +43,17 @@ async function draw(code: string, font: string): Promise<Drawn> {
 export function Diagram({ code, keep }: { code: string; keep: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useKept(`${keep}:source`);
-  const [done, setDone] = useState(() => drawn.get(code));
+  const at = `${keep}\n${code}`;
+  const [done, setDone] = useState(() => drawn.get(at));
   useEffect(() => {
-    if (drawn.has(code)) return setDone(drawn.get(code));
+    if (drawn.has(at)) return setDone(drawn.get(at));
     let live = true;
-    void draw(code, getComputedStyle(box.current!).getPropertyValue("--pele-font")).then((result) => {
-      drawn.set(code, result);
+    void draw(code, keep, getComputedStyle(box.current!).getPropertyValue("--pele-font")).then((result) => {
+      drawn.set(at, result);
       if (live) setDone(result);
     });
     return () => void (live = false);
-  }, [code]);
+  }, [at]);
   const svg = done && "svg" in done ? done.svg : null;
   const error = done && "error" in done ? done.error : null;
   const source = shown || !!error;
@@ -61,7 +64,7 @@ export function Diagram({ code, keep }: { code: string; keep: string }) {
     const root = box.current!.querySelector(".pele")!;
     const drawing = getComputedStyle(root);
     const fixed = fixedColors(new XMLSerializer().serializeToString(root), (name) => drawing.getPropertyValue(name).trim() || undefined);
-    viewImage([{ name: languageName("mermaid"), url: URL.createObjectURL(new Blob([fixed], { type: "image/svg+xml" })) }], 0);
+    viewImage([{ name: `${languageName("mermaid")}.svg`, url: URL.createObjectURL(new Blob([fixed], { type: "image/svg+xml" })) }], 0);
   };
   const frame = LOOKS.code;
   return (

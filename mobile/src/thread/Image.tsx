@@ -215,7 +215,7 @@ function Page({ picture, width, height, pull, onClose }: { picture: Picture; wid
 }
 
 /** A round glass button with a desktop icon, as the Browser's bar has. */
-function Round({ icon: Icon, label, disabled, onPress }: { icon: ComponentType<IconProps>; label: string; disabled?: boolean; onPress: () => void }) {
+export function Round({ icon: Icon, label, disabled, onPress }: { icon: ComponentType<IconProps>; label: string; disabled?: boolean; onPress: () => void }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}>
       <Glass interactive style={vs.round}>

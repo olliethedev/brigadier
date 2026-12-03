@@ -113,6 +113,17 @@ function syntax(css, byName) {
   return out;
 }
 
+/** A diagram's colours (thread/code.css `.diagram`): each pele variable with its token's colour, lowered as above [D53]. */
+function diagram(css, byName) {
+  const block = /\.diagram\s*\{([^}]*)\}/.exec(css.replace(/\/\*[\s\S]*?\*\//g, ""))?.[1] ?? "";
+  const out = {};
+  for (const [, name, token] of block.matchAll(/(--pele-[\w-]+)\s*:\s*var\(--(color-[\w-]+)\)/g)) {
+    if (!byName.has(token)) throw new Error(`code.css: no --${token}`);
+    out[name] = byName.get(token);
+  }
+  return out;
+}
+
 function values(css, nightCss, codeCss) {
   const raw = declarations(css);
   // The phone's own text (--color-phone-*) under the desktop's name; tokens built on that name keep the desktop's [D5].
@@ -148,6 +159,7 @@ function values(css, nightCss, codeCss) {
   }
   if (nightCss) theme.night = night(nightCss, resolve, raw);
   if (codeCss) theme.syntax = syntax(codeCss, byName);
+  if (codeCss) theme.diagram = diagram(codeCss, byName);
   return theme;
 }
 

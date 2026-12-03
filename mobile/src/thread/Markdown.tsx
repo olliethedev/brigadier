@@ -9,6 +9,7 @@ import { calloutLabel, callouts, calloutWarns, codeWord, fenceOf, fenceWalk, lin
 import { holdLink, openLink } from "../browser/links";
 import { color, fontWeight, leading, mono, radius, space, text as type } from "../theme";
 import { CodeBlock } from "./Code";
+import { Diagram } from "./Diagram";
 import { Check, Eye, Info, Warning } from "../../../app/ui/src/icons";
 import { RowIcon } from "./rows/parts";
 import { RefWord } from "./Refs";
@@ -114,7 +115,7 @@ function Flow({ children, inItem = false, style }: { children: ReactNode; inItem
       flush();
       const node = (child as Tagged).props.node;
       // GFM's footnotes heading is for screen readers only.
-      if (!(child as Tagged).props.className?.includes("sr-only")) out.push({ tag: tag === "pre" && node && fenceIn(node, openEnd).fence.kind !== "code" ? "card" : tag, node: child });
+      if (!(child as Tagged).props.className?.includes("sr-only")) out.push({ tag: tag === "pre" && node && !["code", "diagram"].includes(fenceIn(node, openEnd).fence.kind) ? "card" : tag, node: child });
     } else run.push(child);
   }
   flush();
@@ -269,6 +270,7 @@ function Pre({ node }: { node?: Node }) {
   }
   if (fence.kind === "message") return fence.message ? <MessageCard {...fence.message} base={base} keep={at} /> : <MessageFrame />;
   if (fence.kind === "writing") return <WritingCard title={fence.title} text={said} base={base} keep={at} live={live} />;
+  if (fence.kind === "diagram") return <Diagram code={said} keep={at} />;
   return <CodeBlock code={said} language={language} title={fence.title} keep={at} live={live} />;
 }
 
