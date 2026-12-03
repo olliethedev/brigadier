@@ -12,6 +12,8 @@ import { Round } from "./Image";
 import { RowIcon, useKept } from "./rows/parts";
 
 const FONT = 16;
+/** The enlarged diagram's ✕ bar, in points. */
+const BAR = 64;
 
 /**
  * pele's SVG as react-native-svg draws it: colours fixed, as it reads no CSS; the root's page styles dropped for its
@@ -101,15 +103,21 @@ export function Diagram({ code, keep }: { code: string; keep: string }) {
   );
 }
 
-/** The diagram whole over the image viewer's backdrop, pinched or panned as an image is; ✕ closes it. */
+/**
+ * The diagram whole over the image viewer's backdrop, on its card, as its SVG has no ground of its own and the thread
+ * would show between its shapes; pinched or panned as an image is; ✕ closes it.
+ */
 function Enlarged({ ast, width, height, onClose }: { ast: JsxAST | null; width: number; height: number; onClose: () => void }) {
   const screen = useWindowDimensions();
-  const fit = Math.min(screen.width / width, screen.height / height);
+  // The card's padding and a margin on each side; the ✕'s bar above and below.
+  const fit = Math.min((screen.width - 4 * space(4)) / width, (screen.height - 4 * space(4) - 2 * BAR) / height);
   return (
     <Modal visible transparent animationType="fade" statusBarTranslucent supportedOrientations={["portrait", "landscape"]} onRequestClose={onClose}>
       <View style={[StyleSheet.absoluteFill, { backgroundColor: color.imageViewer }]} />
       <ScrollView minimumZoomScale={1} maximumZoomScale={5} centerContent bouncesZoom contentContainerStyle={st.whole}>
-        <SvgAst ast={ast} override={{ width: width * fit, height: height * fit }} />
+        <View style={st.sheet}>
+          <SvgAst ast={ast} override={{ width: width * fit, height: height * fit }} />
+        </View>
       </ScrollView>
       <SafeAreaView edges={["top", "left", "right"]} style={st.bar} pointerEvents="box-none">
         <Round icon={X} label="Close" onPress={onClose} />
@@ -127,6 +135,7 @@ const st = StyleSheet.create({
   code: { fontSize: 13, lineHeight: 20, fontFamily: mono, color: color.chatForeground },
   error: { fontSize: 13, color: color.destructive, paddingHorizontal: space(4), paddingBottom: space(2) },
   drawing: { alignItems: "center", paddingHorizontal: space(4), paddingBottom: space(4) },
+  sheet: { padding: space(4), borderRadius: 14, backgroundColor: color.codeCard },
   whole: { flexGrow: 1, alignItems: "center", justifyContent: "center" },
   bar: { position: "absolute", top: 0, left: 0, right: 0, flexDirection: "row", paddingHorizontal: space(4), paddingTop: space(2) },
 });
