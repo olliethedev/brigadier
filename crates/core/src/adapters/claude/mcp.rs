@@ -161,7 +161,7 @@ fn held(spec: &Spec, cwd: &Path) -> Map<String, Value> {
     let root = crate::projects::root(cwd).unwrap_or_else(|| cwd.into());
     let items = library::on_for(&crate::data_of(spec), spec.project.as_deref());
     let items: Vec<&Value> = items.iter().filter(|i| i["sign_in"] == "cli").collect();
-    let own = mcp_servers(&root);
+    let own = profile(spec, Some(&root));
     let mut all = Map::new();
     for mut s in own
         .iter()
@@ -248,7 +248,7 @@ pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String
     }
     let mut off = library(spec, cwd, argv, env);
     let (data, project) = (crate::data_of(spec), spec.project.as_deref());
-    off.extend(library::own_off(&data, project, &mcp_servers(cwd)));
+    off.extend(library::own_off(&data, project, &profile(spec, Some(cwd))));
     // Its own skills the library holds off here: `skillOverrides` (code.claude.com/docs/en/skills),
     // which a plugin's skill doesn't take.
     let hidden = library::hidden(&data, project);
@@ -293,7 +293,7 @@ fn library(
     };
     argv.extend(["--add-dir".into(), kit.dir.display().to_string()]);
     // Its own copy of each goes off for this session by name, the user's others untouched [D407].
-    let (given, off) = library::split(&kit.servers, &mcp_servers(cwd));
+    let (given, off) = library::split(&kit.servers, &profile(spec, Some(cwd)));
     // Each secret reaches its server through a variable of Claude's own env, never the file.
     let mut servers = Map::new();
     for (i, s) in given.iter().enumerate() {

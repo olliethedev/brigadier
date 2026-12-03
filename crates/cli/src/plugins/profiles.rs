@@ -27,7 +27,7 @@ fn named(server: &Value) -> String {
 }
 
 fn same(server: &Value, item: &Value) -> bool {
-    named(server).eq_ignore_ascii_case(&named(item)) || library::same(server, item)
+    named(server) == named(item) || library::same(server, item)
 }
 
 /// An agent's profiles: the computer's login (id `""`), then each added account's, each as a

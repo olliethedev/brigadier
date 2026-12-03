@@ -277,14 +277,14 @@ pub trait Adapter: Sync {
     fn mcp_servers(&self, _folder: &Path) -> Vec<Value> {
         vec![]
     }
-    /// Native MCP settings in one profile, read for display only.
+    /// Its MCP servers in `spec`'s profile (an added account's home, else the computer's), and `folder`'s own.
     fn mcp_profile(&self, _spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
         self.mcp_servers(folder.unwrap_or(&home_path("")))
     }
     /// Every server of its own config its launch of `spec` may start, those only its CLI runs too:
     /// none of them is work left running [D105, D114].
     fn launched_servers(&self, spec: &Spec) -> Vec<Value> {
-        self.mcp_servers(Path::new(&spec.cwd))
+        self.mcp_profile(spec, Some(Path::new(&spec.cwd)))
     }
     /// Fills in the file of each listed skill or command its list didn't name [D146, D2098].
     fn locate(&self, _run: &Spec, _list: &mut [Value]) {}
