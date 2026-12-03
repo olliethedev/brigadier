@@ -1043,3 +1043,7 @@ SOFTWARE.
 ## Android Emulator gRPC proto
 
 brigadier-android, inside the Brigadier Simulator download, is built from the Android Emulator's `emulator_controller.proto` (crates/sim-android/proto, from the emulator 37.3.10 package's `emulator/lib`), Copyright (C) 2018 The Android Open Source Project, under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Its gRPC client is tonic and prost (MIT), on tokio (MIT).
+
+## serve-sim
+
+Brigadier Simulator's live frames (app/main/simulator/screen.swift) follow serve-sim's (https://github.com/EvanBacon/serve-sim) headless capture: SimulatorKit's framebuffer display port and its `registerScreenCallbacks`, the device-sized surface, the seed recheck and idle floor, and its H.264 rate numbers. Copyright Evan Bacon, under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).

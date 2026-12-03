@@ -11,10 +11,20 @@ import { ArrowLeft, ArrowRotateCw, ArrowUpRight, Download, House, Phone, Spinner
 import { Banner } from "../browser/toolbar-parts";
 import { DEVICE_WORDS as W, type Device, type DeviceState, type LogLine, percent } from "../../../shared/device";
 
+/** What the tab's controls do; the gallery passes none. `action` is the one button a state without a screen shows. */
+export type DeviceActions = {
+  device?: (id: string) => void;
+  app?: (id: string) => void;
+  button?: (name: "home" | "back" | "rotate") => void;
+  continue?: () => void;
+  stop?: () => void;
+  action?: () => void;
+};
+
 /**
  * A Device tab: one iOS Simulator or Android emulator, its screen in a device frame, with rotate, home and back
- * (Android), the device and app pickers, and its logs beside the screen (simulator.md "The tab"). Drawn only: S.4
- * puts the helper's frames on a canvas where `screen` is, and wires the buttons.
+ * (Android), the device and app pickers, and its logs beside the screen (simulator.md "The tab"). live.tsx puts the
+ * helper's frames on a canvas where `screen` is.
  */
 export function DeviceTab({
   devices,
@@ -25,6 +35,7 @@ export function DeviceTab({
   screen,
   landscape,
   logs,
+  on = {},
 }: {
   devices: Device[];
   device: Device;
@@ -35,9 +46,10 @@ export function DeviceTab({
   screen?: ReactNode;
   landscape?: boolean;
   logs: LogLine[];
+  on?: DeviceActions;
 }) {
-  const on = state.kind === "live" || state.kind === "paused";
-  const notice = on ? null : <Notice state={state} />;
+  const live = state.kind === "live" || state.kind === "paused";
+  const notice = live ? null : <Notice state={state} action={on.action} />;
   return (
     <div data-pane="device" className="flex min-h-0 flex-1 flex-col">
       <div data-slot="device-toolbar" className="flex h-panel-header shrink-0 items-center gap-1.5 border-b border-border px-2">
@@ -46,7 +58,7 @@ export function DeviceTab({
           icon={<Phone />}
           value={device.id}
           options={devices.map((each) => ({ value: each.id, label: each.name, hint: each.os }))}
-          onChange={() => {}}
+          onChange={(id) => on.device?.(id)}
           align="start"
         />
         <Select
@@ -54,26 +66,28 @@ export function DeviceTab({
           value={app ?? ""}
           placeholder={W.noApp}
           options={apps.map((each) => ({ value: each.id, label: each.name }))}
-          onChange={() => {}}
-          disabled={!on}
+          onChange={(id) => on.app?.(id)}
+          disabled={!live || apps.length === 0}
           align="start"
         />
         <div className="flex-1" />
         {device.platform === "android" && (
-          <TooltipIconButton tooltip={W.back} size="icon-md" className="rounded-capsule" disabled={!on}>
+          <TooltipIconButton tooltip={W.back} size="icon-md" className="rounded-capsule" disabled={!live} onClick={() => on.button?.("back")}>
             <ArrowLeft />
           </TooltipIconButton>
         )}
-        <TooltipIconButton tooltip={W.home} size="icon-md" className="rounded-capsule" disabled={!on}>
+        <TooltipIconButton tooltip={W.home} size="icon-md" className="rounded-capsule" disabled={!live} onClick={() => on.button?.("home")}>
           <House />
         </TooltipIconButton>
-        <TooltipIconButton tooltip={W.rotate} size="icon-md" className="rounded-capsule" disabled={!on}>
+        <TooltipIconButton tooltip={W.rotate} size="icon-md" className="rounded-capsule" disabled={!live} onClick={() => on.button?.("rotate")}>
           <ArrowRotateCw />
         </TooltipIconButton>
       </div>
       {state.kind === "paused" && (
         <Banner slot="device-paused" text={W.paused(state.driver)}>
-          <Button size="sm">{W.continue}</Button>
+          <Button size="sm" onClick={on.continue}>
+            {W.continue}
+          </Button>
         </Banner>
       )}
       <div className="flex min-h-0 flex-1">
@@ -84,7 +98,7 @@ export function DeviceTab({
               <div role="status" data-slot="browser-agent-pill">
                 <span aria-hidden>✳</span>
                 <span className="min-w-0 truncate">{W.working(state.driver)}</span>
-                <button type="button" data-stop>
+                <button type="button" data-stop onClick={on.stop}>
                   <span aria-hidden data-square />
                   {W.stop}
                 </button>
@@ -124,7 +138,7 @@ export function DeviceTab({
 const SpinnerIcon = ({ className }: { className?: string }) => <Spinner className={cx(className, "motion-safe:animate-spin")} />;
 
 /** What the screen shows while there's no screen yet: what's happening, or what's wrong and the one thing to do. */
-function Notice({ state }: { state: DeviceState }) {
+function Notice({ state, action }: { state: DeviceState; action?: () => void }) {
   if (state.kind === "live" || state.kind === "paused") return null;
   if (state.kind === "booting") return <EmptyState variant="centered" icon={SpinnerIcon} title={W.booting(state.seconds)} />;
   if (state.kind === "starting") return <EmptyState variant="centered" icon={SpinnerIcon} title={W.starting} detail={W.startingLine} />;
@@ -134,12 +148,16 @@ function Notice({ state }: { state: DeviceState }) {
       <div className="flex flex-col items-center gap-3 text-center">
         <p className="text-sm font-medium">{state.kind === "helperFailed" ? W.helperFailed : W.downloadFailed}</p>
         <ErrorLine error={state.reason} wrap />
-        <Button variant="soft" size="sm">{state.kind === "helperFailed" ? W.retry : W.tryAgain}</Button>
+        <Button variant="soft" size="sm" onClick={action}>
+          {state.kind === "helperFailed" ? W.retry : W.tryAgain}
+        </Button>
       </div>
     );
   }
-  const [icon, title, detail, action] =
-    state.kind === "notDownloaded"
+  const [icon, title, detail, label] =
+    state.kind === "off"
+      ? [Phone, W.off, W.offLine, W.boot]
+      : state.kind === "notDownloaded"
       ? [Download, W.notDownloaded, W.notDownloadedLine(state.size), <><Download aria-hidden />{W.download}</>]
       : state.kind === "missing"
         ? [Phone, W.missing[state.what].title, W.missing[state.what].line, <>{W.missing[state.what].install}{state.what === "xcode" && <ArrowUpRight aria-hidden />}</>]
@@ -148,7 +166,9 @@ function Notice({ state }: { state: DeviceState }) {
     // EmptyState's own padding spaces the button.
     <div className="flex flex-col items-center">
       <EmptyState variant="centered" icon={icon} title={title} detail={detail} />
-      <Button size="sm" variant={state.kind === "inUse" ? "soft" : "default"}>{action}</Button>
+      <Button size="sm" variant={state.kind === "inUse" ? "soft" : "default"} onClick={action}>
+        {label}
+      </Button>
     </div>
   );
 }

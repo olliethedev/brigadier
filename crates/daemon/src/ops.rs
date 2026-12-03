@@ -264,6 +264,19 @@ pub(super) fn serve(
                     });
                 }
             },
+            "sim_devices" | "sim_boot" => {
+                let (out, data) = (out.clone(), PathBuf::from(data));
+                thread::spawn(move || {
+                    let mut reply = match req["op"] == "sim_boot" {
+                        true => {
+                            brigadier::sim::live::boot(&data, req["device"].as_str().unwrap_or(""))
+                        }
+                        false => brigadier::sim::live::devices(),
+                    };
+                    reply["re"] = re;
+                    let _ = out.send(reply.to_string());
+                });
+            }
             // In order on this connection, so a drag's moves never pass its down.
             "sim_input" => {
                 let mut reply = brigadier::sim::live::input(conn, &req);

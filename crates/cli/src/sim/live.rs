@@ -84,7 +84,41 @@ fn state(udid: &str) -> Value {
     }
 }
 
-/// `{"op": "sim_watch", "session", "device"}`: answers `{"re", "ok", "watch", "platform"}`, then
+/// `{"op": "sim_devices"}`: every device, as the tab's picker lists it, with the session holding it.
+pub fn devices() -> Value {
+    match verbs::devices() {
+        Ok(all) => json!({"ok": true, "devices": all.iter().map(|d| json!({
+            "id": d.udid, "name": d.name, "os": d.os, "booted": d.booted,
+            "platform": if d.android() { "android" } else { "ios" },
+            "holder": holder::holder(&d.udid),
+        })).collect::<Vec<_>>()}),
+        Err(e) => json!({"ok": false, "error": e}),
+    }
+}
+
+/// `{"op": "sim_boot", "device"}`: the owner's Boot, answered once it's up. Recorded, so Remove stops it.
+pub fn boot(data: &Path, device: &str) -> Value {
+    let found = verbs::devices().map(|all| all.into_iter().find(|d| d.udid == device));
+    let d = match found {
+        Ok(Some(d)) => d,
+        Ok(None) => return json!({"ok": false, "error": format!("No device {device}.")}),
+        Err(e) => return json!({"ok": false, "error": e}),
+    };
+    if !d.booted {
+        super::records::booted(data, &d.udid);
+    }
+    let done = match d.android() {
+        true if !d.booted => android::boot(data, &d.udid).map(drop),
+        true => Ok(()),
+        false => super::simctl::boot(&d.udid),
+    };
+    match done {
+        Ok(()) => json!({"ok": true}),
+        Err(e) => json!({"ok": false, "error": e}),
+    }
+}
+
+/// `{"op": "sim_watch", "device"}`: answers `{"re", "ok", "watch", "platform"}`, then
 /// pushes until `unwatch` or the connection goes.
 pub fn watch(data: &Path, conn: u64, device: &str, re: Value, out: Sender<String>) {
     let answer = |v: Value| {

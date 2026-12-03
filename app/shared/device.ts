@@ -7,6 +7,7 @@ export type Device = { id: string; name: string; os: string; platform: Platform 
 export type Missing = "xcode" | "runtime" | "androidSdk";
 /** Where a Device tab stands. `driver` is the agent at work on it, if one is. */
 export type DeviceState =
+  | { kind: "off" }
   | { kind: "booting"; seconds: number }
   | { kind: "starting" }
   | { kind: "live"; driver?: string }
@@ -62,6 +63,9 @@ export const DEVICE_WORDS = {
   back: "Back",
   logs: "Logs",
   noLogs: "No logs yet",
+  off: "Not running",
+  offLine: "Boot it to use it here. Agents can use it too.",
+  boot: "Boot",
   booting: (seconds: number) => `Booting · ${seconds} s`,
   starting: "Starting up",
   startingLine: "The device is settling. Agent calls wait until it's ready.",
