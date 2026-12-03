@@ -421,12 +421,11 @@ fn take_away(
             crate::owner::release(data, s)?;
         }
     }
-    let mut note = Value::Null;
-    let home = account_slot(data, id);
-    let c = if external_home(data, id).is_some() {
-        Value::Null
-    } else {
-        check(a, data, id, &adapters::home_path("").display().to_string())
+    let (mut note, home) = (Value::Null, account_slot(data, id));
+    let linked = link::unlinking(data, a, id, &ids)?;
+    let c = match &linked {
+        Some(_) => Value::Null,
+        None => check(a, data, id, &adapters::home_path("").display().to_string()),
     };
     if c["signed_in"] == true {
         match (c["kept_apart"] == true, a.accounts(), a.exe()) {
@@ -484,6 +483,7 @@ fn take_away(
     save(data, &v)?;
     drop(_one);
     usage::forget(data, a.name(), id)?;
+    link::hand_off(data, a, &linked.unwrap_or_default());
     Ok(json!({"ok": true, "note": note}))
 }
 

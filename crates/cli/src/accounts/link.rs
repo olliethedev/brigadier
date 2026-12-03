@@ -1,6 +1,7 @@
 //! Attach a CLI profile by reference, leaving its login and folder under the user's control.
 
 use super::{STORE, agent, kept_apart, load, save};
+use brigadier_core::{self as core, adapters::Adapter};
 use brigadier_core::{
     Spec,
     account::{PROFILE_UNAVAILABLE, account_slot, external_home},
@@ -89,4 +90,67 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         return Err(error);
     }
     Ok(json!({"ok": true, "account": id}))
+}
+
+/// Before linked profile `id` is unlinked: each chat that ran there keeps where, so its delete
+/// still removes its files there [D35]. The chats on it now; None for a managed account.
+pub(super) fn unlinking(
+    data: &Path,
+    a: &dyn Adapter,
+    id: &str,
+    ids: &[String],
+) -> io::Result<Option<Vec<String>>> {
+    let Some(home) = external_home(data, id) else {
+        return Ok(None);
+    };
+    let mut on = vec![];
+    for s in ids {
+        let dir = core::session_dir(data, s);
+        let Ok(f) = core::fold(&dir, true).map(|f| f.fold) else {
+            continue;
+        };
+        let now = f.accounts.get(a.name()).is_some_and(|x| x == id);
+        if now || (f.convs.iter()).any(|(b, x, _)| b == a.name() && x == id) {
+            fs::write(
+                core::account::unlinked_home(&dir, id),
+                home.to_string_lossy().as_bytes(),
+            )?;
+        }
+        on.extend(now.then(|| s.clone()));
+    }
+    Ok(Some(on))
+}
+
+/// After the unlink: a chat that was on it starts a new conversation on this computer's login
+/// from the hand-off with its next message, as a pick does, since the login lacks its history [D98].
+pub(super) fn hand_off(data: &Path, a: &dyn Adapter, chats: &[String]) {
+    if chats.is_empty() {
+        return;
+    }
+    // A chat on the CLI's default model is picked onto the login's default.
+    let listed = crate::models::run(data, &["models".into()]).unwrap_or_default();
+    let groups = listed["groups"].as_array().into_iter().flatten();
+    let models = groups
+        .filter(|g| g["provider"] == a.name())
+        .flat_map(|g| g["models"].as_array());
+    let default = (models.flatten())
+        .find(|m| m["default"] == true)
+        .and_then(|m| m["id"].as_str());
+    for s in chats {
+        let picked = core::load(data, s).and_then(|spec| {
+            let f = core::fold(&spec.dir, true)?.fold;
+            let model = (f.models.get(a.name()).cloned()).or(spec.model.clone());
+            let Some(model) = model.or(default.map(String::from)) else {
+                return Err(io::Error::other("no model to start it on"));
+            };
+            let note = json!({"event": "setup", "backend": a.name(), "model": model,
+                "effort": f.efforts.get(a.name()), "fast": f.fast.contains(a.name()), "pick": true,
+                "name": "this computer's login", "from_label": a.label(), "to_label": a.label()});
+            crate::owner::ensure(data, &spec)?;
+            crate::owner::call(data, s, json!({"op": "note", "data": note}))
+        });
+        if let Err(e) = picked {
+            eprintln!("brigadier: {s} keeps its conversation after the unlink: {e}");
+        }
+    }
 }

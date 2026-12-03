@@ -131,6 +131,29 @@ pub fn data_of(spec: &Spec) -> PathBuf {
         .unwrap_or_else(data_dir)
 }
 
+/// Where a session keeps the folder of linked profile `id` after it was unlinked, for delete.
+pub fn unlinked_home(dir: &Path, id: &str) -> PathBuf {
+    dir.join(format!("linked-{id}.home"))
+}
+
+/// `as_run` for removing a recorded conversation's files: an unlinked profile's are still where
+/// it ran, which its session kept [D35].
+pub fn as_cleanup(spec: &Spec, f: &Fold, backend: &str, account: &str) -> Spec {
+    let mut run = as_run(spec, f, backend, Some(account));
+    let kept = (run.account.is_none() && check_id(account).is_ok())
+        .then(|| std::fs::read_to_string(unlinked_home(&spec.dir, account)).ok())
+        .flatten()
+        .map(PathBuf::from)
+        .filter(|home| home.is_absolute());
+    let var = adapters::get(backend)
+        .and_then(|a| a.accounts())
+        .map(|a| a.var);
+    run.account = run
+        .account
+        .or(kept.zip(var).map(|(home, var)| (var.into(), home)));
+    run
+}
+
 /// The spec `backend` runs with now: the account and model its last switch set [D51]. `account`
 /// overrides the current one (a recorded conversation's, for delete); "" is the computer's login.
 pub fn as_run(spec: &Spec, f: &Fold, backend: &str, account: Option<&str>) -> Spec {
