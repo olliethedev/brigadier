@@ -185,9 +185,10 @@ impl Adapter for Codex {
 
     /// The folder each rollout ran in, from its first line.
     fn projects(&self) -> Vec<PathBuf> {
-        newest(&home_path(".codex/sessions"), ".jsonl", 3, 300)
-            .iter()
-            .filter_map(|p| first_field(p, &["payload", "cwd"]).map(PathBuf::from))
+        let linked = crate::account::linked_homes(&crate::data_dir(), self.name());
+        (std::iter::once(home_path(".codex")).chain(linked))
+            .flat_map(|home| newest(&home.join("sessions"), ".jsonl", 3, 300))
+            .filter_map(|p| first_field(&p, &["payload", "cwd"]).map(PathBuf::from))
             .collect()
     }
 

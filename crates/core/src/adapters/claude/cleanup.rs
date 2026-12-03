@@ -2,7 +2,7 @@
 
 use super::Claude;
 use crate::Spec;
-use crate::adapters::{Cut, Failed, Fork, Forked, Rewound, cli_home, drop_lines, home_path, s};
+use crate::adapters::{Cut, Failed, Fork, Forked, Rewound, cli_home, drop_lines, s};
 use crate::fold::Boundary;
 use brigadier_frames::log;
 use std::collections::BTreeSet;
@@ -91,7 +91,7 @@ pub fn external(spec: &Spec, resume: &str) -> Vec<PathBuf> {
     }
     // Each folder it ran in: a note's side chat moves with its note into the session [D287].
     let dirs: BTreeSet<PathBuf> = (temp_roots(spec).into_iter())
-        .map(|(_, cwd)| home_path(".claude/projects").join(project_slug(&cwd)))
+        .map(|(_, cwd)| cli_home(spec, ".claude", "projects").join(project_slug(&cwd)))
         .collect();
     for dir in dirs {
         paths.extend([dir.join(format!("{resume}.jsonl")), dir.join(resume)]);
@@ -173,7 +173,7 @@ pub fn forget(spec: &Spec, resume: &str) -> io::Result<()> {
 /// Where the CLI keeps transcripts for a working folder: its real path with every
 /// non-alphanumeric character turned into '-'.
 pub(super) fn project_dir(spec: &Spec) -> PathBuf {
-    home_path(".claude/projects").join(project_slug(Path::new(&spec.cwd)))
+    cli_home(spec, ".claude", "projects").join(project_slug(Path::new(&spec.cwd)))
 }
 
 /// Its transcript: the CLI keeps writing to the one in the folder it started in, also after a
@@ -182,7 +182,7 @@ pub(super) fn transcript(spec: &Spec, resume: &str) -> PathBuf {
     let name = format!("{resume}.jsonl");
     (temp_roots(spec).into_iter())
         .map(|(_, cwd)| {
-            home_path(".claude/projects")
+            cli_home(spec, ".claude", "projects")
                 .join(project_slug(&cwd))
                 .join(&name)
         })
@@ -201,8 +201,8 @@ fn project_slug(cwd: &Path) -> String {
 }
 
 /// Whether the record of `conv` still holds `entry`, in any folder: `--resume` finds it from any.
-pub(super) fn holds(conv: &str, entry: &str) -> bool {
-    let dirs = std::fs::read_dir(home_path(".claude/projects"));
+pub(super) fn holds(spec: &Spec, conv: &str, entry: &str) -> bool {
+    let dirs = std::fs::read_dir(cli_home(spec, ".claude", "projects"));
     (dirs.into_iter().flatten().flatten()).any(|d| {
         std::fs::read_to_string(d.path().join(format!("{conv}.jsonl")))
             .is_ok_and(|text| text.contains(entry))
@@ -215,13 +215,13 @@ pub(super) fn holds(conv: &str, entry: &str) -> bool {
 impl Fork for Claude {
     fn fork(
         &self,
-        _spec: &Spec,
+        spec: &Spec,
         at: &Boundary,
         _next: Option<&Boundary>,
         _cwd: &Path,
     ) -> Result<Forked, Failed> {
         match &at.end {
-            Some(entry) if holds(&at.conv, entry) => Ok(Forked {
+            Some(entry) if holds(spec, &at.conv, entry) => Ok(Forked {
                 conv: at.conv.clone(),
                 turns: 0,
             }),
