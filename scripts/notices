@@ -124,7 +124,11 @@ if (helper) {
   const notices = fs.readFileSync(path.join(root, "THIRD_PARTY_NOTICES.md"), "utf8");
   lines.push(`\n${/^## Cua Driver [\s\S]*?(?=\n## |$(?![\s\S]))/m.exec(notices)[0].trim()}`);
   lines.push(`\nCua Driver's notices, as released:\n\n${fs.readFileSync(path.join(cua, "THIRD_PARTY_NOTICES.md"), "utf8").trim()}`);
-} else if (!sim) {
+} else if (sim) {
+  // brigadier-android is built from the emulator's proto, as Brigadier's notices credit it.
+  const notices = fs.readFileSync(path.join(root, "THIRD_PARTY_NOTICES.md"), "utf8");
+  lines.push(`\n${/^## Android Emulator gRPC proto[\s\S]*?(?=\n## |$(?![\s\S]))/m.exec(notices)[0].trim()}`);
+} else {
   const npm = JSON.parse(run("pnpm", ["licenses", "list", "--prod", "--json"], root));
   section("npm packages in the app: its interface, bundled, and its updater", Object.values(npm).flat().flatMap((p) => p.versions.map((version, i) =>
     ({ name: p.name, version, licence: p.license, files: licenceFiles(p.paths[i] ?? p.paths[0]) })))

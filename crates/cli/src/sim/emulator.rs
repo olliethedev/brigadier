@@ -27,9 +27,28 @@ pub(super) fn boot(data: &Path, avd: &str) -> Result<String, String> {
     }
 }
 
+/// adb's server, started out of every job: started through `adb()`, Windows ends it with that
+/// call's job, and each later call pays seconds to start another.
+fn server(sdk: &Path) {
+    let mut c = std::process::Command::new(sdk.join("platform-tools").join(exe("adb")));
+    c.arg("start-server")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let Ok(mut child) = brigadier_frames::spawn::detached(&mut c) else {
+        return;
+    };
+    let until = Instant::now() + Duration::from_secs(30);
+    while matches!(child.try_wait(), Ok(None)) && Instant::now() < until {
+        thread::sleep(Duration::from_millis(100));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, String> {
     let sdk = sdk().ok_or("No Android SDK: install it in Settings › Simulators.")?;
-    let _ = adb(&["start-server"], 30);
+    server(&sdk);
     // Ports are picked one boot at a time and held till this emulator has bound them: free()
     // lets go of each at once, so a second boot meanwhile would pick the same ones.
     let ports = super::lock(&PORTS);
@@ -82,6 +101,9 @@ fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, String> {
     loop {
         if let Ok(Some(_)) = child.try_wait() {
             let text = fs::read_to_string(&log_path).unwrap_or_default();
+            if text.contains("Could not start renderer") {
+                return Err(NO_GPU.into());
+            }
             let why = (text.lines().rev())
                 .find(|l| l.contains("ERROR") || l.contains("FATAL"))
                 .or(text.lines().rev().find(|l| !l.trim().is_empty()))
