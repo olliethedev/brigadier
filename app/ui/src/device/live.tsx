@@ -284,7 +284,8 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
         </div>
       }
       on={{
-        device: setPicked,
+        // Another device starts afresh, from a fresh list: the last one's failure isn't its.
+        device: (id) => (setPicked(id), setState({ kind: "starting" }), list()),
         app: (id) =>
           watch.current &&
           ask({ op: "sim_launch", watch: watch.current, app: id }, (reply) => reply.ok || showToast(String(reply.error), { tone: "error" })),
