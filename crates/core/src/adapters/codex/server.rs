@@ -18,8 +18,11 @@ use std::time::Duration;
 mod child;
 mod image;
 mod limits;
+mod open;
+mod steer;
 use child::{activity, child, input};
-use limits::{limit_id, merge, out_of_credits, resets, tell_limits};
+use limits::{merge, out_of_credits, resets, tell_limits};
+use open::{open, skills};
 
 /// How long the limit read may hold back a turn's end (proposed).
 const LIMIT_WAIT: Duration = Duration::from_secs(5);
@@ -31,6 +34,10 @@ enum Pending {
     /// The reason went in; now the deny itself.
     Deny(String, Value, Value),
     Limits,
+    /// A steer's answer: its reply waits for its `userMessage` (steer.rs).
+    Steer(String),
+    /// A start that carried steers which missed their turn: its reply settles them too.
+    Start(String, Vec<String>),
 }
 const QUIET: Pending = Pending::Reply(String::new()); // A reply nobody waits on.
 
@@ -58,6 +65,9 @@ struct State {
     stopped: bool,
     /// The reply being written, which Codex drops from its history if the turn is stopped.
     writing: String,
+    /// Steers sent and not yet in the conversation, and those their turn ended without (steer.rs).
+    steers: Vec<(String, Value)>,
+    missed: Vec<(String, Value)>,
 }
 
 type Shared = Arc<Mutex<State>>;
@@ -97,6 +107,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         said: HashMap::new(),
         stopped: false,
         writing: String::new(),
+        steers: vec![],
+        missed: vec![],
     }));
     let st = state.clone();
     thread::spawn(move || {
@@ -163,67 +175,6 @@ fn call(state: &Shared, method: &str, params: Value) -> Result<Value, String> {
         .map_err(|_| format!("Codex didn't answer {method}"))?
 }
 
-/// A failed open ends the helper with the first message's refusal: no turn runs on a setup that
-/// didn't take [D222].
-fn open(state: &Shared, c: &Value) -> Result<(), String> {
-    let o = &c["open"];
-    {
-        let mut st = state.lock().unwrap();
-        st.cwd = o["cwd"].as_str().unwrap_or("").into();
-        st.grants = c["grants"].as_array().cloned().unwrap_or_default();
-    }
-    // The library's skills, as its one extra root: this server is this session's alone [D2043].
-    let mut o = o.clone();
-    if let Some(roots) = o.as_object_mut().and_then(|o| o.remove("skillRoots"))
-        && let Err(e) = call(state, "skills/extraRoots/set", json!({"extraRoots": roots}))
-    {
-        eprintln!("Codex took no library skills: {e}");
-    }
-    let method = if o["threadId"].is_string() {
-        "thread/resume"
-    } else {
-        "thread/start"
-    };
-    let memory = o["config"]["memories.generate_memories"] == true;
-    match call(state, method, o) {
-        Ok(r) => {
-            let thread = r["thread"]["id"].clone();
-            state.lock().unwrap().thread = thread.as_str().unwrap_or("").into();
-            // A resume keeps the thread's stored memory mode whatever its config says (codex-rs
-            // `ThreadMetadataSync::for_resume`), so the switch is set on it too [D469].
-            if method == "thread/resume" {
-                let mode = if memory { "enabled" } else { "disabled" };
-                let set = json!({"threadId": thread, "mode": mode});
-                if let Err(e) = call(state, "thread/memoryMode/set", set) {
-                    eprintln!("Codex kept this thread's memory mode: {e}");
-                }
-            }
-            // Its result names the model it runs (`ran.real`).
-            say(
-                json!({"method": "thread/started", "params": {"thread": {"id": thread, "model": r["model"]}}}),
-            );
-            skills(state);
-            Ok(())
-        }
-        Err(e) => {
-            reply(c["id"].as_str().unwrap_or(""), Some(e.clone()));
-            Err(format!("Codex refused {method}: {e}"))
-        }
-    }
-}
-
-/// Its skills for the session's folder, listed again whenever it says they changed [D2009].
-fn skills(state: &Shared) {
-    let state = state.clone();
-    thread::spawn(move || {
-        let cwd = state.lock().unwrap().cwd.clone();
-        match call(&state, "skills/list", json!({"cwds": [cwd]})) {
-            Ok(r) => say(json!({"type": "brigadier.skills", "data": r})),
-            Err(e) => eprintln!("Codex listed no skills: {e}"),
-        }
-    });
-}
-
 /// One line from the adapter.
 fn command(state: &Shared, c: &Value) -> Result<(), String> {
     if c["open"].is_object() {
@@ -243,13 +194,16 @@ fn command(state: &Shared, c: &Value) -> Result<(), String> {
     if starts {
         let mut params = c["turn"].clone();
         params["threadId"] = thread.into();
-        ask(st, "turn/start", params, Pending::Reply(cid));
+        let then = steer::carry(st, &mut params, cid);
+        ask(st, "turn/start", params, then);
     } else if !c["steer"].is_null() || c["interrupt"] == true {
         if turn.is_empty() {
             reply(&cid, Some("No turn is running.".into()));
         } else if c["interrupt"] == true {
             let params = json!({"threadId": thread, "turnId": turn});
             ask(st, "turn/interrupt", params, Pending::Reply(cid));
+        } else if thread == st.thread {
+            steer::send(st, cid, &turn, input(&c["steer"]));
         } else {
             let params =
                 json!({"threadId": thread, "expectedTurnId": turn, "input": input(&c["steer"])});
@@ -307,19 +261,11 @@ fn from_server(state: &Shared, mut v: Value) {
             reply(&cid, None);
         }
         Pending::Limits => {
-            if let Ok(r) = result {
-                let by_id = r["rateLimitsByLimitId"].as_object().cloned();
-                for snap in by_id
-                    .into_iter()
-                    .flat_map(|m| m.into_iter().map(|(_, s)| s))
-                    .chain([r["rateLimits"].clone()])
-                {
-                    st.limits.insert(limit_id(&snap), snap);
-                }
-            }
-            tell_limits(st);
+            limits::read(st, result);
             flush(st);
         }
+        Pending::Steer(cid) => steer::answered(st, &cid, result),
+        Pending::Start(cid, carried) => steer::started(&cid, &carried, result),
     }
 }
 
@@ -328,6 +274,7 @@ fn flush(st: &mut State) {
         end["params"]["brigadier"] =
             json!({"resets": resets(&st.limits), "credits": out_of_credits(&st.limits)});
         say(end);
+        steer::ended(st);
     }
 }
 
@@ -350,6 +297,9 @@ fn notification(state: &Shared, v: &mut Value) {
     // A subagent's own thread is its parent's tool call [D78]; only its requests come through.
     if p["threadId"] != st.thread.as_str() {
         return child(st, &method, v);
+    }
+    if method == "item/completed" && p["item"]["type"] == "userMessage" {
+        steer::took(st, &p["item"]);
     }
     let subagent = method == "item/completed" && p["item"]["type"] == "subAgentActivity";
     // Statuses arriving after their turn ended must never hold the next reply [D492].
@@ -431,6 +381,9 @@ fn notification(state: &Shared, v: &mut Value) {
         image::kept(&st.thread, &mut v["params"]["item"]);
     }
     say(v.take());
+    if method == "turn/completed" {
+        steer::ended(st);
+    }
 }
 
 fn id_of(nonce: &str, rid: &Value) -> String {

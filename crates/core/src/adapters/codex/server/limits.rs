@@ -10,7 +10,20 @@ pub(super) fn tell_limits(st: &State) {
     say(json!({"type": "brigadier.limits", "data": {"rateLimitsByLimitId": st.limits}}));
 }
 
-pub(super) fn limit_id(snap: &Value) -> String {
+/// `account/rateLimits/read`'s answer: every bucket it names, kept and passed on.
+pub(super) fn read(st: &mut State, result: Result<Value, String>) {
+    if let Ok(r) = result {
+        let by_id = r["rateLimitsByLimitId"].as_object().cloned();
+        for snap in (by_id.into_iter().flat_map(|m| m.into_iter().map(|(_, s)| s)))
+            .chain([r["rateLimits"].clone()])
+        {
+            st.limits.insert(limit_id(&snap), snap);
+        }
+    }
+    tell_limits(st);
+}
+
+fn limit_id(snap: &Value) -> String {
     snap["limitId"].as_str().unwrap_or("codex").into()
 }
 

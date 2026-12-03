@@ -105,11 +105,13 @@ export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, se
     if (!adopted.ok) markGoing(id, entry.cid, { stuck: failure(adopted), ...away(entry, adopted) });
   }
 
-  /** Discard, Delete or Edit: Rust takes the message out wherever it waits (`drop`), now or once it answers again; Edit brings its words back at once, as a new message. */
+  /** Discard, Delete or Edit: Rust takes the message out wherever it waits (`drop`), now or once it answers again; Edit brings its words back
+   * as a new message once Rust took it out, or can't be asked: one that went meanwhile is the thread's, never sent a second time. */
   function discard(run: Runner, id: string, entry: Going, edit = false): void {
+    const back = () => takeBack(run, id, { cid: crypto.randomUUID(), ...entry.draft });
     markGoing(id, entry.cid, { removing: true });
-    if (edit) takeBack(run, id, { cid: crypto.randomUUID(), ...entry.draft });
-    void tellDrops(run, id);
+    const told = tellDrops(run, id).then((replies) => replies.find((reply) => reply.cid === entry.cid));
+    if (edit) void told.then((reply) => (!reply || reply.ok || reply.offline) && back(), back);
   }
 
   /** A message sent from outside the composer, with its pending bubble and command-id recovery: the retry after a rewind (`retryOf`).
