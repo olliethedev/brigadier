@@ -202,7 +202,8 @@ impl Fold {
     }
 
     /// Whether a request goes to the parent agent rather than the user: a worker's question, and
-    /// its approval on Auto or Full access; on Ask its approvals stay the user's [D126, D131].
+    /// its approval on Auto or Full access, its own or its lead's; past an Ask lead's level, its
+    /// approvals stay the user's [D126, D131].
     pub fn for_parent(&self, item: &Value) -> bool {
         let Some(g) = self.given.as_ref().filter(|g| g["worker"] == true) else {
             return false;
@@ -218,7 +219,9 @@ impl Fold {
         // On Auto while its check gave no verdict, it asks as it would on Auto [D455].
         item["kind"] == "question"
             || self.turns.first().is_some_and(|t| t.unchecked)
-            || matches!(g["level"].as_str(), Some("auto" | "full"))
+            || [&g["level"], &g["lead"]]
+                .iter()
+                .any(|l| matches!(l.as_str(), Some("auto" | "full")))
     }
 
     /// A pending request leaves, saying why: answered, withdrawn, or how its turn ended.

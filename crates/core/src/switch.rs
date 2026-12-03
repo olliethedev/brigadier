@@ -155,9 +155,7 @@ pub fn switch(
     };
     let mut setup = adapters::setup(&run);
     crate::summary::stamp(&run, to.backend, &mut setup);
-    if held {
-        setup["held"] = true.into();
-    }
+    crate::send::setup::marks(spec, held, &mut setup);
     let resume = (!fresh)
         .then(|| f.resume.get(to.backend).map(String::as_str))
         .flatten();

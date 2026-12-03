@@ -2,7 +2,7 @@
 
 mod lead;
 mod recover;
-mod setup;
+pub(crate) mod setup;
 pub(crate) use recover::{RECONNECT, RESUME};
 pub use recover::{reconnect, recover, with_back};
 pub use setup::relevel;
@@ -209,9 +209,7 @@ fn sent(
     if msg.took {
         base["took"] = true.into();
     }
-    if held {
-        base["setup"]["held"] = true.into();
-    }
+    setup::marks(spec, held, &mut base["setup"]);
     if let Some(change) = change {
         base["switch"] = change;
     }
@@ -490,11 +488,12 @@ pub(crate) fn cant_hold(a: &dyn adapters::Adapter) -> String {
     )
 }
 
-/// A given setup without `held`: being held changes no model, effort or level by itself, so it never retunes.
+/// A given setup without its marks: being held or a lead's level changes no model, effort or level
+/// by itself, so it never retunes.
 fn unheld(given: &Value) -> Value {
     let mut given = given.clone();
     if let Some(o) = given.as_object_mut() {
-        o.remove("held");
+        (o.remove("held"), o.remove("lead"));
     }
     given
 }

@@ -1,8 +1,8 @@
 //! A worker's asks go to its parent agent alone, the old app's way [D119, D126, D131]: its
-//! questions, and its approvals but on Ask. Each is written once as a result is, so it reaches the
-//! parent the same way: the parent's own `brigadier wait`, or between its turns, waking it. The
-//! parent answers with `brigadier send <id> --allow`, `--deny "<reason>"` or its answer as the
-//! message; the user sees no card, and the worker's thread shows the ask and the answer.
+//! questions, and its approvals unless both run on Ask. Each is written once as a result is, so it
+//! reaches the parent the same way: the parent's own `brigadier wait`, or between its turns, waking
+//! it. The parent answers with `brigadier send <id> --allow`, `--deny "<reason>"` or its answer as
+//! the message; the user sees no card, and the worker's thread shows the ask and the answer.
 
 mod left;
 mod quiet;

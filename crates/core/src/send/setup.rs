@@ -144,3 +144,24 @@ pub fn relevel(spec: &Spec, f: &Fold, child: Running, call: Call, cid: &str) -> 
     call(note).map_err(|e| json!({"ok": false, "error": e.to_string()}))?;
     Ok(())
 }
+
+/// Marks a launch's setup: held to Ask by its project [D166], and a worker's lead's level now,
+/// `ask` while the lead's project holds it. The fold sends its approvals to the lead within that.
+/// shortcut: read at the worker's turn start, so a lead's switch counts from the worker's next turn.
+pub(crate) fn marks(spec: &Spec, held: bool, setup: &mut Value) {
+    if held {
+        setup["held"] = true.into();
+    }
+    if setup["worker"] == true {
+        setup["lead"] = lead_level(spec).into();
+    }
+}
+
+fn lead_level(spec: &Spec) -> Option<&'static str> {
+    let link: Value =
+        serde_json::from_slice(&std::fs::read(spec.dir.join("worker.json")).ok()?).ok()?;
+    let data = crate::data_of(spec);
+    let lead = crate::load(&data, link["parent"].as_str()?).ok()?;
+    let held = crate::projects::held(&data, &lead);
+    level(&lead, adapters::get(&lead.backend)?, held).ok()?
+}
