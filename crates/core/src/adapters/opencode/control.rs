@@ -280,6 +280,19 @@ pub fn stopped(spec: &Spec, msg: &Value) -> Value {
     p
 }
 
+/// A message into the running turn. A worker's result is a message the model reads as user input
+/// that the user didn't type, shown by its label (`POST .../synthetic`) [D48; research/opencode §3].
+pub fn steer(spec: &Spec, msg: &Value, session: &Value) -> Value {
+    if msg["description"].is_string() {
+        let synthetic =
+            json!({"text": msg["text"], "description": msg["description"], "delivery": "steer"});
+        return json!({"synthetic": synthetic, "session": session});
+    }
+    let mut p = prompt(spec, s(msg, &["text"]));
+    p["delivery"] = "steer".into();
+    json!({"prompt": p, "session": session})
+}
+
 /// Its `--version` line ("1.19.5", "opencode v2.2.7") names a version before 2.
 pub(super) fn before_2(version: &str) -> bool {
     let number = version.trim_start_matches(|c: char| !c.is_ascii_digit());

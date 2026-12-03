@@ -129,6 +129,8 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
             true => ("POST", at("/command"), c["command"].clone()),
             false => ("POST", at("/prompt"), c["prompt"].clone()),
         }
+    } else if c["synthetic"].is_object() {
+        ("POST", at("/synthetic"), c["synthetic"].clone())
     } else if c["compact"] == true {
         ("POST", at("/compact"), json!({}))
     } else if c["interrupt"] == true {

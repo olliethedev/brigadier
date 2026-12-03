@@ -1,8 +1,8 @@
-//! A worker's result delivered into its parent: once, between the parent's turns, settled by
-//! the parent's log [D3006, D54, D82].
+//! A worker's result delivered into its parent: once, into its running turn (`into`) or between
+//! its turns, settled by the parent's log [D3006, D54, D82, D48].
 
 use super::take::said;
-use super::{OPEN, Res, all, fresh, known, told, unsent};
+use super::{OPEN, Res, all, fresh, into, known, told, unsent};
 use crate::workers::{closing, read_json, write_json};
 use crate::{owner, queue};
 use brigadier_core::fold::{self, Owner};
@@ -21,8 +21,7 @@ const TAKES: [&str; 4] = ["idle", "idle_jobs", "stopped", "failed"];
 /// Parents a delivery runs for now.
 static SENDING: Mutex<Option<BTreeSet<String>>> = Mutex::new(None);
 
-/// The daemon's pass: each parent with an open result, between turns, gets its oldest one, off
-/// the loop and one at a time.
+/// The daemon's pass: each parent with an open result gets it, off the loop and one at a time.
 pub fn deliver(data: &Path, rows: &BTreeMap<String, Value>) {
     let parents: Vec<String> = {
         let mut open = OPEN.lock().unwrap();
@@ -32,9 +31,8 @@ pub fn deliver(data: &Path, rows: &BTreeMap<String, Value>) {
     };
     for pid in parents {
         let row = &rows[&pid];
-        let takes = TAKES.contains(&row["state"].as_str().unwrap_or(""));
         let archived = !matches!(row["archived"], Value::Null | Value::Bool(false));
-        if archived || (!takes && row["running"] == true && !has_sent(data, &pid)) {
+        if archived {
             continue;
         }
         {
@@ -55,12 +53,6 @@ pub fn deliver(data: &Path, rows: &BTreeMap<String, Value>) {
             SENDING.lock().unwrap().as_mut().map(|s| s.remove(&pid));
         });
     }
-}
-
-/// Whether one is logged and not yet settled: sent, or one that waited carried by a message.
-fn has_sent(data: &Path, pid: &str) -> bool {
-    (all(data, pid).iter())
-        .any(|(_, r)| r.state == "sent" || (r.state == "taken" && !r.refused.is_empty()))
 }
 
 /// Whether a result's carrier reached the parent, as the hand-off reads it too.
@@ -94,6 +86,10 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64) -> io::Result<()> 
     }
     let f = core::fold(&dir, true)?.fold;
     for (path, mut r) in results.iter().filter(|(_, r)| r.state == "sent").cloned() {
+        if into::unread(&f, &mut r) {
+            write_json(&path, &r)?;
+            continue;
+        }
         let Some(state) = settled(&f, &r.id, state) else {
             continue;
         };
@@ -120,8 +116,9 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64) -> io::Result<()> 
         }
         return Ok(());
     };
+    // A busy lead takes it into the turn it runs [D48].
     if !TAKES.contains(&state) {
-        return Ok(());
+        return into::give(data, pid);
     }
     // Under the parent's queue lock: the user's queued messages go first; those that can't go now
     // don't hold a block this result's worker holds open, which it carries on [D521].

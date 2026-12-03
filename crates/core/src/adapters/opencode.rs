@@ -18,7 +18,7 @@ use super::{
     Timing, base_env, home_path, probe, s, sha1, uuid, version,
 };
 use crate::Spec;
-use control::{answers, before_2, message, model_ref, prompt, rules, stopped};
+use control::{answers, before_2, message, model_ref, rules, stopped};
 use events::tool_use;
 use serde_json::{Value, json};
 use std::path::{Component, Path, PathBuf};
@@ -307,11 +307,7 @@ impl Adapter for OpenCode {
     fn control(&self, spec: &Spec, msg: &Value) -> Result<Delivery, String> {
         let r = &msg["request"];
         let mut line = match s(msg, &["kind"]) {
-            "steer" => {
-                let mut p = prompt(spec, s(msg, &["text"]));
-                p["delivery"] = "steer".into();
-                json!({"prompt": p, "session": r["cli"]["session"]})
-            }
+            "steer" => control::steer(spec, msg, &r["cli"]["session"]),
             "interrupt" => json!({"interrupt": true}),
             "stop_task" => json!({"prompt": stopped(spec, msg)}),
             "answer" if r["items"].is_array() => {

@@ -215,7 +215,8 @@ fn said(title: &str, wid: &str, r: &Value) -> String {
             )
         }
     };
-    text += "\nOnly you see this, never the user, and the worker waits for you. Tell the user nothing of it: answer, then go on as you were: wait on it again if you were waiting, else end your turn with just \"Answered.\", which isn't shown.";
+    // It reaches a busy lead inside its turn, no turn of its own to end [D48].
+    text += "\nOnly you see this, never the user, and the worker waits for you. Tell the user nothing of it: answer it, then go on with what you were doing; if you were waiting on it, wait again.";
     text
 }
 

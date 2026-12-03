@@ -81,9 +81,15 @@ pub fn steer_turn(
             _ if summary => Err(refused("busy", Value::Null)),
             (false, _) => Err(refused("not_running", Value::Null)),
             (_, false) => Err(refused("unsupported", Value::Null)),
-            _ => Ok(
-                json!({"kind": "steer", "text": agent, "images": images, "commands": msg.commands, "priority": priority}),
-            ),
+            _ => {
+                let mut m = json!({"kind": "steer", "text": agent, "images": images, "commands": msg.commands, "priority": priority});
+                // A worker's result: OpenCode shows it as a notice by this label, not a bubble [D48].
+                if origin.starts_with("result:") {
+                    let line = text.lines().next().unwrap_or("Worker result");
+                    m["description"] = line.chars().take(80).collect::<String>().into();
+                }
+                Ok(m)
+            }
         }
     })?;
     if night.is_some() && reply["ok"] == true {
