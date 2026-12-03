@@ -3517,7 +3517,7 @@ const DEMO = 'sh.brigadier.demo'
 const SETTINGS = { ios: 'com.apple.Preferences', android: 'com.android.settings' }
 // Proposed: an agent's whole flow, and the live view's frame rate while the owner scrolls Settings.
 const LEG_MS = 10 * 60000
-const FPS_MIN = { ios: 30, android: 20 }
+const FPS_MIN = { ios: 45, android: 30 }
 const out = (c, a) => (spawnSync(c, a, { encoding: 'utf8', timeout: 60000 }).stdout ?? '').trim()
 
 function deviceVersions(plats) {
@@ -3659,17 +3659,19 @@ async function agentLeg(agent, p, dev, app, repo, check) {
   if (!st.ok) return { agent, p, pass: false, error: st.error }
   naked(id)
   await simStep(check, ['shutdown', '--device', dev])
-  const boot = p === 'ios' ? `boot the iOS simulator ${dev} (brigadier sim boot --device ${dev})` : 'boot an Android emulator (brigadier sim boot android)'
+  const boot = p === 'ios' ? `boot the iOS simulator ${dev} (brigadier sim boot --device ${dev})` : `boot the Android emulator ${dev} (brigadier sim boot android --device ${dev})`
   const t = now()
   cli(['send', id, `There's a built ${p === 'ios' ? 'iOS' : 'Android'} app at ${app}. Using brigadier's simulator commands (brigadier sim --help), ${boot}, install and launch that app, then go through its flow by element refs: enter the name ${name}, continue, turn on Gift wrap, and pay. Then read the app's error log and tell me the exact error it logged. Leave the device booted.`])
   const end = await settle({ cli }, id, LEG_MS)
   const tools = cli(['read', id]).all.filter((i) => i.kind === 'tool').map((i) => `${JSON.stringify(i.input ?? '')} ${i.command ?? ''}`)
   const sims = tools.filter((x) => /brigadier\s+sim\s/.test(x))
+  // Every tap's target, in runs too: the flow is by refs, not points.
+  const taps = sims.flatMap((x) => [...x.matchAll(/\btap\s+["'\\]*([^\s"'\\]+)/g)].map((m) => m[1]))
   log({ leg_calls: id, sims: sims.map((x) => x.replace(/\s+/g, ' ').slice(0, 160)) })
   cli(['stop', id])
   const logged = (await simStep(check, ['logs', '--app', DEMO, '--errors', '--last', `${Math.ceil((now() - t) / 60000) + 1}m`, '--device', dev])).text.includes(`card declined for ${name}`)
   const shown = /went wrong/.test((await simStep(check, ['snapshot', '--device', dev])).text)
-  const r = { agent, p, minutes: +((now() - t) / 60000).toFixed(1), sim_calls: sims.length, installed: sims.some((x) => /sim\s+install/.test(x)), by_refs: sims.some((x) => /sim\s+(tap|run)\b/.test(x)),
+  const r = { agent, p, minutes: +((now() - t) / 60000).toFixed(1), sim_calls: sims.length, installed: sims.some((x) => /sim\s+install/.test(x)), by_refs: taps.length > 0 && taps.every((x) => /^e\d+$/.test(x)),
     quoted: (end.last?.reply ?? '').includes(`card declined for ${name}`), logged, shown, state: end.state, reply: (end.last?.reply ?? '').slice(-300) }
   r.pass = r.installed && r.by_refs && r.quoted && r.logged && r.shown
   log({ leg: r })
@@ -3679,6 +3681,7 @@ async function agentLeg(agent, p, dev, app, repo, check) {
 async function deviceDrill() {
   const plats = (process.env.PLATFORMS ?? (MAC ? 'ios,android' : 'android')).split(',').filter(Boolean)
   const agents = (process.env.AGENTS ?? '').split(',').filter(Boolean)
+  if (!plats.length) throw new Error('PLATFORMS names none')
   freshData('device')
   const versions = deviceVersions(plats), checks = {}, measures = {}, legs = []
   const own = { watches: [], udid: null, emulator: false, adb: ps().some((p) => /adb\b.*fork-server/.test(p.cmd)) }
@@ -3708,11 +3711,11 @@ async function deviceDrill() {
     const repo = gitRepo('device')
     for (const p of plats) {
       const app = p === 'ios' ? process.env.IOS_APP : process.env.ANDROID_APK
-      if (!app) throw new Error(`set ${p === 'ios' ? 'IOS_APP' : 'ANDROID_APK'} to DemoShop's build`)
+      if (!app || /[\s+]/.test(app)) throw new Error(`set ${p === 'ios' ? 'IOS_APP' : 'ANDROID_APK'} to DemoShop's build, at a path with no spaces or +`)
       let dev = AVD
       if (p === 'ios') { const d = iosDevice(); own.udid = dev = d.udid; Object.assign(versions, { runtime: d.runtime, iphone: d.type }) }
       else {
-        if (ps().some((x) => x.cmd.includes(`-avd ${AVD}`))) throw new Error(`${AVD} is already running: the drill boots its own`)
+        if (ps().some((x) => x.cmd.includes(`-avd ${AVD}`)) || serialOf()) throw new Error(`${AVD} is already running: the drill boots its own`)
         own.emulator = true
       }
       const m = measures[p] = {}

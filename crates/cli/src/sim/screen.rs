@@ -409,13 +409,13 @@ pub(super) fn settled(
 }
 
 fn quiet_enough(s: &Screen, quiet: Duration, broad: bool) -> bool {
-    // Under five elements may be a splash screen: it must hold the long window.
+    // Under five elements may be a splash screen: it must hold the long window. None proves nothing.
     let ms = if broad || s.items.len() < 5 {
         1500
     } else {
         500
     };
-    quiet >= Duration::from_millis(ms)
+    !s.items.is_empty() && quiet >= Duration::from_millis(ms)
 }
 
 /// Most semantic identities were replaced; movement alone isn't a new screen.
