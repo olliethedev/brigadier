@@ -107,13 +107,15 @@ async fn emu(req: &Value) -> Result<Arc<Emu>, String> {
     Ok(e)
 }
 
-/// A view's frames, until unwatched or the stream ends. PNG at half size everywhere for now;
-/// macOS's H.264 comes in here.
+/// A view's frames, until unwatched or the stream ends: PNG at half size, 30–50 fps on macOS as
+/// measured, so no encoder is added.
 async fn watch(id: String, e: Arc<Emu>) -> Result<(), String> {
+    // A square box: the emulator fits the screen in it, so turned it's as sharp as upright.
+    let side = (e.size.0.max(e.size.1) / 2.0) as u32;
     let format = pb::ImageFormat {
         format: ImgFormat::Png as i32,
-        width: (e.size.0 / 2.0) as u32,
-        height: (e.size.1 / 2.0) as u32,
+        width: side,
+        height: side,
         ..Default::default()
     };
     let mut stream = e
