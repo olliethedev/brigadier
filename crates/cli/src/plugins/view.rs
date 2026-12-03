@@ -1,13 +1,13 @@
 //! `plugins show|reveal <key>`: View, the old app's Open [D582, D600].
 
-use super::{catalog, is, profiles, refuse, str};
+use super::{catalog, is, refuse, str};
 use brigadier_core::library;
 use serde_json::{Map, Value, json};
 use std::io;
 use std::path::{Path, PathBuf};
 
 /// What View draws, the old app's Open [D582, D600]: each skill's SKILL.md, `own` where the user
-/// added it; or a server's settings as `<name>.json`, every header and env value hidden.
+/// added it; or a server's settings as `<name>.json`, every header and env value hidden, a URL to its host [D112].
 pub(super) fn show(data: &Path, key: &str) -> io::Result<Value> {
     let items = library::items(data);
     let gone = || refuse("That item is no longer in the library.");
@@ -19,11 +19,9 @@ pub(super) fn show(data: &Path, key: &str) -> io::Result<Value> {
                     .map(|n| (n.to_string(), json!("••••••••")))
                     .collect()
             };
-            let mut s = match (i["found"].is_array(), i["url"].is_string()) {
-                (true, true) => json!({"host": native_address(i)}),
-                (true, false) => json!({"command": i["command"]}),
-                (false, true) => json!({"url": i["url"]}),
-                (false, false) => json!({"command": i["command"], "args": i["args"]}),
+            let mut s = match i["url"].is_string() {
+                true => json!({"url": library::shown(i)}),
+                false => json!({"command": i["command"], "args": i["args"]}),
             };
             for (field, names) in [("headers", &i["headers"]), ("env", &i["secrets"])] {
                 if names.as_array().is_some_and(|n| !n.is_empty()) {
@@ -48,13 +46,6 @@ pub(super) fn show(data: &Path, key: &str) -> io::Result<Value> {
     match files.is_empty() {
         true => Err(gone()),
         false => Ok(json!({"ok": true, "files": files})),
-    }
-}
-
-pub(super) fn native_address(item: &Value) -> &str {
-    match item["url"].as_str() {
-        Some(url) => profiles::host(url).unwrap_or_default(),
-        None => str(&item["command"]),
     }
 }
 

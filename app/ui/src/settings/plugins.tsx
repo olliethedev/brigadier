@@ -40,7 +40,7 @@ export type Entry = {
   app?: App; // One that signs in only through the user's own app [D591, D608].
   installed: string | null;
 };
-export type Plugins = { items: Item[]; native_items?: Item[]; projects: { id: string; name: string }[]; catalog?: { categories: string[]; entries: Entry[] } };
+export type Plugins = { items: Item[]; projects: { id: string; name: string }[]; catalog?: { categories: string[]; entries: Entry[] } };
 
 /** What the page asks of Rust; each answers with the whole page as it is after. */
 export type PluginActions = {
@@ -170,7 +170,7 @@ function PluginsPage({
     void change(shown, async () => {
       const back = await actions.refresh();
       const found = back.items.filter((item) => !before.has(item.key));
-      const connections = (page: Plugins) => [page.items.map((item) => item.connections), page.native_items];
+      const connections = (page: Plugins) => page.items.map((item) => item.connections);
       const changed = JSON.stringify(connections(shown)) !== JSON.stringify(connections(back));
       setSaid(found.length ? `Found on this machine and installed: ${found.map((item) => item.name).join(", ")}.` : changed ? "Updated plugin connections." : "Nothing changed. There are no new skills or MCP servers on this machine.");
       return back;
@@ -249,8 +249,7 @@ function PluginsPage({
     );
   } else {
     // A skillset is one card, so one in the count [D580].
-    const count = (kind: Kind) => new Set(shown?.items.filter((each) => each.kind === kind).map((each) => each.with ?? each.set ?? each.key)).size
-      + (kind === "server" ? (shown?.native_items?.length ?? 0) : 0);
+    const count = (kind: Kind) => new Set(shown?.items.filter((each) => each.kind === kind).map((each) => each.with ?? each.set ?? each.key)).size;
     page = (
       <SettingsPage title="Plugins" description={PLUGINS_LINE} actions={controls}>
         <div className="-mt-4 flex flex-col gap-9.5">

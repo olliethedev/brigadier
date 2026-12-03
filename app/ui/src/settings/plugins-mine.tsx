@@ -48,7 +48,7 @@ function PluginRow({ item, chip, onOpen, onSwitch }: { item: Item; chip: string 
   return (
     <div data-slot="plugin-row" data-key={item.key} data-off={!item.on || undefined}>
       <Pick dim={!item.on} mark={<PluginMark item={{ ...item, logo: item.catalog }} />} name={titleOf(item.name, status)}
-        line={lineOf(chip, text)} onOpen={item.native_only ? () => setOpen((now) => !now) : onOpen}
+        line={lineOf(chip, text)} onOpen={onOpen}
         end={<span className="flex items-center gap-2">
           {connections.length > 0 && (
             <Button variant="ghost" size="icon-xs" aria-label={`${open ? "Hide" : "Show"} ${item.name} connections`}
@@ -56,7 +56,7 @@ function PluginRow({ item, chip, onOpen, onSwitch }: { item: Item; chip: string 
               <ChevronDown aria-hidden className={cx(open && "rotate-180")} />
             </Button>
           )}
-          {item.native_only ? null : <Switch aria-label={item.name} checked={item.on} onCheckedChange={onSwitch} />}
+          <Switch aria-label={item.name} checked={item.on} onCheckedChange={onSwitch} />
         </span>}
       />
       {open && (
@@ -129,7 +129,7 @@ export function MyTab({
   onBrowse: () => void;
   onAdd: () => void;
 }) {
-  const items = value.items.filter((each) => each.kind === kind).concat(kind === "server" ? value.native_items ?? [] : []);
+  const items = value.items.filter((each) => each.kind === kind);
   // A service's skills are one card, its skillset [D580]; so are those found from one source [D720].
   const sets = Map.groupBy(
     items.filter((each) => each.with ?? each.set),

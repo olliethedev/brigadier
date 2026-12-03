@@ -6,15 +6,12 @@ export type Scope = { all: true } | { projects: string[] };
 export type Kind = "server" | "skill";
 /** A remote server's standing; null for a skill or a local server. */
 export type Status = "signed_in" | "needs_sign_in" | "cant_reach" | "off";
-/** One native MCP connection, with the provider profile and source that supply it. */
-export type McpConnection = {
+/** One profile of an agent that configures a server natively: its source file and host, never a secret. */
+export type Connection = {
   agent: string;
   profile: string;
   source?: string | null;
   host?: string | null;
-};
-
-export type NativeMcpConnection = McpConnection & {
   provider: string;
   account: string;
   place: string;
@@ -48,10 +45,7 @@ export type Item = {
   from?: string | null;
   /** Project ids where it was found; "" means at home, independent of where it is switched on. */
   found?: string[] | null;
-  connections?: NativeMcpConnection[] | null;
-  host?: string | null;
-  /** A native-only row with no controls in Brigadier’s library. */
-  native_only?: boolean;
+  connections?: Connection[] | null;
   /** A skill's folders of the user's own, which Remove leaves. */
   folders?: string[];
   set?: string | null;
