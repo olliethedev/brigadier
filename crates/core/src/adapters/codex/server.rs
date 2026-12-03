@@ -36,8 +36,8 @@ enum Pending {
     Limits,
     /// A steer's answer: its reply waits for its `userMessage` (steer.rs).
     Steer(String),
-    /// A start that carried steers which missed their turn: its reply settles them too.
-    Start(String, Vec<String>),
+    /// A start that carried steers which missed their turn, by its message's client id.
+    Start(String, String),
 }
 const QUIET: Pending = Pending::Reply(String::new()); // A reply nobody waits on.
 
@@ -68,6 +68,8 @@ struct State {
     /// Steers sent and not yet in the conversation, and those their turn ended without (steer.rs).
     steers: Vec<(String, Value)>,
     missed: Vec<(String, Value)>,
+    /// Steers a start carried, by that start's client id, till its `userMessage` comes.
+    carrying: Vec<(String, Vec<(String, Value)>)>,
 }
 
 type Shared = Arc<Mutex<State>>;
@@ -109,6 +111,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         writing: String::new(),
         steers: vec![],
         missed: vec![],
+        carrying: vec![],
     }));
     let st = state.clone();
     thread::spawn(move || {
@@ -265,7 +268,7 @@ fn from_server(state: &Shared, mut v: Value) {
             flush(st);
         }
         Pending::Steer(cid) => steer::answered(st, &cid, result),
-        Pending::Start(cid, carried) => steer::started(&cid, &carried, result),
+        Pending::Start(cid, by) => steer::started(st, &cid, &by, result),
     }
 }
 

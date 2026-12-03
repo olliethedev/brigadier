@@ -25,19 +25,26 @@ pub(super) fn answered(st: &mut State, cid: &str, result: Result<Value, String>)
     }
 }
 
-/// A `userMessage` item of the thread: the steer it names is in the conversation now.
+/// A `userMessage` item of the thread: the steer it names is in the conversation now, or the
+/// steers a start carried, with that start's own message.
 pub(super) fn took(st: &mut State, item: &Value) {
     let id = item["clientId"].as_str().unwrap_or("");
     if let Some(at) = st.steers.iter().position(|(c, _)| c == id) {
         st.steers.remove(at);
         reply(id, None);
     }
+    if let Some(at) = st.carrying.iter().position(|(c, _)| c == id) {
+        for (cid, _) in st.carrying.remove(at).1 {
+            reply(&cid, None);
+        }
+    }
 }
 
 /// The turn's end is said: what it never took in waits for the next turn, which Brigadier starts
 /// now unless the user (or Brigadier) stopped it.
 pub(super) fn ended(st: &mut State) {
-    let left = std::mem::take(&mut st.steers);
+    let carried = std::mem::take(&mut st.carrying).into_iter().flat_map(|(_, s)| s);
+    let left: Vec<_> = carried.chain(std::mem::take(&mut st.steers)).collect();
     st.missed.extend(left);
     if st.missed.is_empty() || st.stopped {
         return;
@@ -48,25 +55,33 @@ pub(super) fn ended(st: &mut State) {
     ask(st, "turn/start", params, then);
 }
 
-/// A turn's start takes the steers that missed theirs, ahead of its own words, in order.
+/// A turn's start takes the steers that missed theirs, ahead of its own words, in order. They're
+/// taken in with its `userMessage`; a Stop before that leaves them missed again.
 pub(super) fn carry(st: &mut State, params: &mut Value, cid: String) -> Pending {
     if st.missed.is_empty() {
         return Pending::Reply(cid);
     }
     let missed = std::mem::take(&mut st.missed);
+    let by = params["clientUserMessageId"].as_str().unwrap_or("").to_string();
     let own = params["input"].as_array().cloned().unwrap_or_default();
     let mut all: Vec<Value> = (missed.iter())
         .flat_map(|(_, i)| i.as_array().cloned().unwrap_or_default())
         .collect();
     all.extend(own);
     params["input"] = all.into();
-    Pending::Start(cid, missed.into_iter().map(|(c, _)| c).collect())
+    st.carrying.push((by.clone(), missed));
+    Pending::Start(cid, by)
 }
 
-/// The start's answer settles its own message and each steer it carried, once either way.
-pub(super) fn started(cid: &str, carried: &[String], result: Result<Value, String>) {
+/// The start's answer settles its own message; refused, the steers it carried are refused with it.
+pub(super) fn started(st: &mut State, cid: &str, by: &str, result: Result<Value, String>) {
     let error = result.err();
-    for c in carried.iter().map(String::as_str).chain([cid]) {
-        reply(c, error.clone());
+    if let Some(e) = &error
+        && let Some(at) = st.carrying.iter().position(|(c, _)| c == by)
+    {
+        for (c, _) in st.carrying.remove(at).1 {
+            reply(&c, Some(e.clone()));
+        }
     }
+    reply(cid, error);
 }
