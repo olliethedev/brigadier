@@ -316,7 +316,9 @@ pub(super) fn snapshot(
         .iter()
         .filter(|(_, e)| {
             let (x, y) = e.centre();
-            (!interactive || ACTS.contains(&e.role.as_str()) && !e.state.contains(&"disabled"))
+            (!interactive
+                || (ACTS.contains(&e.role.as_str()) || e.role == "RadioButton")
+                    && !e.state.contains(&"disabled"))
                 && area.is_none_or(|[left, top, w, h]| {
                     x >= left && y >= top && x < left + w && y < top + h
                 })
@@ -486,6 +488,7 @@ mod tests {
     fn snapshots_filter_without_renumbering_and_summarize() {
         let mut s = screen(&["a", "b", "c", "d", "e"]);
         s.items[0].1.role = "StaticText".into();
+        s.items[4].1.role = "RadioButton".into();
         s.items[1].1.state.push("disabled");
         s.items[2].1.frame = [50.0, 50.0, 10.0, 10.0];
         s.offscreen = 9;
@@ -496,6 +499,11 @@ mod tests {
         assert!(short.contains("e2 Button"));
         assert!(!short.contains("e0 "));
         assert!(!short.contains("e1 "));
+        assert!(
+            snapshot("device", &s, true, None)
+                .unwrap()
+                .contains("e4 RadioButton")
+        );
         assert!(short.contains("off-screen: 9"));
         assert!(short.contains("the keyboard is up"));
         assert_eq!(snapshot("device", &s, true, Some("e2")).unwrap(), short);

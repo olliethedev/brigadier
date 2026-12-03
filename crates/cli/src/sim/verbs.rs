@@ -296,6 +296,7 @@ fn on_device(
             let rest: Vec<String> = w.rest[1..].iter().map(|s| s.to_string()).collect();
             let name = (simctl::app_key(u, bundle, "CFBundleDisplayName"))
                 .or_else(|| simctl::app_key(u, bundle, "CFBundleName"));
+            let before = screen::read(data, here, me, d).ok();
             let pid = simctl::launch(u, bundle, &rest)?;
             // Its own screen, not the one it came up over.
             let front =
@@ -306,7 +307,7 @@ fn on_device(
                 me,
                 &d,
                 Duration::from_secs(10),
-                None,
+                before.as_ref(),
                 Some(&front),
             )?;
             let shown = if w.batch {
