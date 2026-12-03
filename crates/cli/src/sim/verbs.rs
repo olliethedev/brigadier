@@ -123,7 +123,9 @@ fn device(me: &str, w: &Words, all: &[Device]) -> Result<Device, String> {
             "ios" => !x.android() && x.name.starts_with("iPhone"),
             _ => x.android() || x.name.starts_with("iPhone"),
         };
-        let down = (all.iter()).filter(fits).find(|x| !x.booted && holder::holder(&x.udid).is_none());
+        let down = (all.iter())
+            .filter(fits)
+            .find(|x| !x.booted && holder::holder(&x.udid).is_none());
         return (down.or(free.iter().copied().find(fits))).cloned().ok_or(format!(
             "No free {} to boot: name one with --device (brigadier sim list), or install one in Settings › Simulators.",
             match kind {

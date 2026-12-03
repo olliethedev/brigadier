@@ -19,8 +19,10 @@ export type DeviceState =
   | { kind: "inUse"; session: string };
 export type LogLine = { at: string; error?: boolean; text: string };
 
-/** One download or install: not there, going (done of size), failed with its words, or there. */
-export type Setup = { kind: "absent" } | { kind: "going"; done: number; size: number } | { kind: "failed"; reason: string } | { kind: "ready"; line: string };
+/** One download or install: being checked, not there, going (done of size), failed with its words, or there. */
+/** An Android install's step: its tool, the download in bytes, unpacking it, the phone. */
+export type SetupStep = "tool" | "download" | "unpack" | "phone";
+export type Setup = { kind: "checking" } | { kind: "absent" } | { kind: "going"; done: number; size: number; step?: SetupStep | "" } | { kind: "failed"; reason: string } | { kind: "ready"; line: string };
 
 /** What Remove leaves: the Android SDK, or Brigadier's own emulator, with its size and folder. */
 export type Kept = { what: "sdk" | "avd"; name?: string; path: string; size: number };
@@ -56,7 +58,7 @@ export const DEVICE_WORDS = {
   missing: {
     xcode: { title: "Xcode isn't installed", line: "iOS Simulators need Xcode, from the App Store.", install: "Install Xcode" },
     runtime: { title: "No iOS runtime is installed", line: "Xcode downloads it from Apple.", install: "Install" },
-    androidSdk: { title: "The Android SDK isn't installed", line: "The emulator and one system image, shared with Android Studio.", install: "Install · about 6 GB" },
+    androidSdk: { title: "The Android SDK isn't installed", line: "The emulator and one system image, shared with Android Studio.", install: "Install · about 7 GB" },
   } satisfies Record<Missing, { title: string; line: string; install: string }>,
   inUse: (session: string) => `“${session}” is using this device`,
   inUseLine: "A device belongs to one session at a time. Pick another one, or open that session.",
@@ -78,15 +80,16 @@ export const SIMULATOR_WORDS = {
   runtime: "iOS runtime",
   androidSdk: "Android SDK",
   installing: (what: string) => `Installing ${what}…`,
+  steps: { tool: "Getting Google's android tool…", download: "Downloading the SDK, the emulator and a system image…", unpack: "Unpacking…", phone: "Creating the phone…" } satisfies Record<SetupStep, string>,
   install: "Install",
   installXcode: "Open App Store",
-  androidInstall: "Install · about 6 GB",
+  androidInstall: "Install · about 7 GB",
   androidAbsent: "Platform-tools, the emulator, one Google APIs image and a phone to run it, in the standard SDK folder.",
   androidTools: "Google's android tool, kept in Brigadier's data folder",
   licenceTitle: "Android SDK License Agreement",
   licenceLine: "Google's terms for the SDK, the emulator and its system image. Installing means you accept them.",
   licenceLoading: "Reading Google's licence…",
-  licenceAccept: "Accept and install · about 6 GB",
+  licenceAccept: "Accept and install · about 7 GB",
   appStore: "https://apps.apple.com/app/xcode/id497799835",
   kept: (items: Kept[], gb: (size: number) => string) =>
     items.length ? items.map((each) => `${each.what === "sdk" ? "the Android SDK" : `the ${each.name} emulator`}, ${gb(each.size)} in ${each.path}`).join("; ") : "where they are",

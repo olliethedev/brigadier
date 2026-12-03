@@ -35,7 +35,10 @@ pub(super) fn read(data: &Path, serial: &str) -> Result<Value, String> {
             let out = String::from_utf8_lossy(&o.stdout).into_owned();
             match out.find('[') {
                 Some(i) if o.status.success() => windows(&out[i..]),
-                _ => Err(format!("android layout: {}", String::from_utf8_lossy(&o.stderr).trim())),
+                _ => Err(format!(
+                    "android layout: {}",
+                    String::from_utf8_lossy(&o.stderr).trim()
+                )),
             }
         });
     let (size, nodes, keyboard) = match laid {
@@ -43,9 +46,21 @@ pub(super) fn read(data: &Path, serial: &str) -> Result<Value, String> {
         _ => dump(serial)?,
     };
     // Whose window is in front: `mCurrentFocus=Window{… u0 com.example/.Main}`.
-    let focus = android::adb(&["-s", serial, "shell", "dumpsys window | grep -m1 mCurrentFocus"], 15).unwrap_or_default();
+    let focus = android::adb(
+        &[
+            "-s",
+            serial,
+            "shell",
+            "dumpsys window | grep -m1 mCurrentFocus",
+        ],
+        15,
+    )
+    .unwrap_or_default();
     let app = (focus.split_whitespace())
-        .find_map(|w| w.split_once('/').map(|(p, _)| p.trim_start_matches('{').to_string()))
+        .find_map(|w| {
+            w.split_once('/')
+                .map(|(p, _)| p.trim_start_matches('{').to_string())
+        })
         .filter(|p| p.contains('.'))
         .unwrap_or_default();
     let mut elements = vec![json!({"label": app})];
@@ -63,10 +78,15 @@ fn windows(text: &str) -> Result<([f64; 2], Vec<Node>, bool), String> {
         .or(apps.last())
         .ok_or("No app window is on the screen.")?;
     // The screen's size, not a dialog's.
-    let b = (all.iter().map(|w| bounds(w["bounds"].as_str().unwrap_or(""))))
-        .fold([0.0f64; 4], |m, b| [0.0, 0.0, m[2].max(b[2]), m[3].max(b[3])]);
+    let b = (all
+        .iter()
+        .map(|w| bounds(w["bounds"].as_str().unwrap_or(""))))
+    .fold([0.0f64; 4], |m, b| {
+        [0.0, 0.0, m[2].max(b[2]), m[3].max(b[3])]
+    });
     let s = |n: &Value, k: &str| n[k].as_str().unwrap_or("").to_string();
-    let has = |n: &Value, k: &str, v: &str| n[k].as_array().is_some_and(|a| a.iter().any(|x| x == v));
+    let has =
+        |n: &Value, k: &str, v: &str| n[k].as_array().is_some_and(|a| a.iter().any(|x| x == v));
     let nodes = (w["content"].as_array().into_iter().flatten())
         .map(|n| Node {
             class: s(n, "class"),
@@ -97,8 +117,14 @@ fn dump(serial: &str) -> Result<([f64; 2], Vec<Node>, bool), String> {
         out = android::adb(&["-s", serial, "exec-out", dump], 30)?;
     }
     let Some(start) = out.find("<hierarchy") else {
-        let why = out.lines().find(|l| !l.trim().is_empty()).unwrap_or("nothing");
-        return Err(format!("The screen couldn't be read: uiautomator said {}", why.trim()));
+        let why = out
+            .lines()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("nothing");
+        return Err(format!(
+            "The screen couldn't be read: uiautomator said {}",
+            why.trim()
+        ));
     };
     let keyboard = (out.rsplit("</hierarchy>").next())
         .and_then(|t| t.trim().lines().last())
@@ -108,7 +134,12 @@ fn dump(serial: &str) -> Result<([f64; 2], Vec<Node>, bool), String> {
         .skip(1)
         .map(|n| {
             let a = attrs(n);
-            let get = |k: &str| a.iter().find(|(x, _)| x == k).map(|(_, v)| v.clone()).unwrap_or_default();
+            let get = |k: &str| {
+                a.iter()
+                    .find(|(x, _)| x == k)
+                    .map(|(_, v)| v.clone())
+                    .unwrap_or_default()
+            };
             let on = |k: &str| get(k) == "true";
             Node {
                 class: get("class"),
@@ -151,11 +182,16 @@ fn element(n: &Node) -> Value {
         // An empty field reads its hint as its text.
         "TextField" | "SecureTextField" => (
             words(&n.desc, &n.hint),
-            if n.text == n.hint { String::new() } else { n.text.clone() },
+            if n.text == n.hint {
+                String::new()
+            } else {
+                n.text.clone()
+            },
         ),
-        "CheckBox" | "Switch" | "RadioButton" => {
-            (words(&n.desc, &n.text), if n.checked { "on" } else { "off" }.into())
-        }
+        "CheckBox" | "Switch" | "RadioButton" => (
+            words(&n.desc, &n.text),
+            if n.checked { "on" } else { "off" }.into(),
+        ),
         _ => (words(&n.desc, &n.text), String::new()),
     };
     let [x1, y1, x2, y2] = n.bounds;

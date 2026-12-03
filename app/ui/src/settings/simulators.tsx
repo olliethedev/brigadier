@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
 import { ConfirmDialog } from "../components/confirm-dialog";
+import { Skeleton } from "../components/skeleton";
 import { ProgressLine } from "../components/progress-line";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
@@ -20,9 +21,23 @@ type Acts = { download: () => void; install: (which: "ios" | "android") => void;
 const STATUS_MS = 2000;
 const GOING_MS = 500;
 
+// The last status read, kept across launches: the page paints it at once and reads again quietly, as Computer Use's does [D322].
+const KEPT = "simulators.status";
+const ROWS = ["xcode", "runtime", "android"] as const;
+const CHECKING: Status = { helper: null, size: 0, removable: false, xcode: { kind: "checking" }, runtime: { kind: "checking" }, android: { kind: "checking" }, kept: [] };
+const keptStatus = (): Status => {
+  try {
+    return { ...CHECKING, ...(JSON.parse(localStorage.getItem(KEPT) ?? "null") as Partial<Status> | null) };
+  } catch {
+    return CHECKING;
+  }
+};
+/** What Rust can't say yet stays as it was last known. */
+const known = (next: Status, last: Status): Status => ({ ...next, ...Object.fromEntries(ROWS.map((each) => [each, next[each].kind === "checking" ? last[each] : next[each]])) });
+
 /** Settings › Simulators, read from Rust every 2 s (0.5 s while something runs); a click shows as going at once. */
 export function SimulatorsPage() {
-  const [status, setStatus] = useState<Status | null>(null);
+  const [status, setStatus] = useState<Status>(keptStatus);
   const [error, setError] = useState<string | null>(null);
   const going = useRef(false);
   const load = () =>
@@ -30,7 +45,12 @@ export function SimulatorsPage() {
       (reply) => {
         const next = reply as Status;
         going.current = [next.helper, next.runtime, next.android].some((each) => each?.kind === "going");
-        setStatus(next);
+        setStatus((last) => {
+          const shown = known(next, last);
+          // A bar isn't kept: on the next launch the row reads again.
+          if (!going.current) localStorage.setItem(KEPT, JSON.stringify(shown));
+          return shown;
+        });
         setError(null);
       },
       (cause: unknown) => setError(errorText(cause)),
@@ -48,7 +68,7 @@ export function SimulatorsPage() {
       clearTimeout(timer);
     };
   }, []);
-  const show = (key: "helper" | "runtime" | "android") => setStatus((last) => last && { ...last, [key]: { kind: "going", done: 0, size: 1 } });
+  const show = (key: "helper" | "runtime" | "android") => setStatus((last) => ({ ...last, [key]: { kind: "going", done: 0, size: 1 } }));
   const fail = (cause: unknown) => setError(errorText(cause));
   const acts: Acts = {
     download: () => (show("helper"), void run(["sim", "download"]).then(load, fail)),
@@ -56,7 +76,6 @@ export function SimulatorsPage() {
     remove: () => run(["sim", "remove"]).then(load, fail),
     licence: () => run(["sim", "licence"]).then((reply) => (reply as { text: string }).text),
   };
-  if (!status) return <SettingsPage title={W.title} description={error ?? W.description}>{null}</SettingsPage>;
   // With no download in this build, the row is there only for Remove of Brigadier's Android tool.
   const helper: Setup | null = status.helper?.kind === "ready" ? { kind: "ready", line: W.helperReady(status.size) } : (status.helper ?? (status.removable ? { kind: "ready", line: W.androidTools } : null));
   return <SimulatorsView helper={helper} size={status.size} kept={W.kept(status.kept, gb)} xcode={status.xcode} runtime={status.runtime} android={status.android} error={error} acts={acts} />;
@@ -132,7 +151,7 @@ export function SimulatorsView({
               }
               href={W.appStore}
             />
-            <SetupRow label={W.runtime} setup={xcode.kind === "ready" ? runtime : { kind: "absent" }} absent={W.runtimeAbsent} action={W.install} off={xcode.kind !== "ready"} onClick={() => acts?.install("ios")} />
+            <SetupRow label={W.runtime} setup={xcode.kind === "ready" || xcode.kind === "checking" ? runtime : { kind: "absent" }} absent={W.runtimeAbsent} action={W.install} off={xcode.kind !== "ready"} onClick={() => acts?.install("ios")} />
           </SettingsCard>
         </SettingsSection>
       )}
@@ -148,7 +167,8 @@ export function SimulatorsView({
             disabled={!licence?.text}
             onConfirm={() => (setLicence(null), acts?.install("android"))}
           >
-            <pre className="max-h-80 overflow-auto font-mono text-xs whitespace-pre-wrap break-words text-muted-foreground">{licence?.text ?? (licence?.error ? "" : W.licenceLoading)}</pre>
+            {/* A fixed height, so the card keeps its size, and its centre, as the text comes. */}
+            <div className="h-80 overflow-y-auto text-xs whitespace-pre-wrap break-words text-muted-foreground">{licence?.text ?? (licence?.error ? "" : W.licenceLoading)}</div>
           </ConfirmDialog>
         </SettingsCard>
       </SettingsSection>
@@ -187,16 +207,23 @@ function SetupRow({
       label={label}
       description={
         setup.kind === "going" ? (
-          <ProgressLine title={going ?? W.installing(label)} done={setup.done} total={setup.size} meta={setup.size > 1 ? percent(setup.done, setup.size) : undefined} />
+          <ProgressLine
+            title={going ?? (setup.step ? W.steps[setup.step] : W.installing(label))}
+            done={setup.done}
+            total={setup.size}
+            meta={setup.size <= 1 ? undefined : setup.step ? `${gb(setup.done)} of ${gb(setup.size)}` : percent(setup.done, setup.size)}
+          />
         ) : setup.kind === "ready" ? (
           setup.line
+        ) : setup.kind === "checking" ? (
+          <Skeleton className="h-lh w-48" />
         ) : (
           absent
         )
       }
       error={setup.kind === "failed" ? setup.reason : null}
     >
-      {setup.kind === "ready" ? children : setup.kind === "going" ? null : (
+      {setup.kind === "ready" ? children : setup.kind === "going" || setup.kind === "checking" ? null : (
         <Button variant={setup.kind === "failed" ? "soft" : "default"} size="sm" disabled={off} onClick={onClick} {...link}>
           {setup.kind === "failed" ? W.tryAgain : action}
         </Button>

@@ -14,6 +14,7 @@ mod holder;
 mod layout;
 mod records;
 mod screen;
+mod sdk;
 mod setup;
 mod simctl;
 mod verbs;

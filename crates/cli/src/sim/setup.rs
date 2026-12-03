@@ -1,23 +1,24 @@
 //! Settings › Simulators (`brigadier sim status | download | install android|ios | licence |
 //! remove`), polled for progress as computer use's status is. Nothing installs without its click.
-//! Android installs through Google's `android` CLI, which carries its own Java: it lives, unpacked,
-//! under `<data>/android/` and goes with Remove; the SDK it installs goes in the standard folder,
+//! Android installs as sdk.rs says, with Google's `android` CLI, which carries its own Java: it lives,
+//! unpacked, under `<data>/android/` and goes with Remove; the SDK goes in the standard folder,
 //! shared with Android Studio, and stays. iOS's runtime comes from `xcodebuild -downloadPlatform`.
 
-use super::{android, fetch, helper, lock, records, simctl, verbs};
+use super::{android, fetch, helper, lock, records, sdk, simctl, verbs};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use std::{fs, thread};
 
-/// What an Install shows while it runs: bytes or tenths of a percent, of `size`.
+/// What an Install shows while it runs: its step, and bytes or tenths of a percent, of `size`.
 #[derive(Clone)]
 enum Job {
-    Going(u64, u64),
+    Going(&'static str, u64, u64),
     Failed(String),
 }
 
@@ -55,10 +56,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         },
         // The page shows Google's licence first; this click is its acceptance.
         ("install", "android") if arg(3) == "--accept-licence" => {
-            start("android", data, install_android)
+            start("android", data, sdk::install)
         }
         ("install", "android") => fail("Accept the Android SDK licence first.".into()),
-        ("install", "ios") => start("ios", data, |_, p| install_ios(p)),
+        ("install", "ios") => start("ios", data, |_, p| install_ios(&|d, s| p("", d, s))),
         ("remove", _) => match remove(data) {
             Ok(()) => Ok(json!({"ok": true})),
             Err(e) => fail(e),
@@ -69,44 +70,61 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     }
 }
 
-type Work = fn(&Path, &dyn Fn(u64, u64)) -> Result<(), String>;
+type Work = fn(&Path, &dyn Fn(&'static str, u64, u64)) -> Result<(), String>;
 
 fn start(which: &'static str, data: &Path, work: Work) -> io::Result<Value> {
     if going(which) {
         return Ok(json!({"ok": true}));
     }
-    set(which, Some(Job::Going(0, 0)));
+    set(which, Some(Job::Going("", 0, 0)));
     let data = data.to_path_buf();
     thread::spawn(move || {
-        let done = work(&data, &|d, s| set(which, Some(Job::Going(d, s))));
+        let done = work(&data, &|step, d, s| {
+            set(which, Some(Job::Going(step, d, s)))
+        });
+        // The rows it changed first, so the row goes from its bar to what's there.
+        refresh(&data);
         set(which, done.err().map(Job::Failed));
-        *lock(&CACHE) = None;
     });
     Ok(json!({"ok": true}))
 }
 
-/// The platforms' rows, read at most every 10 s: they run simctl and xcodebuild.
+/// The platforms' rows as last read, and when: they run simctl and xcodebuild and size the SDK,
+/// so status answers from here at once and reads again behind it when 10 s old.
 static CACHE: Mutex<Option<(Instant, Value)>> = Mutex::new(None);
+static READING: AtomicBool = AtomicBool::new(false);
+
+fn refresh(data: &Path) {
+    let v = rows(data);
+    *lock(&CACHE) = Some((Instant::now(), v));
+}
 
 fn status(data: &Path) -> Value {
     let (helper, size) = fetch::state(data).unwrap_or((Value::Null, 0));
-    let rows = {
-        let mut c = lock(&CACHE);
-        match &*c {
-            Some((at, v)) if at.elapsed() < Duration::from_secs(10) => v.clone(),
-            _ => {
-                let v = rows(data);
-                *c = Some((Instant::now(), v.clone()));
-                v
-            }
-        }
-    };
+    let last = lock(&CACHE).clone();
+    let fresh = matches!(&last, Some((at, _)) if at.elapsed() < Duration::from_secs(10));
+    if !fresh && !READING.swap(true, Ordering::SeqCst) {
+        let data = data.to_path_buf();
+        thread::spawn(move || {
+            refresh(&data);
+            READING.store(false, Ordering::SeqCst);
+        });
+    }
+    // Before the first read ends, each row says it's being checked.
+    let rows = last.map_or_else(
+        || json!({"xcode": CHECKING(), "runtime": CHECKING(), "android": CHECKING(), "kept": []}),
+        |(_, v)| v,
+    );
     let row = |which: &str, ready: &Value| match job(which) {
-        Some(Job::Going(done, size)) => json!({"kind": "going", "done": done, "size": size}),
+        Some(Job::Going(step, done, size)) => {
+            json!({"kind": "going", "step": step, "done": done, "size": size})
+        }
         Some(Job::Failed(why)) => json!({"kind": "failed", "reason": why}),
         None => ready.clone(),
     };
-    let removable = ["simulator", "android"].iter().any(|d| data.join(d).exists());
+    let removable = ["simulator", "android"]
+        .iter()
+        .any(|d| data.join(d).exists());
     json!({
         "ok": true,
         "helper": helper,
@@ -124,6 +142,7 @@ fn ready(line: String) -> Value {
 }
 
 const ABSENT: fn() -> Value = || json!({"kind": "absent"});
+const CHECKING: fn() -> Value = || json!({"kind": "checking"});
 
 fn rows(data: &Path) -> Value {
     let out = |c: &mut Command| {
@@ -225,9 +244,9 @@ pub(super) fn android_cli(data: &Path, sdk: &Path) -> Option<Command> {
 }
 
 const TERMS: &str = "https://developer.android.com/studio/terms";
-const REPO: &str = "https://dl.google.com/android/repository/repository2-3.xml";
+pub(super) const REPO: &str = "https://dl.google.com/android/repository/repository2-3.xml";
 
-fn curl(args: &[&str], secs: u64) -> Result<Vec<u8>, String> {
+pub(super) fn curl(args: &[&str], secs: u64) -> Result<Vec<u8>, String> {
     let o =
         brigadier_core::adapters::setup::run(Command::new("curl").args(["-fsSL"]).args(args), secs)
             .map_err(|e| format!("Couldn't download: {e}"))?;
@@ -258,149 +277,6 @@ fn licence() -> Result<String, String> {
         .replace("&amp;", "&")
         .trim()
         .to_string())
-}
-
-/// About what the SDK, the emulator and one image take, for the bar.
-const ANDROID_SIZE: u64 = 6_000_000_000;
-
-fn install_android(data: &Path, progress: &dyn Fn(u64, u64)) -> Result<(), String> {
-    let os = match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("macos", "aarch64") => "darwin_arm64",
-        ("macos", _) => "darwin_x86_64",
-        ("linux", "aarch64") => "linux_arm64",
-        ("linux", _) => "linux_x86_64",
-        // shortcut: Google's Windows build of the CLI isn't checked yet; upgrade with the port.
-        _ => return Err("Installing the Android SDK from Brigadier isn't on this system yet: install Android Studio.".into()),
-    };
-    let sdk = android::sdk()
-        .or_else(android::standard)
-        .ok_or("No home folder for the SDK.")?;
-    let home = data.join("android");
-    fs::create_dir_all(home.join("home")).map_err(|e| e.to_string())?;
-    if cli(data).is_none() {
-        let part = home.join(".android.part");
-        let url = format!("https://dl.google.com/android/cli/latest/{os}/android");
-        curl(&["-o", &part.to_string_lossy(), &url], 300)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&part, fs::Permissions::from_mode(0o755));
-        }
-        fs::rename(&part, home.join("android")).map_err(|e| e.to_string())?;
-    }
-    let base = size_of(&sdk);
-    let grown = || {
-        progress(
-            size_of(&sdk).saturating_sub(base).min(ANDROID_SIZE - 1),
-            ANDROID_SIZE,
-        )
-    };
-    let list =
-        String::from_utf8_lossy(&step(data, &sdk, &["sdk", "list", "--all"], &grown)?).into_owned();
-    let abi = if std::env::consts::ARCH == "aarch64" {
-        "arm64-v8a"
-    } else {
-        "x86_64"
-    };
-    let image =
-        newest_image(&list, abi).ok_or("Google lists no Google APIs image for this computer.")?;
-    step(
-        data,
-        &sdk,
-        &["sdk", "install", "platform-tools", "emulator", &image],
-        &grown,
-    )?;
-    let avd = android::avd_home().ok_or("No folder for emulators.")?;
-    let had: Vec<_> = fs::read_dir(&avd)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .collect();
-    step(data, &sdk, &["emulator", "create", "medium_phone"], &grown)?;
-    let made = (fs::read_dir(&avd).into_iter().flatten().flatten())
-        .map(|e| e.path())
-        .find(|p| p.extension().is_some_and(|x| x == "avd") && !had.contains(p))
-        .ok_or("The emulator was installed, but no device was made.")?;
-    // Without it key events silently do nothing.
-    let config = made.join("config.ini");
-    let text = fs::read_to_string(&config).unwrap_or_default();
-    let lines: Vec<&str> = (text.lines())
-        .filter(|l| !l.starts_with("hw.keyboard"))
-        .collect();
-    fs::write(&config, format!("{}\nhw.keyboard=yes\n", lines.join("\n")))
-        .map_err(|e| e.to_string())?;
-    let name = made
-        .file_stem()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned();
-    fs::create_dir_all(data.join("sim-records")).map_err(|e| e.to_string())?;
-    fs::write(data.join("sim-records/avd-name"), name).map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-/// The highest `system-images/android-<n>/google_apis/<abi>`, not an extension level's.
-fn newest_image(list: &str, abi: &str) -> Option<String> {
-    let tail = format!("/google_apis/{abi}");
-    (list.split_whitespace())
-        .filter(|w| w.starts_with("system-images/android-") && w.ends_with(&tail))
-        .filter_map(|w| {
-            let level = w
-                .strip_prefix("system-images/android-")?
-                .split('/')
-                .next()?;
-            let n: Vec<u32> = level
-                .split('.')
-                .map(|p| p.parse().ok())
-                .collect::<Option<_>>()?;
-            Some((n, w.to_string()))
-        })
-        .max()
-        .map(|(_, w)| w)
-}
-
-/// One `android` CLI step to its end, `tick` every 2 s meanwhile; its output, or its words.
-fn step(data: &Path, sdk: &Path, args: &[&str], tick: &dyn Fn()) -> Result<Vec<u8>, String> {
-    let mut c = android_cli(data, sdk).ok_or("Google's android CLI isn't there.")?;
-    let mut child = c
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("Google's android CLI didn't start: {e}"))?;
-    let mut out = child.stdout.take().ok_or("no output")?;
-    let mut err = child.stderr.take().ok_or("no output")?;
-    let reader = thread::spawn(move || {
-        let mut b = vec![];
-        let _ = out.read_to_end(&mut b);
-        b
-    });
-    let errs = thread::spawn(move || {
-        let mut b = String::new();
-        let _ = err.read_to_string(&mut b);
-        b
-    });
-    let status = loop {
-        if let Ok(Some(s)) = child.try_wait() {
-            break s;
-        }
-        tick();
-        thread::sleep(Duration::from_secs(2));
-    };
-    let out = reader.join().unwrap_or_default();
-    let errs = errs.join().unwrap_or_default();
-    match status.success() {
-        true => Ok(out),
-        false => {
-            let text = format!("{errs}\n{}", String::from_utf8_lossy(&out));
-            let line = (text.lines().rev())
-                .find(|l| !l.trim().is_empty())
-                .unwrap_or("it failed");
-            Err(format!("android {}: {}", args.join(" "), line.trim()))
-        }
-    }
 }
 
 /// `xcodebuild -downloadPlatform iOS`, its percent as the bar.
@@ -486,6 +362,6 @@ fn remove(data: &Path) -> Result<(), String> {
             _ => {}
         }
     }
-    *lock(&CACHE) = None;
+    refresh(data);
     Ok(())
 }
