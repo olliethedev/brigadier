@@ -19,9 +19,9 @@ export type DeviceState =
   | { kind: "inUse"; session: string };
 export type LogLine = { at: string; error?: boolean; text: string };
 
-/** One download or install: being checked, not there, going (done of size), failed with its words, or there. */
 /** An Android install's step: its tool, the download in bytes, unpacking it, the phone. */
 export type SetupStep = "tool" | "download" | "unpack" | "phone";
+/** One download or install: being checked, not there, going (done of size), failed with its words, or there. */
 export type Setup = { kind: "checking" } | { kind: "absent" } | { kind: "going"; done: number; size: number; step?: SetupStep | "" } | { kind: "failed"; reason: string } | { kind: "ready"; line: string };
 
 /** What Remove leaves: the Android SDK, or Brigadier's own emulator, with its size and folder. */

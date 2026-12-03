@@ -37,12 +37,32 @@ pub(super) fn take_booted(data: &Path) -> Vec<String> {
     all.lines().map(String::from).collect()
 }
 
-/// Session `me` installed `app` on `device`, where it wasn't before.
-pub(super) fn installed(data: &Path, me: &str, device: &str, app: &str) {
-    add(
-        &dir(data).join("apps").join(me),
-        &format!("{device}\t{app}"),
-    );
+/// Session `me` installed `app` on `device`: recorded if it wasn't there before (`new`), or if
+/// another session's record already holds it, so that one's delete leaves it to `me`.
+pub(super) fn installed(data: &Path, me: &str, device: &str, app: &str, new: bool) {
+    let line = format!("{device}\t{app}");
+    if new || others(data, me, &line) {
+        add(&dir(data).join("apps").join(me), &line);
+    }
+}
+
+/// Whether a session other than `me` has `line` in its record.
+fn others(data: &Path, me: &str, line: &str) -> bool {
+    (fs::read_dir(dir(data).join("apps"))
+        .into_iter()
+        .flatten()
+        .flatten())
+    .filter_map(|e| e.file_name().into_string().ok())
+    .filter(|n| n != me && n != ".owed")
+    .any(|n| {
+        fs::read_to_string(dir(data).join("apps").join(n))
+            .is_ok_and(|t| t.lines().any(|l| l == line))
+    })
+}
+
+/// Whether a deleted session left an uninstall owed.
+pub(super) fn owes(data: &Path) -> bool {
+    dir(data).join("apps").join(".owed").is_file()
 }
 
 /// Session `me` is gone: its apps are owed an uninstall.
@@ -52,9 +72,14 @@ pub(super) fn gone(data: &Path, me: &str) {
     let Ok(text) = fs::read_to_string(apps.join(me)) else {
         return;
     };
+    // An app another session also holds stays for that one.
+    let mine: String = (text.lines())
+        .filter(|l| !others(data, me, l))
+        .map(|l| format!("{l}\n"))
+        .collect();
     let owed = apps.join(".owed");
     let had = fs::read_to_string(&owed).unwrap_or_default();
-    if fs::write(&owed, had + &text).is_ok() {
+    if mine.is_empty() || fs::write(&owed, had + &mine).is_ok() {
         let _ = fs::remove_file(apps.join(me));
     }
 }

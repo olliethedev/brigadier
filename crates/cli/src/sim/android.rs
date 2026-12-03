@@ -10,6 +10,7 @@ use std::fs;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -156,6 +157,8 @@ pub(super) fn devices() -> Vec<Device> {
     all
 }
 
+static PORTS: Mutex<()> = Mutex::new(());
+
 fn free(port: u16) -> bool {
     TcpListener::bind(("127.0.0.1", port)).is_ok()
 }
@@ -164,6 +167,9 @@ fn free(port: u16) -> bool {
 pub(super) fn boot(data: &Path, avd: &str) -> Result<String, String> {
     let sdk = sdk().ok_or("No Android SDK: install it in Settings › Simulators.")?;
     let _ = adb(&["start-server"], 30);
+    // Ports are picked one boot at a time and held till this emulator has bound them: free()
+    // lets go of each at once, so a second boot meanwhile would pick the same ones.
+    let ports = super::lock(&PORTS);
     let taken: Vec<String> = running().into_iter().map(|(s, _)| s).collect();
     let port = (5554..5682u16)
         .step_by(2)
@@ -177,31 +183,27 @@ pub(super) fn boot(data: &Path, avd: &str) -> Result<String, String> {
     let log_path = dir.join(format!("emulator-{avd}.log"));
     let log = fs::File::create(&log_path).map_err(|e| e.to_string())?;
     let mut c = Command::new(sdk.join("emulator").join(exe("emulator")));
-    c.args([
-        "-avd",
-        avd,
-        "-port",
-        &port.to_string(),
-        "-no-window",
-        "-no-audio",
-    ])
-    // The software renderer costs 4–7 cores; gRPC never runs without its token.
-    .args([
-        "-gpu",
-        "host",
-        "-grpc",
-        &grpc.to_string(),
-        "-grpc-use-token",
-    ])
-    .stdin(Stdio::null())
-    .stdout(log.try_clone().map_err(|e| e.to_string())?)
-    .stderr(log);
+    let (console, grpc_port) = (port.to_string(), grpc.to_string());
+    c.args(["-avd", avd, "-port", &console, "-no-window", "-no-audio"])
+        // The software renderer costs 4–7 cores; gRPC never runs without its token.
+        .args(["-gpu", "host", "-grpc", &grpc_port, "-grpc-use-token"])
+        .stdin(Stdio::null())
+        .stdout(log.try_clone().map_err(|e| e.to_string())?)
+        .stderr(log);
     // Its own group: a daemon restart leaves it running, as simctl's devices.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut c, 0);
     let mut child = c
         .spawn()
         .map_err(|e| format!("The emulator didn't start: {e}"))?;
+    let bound = Instant::now() + Duration::from_secs(60);
+    while (free(port) || free(grpc))
+        && Instant::now() < bound
+        && matches!(child.try_wait(), Ok(None))
+    {
+        thread::sleep(Duration::from_millis(250));
+    }
+    drop(ports);
     let serial = format!("emulator-{port}");
     let until = Instant::now() + Duration::from_secs(300);
     loop {

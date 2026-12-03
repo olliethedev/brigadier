@@ -242,9 +242,7 @@ fn verb(
                 .map(|b| simctl::run(&["get_app_container", u, b, "app"], 30))
             {
                 Some(Ok(_)) => Ok({
-                    if new {
-                        records::installed(data, me, u, id);
-                    }
+                    records::installed(data, me, u, id, new);
                     format!(
                         "Done: installed {id} on {}; brigadier sim launch {id} next.",
                         d.name
@@ -394,6 +392,9 @@ fn uninstall(d: &Device, app: &str) -> bool {
 
 /// The apps deleted sessions left, off every device that's up.
 pub(super) fn owed(data: &Path) {
+    if !records::owes(data) {
+        return;
+    }
     let all = devices().unwrap_or_default();
     records::settle_owed(data, &|device, app| {
         (all.iter()).any(|d| d.udid == device && uninstall(d, app))
