@@ -114,14 +114,14 @@ impl Queue {
     /// Whether its item `at` may go to this session now: the one rule of the drain and a worker's
     /// result. While a command runs the user's messages wait, and the commands behind it; a
     /// command's report and another session's message don't. While workers or subagents hold its
-    /// block open, `held` is when its agent last dealt with a worker's result: the user's go at the
-    /// end of the turn that deals with the next worker's result, or of the block (repo-merge C29); a
-    /// command that is first goes at once. Mid-turn, only the user's Steer puts one in [D14].
+    /// block open, the user's messages go at once between turns, as the next turn in that block
+    /// (D79); `held` is when its agent last dealt with a worker's result: a command goes once that
+    /// turn ended or it is first. Mid-turn, only the user's Steer puts one in [D14].
     fn goes(&self, at: usize, held: Option<u64>) -> bool {
         let i = &self.items[at];
         let open = held.is_none_or(|ended| {
             let first = || self.items.iter().position(Item::own) == Some(at);
-            i.at < ended || (i.shell.is_some() && first())
+            i.shell.is_none() || i.at < ended || first()
         });
         i.to.is_none()
             && (i.origin.is_some()
