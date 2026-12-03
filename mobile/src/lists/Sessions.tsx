@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { useHeaderHeight } from "@react-navigation/elements";
 import { Alert, Pressable, SectionList, Text, useWindowDimensions, View } from "react-native";
-import { StackActions, useNavigation } from "@react-navigation/native";
+import { StackActions, useIsFocused, useNavigation } from "@react-navigation/native";
 import { Button as UIButton, Host, Image as UIImage, Menu, Section as UISection, Toggle, accessibilityLabel, aspectRatio, buttonStyle, controlSize, frame, resizable } from "../menu";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { attentionOf, type Hit, type Row } from "../../../app/shared/rows";
@@ -19,15 +19,17 @@ import { openThread } from "../mac/mac";
 import { Folders } from "./Folders";
 import { Confirm } from "../act/Confirm";
 import { linkOf, macNow } from "../link";
+import { forMac } from "../compose/state";
 import { computers, type Listed, type ListedProject, shown, useSessions } from "../mac/mac";
 import { color, space, touch } from "../theme";
 import { actionsOf, archived as justArchived, archiveRows, askDelete, deleting, noted, type Opens, projectChoices, undoArchive } from "./actions";
 import { Glass } from "../Glass";
 import { barIcon, DeskLabel } from "../desk";
-import { Connecting, Loader } from "../Loader";
+import { Connecting, covering, Loader } from "../Loader";
 import { DialogButton } from "../Button";
+import { Trouble } from "../pair/PairCard";
 import type { Mac } from "../../modules/link";
-import { namesOf, type Status, useStanding } from "../macs/Macs";
+import { type Status, useNames, useStanding } from "../macs/Macs";
 import { setView, view } from "./view";
 import { Fold, ProjectRow, SessionRow, st } from "./rows";
 
@@ -39,15 +41,9 @@ const byActivity = (a: Row, b: Row) => b.updated - a.updated || b.id.localeCompa
 
 /** What the list shows, picked in the drawer: every connected computer's sessions ("all") or one's [phone-polish D30]. */
 export const showing = store("all");
-/** The space over the heading's letters inside its line (41 tall, 34 type): scrolled that far past its top, they touch the bar. */
-const LEADING = 7;
 /** Settings, open (at a page) or not: from the drawer, a project's menu, or a row's. */
-/** The list's large heading has scrolled under the bar: the bar's title says it instead [D55]. */
-export const headingUnder = store(false);
 
 export const notesAsk = store(false);
-/** A new chat asked for from outside the list: pairing's Start a chat [D112]. */
-export const chatAsk = store(false);
 
 export const settingsAsk = store<{ at?: SettingsAt } | null>(null);
 
@@ -57,7 +53,7 @@ export const settingsAsk = store<{ at?: SettingsAt } | null>(null);
  * till Rust's row has it. A search, as the desktop's ⌘K, lists those whose title has the words, then
  * those whose messages do, Rust's best message under each (`search`).
  */
-export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onConnect }: { heading: string; onOpen: (row: Listed) => void; onFork: (row: Listed) => void; onNew: (project: ListedProject) => void; onChat: () => void; paired?: { macs: Mac[]; status: Record<string, Status> }; onConnect?: (mac: Mac) => void }) {
+export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: { onOpen: (row: Listed) => void; onFork: (row: Listed) => void; onNew: (project: ListedProject) => void; onChat: () => void; paired?: { macs: Mac[]; status: Record<string, Status> }; onConnect?: (mac: Mac) => void }) {
   // All the connected computers' sessions, or one computer's [phone-polish D24, D25].
   const notesOpen = useSyncExternalStore(notesAsk.subscribe, notesAsk.get);
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
@@ -74,25 +70,33 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
       {onConnect ? <DialogButton title="Try again" variant="soft" onPress={() => onConnect(down)} /> : null}
     </View>
   ) : null;
+  // Not yet in, and nothing failed this time (launch, a long time away, a cut): the big loader covers it all [D20]. Once
+  // a sign-in fails, its retries show under the standing line instead, so the cover never flickers.
+  const up = (s: Status | undefined) => s === undefined || coming(s) || s === "lost";
+  const trying = !!paired && (pc !== "all" ? up(paired.status[pc]) : paired.macs.some((mac) => up(paired.status[mac.pk])));
+  const failed = useRef(false);
+  if (ready) failed.current = false;
+  else if (!trying) failed.current = true;
+  const cover = useIsFocused() && !ready && trying && !failed.current;
+  useLayoutEffect(() => covering.set(cover), [cover]);
+  useEffect(() => () => covering.set(false), []);
   const tall = useWindowDimensions().height;
   // A computer whose stream ended stays shown, its rows inert under how it stands, so nothing moves under the finger [D108 D124].
-  const chatOpen = useSyncExternalStore(chatAsk.subscribe, chatAsk.get);
-  useEffect(() => void (chatOpen && (chatAsk.set(false), onChat())), [chatOpen]);
   // Rows of a computer no longer connected (shown till its next snapshot comes) are inert.
   const macOf = (row: Listed) => (pcs.some((each) => each.pk === row.mac) ? row.mac : undefined);
   // Each connected computer's queue lays its actions over its rows, and waits on its own rows, whichever are shown.
   const all = useSyncExternalStore(computers.subscribe, computers.get);
   // The drawer's names: two of one name get "2" [D166].
-  const names = namesOf(paired?.macs ?? []);
+  const names = useNames(paired?.macs ?? []);
   const connected = pcs.map((each) => each.pk).join();
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
-    const offs = pcs.map((each) => actionsOf(each.pk).queues.subscribe(redraw));
+    const offs = pcs.flatMap((each) => [actionsOf(each.pk).queues.subscribe(redraw), forMac(each.pk).uncertain.subscribe(redraw)]);
     return () => offs.forEach((off) => off());
   }, [connected]);
   useEffect(() => pcs.forEach((each) => actionsOf(each.pk).caught(all[each.pk]?.rows)), [all, connected]);
   const pending = new Map(pcs.flatMap((each) => [...actionsOf(each.pk).queues.get()]));
-  const rows = laidOver(rust, pending)!;
+  const rows = laidOver(rust, pending)!.map((row) => forMac(row.mac).moving.of(row));
   const asked = useSyncExternalStore(deleting.subscribe, deleting.get);
   const words = asked && deleteAsk(asked.rows, asked.running);
   // What's folded, by the desktop's keys: "pinned", "projects", "none" and `project:<id>`.
@@ -129,11 +133,9 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
   };
   // Delete for them all: one confirm each computer, in turn, since each signs its own [phone-polish D41].
   const deleteNext = useRef<Listed[]>([]);
-  // How far the list scrolls before the heading's letters reach the bar's foot: then the bar's title takes its words.
-  const headingTop = useRef(LEADING);
   // The offset counts from under the see-through bar, which iOS insets the list by (not in the event's contentInset).
   const bar = useHeaderHeight();
-  // At rest at the top the list flows from its heading, so one losing a line (Connecting…) leaves no gap the line's
+  // At rest at the top the list flows from its top, so one losing a line (Connecting…) leaves no gap the line's
   // height above it; scrolled, the rows in sight hold [D124].
   const atTop = useRef(true);
   const [top, setTop] = useState(true);
@@ -179,6 +181,8 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
   const homeless = live.filter((row) => !inProject(row));
   const everyProject = [...projects].filter((p) => !p.removing || chatsIn(p).length > 0).sort((a, b) => a.name.localeCompare(b.name));
   const byName = everyProject.filter((p) => !hidden.has(`${p.mac}:${p.id}`));
+  // All computers: a project of the same name on another computer says which computer each is on.
+  const onTwo = new Set(pc === "all" ? projects.filter((p) => projects.some((o) => o.name === p.name && o.mac !== p.mac)).map((p) => p.name) : []);
   const projectLines = (list: ListedProject[]) =>
     list.flatMap((project): Line[] => {
       const key = `project:${project.mac}:${project.id}`;
@@ -261,7 +265,6 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
       contentInsetAdjustmentBehavior="automatic"
       onScroll={({ nativeEvent: e }) => {
         if (atTop.current !== e.contentOffset.y + bar < 1) setTop((atTop.current = !atTop.current));
-        if (headingUnder.get() !== e.contentOffset.y + bar > headingTop.current) headingUnder.set(!headingUnder.get());
       }}
       scrollEventThrottle={16}
       sections={sections}
@@ -286,14 +289,13 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
       )}
       ListHeaderComponent={
         <>
-          <Text accessibilityRole="header" style={st.heading} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} onLayout={(e) => headingTop.current = e.nativeEvent.layout.y + LEADING}>{heading}</Text>
           {/* Rows of a lost stream stay but are inert: say why, under the title. */}
           {!ready && rows.length ? (standing ?? <View style={st.offline}><Connecting words={CONNECTION_WORDS.connecting} /></View>) : null}
         </>
       }
       renderItem={({ item }) =>
         item.kind === "project" ? (
-          <ProjectRow project={item.project} open={item.open} dot={item.dot} onToggle={() => toggle(`project:${item.project.mac}:${item.project.id}`)} onNew={() => onNew(item.project)} menu={connected.includes(item.project.mac) ? projectChoices(item.project, chatsIn(item.project), item.project.mac, { chat: () => onNew(item.project), settings: () => setSettings({ at: { page: "project", id: item.project.id } }) }) : undefined} />
+          <ProjectRow project={item.project} computer={onTwo.has(item.project.name) ? (names[item.project.mac] ?? all[item.project.mac]?.name) : undefined} open={item.open} dot={item.dot} onToggle={() => toggle(`project:${item.project.mac}:${item.project.id}`)} onNew={() => onNew(item.project)} menu={connected.includes(item.project.mac) ? projectChoices(item.project, chatsIn(item.project), item.project.mac, { chat: () => onNew(item.project), settings: () => setSettings({ at: { page: "project", id: item.project.id } }) }) : undefined} />
         ) : item.kind === "row" ? (
           <SessionRow
             row={item.row}
@@ -314,7 +316,7 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
         )
       }
       // Nothing to show yet: the loader fills where the rows will come, as the launch screen left it.
-      ListEmptyComponent={needle ? <Text style={st.empty}>{`No sessions match “${needle}”`}</Text> : (standing ?? <View style={{ height: tall * 0.6 }}><Loader words={CONNECTION_WORDS.connecting} /></View>)}
+      ListEmptyComponent={needle ? <Text style={st.empty}>{`No sessions match “${needle}”`}</Text> : <View style={[{ height: tall * 0.6 }, down && st.trouble]}>{down ? <Trouble title={line(paired!.status[down.pk] ?? "cancelled", down)}>{onConnect ? <DialogButton title="Try again" size="lg" onPress={() => onConnect(down)} /> : null}</Trouble> : <Loader words={CONNECTION_WORDS.connecting} />}</View>}
       // Room for the floating New chat.
       ListFooterComponent={<View style={{ height: 96 }} />}
     />

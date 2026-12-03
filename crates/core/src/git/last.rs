@@ -48,7 +48,7 @@ fn prefix(store: &Store, checkout: &Checkout) -> String {
 
 pub fn of(spec: &Spec, f: &Fold, checkout: &Checkout) -> Result<Last, &'static str> {
     let store = Store::of(spec).ok_or("noProject")?;
-    let (id, live, mid) = match f.turns.first() {
+    let (id, live, mid) = match f.turn.as_ref() {
         Some(turn) => (turn.id.clone(), true, turn.mid),
         None => {
             let last = f.last.as_ref().ok_or("noTurn")?;

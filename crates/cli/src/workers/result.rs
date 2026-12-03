@@ -7,6 +7,7 @@
 
 mod deliver;
 mod images;
+mod into;
 mod report;
 pub(crate) mod standing;
 mod take;
@@ -171,7 +172,7 @@ pub(super) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool>
         .chain(direct.map(|t| (t, true)))
         .collect();
     for (turn, direct) in &turns {
-        let open = f.turns.iter().any(|t| &t.id == turn);
+        let open = f.turns().any(|t| &t.id == turn);
         let ended = f.cids.contains_key(turn) && (!open || cut);
         if !ended {
             continue;
@@ -186,7 +187,7 @@ pub(super) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool>
             // Not one whose renewal the user's Stop or Pause called off in or after its summary
             // turn, at a limit too: only they drop a renewal before it starts (D95).
             let off = (f.last.as_ref())
-                .filter(|l| l["origin"] == "summary" && f.renewing.is_none() && f.turns.is_empty());
+                .filter(|l| l["origin"] == "summary" && f.renewing.is_none() && f.turn.is_none());
             // Its own end says it ended done, where a summary turn since is the fold's last.
             let on = f.cut.as_deref() == Some(turn)
                 && !last.is_some_and(|l| l["outcome"] == "done")
@@ -277,12 +278,12 @@ pub(super) fn unsaid(
 ) -> Vec<(fold::End, bool)> {
     let mut ends = f.ends.get(turn).cloned().unwrap_or_default();
     // Its host died in it, or in the wake that carried it on: that was cut, and so was it.
-    if cut && (woken(f, turn) || f.turns.iter().any(|t| t.id == turn)) {
+    if cut && (woken(f, turn) || f.turns().any(|t| t.id == turn)) {
         ends.push(fold::End {
             at: u64::MAX,
             how: "cut".into(),
             id: ends.last().map_or(turn.into(), |e| e.id.clone()),
-            began: f.turns.first().map_or(0, |t| t.ts),
+            began: f.turn.as_ref().map_or(0, |t| t.ts),
             ..Default::default()
         });
     }
@@ -336,8 +337,8 @@ pub(super) fn unsaid(
 
 /// Whether its CLI carries `turn` on now, in a wake of its own.
 fn woken(f: &fold::Fold, turn: &str) -> bool {
-    f.turns
-        .first()
+    f.turn
+        .as_ref()
         .is_some_and(|t| t.origin == "agent" && t.of == turn)
 }
 
@@ -375,7 +376,7 @@ pub(super) fn failed(data: &Path, pid: &str, r: &Record) {
     }
 }
 
-/// Whether a result still has something to say: a worker's ask only while it waits.
+/// Whether a result still has something to say: a worker's ask only while it waits; its note always.
 pub(super) fn fresh(data: &Path, r: &Res) -> bool {
-    r.how != "asks" || super::asks::waits(data, &r.wid, &r.turn)
+    r.how != "asks" || r.turn.is_empty() || super::asks::waits(data, &r.wid, &r.turn)
 }

@@ -18,7 +18,7 @@ use super::{
     Timing, base_env, home_path, probe, s, sha1, uuid, version,
 };
 use crate::Spec;
-use control::{answers, before_2, message, model_ref, prompt, rules, stopped};
+use control::{answers, before_2, message, model_ref, rules, stopped};
 use events::tool_use;
 use serde_json::{Value, json};
 use std::path::{Component, Path, PathBuf};
@@ -184,7 +184,12 @@ impl Adapter for OpenCode {
         let local = |id: &str| LOCAL.iter().any(|p| id.starts_with(&format!("{p}/")));
         let (bin, at, keys) = (exe.to_path_buf(), cwd.to_path_buf(), self.keys());
         let models = std::thread::spawn(move || models::list(&bin, &at, &keys, &local));
-        let auth = text(&["auth", "list", "--format", "json", "--standalone"])?;
+        let ask = ["auth", "list", "--format", "json", "--standalone"];
+        let auth = text(&ask);
+        let models = models.join().map_err(|_| "model list panicked")?;
+        // On OpenCode's first run, two at once race through its setup and one exits early: asked again alone.
+        let auth = auth.or_else(|_| text(&ask))?;
+        let models = models.or_else(|_| models::list(exe, cwd, &self.keys(), &local))?;
         let auth: Value =
             serde_json::from_str(&auth[auth.find('[').unwrap_or(0)..]).unwrap_or_default();
         let saved: Vec<&str> = auth
@@ -199,7 +204,6 @@ impl Adapter for OpenCode {
             })
             .map(|p| s(p, &["name"]))
             .collect();
-        let models = models.join().map_err(|_| "model list panicked")??;
         Ok(Check {
             version,
             signed_in: Some(!saved.is_empty()),
@@ -212,6 +216,11 @@ impl Adapter for OpenCode {
 
     fn per_turn(&self) -> bool {
         false
+    }
+
+    /// Its own inbox is the strip (research/opencode §2) [D65 Q19].
+    fn inbox(&self) -> bool {
+        true
     }
 
     /// Its PTY daemon, started at the first shell command; the commands run under it.
@@ -303,11 +312,8 @@ impl Adapter for OpenCode {
     fn control(&self, spec: &Spec, msg: &Value) -> Result<Delivery, String> {
         let r = &msg["request"];
         let mut line = match s(msg, &["kind"]) {
-            "steer" => {
-                let mut p = prompt(spec, s(msg, &["text"]));
-                p["delivery"] = "steer".into();
-                json!({"prompt": p, "session": r["cli"]["session"]})
-            }
+            "steer" => control::steer(spec, msg, &r["cli"]["session"]),
+            "inbox" => json!({"inbox": {"of": msg["of"], "delivery": msg["delivery"]}}),
             "interrupt" => json!({"interrupt": true}),
             "stop_task" => json!({"prompt": stopped(spec, msg)}),
             "answer" if r["items"].is_array() => {

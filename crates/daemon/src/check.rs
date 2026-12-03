@@ -19,7 +19,7 @@ pub fn turn_ended(data: &Path, id: &str) {
 fn check(data: &Path, id: &str) -> Option<()> {
     let dir = core::session_dir(data, id);
     let f = core::fold(&dir, true).ok()?.fold;
-    let last = f.last.as_ref().filter(|_| f.turns.is_empty())?;
+    let last = f.last.as_ref().filter(|_| f.turn.is_none())?;
     // A summary turn's end, however it ended, frees the tools; it's never sent back [rev 3 §2.2].
     if last["origin"] == "summary" {
         let _ = std::fs::remove_file(core::summary::flag(&dir));

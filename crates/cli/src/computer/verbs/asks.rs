@@ -77,7 +77,7 @@ fn at(data: &Path, me: &str, checks: bool) -> (bool, Option<String>) {
     let Ok(f) = core::fold(&spec.dir, true) else {
         return (true, None);
     };
-    let turn = f.fold.turns.first();
+    let turn = f.fold.turn.as_ref();
     let backend = turn.map_or(f.fold.backend.as_str(), |t| t.backend.as_str());
     let backend = if backend.is_empty() {
         &spec.backend
@@ -404,7 +404,7 @@ pub(crate) fn answered(data: &Path, id: &str, request: &str, control: &Value) ->
     };
     let pending = core::fold(&core::session_dir(data, id), true)?.fold;
     let pending = pending.kept.contains_key(request)
-        || (pending.turns.first())
+        || (pending.turn.as_ref())
             .is_some_and(|t| t.asks.get(request).is_some_and(|r| r["to"].is_null()));
     let first = (lock(&ASKS).cards.get_mut(request))
         .filter(|c| pending && c.session == id)

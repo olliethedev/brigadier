@@ -1,24 +1,24 @@
 import * as SplashScreen from "expo-splash-screen";
+import * as Haptics from "expo-haptics";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AppState, Keyboard, Linking, Modal, View } from "react-native";
+import { AppState, Keyboard, Linking, Modal, StyleSheet, View } from "react-native";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
 import Link, { type Mac } from "./modules/link";
 import { PROTO } from "../app/shared/proto";
-import { focus, linkOf, onEnded, ways } from "./src/link";
+import { CONNECTION_WORDS } from "../app/shared/words";
+import { focus, hush, linkOf, onEnded, ways } from "./src/link";
 import { forgetCache } from "./src/cache";
 import { forgetMac } from "./src/compose/state";
 import { drop, seed, start, stop } from "./src/mac/mac";
 import { MacScreens } from "./src/mac/MacScreens";
-import { composerSample, loadComposerSample, loadSample, loadSheets, SHEETS } from "./src/mac/sample";
+import { composerSample, offline, POWER_SHEETS, powers, sample, SAMPLE_MAC, SAMPLE_MACS, sampleAt, SHEETS } from "./src/mac/sample";
 import { Confirm } from "./src/act/Confirm";
-import { FULL_ACCESS } from "./src/powers/Level";
-import type { Power } from "./src/powers/powers";
 import { Asks } from "./src/Asks";
 import type { Status } from "./src/macs/Macs";
 import { warmModels } from "./src/compose/Model";
-import { Loader } from "./src/Loader";
+import { covering, Loader } from "./src/Loader";
 import { color } from "./src/theme";
 import { Lock, locked } from "./src/Lock";
 import { Notice, PROBLEMS } from "./src/Notice";
@@ -27,7 +27,7 @@ import { Code } from "./src/pair/Code";
 import { Connect } from "./src/pair/Connect";
 import { Help } from "./src/pair/Help";
 import { type Card, PairCard } from "./src/pair/PairCard";
-import { chatAsk } from "./src/lists/Sessions";
+import { showing } from "./src/lists/Sessions";
 import { cancelPairing, hello, look, pair, readQr, signIn, type Offer, type Problem } from "./src/pair/pair";
 import { Scan } from "./src/pair/Scan";
 import { DrawBoundary } from "./src/thread/Row";
@@ -36,6 +36,11 @@ import { DrawBoundary } from "./src/thread/Row";
 const tailnet = (a: string) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a);
 // How often a stream on Tailscale or the relay looks for a better way beside it.
 const BETTER_MS = 30_000;
+// Back within this, a stream iOS cut while the app was suspended signs in again quietly; the computer keeps its sign-in
+// that long (`IDLE` in crates/daemon/src/remote/devices.rs), so it resumes. Longer away, it shows as it reconnects.
+const AWAY_MS = 15 * 60_000;
+// How long, once back, the quiet sign-in has before the screens say it is reconnecting.
+const QUIET_MS = 5_000;
 
 /**
  * How a sign-in came about: the user's Open or Try again (shows the computer once in), the one on opening (the first
@@ -50,7 +55,7 @@ type How = "open" | "launch" | "again" | "quiet";
  */
 type Per = { busy: boolean; again: boolean; woke: boolean; reaching: number; retryAt: number; delay: number };
 
-type At =
+export type At =
   | { at: "loading" | "connect" | "scan" | "code" }
   | { at: "help"; back: At }
   | { at: "finishing"; check?: string }
@@ -58,37 +63,10 @@ type At =
   | { at: "mac"; mac: Mac }
   | { at: "notice"; problem: Problem; retry?: () => void };
 
-// `-screen <name>` opens one screen with sample data and no network, for simulator screenshots.
-const sample = Link.screen;
-const SAMPLE_MAC: Mac = { pk: "sample", name: "MacBook Pro", device: "", addresses: [] };
-/** `-screen power-full`: Full access's confirm over the sample thread (`-screen powers`), with sample args. */
-const POWER_SHEETS: Record<string, Power> = {
-  "power-full": { ...FULL_ACCESS, args: ["level", "s1", "full", "--op", "o1"] },
-};
-const powers = sample === "powers" || (sample !== null && sample in POWER_SHEETS);
-function sampleAt(): At {
-  if (sample === "finishing") return { at: "finishing", check: "042917" };
-  if (sample === "connected") return { at: "connected", mac: SAMPLE_MAC };
-  if (composerSample) {
-    loadComposerSample(composerSample);
-    return { at: "mac", mac: SAMPLE_MAC };
-  }
-  if (sample === "sessions" || sample === "thread" || sample === "markdown" || powers || SHEETS.includes(sample!)) {
-    loadSample(powers, sample === "markdown");
-    if (SHEETS.includes(sample!)) loadSheets(sample!);
-    return { at: "mac", mac: SAMPLE_MAC };
-  }
-  if (sample?.startsWith("notice-")) return { at: "notice", problem: sample.slice(7) as Problem };
-  if (sample === "scan" || sample === "code") return { at: sample };
-  if (sample === "help") return { at: "help", back: { at: "connect" } };
-  if (sample === "loading") return { at: "loading" };
-  return { at: "connect" };
-}
-
 export default function App() {
   const [ready, setReady] = useState(!!sample);
-  const [macs, setMacsState] = useState<Mac[] | null>(sample ? [SAMPLE_MAC] : null);
-  const [status, setStatus] = useState<Record<string, Status>>(sample ? { sample: "connected" } : {});
+  const [macs, setMacsState] = useState<Mac[] | null>(sample ? SAMPLE_MACS : null);
+  const [status, setStatus] = useState<Record<string, Status>>(offline ? { "": { seen: Math.floor(Date.now() / 1000) - 300 } } : sample ? { sample: "connected", win: "connected" } : {});
   const [at, setAt] = useState<At>(sample ? sampleAt() : { at: "loading" });
   // The paired computers, every one kept linked, and what shows and how each stands: for the listeners set up once.
   const kept = useRef<Mac[]>([]);
@@ -121,6 +99,15 @@ export default function App() {
   // undefined until the link the app was opened with (if any) is known, so the sign-in on opening waits for it.
   const [link, setLink] = useState<string | null | undefined>(sample ? null : undefined);
 
+  // Computer `pk`'s stream ended while hushed, and the screens still show it live till a sign-in settles.
+  const held = (pk: string) => linkOf(pk).shownNow() >= 0 && linkOf(pk).shownNow() !== linkOf(pk).streamNow();
+  /** A hushed end that didn't come back in time shows now, as any lost stream. */
+  function reveal(pk: string) {
+    if (!linkOf(pk).reveal()) return;
+    stop(pk);
+    setStatus((s) => (s[pk] === "connected" ? { ...s, [pk]: of(pk).busy ? "connecting" : "lost" } : s));
+  }
+
   function retry(pk: string) {
     const p = of(pk);
     if (p.busy || p.retryAt) return;
@@ -133,7 +120,7 @@ export default function App() {
     const p = of(mac.pk);
     const mine = ++p.reaching;
     Object.assign(p, { busy: true, again: false, retryAt: 0 });
-    setStatus((s) => ({ ...s, [mac.pk]: "connecting" }));
+    if (!held(mac.pk)) setStatus((s) => ({ ...s, [mac.pk]: "connecting" }));
     const r = await signIn(mac, () => mine === p.reaching);
     if (mine !== p.reaching) return;
     p.busy = false;
@@ -141,6 +128,7 @@ export default function App() {
     if (p.again && now.current.shown) return void reach(mac, how);
     // The app came back while a sign-in it didn't start ran: a failure there gets the one try of its own.
     if (r !== "ok" && r !== "cancelled" && p.woke && now.current.shown) return again(mac, how);
+    if (r !== "ok") reveal(mac.pk);
     setStatus((s) => ({ ...s, [mac.pk]: r === "ok" ? "connected" : r }));
     // It refuses this phone (revoked): what was kept of it leaves the device.
     if (r === "notPaired") (forgetCache(mac.pk), forgetMac(mac.pk));
@@ -223,6 +211,7 @@ export default function App() {
     try {
       if (typeof r === "string") {
         if (r === "updatePhone" || r === "updateMac") setMacs(await Link.macs());
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
         return setAt({ at: "notice", problem: r, retry: r === "unreachable" ? () => run(how) : undefined });
       }
       setMacs(await Link.macs());
@@ -232,8 +221,10 @@ export default function App() {
       start(r.pk, r.name);
       warmModels(r.pk);
       focus(r.pk);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setAt({ at: "connected", mac: r });
     } catch {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       setAt({ at: "notice", problem: "lost" });
     }
   }
@@ -278,7 +269,7 @@ export default function App() {
       try {
         const list = await Link.macs();
         setMacs(list);
-        // The computer in front's saved list shows at once, under "Connecting…" [D108].
+        // The computer in front's saved list is ready under the loader while it signs in [D108 D20].
         const next = home(list);
         if (next.at === "mac") focus(next.mac.pk);
         setAt(next);
@@ -298,14 +289,40 @@ export default function App() {
         else of(mac.pk).again = true;
       }
     });
+    // Idle sockets can silently stall too, on any route: hello's request timeout ends the dead stream, and a socket iOS
+    // cut fails its write at once. `quiet`: a write that throws leaves the end to the native event already on its way, hushed.
+    const ping = (quiet = false) => {
+      for (const mac of kept.current) {
+        if (of(mac.pk).busy || statusNow.current[mac.pk] !== "connected") continue;
+        const link = linkOf(mac.pk), n = link.streamNow();
+        try {
+          link.request({ op: "hello", proto: PROTO, build: Link.build }, (r) => r.ok || link.close(n));
+        } catch {
+          if (!quiet) link.close(n);
+        }
+      }
+    };
+    let left = 0;
+    let quiet: ReturnType<typeof setTimeout> | undefined;
     const wake = AppState.addEventListener("change", (state) => {
-      if (state === "background") now.current.away = true;
+      if (state === "background") {
+        now.current.away = true;
+        left = Date.now();
+        clearTimeout(quiet);
+        hush(Infinity);
+      }
       if (state !== "active" || !now.current.away) return;
       now.current.away = false;
+      const short = Date.now() - left < AWAY_MS;
+      hush(short ? Date.now() + QUIET_MS : 0);
+      const revealAll = () => kept.current.forEach((mac) => reveal(mac.pk));
+      if (short) quiet = setTimeout(revealAll, QUIET_MS);
+      else revealAll();
       for (const mac of kept.current) {
         of(mac.pk).woke = true;
         if (linkOf(mac.pk).streamNow() < 0) again(mac);
       }
+      if (now.current.shown) ping(true);
       void better();
     });
     const retries = setInterval(() => {
@@ -317,23 +334,18 @@ export default function App() {
     }, 1000);
     const tick = setInterval(() => {
       if (AppState.currentState !== "active" || !now.current.shown) return;
-      // Idle sockets can silently stall too, on any route: hello's request timeout ends the dead stream.
-      for (const mac of kept.current) {
-        if (of(mac.pk).busy || statusNow.current[mac.pk] !== "connected") continue;
-        const link = linkOf(mac.pk), n = link.streamNow();
-        try {
-          link.request({ op: "hello", proto: PROTO, build: Link.build }, (r) => r.ok || link.close(n));
-        } catch {
-          link.close(n);
-        }
-      }
+      ping();
       void better();
     }, BETTER_MS);
     const unsubscribe = onEnded((pk, paused) => {
       // Every lost stream retries, including a foreground timeout with no native network-change event.
       const mac = kept.current.find((each) => each.pk === pk);
-      if (mac) retry(pk);
+      // The relay's pause is no cut to hush.
+      if (paused !== undefined) linkOf(pk).reveal();
       stop(pk);
+      // Cut while hushed (away, or just back): signed in again quietly, shown only if that fails.
+      if (mac && held(pk)) return void (AppState.currentState === "active" && again(mac, "quiet"));
+      if (mac) retry(pk);
       const ended: Status = paused === undefined ? "lost" : { paused };
       setStatus((s) => (s[pk] === "connected" ? { ...s, [pk]: ended } : s));
     });
@@ -344,6 +356,7 @@ export default function App() {
     return () => {
       path.remove();
       wake.remove();
+      clearTimeout(quiet);
       clearInterval(tick);
       clearInterval(retries);
       unsubscribe();
@@ -416,6 +429,7 @@ export default function App() {
   const help = () => setAt({ at: "help", back: at });
   const shownMac = at.at === "mac" ? at.mac : under.current;
   const isLocked = useSyncExternalStore(locked.subscribe, locked.get);
+  const cover = useSyncExternalStore(covering.subscribe, covering.get);
   const steps = (
     <>
       {base === "connect" && (
@@ -442,13 +456,8 @@ export default function App() {
       {card && (
         <PairCard
           card={card}
-          onClose={card.at === "connected" ? () => setAt({ at: "mac", mac: card.mac }) : close}
+          onClose={card.at === "connected" ? () => (showing.set(card.mac.pk), setAt({ at: "mac", mac: card.mac })) : close}
           onHelp={help}
-          onChat={() => {
-            if (card.at !== "connected") return;
-            chatAsk.set(true);
-            setAt({ at: "mac", mac: card.mac });
-          }}
           onFix={(fix) => {
             const retry = at.at === "notice" ? at.retry : undefined;
             if (fix === "again" && retry) return retry();
@@ -470,7 +479,8 @@ export default function App() {
       {/* Opening, until the paired computers are read: the launch screen's black, the mark moving on it. */}
       {at.at === "loading" && <Loader />}
       {/* A screen that throws shows a line, not a blank app [A9 B1]. */}
-      {shownMac && <DrawBoundary summary="This screen couldn’t be shown"><MacScreens name={shownMac.name} paired={{ macs: macs ?? [shownMac], status }} onConnect={connect} onForget={forget} onAdd={() => setAt({ at: "connect" })} open={sample === "thread" || sample === "markdown" ? "thread" : sample?.startsWith("start") ? "start" : powers || composerSample || SHEETS.includes(sample!) ? "thread" : undefined} /></DrawBoundary>}
+      {shownMac && <DrawBoundary summary="This screen couldn’t be shown"><MacScreens name={shownMac.name} paired={{ macs: macs ?? [shownMac], status }} onConnect={connect} onForget={forget} onAdd={() => setAt({ at: "connect" })} open={sample?.startsWith("thread") || sample === "markdown" ? "thread" : sample?.startsWith("start") ? "start" : powers || composerSample || SHEETS.includes(sample!) ? "thread" : undefined} /></DrawBoundary>}
+      {cover && at.at === "mac" && <View style={StyleSheet.absoluteFill}><Loader words={CONNECTION_WORDS.connecting} /></View>}
       {under.current && at.at !== "loading" ? (
         <Modal visible={at.at !== "mac" && !isLocked} presentationStyle="pageSheet" animationType="slide" onRequestClose={close}>
           <Sheeted.Provider value>{steps}</Sheeted.Provider>

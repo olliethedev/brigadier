@@ -155,7 +155,7 @@ fn decided(dir: &Path, call: &Call) -> io::Result<String> {
     // Its log note names the turn it was made in and the log's frame then, so a rewind past that
     // turn drops it, and a fork takes it with that turn, whenever it's logged [§8].
     let folded = core::fold(dir, true)?;
-    let (turn, seq) = (folded.fold.turns.first().map(|t| t.id.clone()), folded.seq);
+    let (turn, seq) = (folded.fold.turn.as_ref().map(|t| t.id.clone()), folded.seq);
     change(dir, |o| {
         in_night(o)?;
         let id = format!(

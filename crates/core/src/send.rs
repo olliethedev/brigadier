@@ -1,8 +1,10 @@
 //! Sending a message to a session's agent, and the one recovery for a turn that didn't finish.
 
 mod lead;
+mod level;
+pub use level::level;
 mod recover;
-mod setup;
+pub(crate) mod setup;
 pub(crate) use recover::{RECONNECT, RESUME};
 pub use recover::{reconnect, recover, with_back};
 pub use setup::relevel;
@@ -56,6 +58,9 @@ fn sent(
     retry_of: Option<&str>,
 ) -> Value {
     crate::handoff::remember(spec, f);
+    // Brigadier's renewal right after a turn ended past its line: its own input, never a cut [D10, D76].
+    let renew = origin == "renew";
+    let origin = if renew { "system" } else { origin };
     let (led, night) = lead::led(spec, origin, &msg.agent);
     let text = led.as_deref().unwrap_or(msg.agent.as_str());
     // The user's next turn or Resume, including a resent brief, uses their pick; a message into a
@@ -64,20 +69,20 @@ fn sent(
         || (origin.starts_with("peer:") && retry_of.is_some()))
         && backend.is_none()
         && f.picked.is_some()
-        && f.turns.is_empty();
+        && f.turn.is_none();
     // Past its threshold, or cut for it, the next input goes to a fresh conversation of the same
     // agent from the hand-off; a message into a running turn stays with it [D88, D108].
     // A rebirth's own input sent again after a crash is a rebirth again, its hand-off rebuilt [D54].
     let redo = retry_of
-        .and_then(|r| f.turns.iter().find(|t| t.cid.as_deref() == Some(r)))
+        .and_then(|r| f.turns().find(|t| t.cid.as_deref() == Some(r)))
         .and_then(|t| t.switch["why"].as_str())
         .filter(|why| matches!(*why, "rebirth" | "cut"));
-    let cut = redo.map_or(origin == "system" && text.is_empty(), |why| why == "cut");
+    let cut = !renew && redo.map_or(origin == "system" && text.is_empty(), |why| why == "cut");
     // A summary input is past the line by definition: it goes to the old conversation [rev 3 §2.2].
     let reborn = !picking
         && origin != "summary"
         && (redo.is_some()
-            || (backend.is_none() && f.turns.is_empty() && (cut || crate::rebirth::full(spec, f))));
+            || (backend.is_none() && f.turn.is_none() && (cut || crate::rebirth::full(spec, f))));
     let mut replace = None;
     let picked_fold;
     let f = if picking || reborn {
@@ -114,14 +119,10 @@ fn sent(
     }
     // Each turn runs with the level its spec says now, re-checked here [D129, D170], and the model
     // and effort it names: a turn start hands any change to a child already running.
-    // An untrusted or unanswered project holds every turn to Ask; an agent that can't enforce it
-    // is refused, never run unheld [D129, D166].
+    // An untrusted project holds turns to Ask or refuses Full; never run unheld [D129, D166].
     let held = crate::projects::held(&crate::data_of(spec), spec);
     let level = match level(spec, a, held) {
         Ok(level) => level,
-        Err(_) if held => {
-            return json!({"ok": false, "result": "refused", "error": cant_hold(a)});
-        }
         Err(e) => return json!({"ok": false, "result": "refused", "error": e}),
     };
     let spec = &Spec {
@@ -166,7 +167,9 @@ fn sent(
                     true => seed,
                     false => format!("{seed}\n\n{after}"),
                 };
-                (Some(crate::rebirth::record(spec, f, why, &sent)), sent)
+                let mut change = crate::rebirth::record(spec, f, why, &sent);
+                change["quiet"] = (!cut && after.is_empty()).into(); // its reply kept out, as a summary's (proposed) [D76]
+                (Some(change), sent)
             }
             Err(e) => return json!({"ok": false, "result": "refused", "error": e.to_string()}),
         }
@@ -204,15 +207,13 @@ fn sent(
     if msg.took {
         base["took"] = true.into();
     }
-    if held {
-        base["setup"]["held"] = true.into();
-    }
+    setup::marks(spec, held, &mut base["setup"]);
     if let Some(change) = change {
         base["switch"] = change;
     }
     // The first snapshot can take 20 s on Windows: it runs while the launch is built, and every
     // way out of here waits for it, so no agent gets the message before it is taken.
-    let mut snap = Snap(f.turns.is_empty().then(|| {
+    let mut snap = Snap(f.turn.is_none().then(|| {
         let (spec, f, cid) = (spec.clone(), f.clone(), cid.to_string());
         thread::spawn(move || crate::rewind::before(&spec, &f, &cid))
     }));
@@ -227,13 +228,11 @@ fn sent(
     let mut f = f;
     // An agent that doesn't queue takes a message mid-turn only as a steer.
     // Nothing goes into a summary turn: busy, it waits in the queue for the fresh one [rev 3 §2.2].
-    let summarizing = f.turns.first().is_some_and(|t| t.origin == "summary");
-    if running && !summarizing && !a.per_turn() && f.turns.is_empty() {
+    let summarizing = f.turn.as_ref().is_some_and(|t| t.origin == "summary");
+    if running && !summarizing && !a.per_turn() && f.turn.is_none() {
         let mut bytes = String::new();
-        if !f.turns.is_empty() {
-            // A working child keeps its setup: the change waits for the next turn start.
-            base["setup"] = f.given.clone().into();
-        } else if f.given.as_ref().map(unheld) != Some(setup.clone()) {
+        // A change made mid-turn went to the child then (`relevel`); one since, before this message.
+        if f.given.as_ref().map(unheld) != Some(setup.clone()) {
             let g = f.given.clone().unwrap_or_default();
             let text = |k: &str| g[k].as_str().map(String::from);
             let last = Spec {
@@ -295,7 +294,7 @@ fn sent(
         return json!({"ok": false, "result": "refused", "error": "busy: a turn is running"});
     }
     // A message nobody can say arrived stays in the record: the new one starts after it, never as it.
-    if let Some(old) = (f.turns.first())
+    if let Some(old) = (f.turn.as_ref())
         .filter(|t| !running && retry_of.is_none() && t.delivered.is_none())
         .and_then(|t| t.cid.as_ref())
         .filter(|old| f.acking.contains_key(*old))
@@ -425,8 +424,7 @@ pub fn applied(dir: &std::path::Path, cid: &str, mut reply: Value) -> Value {
         if let Some(f) = f.as_ref().map(|f| &f.fold)
             && f.acking.contains_key(cid)
             && (f.child.as_ref().is_some_and(|c| c.exited)
-                || f.turns
-                    .iter()
+                || f.turns()
                     .any(|t| t.orphaned && t.cid.as_deref() == Some(cid))
                 || !brigadier_frames::lock_held(&dir.join("owner.lock")))
         {
@@ -448,48 +446,13 @@ pub fn applied(dir: &std::path::Path, cid: &str, mut reply: Value) -> Value {
 
 /// How long an agent may take to confirm an input or new setup (proposed).
 pub(crate) const CONFIRM_WAIT: Duration = Duration::from_secs(10);
-/// The level a turn runs at: Ask while its project holds it [D166], else the spec's, or (proposed)
-/// the agent's most restrictive when it names none. One the agent doesn't have falls back to its
-/// most restrictive, if that is stricter [D222]; otherwise the turn is refused, never run weaker
-/// [D129, D170]. The session's row shows the same answer.
-pub fn level(
-    spec: &Spec,
-    a: &dyn adapters::Adapter,
-    held: bool,
-) -> Result<Option<&'static str>, String> {
-    let levels = a.can().levels;
-    match if held {
-        Some("ask")
-    } else {
-        spec.level.as_deref()
-    } {
-        None => Ok(levels.first().copied()),
-        Some(want) => {
-            let rank = |l: &str| ["ask", "auto", "full"].iter().position(|o| *o == l);
-            levels
-                .iter()
-                .find(|l| **l == want)
-                .or(levels.first().filter(|l| rank(l) < rank(want)))
-                .copied()
-                .map(Some)
-                .ok_or_else(|| format!("{} can't run at the {want:?} permission level", a.label()))
-        }
-    }
-}
-
-/// Why a turn in a held project can't run on an agent that can't enforce Ask [D166, D222].
-pub(crate) fn cant_hold(a: &dyn adapters::Adapter) -> String {
-    format!(
-        "This folder isn't trusted, so its sessions run under Ask, which {} can't do yet. Trust the folder in Project settings to run it.",
-        a.label()
-    )
-}
-
-/// A given setup without `held`: being held changes no model, effort or level by itself, so it never retunes.
+/// A given setup without its marks: being held or a lead's level changes no model, effort or level
+/// by itself, so it never retunes.
 fn unheld(given: &Value) -> Value {
     let mut given = given.clone();
     if let Some(o) = given.as_object_mut() {
         o.remove("held");
+        o.remove("lead");
     }
     given
 }

@@ -22,6 +22,8 @@ declare const theme: {
   scale: Record<string, number>;
   /** A code card's highlight.js selector ("hljs-title.class_") and its colour and fill (thread/code.css). */
   syntax: Record<string, { color?: string; backgroundColor?: string }>;
+  /** A diagram's colour by pele's variable (`--pele-bg`), its token lowered (thread/code.css `.diagram`). */
+  diagram: Record<string, string>;
   /** Overnight's composer card (sessions/overnight.css): its fill and ring, then its glow and stars as layers. */
   night: { card: { backgroundColor: string; boxShadow: string }; glow: { opacity: number; backgroundImage: string }; stars: { opacity: number; backgroundImage: string } };
 };

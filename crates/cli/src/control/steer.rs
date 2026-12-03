@@ -25,8 +25,8 @@ pub fn steer_as(
     let idle = core::fold(&spec.dir, true)
         .map_err(unsent)?
         .fold
-        .turns
-        .is_empty();
+        .turn
+        .is_none();
     let mut unanswered = false;
     if origin == "user" && idle {
         let (p, c) = (parts.clone(), Some(cid.as_str()));
@@ -36,7 +36,9 @@ pub fn steer_as(
         }
         unanswered = reply["answered"] == false;
     }
-    let mut reply = steer_turn(data, &spec, text, parts, &cid, origin)?;
+    // The user's own goes in now, ⌘Enter's "send now"; another session's at the next step [D34].
+    let priority = if origin == "user" { "now" } else { "next" };
+    let mut reply = steer_turn(data, &spec, text, parts, &cid, origin, priority)?;
     // A send before it that got no answer may still be logged: this refusal proves nothing [D54].
     if unanswered && reply["ok"] != true {
         reply["answered"] = false.into();
@@ -44,7 +46,9 @@ pub fn steer_as(
     Ok(reply)
 }
 
-/// The same, its files taken, into a running turn alone: it never starts one.
+/// The same, its files taken, into a running turn alone: it never starts one. `priority`, where
+/// the agent orders what it takes: `now`, `next` at its next step [D34], or `queue` in its own
+/// inbox for the turn's end [D65 Q19].
 pub fn steer_turn(
     data: &Path,
     spec: &core::Spec,
@@ -52,9 +56,14 @@ pub fn steer_turn(
     parts: &Value,
     cid: &str,
     origin: &str,
+    priority: &str,
 ) -> io::Result<Value> {
     let msg = core::message::compose(spec, text, parts.clone(), None).map_err(unsent)?;
     let mut req = json!({"cid": cid, "text": text, "steer": true, "origin": origin});
+    // Waiting in its agent's inbox for the turn's end: its bubble comes with its receipt [D65 Q19].
+    if priority == "queue" {
+        req["delivery"] = "queue".into();
+    }
     if core::message::direct(&spec.dir, cid, origin) {
         req["direct"] = true.into();
     }
@@ -69,17 +78,23 @@ pub fn steer_turn(
         None => msg.agent,
     };
     let reply = written(data, &spec.id, req, false, |f| {
-        let running = f.turns.first().is_some_and(|t| t.began);
+        let running = f.turn.as_ref().is_some_and(|t| t.began);
         let can = adapters::get(&f.backend).is_some_and(|a| a.can().steer);
         // A summary turn takes nothing: the message waits, then goes to the fresh one [rev 3 §2.2].
-        let summary = f.turns.first().is_some_and(|t| t.origin == "summary");
+        let summary = f.turn.as_ref().is_some_and(|t| t.origin == "summary");
         match (running, can) {
             _ if summary => Err(refused("busy", Value::Null)),
             (false, _) => Err(refused("not_running", Value::Null)),
             (_, false) => Err(refused("unsupported", Value::Null)),
-            _ => Ok(
-                json!({"kind": "steer", "text": agent, "images": images, "commands": msg.commands}),
-            ),
+            _ => {
+                let mut m = json!({"kind": "steer", "text": agent, "images": images, "commands": msg.commands, "priority": priority});
+                // A worker's result: OpenCode shows it as a notice by this label, not a bubble [D48].
+                if origin.starts_with("result:") {
+                    let line = text.lines().next().unwrap_or("Worker result");
+                    m["description"] = line.chars().take(80).collect::<String>().into();
+                }
+                Ok(m)
+            }
         }
     })?;
     if night.is_some() && reply["ok"] == true {
@@ -104,7 +119,7 @@ pub fn tell(data: &Path, id: &str, cid: &str, text: &str, wake: bool) {
             if f.cids.contains_key(&cid) {
                 return;
             }
-            let last = (f.last.as_ref()).filter(|_| f.turns.is_empty());
+            let last = (f.last.as_ref()).filter(|_| f.turn.is_none());
             let went = match last.and_then(|l| l["id"].as_str()) {
                 Some(turn) if wake => {
                     crate::queue::own(&data, &id, turn, &cid, &text, false, &takes)

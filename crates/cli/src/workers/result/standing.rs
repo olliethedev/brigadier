@@ -38,7 +38,7 @@ pub(crate) fn of(
     // Neither guess below holds while a turn of it runs: a message sent after may set it going.
     let stopped = |wid: &str| link(data, wid).is_some_and(|l| l.last["how"] == "stopped");
     let idle = |wid: &str| {
-        core::fold(&core::session_dir(data, wid), true).is_ok_and(|f| f.fold.turns.is_empty())
+        core::fold(&core::session_dir(data, wid), true).is_ok_and(|f| f.fold.turn.is_none())
     };
     // A mockup's newest round drawn and not yet picked: the user's move [D560].
     let picks = |wid: &str| {

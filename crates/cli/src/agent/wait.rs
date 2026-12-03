@@ -17,6 +17,10 @@ pub(super) fn wait(
     rows: &dyn Fn() -> Vec<Value>,
     here: &dyn Fn() -> bool,
 ) -> Value {
+    // A wait ends on its session's last message: a worker's, only within its own tree [D65 Q6].
+    if let Some(no) = ids.iter().find_map(|id| workers::outside(data, me, id)) {
+        return no;
+    }
     let mut reply = until(data, me, ids, secs, rows, here);
     if reply["ok"] == true
         && let Some(notes) = workers::take_shell(data, me)

@@ -128,7 +128,7 @@ fn start(
     }
     let f = core::fold(&parent.dir, true).map_err(said)?.fold;
     let since = told(&parent.dir).map_err(said)?;
-    if since == 0 || f.turns.first().is_some_and(|turn| since < turn.ts) {
+    if since == 0 || f.turn.as_ref().is_some_and(|turn| since < turn.ts) {
         return Err(refuse(
             "Ask the user in this chat before starting a session.",
         ));

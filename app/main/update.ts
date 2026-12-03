@@ -30,6 +30,8 @@ let ready: string | null = null;
 let offer: { version: string; downloading: boolean; error?: string } | null = null;
 let computer = false;
 let restarting = false;
+/** Whether this quit is the restart to update, which keeps the sessions' work as the hosts do [D60]. */
+export const updating = (): boolean => restarting;
 let status: UpdateStatus = { state: "off", why: "A dev run doesn't update" };
 
 const state = (): AppUpdate =>

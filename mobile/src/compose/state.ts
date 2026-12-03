@@ -9,6 +9,7 @@ import { draftState } from "../../../app/shared/session/draft";
 import { modelState } from "../../../app/shared/session/model";
 import type { Runner } from "../../../app/shared/session/run";
 import { sendState } from "../../../app/shared/session/sent";
+import { sentRows } from "../../../app/shared/session/sent-row";
 import { type Going, uncertainState } from "../../../app/shared/session/uncertain";
 import { store } from "../../../app/shared/store";
 import { linkOf, macNow, onClosed, streamNow } from "../link";
@@ -41,9 +42,6 @@ export const withWords = (typed: Draft["parts"], given: { put?: string; take?: s
 /** A chip picked elsewhere (the Mac browser) for session `id`'s composer, which puts it in where the caret was. */
 export const chipInto = store<{ id: string; chip: Extract<Draft["parts"][number], { kind: "mention" }> } | null>(null);
 
-// A plugin sign-in's wait is answered when it ends, which the Mac allows 10 min: the stream isn't dead before that.
-const boundOf = (args: string[]) => (args[0] === "plugins" && args[1] === "wait" ? 11 * 60_000 : undefined);
-
 /** Runs a command on computer `pk`, over its own link. */
 const askOn = (pk: string): Runner => (args) =>
   new Promise((done) => {
@@ -51,7 +49,7 @@ const askOn = (pk: string): Runner => (args) =>
     if (sample) return done(sample);
     const closed = { ok: false, error: "closed", message: NOT_CONNECTED };
     try {
-      linkOf(pk).request({ op: "run", args }, (reply) => done(reply.error === "closed" && !reply.message ? closed : reply), boundOf(args));
+      linkOf(pk).request({ op: "run", args }, (reply) => done(reply.error === "closed" && !reply.message ? closed : reply));
     } catch {
       // Not connected: no host was asked, so a message waits to be delivered [D98].
       done({ ...closed, offline: true });
@@ -271,7 +269,8 @@ function macState(pk: string) {
   };
   const uncertain = uncertainState(`brigadier.uncertain.${pk}.`);
   const drafts = draftState(uncertain);
-  const sends = sendState(uncertain, drafts, { connection: streamNow, sendFailed: () => {} });
+  const moving = sentRows(uncertain.goingOf);
+  const sends = sendState(uncertain, drafts, { connection: streamNow, sendFailed: moving.dropped });
   /** The queued message this phone pulled back to edit, by session: Rust's one `editing` may be another device's. */
   const edits = new Map<string, { qid: string; slot: number; text: string }>();
   /** Each `!` command whose reply was lost, by session and line: confirmed again, it keeps its id till the Mac takes it, so it runs once. */
@@ -289,7 +288,7 @@ function macState(pk: string) {
       toWorkers.set(new Map(toWorkers.get()).set(id, entry ? [...rest, entry] : rest));
     },
   };
-  return { run, unsaved, uncertain, drafts, sends, chips: chipState(uncertain, run), files: fileState(run), models: modelState(), edits, shells, sides, lostTo };
+  return { run, unsaved, uncertain, drafts, sends, moving, chips: chipState(uncertain, run), files: fileState(run), models: modelState(), edits, shells, sides, lostTo };
 }
 
 const macs = new Map<string, ReturnType<typeof macState>>();

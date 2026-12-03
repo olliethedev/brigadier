@@ -140,7 +140,7 @@ pub fn waits_for(data: &Path, from: &str, id: &str, mid: &str, held: bool) -> St
             return "It goes into the turn it's working on as soon as that turn can take it."
                 .into();
         }
-        _ if held || !f.turns.is_empty() => "it gets it when its turn ends",
+        _ if held || !f.turn.is_none() => "it gets it when its turn ends",
         _ => match ahead {
             None => return "It's queued and starts its next turn.".into(),
             Some(i) => after(i),
@@ -189,7 +189,7 @@ pub(crate) fn own(
         return Ok(false);
     };
     let f = core::fold(&dir, true)?.fold;
-    let last = f.last.as_ref().filter(|_| f.turns.is_empty());
+    let last = f.last.as_ref().filter(|_| f.turn.is_none());
     if !last.is_some_and(|l| l["id"] == turn) || waits() {
         return Ok(false);
     }

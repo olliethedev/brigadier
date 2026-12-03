@@ -1,8 +1,8 @@
-//! A sender's wait for its answer: the turn that took its message, or, for a worker's question to
-//! its own parent [D119, D131], its parent's answer. That question goes to its parent's wait or
-//! wake, never its user's queue.
+//! A sender's wait for its answer: the turn that took its message [D333]. A worker's message to its
+//! own lead waits for nothing: it's a note into the lead's turn, and questions go by its question
+//! tool [N1, D65 Q2].
 
-use super::{COUNTING, In, Out, all, note, path, refuse, send};
+use super::{In, Out, note, path, refuse, settle_out};
 use crate::{queue, workers};
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
@@ -12,93 +12,31 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// A worker's question's states: its send waits, it stopped waiting, its parent answered.
+/// The states an older Brigadier left a worker's question to its lead in: done with.
 pub(super) const ASKS: [&str; 3] = ["asking", "asked", "answered"];
 
-/// A worker's question to its parent: written for the parent as its other asks are, so its wait or
-/// its wake gets it [D131], then waited on. The answer is the send's reply and the worker's quiet
-/// "‹parent› answered" step [D121, D122]; one that comes after the wait goes as a message.
-pub(super) fn ask(
-    data: &Path,
-    me: &str,
-    out: &mut Out,
-    secs: u64,
-    here: &dyn Fn() -> bool,
-) -> Value {
-    let to = out.to.clone();
-    out.state = "asking".into();
-    let p = path(data, me, "out", &out.mid);
-    if let Err(e) =
-        workers::write_json(&p, out).and_then(|()| workers::question(data, me, &out.mid, &out.text))
-    {
+/// What a worker hears when its note to its lead is sent.
+const NOTED: &str =
+    "Sent. To ask your lead something, use your question tool: it waits for the answer.";
+
+/// A worker's message to its own lead: written for the lead as its asks are, so it reaches the
+/// lead's turn on the results' channel [D48, D131], then settled. It waits for no answer.
+pub(super) fn to_lead(data: &Path, me: &str, out: &mut Out) -> Value {
+    if let Err(e) = workers::tell_lead(data, me, &out.mid, &out.text) {
         return refuse(&format!("Couldn't send it: {e}"));
     }
-    let started = Instant::now();
-    loop {
-        let reply = |o: Option<Out>| o.and_then(|o| o.reply);
-        let mut answer = reply(workers::read_json(&p));
-        if answer.is_none() && (started.elapsed() >= Duration::from_secs(secs) || !here()) {
-            // Under the lock its answer takes, so one that comes later knows to go as a message.
-            let _one = COUNTING.lock().unwrap_or_else(|e| e.into_inner());
-            answer = reply(workers::read_json(&p));
-            if answer.is_none() {
-                out.state = "asked".into();
-                let _ = workers::write_json(&p, out);
-                let text = format!(
-                    "No answer from {to} after {secs}s. It comes to you as a message when it answers: go on with what you can, or end your turn."
-                );
-                return json!({"ok": true, "mid": out.mid, "done": false, "text": text});
-            }
-        }
-        if let Some(reply) = answer {
-            let text = format!("{to} answered:\n{}", reply.trim_end());
-            return json!({"ok": true, "mid": out.mid, "done": true, "reply": reply, "text": text});
-        }
-        thread::sleep(Duration::from_millis(500));
-    }
+    settle_out(data, me, out, "delivered", None);
+    json!({"ok": true, "mid": out.mid, "text": NOTED})
 }
 
-/// A send cut short, tried again. A worker's question its parent has no record of goes as a
-/// question still, with nobody left waiting on it; never as a message in its parent's thread.
+/// A send cut short, tried again. A worker's note to its lead goes as a note still, never as a
+/// message in its lead's thread.
 pub(super) fn again(data: &Path, from: &str, out: &mut Out, fresh: bool) -> std::io::Result<()> {
     if fresh && workers::link(data, from).is_some_and(|l| l.parent == out.to) {
-        workers::question(data, from, &out.mid, &out.text)?;
-        out.state = "asked".into();
-        return workers::write_json(&path(data, from, "out", &out.mid), out);
+        to_lead(data, from, out);
+        return Ok(());
     }
     super::held::hand(data, from, out).map(|_| ())
-}
-
-/// The id of the open question worker `wid` asks its parent.
-pub(crate) fn question(data: &Path, wid: &str) -> Option<String> {
-    let parent = workers::link(data, wid)?.parent;
-    let mut open: Vec<Out> = (all::<Out>(data, wid, "out").into_iter())
-        .filter(|o| o.to == parent && matches!(o.state.as_str(), "asking" | "asked"))
-        .collect();
-    open.sort_by_key(|o| o.at);
-    open.pop().map(|o| o.mid)
-}
-
-/// The parent's answer to its worker's question `mid`: back to the send that waits, or, with none
-/// waiting any more, as a message from the parent. The worker's step shows it [D121, D122].
-pub(crate) fn answer(data: &Path, parent: &str, wid: &str, mid: &str, text: &str) -> Value {
-    let one = COUNTING.lock().unwrap_or_else(|e| e.into_inner());
-    let p = path(data, wid, "out", mid);
-    let Some(mut out) = workers::read_json::<Out>(&p) else {
-        return refuse(&format!("{wid} isn't waiting on you."));
-    };
-    let waits = out.state == "asking";
-    (out.state, out.reply) = ("answered".into(), Some(text.into()));
-    if let Err(e) = workers::write_json(&p, &out) {
-        return refuse(&e.to_string());
-    }
-    drop(one);
-    let said = json!({"phase": "answered", "mid": mid, "reply": text});
-    note(data, wid, said);
-    match waits {
-        true => json!({"ok": true, "text": format!("Sent to {wid}.")}),
-        false => send(data, parent, &json!({"id": wid}), text, None, &|| true),
-    }
 }
 
 /// Waits running now, by their message's id: who waits, on whom, and the answer sent to it once
@@ -156,7 +94,7 @@ pub(super) fn waited(
         let answered = waiting().get(&out.mid).is_some_and(|w| w.2.is_some());
         let ended = answered
             || core::fold(&dir, true).is_ok_and(|f| {
-                f.fold.cids.contains_key(&out.mid) && !f.fold.turns.iter().any(|t| t.id == turn)
+                f.fold.cids.contains_key(&out.mid) && !f.fold.turns().any(|t| t.id == turn)
             });
         let late = started.elapsed() >= Duration::from_secs(secs) || !here();
         let sent = if ended || late { end() } else { None };

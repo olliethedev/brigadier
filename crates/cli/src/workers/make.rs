@@ -299,6 +299,19 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
         Some(_) => core::worktrees::path(data, &r.wid),
         None => dir.join("scratch"),
     };
+    // Under the family's lock, so a lead's level change can't fall between its read and the write [D91].
+    let family = family_lock(data, &r.root)?;
+    // Never wider than its lead is now, a start racing the lead's change included.
+    let rank = |l: &Option<String>| {
+        l.as_deref()
+            .and_then(|l| ["ask", "auto", "full"].iter().position(|x| *x == l))
+    };
+    let level = record(data, pid, &r.wid).map_or_else(|| r.level.clone(), |n| n.level);
+    let lead = core::load(data, pid)?.level;
+    let level = match (rank(&level), rank(&lead)) {
+        (Some(w), Some(l)) if l < w => lead,
+        _ => level,
+    };
     let spec = match dir.join("session.json").exists() {
         true => core::load(data, &r.wid)?,
         false => core::create(
@@ -310,7 +323,7 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
                 cwd: cwd.display().to_string(),
                 project: r.project.clone(),
                 model: r.model.clone(),
-                level: r.level.clone(),
+                level,
                 effort: r.effort.clone(),
                 created: log::now_ms(),
                 starts_on: r.account.clone(),
@@ -332,6 +345,7 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
             },
         )?,
     };
+    drop(family);
     let mut ran = r.pick.clone();
     for (k, v) in [
         ("agent", json!(r.backend)),

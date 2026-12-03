@@ -165,7 +165,7 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
         let link = std::fs::read(dir.join("worker.json")).ok();
         let link: Option<Value> = link.and_then(|b| serde_json::from_slice(&b).ok());
         link.is_some_and(|l| l["last"]["how"] == "stopped")
-            && crate::fold(&dir, true).is_ok_and(|f| f.fold.turns.is_empty())
+            && crate::fold(&dir, true).is_ok_and(|f| f.fold.turn.is_none())
     };
     let at = |r: Option<&Value>, k: &str| clock(r.and_then(|r| r[k].as_u64()).unwrap_or(0), p.end);
     let (mut lines, mut before, mut reviews) = (vec![], 0, 0);

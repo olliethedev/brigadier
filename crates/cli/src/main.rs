@@ -22,6 +22,24 @@ fn main() {
     }
     let args: Vec<String> = env::args().skip(1).collect();
     let data = brigadier_core::data_dir();
+    // Installers run this before removing binaries; an agent cannot invoke app cleanup.
+    if args == ["uninstall-cleanup"] {
+        let done = if procs::hosts_above(process::id() as i32).is_some_and(|h| h.is_empty()) {
+            brigadier_core::adapters::all()
+                .iter()
+                .try_for_each(|a| a.uninstall(&data))
+        } else {
+            Err(std::io::Error::other(
+                "An agent cannot uninstall Brigadier's files.",
+            ))
+        };
+        if let Err(e) = done {
+            complain(e);
+            process::exit(1);
+        }
+        print(json!({"ok": true}));
+        return;
+    }
     // An agent's helper process (an adapter's channel to its CLI's server), not a command. Only a
     // session's host starts it, as its own child: an agent's `brigadier helper` is a call.
     if args.first().is_some_and(|a| a == "helper") && host_child() {
@@ -45,6 +63,14 @@ fn main() {
         if let Some(why) = brigadier_core::summary::tool_hook(dir.as_deref()) {
             eprintln!("{why}");
             process::exit(2);
+        }
+        return;
+    }
+    // Claude's step ended: what waits in the strip goes in at its next one [D34, D49].
+    if hook.is_some_and(|h| h == "step") {
+        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+        if let Some(dir) = env::var_os(brigadier_core::agent::SESSION) {
+            let _ = brigadier::queue::step(std::path::Path::new(&dir));
         }
         return;
     }

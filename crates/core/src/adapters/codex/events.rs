@@ -66,6 +66,11 @@ pub fn parse(line: &str) -> Vec<Event> {
             }
             events
         }
+        // Its answer is the message it marks `final_answer`; one it marks `commentary` is said on the
+        // way. One with no phase, from an older Codex, is a candidate as any text is (proposed).
+        "item.completed" if kind == "agent_message" && item["phase"] == "commentary" => {
+            vec![Event::Commentary(s(item, &["text"]).into())]
+        }
         "item.completed" if kind == "agent_message" => {
             vec![Event::Text(s(item, &["text"]).into())]
         }

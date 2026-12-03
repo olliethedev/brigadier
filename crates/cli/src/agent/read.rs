@@ -56,6 +56,10 @@ pub(super) fn run(
     call: &Call,
     row: &Value,
 ) -> Result<Value, Value> {
+    // A worker reads only its own session tree [D65 Q6].
+    if let Some(no) = crate::workers::outside(data, me, id) {
+        return Err(no);
+    }
     let user = call.has("--user");
     let reply = match (at, call.value("--to"), call.has("--raw")) {
         (Some(at), Some(to), false) => Ok(range(data, id, row, at, to, user)),

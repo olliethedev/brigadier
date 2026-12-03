@@ -86,7 +86,6 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
             }
             p.folder = folder.display().to_string();
             p.kind = crate::folder::kind(&folder);
-            p.trusted = None;
             p.github_account = None;
         }
         let p = find(list, id)?;

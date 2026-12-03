@@ -97,7 +97,7 @@ impl Fold {
     /// or it lets the plan go to its answerer, with no findings or saying why it didn't run.
     pub(super) fn plan_review(&mut self, item: &Value) {
         let id = item["id"].as_str().unwrap_or("");
-        let held = (self.turns.first())
+        let held = (self.turn.as_ref())
             .is_some_and(|t| t.asks.get(id).is_some_and(|r| r["to"] == "review"));
         // Its findings' reply can fail after they were said to go.
         let open = matches!(
@@ -111,7 +111,7 @@ impl Fold {
         let line = match item["phase"].as_str() {
             Some("running") => {
                 self.plans.now = json!({"state": "running", "by": item["by"], "name": name});
-                let r = self.turns[0].asks.get_mut(id);
+                let r = self.turn.as_mut().and_then(|t| t.asks.get_mut(id));
                 r.into_iter()
                     .for_each(|r| r["review"] = json!({"by": item["by"], "name": name}));
                 return;
@@ -139,7 +139,7 @@ impl Fold {
         };
         self.plans.now = json!({"state": "done", "line": line});
         let parent = self.for_parent(&json!({"kind": "approval"}));
-        if let Some(r) = self.turns[0].asks.get_mut(id) {
+        if let Some(r) = self.turn.as_mut().and_then(|t| t.asks.get_mut(id)) {
             r["reviewed"] = line.into();
             r.as_object_mut().map(|r| r.remove("review"));
             match parent {

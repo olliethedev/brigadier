@@ -5,7 +5,6 @@ use super::{REBUILT, exact, found, git, links_into};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
 
 /// Their tools check each file against its sources, so any commit's do: cargo builds the project's
 /// own crates again, as their sources are newer, and takes the rest as built.
@@ -111,10 +110,6 @@ fn clone_built(repo: &Path, src: &Path, to: &Path, picks: &[String]) -> io::Resu
             _ => clone(&dir, &at),
         };
         match done {
-            Ok(()) if name == "target" => {
-                cloned += 1;
-                sweep_later(dir.clone());
-            }
             Ok(()) => cloned += 1,
             // A part clone would pass for a whole one.
             Err(_) => fs::remove_dir_all(&at).or_else(|e| match e.kind() {
@@ -175,101 +170,6 @@ fn building(target: &Path) -> bool {
         .any(|f| matches!(f.try_lock_shared(), Err(fs::TryLockError::WouldBlock)))
 }
 
-/// Each profile with a `deps` and cargo's lock, every lock of each held: a build then waits for the
-/// sweep, as for another build, and a second sweep gives up. None if any is held already.
-fn hold(target: &Path) -> Option<Vec<(PathBuf, Vec<fs::File>)>> {
-    let mut held = Vec::new();
-    for dir in profiles(target) {
-        let real = |p: &Path, dir: bool| {
-            p.symlink_metadata()
-                .is_ok_and(|m| if dir { m.is_dir() } else { m.is_file() })
-        };
-        let locks: Vec<PathBuf> = (CARGO_LOCKS.iter().map(|l| dir.join(l)))
-            .filter(|l| real(l, false))
-            .collect();
-        if !real(&dir.join("deps"), true) || locks.is_empty() {
-            continue;
-        }
-        let mut files = Vec::new();
-        for lock in locks {
-            let file = fs::File::open(lock).ok()?;
-            file.try_lock().ok()?;
-            files.push(file);
-        }
-        held.push((dir.join("deps"), files));
-    }
-    Some(held)
-}
-
-/// Cargo never deletes a crate's old builds, so a long-lived `target` grows by the week, and every
-/// session's clone of it with it. At most weekly, in the background and never during a build, each
-/// profile's `deps` files not read in the week before its latest build go: that build's stay, and
-/// one taken wrongly is only built again, as cargo rebuilds a missing output.
-fn sweep_later(target: PathBuf) {
-    if swept_lately(&target) {
-        return;
-    }
-    std::thread::spawn(move || {
-        let gone = sweep(&target, WEEK);
-        if gone > 0 {
-            eprintln!(
-                "seed: swept {gone} old build files from {}",
-                target.display()
-            );
-        }
-    });
-}
-
-const WEEK: Duration = Duration::from_secs(7 * 86_400);
-const STAMP: &str = ".brigadier-swept";
-
-fn swept_lately(target: &Path) -> bool {
-    let age = (target.join(STAMP).symlink_metadata())
-        .and_then(|m| m.modified())
-        .map(|t| t.elapsed());
-    age.is_ok_and(|a| a.is_ok_and(|a| a < WEEK))
-}
-
-/// Deletes the `deps` files of each profile, a cross target's too, last read more than `keep` before
-/// the newest read among that profile's own, under cargo's locks; once a week. How many it deleted.
-// shortcut: trusts read times, which a disk mounted noatime doesn't keep; there it takes files still
-// used, so they're built again once, so upgrade to cargo's own fingerprints if that's ever seen.
-fn sweep(target: &Path, keep: Duration) -> usize {
-    if !target.symlink_metadata().is_ok_and(|m| m.is_dir()) {
-        return 0;
-    }
-    let Some(held) = hold(target) else {
-        return 0;
-    };
-    // Checked again under the locks, so a burst sweeps once; stamped first, so one that dies part
-    // way isn't run again at once; a linked stamp loses its link, never what it names.
-    let stamp = target.join(STAMP);
-    if swept_lately(target) {
-        return 0;
-    }
-    let _ = fs::remove_file(&stamp);
-    if fs::File::create_new(&stamp).is_err() {
-        return 0;
-    }
-    let mut gone = 0;
-    for (deps, _locks) in &held {
-        let files: Vec<(PathBuf, SystemTime)> =
-            (fs::read_dir(deps).into_iter().flatten().flatten())
-                .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-                .filter_map(|e| Some((e.path(), e.metadata().ok()?.accessed().ok()?)))
-                .collect();
-        let newest = files.iter().map(|f| f.1).max();
-        let Some(cut) = newest.and_then(|n| n.checked_sub(keep)) else {
-            continue;
-        };
-        let old = files.iter().filter(|f| f.1 < cut);
-        gone += old
-            .filter(|(path, _)| fs::remove_file(path).is_ok())
-            .count();
-    }
-    gone
-}
-
 /// Whether the lockfiles in `rel` and at the top are the same in both, one of them there at least.
 fn same_locks(src: &Path, to: &Path, rel: &Path) -> bool {
     let mut any = false;
@@ -290,7 +190,7 @@ fn same_locks(src: &Path, to: &Path, rel: &Path) -> bool {
 
 /// One call clones the whole tree, times and all; it fails, not copies, off APFS or across disks.
 #[cfg(target_os = "macos")]
-fn clone(from: &Path, to: &Path) -> io::Result<()> {
+pub(super) fn clone(from: &Path, to: &Path) -> io::Result<()> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
     // <sys/clonefile.h>: a link at `from` is cloned as a link.
@@ -307,7 +207,7 @@ fn clone(from: &Path, to: &Path) -> io::Result<()> {
 /// `always` fails where the disk can't share blocks (btrfs, XFS do); times kept, or cargo would
 /// take a dependency copied after its dependent for a rebuilt one.
 #[cfg(not(target_os = "macos"))]
-fn clone(from: &Path, to: &Path) -> io::Result<()> {
+pub(super) fn clone(from: &Path, to: &Path) -> io::Result<()> {
     let done = std::process::Command::new("cp")
         .args(["-R", "--reflink=always", "--preserve=timestamps"])
         .arg(from)
@@ -323,71 +223,11 @@ fn clone(from: &Path, to: &Path) -> io::Result<()> {
 mod tests {
     use super::*;
 
-    const KEEP: Duration = Duration::from_secs(7 * 86_400);
-
     fn fresh(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("brigadier-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
-    }
-
-    fn put(path: PathBuf, days: u64) -> PathBuf {
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let file = fs::File::create(&path).unwrap();
-        let read = SystemTime::now() - Duration::from_secs(days * 86_400);
-        file.set_times(fs::FileTimes::new().set_accessed(read))
-            .unwrap();
-        path
-    }
-
-    #[test]
-    fn sweep_takes_only_what_each_profile_stopped_reading() {
-        let target = fresh("sweep");
-        for profile in ["debug", "release", "aarch64-apple-darwin/debug"] {
-            put(target.join(profile).join(".cargo-lock"), 0);
-        }
-        let used = put(target.join("debug/deps/libnew.rlib"), 0);
-        let lately = put(target.join("debug/deps/libweek.rlib"), 3);
-        let old = put(target.join("debug/deps/libold.rlib"), 10);
-        // A profile last built long ago keeps its own latest build.
-        let release = put(target.join("release/deps/librel.rlib"), 60);
-        let cross = put(target.join("aarch64-apple-darwin/debug/deps/libx.rlib"), 40);
-        let cross_old = put(target.join("aarch64-apple-darwin/debug/deps/liby.rlib"), 50);
-        // No lock: not provably cargo's, so untouched.
-        let unlocked = put(target.join("other/deps/libz.rlib"), 90);
-        put(target.join("other/deps/libz2.rlib"), 0);
-        assert_eq!(sweep(&target, KEEP), 2);
-        assert!(used.exists() && lately.exists() && release.exists() && cross.exists());
-        assert!(!old.exists() && !cross_old.exists() && unlocked.exists());
-        // Once a week: a second at once does nothing.
-        let again = put(target.join("debug/deps/libold2.rlib"), 10);
-        assert_eq!(sweep(&target, KEEP), 0);
-        assert!(again.exists());
-        fs::remove_dir_all(&target).unwrap();
-    }
-
-    #[test]
-    fn sweep_never_reaches_through_links_nor_past_a_build() {
-        let (target, outside) = (fresh("sweep-links"), fresh("sweep-outside"));
-        put(target.join("debug/.cargo-lock"), 0);
-        put(target.join("debug/deps/libnew.rlib"), 0);
-        let old = put(target.join("debug/deps/libold.rlib"), 10);
-        // Another checkout's profile, linked in: never swept.
-        put(outside.join(".cargo-lock"), 0);
-        put(outside.join("deps/libnew.rlib"), 0);
-        let theirs = put(outside.join("deps/libtheirs.rlib"), 30);
-        std::os::unix::fs::symlink(&outside, target.join("linked")).unwrap();
-        // A build holding a profile's lock: nothing goes, and no stamp is left to wait a week.
-        let build = fs::File::open(target.join("debug/.cargo-lock")).unwrap();
-        build.lock().unwrap();
-        assert_eq!(sweep(&target, KEEP), 0);
-        assert!(old.exists() && !target.join(STAMP).exists());
-        drop(build);
-        assert_eq!(sweep(&target, KEEP), 1);
-        assert!(!old.exists() && theirs.exists());
-        fs::remove_dir_all(&target).unwrap();
-        fs::remove_dir_all(&outside).unwrap();
     }
 
     #[test]

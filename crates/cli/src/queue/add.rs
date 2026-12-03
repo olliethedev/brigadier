@@ -1,6 +1,6 @@
 //! `queue <id> add`: a message or `!` command into the session's queue, or an edited one back in its slot.
 
-use super::{Item, at_once, change, judge, to};
+use super::{Item, Queue, change, cut, drain, to};
 use crate::{arg, flag};
 use brigadier_core::{self as core, check_id};
 use serde_json::{Value, json};
@@ -28,10 +28,14 @@ pub(super) fn add(data: &Path, id: &str, dir: &Path, args: &[String]) -> io::Res
     let is_shell = shell.is_some();
     let begun = || is_shell && crate::tabs::terminal::shell::begun(data, id, qid);
     let there = change(dir, |q| {
-        let mut at = at;
+        // Handed to the agent already: a retry of it changes nothing [D75 T2].
+        if q.items.iter().any(|i| i.id == qid && i.handed.is_some()) {
+            return Ok(true);
+        }
+        let (mut at, mut sends) = (at, 0);
         // Sending an edited message puts it back, where it was: the edit is over.
         if let Some(e) = q.editing.take_if(|e| e.id == qid) {
-            at = Some(e.place(q));
+            (at, sends) = (Some(e.place(q)), e.sends);
         // Its own try again after a lost reply: this very line ran under this id, so it isn't gone.
         } else if is_shell
             && crate::tabs::terminal::shell::ran(data, id, qid).as_ref() == Some(&text)
@@ -62,18 +66,20 @@ pub(super) fn add(data: &Path, id: &str, dir: &Path, args: &[String]) -> io::Res
             text,
             parts,
             at: brigadier_frames::log::now_ms(),
-            deciding: origin.is_none()
-                && to.is_none()
-                && shell.is_none()
-                && judge::judges(data, id, q, qid, at),
             shell,
             origin,
             to: to.clone(),
+            sends,
             ..Item::default()
         };
-        // The same id again (a retry) replaces it in place.
+        // The same id again (a retry) replaces it in place, under no command id it went under before.
         match q.items.iter_mut().find(|i| i.id == qid) {
-            Some(old) => *old = item,
+            Some(old) => {
+                *old = Item {
+                    sends: old.sends.max(item.sends),
+                    ..item
+                }
+            }
             None => {
                 let slot = at.unwrap_or(q.items.len()).min(q.items.len());
                 q.items.insert(slot, item);
@@ -91,4 +97,16 @@ pub(super) fn add(data: &Path, id: &str, dir: &Path, args: &[String]) -> io::Res
         return Ok(Some(json!({"ok": true, "gone": true})));
     }
     Ok(None)
+}
+
+/// Whether a `!` command runs at once: no turn runs, no command waits or holds the queue, and
+/// nothing of the user's goes first.
+fn at_once(data: &Path, id: &str, q: &Queue) -> io::Result<bool> {
+    let (f, state) = cut::now(data, id)?;
+    let first = q.items.iter().find(|i| i.own());
+    let goes = !q.paused
+        && drain::DRAINS.contains(&state.as_str())
+        && first.is_some_and(|i| i.error.is_none());
+    let waits = q.items.iter().any(|i| i.shell.as_deref() == Some("wait"));
+    Ok(f.turn.is_none() && q.running.is_empty() && !waits && !goes)
 }

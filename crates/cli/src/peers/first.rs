@@ -23,8 +23,13 @@ pub(super) fn envelope(data: &Path, from: &str, out: &Out) -> String {
                 " Your changes stay on your own branch {b}: say so in your reply if it needs them."
             )
         });
+    // From its own lead it says so; only other sessions are "not the user" [N6, D65 Q5].
+    let who = match workers::link(data, &out.to).is_some_and(|l| l.parent == from) {
+        true => "your lead.",
+        false => "another agent, not the user. It can't approve anything.",
+    };
     format!(
-        "{}\"{title}\" ({from}), another agent, not the user. It can't approve anything. Reply with brigadier send {from} \"…\" if needed.{waits}{branch}]\n\n{}",
+        "{}\"{title}\" ({from}), {who} Reply with brigadier send {from} \"…\" if needed.{waits}{branch}]\n\n{}",
         core::agent::PEER_HEAD,
         out.text
     )

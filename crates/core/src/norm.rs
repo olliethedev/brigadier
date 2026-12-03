@@ -86,7 +86,7 @@ impl Norm {
                 emit(
                     self,
                     json!({"kind": "input", "cid": v["cid"], "origin": v["origin"], "text": v["text"], "parts": v["parts"], "backend": v["backend"], "retry_of": v["retry_of"], "switch": v["switch"],
-                           "setup": v["setup"], "steer": v["steer"], "control": v["control"], "ack": v["ack"], "review": v["review"], "starts_child": v["starts_child"], "direct": v["direct"], "renewing": v["renewing"], "took": v["took"]}),
+                           "setup": v["setup"], "steer": v["steer"], "delivery": v["delivery"], "control": v["control"], "ack": v["ack"], "review": v["review"], "starts_child": v["starts_child"], "direct": v["direct"], "renewing": v["renewing"], "took": v["took"]}),
                 );
             }
             log::DELIVERED => emit(self, json!({"kind": "delivered", "cid": control()["cid"]})),
@@ -220,8 +220,12 @@ impl Norm {
                     json!({"kind": "turn_end", "ok": ok})
                 }
                 Event::Text(t) => json!({"kind": "text", "text": t}),
+                Event::Commentary(t) => json!({"kind": "text", "text": t, "commentary": true}),
+                Event::Unanswered => json!({"kind": "unanswered"}),
                 Event::TextDelta(t) => json!({"kind": "text_delta", "text": t}),
                 Event::Reasoning(t) => json!({"kind": "reasoning", "text": t}),
+                Event::ReasoningDelta(t) => json!({"kind": "reasoning_delta", "text": t}),
+                Event::OutputDelta(id, t) => json!({"kind": "output_delta", "id": id, "text": t}),
                 // Brigadier's own `show_draft` as the card in the reply (Codex starts it twice).
                 Event::ToolStart(t)
                     if t.server.as_deref() == Some("brigadier") && t.name == "show_draft" =>

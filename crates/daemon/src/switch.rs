@@ -162,10 +162,18 @@ pub fn hold(data: &Path, rows: &mut [Value]) {
 /// Sessions with a rebirth under way in this daemon: one each at a time.
 static REBIRTHS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
-/// Starts each rebirth Rust found due [D88, D108]: a running turn past its threshold, or one its
+/// Starts each rebirth Rust found due [D88, D108]: a last turn ended past its threshold, or one its
 /// window refused. Its fixed command id keeps a repeat or a racing pass to one.
 pub fn rebirth(data: &Path, rows: &BTreeMap<String, Value>) {
-    for (id, _) in rows.iter().filter(|(_, r)| !r["rebirth"].is_null()) {
+    // A renewal after a turn's end leaves a waiting message to start the fresh conversation [D10].
+    let waits = |r: &Value| {
+        r["queue"]["items"]
+            .as_array()
+            .is_some_and(|i| !i.is_empty())
+            && r["queue"]["paused"] != true
+    };
+    let due = |r: &Value| !r["rebirth"].is_null() && !(r["rebirth"] == "renew" && waits(r));
+    for (id, _) in rows.iter().filter(|(_, r)| due(r)) {
         if !REBIRTHS.lock().unwrap().insert(id.clone()) {
             continue;
         }

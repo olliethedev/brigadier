@@ -105,42 +105,98 @@ pub(super) fn idle(spec: &Spec, call: Call, needs_child: bool) -> Result<(u64, F
     let len = ping["len"].as_u64().ok_or(changed.clone())?;
     let f =
         crate::fold(&spec.dir, true).map_err(|e| json!({"ok": false, "error": e.to_string()}))?;
-    match f.fold.turns.is_empty() && (!needs_child || ping["child"].is_number()) {
+    match f.fold.turn.is_none() && (!needs_child || ping["child"].is_number()) {
         true => Ok((len, f.fold)),
         false => Err(changed),
     }
 }
 
-/// A new level reaches a running child at once [D166, D455]: as its agent's own request where it
-/// takes one mid-turn, confirmed and recorded as the level the child runs at. An agent that takes it
-/// only with a turn start is left as it was given, so `rebirth::due` cuts the turn and carries it on.
+/// A new level, model or effort reaches a running child at once, the turn going on [D17, D166]: as
+/// its agent's own requests where it takes them mid-turn, confirmed and recorded as what the child
+/// runs with. One that takes them only with a turn start (Codex) gets them with its next. A
+/// stricter level isn't sent: `rebirth::due` stops the running step and carries on under it [D70].
 pub fn relevel(spec: &Spec, f: &Fold, child: Running, call: Call, cid: &str) -> Result<(), Value> {
     let Some(g) = f.given.as_ref() else {
         return Ok(());
     };
-    let backend = f.turns.first().map_or(&f.backend, |t| &t.backend);
+    let backend = f.turn.as_ref().map_or(&f.backend, |t| &t.backend);
     let Some(a) = adapters::get(backend) else {
         return Ok(());
     };
     let held = crate::projects::held(&crate::data_of(spec), spec);
-    let want = level(spec, a, held).map_err(|e| json!({"ok": false, "error": e}))?;
-    if g["level"].as_str() == want {
+    // A refused level counts as Ask, as `rebirth::stricter` reads it: it stops the step.
+    let want = level(spec, a, held).unwrap_or(Some("ask"));
+    let rank = |l: Option<&str>| ["ask", "auto", "full"].iter().position(|x| Some(*x) == l);
+    // But Ask on a turn its auto check gave no verdict on, which `due` leaves be [D455].
+    let unchecked = f.turn.as_ref().is_some_and(|t| t.unchecked);
+    let (w, was) = (rank(want), rank(g["level"].as_str()));
+    if w.is_some() && w < was && !unchecked {
         return Ok(());
     }
+    // Under Settings › Routing's rules; a model they bar waits for the turn start that refuses it.
     let next = Spec {
         level: want.map(String::from),
         ..as_run(spec, f, backend, None)
     };
+    let Ok(next) = next.ruled(backend) else {
+        return Ok(());
+    };
+    let given = |k: &str| g[k].as_str().map(String::from);
     let last = Spec {
-        level: g["level"].as_str().map(String::from),
+        level: given("level"),
+        model: given("model"),
+        effort: given("effort"),
         ..next.clone()
     };
+    if (&last.level, &last.model, &last.effort) == (&next.level, &next.model, &next.effort) {
+        return Ok(());
+    }
     let Retune::Confirm(Delivery::Stdin(bytes), ids) = a.retune(&last, &next) else {
         return Ok(());
     };
     let base = json!({"cid": cid, "origin": "user", "backend": backend});
-    let took = confirm(spec, call, &base, child, bytes, &ids)?;
-    let note = json!({"op": "note", "data": {"event": "level", "level": took.as_deref().or(want)}});
+    // Unconfirmed, what the child runs with is unknown: the next message restarts it, as `retuned`'s.
+    // The wider level it may have is kept apart, for a stricter one to still stop its step.
+    let took = confirm(spec, call, &base, child, bytes, &ids).inspect_err(|_| {
+        let mut setup = g.clone();
+        setup["unknown"] = true.into();
+        if w > was {
+            setup["tried"] = want.into();
+        }
+        let _ = call(json!({"op": "note", "data": {"event": "retuned", "setup": setup}}));
+    })?;
+    let mut setup = g.clone();
+    // A level confirmed now: one an earlier unconfirmed change tried is no longer in doubt.
+    if last.level != next.level {
+        setup.as_object_mut().map(|o| o.remove("tried"));
+    }
+    if last.model != next.model {
+        setup.as_object_mut().map(|o| o.remove("real"));
+    }
+    setup["level"] = took.as_deref().or(want).into();
+    (setup["model"], setup["effort"]) = (next.model.into(), next.effort.into());
+    let note = json!({"op": "note", "data": {"event": "retuned", "setup": setup}});
     call(note).map_err(|e| json!({"ok": false, "error": e.to_string()}))?;
     Ok(())
+}
+
+/// Marks a launch's setup: held to Ask by its project [D166], and a worker's lead's level now,
+/// `ask` while the lead's project holds it. The fold sends its approvals to the lead within that.
+/// shortcut: read at the worker's turn start, so a lead's switch counts from the worker's next turn.
+pub(crate) fn marks(spec: &Spec, held: bool, setup: &mut Value) {
+    if held {
+        setup["held"] = true.into();
+    }
+    if setup["worker"] == true {
+        setup["lead"] = lead_level(spec).into();
+    }
+}
+
+fn lead_level(spec: &Spec) -> Option<&'static str> {
+    let link: Value =
+        serde_json::from_slice(&std::fs::read(spec.dir.join("worker.json")).ok()?).ok()?;
+    let data = crate::data_of(spec);
+    let lead = crate::load(&data, link["parent"].as_str()?).ok()?;
+    let held = crate::projects::held(&data, &lead);
+    level(&lead, adapters::get(&lead.backend)?, held).ok()?
 }

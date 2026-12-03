@@ -19,7 +19,7 @@ import { ChevronLeft, ChevronRight, Download, Minus, Plus, X } from "../icons";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "./context-menu";
 import { cx } from "./cx";
 import { Dialog, DialogClose, DialogTitle, DialogTrigger } from "./dialog";
-import { showToast } from "./toast";
+import { copyImage, downloadImage } from "./image-save";
 import { fileManager } from "../../../shared/files";
 
 const RAMP = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5];
@@ -40,36 +40,6 @@ type Size = { width: number; height: number };
 
 function typing(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && !!target.closest("input, textarea, select, [contenteditable=true]");
-}
-
-async function copyImage(url: string): Promise<void> {
-  try {
-    // Start the clipboard write during the user gesture; the PNG may finish later.
-    const png = (async () => {
-      const picture = new Image();
-      picture.src = url;
-      await picture.decode();
-      const canvas = document.createElement("canvas");
-      canvas.width = picture.naturalWidth;
-      canvas.height = picture.naturalHeight;
-      const context = canvas.getContext("2d");
-      if (!context) throw new Error("Canvas unavailable");
-      context.drawImage(picture, 0, 0);
-      return await new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("PNG conversion failed"))), "image/png"));
-    })();
-    await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
-  } catch {
-    showToast("Could not copy image", { tone: "error" });
-  }
-}
-
-/** Saves a copy of a sent image where the user picks, starting in Downloads, as the old viewer's Download. */
-async function downloadImage(image: ViewerImage): Promise<void> {
-  try {
-    await window.brigadier?.saveAttachment(new URL(image.url, location.href).pathname, image.name || "image");
-  } catch {
-    showToast("Could not download image", { tone: "error" });
-  }
 }
 
 /** Reuse around thumbnail triggers so their right-click menu matches the full image. */

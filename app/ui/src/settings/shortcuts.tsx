@@ -7,7 +7,6 @@ import { SettingsCard } from "../components/settings-card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { KeyboardShortcut, MagnifyingGlassSearch, XCircleFilled } from "../icons";
 import { SHORTCUTS, type Shortcut, firesOn, keysOf, recordKeyPress } from "../shortcuts";
-import { useSettings } from "./api";
 import { SettingsPage } from "./parts";
 
 /** What Settings search finds on the page: every shortcut by its name and line. */
@@ -15,9 +14,6 @@ export const SHORTCUTS_ROWS = SHORTCUTS.map((shortcut) => ({ label: shortcut.nam
 
 /** The search: words typed, a key press recorded, or recording one now. */
 type Search = { type: "words"; words: string } | { type: "press"; press: string } | { type: "recording" };
-
-/** ⌘⏎ does what the follow-up setting doesn't: steer by default, queue where Settings makes steering the default. */
-const QUEUE = { name: "Queue", line: "While an answer works, send the message to wait its turn" };
 
 const findsWords = (shortcut: Shortcut, words: string[]) => {
   const text = `${shortcut.name} ${shortcut.line} ${shortcut.where ?? ""}`.toLowerCase();
@@ -32,8 +28,7 @@ const findsWords = (shortcut: Shortcut, words: string[]) => {
 export function ShortcutsPage() {
   const [search, setSearch] = useState<Search>({ type: "words", words: "" });
   const field = useRef<HTMLInputElement>(null);
-  const steers = useSettings().value?.follow_up === "steer";
-  const all = SHORTCUTS.map((shortcut) => (steers && shortcut.id === "follow-up-other" ? { ...shortcut, ...QUEUE } : shortcut));
+  const all = SHORTCUTS;
   const shown =
     search.type === "press"
       ? all.filter((shortcut) => firesOn(shortcut.id, search.press))

@@ -171,7 +171,7 @@ pub fn going(data: &Path, wid: &str, l: &Link, f: &Fold, direct: bool) -> bool {
     let held =
         |t: &String| holds(f, t) && (woken(f, t) || !path_of(data, &l.parent, wid, t).exists());
     (reported(l, f).iter()).any(|t| match f.cids.contains_key(t) {
-        true => f.turns.iter().any(|x| &x.id == t) || held(t),
+        true => f.turns().any(|x| &x.id == t) || held(t),
         false => !off(data, wid, t),
     }) || (direct && super::told::turns(f).iter().any(held))
 }

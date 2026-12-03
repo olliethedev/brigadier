@@ -17,14 +17,13 @@ pub enum Owner {
 pub fn status(fold: &Fold, live: &Live) -> Value {
     let (state, reason) = state(fold, live);
     let mut fold = Cow::Borrowed(fold);
-    if state == "interrupted" && !fold.turns.is_empty() {
+    if state == "interrupted" && !fold.turn.is_none() {
         fold.to_mut().interrupt(reason.clone(), live.now);
     }
     let fold = fold.as_ref();
-    let turn = fold.turns.first().map(|t| json!({"cid": t.cid, "origin": t.origin, "backend": t.backend, "delivered": t.delivered.is_some(), "began": t.began, "tools": t.tools.len()}));
+    let turn = fold.turn.as_ref().map(|t| json!({"cid": t.cid, "origin": t.origin, "backend": t.backend, "delivered": t.delivered.is_some(), "began": t.began, "tools": t.tools.len()}));
     let undelivered: Vec<_> = fold
-        .turns
-        .iter()
+        .turns()
         .filter(|t| t.delivered.is_none())
         .map(|t| t.cid.clone())
         .collect();
@@ -40,7 +39,7 @@ pub fn status(fold: &Fold, live: &Live) -> Value {
 /// carries it on [D373, D2004]. Not a summary turn: its Stop ended its renewal too [D95, D102].
 pub fn resumable(fold: &Fold, state: &str) -> bool {
     matches!(state, "stopped" | "idle_jobs")
-        && fold.turns.is_empty()
+        && fold.turn.is_none()
         && (fold.last.as_ref()).is_some_and(|l| {
             l["outcome"] == "stopped" && l["reason"] != "handoff" && l["origin"] != "summary"
         })
@@ -51,7 +50,7 @@ impl Fold {
     /// on Auto, so its next try asks the user; "back" once it ended, however it ended, to the
     /// session's own level. With the turn's id, so each is done once.
     pub fn unchecked(&self) -> Option<(&'static str, &str)> {
-        if let Some(t) = self.turns.first() {
+        if let Some(t) = self.turn.as_ref() {
             let auto = self.given.as_ref()?["level"] == "auto";
             return (t.unchecked && auto).then_some(("ask", &t.id));
         }
@@ -63,8 +62,8 @@ impl Fold {
 /// A turn its CLI started on its own (a background task's end) after the user's Stop, a Pause or a lead's stop,
 /// with no message since: who stopped it, so it's stopped again at once [D90, D95].
 pub fn woke(fold: &Fold) -> Option<&str> {
-    fold.turns
-        .first()
+    fold.turn
+        .as_ref()
         .filter(|t| t.origin == "agent" && !t.stopping)?;
     let last = fold.last.as_ref().filter(|l| l["outcome"] == "stopped")?;
     last["reason"]
@@ -80,7 +79,7 @@ pub fn held(fold: &Fold) -> bool {
 /// What a switch can act on [D51]: the limit (or refused resume) the last turn ended on. Only
 /// while no turn is open.
 pub fn switchable(fold: &Fold) -> Option<&'static str> {
-    if !fold.turns.is_empty() {
+    if !fold.turn.is_none() {
         return None;
     }
     match () {
@@ -100,7 +99,7 @@ pub fn works(fold: &Fold, live: &Live) -> bool {
     if live.jobs > 0 {
         return true;
     }
-    let (Some(turn), Some(child)) = (fold.turns.first(), live.child) else {
+    let (Some(turn), Some(child)) = (fold.turn.as_ref(), live.child) else {
         return false;
     };
     // Only the waiting turn's own share: background jobs counted above still keep it awake.
@@ -177,7 +176,7 @@ pub const RECONNECTS: u64 = 3;
 /// [D339]: its command id, one per try, so a repeat or a racing pass finds it logged; which try;
 /// the turn it carries on. `now`: the user's Try again, past the tries or a Stop.
 pub fn reconnect(fold: &Fold, now: bool) -> Option<Value> {
-    let last = fold.last.as_ref().filter(|_| fold.turns.is_empty())?;
+    let last = fold.last.as_ref().filter(|_| fold.turn.is_none())?;
     // A summary turn's failure isn't carried on: its renewal goes ahead without it [rev 3 §4].
     if last["outcome"] != "failed"
         || last["origin"] == "summary"
@@ -199,7 +198,7 @@ pub fn reconnect(fold: &Fold, now: bool) -> Option<Value> {
 
 /// Whether a quiet turn runs, its parent handling a worker's ask: it shows as idle [D119].
 pub fn quiet(fold: &Fold, state: &str) -> bool {
-    fold.turns.first().is_some_and(|t| t.quiet)
+    fold.turn.as_ref().is_some_and(|t| t.quiet)
         && matches!(
             state,
             "logged" | "starting" | "working" | "silent" | "retrying" | "checking" | "asking"
@@ -211,7 +210,7 @@ pub fn quiet(fold: &Fold, state: &str) -> bool {
 /// reads the same each time, so a reconnect or a new daemon never repeats it. The user's own stop
 /// says nothing.
 pub fn notice(fold: &Fold, state: &str) -> Option<Value> {
-    let turn = fold.turns.first();
+    let turn = fold.turn.as_ref();
     let pick = fold.mockups.cards.iter().rev().find(|(_, t)| t.is_empty());
     let (kind, id, text) = match state {
         "waiting_answer" if turn.is_none() => {
@@ -280,8 +279,8 @@ pub fn notice(fold: &Fold, state: &str) -> Option<Value> {
 /// Whether the newest turn, open or ended, is a summary turn [D92].
 fn summarizing(fold: &Fold) -> bool {
     let last = || fold.last.as_ref().is_some_and(|l| l["origin"] == "summary");
-    fold.turns
-        .first()
+    fold.turn
+        .as_ref()
         .map_or_else(last, |t| t.origin == "summary")
 }
 
@@ -300,7 +299,7 @@ fn ended(fold: &Fold) -> String {
 }
 
 fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
-    let Some(turn) = fold.turns.first() else {
+    let Some(turn) = fold.turn.as_ref() else {
         let outcome = fold
             .last
             .as_ref()

@@ -1,9 +1,11 @@
-//! Rebirth on its own [D88, D108]: the daemon asks here for a session whose running turn passed
-//! its threshold with no tool running, or whose window refused its last turn. A running turn is
-//! stopped first; then the fresh conversation starts from the hand-off alone, in the same session.
-//! A rebirth at a turn's end waits for the next input, which `core::send` carries. A model or
-//! agent picked mid-turn cuts it the same way, and the new one carries on from there [D124].
-//! A turn the loop guard holds is stopped with no rebirth, till the user's Continue [D144].
+//! Rebirth on its own [D88, D108]: the daemon asks here for a session whose window refused its
+//! last turn, or whose last turn ended done past its threshold; the fresh conversation starts from
+//! the hand-off alone, in the same session. A running turn is never cut for it: it finishes, then
+//! renews at once (after its summary, where one is written), unless a message waits in the queue,
+//! which `core::send` carries into the fresh one instead [D7, D10, D76]. Another agent picked
+//! while it ran takes over the same way, from the hand-off [D98]. A stricter level stops the
+//! running step, and it carries on under it [D17]. Past two empty fresh
+//! conversations in a row the loop guard holds it, till the user's Continue [D144].
 
 use crate::{owner, workers};
 use brigadier_core::{self as core, message::Message};
@@ -33,10 +35,9 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     owner::ensure(data, &spec)?;
     // Its input lost to a crash before any CLI read it: sent again, as a rebirth [D54].
     let f = core::fold(&spec.dir, true)?.fold;
-    if f.turns
-        .first()
-        .is_some_and(|t| t.switch["why"] == "cut" && t.delivered.is_none())
-    {
+    if f.turn.as_ref().is_some_and(|t| {
+        (t.switch["why"] == "cut" || t.switch["quiet"] == true) && t.delivered.is_none()
+    }) {
         return crate::queue::recover(data, id, false);
     }
     crate::rewind::settled(data, &spec)?;
@@ -53,18 +54,12 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
         }
         return Ok(json!({"ok": true, "result": "late"}));
     }
-    if why == "stall" {
-        if crate::control::interrupt(data, id, "stall")?.is_none() {
-            owner::call(data, id, json!({"op": "stop", "by": "stall"}))?;
-        }
-        return Ok(json!({"ok": true, "result": "stalled"}));
-    }
-    if let Some(t) = f.turns.first() {
+    if let Some(t) = f.turn.as_ref() {
         // Logged before the stop, so its end is known as this one's, never the user's Stop.
         let cut = json!({"op": "note", "data": {"event": "rebirth_cut", "turn": t.id, "switch": why == "switch"}});
         owner::call(data, id, cut)?;
         let done = |f: &core::fold::Fold| {
-            f.turns.is_empty()
+            f.turn.is_none()
                 && f.last
                     .as_ref()
                     .is_some_and(|l| l["id"] == t.id.as_str() && l["outcome"] == "done")
@@ -82,7 +77,7 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
         return Ok(not_due);
     };
     let f = core::fold(&spec.dir, true)?.fold;
-    let Some(last) = f.last.as_ref().filter(|_| f.turns.is_empty()) else {
+    let Some(last) = f.last.as_ref().filter(|_| f.turn.is_none()) else {
         return Ok(not_due);
     };
     let Some(why) = core::rebirth::due(&spec, &f) else {
@@ -90,14 +85,11 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     };
     // A turn ended done past its line, or one this cut stopped, first writes its summary in the
     // old conversation, once per renewal [D92; rev 3 §2.2].
-    // Another agent picked and Switch now: its summary too; another model of this one, none.
     let cut = f.cut.as_deref() == last["id"].as_str() && last["outcome"] != "done";
-    let other = (f.picked.as_ref()).is_some_and(|p| p.backend != core::rebirth::backend(&spec, &f));
     let fresh = cut && f.renewing.is_none() && core::summary::applies(&spec, &f);
     let summary = match why {
         "summary" => Some("rebirth"),
         "cut" if fresh => Some("cut"),
-        "switch" if fresh && other => Some("switch"),
         _ => None,
     };
     // The turn the renewal serves, past its summary turn.
@@ -110,7 +102,8 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     // A worker's cut turn would have reported to its parent: the fresh one does instead, so a
     // second cut can't leave the first reading as finished.
     let turn = served["id"].as_str().unwrap_or("");
-    let worker = workers::link(data, id).filter(|_| summary.is_none());
+    // A renewal after a turn's end carries no task on: the ended turn's answer stays the report.
+    let worker = workers::link(data, id).filter(|_| summary.is_none() && why != "renew");
     if let Some(mut l) = worker.filter(|l| l.report.iter().any(|r| r == turn)) {
         l.report.retain(|r| r != turn);
         l.report.push(cid.clone());
@@ -140,15 +133,16 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
         }
         return Ok(reply);
     }
-    // Another agent picked carries on from the hand-off; another model of this one, in the same
-    // conversation, told why it stopped [D110, D124].
+    // Another agent picked carries on from the hand-off; a stricter level, in the same
+    // conversation, told why it stopped [D110, D70].
     let msg = match why == "switch" && f.picked.is_none() {
-        true => Message::plain(core::switch::SWITCHED),
+        true => Message::plain(core::switch::STRICTER),
         false => Message::plain(""),
     };
+    let origin = if why == "renew" { "renew" } else { "system" };
     // With what the cut turn's agent never took of the steers written to it [D66].
     let told = crate::routing::told(data, &spec);
     crate::peers::held::recovery(data, id, || {
-        core::with_back(&told, &f, child, &call, &cid, "system", &msg, None, None)
+        core::with_back(&told, &f, child, &call, &cid, origin, &msg, None, None)
     })
 }

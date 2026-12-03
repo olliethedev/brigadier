@@ -10,6 +10,10 @@ const REPLY: &str =
 /// The states a session takes its next queued message in: between turns, however the last ended
 /// but at a limit, a sign-in or a cut-off run, which need the user (D237); but for a cut-off
 /// worker, which its parent's message carries on (`cut`).
+/// Sessions handing rows into their agent's inbox now.
+static HANDING: std::sync::Mutex<std::collections::BTreeSet<String>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
 pub(super) const DRAINS: [&str; 4] = ["idle", "idle_jobs", "stopped", "failed"];
 
 /// The daemon's pass: each session between turns whose queue waits and isn't paused sends its
@@ -17,13 +21,36 @@ pub(super) const DRAINS: [&str; 4] = ["idle", "idle_jobs", "stopped", "failed"];
 pub fn drain(data: &Path, rows: &BTreeMap<String, Value>) {
     to::pass(data, rows);
     for (id, row) in rows {
-        judge::pass(data, id, row);
         let q = &row["queue"];
         let state = row["state"].as_str().unwrap_or("");
         let cut = state == "interrupted";
         let Ok(q) = serde_json::from_value::<Queue>(q.clone()) else {
             continue;
         };
+        if q.items.iter().any(|i| i.handed.is_some()) {
+            step::settle(data, id);
+        }
+        // An agent with an inbox of its own holds what waits there from when it's added, while
+        // its turn runs: Enter means after this turn, on the agent's own timing [D65 Q19, D34].
+        let inbox =
+            core::adapters::get(row["backend"].as_str().unwrap_or("")).is_some_and(|a| a.inbox());
+        let waits = |i: &Item| i.own() && i.handed.is_none() && i.error.is_none();
+        if inbox
+            && matches!(state, "working" | "silent")
+            && !q.paused
+            && !q.stopping
+            && q.items.iter().any(waits)
+            && HANDING.lock().unwrap().insert(id.clone())
+        {
+            // One hand-over at a time each, so its inbox takes them in the strip's order.
+            let (dir, id) = (core::session_dir(data, id), id.clone());
+            thread::spawn(move || {
+                if let Err(e) = step::hand(&dir, "queue") {
+                    eprintln!("brigadierd: queue: {e}");
+                }
+                HANDING.lock().unwrap().remove(&id);
+            });
+        }
         let held = (row["holding"] == true).then(|| row["dealt"].as_u64().unwrap_or(0));
         let first = (q.items.iter().enumerate()).find(|(at, i)| {
             q.goes(*at, held)
@@ -32,8 +59,9 @@ pub fn drain(data: &Path, rows: &BTreeMap<String, Value>) {
         if first.is_none_or(|(_, i)| i.error.is_some())
             || q.paused
             || !(cut || DRAINS.contains(&state))
-            // A rebirth due goes first: what's queued lands in its fresh conversation [D88].
-            || !row["rebirth"].is_null()
+            // A rebirth due goes first: what's queued lands in its fresh conversation [D88]. One
+            // after a turn's end waits for it instead: it starts that conversation itself [D10].
+            || !row["rebirth"].is_null() && row["rebirth"] != "renew"
         {
             continue;
         }
@@ -101,12 +129,24 @@ fn try_first(data: &Path, id: &str, last: bool) -> io::Result<bool> {
         if q.paused || item.error.is_some() {
             return Ok(false);
         }
-        if f.cids.contains_key(&item.id) {
+        let cid = item.cid();
+        if f.cids.contains_key(&cid) {
+            q.items.remove(at);
+            return Ok(false);
+        }
+        // A command picked mid-turn, now that it ended [D60].
+        if let Some(name) = item.command {
+            let reply = crate::command::now(data, id, &name)?;
+            // shortcut: one refused at the turn's end (its agent gone meanwhile) just leaves, as
+            // `command` checked it was listed; show its refusal if that ever happens.
+            if reply["ok"] != true {
+                eprintln!("brigadierd: queue {id}: /{name}: {}", reply["error"]);
+            }
             q.items.remove(at);
             return Ok(false);
         }
         if item.shell.as_deref() == Some("wait") {
-            if f.turns.is_empty() && DRAINS.contains(&state.as_str()) {
+            if f.turn.is_none() && DRAINS.contains(&state.as_str()) {
                 match crate::tabs::terminal::shell::start(data, id, &item.id, &item.text) {
                     Ok(()) => {
                         q.items.remove(at);
@@ -133,7 +173,7 @@ fn try_first(data: &Path, id: &str, last: bool) -> io::Result<bool> {
         let state = status["state"].as_str().unwrap_or("");
         let free = match cut {
             // A turn still open in the log is ended by its child's exit, on its way.
-            true => state == "interrupted" && f.fold.turns.is_empty(),
+            true => state == "interrupted" && f.fold.turn.is_none(),
             false => DRAINS.contains(&state),
         };
         if live.owner != Owner::Alive || !free {
@@ -166,13 +206,13 @@ fn try_first(data: &Path, id: &str, last: bool) -> io::Result<bool> {
             &f.fold,
             child,
             &call,
-            &item.id,
+            &cid,
             item.origin.as_deref().unwrap_or("user"),
             &msg,
             None,
             None,
         );
-        if went(&dir, &reply, &item.id) {
+        if went(&dir, &reply, &cid) {
             crate::workers::went_with(data, id, held);
             q.items.remove(at);
         } else if unanswered.get() && !last {

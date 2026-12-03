@@ -20,7 +20,6 @@ use brigadier_core::{self as core, adapters};
 use brigadier_frames::log;
 pub(crate) use first::begin;
 pub(crate) use held::{hand_all, written};
-pub(crate) use reply::{answer, question};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -160,7 +159,7 @@ pub fn send(
     let one = COUNTING.lock().unwrap_or_else(|e| e.into_inner());
     let now = log::now_ms();
     let turn = core::fold(&core::session_dir(data, me), true).ok();
-    let turn = turn.and_then(|f| f.fold.turns.first().map(|t| t.id.clone()));
+    let turn = turn.and_then(|f| f.fold.turn.as_ref().map(|t| t.id.clone()));
     let hop = turn.map_or(0, |t| hop_of(data, me, &t)) + 1;
     let recent = (all::<Out>(data, me, "out").iter())
         .filter(|o| o.state != "stopped" && o.at + 60_000 > now)
@@ -189,12 +188,12 @@ pub fn send(
     let phase = if why.is_some() { "stopped" } else { "sent" };
     // To its own worker: the old lead's "Messaged ‹worker›" row, not a peer's [D3010, D3044].
     let worker = workers::link(data, to).is_some_and(|l| l.parent == me);
-    // A worker's message to its own parent is a question for it, never in its user's queue [D131].
+    // A worker's message to its own lead is a note for it, never in its user's queue [D131].
     let asks = workers::link(data, me).is_some_and(|l| l.parent == to);
     note(
         data,
         me,
-        json!({"phase": phase, "mid": out.mid, "to": to, "text": text, "wait": out.wait, "why": why, "worker": worker, "asks": asks}),
+        json!({"phase": phase, "mid": out.mid, "to": to, "text": text, "wait": out.wait, "why": why, "worker": worker, "lead": asks}),
     );
     crash_at("sent");
     open(data, me);
@@ -213,7 +212,7 @@ pub fn send(
         None => {}
     }
     if asks {
-        return reply::ask(data, me, &mut out, wait.unwrap_or(crate::agent::WAIT), here);
+        return reply::to_lead(data, me, &mut out);
     }
     let how = match held::hand(data, me, &mut out) {
         Ok(how) => how,
@@ -276,7 +275,7 @@ fn hand(data: &Path, from: &str, out: &mut Out) -> io::Result<&'static str> {
         // queue is the user's own [D118], unless one of its sender's waits there [D67]. A turn that can't take it yet (not begun, waiting on the
         // user, an agent with no steer) holds it for the next pass; a dead host's turn doesn't.
         let alive = owner::state(data, &to) == core::fold::Owner::Alive;
-        if let Some(t) = f.turns.first().filter(|_| alive && steer) {
+        if let Some(t) = f.turn.as_ref().filter(|_| alive && steer) {
             if queued || !(can && t.began && t.asks.is_empty()) {
                 return held::hold(data, &to, &mut rec);
             }

@@ -11,8 +11,7 @@ export type Open =
   | { kind: "file"; path: string; shut?: boolean }
   | { kind: "notes"; note?: string }
   | { kind: "files"; file?: string; mac?: string }
-  | { kind: "background" | "plan" | "sites" }
-  | { kind: "site"; url: string; list?: boolean }
+  | { kind: "background" | "plan" | "tabs" }
   | { kind: "screen"; tab: string }
   | { kind: "shell"; cmd: string; command: string }
   | { kind: "terminals" }
@@ -23,7 +22,7 @@ export type Open =
   | { kind: "pr"; pr: Pr }
   | { kind: "pr-sign" | "pr-force"; power: Power }
   | { kind: "mockup"; worker: string }
-  | { kind: "workers"; agent?: string }
+  | { kind: "workers"; agent?: string; worker?: string }
   | { kind: "menu" | "rewinds" };
 /** The sheet open over session `id`'s thread. */
 export const sheet = store<(Open & { id: string }) | null>(null);

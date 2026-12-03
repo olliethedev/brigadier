@@ -1,8 +1,8 @@
 //! A worker's asks go to its parent agent alone, the old app's way [D119, D126, D131]: its
-//! questions, and its approvals but on Ask. Each is written once as a result is, so it reaches the
-//! parent the same way: the parent's own `brigadier wait`, or between its turns, waking it. The
-//! parent answers with `brigadier send <id> --allow`, `--deny "<reason>"` or its answer as the
-//! message; the user sees no card, and the worker's thread shows the ask and the answer.
+//! questions, and its approvals unless both run on Ask. Each is written once as a result is, so it
+//! reaches the parent the same way: the parent's own `brigadier wait`, or between its turns, waking
+//! it. The parent answers with `brigadier send <id> --allow`, `--deny "<reason>"` or its answer as
+//! the message; the user sees no card, and the worker's thread shows the ask and the answer.
 
 mod left;
 mod quiet;
@@ -23,18 +23,23 @@ use std::path::Path;
 /// The worker's request with this id, while it waits on its parent.
 pub(super) fn waiting(data: &Path, wid: &str, id: Option<&str>) -> Option<(String, Value)> {
     let f = core::fold(&core::session_dir(data, wid), true).ok()?.fold;
-    let t = f.turns.first()?;
+    let t = f.turn.as_ref()?;
     (t.asks.iter())
         .find(|(k, r)| r["to"] == "parent" && id.is_none_or(|id| id == k.as_str()))
         .map(|(k, r)| (k.clone(), r.clone()))
 }
 
 pub(super) fn waits(data: &Path, wid: &str, id: &str) -> bool {
+    let f = core::fold(&core::session_dir(data, wid), true)
+        .ok()
+        .map(|f| f.fold);
     waiting(data, wid, Some(id)).is_some()
-        || crate::peers::question(data, wid).is_some_and(|mid| mid == id)
-        || (core::fold(&core::session_dir(data, wid), true).ok())
-            .and_then(|f| f.fold.hold)
+        || (f.as_ref().and_then(|f| f.hold.as_ref()))
             .is_some_and(|h| h["id"] == id || h["told"] == id)
+        // Or the user's to answer, which its parent was told (`told_user`).
+        || (f.as_ref().and_then(|f| f.turn.as_ref()))
+            .and_then(|t| t.asks.get(id))
+            .is_some_and(|r| r["to"].is_null())
 }
 
 /// The daemon's pass for a session whose turn waits on Brigadier's side: a worker's ask written
@@ -63,7 +68,14 @@ fn user_waits(data: &Path, wid: &str, waits: bool) {
     let Some(l) = link(data, wid) else {
         return;
     };
-    if record(data, &l.parent, wid).is_none_or(|r| r.waits == waits) {
+    let Some(told) = record(data, &l.parent, wid) else {
+        return;
+    };
+    // Each request on the user its parent hears of once, a second one too while it still waits.
+    if waits {
+        let _ = told_user(data, &l, wid);
+    }
+    if told.waits == waits {
         return;
     }
     let phase = if waits { "waits" } else { "waited" };
@@ -81,32 +93,81 @@ fn user_waits(data: &Path, wid: &str, waits: bool) {
     }
 }
 
+/// Tells worker `wid`'s parent once per request that only the user can answer it (both on Ask), so
+/// it doesn't wait for an ask that never comes [D83]. Not a turn the user started in it, nor a hold
+/// (`told_held` says that).
+fn told_user(data: &Path, l: &super::Link, wid: &str) -> io::Result<()> {
+    let f = core::fold(&core::session_dir(data, wid), true)?.fold;
+    let Some(t) = f.turn.as_ref().filter(|t| !t.direct && f.hold.is_none()) else {
+        return Ok(());
+    };
+    let Some(id) = (t.asks.iter()).find_map(|(k, r)| r["to"].is_null().then_some(k)) else {
+        return Ok(());
+    };
+    match for_user(data, &l.parent, wid) {
+        Some(text) => write(data, l, wid, (id, id), text, &t.id),
+        None => Ok(()),
+    }
+}
+
 /// Writes the first request worker `wid` waits on its parent for, if it has none yet.
 pub(crate) fn asked(data: &Path, wid: &str) -> io::Result<()> {
     let Some(l) = link(data, wid) else {
         return Ok(());
     };
     let f = core::fold(&core::session_dir(data, wid), true)?.fold;
-    let Some(t) = f.turns.first() else {
+    let Some(t) = f.turn.as_ref() else {
         return Ok(());
     };
     // One at a time, the one `answer` settles, so the parent's reply is for the ask it read.
     for (id, r) in t.asks.iter().filter(|(_, r)| r["to"] == "parent").take(1) {
-        write(data, &l, wid, id, said(&l.title, wid, r), &t.id)?;
+        write(data, &l, wid, (id, id), said(&l.title, wid, r), &t.id)?;
     }
     Ok(())
 }
 
-/// Writes worker `wid`'s question `mid` (its `brigadier send` to its parent) for its parent, as its
-/// CLI's own questions are [D131].
-pub(crate) fn question(data: &Path, wid: &str, mid: &str, text: &str) -> io::Result<()> {
+/// Writes worker `wid`'s note `mid` (its `brigadier send` to its lead) for its lead, as its asks
+/// are, but never stale: nothing answers it [D48, D65 Q2].
+pub(crate) fn tell_lead(data: &Path, wid: &str, mid: &str, text: &str) -> io::Result<()> {
     let Some(l) = link(data, wid) else {
         return Ok(());
     };
     let turn = core::fold(&core::session_dir(data, wid), true)?.fold;
-    let turn = turn.turns.first().map_or(String::new(), |t| t.id.clone());
-    let r = json!({"items": [{"text": text}]});
-    write(data, &l, wid, mid, said(&l.title, wid, &r), &turn)
+    let turn = turn.turn.as_ref().map_or(String::new(), |t| t.id.clone());
+    let text = format!(
+        "Worker {} ({wid}) tells you:\n{text}\n\nOnly you see this, never the user. It waits for no reply: go on with what you were doing.",
+        l.title
+    );
+    // It names no ask, so it never goes stale (`fresh`).
+    write(data, &l, wid, (mid, ""), text, &turn)
+}
+
+/// Lead `me`'s words to worker `wid`, as the user's (`user`) only once the user's own words reached
+/// it after `wid` last asked it (proposed) [N6, D65 Q5].
+pub(crate) fn relay(
+    data: &Path,
+    me: &str,
+    wid: &str,
+    text: &str,
+    user: bool,
+) -> Result<String, Value> {
+    if !user {
+        return Ok(text.into());
+    }
+    if text.trim().is_empty() {
+        return Err(refuse("Give the user's answer: --user \"<their answer>\"."));
+    }
+    let asked = (super::result::all(data, me).into_iter())
+        .filter(|(_, r)| r.wid == wid && r.how == "asks" && !r.turn.is_empty())
+        .map(|(_, r)| r.at)
+        .max();
+    let heard = core::fold(&core::session_dir(data, me), true).map_or(0, |f| f.fold.heard);
+    match asked.is_some_and(|at| heard > at) {
+        true => Ok(format!("{}{text}", core::fold::RELAYED)),
+        false => Err(refuse(
+            "Only the user's own answer goes as theirs: ask them first, then send it with --user.",
+        )),
+    }
 }
 
 /// Tells worker `wid`'s parent once that its row is out and the user decides (`why`: "Quick's
@@ -119,15 +180,15 @@ pub(crate) fn told_held(data: &Path, wid: &str, id: &str, why: &str) -> io::Resu
         "Worker {} ({wid}) is held: {why}. Only the user settles it, on its card; go on with your work, its result comes to you when it runs.",
         l.title
     );
-    write(data, &l, wid, id, text, "")
+    write(data, &l, wid, (id, id), text, "")
 }
 
-/// One ask's record in the parent's results, once.
+/// One ask's record in the parent's results, once: its file's id and the ask it names.
 fn write(
     data: &Path,
     l: &super::Link,
     wid: &str,
-    id: &str,
+    (id, ask): (&str, &str),
     text: String,
     turn: &str,
 ) -> io::Result<()> {
@@ -138,7 +199,7 @@ fn write(
     let res = Res {
         id: format!("r{}", core::adapters::uuid()[..13].replace('-', "")),
         wid: wid.into(),
-        turn: id.into(),
+        turn: ask.into(),
         how: "asks".into(),
         text,
         at: log::now_ms(),
@@ -180,7 +241,7 @@ fn said(title: &str, wid: &str, r: &Value) -> String {
                 }
             }
             t + &format!(
-                "\nAnswer it from its brief, the user's words and the code: `brigadier send {wid} \"<your answer>\"`. Only if just the user can answer, ask them with your tool for asking the user (no reply of yours here is shown), then send their answer the same way."
+                "\nAnswer it from its brief, the user's words and the code: `brigadier send {wid} \"<your answer>\"`. Only if just the user can answer, ask them with your tool for asking the user (no reply of yours here is shown), then pass their answer on as theirs: `brigadier send {wid} --user \"<their answer>\"`."
             )
         }
         None if r["action"] == "plan" => {
@@ -215,7 +276,8 @@ fn said(title: &str, wid: &str, r: &Value) -> String {
             )
         }
     };
-    text += "\nOnly you see this, never the user, and the worker waits for you. Tell the user nothing of it: answer, then go on as you were: wait on it again if you were waiting, else end your turn with just \"Answered.\", which isn't shown.";
+    // It reaches a busy lead inside its turn, no turn of its own to end [D48].
+    text += "\nOnly you see this, never the user, and the worker waits for you. Tell the user nothing of it: answer it, then go on with what you were doing; if you were waiting on it, wait again.";
     text
 }
 
@@ -248,7 +310,7 @@ pub fn for_user(data: &Path, me: &str, id: &str) -> Option<String> {
             h["why"].as_str().unwrap_or("")
         ));
     }
-    let (_, r) = (f.turns.first()?.asks.iter()).find(|(_, r)| r["to"].is_null())?;
+    let (_, r) = (f.turn.as_ref()?.asks.iter()).find(|(_, r)| r["to"].is_null())?;
     let what = match r["items"].is_array() {
         true => "to answer its question".to_string(),
         false => format!(
@@ -264,12 +326,12 @@ pub fn for_user(data: &Path, me: &str, id: &str) -> Option<String> {
 
 /// Whether worker `wid` of `me` waits on `me` for an answer.
 pub fn asks_parent(data: &Path, me: &str, wid: &str) -> bool {
-    link(data, wid).is_some_and(|l| l.parent == me)
-        && (waiting(data, wid, None).is_some() || crate::peers::question(data, wid).is_some())
+    link(data, wid).is_some_and(|l| l.parent == me) && waiting(data, wid, None).is_some()
 }
 
-/// `brigadier send <wid> --allow | --deny "<reason>" | "<answer>"` from its parent: answers the
-/// request it waits on, through the worker's CLI's own channel, as the parent's [D131].
+/// `brigadier send <wid> --allow | --deny "<reason>" | [--user] "<answer>"` from its parent: answers
+/// the request it waits on, through the worker's CLI's own channel, as the parent's [D131]. The
+/// answer says whose it is: its lead's, or the user's relayed (`user`) [N6].
 pub fn answer(
     data: &Path,
     me: &str,
@@ -277,23 +339,20 @@ pub fn answer(
     allow: bool,
     deny: Option<&str>,
     text: &str,
+    user: bool,
 ) -> Value {
     if link(data, wid).is_none_or(|l| l.parent != me) {
         return refuse("You can answer only your own workers.");
     }
     let Some((id, r)) = waiting(data, wid, None) else {
-        return match crate::peers::question(data, wid) {
-            Some(mid) if !allow && deny.is_none() && !text.trim().is_empty() => {
-                crate::peers::answer(data, me, wid, &mid, text)
-            }
-            Some(_) => refuse(&format!(
-                "{wid} asks a question: answer it with `brigadier send {wid} \"<your answer>\"`."
-            )),
-            None => {
-                refuse(&for_user(data, me, wid).unwrap_or(format!("{wid} isn't waiting on you.")))
-            }
-        };
+        return refuse(&for_user(data, me, wid).unwrap_or(format!("{wid} isn't waiting on you.")));
     };
+    let text = match relay(data, me, wid, text, user) {
+        Err(no) => return no,
+        Ok(t) if user || t.trim().is_empty() => t,
+        Ok(t) => format!("(From your lead) {t}"),
+    };
+    let text = text.as_str();
     let (question, plan) = (r["items"].is_array(), r["action"] == "plan");
     let reply = match (question || plan, allow, deny) {
         (true, false, None) if !text.trim().is_empty() => {

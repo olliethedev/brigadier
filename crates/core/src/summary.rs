@@ -24,7 +24,7 @@ pub fn flag(dir: &Path) -> PathBuf {
 /// end for it, however long it ran with the daemon away. One its end left behind holds nothing;
 /// a host that died in it is ended by the next. A log that can't be read holds them.
 pub fn running(dir: &Path) -> bool {
-    let open = |f: crate::Folded| f.fold.turns.first().is_some_and(|t| t.origin == "summary");
+    let open = |f: crate::Folded| f.fold.turn.as_ref().is_some_and(|t| t.origin == "summary");
     flag(dir).exists() && crate::fold(dir, true).map_or(true, open)
 }
 

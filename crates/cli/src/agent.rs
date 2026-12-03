@@ -46,7 +46,7 @@ const HELP: &str = "brigadier: your tools for your own session and workers, the 
   brigadier mockup \"<what>\" --title \"<name>\" [--count N]   before a big UI change, never a small fix: offer the user a mockup first
   brigadier overnight …       the user's Overnight, only once they turned it on: ready, decided, proven, left, report
   brigadier repo <name>       in a chat on a folder of repos: your own copy of a repo, before your first edit there
-  brigadier help [command]    this, or one command's help
+  brigadier help [command]    this, or one command's help; `help commits` for the commit style
 
 Every command takes --help, and --json for JSON. Output is capped; each says how to read less.
 Do small work yourself, code changes of a few files with their checks too; start no worker for it. A worker (`start`) is for independent parallel parts, long jobs (a build, a live run, research, an audit), work needing its own worktree or another agent, and computer use, web pages aside (`brigadier browser`). Your own subagents are for read-only look-ups. If the user says who does a job, that wins.";
@@ -66,7 +66,7 @@ fn spec(cmd: &str) -> Option<crate::relay::Spec> {
         ),
         "send" => (
             "brigadier send <id> \"<message>\" [--wait] [--timeout S] [--json]
-brigadier send <worker> --allow | --deny \"<reason>\"
+brigadier send <worker> --allow | --deny \"<reason>\" | --user \"<the user's answer>\"
 
 Sends another session a message. It shows in both threads as from you, never as its user, and can't
 approve anything there. A busy session gets it after its turn, or in it where its user lets messages
@@ -74,10 +74,10 @@ steer. --wait waits for the end of the turn that takes it and prints that turn's
 up after S seconds (60 by default, at most 600). Without --wait, its answer comes only if it sends one.
 A back-and-forth between sessions stops after 8 hops, and a session after 20 messages a minute; only
 the user can let a stopped message through. Batch what you have to say into one message.
-Your worker's permission prompt or question waits on you alone: --allow or --deny answers the
-prompt, and a message answers the question.",
+Your worker's prompt or question waits on you alone: --allow or --deny answers the prompt, a message
+the question as yours, --user as the user's, once they gave it to you after your worker asked.",
             &["--timeout", "--deny"],
-            &["--wait", "--allow"],
+            &["--wait", "--allow", "--user"],
         ),
         "wait" => (
             "brigadier wait [<id>] [--timeout S] [--json]\n\nWaits until the session stops working or needs its user, then prints its state and last message; with no id, the first of your workers to. Gives up after S seconds (60 by default, at most 600) and says it is still working. On your own workers it looks once and returns, since their results and questions come to you by themselves. Keep S under your own shell tool's time limit.",
@@ -194,8 +194,7 @@ fn parse(args: &[String]) -> Result<Call<'_>, Value> {
     Ok(call)
 }
 
-/// Runs one agent call for session `me`. `rows` gives the daemon's session rows now; `here` is
-/// false once the caller has gone, which ends a wait.
+/// Runs one agent call for `me`. `rows`: the session rows now; `here`: false once the caller left.
 pub fn run(
     data: &Path,
     me: &str,
@@ -216,7 +215,9 @@ pub fn run(
         Err(e) => return e,
     };
     if call.has("--help") || call.cmd == "help" {
-        let text = match call.id {
+        let commits = core::writer::style(core::agent::COMMITS);
+        let text: &str = match call.id {
+            Some("commits" | "commit") => &commits,
             Some("reviews") => include_str!("agent/reviews.txt"),
             Some("browser") => crate::browser::HELP,
             Some("overnight") => crate::overnight::agent::HELP,
@@ -307,6 +308,7 @@ pub fn run(
                 call.has("--allow"),
                 call.value("--deny"),
                 text,
+                call.has("--user"),
             ))
         }
         "send" => {
@@ -317,16 +319,10 @@ pub fn run(
             let wait = call
                 .has("--wait")
                 .then(|| call.number("--timeout", WAIT, WAIT_MAX));
-            match wait.transpose() {
-                Ok(wait) => Ok(peers::send(
-                    data,
-                    me,
-                    &row,
-                    call.text.unwrap_or(""),
-                    wait,
-                    here,
-                )),
-                Err(e) => Err(e),
+            let text = workers::relay(data, me, id, call.text.unwrap_or(""), call.has("--user"));
+            match (wait.transpose(), text) {
+                (Ok(wait), Ok(text)) => Ok(peers::send(data, me, &row, &text, wait, here)),
+                (Err(e), _) | (_, Err(e)) => Err(e),
             }
         }
         _ => Ok(self::models(data, me)),

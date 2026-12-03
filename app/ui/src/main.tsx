@@ -34,7 +34,6 @@ import { FolderDrop } from "./shell/folder-drop";
 import { useProjects } from "./projects/projects";
 import { RemoveProjectHost } from "./projects/remove";
 import { ProjectSettingsHost } from "./projects/settings";
-import { TrustHost } from "./projects/trust";
 import { ArchivedPage } from "./sessions/archived";
 import { Demo } from "./session/Demo";
 import { ArrivingBubbles, useArriving } from "./peers/live";
@@ -239,8 +238,6 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
         <TitlebarNav hash={hash} rows={rows} />
         <FakeCaption />
       </SidebarProvider>
-      {/* Past onboarding only, so it never asks there [D167]. */}
-      <TrustHost active={active} />
       <ProjectSettingsHost />
       <RemoveProjectHost />
       <FeedbackDialog />

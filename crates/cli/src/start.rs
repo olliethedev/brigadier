@@ -83,7 +83,7 @@ fn ready(data: &Path, args: &[String]) -> io::Result<Result<(Spec, Value), Value
         ..Default::default()
     };
     if let Some(a) = adapters::get(backend) {
-        core::level(&spec, a, false).map_err(io::Error::other)?;
+        core::level(&spec, a, core::projects::held(data, &spec)).map_err(io::Error::other)?;
     }
     let fresh = !core::session_dir(data, id).join("session.json").exists();
     let mut told = None;

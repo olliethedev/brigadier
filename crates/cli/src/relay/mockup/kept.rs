@@ -76,7 +76,7 @@ pub(super) fn shown(id: &str, role: Role) -> Shown {
 /// Its worker works: a turn runs, or its brief hasn't gone yet; a dev server it left running isn't drawing.
 pub(super) fn working(data: &Path, wid: &str) -> bool {
     core::fold(&core::session_dir(data, wid), true)
-        .is_ok_and(|f| !f.fold.turns.is_empty() || f.fold.cids.is_empty())
+        .is_ok_and(|f| !f.fold.turn.is_none() || f.fold.cids.is_empty())
 }
 
 /// The user stopped it, and no turn ran since: one asked to go on again draws, its server with it,
@@ -89,7 +89,7 @@ pub(super) fn stopped(data: &Path, wid: &str) -> bool {
         return false;
     };
     core::fold(&core::session_dir(data, wid), true).is_ok_and(|f| {
-        f.fold.turns.is_empty() && !f.fold.ends.values().flatten().any(|e| e.began > at)
+        f.fold.turn.is_none() && !f.fold.ends.values().flatten().any(|e| e.began > at)
     })
 }
 

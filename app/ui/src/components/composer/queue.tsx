@@ -3,7 +3,7 @@ import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { useState } from "react";
 
-import { ArrowCurvedRight, ArrowUp, ChevronUpDown, DotsHorizontal, EditPencil, Play, QueueGlyph, Spinner, Trash } from "../../icons";
+import { ArrowCurvedRight, ArrowUp, ChevronUpDown, DotsHorizontal, EditPencil, Play, QueueGlyph, Trash } from "../../icons";
 import { Terminal } from "../../icons/thread";
 import { Button } from "../button";
 import { cx } from "../cx";
@@ -110,7 +110,7 @@ export function QueueCard({
               key={item.id}
               item={item}
               index={index}
-              draggable={items.length > 1 && !["local", "uncertain", "unadded"].includes(item.state)}
+              draggable={items.length > 1 && !item.fixed && !["local", "uncertain", "unadded", "delivered"].includes(item.state)}
               last={shown.length - 1}
               steer={steer}
               now={now}
@@ -184,7 +184,6 @@ function QueueRow({
   const local = item.state === "local";
   const unadded = item.state === "unadded";
   const lost = unadded || item.state === "uncertain";
-  const deciding = item.state === "deciding";
   const push = pushOf(item, steer, now, lost);
   const { ref, handleRef, isDragging, isDropping } = useSortable({ id: item.id, index, disabled: !draggable });
   // Grabbed, the grip stays up until the drop or Esc has settled, wherever the pointer goes (D127).
@@ -196,16 +195,16 @@ function QueueRow({
     <li
       ref={ref}
       data-slot="queue-item"
-      aria-busy={deciding || undefined}
       onAnimationEnd={(event) => event.target === event.currentTarget && setEntered(true)}
       className={cx(
         ROW,
         !entered && "motion-safe:animate-fade-in",
         isDragging && "bg-fill-hover",
+        item.note === "handed" && "opacity-disabled",
       )}
     >
       <span className="relative flex size-control-xs shrink-0 items-center justify-center text-queue-glyph">
-        {deciding ? <Spinner className={cx(glyph, "animate-spin motion-reduce:animate-none")} /> : item.shell ? <Terminal role="img" aria-hidden={undefined} aria-label="Shell command" className={glyph} /> : <QueueGlyph className={glyph} />}
+        {item.shell ? <Terminal role="img" aria-hidden={undefined} aria-label="Shell command" className={glyph} /> : <QueueGlyph className={glyph} />}
         {/* Always mounted: with no handle dnd-kit makes the whole row a disabled button, so its Steer, Delete and ⋯ read disabled. */}
         <span
           className={cx(
@@ -241,22 +240,16 @@ function QueueRow({
       {item.peer && <FromPeer title={item.peer.title} />}
       {lost ? (
         <span className="shrink-0 text-xs text-muted-foreground">{unadded ? QUEUE_WORDS.notAdded : QUEUE_WORDS.maybeNotAdded}</span>
-      ) : deciding ? (
-        <span title="The session is checking whether this belongs to the work in progress" className="shrink-0 text-xs shimmer">
-          {QUEUE_WORDS.deciding}
-        </span>
-      ) : item.waits ? (
-        <span className="shrink-0 text-xs text-muted-foreground">{item.waits}</span>
       ) : (
         item.to && <ToWorker name={item.to.name} />
       )}
+      {item.note && <span className="shrink-0 text-xs text-muted-foreground">{QUEUE_WORDS[item.note]}</span>}
       {/* One for a worker steers into that worker's turn, while it has one. */}
       {lost && onAddAgain && (
         <Button size="xs" variant="ghost" className="text-muted-foreground" onClick={() => onAddAgain(item.id)}>
           {QUEUE_WORDS.addAgain}
         </Button>
       )}
-      {/* A judged one waits while workers hold the session too, no turn running: Rust's steer then starts one [D521]. */}
       {push && (
         <TooltipIconButton
           tooltip={push === "steer" ? QUEUE_WORDS.steerTip : QUEUE_WORDS.sendNowTip}
@@ -278,7 +271,7 @@ function QueueRow({
           <DotsHorizontal />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem disabled={!lost && (!canEdit || local || item.state === "delivered" || !!item.peer)} onClick={() => onEdit(item.id)}>
+          <DropdownMenuItem disabled={!lost && (!canEdit || local || item.state === "delivered" || !!item.peer || !!item.note)} onClick={() => onEdit(item.id)}>
             <EditPencil />
             Edit
           </DropdownMenuItem>

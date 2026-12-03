@@ -176,11 +176,21 @@ export function questionWords(answered: boolean, waiting: boolean, count: number
   return waiting ? `${asking} · waiting` : `${parent !== undefined ? `Asked ${parent}${named}` : asked} · ${WITHDRAWN}`;
 }
 
+/** An option as its card shows it: a label the CLI marked "(Recommended)" drops the mark for the card's one badge. */
+export function optionLook(item: QuestionItem, index: number): { label: string; recommended: boolean } {
+  const label = item.options[index]?.label ?? "";
+  const bare = label.replace(/\s*\(recommended\)\s*$/i, "");
+  return { label: bare || label, recommended: item.recommended === index || (bare !== label && bare !== "") };
+}
+
 /** An answer as the row shows it: a recommended pick says so, each one of a multi-select too; a skipped one says that. */
 export function answerWords(item: QuestionItem | undefined, answer: string | null): string {
   if (!answer?.trim()) return "No answer provided";
-  const recommended = item?.recommended == null ? undefined : item.options[item.recommended]?.label;
-  const mark = (label: string) => (label === recommended ? `${label} (Recommended)` : label);
+  const mark = (label: string) => {
+    const at = item?.options.findIndex((option) => option.label === label) ?? -1;
+    const look = item && at >= 0 ? optionLook(item, at) : undefined;
+    return look?.recommended ? `${look.label} (Recommended)` : label;
+  };
   const labels = new Set(item?.options.map((option) => option.label));
   const picks = item?.multiSelect && !labels.has(answer) ? answer.split(", ") : [answer];
   return picks.every((pick) => labels.has(pick)) ? picks.map(mark).join(", ") : answer;
