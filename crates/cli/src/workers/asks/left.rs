@@ -122,6 +122,8 @@ fn unbuild(data: &Path, wid: &str, items: &Value) {
     std::thread::spawn(move || {
         match unbuilt(&data, &wid) {
             Ok(false) => {}
+            // A build can still append to the set-aside folder: the existing retry must finish it.
+            Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => {}
             done => {
                 if let Err(e) = done {
                     eprintln!("brigadierd: worker {wid}'s build output: {e}");
