@@ -33,7 +33,7 @@ const CHAT: &str = "chat";
 /// card's Background history [D200]; a note, by its id [D244]; the session repository's Actions [D264]; a web page, by
 /// its address [D2002]; a mockup, by its worker [D2066]; the Workers and Subagents tabs, on one
 /// worker or subagent or on their list [D80].
-const KINDS: [&str; 12] = [
+const KINDS: [&str; 13] = [
     "new",
     "terminal",
     "pr",
@@ -46,6 +46,7 @@ const KINDS: [&str; 12] = [
     "mockup",
     "workers",
     "subagents",
+    "device",
 ];
 const TERMINAL: &str = "terminal";
 const NEW: &str = "new";

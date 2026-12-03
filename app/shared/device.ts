@@ -1,5 +1,4 @@
 // The Device tab's and Settings › Simulators' states and words (simulator.md "The tab", "Setting up the SDKs").
-// Drawn on fake data until S.4 feeds them from Rust.
 
 export type Platform = "ios" | "android";
 export type Device = { id: string; name: string; os: string; platform: Platform };
@@ -40,7 +39,9 @@ export type SimInput =
   | { press: { phase: "down" | "move" | "up"; x: number; y: number } }
   | { key: { key: string; mods: ("shift" | "ctrl" | "alt" | "meta")[] } }
   | { button: "home" | "back" | "rotate" }
-  | { paused: false };
+  | { paused: false }
+  /** The decoder missed a key frame or lost its place: the next frame is one. */
+  | { keyframe: true };
 
 /** An Android install's step: its tool, the download in bytes, unpacking it, the phone. */
 export type SetupStep = "tool" | "download" | "unpack" | "phone";
@@ -63,6 +64,10 @@ export const DEVICE_WORDS = {
   back: "Back",
   logs: "Logs",
   noLogs: "No logs yet",
+  finding: "Finding devices…",
+  none: "No simulators or emulators",
+  noneLine: "Set them up in Settings › Simulators.",
+  agent: "An agent",
   off: "Not running",
   offLine: "Boot it to use it here. Agents can use it too.",
   boot: "Boot",

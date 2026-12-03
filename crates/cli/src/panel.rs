@@ -1,4 +1,5 @@
-//! The right panel's memory [D1014, D1033]: open or closed and its width for the whole app, in
+//! The right panel's memory [D1014, D1033]: open or closed, its width and its view (Files or
+//! Device, D1287) for the whole app, in
 //! `panel.json`. Every change is safe to send twice and answers the state with a `rev` that only
 //! grows, so the app tells Rust's newer word from an older one [D30, D71].
 
@@ -11,10 +12,13 @@ use std::io;
 use std::path::Path;
 
 #[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
 struct Panel {
     rev: u64,
     open: bool,
     width: Option<u32>,
+    /// `files` (also when empty) or `device`.
+    view: String,
 }
 
 fn lock(data: &Path) -> io::Result<File> {
@@ -33,10 +37,11 @@ fn write(data: &Path, panel: &mut Panel) -> io::Result<()> {
 }
 
 fn state(panel: &Panel) -> Value {
-    json!({"ok": true, "rev": panel.rev, "open": panel.open, "width": panel.width})
+    let view = if panel.view.is_empty() { "files" } else { &panel.view };
+    json!({"ok": true, "rev": panel.rev, "open": panel.open, "width": panel.width, "view": view})
 }
 
-/// `panel | open on|off | width <px>`.
+/// `panel | open on|off | width <px> | view files|device` (a view opens the panel too).
 pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let _lock = lock(data)?;
     let mut panel = read(data);
@@ -56,6 +61,15 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 .filter(|w| (1..10_000).contains(w))
                 .ok_or_else(|| io::Error::other(USAGE))?;
             panel.width = Some(width);
+            write(data, &mut panel)?;
+            Ok(state(&panel))
+        }
+        Some("view") => {
+            panel.view = match arg(args, 2)? {
+                v @ ("files" | "device") => v.into(),
+                _ => return Err(io::Error::other(USAGE)),
+            };
+            panel.open = true;
             write(data, &mut panel)?;
             Ok(state(&panel))
         }

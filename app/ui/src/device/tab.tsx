@@ -51,7 +51,7 @@ export function DeviceTab({
   const live = state.kind === "live" || state.kind === "paused";
   const notice = live ? null : <Notice state={state} action={on.action} />;
   return (
-    <div data-pane="device" className="flex min-h-0 flex-1 flex-col">
+    <div data-pane="device" className="@container flex min-h-0 flex-1 flex-col">
       <div data-slot="device-toolbar" className="flex h-panel-header shrink-0 items-center gap-1.5 border-b border-border px-2">
         <Select
           label={W.device}
@@ -60,6 +60,7 @@ export function DeviceTab({
           options={devices.map((each) => ({ value: each.id, label: each.name, hint: each.os }))}
           onChange={(id) => on.device?.(id)}
           align="start"
+          className="shrink!"
         />
         <Select
           label={W.app}
@@ -69,6 +70,7 @@ export function DeviceTab({
           onChange={(id) => on.app?.(id)}
           disabled={!live || apps.length === 0}
           align="start"
+          className="shrink!"
         />
         <div className="flex-1" />
         {device.platform === "android" && (
@@ -115,7 +117,8 @@ export function DeviceTab({
             {notice ? <div className="m-auto w-full px-5">{notice}</div> : screen}
           </div>
         </div>
-        <aside aria-label={W.logs} className="flex w-80 shrink-0 flex-col border-l border-divider">
+        {/* In the narrow right panel the screen takes the width; the logs show in the full tab. */}
+        <aside aria-label={W.logs} className="hidden w-80 shrink-0 flex-col border-l border-divider @3xl:flex">
           <div className="flex h-control-lg shrink-0 items-center px-3 text-label font-medium">{W.logs}</div>
           {logs.length === 0 ? (
             <EmptyState title={W.noLogs} className="px-3" />

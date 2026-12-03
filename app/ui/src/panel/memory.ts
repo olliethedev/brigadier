@@ -4,15 +4,16 @@ import { showToast } from "../components/toast";
 import { ask, useDaemon } from "../daemon";
 
 /*
- * What the right panel remembers [D1014, D1033]: open or closed and its width for the whole app. Rust keeps it (crates/cli/src/panel.rs); this shows each change at once and takes Rust's answer when it's
+ * What the right panel remembers [D1014, D1033]: open or closed, its width and its view (Files or Device, D1287) for the whole app. Rust keeps it (crates/cli/src/panel.rs); this shows each change at once and takes Rust's answer when it's
  * newer, as the tabs do [D30, D71]. A change the link took is sent again on reconnect: each is safe twice.
  */
 
-type Memory = { open: boolean; width: number | null };
+export type PanelView = "files" | "device";
+type Memory = { open: boolean; width: number | null; view: PanelView };
 type Change = { args: string[]; change: (now: Memory) => Memory; out?: boolean };
 
 let rev = -1;
-let rust: Memory = { open: false, width: null };
+let rust: Memory = { open: false, width: null, view: "files" };
 let memory = rust;
 let pending: Change[] = [];
 const listeners = new Set<() => void>();
@@ -25,7 +26,7 @@ function draw() {
 /** Rust's word, only when newer than the last. */
 function land(reply: Record<string, any>) {
   if (reply.rev > rev) {
-    rust = { open: reply.open, width: reply.width ?? null };
+    rust = { open: reply.open, width: reply.width ?? null, view: reply.view ?? "files" };
     rev = reply.rev;
   }
   draw();
@@ -79,4 +80,9 @@ export function setPanelOpen(open: boolean) {
 
 export function setPanelWidth(width: number) {
   act(["width", String(width)], (now) => ({ ...now, width }));
+}
+
+/** Shows the panel on this view. */
+export function setPanelView(view: PanelView) {
+  act(["view", view], (now) => ({ ...now, view, open: true }));
 }

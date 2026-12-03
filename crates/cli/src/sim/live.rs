@@ -178,7 +178,7 @@ pub fn leave(conn: u64) {
     gone.iter().for_each(|id| unwatch(id));
 }
 
-/// `{"op": "sim_input", "watch", "press" | "key" | "button" | "paused"}`, from this connection's view.
+/// `{"op": "sim_input", "watch", "press" | "key" | "button" | "paused" | "keyframe"}`, from this connection's view.
 pub fn input(conn: u64, req: &Value) -> Value {
     let (udid, target) = match lock(&WATCHES)
         .get_or_insert_default()
@@ -208,6 +208,10 @@ pub fn input(conn: u64, req: &Value) -> Value {
     } else if let Some(b) = req["button"].as_str() {
         call["op"] = "button".into();
         call["name"] = b.into();
+    } else if req["keyframe"] == true {
+        // A decoder that missed the stream's first key frame, or lost its place, asks for another.
+        call["op"] = "keyframe".into();
+        call["watch"] = req["watch"].clone();
     } else {
         return json!({"ok": false, "error": "no input"});
     }

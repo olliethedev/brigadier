@@ -3,21 +3,22 @@ import { useEffect, useState } from "react";
 import { cx } from "../components/cx";
 import { TooltipIconButton, type TooltipIconButtonProps } from "../components/icon-button";
 import { ResizeHandle } from "../components/resize-handle";
-import { Sidebar } from "../icons";
+import { DeviceView } from "../device/live";
+import { Phone, Sidebar } from "../icons";
 import { useDaemon } from "../daemon";
 import { FilesView, useFilesAhead } from "../files/views";
 import { useStart } from "../home/start";
 import { useGitWatch } from "../panel/git";
-import { setPanelOpen, setPanelWidth, usePanelFromRust, usePanelMemory } from "../panel/memory";
+import { type PanelView, setPanelOpen, setPanelView, setPanelWidth, usePanelFromRust, usePanelMemory } from "../panel/memory";
 import { useArchivedGitNotice } from "../panel/notice";
 import { useProjects } from "../projects/projects";
 import { keysOf, matches } from "../shortcuts";
 import { HOME, openFile, useTabs, useTabsProject } from "./tab-store";
 
 /*
- * The right panel [D410, D1014], as the old app's (WorkspacePane): a column at the window's end holding Files [D1284],
- * sliding open and closed as the sidebar does and pushing the chat aside. Its edge drags to resize it; dragged below
- * half its least width, it closes. ⌥⌘B and ⇧⌘E show or hide Files [D1284].
+ * The right panel [D410, D1014], as the old app's (WorkspacePane): a column at the window's end holding Files [D1284]
+ * or the session's Device (D1287), one at a time, sliding open and closed as the sidebar does and pushing the chat
+ * aside. Its edge drags to resize it; dragged below half its least width, it closes. ⌥⌘B and ⇧⌘E show or hide Files [D1284].
  */
 
 /** Sessions and project chats have it; a chat in no project doesn't, before or after its first message [D1014, D1039, D421]. */
@@ -41,19 +42,25 @@ export function PanelToggleButton({ open, ...props }: { open: boolean } & Omit<T
   );
 }
 
-/** The toolbar's rightmost button [D1014]: a click always shows or hides the panel, as the old app's. */
+/** A click on the view shown hides the panel; on the other, the panel shows that one. */
+const toggle = (memory: { open: boolean; view: PanelView }, view: PanelView) => (memory.open && memory.view === view ? setPanelOpen(false) : setPanelView(view));
+
+/** The toolbar's rightmost buttons [D1014]: Device, then Files, each pressed while the panel shows it. */
 export function RightPanelToggle({ owner, className }: { owner: string; className?: string | false }) {
   const memory = usePanelMemory();
   const has = useHasPanel(owner);
   if (!has) return null;
   return (
-    <span className={cx("app-no-drag flex", className)}>
-      <PanelToggleButton open={memory.open} onClick={() => setPanelOpen(!memory.open)} />
+    <span className={cx("app-no-drag flex gap-1", className)}>
+      <TooltipIconButton look="round" tooltip="Device" pressed={memory.open && memory.view === "device"} aria-controls="right-panel-content" onClick={() => toggle(memory, "device")}>
+        <Phone />
+      </TooltipIconButton>
+      <PanelToggleButton open={memory.open && memory.view === "files"} onClick={() => toggle(memory, "files")} />
     </span>
   );
 }
 
-/** Both Files shortcuts show or hide it [D1284]. */
+/** Both Files shortcuts show or hide Files [D1284]. */
 function panelKey(event: KeyboardEvent): boolean {
   return !event.repeat && (matches(event, "right-panel") || matches(event, "show-files"));
 }
@@ -87,16 +94,17 @@ export function RightPanelSlot({ owner }: { owner: string }) {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!panelKey(event) || event.defaultPrevented) return;
       event.preventDefault();
-      setPanelOpen(!memory.open);
+      toggle(memory, "files");
     };
     addEventListener("keydown", onKeyDown);
     return () => removeEventListener("keydown", onKeyDown);
-  }, [has, memory.open]);
+  }, [has, memory]);
 
   if (!has) return null;
+  const name = memory.view === "device" ? "Device" : "Files";
   return (
     <aside
-      aria-label="Files"
+      aria-label={name}
       data-slot="right-panel"
       data-state={open ? "expanded" : "collapsed"}
       data-width={memory.width ?? undefined}
@@ -110,12 +118,12 @@ export function RightPanelSlot({ owner }: { owner: string }) {
       >
         <div className="right-panel-width flex h-full min-h-0 flex-col">
           <div id="right-panel-content" className="flex min-h-0 flex-1 flex-col">
-            {shown && <Files key={owner} owner={owner} />}
+            {shown && (memory.view === "device" ? <DeviceView key={owner} owner={owner} /> : <Files key={owner} owner={owner} />)}
           </div>
         </div>
       </div>
       {open && (
-        <ResizeHandle label="Resize Files" resizing={resizing} setResizing={setResizing} onWidth={setPanelWidth} onClose={() => setPanelOpen(false)} />
+        <ResizeHandle label={`Resize ${name}`} resizing={resizing} setResizing={setResizing} onWidth={setPanelWidth} onClose={() => setPanelOpen(false)} />
       )}
     </aside>
   );
