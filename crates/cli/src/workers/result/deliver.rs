@@ -90,6 +90,10 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64) -> io::Result<()> 
             write_json(&path, &r)?;
             continue;
         }
+        // Steered and not yet taken in: its receipt, or a Stop's cancel, settles it [D75 T2].
+        if f.acking.contains_key(&r.id) {
+            continue;
+        }
         let Some(state) = settled(&f, &r.id, state) else {
             continue;
         };

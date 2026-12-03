@@ -3,7 +3,7 @@
 
 use super::take::said;
 use super::{Res, all, fresh, told};
-use crate::workers::write_json;
+use crate::workers::{read_json, write_json};
 use brigadier_core as core;
 use serde_json::Value;
 use std::io;
@@ -18,11 +18,12 @@ const LINES: usize = 30;
 /// `wait` takes them), nor while a question card is open: that answer comes first (proposed).
 pub(super) fn give(data: &Path, pid: &str) -> io::Result<()> {
     let dir = core::session_dir(data, pid);
-    let f = core::fold(&dir, true)?.fold;
-    let Some(turn) = f.turn.as_ref() else {
-        return Ok(());
+    let open = |f: &core::fold::Fold| {
+        (f.turn.as_ref()).is_some_and(|t| t.question.is_none() && t.asks.is_empty())
+            && !crate::workers::holding(data, pid)
     };
-    if turn.question.is_some() || !turn.asks.is_empty() || crate::workers::holding(data, pid) {
+    let f = core::fold(&dir, true)?.fold;
+    if !open(&f) {
         return Ok(());
     }
     // Codex: what lands within 150 ms goes at once [D48].
@@ -31,8 +32,17 @@ pub(super) fn give(data: &Path, pid: &str) -> io::Result<()> {
         std::thread::sleep(Duration::from_millis(150));
     }
     let spec = core::load(data, pid)?;
+    // Under the parent's queue lock, as its own `wait` and its next message take results.
+    let _lock = crate::queue::hold(&dir)?;
     let ready = |r: &Res| r.state == "written" && fresh(data, r);
-    for (path, mut r) in all(data, pid).into_iter().filter(|(_, r)| ready(r)) {
+    for (path, _) in all(data, pid).into_iter().filter(|(_, r)| ready(r)) {
+        let f = core::fold(&dir, true)?.fold;
+        let Some(mut r) = read_json::<Res>(&path).filter(|r| ready(r)) else {
+            continue;
+        };
+        if !open(&f) {
+            return Ok(());
+        }
         if !f.cids.contains_key(&r.id) {
             let origin = format!("result:{}", said(data, pid, &r));
             let mut notes = String::new();
