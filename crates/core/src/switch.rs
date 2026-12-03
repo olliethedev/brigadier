@@ -68,7 +68,6 @@ pub fn switch(
     match crate::send::level(spec, a, held) {
         Ok(level) => run.level = level.map(String::from),
         Err(e) => {
-            let e = if held { crate::send::cant_hold(a) } else { e };
             return json!({"ok": false, "error": e.clone(), "message": e});
         }
     }

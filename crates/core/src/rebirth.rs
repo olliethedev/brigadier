@@ -184,7 +184,9 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
 fn stricter(spec: &Spec, f: &Fold, t: &crate::fold::Turn) -> bool {
     let rank = |l: Option<&str>| ["ask", "auto", "full"].iter().position(|x| Some(*x) == l);
     let held = crate::projects::held(&crate::data_of(spec), spec);
-    let now = crate::adapters::get(&t.backend).and_then(|a| crate::level(spec, a, held).ok());
+    // A refused level still stops a running command; it cannot keep its previous Full access.
+    let now = crate::adapters::get(&t.backend)
+        .map(|a| crate::level(spec, a, held).unwrap_or(Some("ask")));
     let given = rank(f.given.as_ref().and_then(|g| g["level"].as_str()));
     !t.unchecked && rank(now.flatten()).zip(given).is_some_and(|(o, g)| o < g)
 }
@@ -195,7 +197,9 @@ fn stricter(spec: &Spec, f: &Fold, t: &crate::fold::Turn) -> bool {
 fn switching(spec: &Spec, f: &Fold, backend: &str) -> bool {
     let model = as_run(spec, f, backend, None).model;
     let held = || crate::projects::held(&crate::data_of(spec), spec);
-    let level = || crate::adapters::get(backend).and_then(|a| crate::level(spec, a, held()).ok());
+    let level = || {
+        crate::adapters::get(backend).map(|a| crate::level(spec, a, held()).unwrap_or(Some("ask")))
+    };
     f.picked.as_ref().is_some_and(|p| p.now)
         || (f.given.as_ref()).is_some_and(|g| {
             g["model"].as_str() != model.as_deref()

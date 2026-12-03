@@ -1,6 +1,8 @@
 //! Sending a message to a session's agent, and the one recovery for a turn that didn't finish.
 
 mod lead;
+mod level;
+pub use level::level;
 mod recover;
 pub(crate) mod setup;
 pub(crate) use recover::{RECONNECT, RESUME};
@@ -117,14 +119,10 @@ fn sent(
     }
     // Each turn runs with the level its spec says now, re-checked here [D129, D170], and the model
     // and effort it names: a turn start hands any change to a child already running.
-    // An untrusted or unanswered project holds every turn to Ask; an agent that can't enforce it
-    // is refused, never run unheld [D129, D166].
+    // An untrusted project holds turns to Ask or refuses Full; never run unheld [D129, D166].
     let held = crate::projects::held(&crate::data_of(spec), spec);
     let level = match level(spec, a, held) {
         Ok(level) => level,
-        Err(_) if held => {
-            return json!({"ok": false, "result": "refused", "error": cant_hold(a)});
-        }
         Err(e) => return json!({"ok": false, "result": "refused", "error": e}),
     };
     let spec = &Spec {
@@ -451,49 +449,13 @@ pub fn applied(dir: &std::path::Path, cid: &str, mut reply: Value) -> Value {
 
 /// How long an agent may take to confirm an input or new setup (proposed).
 pub(crate) const CONFIRM_WAIT: Duration = Duration::from_secs(10);
-/// The level a turn runs at: Ask while its project holds it [D166], else the spec's, or (proposed)
-/// the agent's most restrictive when it names none. One the agent doesn't have falls back to its
-/// most restrictive, if that is stricter [D222]; otherwise the turn is refused, never run weaker
-/// [D129, D170]. The session's row shows the same answer.
-pub fn level(
-    spec: &Spec,
-    a: &dyn adapters::Adapter,
-    held: bool,
-) -> Result<Option<&'static str>, String> {
-    let levels = a.can().levels;
-    match if held {
-        Some("ask")
-    } else {
-        spec.level.as_deref()
-    } {
-        None => Ok(levels.first().copied()),
-        Some(want) => {
-            let rank = |l: &str| ["ask", "auto", "full"].iter().position(|o| *o == l);
-            levels
-                .iter()
-                .find(|l| **l == want)
-                .or(levels.first().filter(|l| rank(l) < rank(want)))
-                .copied()
-                .map(Some)
-                .ok_or_else(|| format!("{} can't run at the {want:?} permission level", a.label()))
-        }
-    }
-}
-
-/// Why a turn in a held project can't run on an agent that can't enforce Ask [D166, D222].
-pub(crate) fn cant_hold(a: &dyn adapters::Adapter) -> String {
-    format!(
-        "This folder isn't trusted, so its sessions run under Ask, which {} can't do yet. Trust the folder in Project settings to run it.",
-        a.label()
-    )
-}
-
 /// A given setup without its marks: being held or a lead's level changes no model, effort or level
 /// by itself, so it never retunes.
 fn unheld(given: &Value) -> Value {
     let mut given = given.clone();
     if let Some(o) = given.as_object_mut() {
-        (o.remove("held"), o.remove("lead"));
+        o.remove("held");
+        o.remove("lead");
     }
     given
 }
