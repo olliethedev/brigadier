@@ -376,7 +376,7 @@ pub(super) fn failed(data: &Path, pid: &str, r: &Record) {
     }
 }
 
-/// Whether a result still has something to say: a worker's ask only while it waits.
+/// Whether a result still has something to say: a worker's ask only while it waits; its note always.
 pub(super) fn fresh(data: &Path, r: &Res) -> bool {
-    r.how != "asks" || super::asks::waits(data, &r.wid, &r.turn)
+    r.how != "asks" || r.turn.is_empty() || super::asks::waits(data, &r.wid, &r.turn)
 }

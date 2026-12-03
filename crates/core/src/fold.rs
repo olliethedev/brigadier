@@ -29,6 +29,9 @@ pub use status::{
 use std::collections::{BTreeMap, BTreeSet};
 pub use turns::{End, Turn};
 
+/// How a lead's answer starts when it passes on the user's own, which Brigadier checked [N6].
+pub const RELAYED: &str = "(The user's answer, relayed by your lead) ";
+
 #[derive(Default, Serialize, Deserialize, Clone)]
 pub struct Fold {
     /// The one open turn, by the fold's shape: never two [D75 T1, D73]. The CLI's events are its
@@ -154,6 +157,10 @@ pub struct Fold {
     /// The user's last send, else the first frame's time (ms): the list's order, which a turn never moves.
     #[serde(default)]
     pub sent: u64,
+    /// The user's own last words here, a message or a card's answer (ms): what a lead may pass on
+    /// as theirs comes after [N6].
+    #[serde(default)]
+    pub heard: u64,
     /// When a turn last ended, however it ended (ms): later than the seen time, it's unread [D173].
     #[serde(default)]
     pub finished: u64,

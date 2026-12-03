@@ -79,6 +79,16 @@ impl Fold {
     }
 
     pub(super) fn input(&mut self, item: &Value, ts: u64) {
+        // The user's message, or their own answer to a card, or theirs a lead passed on: another's
+        // answer names its `by`.
+        let control = &item["control"];
+        let relayed = control["by"] == "parent"
+            && (control["reply"].as_str()).is_some_and(|r| r.starts_with(super::RELAYED));
+        if control.is_null() && item["origin"] == "user"
+            || control["kind"] == "answer" && (control["by"].is_null() || relayed)
+        {
+            self.heard = ts;
+        }
         let str_of = |k: &str| item[k].as_str().unwrap_or("").to_string();
         let cid = str_of("cid");
         *self.cids.entry(cid.clone()).or_default() += 1;

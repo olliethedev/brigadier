@@ -139,7 +139,7 @@ fn answered_by(by: &str) -> &'static str {
         "overnight" => "answered by Overnight, not the user",
         "decided" => "decided by Overnight, not the user",
         "review" => "answered by the reviewer, not the user",
-        "parent" => "answered by your parent session, not the user",
+        "parent" => "from your lead",
         "brigadier" => "answered by Brigadier, not the user",
         _ => "the user's answer to your question",
     }

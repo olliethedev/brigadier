@@ -66,7 +66,7 @@ fn spec(cmd: &str) -> Option<crate::relay::Spec> {
         ),
         "send" => (
             "brigadier send <id> \"<message>\" [--wait] [--timeout S] [--json]
-brigadier send <worker> --allow | --deny \"<reason>\"
+brigadier send <worker> --allow | --deny \"<reason>\" | --user \"<the user's answer>\"
 
 Sends another session a message. It shows in both threads as from you, never as its user, and can't
 approve anything there. A busy session gets it after its turn, or in it where its user lets messages
@@ -74,10 +74,10 @@ steer. --wait waits for the end of the turn that takes it and prints that turn's
 up after S seconds (60 by default, at most 600). Without --wait, its answer comes only if it sends one.
 A back-and-forth between sessions stops after 8 hops, and a session after 20 messages a minute; only
 the user can let a stopped message through. Batch what you have to say into one message.
-Your worker's permission prompt or question waits on you alone: --allow or --deny answers the
-prompt, and a message answers the question.",
+Your worker's prompt or question waits on you alone: --allow or --deny answers the prompt, a message
+the question as yours, --user as the user's, once they gave it to you after your worker asked.",
             &["--timeout", "--deny"],
-            &["--wait", "--allow"],
+            &["--wait", "--allow", "--user"],
         ),
         "wait" => (
             "brigadier wait [<id>] [--timeout S] [--json]\n\nWaits until the session stops working or needs its user, then prints its state and last message; with no id, the first of your workers to. Gives up after S seconds (60 by default, at most 600) and says it is still working. On your own workers it looks once and returns, since their results and questions come to you by themselves. Keep S under your own shell tool's time limit.",
@@ -308,6 +308,7 @@ pub fn run(
                 call.has("--allow"),
                 call.value("--deny"),
                 text,
+                call.has("--user"),
             ))
         }
         "send" => {
@@ -318,16 +319,10 @@ pub fn run(
             let wait = call
                 .has("--wait")
                 .then(|| call.number("--timeout", WAIT, WAIT_MAX));
-            match wait.transpose() {
-                Ok(wait) => Ok(peers::send(
-                    data,
-                    me,
-                    &row,
-                    call.text.unwrap_or(""),
-                    wait,
-                    here,
-                )),
-                Err(e) => Err(e),
+            let text = workers::relay(data, me, id, call.text.unwrap_or(""), call.has("--user"));
+            match (wait.transpose(), text) {
+                (Ok(wait), Ok(text)) => Ok(peers::send(data, me, &row, &text, wait, here)),
+                (Err(e), _) | (_, Err(e)) => Err(e),
             }
         }
         _ => Ok(self::models(data, me)),

@@ -20,7 +20,6 @@ use brigadier_core::{self as core, adapters};
 use brigadier_frames::log;
 pub(crate) use first::begin;
 pub(crate) use held::{hand_all, written};
-pub(crate) use reply::{answer, question};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -189,12 +188,12 @@ pub fn send(
     let phase = if why.is_some() { "stopped" } else { "sent" };
     // To its own worker: the old lead's "Messaged ‹worker›" row, not a peer's [D3010, D3044].
     let worker = workers::link(data, to).is_some_and(|l| l.parent == me);
-    // A worker's message to its own parent is a question for it, never in its user's queue [D131].
+    // A worker's message to its own lead is a note for it, never in its user's queue [D131].
     let asks = workers::link(data, me).is_some_and(|l| l.parent == to);
     note(
         data,
         me,
-        json!({"phase": phase, "mid": out.mid, "to": to, "text": text, "wait": out.wait, "why": why, "worker": worker, "asks": asks}),
+        json!({"phase": phase, "mid": out.mid, "to": to, "text": text, "wait": out.wait, "why": why, "worker": worker, "lead": asks}),
     );
     crash_at("sent");
     open(data, me);
@@ -213,7 +212,7 @@ pub fn send(
         None => {}
     }
     if asks {
-        return reply::ask(data, me, &mut out, wait.unwrap_or(crate::agent::WAIT), here);
+        return reply::to_lead(data, me, &mut out);
     }
     let how = match held::hand(data, me, &mut out) {
         Ok(how) => how,
