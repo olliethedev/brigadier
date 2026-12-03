@@ -99,7 +99,9 @@ pub(super) fn act(
                 }
                 _ => (None, arg),
             };
-            call(json!({"op": "keys", "udid": u, "text": text}))?;
+            // Up to four key events of 8 ms each per character, a shifted one.
+            let most = Duration::from_millis(15_000 + 50 * text.chars().count() as u64);
+            helper::call(data, here, json!({"op": "keys", "udid": u, "text": text}), most)?;
             return typed(data, here, me, d, &before, aim, text, w);
         }
         "key" if arg == "home" => {

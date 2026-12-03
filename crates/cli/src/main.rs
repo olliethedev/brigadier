@@ -161,18 +161,18 @@ fn complain(text: impl Display) {
 
 /// `sim install`, `push` and `screenshot` name files from this shell's folder; the daemon has none.
 fn sim_paths(mut args: Vec<String>) -> Vec<String> {
-    let nth = match (
-        args.first().map(String::as_str),
-        args.get(1).map(String::as_str),
-    ) {
-        (Some("sim"), Some("install" | "screenshot")) => 0,
-        (Some("sim"), Some("push")) => 1,
-        _ => return args,
-    };
-    // --device is the one flag with a value these verbs take.
-    let words: Vec<usize> = (2..args.len())
+    if args.first().map(String::as_str) != Some("sim") {
+        return args;
+    }
+    // --device is the one flag with a value these verbs take, before the verb or after it.
+    let words: Vec<usize> = (1..args.len())
         .filter(|&i| !args[i].starts_with("--") && args[i - 1] != "--device")
         .collect();
+    let nth = match words.first().map(|&i| args[i].as_str()) {
+        Some("install" | "screenshot") => 1,
+        Some("push") => 2,
+        _ => return args,
+    };
     if let (Some(&at), Ok(here)) = (words.get(nth), std::env::current_dir()) {
         args[at] = here.join(&args[at]).to_string_lossy().into_owned();
     }
