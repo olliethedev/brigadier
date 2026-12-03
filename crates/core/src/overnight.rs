@@ -145,11 +145,11 @@ impl Overnight {
             "total": self.items.len(), "decided": self.decided.len(), "words": words.trim()})
     }
 
-    /// What each message of its user's or Brigadier's starts with, for its agent only.
+    /// What each message of its user's or Brigadier's, and each worker's result, starts with, for its agent only.
     pub fn lead(&self) -> Option<String> {
         Some(match self.state.as_str() {
             "asking" => "[Overnight is on: the user goes soon and this job is yours till they're back. Run `brigadier help overnight` and follow it: ask everything still open with your question tool, in one round, then run `brigadier overnight ready`. The night hasn't started: only the user starts it.]".into(),
-            "ready" => "[Overnight: your done list is in and the user has yet to press Start night. If they change the job, run `brigadier overnight ready` again with the whole list; `brigadier help overnight` is how. The night hasn't started: only the user starts it.]".into(),
+            "ready" => "[Overnight: your done list is in. The user hadn't pressed Start night when this was written and may have by now: don't write that it waits on them. If they change the job, run `brigadier overnight ready` again with the whole list; `brigadier help overnight` is how. The night hasn't started: only the user starts it.]".into(),
             "night" => {
                 let may = match self.may.is_empty() {
                     true => "nothing outside your worktree".into(),
@@ -198,11 +198,18 @@ pub fn any_night(data: &Path) -> bool {
         .any(|id| load(&crate::session_dir(data, id)).night())
 }
 
-/// Its line for a turn that starts now, its agent told by it.
-pub(crate) fn led(dir: &Path) -> Option<String> {
+/// Overnight's line for a message of this origin, which starts with it: the user's, Brigadier's
+/// and a worker's result.
+pub fn line(dir: &Path, origin: &str) -> Option<String> {
+    let leads = matches!(origin, "user" | "system") || origin.starts_with("result:");
+    leads.then(|| load(dir).lead()).flatten()
+}
+
+/// Its agent got its line, in a message that went through.
+pub fn told(dir: &Path) {
     let o = load(dir);
-    let lead = o.lead()?;
-    if !o.told
+    if o.lead().is_some()
+        && !o.told
         && let Err(e) = change(dir, |o| {
             o.told = true;
             Ok(())
@@ -210,10 +217,33 @@ pub(crate) fn led(dir: &Path) -> Option<String> {
     {
         eprintln!("overnight: {}: {e}", dir.display());
     }
-    Some(lead)
 }
 
 /// The session's own level, a night's Full access aside: what a fork or a session it starts takes.
 pub fn own_level(dir: &Path, level: &Option<String>) -> Option<String> {
     load(dir).before.map_or(level.clone(), |b| b.level)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_line_leads_a_users_brigadiers_and_a_results_message_only() {
+        let dir = std::env::temp_dir().join(format!("overnight-line-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(line(&dir, "user"), None, "off says nothing");
+        let on = |o: &mut Overnight| {
+            o.state = "asking".into();
+            Ok(())
+        };
+        change(&dir, on).unwrap();
+        for origin in ["user", "system", "result:w1"] {
+            assert!(line(&dir, origin).is_some(), "{origin}");
+        }
+        assert_eq!(line(&dir, "peer:s1"), None);
+        told(&dir);
+        assert!(load(&dir).told);
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }

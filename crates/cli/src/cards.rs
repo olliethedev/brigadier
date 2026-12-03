@@ -19,12 +19,12 @@ pub(crate) const WAIT: Duration = Duration::from_secs(20);
 /// What a call hears while its card is still up, `then` what a yes asks of it: one line, so a
 /// `tail` shows it whole.
 pub(crate) fn waiting(question: &str, then: &str) -> Value {
-    json!({"ok": true, "text": format!("Waiting for the user's yes: {question} Nothing was done. Don't repeat or stop this call; go on with other work or end your turn. Their answer comes to you as a message, even after your turn ends; {then}")})
+    json!({"ok": true, "text": format!("Waiting for the user's yes: {question} Nothing was done. Don't repeat or stop this call; go on with other work or end your turn. Their answer comes to you as a message, even after your turn ends, and may be in before your reply is: don't write that it waits on them; {then}")})
 }
 
 /// What a call hears at once when its card is still up from before it.
 pub(crate) fn still(question: &str) -> Value {
-    json!({"ok": true, "text": format!("Still waiting for the user's yes: {question} Nothing was done. Don't call again: their answer comes to you as a message.")})
+    json!({"ok": true, "text": format!("Still waiting for the user's yes: {question} Nothing was done. Don't call again: their answer comes to you as a message, and may be in before your reply is: don't write that it waits on them.")})
 }
 
 /// A daemon's first look at each session that needs the user or works: a card the daemon before it

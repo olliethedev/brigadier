@@ -131,7 +131,8 @@ fn measured(dir: &Path, f: &core::fold::Fold, turn: &str, ended: Option<&Value>)
             at.parse::<u64>()
                 .is_ok_and(|at| spans.iter().any(|s| (s.0..=s.1).contains(&at)))
         })
-        .map(|(_, verb)| verb)
+        // "<verb>", with "<driver calls> <ms>" after it in an older line; a "spent …" line is no call.
+        .map(|(_, rest)| rest.split(' ').next().unwrap_or(rest))
         .filter(|v| crate::computer::VERBS.contains(v))
         .collect();
     // Its time working: what it waited on an answer is left out.

@@ -10,14 +10,18 @@ use std::time::{Duration, Instant};
 
 /// Stops one process tree proven the session's; its agent hears first, through its CLI's own channel
 /// or its adapter's note: else it reads an unexplained kill and may wake to start it again [D117].
-/// One out of its agent's tree it doesn't follow.
+/// One out of its agent's tree it doesn't follow. `copy`: a test copy's data folder, all of it.
 pub(super) fn stop(
     data: &Path,
     spec: &core::Spec,
     f: &Fold,
     pid: i32,
     start: u64,
+    copy: Option<&Path>,
 ) -> io::Result<Value> {
+    if let Some(copy) = copy {
+        return stop_copy(data, spec, f, copy);
+    }
     // One already gone is stopped.
     if procs::same(pid, start).is_none() {
         return Ok(json!({"ok": true}));
@@ -34,6 +38,62 @@ pub(super) fn stop(
         None => "it's running, but isn't known to be this session's.".into(),
     };
     Err(io::Error::other(why))
+}
+
+/// A test copy's every process the session's, by its data folder whatever its age, its row's jobs
+/// and what runs under them, its app before its daemon and hosts so nothing is left to respawn one; again till
+/// none is left, then once more after a just-started one would show.
+fn stop_copy(data: &Path, spec: &core::Spec, f: &Fold, copy: &Path) -> io::Result<Value> {
+    let left = fold::live(f, fold::Owner::Alive, &spec.dir, &procs::all()).left;
+    let job = left.iter().find(|j| j.copy.as_deref() == Some(copy));
+    tell(data, &spec.id, job, None);
+    // A preview's copy: its launcher's group goes first, else what it starts later comes back.
+    let previews = core::background::tmp(&spec.dir).join("previews");
+    let of_preview =
+        copy.parent().and_then(|p| p.canonicalize().ok()) == previews.canonicalize().ok();
+    if let Some(name) = (copy.extension().is_some_and(|x| x == "data") && of_preview)
+        .then(|| copy.file_stem())
+        .flatten()
+    {
+        crate::preview::hold(&spec.dir, &[name.to_string_lossy().into(), "--stop".into()])?;
+    }
+    let settle = Duration::from_millis(fold::SETTLE_MS + 250);
+    let mut swept = Instant::now();
+    for _ in 0..6 {
+        let all = procs::all();
+        // Its row's jobs too: a launcher whose environment can't be read, as a system program's.
+        let left = fold::live(f, fold::Owner::Alive, &spec.dir, &all).left;
+        let row = left.iter().find(|j| j.copy.as_deref() == Some(copy));
+        let roots = row.map_or(&[][..], |j| &j.roots[..]);
+        // A preview's data folder is the session's own: what runs on it is the copy's, whoever
+        // started it. Elsewhere only what is proven the session's goes.
+        let mine = match of_preview {
+            true => all.clone(),
+            false => core::background::proven(&spec.dir, f, &all),
+        };
+        let ours = |p: &procs::Proc| roots.contains(&(p.pid, p.start_us)) || fold::in_copy(p, copy);
+        let found = (mine.iter()).filter(|p| !p.zombie && ours(p));
+        let mut tree: Vec<(i32, u64)> = vec![];
+        for p in found.flat_map(|p| [*p].into_iter().chain(procs::descendants(&all, p.pid))) {
+            if !tree.contains(&(p.pid, p.start_us)) {
+                tree.push((p.pid, p.start_us));
+            }
+        }
+        if tree.is_empty() && swept.elapsed() >= settle {
+            job.inspect(|j| fold::note_stop(&spec.dir, j.pid, j.start_us));
+            return Ok(json!({"ok": true}));
+        }
+        if tree.is_empty() {
+            std::thread::sleep(settle - swept.elapsed());
+            continue;
+        }
+        let (own, app): (Vec<_>, Vec<_>) =
+            tree.iter().partition(|r| fold::brigadier(r.0).is_some());
+        fold::end(&app, Duration::from_secs(3));
+        fold::end(&own, Duration::from_secs(3));
+        swept = Instant::now();
+    }
+    Err(io::Error::other("its processes kept starting again."))
 }
 
 /// Tells the live agent of those under it, through its CLI's own channel, and waits till it ends them;

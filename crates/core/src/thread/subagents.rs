@@ -65,6 +65,21 @@ impl Thread {
         let mut from = Thread::default();
         items.iter().for_each(|item| from.push(item));
         from.fold.workers.clear();
+        // A subagent still at work in the source never ends in the copy, which has none running:
+        // it and its steps are cancelled, and no block waits on it.
+        for at in 0..from.items.len() {
+            let row = &from.items[at];
+            if row["kind"] == "childAgent"
+                && matches!(row["progress"].as_str(), Some("pending" | "running"))
+            {
+                from.items[at]["progress"] = "cancelled".into();
+                settle(&mut from.items[at], "cancelled");
+            }
+        }
+        from.children.clear();
+        for at in from.held.values().map(|(o, _)| o.at).collect::<Vec<_>>() {
+            from.turns[at]["helpers"] = 0.into();
+        }
         from.settle_held(false);
         from
     }
@@ -325,10 +340,14 @@ pub(super) fn counts<'a>(rows: impl Iterator<Item = &'a Value>) -> Vec<Value> {
         .collect()
 }
 
-/// Its steps still running when the subagent itself ends end with it, so none spins on.
+/// Its steps still running, or waiting for an approval, when the subagent itself ends end with it,
+/// so none spins or waits on.
 pub(super) fn settle(row: &mut Value, progress: &str) {
-    for s in log(row).iter_mut().filter(|s| s["progress"] == "running") {
-        s["progress"] = progress.into();
+    let open = |s: &&mut Value| matches!(s["progress"].as_str(), Some("running" | "pending"));
+    for s in log(row).iter_mut().filter(open) {
+        // One still held never ran, however its subagent ended.
+        let held = s["progress"] == "pending";
+        s["progress"] = if held { "cancelled" } else { progress }.into();
     }
     count(row);
 }
@@ -404,4 +423,25 @@ pub(super) fn joined(cut: &str, next: &str) -> String {
         _ => " ",
     };
     format!("{cut}{gap}{next}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_held_step_never_reads_as_run_however_its_subagent_ended() {
+        for end in ["done", "failed", "cancelled"] {
+            let mut row = json!({"log": [
+                {"kind": "tool", "progress": "pending"},
+                {"kind": "tool", "progress": "running"},
+                {"kind": "tool", "progress": "done"},
+            ]});
+            settle(&mut row, end);
+            let got: Vec<_> = (row["log"].as_array().unwrap().iter())
+                .map(|s| s["progress"].as_str().unwrap())
+                .collect();
+            assert_eq!(got, ["cancelled", end, "done"]);
+        }
+    }
 }

@@ -4,8 +4,8 @@
 use super::apps::menu_path;
 use super::diff::{Seen, baseline, changes};
 use super::open::own;
-use super::window::{self, roles};
-use super::{BUSY, Fail, PAUSE_WAIT, Sess, Words, call, cap, ours, refuse, said, sent};
+use super::window::{self, ours, roles};
+use super::{BUSY, Fail, PAUSE_WAIT, Sess, Words, call, cap, refuse, said, sent};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::thread;
@@ -313,7 +313,12 @@ fn user_busy(s: &Sess) -> Value {
     ))
 }
 
-fn wait(data: &Path, s: &Sess, start: Instant, here: &dyn Fn() -> bool) -> Result<(), Value> {
+pub(super) fn wait(
+    data: &Path,
+    s: &Sess,
+    start: Instant,
+    here: &dyn Fn() -> bool,
+) -> Result<(), Value> {
     loop {
         if !here() {
             return Err(refuse("Stopped."));

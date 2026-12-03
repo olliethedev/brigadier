@@ -19,7 +19,7 @@ import { withAnswers } from "../session/decisions";
 import { finished, onHand, type Worker, WorkerChip, type WorkerStateKind, WorkersPanel } from "./chip";
 import { WORKERS_LABEL, WorkerList } from "./list";
 import { BatchRow, StillRunningRow, TeamStepRow } from "./sentence";
-import { type Act, StripRow, WorkersStrip } from "./strip";
+import { type Act, ComputerRow, computerStep, StripRow, WorkersStrip } from "./strip";
 import { RailItem } from "../components/composer/rail";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { ImageSquare } from "../icons";
@@ -188,13 +188,38 @@ function StillRows({ owner, workers }: { owner: string; workers: Worker[] }) {
   );
 }
 
-/** The strip over the composer: the session's workers still at work or waiting [D3010]; a mockup's is its own strip. */
+/**
+ * The strip over the composer: while the session uses the computer its row [4.23], then its workers still at work or
+ * waiting [D3010], a worker at the computer saying its step there, then its subagents while they run; a mockup's is
+ * its own strip.
+ */
 export function SessionWorkersStrip({ id }: { id: string }) {
   const mockups = useMockups();
-  const workers = useWorkers(id).filter((worker) => !mockups.has(worker.id));
+  const rows = useDaemon().rows ?? [];
+  const use = (of: string) => rows.find((row) => row.id === of)?.computerUse;
+  const workers = useWorkers(id)
+    .filter((worker) => !mockups.has(worker.id))
+    .map((worker) => {
+      const at = use(worker.id);
+      return at ? { ...worker, now: at.state === "queued" ? computerStep(at) : `${at.app}: ${computerStep(at)}` } : worker;
+    });
+  const mine = use(id);
+  // Its Stop is named by the session it stops, a worker's by its own title.
+  const chat = rows.find((each) => each.id === id);
+  const agents = useAgents(id);
+  const subagents = useMemo(
+    () => agents.filter((agent) => agent.progress === "pending" || agent.progress === "running").map(asSubagent).toSorted((a, b) => a.startedAt - b.startedAt),
+    [agents],
+  );
   return (
     <Opens owner={id}>
-      <WorkersStrip workers={workers} act={act(id)} />
+      <WorkersStrip
+        workers={workers}
+        act={act(id)}
+        subagents={subagents}
+        openSubagent={(agent) => openTab(id, "subagents", agent)}
+        computer={mine && <ComputerRow id={id} chat={chat?.title || "Untitled"} use={mine} />}
+      />
     </Opens>
   );
 }
@@ -351,13 +376,14 @@ export function TeamCard({ owner, title, workers, tab }: { owner: string; title:
   return (
     <Opens owner={owner} tab={tab}>
       <CardSection title={title} fold={tab ?? "workers"}>
-        <TeamLine workers={workers} />
+        <TeamLine workers={workers} outline={tab === "subagents"} />
       </CardSection>
     </Opens>
   );
 }
 
-function TeamLine({ workers }: { workers: readonly Worker[] }) {
+/** `outline`: subagents' glyphs, outlined as everywhere a subagent shows. */
+function TeamLine({ workers, outline }: { workers: readonly Worker[]; outline: boolean }) {
   const { open } = useContext(WorkersPanel);
   const active = workers.filter(onHand);
   const done = workers.length - active.length;
@@ -365,7 +391,7 @@ function TeamLine({ workers }: { workers: readonly Worker[] }) {
   return (
     <Line
       onClick={() => open(null)}
-      icon={<span className="flex items-center gap-1">{glyphs.map((worker) => <WorkerGlyph key={worker.id} id={worker.id} className="size-4" />)}</span>}
+      icon={<span className="flex items-center gap-1">{glyphs.map((worker) => <WorkerGlyph key={worker.id} id={worker.id} outline={outline} className="size-4" />)}</span>}
       end={active.length > 0 && done > 0 && `${done} done`}
       className={active.length === 0 ? "text-muted-foreground" : undefined}
     >

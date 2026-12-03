@@ -127,7 +127,7 @@ pub(super) fn offer(
         }
     }
     WAITERS.lock().unwrap().remove(&wait_key(me, &id));
-    json!({"ok": true, "text": "No pick yet: the card stays up and the pick comes as a message. End your turn; don't build the change or ask about it until then."})
+    json!({"ok": true, "text": "No pick yet: the card stays up and the pick comes as a message. End your turn; don't build the change or ask about it until then, and don't tell the user to pick: they may do it before you finish."})
 }
 
 /// The user's pick on offer `request` of session `id`: Yes starts the mockup worker, Skip says
@@ -166,7 +166,7 @@ pub(crate) fn answered(data: &Path, id: &str, request: &str, choice: &str) -> io
             // The lead starts it from the words, with the count they name: the offer was only theirs.
             let _ = fs::remove_file(record::path(&dir, &m.id));
             format!(
-                "The user answered \"Want a mockup first?\" with their own words: \"{words}\". If they want no mockup, build the change now. Otherwise start the mockup from them now: `brigadier mockup \"<the change, with what else they asked for>\" --title \"{}\" --count <the number of variants they name, at most 6, else 3>`.",
+                "The user answered \"Want a mockup first?\" with their own words: \"{words}\". If they want no mockup, answer in plain words anything they ask and build the change now, with no second offer. Else if they ask something or didn't follow the offer, answer that first, in plain words, and offer it again. Otherwise start the mockup from them now: `brigadier mockup \"<the change, with what else they asked for>\" --title \"{}\" --count <the number of variants they name, at most 6, else 3>`.",
                 m.title
             )
         }

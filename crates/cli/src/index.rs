@@ -178,6 +178,7 @@ impl Index {
         let catching = fresh && self.behind;
         self.behind = false;
         let mut changed = vec![];
+        let poked = crate::computer::poked(); // its place at the computer changed [D907]
         for id in ids.iter().filter(|id| core::check_id(id).is_ok()) {
             let dir = core::session_dir(&self.data, id);
             let meta = fs::metadata(dir.join("log")).ok();
@@ -198,7 +199,7 @@ impl Index {
                 started.get_or_insert_with(Instant::now);
             }
             let e = self.entries.entry(id.clone()).or_default();
-            if !full && e.rest == Some(key) {
+            if !full && e.rest == Some(key) && !poked.contains(id) {
                 continue;
             }
             self.looked.insert(id.clone());
@@ -329,6 +330,7 @@ impl Index {
             row["computer"] = json!(
                 row["running"] == true && state != "waiting_answer" && crate::computer::holds(id)
             );
+            row["computerUse"] = crate::computer::shown(id); // running or queued, its app, window and step [D907]
             row["holding"] = holds.into(); // answered, its block open on its subagents or workers: a message waits or steers [D521]
             row["dealt"] = f.fold.dealt.into(); // when it last dealt with a worker's result: a held message goes after [D48]
             row["unchecked"] = json!(f.fold.unchecked()); // its check gave no verdict: it asks, then back [D455]

@@ -7,7 +7,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+mod copy;
+mod history;
 pub(super) mod own;
+pub use copy::in_copy;
+use copy::{copy_of, data_env};
+use history::note_jobs;
+pub use history::{HISTORY, history, note_stop};
 use own::{mcp_lines, runs, server};
 
 #[derive(Default, Serialize, Deserialize, Clone)]
@@ -55,6 +61,13 @@ pub struct Job {
     /// The id its CLI gave it, under the live agent.
     #[serde(skip)]
     pub task: Option<String>,
+    /// A Brigadier test copy's data folder: its app, daemon and hosts are one job, whatever started
+    /// each, its Stop's [D145].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy: Option<std::path::PathBuf>,
+    /// A copy's topmost processes, this one first.
+    #[serde(skip)]
+    pub roots: Vec<(i32, u64)>,
 }
 
 /// What the live child's CLI runs in the background, by id, as it last listed it: each one's end
@@ -108,7 +121,7 @@ impl Pending {
 /// A tool's process can start just before its step reaches the log, or after its turn's end does.
 const SLACK_MS: u64 = 1000;
 /// The CLI's own hooks run as its children around a tool and at a turn's end, and end within this.
-const SETTLE_MS: u64 = 2000;
+pub const SETTLE_MS: u64 = 2000;
 const SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "fish"];
 
 /// Each topmost process proven the session's and born in one of its ended turns' tool windows, still
@@ -211,14 +224,14 @@ fn left_running(
     };
     let found: Vec<&procs::Proc> = mine.iter().filter(|p| born(p)).collect();
     let pids: BTreeSet<i32> = found.iter().map(|p| p.pid).collect();
-    let mut tops: Vec<&procs::Proc> = (found.into_iter())
+    let mut tops: Vec<&procs::Proc> = (found.iter().copied())
         .filter(|p| !pids.contains(&p.ppid))
         .collect();
     // One row a task, two started at once each their own: its own process, born before a hook that
     // ran beside it.
     tops.sort_by_key(|p| p.start_us);
     let mut taken = BTreeSet::new();
-    let mut left = vec![];
+    let mut left: Vec<Job> = vec![];
     for p in tops {
         let under = below.contains(&p.pid);
         let near: Vec<_> = said_by(fold, wall(p)).filter(|_| under).collect();
@@ -229,6 +242,11 @@ fn left_running(
         }
         let task = task.map(|(_, t)| t.clone());
         taken.extend(task.clone());
+        // Its tree's Brigadier daemon or host of a data folder not this one's makes it a test copy's.
+        let tree = std::iter::once(*p).chain(procs::descendants(mine, p.pid));
+        let keys: BTreeSet<_> = tree.filter_map(|q| copy_of(&q)).collect();
+        // Two copies' under one launcher are neither's: one's Stop would end the other.
+        let copy = (keys.len() == 1).then(|| keys.into_iter().next()).flatten();
         left.push(Job {
             pid: p.pid,
             start_us: p.start_us,
@@ -236,9 +254,39 @@ fn left_running(
                 .unwrap_or_else(|| label(all, p.pid)),
             under,
             task,
+            copy,
+            roots: vec![],
         });
     }
-    left
+    // One job a copy, named by its earliest; its app joins by its data folder, its daemon gone too.
+    let keys: BTreeSet<_> = left.iter().filter_map(|j| j.copy.clone()).collect();
+    let mut folded: Vec<Job> = vec![];
+    for mut j in left {
+        if j.copy.is_none() && !keys.is_empty() {
+            j.copy = data_env(j.pid).filter(|d| keys.contains(d));
+        }
+        let Some(d) = j.copy.clone() else {
+            folded.push(j);
+            continue;
+        };
+        match folded.iter_mut().find(|o| o.copy.as_ref() == Some(&d)) {
+            Some(o) => o.roots.push((j.pid, j.start_us)),
+            None => {
+                j.roots = vec![(j.pid, j.start_us)];
+                folded.push(j);
+            }
+        }
+    }
+    folded
+}
+
+/// A Brigadier daemon or host, by its program's name.
+pub fn brigadier(pid: i32) -> Option<&'static str> {
+    let exe = procs::exe(pid)?;
+    let name = exe.file_stem().and_then(|n| n.to_str());
+    ["brigadierd", "brigadier-host"]
+        .into_iter()
+        .find(|n| name == Some(n))
 }
 
 /// Windows: one whose parent Cygwin's exec left gone walks up through the group leader it was put
@@ -363,12 +411,6 @@ pub fn live(fold: &Fold, owner: Owner, dir: &Path, all: &[procs::Proc]) -> Live 
     }
 }
 
-/// The session's background history (`background`, JSON lines) [D200]: each job's start as it's
-/// first seen (when it began by the wall clock in `started` [D193]), its end once it's gone, and
-/// the user's Stop. A start seen again (another reader, a restart) or a second end changes nothing
-/// when read.
-pub const HISTORY: &str = "background";
-
 /// A session row's Background [D105, D200]: what's left running, each with the TCP ports its tree
 /// listens on and the open apps in it, by which the card lists it [D145], and whether anything has
 /// run (its card keeps the history's button), noting the jobs that started or ended since the last look.
@@ -393,107 +435,12 @@ pub fn background_row(row: &mut serde_json::Value, dir: &Path, live: &Live) {
             })
             .collect();
         let mut job = serde_json::json!(j);
-        job["ports"] = serde_json::json!(ports(&all));
+        // A test copy's ports are its own sessions' proxies, and its app has its own row.
+        let copy = j.copy.is_some();
+        job["ports"] = serde_json::json!(if copy { BTreeSet::new() } else { ports(&all) });
         job["started"] = (procs::wall_us(j.start_us) / 1000).into();
-        job["apps"] = apps.into();
+        job["apps"] = if copy { vec![] } else { apps }.into();
         job
     };
     row["background"] = live.left.iter().map(job).collect();
-}
-
-/// What each session's jobs were at the last look, by its folder.
-static NOTED: std::sync::Mutex<std::collections::BTreeMap<std::path::PathBuf, Vec<Job>>> =
-    std::sync::Mutex::new(std::collections::BTreeMap::new());
-
-/// Keeps what changed since the last look at a session's jobs: those new started, those gone ended.
-/// Says whether anything has run in its background, so its card keeps the history's button.
-fn note_jobs(dir: &Path, now: &[Job]) -> bool {
-    let mut noted = NOTED.lock().unwrap_or_else(|e| e.into_inner());
-    let was = noted.entry(dir.to_path_buf()).or_default();
-    if was.as_slice() != now {
-        let at = log::now_ms();
-        let lines: Vec<String> = (now.iter().filter(|j| !was.contains(j)))
-            .map(|j| {
-                let started = procs::wall_us(j.start_us) / 1000;
-                serde_json::json!({"pid": j.pid, "start_us": j.start_us, "label": j.label, "started": started})
-            })
-            .chain(
-                (was.iter().filter(|j| {
-                    now.iter()
-                        .all(|n| (n.pid, n.start_us) != (j.pid, j.start_us))
-                }))
-                .map(|j| serde_json::json!({"pid": j.pid, "start_us": j.start_us, "end": at})),
-            )
-            .map(|line| format!("{line}\n"))
-            .collect();
-        note(dir, &lines.concat());
-        *was = now.to_vec();
-    }
-    !now.is_empty() || dir.join(HISTORY).exists()
-}
-
-/// The user stopped this job from the card.
-pub fn note_stop(dir: &Path, pid: i32, start_us: u64) {
-    let line = serde_json::json!({"pid": pid, "start_us": start_us, "stopped": "user"});
-    note(dir, &format!("{line}\n"));
-}
-
-fn note(dir: &Path, lines: &str) {
-    use std::io::Write;
-    if lines.is_empty() {
-        return;
-    }
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(dir.join(HISTORY));
-    if let Err(e) = file.and_then(|mut f| f.write_all(lines.as_bytes())) {
-        eprintln!("brigadier: keeping background history: {e}");
-    }
-}
-
-/// Everything that ran in the background, newest first, each `{label, startedAt, endedAt,
-/// status}`: running (in `left`), stopped (by the user), ended, or unknown (gone unseen).
-pub fn history(dir: &Path, left: &[Job]) -> Vec<serde_json::Value> {
-    let text = std::fs::read_to_string(dir.join(HISTORY)).unwrap_or_default();
-    let mut runs: Vec<serde_json::Value> = Vec::new();
-    for line in text.lines() {
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
-            continue;
-        };
-        let at = runs
-            .iter()
-            .position(|r| r["pid"] == v["pid"] && r["start_us"] == v["start_us"]);
-        match (at, v.get("label")) {
-            (None, Some(_)) => runs.push(v),
-            // Its CLI's words for it can come after the process: the latest names it.
-            (Some(i), Some(label)) => runs[i]["label"] = label.clone(),
-            (Some(i), _) if v["stopped"] == "user" => runs[i]["stopped"] = true.into(),
-            (Some(i), _) if runs[i]["end"].is_null() && !v["end"].is_null() => {
-                runs[i]["end"] = v["end"].clone()
-            }
-            _ => {}
-        }
-    }
-    let running = |r: &serde_json::Value| {
-        left.iter()
-            .any(|j| r["pid"] == j.pid && r["start_us"] == j.start_us)
-    };
-    let mut out: Vec<serde_json::Value> = (runs.iter())
-        .map(|r| {
-            let status = match () {
-                _ if running(r) => "running",
-                _ if r["stopped"] == true => "stopped",
-                _ if !r["end"].is_null() => "ended",
-                _ => "unknown",
-            };
-            let ended = (status != "running").then(|| r["end"].clone());
-            // Lines from before `started` had a start by the wall clock on every system.
-            let started = (r["started"].as_u64()).or(r["start_us"].as_u64().map(|us| us / 1000));
-            serde_json::json!({"label": r["label"], "startedAt": started,
-                "endedAt": ended, "status": status})
-        })
-        .collect();
-    out.reverse();
-    out
 }

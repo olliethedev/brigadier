@@ -34,7 +34,9 @@ export type Row = {
   updated: number;
   items: number;
   error: string | null;
-  /** It uses the computer now, holding its lock: the menu bar item says so [D907, D957]. */ computer?: boolean;
+  /** It uses the computer now, its call holding it [D907, D957]. */ computer?: boolean;
+  /** Its call at the computer or in line for it, with the app, window and step in words: the menu bar item and Live work say so [D907]. */
+  computerUse?: { state: "running" | "queued" | "paused" | "idle"; app: string; window: string; step: string; path: string; since: number; ahead?: number } | null;
   /** An agent is working in it now: what keeps the computer awake "while agents work". */
   works?: boolean;
   /** What its ended turns left running (a dev server, a watcher), each with the TCP ports it listens on and the open app in it, by which the card's Background lists it [D105, D145]. */
@@ -127,10 +129,13 @@ export const planEnded = (done: number, ended: number) => [done && `${done} done
 type Tree = { pid: number; start_us: number; started?: number; label: string; ports: number[] };
 /** When a tree began (ms): a daemon from before `started` sent only its start, then by the wall clock. */
 export const startedAt = (tree: Tree) => tree.started ?? tree.start_us / 1000;
-/** One process tree a turn left running, and the open apps in it; `command`, a `!` command the user sent to the background, by its id. */
-export type Job = Tree & { apps: Tree[]; command?: string };
-/** A job's name: its one app's, else its command's. */
-export const jobName = (job: Job) => (job.apps.length === 1 ? job.apps[0]!.label : job.label);
+/**
+ * One process tree a turn left running, and the open apps in it; `command`, a `!` command the user sent to the background, by its id;
+ * `copy`, a Brigadier test copy's data folder: its app, daemon and hosts are this one job.
+ */
+export type Job = Tree & { apps: Tree[]; command?: string; copy?: string };
+/** A job's name: a test copy's, its one app's, else its command's. */
+export const jobName = (job: Job) => (job.copy ? "Brigadier test copy" : job.apps.length === 1 ? job.apps[0]!.label : job.label);
 export const jobPorts = (job: Job) => job.ports.map((port) => `:${port}`);
 
 /**

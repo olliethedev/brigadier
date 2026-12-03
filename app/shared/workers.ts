@@ -1,6 +1,7 @@
 // The words a session's workers and subagents read in, for both apps [D58].
 import type { Item, Progress } from "./thread";
 import type { WorkerStateKind } from "./rows";
+import { actionWords, toolObject, VERBS } from "./words";
 
 /** A worker as a sentence names it: its name, and its state's kind and word ("Needs you"). */
 type Named = { name: string; kind: WorkerStateKind; word: string };
@@ -79,8 +80,33 @@ const SUBAGENT_STATES: Record<Progress, [WorkerStateKind, string]> = {
   cancelled: ["stopped", "Stopped"],
 };
 
+/** The step a subagent is at, of those run side by side: one held for the user first (its header counts it as waiting), else the last still going, else its last. */
+function liveStep(log: readonly Item[] | undefined) {
+  const tools = log?.filter((item) => item.kind === "tool");
+  const last = (progress: Progress) => tools?.findLast((tool) => tool.progress === progress);
+  return last("pending") ?? last("running") ?? tools?.at(-1);
+}
+
+/** A subagent's live step: its log's last step, as the thread's row for it reads ("Reading blocks.ts", "Ran: build it"). */
+function lastStep(log: readonly Item[] | undefined): string | undefined {
+  const step = liveStep(log);
+  if (!step) return undefined;
+  const kind = step.step ?? "other";
+  const object = toolObject(kind, step.name, step.input, step.server);
+  const command = kind === "run" || Boolean(step.command);
+  const said = command && step.description ? step.description : null;
+  const colon = said ? ":" : "";
+  const [doing, done, waiting] = VERBS[kind];
+  // Held for an approval, as the thread's row says it.
+  if (step.progress === "pending") return `Waiting to ${waiting}${colon} ${said ?? object}`;
+  if (step.progress === "running" && step.server) return `${object}: ${actionWords(step.name)}`;
+  return `${step.progress === "running" ? doing : done}${colon} ${said ?? (step.progress === "failed" && !command ? `${object} — failed` : object)}`;
+}
+
 /** A subagent's row as a worker: its row's id (its glyph never changes as its own id comes in), its task as its name [D78, D115]. */
 export function subagentOf(item: Extract<Item, { kind: "childAgent" }>) {
-  const [kind, word] = SUBAGENT_STATES[item.progress];
-  return { id: item.id, name: item.title || "A subagent", kind, word, startedAt: item.startedAt ?? 0, lastAt: item.endedAt ?? undefined };
+  // One at work whose step is held for an approval waits, as its row's step says.
+  const held = item.progress === "running" && liveStep(item.log)?.progress === "pending";
+  const [kind, word] = SUBAGENT_STATES[held ? "pending" : item.progress];
+  return { id: item.id, name: item.title || "A subagent", kind, word, startedAt: item.startedAt ?? 0, lastAt: item.endedAt ?? undefined, now: lastStep(item.log) };
 }

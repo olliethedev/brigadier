@@ -1,7 +1,6 @@
 //! One window as the agent reads it: its rows with password fields hidden, what changed since the
 //! last read (Cua's own `since`), and a picture of it.
 
-use super::SECURE;
 #[cfg(not(windows))]
 use super::apps::{menu_bar, menus};
 use super::diff::{controls, live};
@@ -93,16 +92,15 @@ fn built_on_chromium(exe: &Path) -> bool {
 
 /// Keeps what a read says of its rows: password fields and frames, by number.
 pub(super) fn learn(s: &mut Sess, found: &Value) {
+    // Accessibility's numbers now: the page's, if any, are void.
+    super::lane::off(s);
     #[cfg(windows)]
     let browser = roles::chromium(s.pid);
     for e in found["elements"].as_array().into_iter().flatten() {
         let Some(n) = e["element_index"].as_u64() else {
             continue;
         };
-        #[cfg(not(windows))]
-        let secure = e["subrole"] == SECURE;
-        #[cfg(windows)]
-        let secure = roles::secure(e);
+        let secure = super::secure(e);
         match secure {
             true => drop(s.secure.insert(n)),
             false => drop(s.secure.remove(&n)),
@@ -223,15 +221,29 @@ pub(super) fn read(
     w: &Words,
     here: &dyn Fn() -> bool,
 ) -> Result<String, Value> {
+    (s.query, s.full) = (
+        w.values.get("--query").map(|q| q.to_string()),
+        w.flags.contains("--full"),
+    );
     let all = live(data, s, here)?;
     if all.is_empty() {
         #[cfg(windows)]
-        if roles::minimized(s.window) {
-            return Err(refuse(roles::MINIMIZED));
+        if roles::minimized(s.window)
+            && w.values
+                .get("--window")
+                .is_none_or(|n| n.parse() == Ok(s.window))
+        {
+            return super::page::minimized(data, me, s, here)
+                .ok_or_else(|| refuse(roles::MINIMIZED));
         }
         (s.window, s.snapshot, s.secure, s.frames) = Default::default();
         #[cfg(windows)]
         return Ok(format!("{} has no window open.", s.app));
+        #[cfg(not(windows))]
+        if let Some(got) = super::page::hidden(data, me, s, w.values.get("--window").copied(), here)
+        {
+            return got.map_err(|e| refuse(&e));
+        }
         #[cfg(not(windows))]
         // A query searches a window's content; the menu bar only when asked, as with a window.
         return match (w.values.get("--query"), w.flags.contains("--menus")) {
@@ -250,6 +262,12 @@ pub(super) fn read(
         Some(n) => match all.iter().position(|w| n.parse() == Ok(id(w))) {
             Some(i) => Some(i + 1),
             None => {
+                #[cfg(not(windows))]
+                if let Some(page) = (n.parse().ok())
+                    .and_then(|n| super::page::offscreen(data, me, s, Some(n), here))
+                {
+                    return Ok(page);
+                }
                 #[cfg(not(windows))]
                 let list: Vec<String> = (all.iter())
                     .map(|w| format!("{} \"{}\"", id(w), w["title"].as_str().unwrap_or("")))
@@ -273,10 +291,6 @@ pub(super) fn read(
             }
         },
     };
-    (s.query, s.full) = (
-        w.values.get("--query").map(|q| q.to_string()),
-        w.flags.contains("--full"),
-    );
     // Unasked, the window last read or acted on, else the first accessibility knows: list_windows keeps closed ones a while (Cua
     // #4038), and those read as nothing.
     // The window the session is in comes first.
@@ -294,8 +308,10 @@ pub(super) fn read(
         #[cfg(windows)]
         {
             if all[i]["minimized"] == true || roles::minimized(s.window) {
-                return Err(refuse(roles::MINIMIZED));
+                return super::page::minimized(data, me, s, here)
+                    .ok_or_else(|| refuse(roles::MINIMIZED));
             }
+            s.window = roles::popup(s.window).unwrap_or(s.window);
             if roles::msaa(s.window) {
                 (
                     s.snapshot, s.secure, s.frames, s.controls, s.values, s.items, s.address, s.web,
@@ -374,7 +390,13 @@ pub(super) fn read(
         .filter(|t| !t.is_empty())
         .or(named)
         .unwrap_or("untitled");
+    s.title = title.to_string();
     let total = found["total_element_count"].as_u64().unwrap_or(0);
+    // A native sheet or dialog comes first whatever the query, as a page's own dialog does.
+    #[cfg(not(windows))]
+    let sheet = super::page::sheet(&found);
+    #[cfg(not(windows))]
+    let tree = sheet.as_ref().map_or(tree, |s| s.1.as_str());
     // The window's content only: the menu bar's items drowned a page's rows [D2032].
     let menus_too = w.flags.contains("--menus");
     #[cfg(not(windows))]
@@ -402,6 +424,10 @@ pub(super) fn read(
             false => format!("\nThe menu bar:\n{}", items.join("\n")),
         });
     }
+    #[cfg(not(windows))]
+    if let Some((cover, _)) = &sheet {
+        shown = format!("{cover}\n{shown}");
+    }
     #[cfg(windows)]
     let shown = {
         let tree = roles::tree(&found, s.query.is_none() || menus_too);
@@ -424,16 +450,18 @@ pub(super) fn read(
     };
     #[cfg(windows)]
     let mut text = format!(
-        "{} · {} · --window {} ({nth} of {}) · {total} elements\n{shown}",
+        "{} (pid {}) · {} · --window {} ({nth} of {}) · {total} elements\n{shown}",
         roles::quoted(&app),
+        s.pid,
         roles::quoted(title),
         s.window,
         all.len(),
     );
     #[cfg(not(windows))]
     let mut text = format!(
-        "{} · \"{title}\" · --window {} ({nth} of {}) · {total} elements\n{}",
+        "{} (pid {}) · \"{title}\" · --window {} ({nth} of {}) · {total} elements\n{}",
         s.app,
+        s.pid,
         s.window,
         all.len(),
         tidy(&mask(&shown, &s.secure))
@@ -448,6 +476,16 @@ pub(super) fn read(
         text.push_str(&format!("\n(No page in this read. {})", no_page(&s.app)));
     } else if thin(&found) && !dialog(&found) {
         text.push_str(&format!("\n{}'s window shows little to accessibility yet: read again in a few seconds, or `brigadier computer screenshot` to look at it.", s.app));
+    }
+    // The page through the page lane where it reaches, in place of accessibility's rows; a native
+    // sheet or dialog over it keeps them, as the page's read leaves it out.
+    if chromium(data, s.pid, here) && !menus_too && !dialog(&found) {
+        match super::lane::read(data, me, s, here) {
+            Ok(page) => text = format!("{}\n{page}", text.lines().next().unwrap_or_default()),
+            Err(why) => text.push_str(&format!(
+                "\n(Page lane: {why} Until it reaches the page, typing with --submit, keys and drags are refused here.)"
+            )),
+        }
     }
     Ok(text)
 }

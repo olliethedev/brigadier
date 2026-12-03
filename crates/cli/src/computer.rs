@@ -10,6 +10,7 @@
 //! (fetch_windows.rs, start_windows.rs), and there are no grants: it's ready once the driver can
 //! reach UI Automation.
 
+mod cursor;
 mod fetch;
 #[cfg(windows)]
 mod fetch_windows;
@@ -19,13 +20,14 @@ mod start_windows;
 mod status;
 mod verbs;
 
+pub(crate) use cursor::cursor_switched;
 pub use fetch::started;
 pub(crate) use start::start_guard;
 use start::{launch, relaunch};
 pub(crate) use status::grants;
 
 pub(crate) use verbs::asks::{answered, ours};
-pub use verbs::{ANY, idle, turn_ended};
+pub use verbs::{ANY, idle, pause, poked, shown, step_words, turn_ended};
 pub(crate) use verbs::{HELP, VERBS};
 
 use serde_json::{Value, json};
@@ -158,9 +160,8 @@ pub fn reply(conn: u64, answer: Value) {
         link.no_cursor = Some(why);
         return;
     }
-    let Some(id) = answer["id"].as_u64() else {
-        return;
-    };
+    // Ids start at 1: a notice with none waits on nothing.
+    let id = answer["id"].as_u64().unwrap_or(0);
     if let Some(to) = link.waiting.remove(&id) {
         let _ = to.send(answer);
     }
@@ -212,18 +213,60 @@ fn send(
         link.waiting.insert(id, to);
         id
     };
+    let tool = params["name"].as_str().unwrap_or(method).to_string();
     push(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))?;
-    let until = Instant::now() + wait;
+    let start = Instant::now();
+    let until = start + wait;
     loop {
-        match answer.recv_timeout(Duration::from_millis(250)) {
-            Ok(a) => return Ok(a),
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Fail::Unknown),
+        let left = until.saturating_duration_since(Instant::now());
+        match answer.recv_timeout(left.min(Duration::from_millis(250))) {
+            Ok(a) => {
+                verbs::timed(&tool, start.elapsed().as_millis());
+                return Ok(a);
+            }
             Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < until && !cancel() => {}
-            Err(_) => {
-                lock(&HUB.link).waiting.remove(&id);
+            // Unanswered by `until`, never waited past: logged; a caller gone early leaves it.
+            Err(e) => {
+                verbs::timed(&tool, start.elapsed().as_millis());
+                if Instant::now() >= until {
+                    give_up(id);
+                } else if e == mpsc::RecvTimeoutError::Timeout {
+                    UNANSWERED.with_borrow_mut(|u| u.push((id, until)));
+                }
                 return Err(Fail::Unknown);
             }
         }
+    }
+}
+
+/// A call past its wait could still land later: its helper is ended, so the line can't move on.
+fn give_up(id: u64) {
+    let late = lock(&HUB.link).waiting.remove(&id).is_some();
+    if late {
+        stop_helper();
+    }
+}
+
+thread_local! {
+    /// The driver's last answer on this thread refused the background before any input [D909].
+    static BACKGROUND_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// This thread's calls its caller left before their answer, and how long each may still take.
+    static UNANSWERED: std::cell::RefCell<Vec<(u64, Instant)>> = const { std::cell::RefCell::new(vec![]) };
+    pub(crate) static BY: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// Whether this thread's last driver call was refused as impossible in the background, nothing sent.
+pub(crate) fn background_only() -> bool {
+    BACKGROUND_ONLY.get()
+}
+
+/// Waits until the calls this thread left can no longer land: answered, or past their wait.
+pub(crate) fn settle() {
+    for (id, until) in UNANSWERED.take() {
+        while lock(&HUB.link).waiting.contains_key(&id) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        give_up(id);
     }
 }
 
@@ -234,7 +277,10 @@ pub(crate) fn tool(
     args: Value,
     cancel: &dyn Fn() -> bool,
 ) -> Result<Result<Value, String>, Fail> {
-    waited(data, name, args, CALL_WAIT, cancel, false)
+    // A run's acting step (engine.rs) is answered by its `BY`, or its helper ends: none lands after.
+    let by = BY.get().map(|b| b.duration_since(Instant::now()));
+    let wait = by.map_or(CALL_WAIT, |b| b.min(CALL_WAIT));
+    waited(data, name, args, wait, cancel, by.is_some())
 }
 
 /// `tool`, waiting at most `wait` for the answer; `kept`: once sent, whatever `cancel` says.
@@ -247,15 +293,13 @@ pub(crate) fn waited(
     kept: bool,
 ) -> Result<Result<Value, String>, Fail> {
     ready(data, cancel)?;
-    if let Some(session) = args.get("session").filter(|_| name != SHOW_CURSOR) {
-        sync_cursor(data, session, cancel);
-        // The caller went while it waited: the action isn't sent.
-        if cancel() {
-            return Err(Fail::NotSent("Stopped.".into()));
-        }
-    }
+    cursor::synced(data, name, &args, cancel).map_err(Fail::NotSent)?;
     if let Some(why) = verbs::still::closed(name, &args) {
         return Err(Fail::NotSent(why));
+    }
+    // A paused chat's input holds here, the last check before it's sent, as Stop's does above.
+    if let Some(me) = args["session"].as_str().filter(|_| !cursor::looks(name)) {
+        verbs::holder::hold(data, me, &|| !cancel()).map_err(Fail::NotSent)?;
     }
     let answer = send(
         "tools/call",
@@ -274,11 +318,10 @@ pub(crate) fn waited(
         .filter_map(|c| c["text"].as_str())
         .collect();
     let mut structured = result["structuredContent"].clone();
+    let only = result["isError"] == true && structured["code"] == "background_unavailable";
+    BACKGROUND_ONLY.set(only);
     if result["isError"] == true {
         return Ok(Err(text.join("\n")));
-    }
-    if structured.is_null() {
-        structured = json!({});
     }
     structured["_text"] = text.join("\n").into();
     Ok(Ok(structured))
@@ -359,55 +402,13 @@ pub(crate) fn on(data: &Path) -> bool {
     crate::settings::get(data, SETTING) == "true"
 }
 
-/// Cua's switch for one session's agent cursor.
-const SHOW_CURSOR: &str = "set_agent_cursor_enabled";
-
-fn cursor(data: &Path) -> bool {
-    crate::settings::get(data, CURSOR) == "true"
-}
-
-/// Show cursor was switched: the session using the computer now sees it at once [D956]. Never
-/// starts the helper for it.
-pub(crate) fn cursor_switched(data: &Path) {
-    let Some(me) = verbs::holder() else { return };
-    if !on(data) || !lock(&HUB.link).ready {
-        return;
-    }
-    let data = data.to_path_buf();
-    std::thread::spawn(move || sync_cursor(&data, &json!(me), &|| false));
-}
-
-/// Cua's cursor for `session` as Show cursor says [D956]. Cua's sessions forget a hidden cursor
-/// after 5 minutes idle, so a hide goes with each call; a show goes once, after a hide.
-fn sync_cursor(data: &Path, session: &Value, cancel: &dyn Fn() -> bool) {
-    let show = cursor(data);
-    let key = session.as_str().unwrap_or("").to_string();
-    {
-        let mut hidden = lock(&HUB.hidden);
-        match show {
-            true if !hidden.remove(&key) => return,
-            true => {}
-            false => {
-                hidden.insert(key);
-            }
-        }
-    }
-    let args = json!({"session": session, "enabled": show});
-    let _ = send(
-        "tools/call",
-        json!({"name": SHOW_CURSOR, "arguments": args}),
-        CALL_WAIT,
-        cancel,
-    );
-}
-
-/// Session `id` is using the computer now: it holds the lock [D907].
+/// Session `id` is using the computer now: its call has it [D907].
 pub fn holds(id: &str) -> bool {
     verbs::holder().as_deref() == Some(id)
 }
 
 /// An agent's `brigadier computer …`. A chat's lead hands it to a worker [D931]: refused here,
-/// as the words alone didn't hold [D941]; its help stays open.
+/// as the words alone didn't hold [D941]; its help stays open. Linux has no helper: said first.
 pub fn agent(
     data: &Path,
     me: &str,
@@ -418,6 +419,9 @@ pub fn agent(
     let help = args.get(1).is_none_or(|v| v == "help") || args.iter().any(|a| a == "--help");
     let lead = !help && brigadier_core::load(data, me).is_ok_and(|s| !s.naked);
     match lead.then(|| crate::routing::computer_job(data)).flatten() {
+        _ if cfg!(target_os = "linux") && !verbs::asks_help(args) => crate::agent::refuse(
+            "Computer use isn't on Linux, only on macOS and Windows: use files, the shell or `brigadier browser`.",
+        ),
         Some(job) => crate::agent::refuse(&format!(
             "Computer use runs in a worker: brigadier start --job \"{job}\" \"<brief>\""
         )),
@@ -462,6 +466,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             {
                 launch(data, "all")?;
             }
+            Ok(json!({"ok": true}))
+        }
+        // The Live work strip's Pause and Resume of a chat's calls.
+        p @ ("pause" | "resume") => {
+            pause(arg(2), p == "pause");
             Ok(json!({"ok": true}))
         }
         "grant" if cfg!(windows) => Err(io::Error::other(NO_GRANTS)),

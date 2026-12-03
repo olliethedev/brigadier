@@ -147,10 +147,24 @@ fn unbundled(pid: i64) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+/// What tells apart apps of one name: when each started ("Thu Dec  3 03:31:18 2026": its clock), and its path.
+#[cfg(not(windows))]
+fn twin(pid: i64) -> String {
+    let ps = std::process::Command::new("/bin/ps")
+        .args(["-o", "lstart=", "-p", &pid.to_string()])
+        .output();
+    let lstart = ps.map_or(String::new(), |o| String::from_utf8_lossy(&o.stdout).into());
+    let started =
+        (lstart.split_whitespace().nth(3)).map_or(String::new(), |t| format!(", started {t}"));
+    let place = app_of(pid).map_or(String::new(), |a| format!(", {}", a.display()));
+    started + &place
+}
+
 #[cfg(not(windows))]
 pub(super) fn apps(data: &Path, here: &dyn Fn() -> bool) -> Result<String, Value> {
     let front = front(data, here);
-    let lines: Vec<String> = (running(data, here)?.iter())
+    let all = running(data, here)?;
+    let lines: Vec<&Value> = (all.iter())
         .filter(|a| {
             blocked(
                 data,
@@ -160,31 +174,18 @@ pub(super) fn apps(data: &Path, here: &dyn Fn() -> bool) -> Result<String, Value
             )
             .is_ok()
         })
+        .collect();
+    // Apps twice under one name carry their pid, which names one exactly.
+    let name = |a: &Value| a["name"].as_str().unwrap_or("?").to_string();
+    let once: Vec<String> = (lines.iter())
         .map(|a| {
-            format!(
-                "{}{}",
-                a["name"].as_str().unwrap_or("?"),
-                if a["pid"].as_i64() == front {
-                    " (front)"
-                } else {
-                    ""
-                }
-            )
+            let twins = lines.iter().filter(|b| name(b) == name(a)).count() > 1;
+            let pid = a["pid"].as_i64().unwrap_or(0);
+            let twin = twins.then(|| format!(" (pid {pid}{})", twin(pid)));
+            let front = if Some(pid) == front { " (front)" } else { "" };
+            format!("{}{}{front}", name(a), twin.unwrap_or_default())
         })
         .collect();
-    // An app twice under one name is listed once: a name is all an agent can give back.
-    let mut once: Vec<String> = Vec::new();
-    for l in lines {
-        let bare = l.trim_end_matches(" (front)");
-        match once
-            .iter()
-            .position(|o| o.trim_end_matches(" (front)") == bare)
-        {
-            Some(i) if l.ends_with(" (front)") => once[i] = l,
-            Some(_) => {}
-            None => once.push(l),
-        }
-    }
     Ok(format!("Running apps:\n{}", once.join("\n")))
 }
 
@@ -196,23 +197,63 @@ pub(super) fn find(
     here: &dyn Fn() -> bool,
 ) -> Result<(i64, String), Value> {
     let all = running(data, here)?;
-    // Two apps can share a name, as a headless Chrome for Testing beside a real one: the one on
-    // screen. A headless one has windows too, off every screen.
+    // Two apps can share a name, as a headless Chrome for Testing beside a real one, or several
+    // test copies of Brigadier.
     let of = |a: &&Value| a["name"].as_str().unwrap_or("").to_lowercase() == name.to_lowercase();
     // Of those it may use: a test copy beside the user's Brigadier is the test copy.
     let ok = |a: &&Value| {
         let (n, b) = (a["name"].as_str(), a["bundle_id"].as_str());
         blocked(data, n.unwrap_or(""), b.unwrap_or(""), a["pid"].as_i64()).is_ok()
     };
-    let twins: Vec<&Value> = all.iter().filter(of).filter(ok).collect();
-    let shown = match twins.len() > 1 {
-        true => twins.iter().copied().find(|a| {
-            windows(data, a["pid"].as_i64().unwrap_or(0), here)
-                .is_ok_and(|w| w.iter().any(|w| w["is_on_screen"] == true))
-        }),
-        false => twins.first().copied(),
+    // A pid names one app exactly.
+    let pid = name.trim().parse::<i64>().ok();
+    let mut twins: Vec<&Value> = match pid {
+        Some(p) => all
+            .iter()
+            .filter(|a| a["pid"].as_i64() == Some(p))
+            .collect(),
+        None => all.iter().filter(of).filter(ok).collect(),
     };
-    let app = shown.or_else(|| named(&all, name)).ok_or_else(|| refuse(&format!("No running app is named {name}. `brigadier computer apps` lists them; `open` starts one.")))?;
+    // The one on screen, as a headless one has windows too, off every screen.
+    let shown: Vec<&Value> = (twins.iter().copied())
+        .filter(|a| {
+            twins.len() > 1
+                && windows(data, a["pid"].as_i64().unwrap_or(0), here)
+                    .is_ok_and(|w| w.iter().any(|w| w["is_on_screen"] == true))
+        })
+        .collect();
+    if twins.len() > 1 && shown.len() == 1 {
+        twins = shown;
+    }
+    // Twins on screen under one name, as several test copies of Brigadier: none is picked for the agent.
+    if twins.len() > 1 {
+        let list: Vec<String> = (twins.iter())
+            .map(|a| {
+                let p = a["pid"].as_i64().unwrap_or(0);
+                let exe = std::process::Command::new("ps")
+                    .args(["-ww", "-o", "comm=", "-p", &p.to_string()])
+                    .output()
+                    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                    .unwrap_or_default();
+                let titles: Vec<String> = (windows(data, p, here).unwrap_or_default().iter())
+                    .filter_map(|w| w["title"].as_str().filter(|t| !t.is_empty()))
+                    .map(|t| format!("\"{t}\""))
+                    .collect();
+                format!("pid {p}: {exe}; windows {}", titles.join(", "))
+            })
+            .collect();
+        return Err(refuse(&format!(
+            "{} running apps are named {name}: name one by its pid, as `brigadier computer read <pid>`.\n{}",
+            twins.len(),
+            list.join("\n")
+        )));
+    }
+    let app = (twins.first().copied())
+        .or_else(|| pid.is_none().then(|| named(&all, name)).flatten())
+        .ok_or_else(|| match pid {
+            Some(p) => refuse(&format!("No running app has pid {p}. `brigadier computer apps` lists them.")),
+            None => refuse(&format!("No running app is named {name}. `brigadier computer apps` lists them; `open` starts one.")),
+        })?;
     let found = app["name"].as_str().unwrap_or(name).to_string();
     let bundle = app["bundle_id"].as_str().unwrap_or("");
     blocked(data, &found, bundle, app["pid"].as_i64())?;
@@ -306,13 +347,7 @@ pub(super) fn blocked_path(data: &Path, path: &Path, pid: Option<i64>) -> Result
     {
         return Ok(());
     }
-    let id = std::process::Command::new("/usr/bin/plutil")
-        .args(["-extract", "CFBundleIdentifier", "raw", "-o", "-"])
-        .arg(real.join("Contents/Info.plist"))
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+    let id = bundle_id(&real);
     blocked(
         data,
         &real.to_string_lossy(),
@@ -358,6 +393,18 @@ pub(super) fn blocked(
         return Err(refuse("That's a security prompt: ask the user."));
     }
     Ok(())
+}
+
+/// The bundle id an app's Info.plist gives.
+#[cfg(not(windows))]
+pub(super) fn bundle_id(app: &Path) -> Option<String> {
+    let plist = app.join("Contents/Info.plist");
+    let out = std::process::Command::new("/usr/bin/plutil")
+        .args(["-extract", "CFBundleIdentifier", "raw", "-o", "-"])
+        .arg(plist)
+        .output();
+    let out = out.ok().filter(|o| o.status.success())?;
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 #[cfg(not(windows))]

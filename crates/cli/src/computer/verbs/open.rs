@@ -119,6 +119,7 @@ pub(super) fn open(
     if listed.is_none_or(|a| a["running"] == false) {
         launch.arg("--args").args(windowed(bundle));
     }
+    here().then_some(()).ok_or_else(|| refuse("Stopped."))?;
     super::still::start(data, me, asked.as_deref())?;
     super::sent();
     let sent = launch.output();
@@ -265,7 +266,7 @@ pub(super) fn notes(me: &str) -> String {
 }
 
 /// The app's windows a person could see, its front one first: on this Space, then on others.
-/// Slivers, the zero-size windows apps keep and ordered-out ones are left out.
+/// Slivers, zero-size and ordered-out windows are left out; minimized too, but on Windows.
 pub(super) fn windows(data: &Path, pid: i64, here: &dyn Fn() -> bool) -> Result<Vec<Value>, Value> {
     let found = call(data, "list_windows", json!({"pid": pid}), here)?;
     #[cfg(windows)]
@@ -281,12 +282,12 @@ pub(super) fn windows(data: &Path, pid: i64, here: &dyn Fn() -> bool) -> Result<
             }
             let b = &w["bounds"];
             // Off screen on the Space in view: ordered out (a closed panel apps keep).
-            // shortcut: minimized windows go too; list them if an agent ever needs one.
             let hidden = w["on_current_space"] == true && w["is_on_screen"] == false;
-            w["layer"].as_i64().unwrap_or(0) == 0
-                && !hidden
-                && b["width"].as_f64().unwrap_or(0.0) >= 40.0
-                && b["height"].as_f64().unwrap_or(0.0) >= 40.0
+            (cfg!(windows) && w["minimized"] == true)
+                || w["layer"].as_i64().unwrap_or(0) == 0
+                    && !hidden
+                    && b["width"].as_f64().unwrap_or(0.0) >= 40.0
+                    && b["height"].as_f64().unwrap_or(0.0) >= 40.0
         })
         .collect();
     all.sort_by_key(|w| {
@@ -370,7 +371,7 @@ pub(super) fn press(
         .join(" > ");
     let read_again = format!("`brigadier computer read {}` shows its menus.", s.app);
     super::sent();
-    let chose = match crate::computer::own(data, "menu", what, &|| !here()) {
+    let chose = match crate::computer::own(data, "menu", what.clone(), &|| !here()) {
         Err(Fail::Unknown) if s.batch => {
             return Err(refuse(
                 "Sent, but no answer came in time: the outcome is unknown.",
@@ -384,10 +385,12 @@ pub(super) fn press(
         Err(f) => return Err(said(f)),
         // Greyed is greyed for the driver too.
         Ok(Err(why)) if why.ends_with("greyed out now.") => {
-            return Err(refuse(&format!(
+            let no = refuse(&format!(
                 "{why} An app greys some items while it's behind the user's window or nothing is selected: use the same control in the window (`brigadier computer read {}`), or ask the user.",
                 s.app
-            )));
+            ));
+            let mut again = |s: &mut Sess| press(data, me, s, what.clone(), cua.clone(), w, here);
+            return super::front::menu(data, me, s, no, here, &mut again);
         }
         // Refused, so no second try through Cua's menu [D903].
         Ok(Err(why)) if why.ends_with("no pasting: ask the user.") => return Err(refuse(&why)),

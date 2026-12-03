@@ -20,6 +20,20 @@ let started = false;
 
 const titleOf = (row: Row) => row.title || "Untitled";
 
+/**
+ * The menu bar's and the Live work strip's Stop of a session's computer use, as the composer's: the turn ends, and
+ * the computer with it [D907]. A Stop that fails says so in a notice, as the window may be hidden.
+ */
+export const stopComputer = (id: string) =>
+  // Paused first: its next step waits at once, not till the daemon sees the turn end, and then answers Stopped.
+  run(["computer", "pause", id])
+    .catch(() => undefined)
+    .then(() => run(["stop", id]))
+    .then((reply) => {
+      if (reply.ok !== true) throw new Error(typeof reply.error === "string" ? reply.error : "The daemon refused.");
+    })
+    .catch((cause: unknown) => sendNotice({ title: "Couldn't stop computer use", body: errorText(cause), session: id }).catch((error: unknown) => console.error(error)));
+
 // The words are the UI's; Rust sends what happened [D64].
 function words(row: Row, notice: Notice): { title: string; body: string } {
   switch (notice.kind) {
@@ -94,20 +108,18 @@ export function useNotices(open: string | null): void {
   // The menu bar item's Running list, as the old app's: sessions an agent works in now, not workers or archived ones.
   const running = JSON.stringify(rows?.filter((row) => row.works && !row.archived && !row.worker).map((row) => ({ id: row.id, title: titleOf(row) })) ?? []);
   useEffect(() => window.brigadier?.running(JSON.parse(running)), [running]);
-  // Who uses the computer now, named by the chat it's in (a worker's lead chat), for the menu bar item [D957].
-  const holder = all?.find((row) => row.computer);
-  const chat = holder && (all?.find((row) => row.id === holder.worker?.root) ?? holder);
-  const using = JSON.stringify(holder && chat ? { id: holder.id, chat: chat.id, title: titleOf(chat) } : null);
+  // Who uses the computer now and who waits in line for it, each named by the chat it's in (a worker's lead chat), for
+  // the menu bar item and the update's wait [D907, D957].
+  // Not between a turn's calls, where its Live work row stays: only a call at the computer or in line for it.
+  const users = (all ?? []).filter((row) => row.computerUse && (row.computer || row.computerUse.state === "queued")).sort((a, b) => Number(b.computerUse?.state === "running") - Number(a.computerUse?.state === "running"));
+  const using = JSON.stringify(
+    users.map((row) => {
+      const chat = all?.find((other) => other.id === row.worker?.root) ?? row;
+      return { id: row.id, chat: chat.id, title: titleOf(chat), queued: row.computerUse?.state === "queued" };
+    }),
+  );
   useEffect(() => window.brigadier?.usingComputer(JSON.parse(using)), [using]);
-  // Its Stop is the composer's: the turn ends, and the computer with it [D907].
-  // A Stop that fails says so in a notice, as the window may be hidden.
-  const stop = (id: string) =>
-    run(["stop", id])
-      .then((reply) => {
-        if (reply.ok !== true) throw new Error(typeof reply.error === "string" ? reply.error : "The daemon refused.");
-      })
-      .catch((cause: unknown) => sendNotice({ title: "Couldn't stop computer use", body: errorText(cause), session: id }).catch((error: unknown) => console.error(error)));
-  useEffect(() => window.brigadier?.onComputerStop((id) => void stop(id)), []);
+  useEffect(() => window.brigadier?.onComputerStop((id) => void stopComputer(id)), []);
   // A click on a notice opens its session.
   useEffect(() => window.brigadier?.onNoticeClick((id) => (window.location.hash = `#thread/${encodeURIComponent(id)}`)), []);
 }

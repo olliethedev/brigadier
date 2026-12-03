@@ -2,9 +2,9 @@
 //! what changed.
 
 use super::diff::{Seen, baseline, changes};
-use super::open::{front, own};
+use super::open::own;
 use super::window::ours;
-use super::{BUSY, Fail, PAUSE_WAIT, SESSIONS, Sess, cap, lock, refuse, said, tool};
+use super::{Fail, SESSIONS, Sess, cap, lock, refuse, said, tool};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::thread;
@@ -25,6 +25,7 @@ pub(super) fn act(
     if !s.batch {
         baseline(data, s, here);
     }
+    let asked = args.clone();
     // The control pressed, by its number in the last read.
     let target =
         (args["element_token"].as_str()).and_then(|t| t.rsplit(':').next()?.parse::<u64>().ok());
@@ -39,6 +40,10 @@ pub(super) fn act(
     }
     // Alive now: only then can the app's going be this click's doing.
     let alive = name == "click" && !quit(s.pid, false);
+    // In front, the user's input anywhere counts, up to the moment it's sent.
+    if super::front::in_front() {
+        wait_for_user(data, s, here)?;
+    }
     super::sent();
     let done = tool(data, name, args, &|| !here());
     // Once sent, whatever came back (an answer, none in time, an error), the numbers are void,
@@ -94,9 +99,20 @@ pub(super) fn act(
         }
         Ok(Err(why)) if why.contains("-25206") => {
             let over = target.map_or(String::new(), |n| covered(data, s, n, here));
-            return Err(refuse(&format!(
+            let no = refuse(&format!(
                 "{line}: failed, it takes no press.{over} A field takes `type`; a row or cell, its parent's number or `click N --double`."
-            )));
+            ));
+            // Nothing over it but the app itself: a real click in front lands [front.rs].
+            let own = over.is_empty() || over.contains("covered by AXApplication");
+            return match target.filter(|_| own && name == "click") {
+                Some(n) => super::front::click(data, me, s, line, n, &asked["button"], no, here),
+                None => Err(no),
+            };
+        }
+        // The driver proved the background can't do it, before any input [front.rs].
+        Ok(Err(why)) if crate::computer::background_only() => {
+            let no = refuse(&cap(&format!("{line}: failed. {}", ours(&why))));
+            return super::front::again(data, me, s, line, name, asked, no, here);
         }
         Ok(Err(why)) => return Err(refuse(&cap(&format!("{line}: failed. {}", ours(&why))))),
         Ok(Ok(done)) => done,
@@ -246,10 +262,12 @@ pub fn idle(_: u32) -> f64 {
 
 /// While the user is in the app (in front, input in the last 2 s), the action waits; it goes on by
 /// itself once they stop, and after 50 s nothing is done [D910].
+#[cfg(not(windows))]
 pub(super) fn wait_for_user(data: &Path, s: &Sess, here: &dyn Fn() -> bool) -> Result<(), Value> {
     let start = Instant::now();
+    use super::{BUSY, PAUSE_WAIT, open::front};
     while idle(ANY) < BUSY {
-        if front(data, here) != Some(s.pid) {
+        if front(data, here) != Some(s.pid) && !super::front::in_front() {
             return Ok(());
         }
         if start.elapsed() >= PAUSE_WAIT || !here() {
@@ -261,6 +279,12 @@ pub(super) fn wait_for_user(data: &Path, s: &Sess, here: &dyn Fn() -> bool) -> R
         thread::sleep(Duration::from_millis(500));
     }
     Ok(())
+}
+
+/// Windows's input age is the helper's, as idle() can't see it there.
+#[cfg(windows)]
+pub(super) fn wait_for_user(data: &Path, s: &Sess, here: &dyn Fn() -> bool) -> Result<(), Value> {
+    super::actions_windows::wait(data, s, Instant::now(), here)
 }
 
 pub(super) fn token(s: &Sess, n: u64) -> String {
