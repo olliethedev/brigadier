@@ -30,11 +30,17 @@ pub(super) fn waiting(data: &Path, wid: &str, id: Option<&str>) -> Option<(Strin
 }
 
 pub(super) fn waits(data: &Path, wid: &str, id: &str) -> bool {
+    let f = core::fold(&core::session_dir(data, wid), true)
+        .ok()
+        .map(|f| f.fold);
     waiting(data, wid, Some(id)).is_some()
         || crate::peers::question(data, wid).is_some_and(|mid| mid == id)
-        || (core::fold(&core::session_dir(data, wid), true).ok())
-            .and_then(|f| f.fold.hold)
+        || (f.as_ref().and_then(|f| f.hold.as_ref()))
             .is_some_and(|h| h["id"] == id || h["told"] == id)
+        // Or the user's to answer, which its parent was told (`told_user`).
+        || (f.as_ref().and_then(|f| f.turn.as_ref()))
+            .and_then(|t| t.asks.get(id))
+            .is_some_and(|r| r["to"].is_null())
 }
 
 /// The daemon's pass for a session whose turn waits on Brigadier's side: a worker's ask written
@@ -63,7 +69,14 @@ fn user_waits(data: &Path, wid: &str, waits: bool) {
     let Some(l) = link(data, wid) else {
         return;
     };
-    if record(data, &l.parent, wid).is_none_or(|r| r.waits == waits) {
+    let Some(told) = record(data, &l.parent, wid) else {
+        return;
+    };
+    // Each request on the user its parent hears of once, a second one too while it still waits.
+    if waits {
+        let _ = told_user(data, &l, wid);
+    }
+    if told.waits == waits {
         return;
     }
     let phase = if waits { "waits" } else { "waited" };
@@ -78,6 +91,23 @@ fn user_waits(data: &Path, wid: &str, waits: bool) {
     if let Some(mut r) = record(data, &l.parent, wid) {
         r.waits = waits;
         let _ = save(data, &l.parent, &r);
+    }
+}
+
+/// Tells worker `wid`'s parent once per request that only the user can answer it (both on Ask), so
+/// it doesn't wait for an ask that never comes [D83]. Not a turn the user started in it, nor a hold
+/// (`told_held` says that).
+fn told_user(data: &Path, l: &super::Link, wid: &str) -> io::Result<()> {
+    let f = core::fold(&core::session_dir(data, wid), true)?.fold;
+    let Some(t) = f.turn.as_ref().filter(|t| !t.direct && f.hold.is_none()) else {
+        return Ok(());
+    };
+    let Some(id) = (t.asks.iter()).find_map(|(k, r)| r["to"].is_null().then_some(k)) else {
+        return Ok(());
+    };
+    match for_user(data, &l.parent, wid) {
+        Some(text) => write(data, l, wid, id, text, &t.id),
+        None => Ok(()),
     }
 }
 
