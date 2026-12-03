@@ -344,6 +344,17 @@ export function refPaths(text: string): string[] {
   return [...new Set([...targets, ...words])].slice(0, 200);
 }
 
+// What Rust's `paths` last found of each session's words, while the app runs: an answer drawn again (its session opened
+// again, its row back in view) has its links at once, never its plain words first, till the new reply comes.
+const seenPaths = new Map<string, Record<string, unknown>>();
+export const pathsSeen = <Hit>(owner: string | undefined): Record<string, Hit> => ((owner && seenPaths.get(owner)) || {}) as Record<string, Hit>;
+export function sawPaths(owner: string, paths: readonly string[], found: Record<string, unknown>) {
+  const seen = { ...seenPaths.get(owner) };
+  for (const path of paths) if (Object.hasOwn(found, path)) seen[path] = found[path];
+  else delete seen[path];
+  seenPaths.set(owner, seen);
+}
+
 /**
  * A reply as Copy response gives it: each message card's JSON turned back into its words, a `text` fence titled
  * where it goes [D520]. JSON that isn't a card stays as written.
