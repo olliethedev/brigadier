@@ -30,6 +30,8 @@ use std::ptr::{NonNull, null_mut};
 struct Sink {
     watch: String,
     size: (u32, u32),
+    /// A frame VideoToolbox took and then failed: the view goes to PNG.
+    failed: std::sync::atomic::AtomicBool,
 }
 
 pub struct Encoder {
@@ -76,6 +78,7 @@ impl Encoder {
         let sink = Box::into_raw(Box::new(Sink {
             watch: watch.into(),
             size: (w, h),
+            failed: false.into(),
         }));
         let mut made: *mut VTCompressionSession = null_mut();
         for s in [Some(&*spec), None] {
@@ -142,7 +145,8 @@ impl Encoder {
     /// One `w*h*3` RGB888 frame; false when VideoToolbox refused it. `rot` goes out with it.
     pub fn encode(&mut self, rgb: &[u8], rot: i32, key: bool) -> bool {
         let (w, h) = (self.size.0 as usize, self.size.1 as usize);
-        if rgb.len() != w * h * 3 {
+        let failed = unsafe { &(*self.sink).failed };
+        if rgb.len() != w * h * 3 || failed.load(std::sync::atomic::Ordering::Relaxed) {
             return false;
         }
         let mut raw: *mut CVPixelBuffer = null_mut();
@@ -213,6 +217,8 @@ unsafe extern "C-unwind" fn output(
         .then(|| unsafe { annex_b(&*sample) })
         .flatten()
     else {
+        sink.failed
+            .store(true, std::sync::atomic::Ordering::Relaxed);
         return eprintln!("frames {}: encode failed {status}", sink.watch);
     };
     crate::line(

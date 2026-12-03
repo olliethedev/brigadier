@@ -119,22 +119,15 @@ async fn emu(req: &Value) -> Result<Arc<Emu>, String> {
 async fn stream(e: &Emu, raw: bool) -> Result<tonic::Streaming<pb::Image>, String> {
     // A square box: the emulator fits the screen in it, so turned it's as sharp as upright.
     let side = (e.size.0.max(e.size.1) / 2.0) as u32;
+    let format = [ImgFormat::Png, ImgFormat::Rgb888][usize::from(raw)];
     let format = pb::ImageFormat {
-        format: if raw {
-            ImgFormat::Rgb888
-        } else {
-            ImgFormat::Png
-        } as i32,
+        format: format as i32,
         width: side,
         height: side,
         ..Default::default()
     };
-    Ok(e.client
-        .clone()
-        .stream_screenshot(format)
-        .await
-        .map_err(words)?
-        .into_inner())
+    let frames = e.client.clone().stream_screenshot(format).await;
+    Ok(frames.map_err(words)?.into_inner())
 }
 
 /// A view's frames, until unwatched or the stream ends. The Mac asks for raw frames and encodes them
@@ -176,8 +169,8 @@ async fn watch(id: String, e: Arc<Emu>) -> Result<(), String> {
                     continue;
                 }
                 eprintln!(
-                    "frames {id}: no H.264 for {}x{}, PNG instead",
-                    f.width, f.height
+                    "frames {id}: no H.264 for {:?}, PNG instead",
+                    (f.width, f.height)
                 );
                 (raw, enc) = (false, None);
                 match stream(&e, false).await {
@@ -203,9 +196,20 @@ async fn watch(id: String, e: Arc<Emu>) -> Result<(), String> {
     Ok(())
 }
 
-/// Input goes on one stream per emulator, as Android Studio's: in order, without a call for each event.
-/// One that ended opens again with the next event.
-fn send(e: &Emu, ev: pb::input_event::Type) -> Result<(), String> {
+/// The owner's live input goes on one stream per emulator, as Android Studio's: in order, without a
+/// call for each event; one that ended opens again with the next event. An agent's is a call each, so
+/// a failure is heard and the daemon goes by adb instead (droid.rs).
+async fn send(e: &Emu, ev: pb::input_event::Type, live: bool) -> Result<(), String> {
+    use pb::input_event::Type;
+    if !live {
+        let mut c = e.client.clone();
+        let sent = match ev {
+            Type::KeyEvent(k) => c.send_key(k).await.map(drop),
+            Type::TouchEvent(t) => c.send_touch(t).await.map(drop),
+            _ => Ok(()),
+        };
+        return sent.map_err(words);
+    }
     let mut ev = pb::InputEvent { r#type: Some(ev) };
     let mut tx = lock(&e.input);
     if let Some(t) = tx.as_ref() {
@@ -227,13 +231,13 @@ fn send(e: &Emu, ev: pb::input_event::Type) -> Result<(), String> {
     Ok(())
 }
 
-async fn key(e: &Emu, key: &str, kind: KeyEventType) -> Result<(), String> {
+async fn key(e: &Emu, key: &str, kind: KeyEventType, live: bool) -> Result<(), String> {
     let ev = pb::KeyboardEvent {
         event_type: kind as i32,
         key: key.into(),
         ..Default::default()
     };
-    send(e, pb::input_event::Type::KeyEvent(ev))
+    send(e, pb::input_event::Type::KeyEvent(ev), live).await
 }
 
 /// The verbs' key names as the W3C key values the emulator takes (android.rs `keycode`'s list).
@@ -265,21 +269,21 @@ fn w3c(name: &str) -> Option<String> {
 }
 
 /// Keys held down around the last: `cmd+a`, `shift+tab`.
-async fn combo(e: &Emu, keys: &[String]) -> Result<(), String> {
+async fn combo(e: &Emu, keys: &[String], live: bool) -> Result<(), String> {
     let Some((last, held)) = keys.split_last() else {
         return Err("No key given.".into());
     };
     for m in held {
-        key(e, m, KeyEventType::Keydown).await?;
+        key(e, m, KeyEventType::Keydown, live).await?;
     }
-    let sent = key(e, last, KeyEventType::Keypress).await;
+    let sent = key(e, last, KeyEventType::Keypress, live).await;
     for m in held.iter().rev() {
-        key(e, m, KeyEventType::Keyup).await?;
+        key(e, m, KeyEventType::Keyup, live).await?;
     }
     sent
 }
 
-async fn touch(e: &Emu, x: i32, y: i32, down: bool) -> Result<(), String> {
+async fn touch(e: &Emu, x: i32, y: i32, down: bool, live: bool) -> Result<(), String> {
     let touch = pb::Touch {
         x,
         y,
@@ -292,7 +296,7 @@ async fn touch(e: &Emu, x: i32, y: i32, down: bool) -> Result<(), String> {
         touches: vec![touch],
         display: 0,
     };
-    send(e, pb::input_event::Type::TouchEvent(ev))
+    send(e, pb::input_event::Type::TouchEvent(ev), live).await
 }
 
 /// An agent's text: printable ASCII as key events; anything else pasted from the clipboard, which is
@@ -306,7 +310,7 @@ async fn text(e: &Emu, text: &str) -> Result<(), String> {
                 text: part.iter().collect(),
                 ..Default::default()
             };
-            send(e, pb::input_event::Type::KeyEvent(ev))?;
+            send(e, pb::input_event::Type::KeyEvent(ev), false).await?;
         }
         return Ok(());
     }
@@ -317,7 +321,7 @@ async fn text(e: &Emu, text: &str) -> Result<(), String> {
         .map_err(words)?;
     // The guest hears the host's clipboard a moment later.
     tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-    let pasted = combo(e, &["Control".into(), "v".into()]).await;
+    let pasted = combo(e, &["Control".into(), "v".into()], false).await;
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     if let Some(was) = was {
         let _ = c.set_clipboard(was).await;
@@ -358,6 +362,7 @@ async fn handle(req: &Value) -> Result<Value, String> {
                 at("x", e.size.0),
                 at("y", e.size.1),
                 req["phase"] != "up",
+                true,
             )
             .await?;
         }
@@ -383,12 +388,12 @@ async fn handle(req: &Value) -> Result<Value, String> {
                 return Err("No points.".into());
             };
             let step = req["ms"].as_f64().unwrap_or(0.0) / (points.len().max(2) - 1) as f64;
-            touch(&e, first.0, first.1, true).await?;
+            touch(&e, first.0, first.1, true, false).await?;
             for p in &points[1..] {
                 tokio::time::sleep(std::time::Duration::from_millis(step as u64)).await;
-                touch(&e, p.0, p.1, true).await?;
+                touch(&e, p.0, p.1, true, false).await?;
             }
-            touch(&e, last.0, last.1, false).await?;
+            touch(&e, last.0, last.1, false, false).await?;
         }
         "keys" if req["text"].is_string() => text(&e, req["text"].as_str().unwrap_or("")).await?,
         "keys" => {
@@ -397,7 +402,7 @@ async fn handle(req: &Value) -> Result<Value, String> {
             let keys = keys.ok_or(format!(
                 "Not sent: there's no {combo_} key on Android: brigadier sim --help."
             ))?;
-            combo(&e, &keys).await?;
+            combo(&e, &keys, false).await?;
         }
         "key" => {
             let k = req["key"].as_str().ok_or("No key given.")?;
@@ -412,11 +417,11 @@ async fn handle(req: &Value) -> Result<Value, String> {
                 })
                 .collect();
             keys.push(k.into());
-            combo(&e, &keys).await?;
+            combo(&e, &keys, true).await?;
         }
         "button" => match req["name"].as_str().unwrap_or("") {
-            "home" => key(&e, "GoHome", KeyEventType::Keypress).await?,
-            "back" => key(&e, "GoBack", KeyEventType::Keypress).await?,
+            "home" => key(&e, "GoHome", KeyEventType::Keypress, false).await?,
+            "back" => key(&e, "GoBack", KeyEventType::Keypress, false).await?,
             "rotate" => {
                 let turns = {
                     let mut t = lock(&e.turns);
@@ -442,7 +447,7 @@ async fn handle(req: &Value) -> Result<Value, String> {
                 let k = w3c(other).ok_or(format!(
                     "Not sent: there's no {other} key on Android: brigadier sim --help."
                 ))?;
-                key(&e, &k, KeyEventType::Keypress).await?
+                key(&e, &k, KeyEventType::Keypress, false).await?
             }
         },
         other => return Err(format!("No helper op `{other}`.")),
@@ -459,7 +464,11 @@ async fn main() {
         let Ok(req) = serde_json::from_str::<Value>(&text) else {
             continue;
         };
-        let at = req["grpc"].as_str().unwrap_or("").to_string();
+        // A key frame asked for doesn't wait behind an agent's swipe.
+        let at = match req["op"] == "keyframe" {
+            true => "keyframe".into(),
+            false => req["grpc"].as_str().unwrap_or("").to_string(),
+        };
         let queue = queues.entry(at).or_insert_with(|| {
             let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
             tokio::spawn(async move {

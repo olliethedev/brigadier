@@ -7,7 +7,6 @@ import { ask, simHandlers, useDaemon } from "../daemon";
 import { Phone } from "../icons";
 import { run } from "../onboarding/api";
 import { DEVICE_WORDS as W, type Device, type DeviceState, type LogLine, type SimInput, type SimPush } from "../../../shared/device";
-import { bytesOf } from "../../../shared/terminal";
 import { DeviceTab } from "./tab";
 
 /*
@@ -118,7 +117,7 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
       ask({ op: "sim_input", watch: mine, keyframe: true });
     };
     const h264 = (push: Extract<SimPush, { ev: "frame" }>) => {
-      const data = bytesOf(push.data);
+      const data = Uint8Array.fromBase64(push.data);
       const codec = push.key ? codecOf(data) : null;
       if (codec && `${codec} ${push.w}x${push.h}` !== configured) {
         if (decoder && decoder.state !== "closed") decoder.close();
@@ -144,7 +143,7 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
         if (push.codec === "h264") return h264(push);
         // The newest PNG only: one still decoding when a newer lands is dropped.
         const n = ++pngs;
-        void createImageBitmap(new Blob([bytesOf(push.data)], { type: "image/png" })).then((bitmap) => (n === pngs && mine ? show(bitmap) : bitmap.close()));
+        void createImageBitmap(new Blob([Uint8Array.fromBase64(push.data)], { type: "image/png" })).then((bitmap) => (n === pngs && mine ? show(bitmap) : bitmap.close()));
       } else if (push.ev === "state") setState(push.state);
       else if (push.ev === "logs") setLogs((was) => [...was, ...push.lines].slice(-LOG_CAP));
       else if (push.ev === "apps") {
@@ -285,7 +284,7 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
       }
       on={{
         // Another device starts afresh, from a fresh list: the last one's failure isn't its.
-        device: (id) => (setPicked(id), setState({ kind: "starting" }), list()),
+        device: (id) => id !== device.id && (setPicked(id), setState({ kind: "starting" }), list()),
         app: (id) =>
           watch.current &&
           ask({ op: "sim_launch", watch: watch.current, app: id }, (reply) => reply.ok || showToast(String(reply.error), { tone: "error" })),
