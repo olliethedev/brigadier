@@ -114,6 +114,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let init = json!({"clientInfo": client, "capabilities": {"experimentalApi": true}});
     call(&state, "initialize", init)?;
     write(&mut state.lock().unwrap(), json!({"method": "initialized"}));
+    let config = call(&state, "config/read", json!({"includeLayers": true}))?;
+    super::rules::install(&config).map_err(|e| format!("Codex's Brigadier rule: {e}"))?;
     for line in io::stdin().lock().lines() {
         let line = line.map_err(|e| e.to_string())?;
         if let Ok(c) = serde_json::from_str::<Value>(&line) {

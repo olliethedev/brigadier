@@ -52,7 +52,7 @@ pub struct Timing {
 pub struct Accounts {
     /// The variable that points the CLI at a home folder.
     pub var: &'static str,
-    /// Its default home under HOME, the computer's own login, which Brigadier never touches.
+    /// Its default home under HOME, the computer's own login.
     pub home: &'static str,
     /// Entries of the default home linked into each account's home, so a conversation resumes on
     /// any account: history and instructions, never a credential.
@@ -221,6 +221,10 @@ pub trait Adapter: Sync {
     /// …`): for a CLI reached over a server, it holds the server and speaks lines on stdin/stdout.
     fn helper(&self, _args: &[String]) -> Result<(), String> {
         Err("This agent has no helper.".into())
+    }
+    /// Removes only Brigadier's own provider files when the app is uninstalled.
+    fn uninstall(&self, _data: &Path) -> std::io::Result<()> {
+        Ok(())
     }
     fn launch(&self, spec: &Spec, resume: Option<&str>, text: Option<&str>) -> Launch;
     /// Bytes for a message to a child that is already running.

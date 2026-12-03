@@ -27,22 +27,19 @@ fn level(spec: &Spec) -> (&'static str, &'static str, &'static str, &'static str
 /// Codex's own Default mode says to assume rather than ask, so its question tool is named [D484].
 const ASK: &str = include_str!("../../standing/codex-ask.txt");
 
-/// Its sandbox blocks the daemon's socket, and weak models stop at that refusal instead of asking
-/// to leave it, so it's said before the first call [D2026].
-const ESCALATE: &str = include_str!("../../standing/codex-escalate.txt");
-
 /// `thread/start` or `thread/resume`'s settings.
 pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
     let (policy, reviewer, sandbox, _) = level(spec);
-    let escalate = if sandbox == "danger-full-access" {
-        String::new()
-    } else {
-        format!(" {ESCALATE}")
-    };
     // A run with no tools gets none of Brigadier's, and no rule about them [D771].
     let tools = !spec.opts.contains_key("no_tools");
+    let me = brigadier_frames::beside("brigadier");
+    let executable = brigadier_frames::canonical(&me).unwrap_or_else(|_| me.clone());
     let asks = if tools {
-        format!("\n\n{ASK}{escalate}")
+        // Exec-policy prefixes match literal argv, including its executable's resolved path.
+        format!(
+            "\n\n{ASK}\nUse {} for every brigadier command.",
+            json!(executable)
+        )
     } else {
         String::new()
     };
@@ -76,7 +73,6 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
     }
     // Brigadier's own `show_draft`, never asked about: it only shows the user a message [D529, D530].
     if tools {
-        let me = brigadier_frames::beside("brigadier");
         open["config"]["mcp_servers.brigadier.command"] = me.display().to_string().into();
         open["config"]["mcp_servers.brigadier.args"] = json!(["mcp-server"]);
         open["config"]["mcp_servers.brigadier.tools.show_draft.approval_mode"] = "approve".into();
