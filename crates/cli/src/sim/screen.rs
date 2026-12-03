@@ -84,6 +84,7 @@ pub(super) struct Screen {
     pub items: Vec<(u32, El)>,
     pub keyboard: bool,
     pub cut: bool,
+    pub settled: bool,
 }
 
 impl Screen {
@@ -240,6 +241,7 @@ pub(super) fn read(
         items,
         keyboard,
         cut: r["cut"] == true,
+        settled: false,
     })
 }
 
@@ -269,31 +271,65 @@ pub(super) fn shown(device: &str, s: &Screen) -> String {
     out.trim_end().into()
 }
 
-/// Reads from a moment after an action until two reads in a row agree, or with `want` until it
-/// holds; at most `most` either way.
+/// Reads until the screen has held its quiet window and the requested effect, within `most`.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn settled(
     data: &Path,
     here: &dyn Fn() -> bool,
     me: &str,
     d: &Device,
     most: Duration,
+    before: Option<&Screen>,
     want: Option<&dyn Fn(&Screen) -> bool>,
 ) -> Result<Screen, String> {
     let until = Instant::now() + most;
-    thread::sleep(Duration::from_millis(250));
+    thread::sleep(Duration::from_millis(250).min(most));
     let mut last = read(data, here, me, d)?;
+    let mut quiet_since = Instant::now();
+    let mut broad = before.is_some_and(|b| replaced(b, &last));
     loop {
-        if !here() || Instant::now() >= until || want.is_some_and(|w| w(&last)) {
+        if !here() || Instant::now() >= until {
             return Ok(last);
         }
-        thread::sleep(Duration::from_millis(250));
-        let now = read(data, here, me, d)?;
-        let still = now.key() == last.key();
+        thread::sleep(
+            Duration::from_millis(250).min(until.saturating_duration_since(Instant::now())),
+        );
+        if !here() || Instant::now() >= until {
+            return Ok(last);
+        }
+        let mut now = read(data, here, me, d)?;
+        broad |= replaced(&last, &now);
+        if now.app != last.app || now.keyboard != last.keyboard || now.key() != last.key() {
+            quiet_since = Instant::now();
+        }
+        now.settled = quiet_enough(&now, quiet_since.elapsed(), broad)
+            && want.is_none_or(|w| w(&now))
+            && Instant::now() <= until;
         last = now;
-        if want.is_none() && still {
+        if last.settled {
             return Ok(last);
         }
     }
+}
+
+fn quiet_enough(s: &Screen, quiet: Duration, broad: bool) -> bool {
+    s.items.len() >= 5 && quiet >= Duration::from_millis(if broad { 1500 } else { 500 })
+}
+
+/// Most semantic identities were replaced; movement alone isn't a new screen.
+fn replaced(a: &Screen, b: &Screen) -> bool {
+    if a.app != b.app {
+        return true;
+    }
+    let mut remaining: Vec<_> = a.items.iter().map(|(_, e)| e.who()).collect();
+    let mut shared = 0;
+    for (_, e) in &b.items {
+        if let Some(i) = remaining.iter().position(|who| *who == e.who()) {
+            remaining.swap_remove(i);
+            shared += 1;
+        }
+    }
+    shared * 2 < a.items.len().max(b.items.len())
 }
 
 /// What changed from `a` to `b`, a line each, at most 40.
@@ -334,4 +370,61 @@ pub(super) fn diff(a: &Screen, b: &Screen) -> String {
         lines.push(format!("… {more} more: snapshot for the whole screen"));
     }
     format!("Changed:\n{}", lines.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn screen(labels: &[&str]) -> Screen {
+        Screen {
+            app: "app".into(),
+            size: (100.0, 100.0),
+            keyboard: false,
+            cut: false,
+            settled: false,
+            items: labels
+                .iter()
+                .enumerate()
+                .map(|(i, label)| {
+                    (
+                        i as u32,
+                        El {
+                            role: "Button".into(),
+                            label: (*label).into(),
+                            value: String::new(),
+                            id: String::new(),
+                            frame: [0.0, 0.0, 10.0, 10.0],
+                            state: vec![],
+                        },
+                    )
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn quiet_windows_and_splash_screens() {
+        let full = screen(&["a", "b", "c", "d", "e"]);
+        assert!(!quiet_enough(&full, Duration::from_millis(499), false));
+        assert!(quiet_enough(&full, Duration::from_millis(500), false));
+        assert!(!quiet_enough(&full, Duration::from_millis(1499), true));
+        assert!(quiet_enough(&full, Duration::from_millis(1500), true));
+        assert!(!quiet_enough(
+            &screen(&["splash"]),
+            Duration::from_secs(3),
+            false
+        ));
+    }
+
+    #[test]
+    fn broad_replacement_counts_duplicates_and_ignores_movement() {
+        let a = screen(&["a", "b", "c", "d", "e"]);
+        let mut moved = screen(&["a", "b", "c", "d", "e"]);
+        moved.items[0].1.frame[0] = 50.0;
+        assert!(!replaced(&a, &moved));
+        assert!(!replaced(&a, &screen(&["a", "b", "c", "x", "y"])));
+        assert!(replaced(&a, &screen(&["a", "b", "x", "y", "z"])));
+        assert!(replaced(&a, &screen(&["a", "a", "a", "a", "a"])));
+    }
 }

@@ -178,6 +178,7 @@ pub(super) fn after(
         me,
         d,
         most,
+        before.as_ref(),
         expect.map(|_| &want as &dyn Fn(&Screen) -> bool),
     )?;
     let changed = before
@@ -187,6 +188,12 @@ pub(super) fn after(
         });
     let unchanged = changed.starts_with("Nothing");
     let changed = if w.batch { "" } else { &changed };
+    if !now.settled {
+        return Ok(format!(
+            "Sent: {what}, but the screen didn't settle in {} s. {changed}",
+            most.as_secs()
+        ));
+    }
     // The tapped element itself changed state: a switch, a selection, a focused field.
     let own = aim
         .and_then(|n| Some((before.as_ref()?.get(n)?, now.get(n)?)))
@@ -252,7 +259,15 @@ fn typed(
                 }
         })
     };
-    let now = screen::settled(data, here, me, d, Duration::from_secs(3), Some(&holds))?;
+    let now = screen::settled(
+        data,
+        here,
+        me,
+        d,
+        Duration::from_secs(3),
+        Some(before),
+        Some(&holds),
+    )?;
     let changed = if w.batch {
         String::new()
     } else {
@@ -263,6 +278,11 @@ fn typed(
     } else {
         format!("\"{text}\"")
     };
+    if !now.settled {
+        return Ok(format!(
+            "Sent: typed {shown}, but the screen didn't settle in 3 s. {changed}"
+        ));
+    }
     match (holds(&now), w.get("--expect")) {
         (true, None) => Ok(format!(
             "Done: typed {shown}; the field holds it. {changed}"

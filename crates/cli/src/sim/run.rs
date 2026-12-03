@@ -101,8 +101,8 @@ pub(super) fn run(
         }
         let text = w.rest[0];
         let want = |s: &screen::Screen| s.items.iter().any(|(_, e)| e.says(text));
-        let now = screen::settled(data, here, me, d, wait_for(&w)?, Some(&want))?;
-        Ok(match want(&now) {
+        let now = screen::settled(data, here, me, d, wait_for(&w)?, None, Some(&want))?;
+        Ok(match now.settled && want(&now) {
             true => format!("Done: \"{text}\" is on the screen."),
             false => format!("Sent: waited, but \"{text}\" didn't appear."),
         })

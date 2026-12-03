@@ -292,13 +292,21 @@ fn on_device(
             // Its own screen, not the one it came up over.
             let front =
                 |s: &Screen| !s.items.is_empty() && name.as_ref().is_none_or(|n| &s.app == n);
-            let s = screen::settled(data, here, me, &d, Duration::from_secs(10), Some(&front))?;
+            let s = screen::settled(
+                data,
+                here,
+                me,
+                &d,
+                Duration::from_secs(10),
+                None,
+                Some(&front),
+            )?;
             let shown = if w.batch {
                 String::new()
             } else {
                 screen::shown(&d.name, &s)
             };
-            Ok(match front(&s) {
+            Ok(match s.settled && front(&s) {
                 true => format!("Done: launched {bundle} (pid {pid}).\n{shown}"),
                 false => format!(
                     "Sent: launched {bundle} (pid {pid}), but its screen isn't up yet: snapshot again.\n{shown}"

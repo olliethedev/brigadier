@@ -45,9 +45,9 @@ pub(super) fn verb(
             // Not running yet the moment `am start` returns, on a slow boot.
             let pid = if pid.is_empty() { "not read yet".into() } else { pid };
             let front = |sc: &Screen| !sc.items.is_empty() && sc.app == p;
-            let sc = screen::settled(data, here, me, d, Duration::from_secs(10), Some(&front))?;
+            let sc = screen::settled(data, here, me, d, Duration::from_secs(10), None, Some(&front))?;
             let shown = if w.batch { String::new() } else { screen::shown(&d.name, &sc) };
-            Ok(match front(&sc) {
+            Ok(match sc.settled && front(&sc) {
                 true => format!("Done: launched {p} (pid {pid}).\n{shown}"),
                 false => format!(
                     "Sent: launched {p} (pid {pid}), but its screen isn't up yet: snapshot again.\n{shown}"

@@ -19,3 +19,5 @@ brigadier sim: iOS Simulators (on a Mac) and Android emulators, for building and
 Every verb takes --device. Refs last while their element stays where it was; an action on one that left is refused: snapshot again. An action answers what changed. "Done:" means its effect was read back (the element changed state, the text is in the field, or --expect's words appeared); "Sent:" means it was sent and not proven: check before you go on. Add --expect "<words>" to a tap that should open a screen. The first snapshot of an app takes a few seconds. Android types plain ASCII for now.
 
 A run stops at the first step that isn't Done; later steps say Not run. Quote each step, and quote text inside it: brigadier sim run 'tap e5' 'type "hello world"' 'wait "hello world" --for 8'. A wait reads until its words appear (default 8 s, --for more than 0 and at most 100 s). Give --device outside the steps; refs carry over just as between calls.
+
+Actions wait for a 500 ms quiet screen (1.5 s after most elements change). Fewer than five elements never count as settled. The action timeout stays 3 s, or 8 s with --expect.
