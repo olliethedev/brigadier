@@ -67,3 +67,18 @@
 [data-look="diff"] .hljs-comment {
   @apply text-muted-foreground italic;
 }
+
+/* A Mermaid diagram on the code card, in the theme's colours and the thread's font (pele's variables) [D53]. */
+.diagram {
+  --pele-bg: var(--color-code-card);
+  --pele-fg: var(--color-chat-foreground);
+  --pele-muted: var(--color-muted-foreground);
+  --pele-line: var(--color-muted-foreground);
+  --pele-surface: var(--color-fill-hover);
+  --pele-surface-alt: var(--color-fill-subtle);
+  --pele-border: var(--color-faint-foreground);
+  --pele-accent: var(--color-link);
+  --pele-critical: var(--color-destructive);
+  --pele-font: var(--font-sans);
+  --pele-font-mono: var(--font-mono);
+}

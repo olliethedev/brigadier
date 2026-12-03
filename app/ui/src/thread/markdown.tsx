@@ -9,6 +9,7 @@ import { SessionOfThread } from "../accounts/limit";
 import { drawable, ImageWords, InLink, ReplyImage, Streaming } from "../components/thread/image";
 import { Code, Eye, FENCE_ICONS, Info, Warning } from "../icons";
 import { CodeBlock } from "./code";
+import { Diagram } from "./diagram";
 import { Draft, MessageCard, MessageFrame, WritingCard } from "./reply-cards";
 import { linkPath } from "../../../shared/markdown";
 import { RefWord } from "./refs";
@@ -354,6 +355,8 @@ const fences = (keep: string, chip?: (n: number) => ReactNode, openEnd = -1): Co
     if (fence.kind === "message") return fence.message ? <MessageCard {...fence.message} keep={at} /> : <MessageFrame />;
     // Words to paste somewhere are a writing card in the reply's own font [D520].
     if (fence.kind === "writing") return <WritingCard title={fence.title} text={said} keep={at} live={live} />;
+    // A finished Mermaid fence is its diagram; until it closes, its code [D53].
+    if (fence.kind === "diagram") return <Diagram code={said} keep={at} />;
     // The words after a fence's language name what it is: a draft's destination, a diff's file [D477].
     const Icon = FENCE_ICONS[language] ?? Code;
     const title = fence.title ? (

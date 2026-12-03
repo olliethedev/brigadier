@@ -168,16 +168,35 @@ const WRITING = /^(text|txt|plain|plaintext)$/i;
 /**
  * What a reply's fence draws: something to post, as it will look (`preview`) [D446]; a message card once its JSON is
  * whole and fits, its frame while it still arrives (`live`) [D477, D520]; words to paste somewhere, a `text <where>`
- * fence, in the reply's own font [D520]; else code, titled by the words after its language, a diff's file. A bare
- * `text` fence is output, logs or an error, so code [D749].
+ * fence, in the reply's own font [D520]; a finished Mermaid fence as its diagram, code while it arrives [D53]; else code,
+ * titled by the words after its language, a diff's file. A bare `text` fence is output, logs or an error, so code [D749].
  */
-export type Fence = { kind: "preview" | "writing"; title: string } | { kind: "message"; message: Message | null } | { kind: "code"; title?: string };
+export type Fence = { kind: "preview" | "writing"; title: string } | { kind: "message"; message: Message | null } | { kind: "diagram" } | { kind: "code"; title?: string };
 export function fenceOf(language: string, meta: string | null | undefined, text: string, live: boolean): Fence {
   if (language === "preview") return { kind: "preview", title: meta || "Preview" };
+  if (language === "mermaid" && !live) return { kind: "diagram" };
   const message = language === MESSAGE_FENCE && !live ? messageOf(text) : null;
   if (language === MESSAGE_FENCE && (live || message)) return { kind: "message", message };
   if (meta && WRITING.test(language)) return { kind: "writing", title: meta };
   return { kind: "code", title: meta || undefined };
+}
+
+/**
+ * A diagram's SVG with each `var()` in its attributes as the value it stands for, for where CSS doesn't reach (an
+ * image, the phone): `value`'s first, then the diagram's own `--_x` names, then the fallback; its own names dropped.
+ */
+export function fixedColors(svg: string, value: (name: string) => string | undefined): string {
+  const attributes = [...svg.matchAll(/ ([\w:-]+)="([^"]*)"/g)];
+  const own = new Map(attributes.filter(([, name]) => name === "style").flatMap(([, , rules]) => [...rules!.matchAll(/(--[\w-]+):([^;]*)/g)].map(([, name, is]) => [name!, is!] as const)));
+  // A name that names itself, written in the diagram's own styles, ends at its fallback.
+  const fixed = (text: string, depth = 0): string =>
+    text.replace(/var\((--[\w-]+)(?:,([^()]*))?\)/g, (_, name: string, fallback = "") =>
+      // A font's quoted names keep their quotes as `'`, inside the attribute's own.
+      (value(name)?.replace(/"/g, "'") ?? (own.has(name) && depth < 4 ? fixed(own.get(name)!, depth + 1) : fallback.trim())),
+    );
+  return svg.replace(/ ([\w:-]+)="([^"]*)"/g, (whole, name: string, text: string) =>
+    text.includes("var(") || text.includes("--") ? ` ${name}="${fixed(name === "style" ? text.replace(/--[\w-]+:[^;]*;?/g, "") : text)}"` : whole,
+  );
 }
 
 /** A draft's first lines as one line, its markdown marks dropped, for its folded row. */
