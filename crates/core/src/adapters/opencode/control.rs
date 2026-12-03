@@ -11,7 +11,8 @@ use serde_json::{Value, json};
 /// (proposed) [D31, D64]; for a worker also no MCP servers, skills or plugins, its `.claude`
 /// folders unread [D89].
 pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, String)>) -> Value {
-    let mut config = json!({"instructions": [style.display().to_string()], "compaction": {"auto": false}});
+    let mut config =
+        json!({"instructions": [style.display().to_string()], "compaction": {"auto": false}});
     // A percentage buffer is 2.2.5's: an older one keeps no compaction of its own [D88].
     if super::super::setup::newer(&crate::cli_version(spec, &super::OpenCode), "2.2.4") {
         config["compaction"] = json!({"auto": true, "buffer": "10%", "background": false});

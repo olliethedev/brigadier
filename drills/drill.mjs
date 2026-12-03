@@ -1228,10 +1228,9 @@ async function clockDrill() {
   })
 }
 
-// Rebirth [D88, D108, D111, D116]. With the fake agent: one fresh conversation per crossing, at the
-// next message and mid-turn; a crash between a rebirth's intent and its spawn still makes exactly
-// one; a message queued during a cut lands after it, once; the loop guard stops only a task that
-// does nothing new [D144]. With REAL=claude[,codex,opencode]: one long task per agent, its to-do
+// Rebirth [D88, D108, D111, D116]. With the fake agent: one fresh conversation per crossing, right
+// after the turn ends, a turn crossing mid-way never cut [D7, D10]; a message queued meanwhile is
+// the fresh conversation's first input, once. With REAL=claude[,codex,opencode]: one long task per agent, its to-do
 // tool on and off (BRIGADIER_NO_TODO), with each rebirth's pick-up metrics read from the log and
 // four probes after. REBIRTH_AT sets the real runs' threshold.
 const LOOKUP = /brigadier (search|read)/
@@ -1264,8 +1263,8 @@ async function rebirthDrill() {
     cli(['send', id, text])
     return settled(id, 60000)
   }
-  // The next message after a turn that ended past it [D108]; then one that crosses it mid-way: never
-  // cut, it ends done and rebirths with the next message too [D7, D10].
+  // A turn that ended past it rebirths right after it, before the next message [D10, D76]; one that
+  // crosses it mid-way is never cut: it ends done, then rebirths the same way [D7].
   await fake('n1', 'goal ctx:5 say:1 ctx:60')
   cli(['send', 'n1', 'next say:1'])
   await settled('n1', 30000)
@@ -1292,7 +1291,7 @@ async function rebirthDrill() {
   const once = (x, n = 1) => x.dividers.length === 1 && x.dividers[0] === 'done' && x.handoffs === 1 && (x.rebirths ?? x.inputs) === n
   verdict('rebirth', {
     next_input: once(r.next_input),
-    mid_turn: r.mid_turn.settled && r.mid_turn.cuts === 0 && r.mid_turn.before === 0 && r.mid_turn.last === 'done' && once(r.mid_turn),
+    mid_turn: r.mid_turn.settled && r.mid_turn.cuts === 0 && r.mid_turn.before === 1 && r.mid_turn.last === 'done' && once(r.mid_turn),
     queued: r.queued.order.join() === 'work,rebirth' && r.queued.cuts === 0 && r.queued.sent_once,
     no_leftovers: r.leftovers.length === 0,
   })

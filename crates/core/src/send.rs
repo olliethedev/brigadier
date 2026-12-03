@@ -56,6 +56,9 @@ fn sent(
     retry_of: Option<&str>,
 ) -> Value {
     crate::handoff::remember(spec, f);
+    // Brigadier's renewal right after a turn ended past its line: its own input, never a cut [D10, D76].
+    let renew = origin == "renew";
+    let origin = if renew { "system" } else { origin };
     let (led, night) = lead::led(spec, origin, &msg.agent);
     let text = led.as_deref().unwrap_or(msg.agent.as_str());
     // The user's next turn or Resume, including a resent brief, uses their pick; a message into a
@@ -72,7 +75,7 @@ fn sent(
         .and_then(|r| f.turns.iter().find(|t| t.cid.as_deref() == Some(r)))
         .and_then(|t| t.switch["why"].as_str())
         .filter(|why| matches!(*why, "rebirth" | "cut"));
-    let cut = redo.map_or(origin == "system" && text.is_empty(), |why| why == "cut");
+    let cut = !renew && redo.map_or(origin == "system" && text.is_empty(), |why| why == "cut");
     // A summary input is past the line by definition: it goes to the old conversation [rev 3 §2.2].
     let reborn = !picking
         && origin != "summary"
@@ -166,7 +169,9 @@ fn sent(
                     true => seed,
                     false => format!("{seed}\n\n{after}"),
                 };
-                (Some(crate::rebirth::record(spec, f, why, &sent)), sent)
+                let mut change = crate::rebirth::record(spec, f, why, &sent);
+                change["quiet"] = (!cut && after.is_empty()).into(); // its reply kept out, as a summary's (proposed) [D76]
+                (Some(change), sent)
             }
             Err(e) => return json!({"ok": false, "result": "refused", "error": e.to_string()}),
         }

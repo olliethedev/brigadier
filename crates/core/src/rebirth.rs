@@ -1,8 +1,8 @@
-//! Rebirth [D88, D108, D113; repo-merge D86, D88]: no CLI compacts on its own, so once a conversation's context passes
+//! Rebirth [D88, D108, D113; repo-merge D86, D88]: once a conversation's context passes
 //! its threshold Brigadier carries the session on in a fresh conversation of the same agent,
 //! account, model and effort, started from the hand-off. A running turn is never cut for it: one
-//! that ended past it rebirths with the next input, and one whose window refused it at once
-//! ("cut") [D7, D10]. Past a ceiling a bit above the line, the CLI's own compaction catches one
+//! that ended past it rebirths right after, a message queued meanwhile its first input, and one
+//! whose window refused it at once ("cut") [D7, D10]. Past a ceiling a bit above the line, the CLI's own compaction catches one
 //! turn that keeps growing [D31]. With summaries on, the old conversation first writes one in a
 //! tool-free turn, right after the turn ends, which the renewal carries [repo-merge D92; rev 3 §2.2].
 
@@ -107,6 +107,7 @@ pub fn full(spec: &Spec, f: &Fold) -> bool {
 }
 
 /// Why the session needs a rebirth on its own, now: "cut" for a last turn the window refused;
+/// "renew" for one ended done past its threshold, right after it [D10];
 /// "switch" for a running turn whose model or agent the user picked another of, or the turn cut
 /// for that [D124]; none otherwise, a running turn past its threshold included: it finishes, and
 /// rebirths after [D7, D10]. A stopped or paused session is left as the user left it.
@@ -135,11 +136,15 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     // Continue carries a stalled one on.
     let last = f.last.as_ref()?;
     // Its summary turn ended, however: a cut or a Switch now renews at once, said before it or
-    // while it ran; a turn ended done or an agent picked between turns at the next message.
+    // while it ran, and so does a turn ended done past its line [D10]; an agent picked between
+    // turns at the next message.
     if let Some(r) = f.renewing.as_ref().filter(|r| r["turn"] == last["id"]) {
         let now = f.picked.as_ref().is_some_and(|p| p.now).then_some("switch");
         let why = ["cut", "switch"].into_iter().find(|w| r["why"] == *w);
-        return why.or(now);
+        // Not a summary written for an agent picked for the next message: that one waits [D90].
+        let renew =
+            (r["why"] == "rebirth" && f.picked.is_none() && full(spec, f)).then_some("renew");
+        return why.or(now).or(renew);
     }
     // A switch's stop the turn beat by ending on its own is none [D108].
     let stopped = f.cut.as_deref() == last["id"].as_str() && last["outcome"] != "done";
@@ -158,6 +163,15 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
         && crate::summary::applies(spec, f)
     {
         return Some("summary");
+    }
+    // With no summary, it renews from the hand-off at once all the same, while the user reads [D10, D76].
+    if last["outcome"] == "done"
+        && f.picked.is_none()
+        && full(spec, f)
+        && last["origin"] != "summary"
+        && crate::summary::runs(f, last)
+    {
+        return Some("renew");
     }
     let refused = last["outcome"] == "failed" && last["why"] == "context" && again_last(f, last);
     let lost = last["switch"]["why"] == "cut" && last["never_ran"] == true;

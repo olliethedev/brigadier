@@ -31,8 +31,9 @@ pub fn drain(data: &Path, rows: &BTreeMap<String, Value>) {
         if first.is_none_or(|(_, i)| i.error.is_some())
             || q.paused
             || !(cut || DRAINS.contains(&state))
-            // A rebirth due goes first: what's queued lands in its fresh conversation [D88].
-            || !row["rebirth"].is_null()
+            // A rebirth due goes first: what's queued lands in its fresh conversation [D88]. One
+            // after a turn's end waits for it instead: it starts that conversation itself [D10].
+            || !row["rebirth"].is_null() && row["rebirth"] != "renew"
         {
             continue;
         }

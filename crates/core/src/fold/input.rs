@@ -227,8 +227,11 @@ impl Fold {
             switch: item["switch"].clone(),
             ts,
             spawning: item["starts_child"] == true,
-            // A worker's ask its parent answers, or a summary turn: no news of its own [D119, D92].
-            quiet: str_of("origin").starts_with("result:asks:") || item["origin"] == "summary",
+            // A worker's ask its parent answers, a summary turn or a renewal's reply to its hand-off:
+            // no news of its own [D119, D92, D76].
+            quiet: str_of("origin").starts_with("result:asks:")
+                || item["origin"] == "summary"
+                || item["switch"]["quiet"] == true,
             direct,
             took: item["took"] == true,
             ..Default::default()

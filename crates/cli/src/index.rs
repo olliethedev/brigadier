@@ -356,7 +356,8 @@ impl Index {
             // A cut's input lost before its CLI read it, or a summary turn whose host died: the new
             // host ends that one failed, never sent again, and the renewal goes ahead [rev 3 §2.2].
             let first = f.fold.turns.first();
-            let lost = (state == "undelivered" && first.is_some_and(|t| t.switch["why"] == "cut"))
+            let lost = (state == "undelivered"
+                && first.is_some_and(|t| t.switch["why"] == "cut" || t.switch["quiet"] == true))
                 || (state == "interrupted" && first.is_some_and(|t| t.origin == "summary"));
             let due = e.spec.as_ref().and_then(|s| core::rebirth::due(s, &f.fold));
             row["rebirth"] = json!(due.or(lost.then_some("cut")));
