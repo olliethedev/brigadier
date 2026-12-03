@@ -5,6 +5,7 @@ use crate::{Spec, adapters, check_id, data_dir};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// An account's CLI home: `accounts/<id>` in the data folder [D51].
 pub fn account_home(data: &Path, id: &str) -> PathBuf {
@@ -137,6 +138,9 @@ pub fn as_run(spec: &Spec, f: &Fold, backend: &str, account: Option<&str>) -> Sp
     run
 }
 
+/// How long a usable check of a chat's chosen login stands for its first send.
+const FRESH_MS: u64 = 60_000;
+
 pub(crate) fn unavailable_login() -> Value {
     serde_json::json!({"ok": false, "result": "refused", "error": "The selected agent or account is unavailable. Choose another before sending."})
 }
@@ -165,6 +169,16 @@ pub(crate) fn first_run(
     };
     if !present() {
         return None;
+    }
+    // The check its start just made of that login stands, so the first send doesn't wait on another.
+    let name = crate::checked::name(backend, Some(id));
+    let check = crate::checked::kept(&data, &name, Path::new(&run.cwd)).unwrap_or_default();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    let at = check["at"].as_u64().unwrap_or(0);
+    if check["account_usable"] == true && now.saturating_sub(at) < FRESH_MS {
+        return Some(run);
     }
     let checked = a.check(&run, &a.exe()?, Path::new(&run.cwd)).ok()?;
     let usable = match a.accounts() {

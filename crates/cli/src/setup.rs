@@ -306,6 +306,10 @@ fn check(data: &Path, a: &dyn Adapter, cwd: &Path, chosen: Option<&str>) -> io::
             Err(e) => out["error"] = e.trim().into(),
         }
     }
+    // When, so a chat's first send can take a check its start made moments ago.
+    out["at"] = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH))
+        .map_or(0, |d| d.as_millis() as u64)
+        .into();
     keep_check(data, &key, cwd, &out)?;
     Ok(out)
 }
