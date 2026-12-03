@@ -214,12 +214,7 @@ fn card(data: &Path, a: &dyn Adapter) -> Value {
         "models_off": crate::settings::models_off(data, a.name())})
 }
 
-pub(crate) fn check_name(provider: &str, account: Option<&str>) -> String {
-    account.map_or_else(
-        || provider.to_string(),
-        |id| format!("{provider}.account-{id}"),
-    )
-}
+pub(crate) use core::checked::name as check_name;
 
 fn saved(data: &Path, a: &dyn Adapter, cwd: &Path, account: Option<&str>) -> Value {
     // Its own check, else its worktree's project folder's, else home's [C27].
