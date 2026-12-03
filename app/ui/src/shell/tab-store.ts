@@ -2,7 +2,7 @@ import { type ComponentType, useEffect, useSyncExternalStore } from "react";
 
 import { showToast } from "../components/toast";
 import { ask, useDaemon } from "../daemon";
-import { Compare, Dock, Document, FileDocument, Globe, ImageSquare, PlayCircle, RobotHead, StickyNote } from "../icons";
+import { Compare, Dock, Document, FileDocument, Globe, ImageSquare, Phone, PlayCircle, RobotHead, StickyNote } from "../icons";
 import { TeamGlyph } from "../icons/worker-glyphs";
 import { Clock, PullRequestOpen } from "../landing/icons";
 import { TERMINAL_WORDS } from "../../../shared/terminal";
@@ -31,6 +31,8 @@ export const TAB_KINDS = {
   actions: { name: "Actions", icon: PlayCircle },
   browser: { name: "Browser", icon: Globe },
   mockup: { name: "Mockup", icon: ImageSquare },
+  // Drawn only (device/tab.tsx): nothing opens one until S.4 wires it.
+  device: { name: "Device", icon: Phone },
   workers: { name: "Workers", icon: TeamGlyph },
   // A CLI's own subagents a robot; Workers keep their glyph [D131].
   subagents: { name: "Subagents", icon: RobotHead },

@@ -1,0 +1,85 @@
+// The Device tab's and Settings › Simulators' states and words (simulator.md "The tab", "Setting up the SDKs").
+// Drawn on fake data until S.4 feeds them from Rust.
+
+export type Platform = "ios" | "android";
+export type Device = { id: string; name: string; os: string; platform: Platform };
+/** What an SDK lacks: Xcode, an iOS runtime or the Android SDK. */
+export type Missing = "xcode" | "runtime" | "androidSdk";
+/** Where a Device tab stands. `driver` is the agent at work on it, if one is. */
+export type DeviceState =
+  | { kind: "booting"; seconds: number }
+  | { kind: "starting" }
+  | { kind: "live"; driver?: string }
+  | { kind: "paused"; driver: string }
+  | { kind: "helperFailed"; reason: string }
+  | { kind: "notDownloaded"; size: number }
+  | { kind: "downloading"; done: number; size: number }
+  | { kind: "downloadFailed"; reason: string }
+  | { kind: "missing"; what: Missing; runtime?: string }
+  | { kind: "inUse"; session: string };
+export type LogLine = { at: string; error?: boolean; text: string };
+
+/** One download or install: not there, going (done of size), failed with its words, or there. */
+export type Setup = { kind: "absent" } | { kind: "going"; done: number; size: number } | { kind: "failed"; reason: string } | { kind: "ready"; line: string };
+
+export const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
+export const percent = (done: number, size: number) => `${Math.floor((done * 100) / size)}%`;
+
+export const DEVICE_WORDS = {
+  name: "Device",
+  device: "Device",
+  app: "App",
+  noApp: "No app open",
+  rotate: "Rotate",
+  home: "Home",
+  back: "Back",
+  logs: "Logs",
+  noLogs: "No logs yet",
+  booting: (seconds: number) => `Booting · ${seconds} s`,
+  starting: "Starting up",
+  startingLine: "The device is settling. Agent calls wait until it's ready.",
+  working: (driver: string) => `${driver} is working here`,
+  stop: "Stop",
+  paused: (driver: string) => `You're using this device, so ${driver} is waiting.`,
+  continue: "Continue",
+  helperFailed: "The device stopped responding",
+  retry: "Retry",
+  notDownloaded: "Simulators aren't downloaded yet",
+  notDownloadedLine: (size: number) => `Brigadier Simulator downloads once, ${mb(size)}.`,
+  download: "Download",
+  downloading: "Downloading Brigadier Simulator…",
+  downloadFailed: "The download failed",
+  tryAgain: "Try again",
+  missing: {
+    xcode: { title: "Xcode isn't installed", line: "iOS Simulators need Xcode, from the App Store.", install: "Install Xcode" },
+    runtime: { title: "No iOS runtime is installed", line: "Xcode downloads it from Apple.", install: "Install" },
+    androidSdk: { title: "The Android SDK isn't installed", line: "The emulator and one system image, shared with Android Studio.", install: "Install · about 6 GB" },
+  } satisfies Record<Missing, { title: string; line: string; install: string }>,
+  inUse: (session: string) => `“${session}” is using this device`,
+  inUseLine: "A device belongs to one session at a time. Pick another one, or open that session.",
+  openSession: "Open session",
+};
+
+export const SIMULATOR_WORDS = {
+  title: "Simulators",
+  description: "iOS Simulators and Android emulators in a session's Device tab, for you and its agents.",
+  download: "Download",
+  downloading: "Downloading Brigadier Simulator…",
+  helper: "Brigadier Simulator",
+  helperAbsent: (size: number) => `Downloads on first use, ${mb(size)}`,
+  helperReady: (size: number) => `Downloaded · ${mb(size)}`,
+  remove: "Remove",
+  removeTitle: "Remove Brigadier Simulator?",
+  removeBody: (kept: string) => `Its devices stop and the download is deleted. Xcode, its iOS runtimes and the Android SDK stay: they're your tools, ${kept}.`,
+  xcode: "Xcode",
+  runtime: "iOS runtime",
+  androidSdk: "Android SDK",
+  installing: (what: string) => `Installing ${what}…`,
+  install: "Install",
+  installXcode: "Open App Store",
+  androidInstall: "Install · about 6 GB",
+  androidAbsent: "The command-line tools, platform-tools, the emulator and one Google APIs image, in ~/Library/Android/sdk.",
+  xcodeAbsent: "Xcode can't be installed for you. Get it from the App Store.",
+  runtimeAbsent: "Installs with Xcode's own download from Apple.",
+  tryAgain: "Try again",
+};
