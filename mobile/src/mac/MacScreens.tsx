@@ -1,18 +1,17 @@
 import { createDrawerNavigator } from "@react-navigation/drawer";
 import { DarkTheme, DrawerActions, NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator, type NativeStackNavigationOptions } from "@react-navigation/native-stack";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Animated, Text, useWindowDimensions, View } from "react-native";
+import { useLayoutEffect, useSyncExternalStore } from "react";
+import { Text, useWindowDimensions, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { statusWords } from "../../../app/shared/rows";
 import { TERMINAL_WORDS } from "../../../app/shared/terminal";
 import { CHAT_TAB_WORDS } from "../../../app/shared/words";
 import { Archive, SidebarError } from "../../../app/ui/src/icons";
 import { Spin } from "../compose/motion";
-import { BrigadierMark } from "../../../app/ui/src/onboarding/mark";
-import { headingUnder, Sessions, showing } from "../lists/Sessions";
+import { Sessions, showing } from "../lists/Sessions";
 import { ProjectBadge } from "../lists/rows";
-import { namesOf } from "../macs/Macs";
+import { useNames } from "../macs/Macs";
 import type { Mac } from "../../modules/link";
 import { Drawer, drawerWidth, type Paired, Pushed } from "./Drawer";
 import { rewindsOf } from "../sheets/Sheets";
@@ -48,7 +47,7 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
   const { width } = useWindowDimensions();
   // What the list shows, its large heading: one computer's name, or All computers once there are several [phone-polish D30, D31, D55].
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
-  const names = namesOf(paired.macs);
+  const names = useNames(paired.macs);
   const named = pc !== "all" ? (names[pc] ?? name) : paired.macs.length > 1 ? `All computers` : (names[paired.macs[0]?.pk ?? ""] ?? name);
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
@@ -69,9 +68,8 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
         <Home.Screen
           name="sessions"
           options={({ navigation }) => ({
-            title: "Brigadier",
-            // The app's mark and name centred, as Claude's and Codex's, what the list shows under them; the bar glass on
-            // iOS 26 (transparent, the list scrolling under it).
+            title: named,
+            // Which computers the list shows, centred; the bar glass on iOS 26 (transparent, the list scrolling under it).
             headerTitle: () => <ListTitle named={named} />,
             headerTransparent: true,
             // The desktop's Sidebar button opens and shuts the drawer (which computers the list shows, and each one's
@@ -81,7 +79,6 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
         >
           {({ navigation }) => (
             <Sessions
-              heading={named}
               paired={paired}
               onConnect={onConnect}
               onOpen={(row) => {
@@ -124,6 +121,8 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
               project={route.params.project}
               folder={route.params.folder}
               name={route.params.name}
+              paired={paired}
+              onConnect={onConnect}
               onProject={(picked) => navigation.setParams({ project: picked?.id, folder: undefined, name: picked?.name ?? "" })}
               onStarted={(id, title) => {
                 openThread(id);
@@ -147,29 +146,18 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
 }
 
 /**
- * The list's title in a glass capsule as tall as the bar's buttons [phone-polish D44, D62]: the mark and Brigadier; once the list's
- * large heading (what it shows) scrolls under the bar, that name takes its place, as iOS's large title turns inline [D55].
+ * The list's title in a glass capsule as tall as the bar's buttons [phone-polish D44, D62]: what it shows, All computers or
+ * the one picked, cut short to keep clear of the bar's buttons.
  */
-// Out of the flow, centred on the one shown.
-const st = { over: { position: "absolute", left: -400, right: -400, textAlign: "center", justifyContent: "center" } } as const;
 // The bar's words grow only a little with Larger Text, as iOS's own bars, so the capsule stays a finger tall [D133].
 const BAR_SCALE = 1.2;
 
 function ListTitle({ named }: { named: string }) {
-  const under = useSyncExternalStore(headingUnder.subscribe, headingUnder.get);
-  const at = useRef(new Animated.Value(under ? 1 : 0)).current;
-  useEffect(() => Animated.timing(at, { toValue: under ? 1 : 0, duration: 200, useNativeDriver: true }).start(), [under]);
-  const slide = (from: number) => ({ opacity: from ? at : at.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }), transform: [{ translateY: at.interpolate({ inputRange: [0, 1], outputRange: from ? [6, 0] : [0, -6] }) }] });
+  const { width } = useWindowDimensions();
   return (
-    <Glass style={{ borderRadius: 999, paddingLeft: 14, paddingRight: 18, height: touch, justifyContent: "center", overflow: "hidden" }}>
-      {/* Both on one line's place; the capsule fits the one shown, the other fading over it. */}
-      <View accessible accessibilityRole="header" accessibilityLabel={under ? named : "Brigadier"} style={{ alignItems: "center" }}>
-        <Animated.View style={[{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 20 }, under && st.over, slide(0)]}>
-          <BrigadierMark className="size-5 text-chat-title" />
-          <Text maxFontSizeMultiplier={BAR_SCALE} style={{ fontSize: 15, fontWeight: "600", color: color.chatTitle }}>Brigadier</Text>
-        </Animated.View>
-        <Animated.Text style={[{ fontSize: 15, lineHeight: 20, fontWeight: "600", color: color.chatTitle }, !under && st.over, slide(1)]} numberOfLines={1} maxFontSizeMultiplier={BAR_SCALE}>{named}</Animated.Text>
-      </View>
+    // As the thread's: a glass capsule between the bar's round buttons, its words on one line [D76].
+    <Glass style={{ maxWidth: width - 2 * (touch + space(6)), borderRadius: 999, paddingHorizontal: 14, height: touch, justifyContent: "center" }}>
+      <Text accessibilityRole="header" style={{ fontSize: 15, fontWeight: "600", color: color.chatTitle }} numberOfLines={1} maxFontSizeMultiplier={BAR_SCALE}>{named}</Text>
     </Glass>
   );
 }
@@ -214,7 +202,7 @@ const SHEETS = [
   ["Notes", "StickyNote", "notes"],
   [TERMINAL_WORDS.name, "Dock", "terminals"],
   ["Background", "Clock", "background"],
-  ["Browser", "Globe", "sites"],
+  ["Tabs", "Globe", "tabs"],
   ["Plan", "Tasks", "plan"],
   ["Pull requests", "PullRequestOpen", "prs"],
   ["Sources", "Link", "sources"],

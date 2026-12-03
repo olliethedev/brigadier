@@ -17,7 +17,7 @@ import { sends } from "../../../app/shared/session/sent";
 import { COMPACTION } from "../../../app/shared/words";
 import { COMPOSER_WORDS as W, messageTo, nightPlaceholder, sendTo, stuckWords } from "../../../app/shared/session/composer";
 import { signed } from "../act/act";
-import { streamNow } from "../link";
+import { shownStream } from "../link";
 import { lists, thread } from "../mac/mac";
 import { loadThreadSettings } from "../settings/state";
 import { color, spacing, opacity, touch } from "../theme";
@@ -35,7 +35,7 @@ import { PlusButton, PlusSheet } from "./Plus";
 import { ModelPill } from "./Model";
 import { QueueCard } from "./Queue";
 import { useRail } from "./Rail";
-import { ChipTile, type ComposerRow, Field, LostTo, type Named, named, NightSky, OnItsWay, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useKeptGone, useLatest } from "./parts";
+import { ChipTile, type ComposerRow, Field, LostTo, type Named, named, NightSky, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useKeptGone, useLatest } from "./parts";
 import { spliceAt, useMic } from "./Mic";
 import { sendActions } from "./send";
 import { type Attachment, chipInto, forMac, pasteClipboard, type Picked, withWords, wordsInto } from "./state";
@@ -46,7 +46,7 @@ export function Composer({ id }: { id: string }) {
   const mac = forMac();
   const { run, unsaved, drafts, sends: sending, uncertain, chips: waitingChips, edits, files: fileStore } = mac;
   const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((each) => each.id === id)) as ComposerRow | undefined;
-  const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? streamNow() : -1));
+  const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? shownStream() : -1));
   // The Mac's thread settings, read again at each thread and sign-in, as the desktop reads them at each connect.
   useEffect(() => void (conn >= 0 && loadThreadSettings(run)), [id, conn]);
   // A sample screen draws as if connected: nothing it asks goes anywhere.
@@ -322,7 +322,7 @@ export function Composer({ id }: { id: string }) {
   const state = canStop && blank && !shell ? "stop" : !running && blank && resumable && !worker && !shell ? "resume" : "send";
   /** The light tap Send, Queue and Steer give as they go. */
   const tap = () => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  const press = () => (state === "stop" ? stop() : state === "resume" ? resume() : (tap(), submit(false)));
+  const press = () => (state === "stop" ? (void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning), stop()) : state === "resume" ? resume() : (tap(), submit(false)));
   // Held, Send steers, into the running turn or a To: worker's; always set, so the release after a long press isn't
   // also a tap (a steer turns the button into Stop meanwhile).
   const steers = state === "send" && !shell && (toWorker !== null || (running && canSteer));
@@ -336,8 +336,6 @@ export function Composer({ id }: { id: string }) {
   const runs = state === "send" && shell;
   const tip = state === "stop" ? W.stop : state === "resume" ? W.resume : (blocked ?? (runs ? (running || commands ? W.runAfter : W.runNow) : toWorker ? sendTo(toWorker.name) : verb));
   const off = (state === "send" && (blank || blocked !== undefined)) || (state === "stop" && stopping) || (state === "resume" && (resuming || !connected));
-  // Rust's queue may show a send it queued instead before its answer comes: the queue's row, never both [D30].
-  const shownSends = sends(going).filter((each) => !delivered.has(each.cid) && !row?.queue?.items.some((item) => item.id === each.cid));
   const pulled = foreign && !live.some((op) => op.qid === foreign.id) ? { text: foreign.parts ? plainText(foreign.parts.parts) : foreign.text, onPutBack: () => act({ kind: "add", qid: foreign.id, text: foreign.text, slot: foreign.slot }, ["restore"]) } : null;
   const queue =
     items.length > 0 || runningCommands.length > 0 || pulled ? (
@@ -408,7 +406,7 @@ export function Composer({ id }: { id: string }) {
       onPress={press}
       onLongPress={hold}
       hitSlop={(touch - 36) / 2}
-      style={({ pressed }) => [runs ? st.run : st.send, off ? { opacity: opacity.disabled } : pressed && { opacity: 0.8 }]}
+      style={({ pressed }) => [runs ? st.run : st.send, off ? { opacity: opacity.disabled } : pressed && { opacity: 0.8 }, under && { opacity: 0 }]}
     >
       {state === "stop" ? <Stop width={14} height={14} color={color.primaryFg} /> : state === "resume" ? <PlayTriangle width={14} height={14} color={color.primaryFg} /> : runs ? <Text style={st.runText}>{W.run}</Text> : <ArrowUp width={17} height={17} color={color.primaryFg} />}
     </Pressable>
@@ -417,7 +415,6 @@ export function Composer({ id }: { id: string }) {
   return (
     <View>
       <SafeAreaView edges={{ bottom: "maximum" }} style={[st.column, cap]}>
-        {shownSends.map((each) => <OnItsWay key={each.cid} entry={each} id={id} />)}
         {toLost.map((lost) => <LostTo key={lost.cid} lost={lost} editable={empty} onEdit={toEdit} onAgain={toAgain} onDiscard={toDiscard} />)}
         {/* A menu takes the rail's place, just over the card. */}
         {menu?.kind === "/" ? (
@@ -438,7 +435,7 @@ export function Composer({ id }: { id: string }) {
         ) : null}
         {cards}
         {/* Kept, hidden, while a card has its place, so the draft stays. */}
-        <Glass style={[st.card, compact && st.cardLine, look, cards ? { display: "none" } : under ? { opacity: 0 } : null]}>
+        <Glass style={[st.card, compact && st.cardLine, look, cards ? { display: "none" } : null]}>
           {look === st.night ? <NightSky /> : null}
           {files.tiles.length > 0 ? (
             <View style={st.tiles}>

@@ -6,8 +6,9 @@
 // computer, the relay's use while on it, and a dock of Pull requests, Notes, Feedback and Settings, each pushed over
 // it [phone-polish D31 D38 D120 D135 D136].
 import { type DrawerContentComponentProps, useDrawerProgress, useDrawerStatus } from "@react-navigation/drawer";
-import { type ComponentType, type ReactNode, useEffect, useSyncExternalStore } from "react";
+import { type ComponentType, type ReactNode, useSyncExternalStore } from "react";
 import { LayoutAnimation, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import * as Haptics from "expo-haptics";
 import Reanimated, { interpolate, useAnimatedStyle } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { type IconProps, Plus, PullRequestOpen, Settings, StickyNote, ThumbMixed } from "../../../app/ui/src/icons";
@@ -15,9 +16,9 @@ import { Feedback, openFeedback } from "../feedback/Feedback";
 import { ComputerCard, ROW_TEXT } from "./Computer";
 import { Foot } from "./Foot";
 import type { Mac } from "../../modules/link";
-import { chatAsk, notesAsk, settingsAsk, showing } from "../lists/Sessions";
+import { notesAsk, settingsAsk, showing } from "../lists/Sessions";
 import { prPage } from "../prs/open";
-import { namesOf, RelayUse, type Status, useStanding } from "../macs/Macs";
+import { RelayUse, renameComputer, type Status, useNames, useStanding } from "../macs/Macs";
 import { focus, macNow } from "../link";
 import { color } from "../theme";
 
@@ -38,19 +39,20 @@ export function Drawer({ navigation, paired, onConnect, onForget, onAdd }: Drawe
   const w = drawerWidth(useWindowDimensions().width);
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
   const line = useStanding();
-  const names = namesOf(paired.macs);
-  // On the tap's frame. The grown line moves to the new front row in one native step; picking All only moves the ring.
+  const names = useNames(paired.macs);
+  // On the tap's frame, one native step: the list's rows that leave fade as the rest close up over them, those that
+  // come fade in as the rest open, and the grown line moves to the new front row. scaleY showed rows' swipe actions.
   const pick = (key: string) => {
-    if (key !== "all" && key !== macNow()) LayoutAnimation.configureNext(LayoutAnimation.create(200, "easeInEaseOut", "opacity"));
+    if (key !== pc) {
+      void Haptics.selectionAsync();
+      LayoutAnimation.configureNext(LayoutAnimation.create(250, "easeInEaseOut", "opacity"));
+    }
     if (key !== "all") focus(key);
     showing.set(key);
   };
   const connected = paired.macs.filter((mac) => paired.status[mac.pk] === "connected").length;
   // A page from the drawer pushes over it, still open, and back shows it again as it was [D136].
   const away = (go: () => void) => (pc !== "all" && focus(pc), go());
-  // Pairing's Start a chat opens a chat on the page: the drawer left open under the sheet shuts [D112].
-  const chat = useSyncExternalStore(chatAsk.subscribe, chatAsk.get);
-  useEffect(() => void (chat && navigation.closeDrawer()), [chat]);
   // The grown row's computer: the one in front, which its Usage and Keep awake read and change.
   const front = paired.macs.find((mac) => mac.pk === macNow() && paired.status[mac.pk] === "connected");
   return (
@@ -75,6 +77,7 @@ export function Drawer({ navigation, paired, onConnect, onForget, onAdd }: Drawe
                 again={again}
                 onPress={() => (s === "connected" ? pick(mac.pk) : again ? onConnect(mac) : undefined)}
                 onConnect={() => onConnect(mac)}
+                onRename={() => renameComputer(mac.pk, names[mac.pk]!)}
                 onForget={() => onForget(mac)}
                 grown={mac.pk === front?.pk ? <Foot pk={mac.pk} open={open} away={away} /> : undefined}
               />
