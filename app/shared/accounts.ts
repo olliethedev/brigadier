@@ -39,6 +39,21 @@ export type Agent = {
   error?: string;
 };
 
+export const INHERIT_ACCOUNT = "#default";
+
+export function accountName(account: Account): string {
+  if (account.name) return maskEmails(account.name);
+  if (account.check.email) return maskEmails(account.check.email);
+  return account.id === "" ? OWN_LOGIN : "Added account";
+}
+
+export function accountChoices(agent: SwitchAgent) {
+  return (agent.accounts?.list ?? []).map((account) => {
+    const disabled = account.check.signed_in !== true || account.check.kept_apart === false;
+    return { value: account.id, label: accountName(account), disabled, hint: disabled ? "Unavailable" : undefined };
+  });
+}
+
 /** An install, update or sign-in run, as the setup keeps it. */
 export type Run = NonNullable<Agent["setup"]>;
 

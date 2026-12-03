@@ -13,7 +13,15 @@ use std::path::Path;
 use std::{fs, io};
 
 pub(crate) fn start(data: &Path, args: &[String]) -> io::Result<Value> {
-    let (spec, parts) = match ready(data, args).map_err(unsent)? {
+    with_account_access(data, args, true)
+}
+
+pub(crate) fn with_account_access(
+    data: &Path,
+    args: &[String],
+    named_login: bool,
+) -> io::Result<Value> {
+    let (spec, parts) = match ready(data, args, named_login).map_err(unsent)? {
         Ok(ready) => ready,
         // No account it could start on: refused before any host [C36].
         Err(refused) => return Ok(refused),
@@ -30,15 +38,15 @@ pub(crate) fn start(data: &Path, args: &[String]) -> io::Result<Value> {
 
 /// The session made, or loaded on a retry, with its files and worktree, and its host up; else the
 /// reply refusing it for want of a signed-in account.
-fn ready(data: &Path, args: &[String]) -> io::Result<Result<(Spec, Value), Value>> {
+fn ready(
+    data: &Path,
+    args: &[String],
+    named_login: bool,
+) -> io::Result<Result<(Spec, Value), Value>> {
     let id = arg(args, 1)?;
     if [core::SETUP, core::TERM].iter().any(|p| id.starts_with(p)) {
         let kept = format!("{id:?} is kept for setup runs and terminals");
         return Err(io::Error::other(kept));
-    }
-    let backend = flag(args, "--backend").unwrap_or("fake");
-    if adapters::get(backend).is_none() {
-        return Err(io::Error::other(format!("unknown backend {backend}")));
     }
     let opts = args
         .windows(2)
@@ -46,7 +54,7 @@ fn ready(data: &Path, args: &[String]) -> io::Result<Result<(Spec, Value), Value
         .filter_map(|w| w[1].split_once('='))
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect();
-    models::prepare_start(data, args)?;
+    models::prepare_start(data, args, named_login)?;
     // New project sessions have their own worktree unless Local checkout is chosen [D160].
     let (projects_lock, projects) = core::projects::locked(data)?;
     let project = flag(args, "--project")
@@ -57,6 +65,12 @@ fn ready(data: &Path, args: &[String]) -> io::Result<Result<(Spec, Value), Value
         .transpose()?;
     if project.as_ref().is_some_and(|p| p.removing) {
         return Err(io::Error::other("This project is being removed."));
+    }
+    let backend = models::start_backend(args, project.as_ref());
+    let account = models::start_account(args, project.as_ref(), backend);
+    models::allow_named_login(named_login || account.is_none())?;
+    if adapters::get(backend).is_none() {
+        return Err(io::Error::other(format!("unknown backend {backend}")));
     }
     let worktree = project.is_some() && !has(args, "--local");
     // A chat with no project works in a folder of its own, gone with the session [D35, D388].
@@ -88,20 +102,35 @@ fn ready(data: &Path, args: &[String]) -> io::Result<Result<(Spec, Value), Value
     let fresh = !core::session_dir(data, id).join("session.json").exists();
     let mut told = None;
     let spec = if fresh {
-        let (spec, c) = accounts::picked(data, spec);
-        // Its Use pick unusable: on the login while Providers shows it, else not at all [C36].
-        if let Err(why) = accounts::fell_back(data, &spec, c.as_ref(), "chat").map(|why| told = why)
-        {
-            return Ok(Err(
-                json!({"ok": false, "error": "sign_in", "message": why}),
-            ));
-        }
-        models::check_start(data, &spec, project.as_ref())?;
+        let fixed = project.as_ref().and_then(|p| p.default_agent.as_deref())
+            == Some(spec.backend.as_str());
+        let spec = if account.is_some() || fixed {
+            Spec {
+                starts_on: account.filter(|id| !id.is_empty()).map(String::from),
+                start_account: Some(account.unwrap_or("").to_string()),
+                ..spec
+            }
+        } else {
+            let (spec, c) = accounts::picked(data, spec);
+            if let Err(why) =
+                accounts::fell_back(data, &spec, c.as_ref(), "chat").map(|why| told = why)
+            {
+                return Ok(Err(
+                    json!({"ok": false, "error": "sign_in", "message": why}),
+                ));
+            }
+            spec
+        };
+        models::check_start(data, &spec, project.as_ref(), account)?;
         plugins::sync(data);
         core::share::one_local(data, project.as_ref(), &spec)?;
         core::create(data, &spec)?
     } else {
-        core::load(data, id)?
+        let stored = core::load(data, id)?;
+        let names_login = stored.start_account.is_some()
+            && adapters::get(&stored.backend).is_some_and(|a| a.accounts().is_some());
+        models::allow_named_login(named_login || !names_login)?;
+        stored
     };
     // Before its first message, which tells its agent.
     if fresh && has(args, "--overnight") {

@@ -4,6 +4,7 @@ import { Button } from "../components/button";
 import { ErrorLine } from "../components/error-line";
 import { effortLabel, type ModelChoice, type ModelGroup, ProviderMark } from "../components/composer/model-picker";
 import { asGroups, choiceOf, loadModels, type ModelRow, modelState, pickLine, setArgs } from "../../../shared/session/model";
+import { maskEmails } from "../../../shared/accounts";
 import { afterTurn, couldntSwitch, MODEL_WORDS } from "../../../shared/session/composer";
 import { ModelPill } from "../components/composer/model-pill";
 import { SwitchDivider } from "../components/thread/cards";
@@ -126,9 +127,11 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     return () => askModel.removeEventListener("ask", ask);
   }, []);
   const starting = useStart(id)?.asking === true;
-  // The last list any session read names this one's model in its first frame (a fork's), until its own lands.
-  const [groups, setGroups] = useState<ModelGroup[] | null>(modelLists.last());
-  if (groups) modelLists.keep(groups);
+  const scope = JSON.stringify([id, row?.backend, row?.account]);
+  const [listed, setListed] = useState<{ scope: string; groups: ModelGroup[] } | null>(null);
+  const ownGroups = listed?.scope === scope ? listed.groups : null;
+  // The last list names the model while this chat's catalogue loads.
+  const groups = ownGroups ?? modelLists.last();
   const [listError, setListError] = useState<string | null>(null);
   const [pending, setPending] = useState<{ op: string; choice: ModelChoice } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -137,10 +140,12 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
 
   const load = () => {
     const mine = ++asked.current;
+    let refreshed = false;
     loadModels(run, id, {
       list(list, fresh) {
-        if (mine !== asked.current) return;
-        setGroups((now) => (fresh || now === null ? list : now));
+        if (mine !== asked.current || refreshed && !fresh) return;
+        refreshed ||= fresh;
+        setListed({ scope, groups: list });
         if (fresh) setListError(null);
       },
       // A new model list changes the table's lines, and the read keeps each model's name for one renamed later.
@@ -150,17 +155,16 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   };
   useEffect(() => {
     // Home opens this view before Rust has made the session and its worktree: until then the last list names its model.
-    if (!offline && starting) run(["models", "--older"]).then((reply) => setGroups((now) => now ?? asGroups(reply.groups)), () => {});
     if (!offline && !starting) load();
     return () => { asked.current++; };
-  }, [id, offline, starting]);
+  }, [scope, offline, starting]);
   // Signed in or installed some other way meanwhile (a terminal): it shows when the window comes back, the list kept meanwhile.
-  const missing = groups?.some((group) => group.unavailable);
+  const missing = ownGroups?.some((group) => group.unavailable);
   useEffect(() => {
     if (!missing || offline || starting) return;
     window.addEventListener("focus", load);
     return () => window.removeEventListener("focus", load);
-  }, [missing, id, offline, starting]);
+  }, [missing, scope, offline, starting]);
 
   // Settled once Rust's row has taken it.
   if (pending && row?.setup_op === pending.op) setPending(null);
@@ -195,13 +199,14 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     });
   };
 
-  const disabled = offline || starting || groups === null || locked;
+  const activeLogin = value?.provider === row?.backend ? row?.account_label : undefined;
+  const disabled = offline || starting || ownGroups === null || locked;
   if (!value) return null;
   return (
     <div className="flex min-w-0 items-center justify-end gap-2">
       <ErrorLine error={error ?? listError} className="min-w-0 truncate" />
       {picked && row?.running ? <SwitchAfter key={row.setup_op ?? ""} id={id} name={groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend} now={picked.now === true} /> : null}
-      <ModelPill groups={groups ?? []} value={value} onChange={change} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} />
+      <ModelPill groups={groups ?? []} value={value} onChange={change} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} accountName={activeLogin ? maskEmails(activeLogin) : undefined} />
       <SetUpAgentDialog
         name={setUp}
         onClose={() => {

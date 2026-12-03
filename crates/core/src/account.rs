@@ -76,6 +76,22 @@ pub fn taken(data: &Path, accounts: &BTreeMap<String, String>) -> bool {
     })
 }
 
+/// The account a session starts on, read again till its first input: a hold's answer may move a
+/// worker's after its log has notes. Only a change is taken, so a fork's own stays.
+pub(crate) fn starts_on(dir: &Path, f: &mut Fold) {
+    let spec = std::fs::read(dir.join("session.json")).ok();
+    let spec = spec.and_then(|b| serde_json::from_slice::<Spec>(&b).ok());
+    let now = spec.and_then(|s| Some((s.backend, s.starts_on?)));
+    if now == f.started {
+        return;
+    }
+    if let Some((backend, _)) = &f.started {
+        f.accounts.remove(backend);
+    }
+    f.accounts.extend(now.clone());
+    f.started = now;
+}
+
 /// The data folder a session's folder sits in (`<data>/sessions/<id>`).
 pub fn data_of(spec: &Spec) -> PathBuf {
     spec.dir
@@ -119,4 +135,44 @@ pub fn as_run(spec: &Spec, f: &Fold, backend: &str, account: Option<&str>) -> Sp
         run.fast = false;
     }
     run
+}
+
+pub(crate) fn unavailable_login() -> Value {
+    serde_json::json!({"ok": false, "result": "refused", "error": "The selected agent or account is unavailable. Choose another before sending."})
+}
+
+/// For a first message or its recovery, use exactly the login the user chose.
+pub(crate) fn first_run(
+    spec: &Spec,
+    f: &Fold,
+    backend: &str,
+    retry_of: Option<&str>,
+) -> Option<Spec> {
+    let account = spec.start_account.as_deref().filter(|_| {
+        backend == spec.backend
+            && (f.cids.is_empty() || retry_of.is_some_and(|id| f.first_inputs.contains(id)))
+    });
+    let run = as_run(spec, f, backend, account);
+    let Some(id) = account else { return Some(run) };
+    let a = adapters::get(backend)?;
+    let data = data_of(spec);
+    let present = || {
+        id.is_empty()
+            || (run.account.is_some()
+                && !gone(&data, id)
+                && (store(&data)["accounts"].as_array().into_iter().flatten())
+                    .any(|e| e["agent"] == backend && e["id"] == id && !marked(e)))
+    };
+    if !present() {
+        return None;
+    }
+    let checked = a.check(&run, &a.exe()?, Path::new(&run.cwd)).ok()?;
+    let usable = match a.accounts() {
+        Some(accounts) => {
+            checked.signed_in == Some(true)
+                && (id.is_empty() || accounts.kinds.contains(&checked.how.as_str()))
+        }
+        None => !checked.models.is_empty(),
+    };
+    (usable && present()).then_some(run)
 }

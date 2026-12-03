@@ -6,7 +6,12 @@ use super::allow::{Ctx, Fail, Flags, REFUSED, json_of, number, plain, words};
 use super::fresh::{self, Need};
 use super::paths::{outside, parts};
 use super::rows::{branches, reference};
-use std::path::Path;
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{LazyLock, Mutex},
+    time::{Duration, Instant},
+};
 
 /// The phone's draft is its own Home book (`--slot`, lane D), which needs `--draft` and `--cid`.
 pub(super) fn start(
@@ -46,7 +51,12 @@ pub(super) fn start(
     json_of(f.get("--draft").ok_or(REFUSED)?)?;
     f.get("--draft-rev").map(number).transpose()?;
     words(f.get("--text").unwrap_or(""))?;
-    f.get("--backend").map(plain).transpose()?;
+    let backend = f.get("--backend");
+    backend.map(plain).transpose()?;
+    if let Some(id) = f.get("--account") {
+        backend.ok_or(REFUSED)?;
+        super::settings::account(id)?;
+    }
     f.get("--model").map(reference).transpose()?;
     f.get("--effort").map(plain).transpose()?;
     // A plain ref (never an option, whatever git lets a branch be called) that the
@@ -69,19 +79,23 @@ pub(super) fn start(
     });
     let paths = (folder || parts == Some(true)).then_some("paths");
     let night = f.has("--overnight").then_some("overnight");
-    let used = [paths, level.transpose()?, night].into_iter().flatten();
+    let settings = names_login(cx, a(1)?, &f)?.then_some("settings");
+    let used = [paths, level.transpose()?, night, settings]
+        .into_iter()
+        .flatten();
     *need = fresh::powers(used.collect(), args);
     *slot = true;
     Ok(())
 }
 
-const START: [(&str, bool); 16] = [
+const START: [(&str, bool); 17] = [
     ("--project", true),
     ("--scratch", false),
     ("--cwd", true),
     ("--text", true),
     ("--cid", true),
     ("--backend", true),
+    ("--account", true),
     ("--model", true),
     ("--effort", true),
     ("--parts", true),
@@ -93,3 +107,123 @@ const START: [(&str, bool); 16] = [
     ("--level", true),
     ("--overnight", false),
 ];
+
+fn names_login(cx: &Ctx, id: &str, f: &Flags) -> Result<bool, Fail> {
+    if f.has("--account") {
+        return Ok(true);
+    }
+    if let Ok(spec) = brigadier_core::load(cx.data, id)
+        && spec.start_account.is_some()
+        && brigadier_core::adapters::get(&spec.backend).is_some_and(|a| a.accounts().is_some())
+    {
+        return Ok(true);
+    }
+    let project = f
+        .get("--project")
+        .map(|id| project_record(cx, id))
+        .transpose()?;
+    Ok(project.is_some_and(|p| {
+        p.default_account.is_some()
+            && f.get("--backend")
+                .is_none_or(|a| p.default_agent.as_deref() == Some(a))
+    }))
+}
+
+fn project_record(cx: &Ctx, id: &str) -> Result<brigadier_core::projects::Project, Fail> {
+    cx.project(id)?;
+    brigadier_core::projects::get(cx.data, id).map_err(|_| REFUSED)
+}
+
+/// A stored Home start is authorized again when the phone asks to retry it.
+pub(super) fn retry_names_login(cx: &Ctx, args: &[String]) -> Result<bool, Fail> {
+    if args.first().map(String::as_str) != Some("start") {
+        return Ok(false);
+    }
+    let id = args.get(1).ok_or(REFUSED)?;
+    plain(id)?;
+    let kept = [START.as_slice(), &[("--home", true)]].concat();
+    let f = Flags::parse(&args[2..], &kept)?;
+    names_login(cx, id, &f)
+}
+
+const MINUTE: Duration = Duration::from_secs(60);
+static FRESH: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Mutex::default);
+
+/// A phone may refresh a cached model list for a new chat or its explicit one-chat account.
+pub(super) fn models(cx: &Ctx, f: &Flags) -> Result<bool, Fail> {
+    let session = f.get("--session");
+    let project = f.get("--project");
+    let accounts = f.get("--accounts");
+    let named_project = match (session, project) {
+        (Some(id), None) if accounts.is_none() => {
+            cx.visible(id)?;
+            false
+        }
+        (None, Some(project)) => project_record(cx, project)?.default_account.is_some(),
+        (None, None) => false,
+        _ => return Err(REFUSED),
+    };
+    let settings = super::settings::switched_on(cx);
+    if accounts.is_some() || named_project {
+        settings?;
+    }
+    let account_key = accounts
+        .map(|raw| -> Result<_, Fail> {
+            let picks = json_of(raw)?;
+            let picks = picks.as_object().ok_or(REFUSED)?;
+            let (provider, id) = picks
+                .iter()
+                .next()
+                .filter(|_| picks.len() == 1)
+                .ok_or(REFUSED)?;
+            plain(provider)?;
+            let id = id.as_str().ok_or(REFUSED)?;
+            super::settings::account(id)?;
+            if !brigadier_core::adapters::get(provider).is_some_and(|a| a.accounts().is_some()) {
+                return Err(REFUSED);
+            }
+            if !id.is_empty() {
+                let raw =
+                    std::fs::read_to_string(cx.data.join("accounts.json")).map_err(|_| REFUSED)?;
+                let accounts = json_of(&raw)?;
+                if !accounts["accounts"].as_array().is_some_and(|rows| {
+                    rows.iter()
+                        .any(|row| row["agent"] == *provider && row["id"] == id)
+                }) {
+                    return Err(REFUSED);
+                }
+            }
+            Ok(format!("{provider}:{id}"))
+        })
+        .transpose()?;
+    if f.has("--fresh") {
+        let key = if session.is_some() {
+            cx.device.to_string()
+        } else {
+            format!(
+                "{}:start:{}:{}",
+                cx.device,
+                project.unwrap_or(""),
+                account_key.as_deref().unwrap_or("")
+            )
+        };
+        let mut last = FRESH.lock().unwrap();
+        last.retain(|_, at| at.elapsed() < MINUTE);
+        if last.contains_key(&key) {
+            return Err(REFUSED);
+        }
+        last.insert(key, Instant::now());
+    }
+    Ok(settings.is_ok())
+}
+
+pub(super) fn valid_default_agent(value: &str) -> bool {
+    serde_json::from_str::<Option<(String, Option<String>)>>(value).is_ok_and(|pick| {
+        pick.is_none_or(|(agent, id)| {
+            plain(&agent).is_ok()
+                && id
+                    .as_deref()
+                    .is_none_or(|id| super::settings::account(id).is_ok())
+        })
+    })
+}

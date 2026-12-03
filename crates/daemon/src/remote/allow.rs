@@ -13,14 +13,9 @@ use super::paths::has_files;
 use super::send::{ADOPT, QUEUE_ADD, SEND, send_flags};
 use serde_json::{Map, Value, json};
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant};
 
 pub(super) const REFUSED: &str = "Not from the phone";
-const MINUTE: Duration = Duration::from_secs(60);
-static FRESH: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Mutex::default);
 
 /// A request that passed the table, as it is sent on. Its field is private: nothing else builds one.
 pub(super) struct Checked(Value, Option<Need>);
@@ -343,8 +338,11 @@ fn run(
                     plain(a(3)?)?;
                     // None kept: refused, so one kept meanwhile never runs on this check.
                     let op = brigadier::kept_op(cx.data, a(1)?, cx.device, a(3)?).ok_or(REFUSED)?;
-                    if super::paths::kept(cx, a(1)?, &op)? {
-                        *need = fresh::power("paths", &args);
+                    let paths = super::paths::kept(cx, a(1)?, &op)?.then_some("paths");
+                    let settings = super::start::retry_names_login(cx, &op)?.then_some("settings");
+                    let powers: Vec<_> = [paths, settings].into_iter().flatten().collect();
+                    if !powers.is_empty() {
+                        *need = fresh::powers(powers, &args);
                     }
                     // Run only as checked: the CLI compares it under the message's lock.
                     args.extend(["--kept".into(), json!(op).to_string()]);
@@ -392,25 +390,14 @@ fn run(
                 &[
                     ("--session", true),
                     ("--project", true),
+                    ("--accounts", true),
                     ("--fresh", false),
                     ("--older", false),
                 ],
             )?;
-            match (f.get("--session"), f.get("--project")) {
-                (Some(s), None) => {
-                    cx.visible(s)?;
-                    // Asking the agent again costs a launch: at most once a minute a device.
-                    if f.has("--fresh") {
-                        let mut last = FRESH.lock().unwrap();
-                        if last.get(cx.device).is_some_and(|t| t.elapsed() < MINUTE) {
-                            return Err(REFUSED);
-                        }
-                        last.insert(cx.device.into(), Instant::now());
-                    }
-                }
-                (None, Some(p)) if !f.has("--fresh") => cx.project(p)?,
-                (None, None) if !f.has("--fresh") => {}
-                _ => return Err(REFUSED),
+            if !super::start::models(cx, &f)? {
+                // The CLI must refuse a named project default added after this check.
+                args.push("--without-named-account".into());
             }
         }
         "commands" => match a(1)? {
@@ -485,6 +472,13 @@ fn run(
         _ => return Err(REFUSED),
     }
     if slot && top {
+        // The bridge verifies the Settings signature before this reaches the device's slot.
+        if need
+            .as_ref()
+            .is_some_and(|n| n.powers.contains(&"settings"))
+        {
+            args.push("--account-authorized".into());
+        }
         args.extend(["--slot".into(), cx.device.into()]);
     }
     Ok(args)

@@ -23,12 +23,12 @@ const FAVORITES = "favorites";
 export type ColumnsProps = PickerProps & { close: () => void };
 
 /** The menu's state: the agent browsed, the search, the row under the keyboard, picks. */
-function useColumns({ groups, value, onChange, close, asksSwitch = true }: ColumnsProps) {
+function useColumns({ groups, value, onChange, close, asksSwitch = true, accountPicker, providerNames }: ColumnsProps) {
   const stars = useSyncExternalStore(favorites.subscribe, favorites.get);
   const all: Row[] = groups.flatMap((each) => (each.unavailable ? [] : each.models.map((model) => ({ group: each, model }))));
   const inUseKey = `${value.provider}/${value.model}`;
   // A value no agent lists (Add model's nothing yet) browses the first agent.
-  const [tab, setTab] = useState(() => (all.some((row) => stars.includes(keyOf(row))) ? FAVORITES : (groups.find((each) => each.provider === value.provider) ?? groups[0])?.provider));
+  const [tab, setTab] = useState(() => (!accountPicker && all.some((row) => stars.includes(keyOf(row))) ? FAVORITES : (groups.find((each) => each.provider === value.provider) ?? groups[0])?.provider));
   const [query, setQuery] = useState("");
   const [opened, setOpened] = useState<readonly string[]>([]);
   const [switching, setSwitching] = useState<PickerProps["value"] | null>(null);
@@ -54,7 +54,7 @@ function useColumns({ groups, value, onChange, close, asksSwitch = true }: Colum
   const used = all.find((row) => keyOf(row) === inUseKey) ?? null;
 
   /** The row the third column is about: the highlighted one, else the model in use. */
-  const inHand = shown[at] ?? used;
+  const inHand = shown[at] ?? (providerNames && !needle && group && used?.group.provider !== group.provider ? shown[0] ?? null : used);
   const inUse = (row: Row) => keyOf(row) === inUseKey;
 
   /**
@@ -157,7 +157,7 @@ const JUMP = keysOf("show-tab")[0]!;
 const STAR_ON = "text-glyph-5";
 
 /** The models of the agent browsed, the starred ones, or the search's matches. */
-function Models({ picker, onSetUp }: ColumnsProps & { picker: Picker }) {
+function Models({ picker, onSetUp, providerNames }: ColumnsProps & { picker: Picker }) {
   const { group, shown, needle, tab } = picker;
   const mixed = Boolean(needle) || tab === FAVORITES;
   // Whether the pointer chose the row: coming in sideways from the agents, it takes the row it lands on.
@@ -187,7 +187,10 @@ function Models({ picker, onSetUp }: ColumnsProps & { picker: Picker }) {
             onClick={() => picker.pick(row)}
           >
             <ProviderMark mark={row.group.mark} className="size-icon-md" />
-            <span className="min-w-0 py-1 wrap-break-word">{needle ? <MatchedText text={row.model.name} query={needle} hit="font-semibold text-foreground" /> : row.model.name}</span>
+            <span className="flex min-w-0 flex-col py-1 wrap-break-word">
+              <span>{needle ? <MatchedText text={row.model.name} query={needle} hit="font-semibold text-foreground" /> : row.model.name}</span>
+              {mixed && providerNames && <span className="text-xs text-muted-foreground">{row.group.label}</span>}
+            </span>
             {used && <Check aria-label={MODEL_WORDS.inUse} className="size-icon-sm text-foreground" />}
             {row.model.legacy && mixed && <span className="text-xs text-placeholder">{MODEL_WORDS.older}</span>}
             <RowAction
@@ -208,8 +211,9 @@ function Models({ picker, onSetUp }: ColumnsProps & { picker: Picker }) {
           {showOlder(picker.hidden)}
         </button>
       )}
-      {!needle && group?.unavailable && <NotSetUp group={group} onSetUp={onSetUp} />}
-      {!needle && group && !group.unavailable && shown.length === 0 && <p className={note}>{MODEL_WORDS.noneListed}</p>}
+      {!needle && group?.loading && <p role="status" className={note}>Checking models…</p>}
+      {!needle && !group?.loading && group?.unavailable && <NotSetUp group={group} onSetUp={onSetUp} />}
+      {!needle && group && !group.loading && !group.unavailable && shown.length === 0 && <p className={note}>{MODEL_WORDS.noneListed}</p>}
       {needle && shown.length === 0 && <p className={note}>{noMatch(needle)}</p>}
       {!needle && tab === FAVORITES && shown.length === 0 && <p className={note}>{MODEL_WORDS.noFavorites}</p>}
     </div>
@@ -252,25 +256,28 @@ function EffortRows({ picker, row, value }: ColumnsProps & { picker: Picker; row
   );
 }
 
-const RAIL_BUTTON = "relative grid size-9 shrink-0 cursor-pointer place-items-center rounded-icon-button text-muted-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring aria-pressed:text-foreground aria-pressed:bg-selection";
+const RAIL_BUTTON = "relative shrink-0 cursor-pointer rounded-icon-button text-muted-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring aria-pressed:text-foreground aria-pressed:bg-selection";
 
 /** The agents as marks, Favorites over them, a short line by the one browsed. */
-function Rail({ picker, groups }: ColumnsProps & { picker: Picker }) {
+function Rail({ picker, groups, providerNames }: ColumnsProps & { picker: Picker }) {
   const line = (on: boolean) => on && <span aria-hidden className="absolute -end-1 h-5 w-0.75 rounded-full bg-foreground" />;
   const on = (id: string) => !picker.needle && picker.tab === id;
+  const railButton = cx(RAIL_BUTTON, providerNames ? "flex h-9 w-full items-center gap-2 px-2 text-xs" : "grid size-9 place-items-center");
   return (
-    <div data-part="agents" role="toolbar" aria-label="Agents" aria-orientation="vertical" onKeyDown={picker.columnKeys("ArrowRight")} className="flex shrink-0 flex-col gap-1 overflow-y-auto p-1 hide-scrollbar">
+    <div data-part="agents" role="toolbar" aria-label={providerNames ? "Providers" : "Agents"} aria-orientation="vertical" onKeyDown={picker.columnKeys("ArrowRight")} className={cx("flex shrink-0 flex-col gap-1 overflow-y-auto p-1 hide-scrollbar", providerNames && "w-28")}>
       <Tip tip={MODEL_WORDS.favorites}>
-        <button type="button" data-item="" aria-label={MODEL_WORDS.favorites} aria-pressed={on(FAVORITES)} tabIndex={on(FAVORITES) ? 0 : -1} onClick={() => picker.browse(FAVORITES)} className={RAIL_BUTTON}>
+        <button type="button" data-item="" aria-label={MODEL_WORDS.favorites} aria-pressed={on(FAVORITES)} tabIndex={on(FAVORITES) ? 0 : -1} onClick={() => picker.browse(FAVORITES)} className={railButton}>
           <StarFilled aria-hidden className="size-icon-lg" />
+          {providerNames && <span className="truncate">{MODEL_WORDS.favorites}</span>}
           {line(on(FAVORITES))}
         </button>
       </Tip>
       <span aria-hidden className="mx-1 h-px shrink-0 bg-divider" />
       {groups.map((group) => (
         <Tip key={group.provider} tip={group.unavailable ? `${group.label}: ${group.unavailable === "install" ? "not installed" : "not signed in"}` : group.label}>
-          <button type="button" data-item="" aria-label={group.label} aria-pressed={on(group.provider)} tabIndex={on(group.provider) ? 0 : -1} onClick={() => picker.browse(group.provider)} className={RAIL_BUTTON}>
+          <button type="button" data-item="" aria-label={group.label} aria-pressed={on(group.provider)} tabIndex={on(group.provider) ? 0 : -1} onClick={() => picker.browse(group.provider)} className={railButton}>
             <ProviderMark mark={group.mark} className={cx("size-icon-lg", group.unavailable && "opacity-picker-dim")} />
+            {providerNames && <span className="truncate">{group.short ?? group.label}</span>}
             {line(on(group.provider))}
           </button>
         </Tip>
@@ -287,6 +294,12 @@ function Columns({ picker, ...props }: ColumnsProps & { picker: Picker }) {
       <Rail picker={picker} {...props} />
       <div className="flex min-w-0 flex-1 flex-col border-s border-divider">
         <Search picker={picker} className="mx-3 h-10 border-b border-divider" />
+        {props.providerNames && (
+          <div className="mx-3 flex min-h-10 shrink-0 items-center justify-between gap-2 border-b border-divider">
+            <span className="truncate text-label font-medium">{picker.needle ? "All providers" : picker.group?.label ?? MODEL_WORDS.favorites}</span>
+            {!picker.needle && picker.group && props.accountPicker?.(picker.group, picker.root)}
+          </div>
+        )}
         <Models picker={picker} {...props} />
       </div>
       {props.efforts !== false && (
@@ -352,12 +365,12 @@ export function ModelColumns(props: ColumnsProps) {
   const picker = useColumns(props);
   const { groups, onChange, close, efforts = true } = props;
   return (
-    <div ref={picker.root} data-slot="model-picker" className={cx("flex max-w-available flex-col overflow-hidden rounded-surface", efforts ? "w-132" : "w-96")}>
+    <div ref={picker.root} data-slot="model-picker" className={cx("flex max-w-available flex-col rounded-surface", !props.accountPicker && "overflow-hidden", efforts ? "w-132" : "w-96")}>
       <Columns picker={picker} {...props} />
       {/* One line; accounts that don't fit wrap to a second rather than hide. */}
-      <div className="flex min-h-8 items-center gap-3 border-t border-divider bg-fill-faint py-1 ps-3 pe-1">
+      <div className="flex min-h-8 items-center gap-3 rounded-b-surface border-t border-divider bg-fill-faint py-1 ps-3 pe-1">
         <Usage picker={picker} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4" />
-        {efforts && picker.used && <FastToggle picker={picker} row={picker.used} {...props} />}
+        {efforts && picker.used && (!props.providerNames || !picker.group || picker.group.provider === picker.used.group.provider) && <FastToggle picker={picker} row={picker.used} {...props} />}
       </div>
       <SwitchAgentDialog
         to={picker.switching && (groups.find((each) => each.provider === picker.switching?.provider)?.label ?? picker.switching.provider)}

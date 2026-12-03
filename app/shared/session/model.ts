@@ -36,6 +36,9 @@ export type ModelGroup = {
   mark: string | null;
   models: Model[];
   unavailable?: "install" | "sign-in" | null;
+  account?: string | null;
+  error?: string | null;
+  loading?: boolean;
   /** Each signed-in account's limits, where Rust serves them [D337]. */
   usage?: Quota[] | null;
 };

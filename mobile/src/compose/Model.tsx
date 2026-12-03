@@ -4,6 +4,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { asGroups, choiceOf, effortOf, favorites, isOld as old, loadModels, type Model, type ModelChoice, type ModelGroup, type ModelRow, setArgs, star } from "../../../app/shared/session/model";
+import { maskEmails } from "../../../app/shared/accounts";
 import { failure } from "../../../app/shared/session/run";
 import { Bolt, Check, ChevronDown, ChevronUp, MagnifyingGlassSmSearch, Star, StarFilled } from "../../../app/ui/src/icons";
 import * as Haptics from "expo-haptics";
@@ -45,17 +46,25 @@ export function warmModels(pk: string) {
 export function ModelPill({ id, row, connected, open: opened = false }: { id: string; row: ModelRow | undefined; connected: boolean; /** Open at first (a sample screen). */ open?: boolean }) {
   const { models: lists, run } = forMac();
   const pk = macNow();
-  const [groups, setGroups] = useState<ModelGroup[] | null>(lists.last() ?? cached<ModelGroup[]>(pk, "models"));
-  useEffect(() => { if (groups) { readOrder(pk, "models"); keep(pk, "models", groups); } }, [pk, groups]);
-  if (groups) lists.keep(groups);
+  const scope = JSON.stringify([id, row?.backend, row?.account]);
+  const [listed, setListed] = useState<{ scope: string; groups: ModelGroup[] } | null>(null);
+  const ownGroups = listed?.scope === scope ? listed.groups : null;
+  const groups = ownGroups ?? lists.last() ?? cached<ModelGroup[]>(pk, "models");
   const [pending, setPending] = useState<{ op: string; choice: ModelChoice } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(opened);
   // Another agent's model, waiting on its confirm, as the desktop asks.
   const [switching, setSwitching] = useState<{ op: string; choice: ModelChoice } | null>(null);
   useEffect(() => {
-    if (connected) void run(["models", "--session", id]).then((reply) => reply.ok ? setGroups((now) => now ?? asGroups(reply.groups)) : setError(failure(reply)));
-  }, [id, connected]);
+    if (!connected) return;
+    let live = true;
+    void run(["models", "--session", id]).then((reply) => {
+      if (!live) return;
+      if (reply.ok) setListed({ scope, groups: asGroups(reply.groups) });
+      else setError(failure(reply));
+    });
+    return () => { live = false; };
+  }, [scope, connected]);
   // Settled once Rust's row has taken it.
   if (pending && row?.setup_op === pending.op) setPending(null);
   const value = pending?.choice ?? choiceOf(row);
@@ -65,7 +74,12 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
     setOpen(true);
     if (Date.now() - freshAt < 60_000) return;
     freshAt = Date.now();
-    loadModels(strict(run), id, { list: (list, fresh) => setGroups((now) => (fresh || now === null ? list : now)), failed: (cause) => setError(String(cause)) });
+    loadModels(strict(run), id, {
+      list: (list, fresh) => {
+        if (fresh) setListed((now) => now?.scope === scope ? { scope, groups: list } : now);
+      },
+      failed: (cause) => setError(String(cause)),
+    });
   };
   const change = (choice: ModelChoice) => {
     const op = newId();
@@ -80,21 +94,24 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
     });
   };
   const picked = row?.picked;
-  const model = groups?.find((group) => group.provider === value.provider)?.models.find((each) => each.id === value.model);
+  const group = groups?.find((each) => each.provider === value.provider);
+  const model = group?.models.find((each) => each.id === value.model);
+  const login = value.provider === row?.backend && row?.account_label ? maskEmails(row.account_label) : undefined;
+  const modelName = [login, model?.name ?? value.model].filter(Boolean).join(" · ");
   const effort = value.effort ? effortLabel(value.effort) : model && model.efforts.length > 0 ? MODEL_WORDS.defaultEffort : null;
   const fast = value.fast === true && Boolean(model?.fast);
   return (
     <>
-      {connected && !groups && !error ? <Spinning words="Loading models…" /> : null}
+      {connected && !ownGroups && !error ? <Spinning words="Loading models…" /> : null}
       {error ? <Text style={st.error} numberOfLines={2}>{error}</Text> : null}
       {picked && row?.running ? <SwitchAfter key={row.setup_op ?? ""} id={id} name={groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend} now={picked.now === true} onError={setError} /> : null}
-      <Pill label={`Model: ${model?.name ?? value.model}${fast ? ", Fast" : ""}${effort ? `, ${effort}` : ""}`} open={open} disabled={!connected || !groups || Boolean(row?.worker)} onPress={show} style={st.pill}>
+      <Pill label={`Model: ${modelName}${fast ? ", Fast" : ""}${effort ? `, ${effort}` : ""}`} open={open} disabled={!connected || !ownGroups || Boolean(row?.worker)} onPress={show} style={st.pill}>
         <ProviderMark mark={groups?.find((group) => group.provider === value.provider)?.mark} />
-        <Text style={st.pillText} numberOfLines={1}>{model?.name ?? value.model}</Text>
+        <Text style={st.pillText} numberOfLines={1}>{modelName}</Text>
         {fast ? <Bolt width={13} height={13} color={color.glyph5} /> : null}
         {effort ? <Text style={st.effort} numberOfLines={1}>{effort}</Text> : null}
       </Pill>
-      {open && groups ? <Sheet groups={groups} own={row?.backend} value={value} onPick={change} onClose={() => setOpen(false)} /> : null}
+      {open && ownGroups ? <Sheet groups={ownGroups} own={row?.backend} value={value} onPick={change} onClose={() => setOpen(false)} /> : null}
       {switching ? (
         <SwitchAsk
           id={id}

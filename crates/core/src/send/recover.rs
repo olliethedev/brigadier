@@ -2,6 +2,7 @@
 //! and the user's own Stop with Resume.
 
 use super::{Call, Running, send};
+use crate::account::{first_run, unavailable_login};
 use crate::fold::{self, Fold, Live};
 use crate::message::{Message, again};
 use crate::{Spec, adapters, as_run, sweep};
@@ -64,7 +65,9 @@ pub fn recover(
                 return json!({"ok": false, "error": format!("unknown backend {}", turn.backend)});
             };
             let cid = turn.cid.as_deref().unwrap_or("");
-            let run = as_run(spec, f, &turn.backend, None);
+            let Some(run) = first_run(spec, f, &turn.backend, Some(cid)) else {
+                return unavailable_login();
+            };
             let resume = f.resume.get(&turn.backend);
             // Its own record proves it never took it: it goes again, once [D66].
             if !resume.is_some_and(|id| a.accepted(&run, id, cid))
@@ -87,7 +90,9 @@ pub fn recover(
             };
             // The agent is asked first: one its record shows it took never goes twice [D66].
             let cid = turn.cid.as_deref().unwrap_or("");
-            let run = as_run(spec, f, &turn.backend, None);
+            let Some(run) = first_run(spec, f, &turn.backend, Some(cid)) else {
+                return unavailable_login();
+            };
             let a = adapters::get(&turn.backend);
             if a.is_some_and(|a| {
                 (f.resume.get(&turn.backend)).is_some_and(|id| a.accepted(&run, id, cid))

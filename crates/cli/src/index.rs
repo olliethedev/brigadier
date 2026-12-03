@@ -179,6 +179,7 @@ impl Index {
         self.behind = false;
         let mut changed = vec![];
         let poked = crate::computer::poked(); // its place at the computer changed [D907]
+        let accounts = crate::accounts::load(&self.data);
         for id in ids.iter().filter(|id| core::check_id(id).is_ok()) {
             let dir = core::session_dir(&self.data, id);
             let meta = fs::metadata(dir.join("log")).ok();
@@ -278,7 +279,16 @@ impl Index {
                 "" => e.spec.as_ref().map_or("", |s| s.backend.as_str()),
                 b => b,
             };
-            let steer = adapters::get(backend).is_some_and(|a| a.can().steer);
+            let adapter = adapters::get(backend);
+            let steer = adapter.is_some_and(|a| a.can().steer);
+            let account = f
+                .fold
+                .accounts
+                .get(backend)
+                .filter(|a| !core::gone(&self.data, a));
+            let login = adapter.and_then(|a| {
+                crate::accounts::session_label(&accounts, a, account.map_or("", String::as_str))
+            });
             // What the next turn runs at, by the same rule send uses [D129, D166, D225].
             let held = project
                 .as_deref()
@@ -299,7 +309,7 @@ impl Index {
                              "notice": e.error.is_none().then(|| fold::notice(&f.fold, state.as_str().unwrap_or(""))).flatten(),
                              "resets": f.fold.resets, "sent": f.fold.sent, "finished": f.fold.finished, "backend": backend,
                              "updated": updated, "items": f.fold.items, "error": e.error, "works": works,
-                             "switchable": fold::switchable(&f.fold), "account": f.fold.accounts.get(&f.fold.backend).filter(|a| !core::gone(&self.data, a)),
+                             "switchable": fold::switchable(&f.fold), "account": account,
                              "project": project, "model": run.as_ref().and_then(|s| s.model.as_ref()),
                              "archived": e.marks.archived, "lifecycle": e.marks.lifecycle,
                              "effort": run.as_ref().and_then(|s| s.effort.as_ref()), "fast": run.as_ref().is_some_and(|s| s.fast), "picked": f.fold.picked, "setup_op": f.fold.setup_op,
@@ -314,6 +324,7 @@ impl Index {
                              "folder": e.spec.as_ref().map(|s| &s.cwd).filter(|cwd| Path::new(cwd) != core::session_dir(&self.data, id).join("scratch")),
                              "worker": worker,
                              "stalled": f.fold.last.as_ref().filter(|_| core::rebirth::stalled(&f.fold)).map(|l| &l["id"])}); // the turn the loop guard stopped: its line offers Continue [D144]
+            row["account_label"] = login.into();
             // A worker's images, which its parent's thread shows too [D289].
             row["images"] = json!(f.fold.images);
             // Waiting till its record moves on, or its sender is deleted: the thread's waiting bubbles.

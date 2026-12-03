@@ -14,7 +14,7 @@ macro_rules! computer_usage {
     };
 }
 
-pub const USAGE: &str = concat!("usage: brigadier start <id> [--backend B] (B: fake, the test agent, if none) [--project P | --scratch] [--local] [--base B] [--cwd D] [--model M] [--effort E] [--fast] [--level L] [--opt K=V] [--text T] [--cid C] [--parts JSON] [--from F] [--carry-tabs] [--overnight] [--home <@home…> --draft JSON [--draft-rev R]]
+pub const USAGE: &str = concat!("usage: brigadier start <id> [--backend B] (B: fake, the test agent, if none) [--project P | --scratch] [--local] [--base B] [--cwd D] [--account ID] [--model M] [--effort E] [--fast] [--level L] [--opt K=V] [--text T] [--cid C] [--parts JSON] [--from F] [--carry-tabs] [--overnight] [--home <@home…> --draft JSON [--draft-rev R]]
        brigadier send <id> <text> [--cid C] [--backend B] [--steer] [--from F] [--parts JSON] [--retry-of C] [--draft JSON [--draft-rev R] [--chips <id,…>]] | side <id> <new-id> --text T --cid C [--qid Q]
        brigadier answer <id> <request> allow|allowSession|deny [--reason R] | answer <id> <request> --answers JSON
        brigadier status [<id>...|--all] | seen <id> <ms>
@@ -48,11 +48,11 @@ pub const USAGE: &str = concat!("usage: brigadier start <id> [--backend B] (B: f
        brigadier index [--cold] | transcript <id> | thread <id> | title <text> [--parts P] [--session <id>]
        brigadier awake [off|work|always|lid|lid-setup|lid-seen AT] | storage [build|worktrees|temp|history|browser|programs | free build|left ID]
        brigadier settings [KEY VALUE | chat-layout bubbles|stacked | agent NAME on|off | agent-path NAME PATH | model NAME ID on|off | star NAME ID on|off]
-       brigadier models [--session S | --project P | --cwd D] [--fresh] [--all] | set <session> --agent B --model M [--effort E] [--fast] --op OP | set <session> --now --op OP
+       brigadier models [--session S | --project P | --cwd D] [--accounts JSON] [--fresh] [--all] | set <session> --agent B --model M [--effort E] [--fast] --op OP | set <session> --now --op OP
        brigadier routing [--json | set <json> | results | resume <wid> | answer <wid> <request> <choice>]
        brigadier plugins [add '<json>' | install <id> '<scope>' [client_id] | use <id> '<scope>' | sync | ask | set <key> '<json>' | remove <key> | show|reveal <key> | signin|wait|cancel|signout <key> | browse server|skill <query>]
        brigadier agents [<agent>] [--cwd D] [--cached] | agents test <agent> | forges [github|gitlab sign-in|close] | setup <agent> install|sign-in|update|close|code <code> [--account <id>] [--cols N] [--rows N]
-       brigadier feedback account|sign-in [wait|cancel]|write NOTE|file REPORTS | profile [--name N] [--intro] [--done] [--tour] [--git-writer JSON|null] (null: choose the first available writer again) | projects [--check P | add P [--id I] [--name N] | rename I N | set I [--name N] [--folder P] [--trusted true|false|none] [--setup S] [--background S] [--setup-minutes N] [--include LINES] [--branch-prefix PREFIX] [--github-account LOGIN] [--browser-profile ID] [--icon tag:N|emoji:E|image:P] (empty: find a GitHub account again, save the default browser profile, or restore the default icon) | pin I [--off] | accounts I | reveal I | remove I [--check]]
+       brigadier feedback account|sign-in [wait|cancel]|write NOTE|file REPORTS | profile [--name N] [--intro] [--done] [--tour] [--git-writer JSON|null] (null: choose the first available writer again) | projects [--check P | add P [--id I] [--name N] | rename I N | set I [--name N] [--folder P] [--trusted true|false|none] [--setup S] [--background S] [--setup-minutes N] [--include LINES] [--branch-prefix PREFIX] [--github-account LOGIN] [--default-agent JSON] [--browser-profile ID] [--icon tag:N|emoji:E|image:P] (empty: find a GitHub account again, save the default browser profile, or restore the default icon) | pin I [--off] | accounts I | reveal I | remove I [--check]]
        brigadier projects branches I | icon I | drop-branches <repo> <branch>... | put-branches <repo> <branch>=<commit>... | find | inspect <path> | clone <url|owner/name> --to <dest> [--github [--account <login>]] --id <id> | init <dest> [--here] --id <id> | github | warm
        brigadier accounts [add <agent> [--name N] [--cols N] [--rows N] | remove <id> | use <agent> <id> | rename <agent> <id> <name>]
        brigadier switching [--agent A --auto on|off] [--agents on|off]

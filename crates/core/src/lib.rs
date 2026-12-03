@@ -59,6 +59,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+pub(crate) use account::starts_on;
 pub use account::{account_home, as_run, data_of, gone, leaving, marked, taken};
 pub use kept::{fold, keep};
 pub use send::{
@@ -98,6 +99,9 @@ pub struct Spec {
     /// switches move it from there [D2082].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub starts_on: Option<String>,
+    /// A chosen initial login is checked again before the first delivery, with "" for the computer's login.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_account: Option<String>,
     /// A worker's: its CLI loads no skills, MCP servers or memory of its own and doesn't compact;
     /// it reaches them through `brigadier` [D89, D98].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -316,8 +320,8 @@ pub fn load(data: &Path, id: &str) -> io::Result<Spec> {
 /// A fold with the reader position it reached.
 /// A checkpoint's version: the normaliser's, and the fold's own shape (1: `limit_on`, [C40]; 2: a
 /// pick card is no turn's, [C78]; 3: the guard's new work, [D144]; 4: a child gone before printing
-/// fails its turn).
-pub const FOLDED: u32 = norm::VERSION | 4 << 24;
+/// fails its turn; 5: the first input's retry lineage).
+pub const FOLDED: u32 = norm::VERSION | 5 << 24;
 
 #[derive(Serialize, Deserialize, Default, Clone)]
 pub struct Folded {
@@ -326,22 +330,6 @@ pub struct Folded {
     pub seq: u64,
     pub fold: Fold,
     pub norm: Norm,
-}
-
-/// The account a session starts on, read again till its first input: a hold's answer may move a
-/// worker's after its log has notes. Only a change is taken, so a fork's own stays.
-fn starts_on(dir: &Path, f: &mut Fold) {
-    let spec = fs::read(dir.join("session.json")).ok();
-    let spec = spec.and_then(|b| serde_json::from_slice::<Spec>(&b).ok());
-    let now = spec.and_then(|s| Some((s.backend, s.starts_on?)));
-    if now == f.started {
-        return;
-    }
-    if let Some((backend, _)) = &f.started {
-        f.accounts.remove(backend);
-    }
-    f.accounts.extend(now.clone());
-    f.started = now;
 }
 
 /// Carries a fold on from where `f` stopped, handing each new item to `each`. `pos` moves only at

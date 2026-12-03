@@ -7,13 +7,13 @@ use brigadier_core::adapters::{self, Adapter, setup};
 use brigadier_core::{self as core, SETUP, Spec, projects, repos, session_dir};
 use brigadier_frames::log;
 use serde_json::{Value, json};
-use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 use std::{fs, thread};
 
 mod branches;
+mod catalogue;
+pub(crate) use catalogue::{agents, agents_for};
 mod forges;
 mod kept;
 mod profile;
@@ -214,97 +214,68 @@ fn card(data: &Path, a: &dyn Adapter) -> Value {
         "models_off": crate::settings::models_off(data, a.name())})
 }
 
-fn saved(data: &Path, a: &dyn Adapter, cwd: &Path) -> Value {
+pub(crate) fn check_name(provider: &str, account: Option<&str>) -> String {
+    account.map_or_else(
+        || provider.to_string(),
+        |id| format!("{provider}.account-{id}"),
+    )
+}
+
+fn saved(data: &Path, a: &dyn Adapter, cwd: &Path, account: Option<&str>) -> Value {
     // Its own check, else its worktree's project folder's, else home's [C27].
-    let mut out = core::checked::kept(data, a.name(), cwd).unwrap_or_else(|| json!({}));
+    let mut out = account
+        .and_then(|id| accounts::for_account(data, a, id, cwd).err())
+        .map_or_else(
+            || {
+                core::checked::kept(data, &check_name(a.name(), account), cwd)
+                    .unwrap_or_else(|| json!({}))
+            },
+            |err| json!({"signed_in": false, "error": err.to_string()}),
+        );
     out.as_object_mut()
         .unwrap()
         .extend(card(data, a).as_object().unwrap().clone());
     out
 }
 
-fn now_ns() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos() as u64
-}
-
-/// The lock covers daemon threads and CLI processes, and dies with its holder. A caller that
-/// waited reuses checks completed since it arrived; an interrupted check is tried again.
-pub(crate) fn agents(
-    data: &Path,
-    cwd: &Path,
-    names: Vec<&'static dyn Adapter>,
-    cached: bool,
-) -> io::Result<Vec<Value>> {
-    if cached {
-        return Ok(names.into_iter().map(|a| saved(data, a, cwd)).collect());
-    }
-    fs::create_dir_all(data.join("agents"))?;
-    // Its own file, not the lock's: Windows refuses a read of a locked file, even the holder's.
-    let done = data.join("agents/check.done");
-    let before = fs::read(&done).unwrap_or_default();
-    let lock = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(data.join("agents/check.lock"))?;
-    lock.lock()?;
-    let completed = fs::read(&done).unwrap_or_default();
-    let last: Value = serde_json::from_slice(&completed).unwrap_or_default();
-    if completed != before
-        && last["cwd"] == cwd.to_str().unwrap_or("")
-        && names.iter().all(|a| {
-            last["names"]
-                .as_array()
-                .is_some_and(|v| v.iter().any(|n| n == a.name()))
-        })
-    {
-        return Ok(names.into_iter().map(|a| saved(data, a, cwd)).collect());
-    }
-    setup::refresh();
-    let checks: Vec<Value> = thread::scope(|s| {
-        let checks: Vec<_> = names
-            .iter()
-            .map(|a| s.spawn(move || check(data, *a, cwd)))
-            .collect();
-        checks
-            .into_iter()
-            .map(|t| {
-                t.join()
-                    .unwrap_or_else(|_| Err(io::Error::other("agent check panicked")))
-            })
-            .collect::<io::Result<_>>()
-    })?;
-    // Publish completion only after every cache was saved. A crash leaves waiters free to retry.
-    let completed = json!({"cwd": cwd, "names": names.iter().map(|a| a.name()).collect::<Vec<_>>(), "at": now_ns()});
-    core::write_atomic(&done, completed.to_string().as_bytes())?;
-    Ok(checks)
-}
-
 /// Installed, signed in and usable models are separate [D45]. Only Rust probes and saves them.
-fn check(data: &Path, a: &dyn Adapter, cwd: &Path) -> io::Result<Value> {
+fn check(data: &Path, a: &dyn Adapter, cwd: &Path, chosen: Option<&str>) -> io::Result<Value> {
     let mut out = card(data, a);
+    let key = check_name(a.name(), chosen);
+    let account = match chosen {
+        Some(id) => match accounts::for_account(data, a, id, cwd) {
+            Ok(spec) => Some((id.to_string(), spec)),
+            Err(err) => {
+                out["signed_in"] = false.into();
+                out["error"] = err.to_string().into();
+                return Ok(out);
+            }
+        },
+        None => None,
+    };
     // One that doesn't really run is not installed: Install, never Sign in [D32].
     let exe = a.exe().filter(|exe| setup::runs(exe, cwd));
     out["path"] = exe.as_ref().map(|p| p.display().to_string()).into();
     if let Some(exe) = exe {
         // Its updater's newest version, looked up meanwhile: only a newer one offers Update. While a
         // setup run is open, checked every few seconds, the last one found stands.
-        let kept = || last_check(data, a, cwd).and_then(|v| v["latest"].as_str().map(String::from));
-        let (checked, latest) = thread::scope(|s| {
+        let kept =
+            || last_check(data, &key, cwd).and_then(|v| v["latest"].as_str().map(String::from));
+        let (checked, latest, account) = thread::scope(|s| {
             let latest = s.spawn(|| match out["setup"].is_null() {
                 true => a.latest(),
                 false => kept(),
             });
-            let (account, spec) = accounts::check_as(data, a, cwd);
+            let (account, spec) = account.unwrap_or_else(|| accounts::check_as(data, a, cwd));
             let checked = a.check(&spec, &exe, cwd);
             if let Ok(c) = &checked {
                 crate::usage::checked(data, a.name(), &account, c);
             }
-            (checked, latest.join().ok().flatten())
+            (checked, latest.join().ok().flatten(), account)
         });
+        if a.accounts().is_some() {
+            out["account"] = account.into();
+        }
         match checked {
             Ok(c) => {
                 let older: Vec<&str> = (c.models.iter().filter(|m| m.legacy))
@@ -319,6 +290,10 @@ fn check(data: &Path, a: &dyn Adapter, cwd: &Path) -> io::Result<Value> {
                 out["latest"] = latest.into();
                 out["version"] = c.version.into();
                 out["signed_in"] = c.signed_in.into();
+                if let Some(id) = chosen {
+                    out["account_usable"] =
+                        (c.signed_in == Some(true) && accounts::kept_apart(a, id, &c.how)).into();
+                }
                 out["how"] = c.how.into();
                 out["plan"] = c.who.plan.into();
                 out["logins"] = c.logins.into();
@@ -327,7 +302,7 @@ fn check(data: &Path, a: &dyn Adapter, cwd: &Path) -> io::Result<Value> {
                     .collect();
                 // A list that couldn't be read is the last one read, never a guess.
                 if c.signed_in != Some(false) && out["models"] == json!([]) {
-                    let last = last_check(data, a, cwd)
+                    let last = last_check(data, &key, cwd)
                         .map(|v| v["models"].clone())
                         .filter(Value::is_array);
                     out["models"] = last.unwrap_or_else(|| json!([]));
@@ -336,7 +311,7 @@ fn check(data: &Path, a: &dyn Adapter, cwd: &Path) -> io::Result<Value> {
             Err(e) => out["error"] = e.trim().into(),
         }
     }
-    keep_check(data, a, cwd, &out)?;
+    keep_check(data, &key, cwd, &out)?;
     Ok(out)
 }
 

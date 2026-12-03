@@ -2,25 +2,23 @@
 //! check, grouped with its mark and efforts so the list shows at once [D123, D128], and `set`,
 //! which records the model and effort the next turn takes, or the agent the next message goes to.
 
-// Start reads its options as the book does: words `--text` carries stay its own [C65].
-use crate::attach::book::{has_opt, opt};
 use crate::{flag, owner, setup};
 use brigadier_core::adapters::{self, Adapter, s};
 use brigadier_core::fold::Fold;
 use brigadier_core::{self as core, Spec};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::{env, io};
+
+mod start;
+pub(crate) use start::{
+    check_first_login, check_start, prepare_start, start_account, start_backend, start_cwd,
+};
 
 /// The folder a session runs in, a project's folder, or `--cwd`; and whether that project holds
 /// its turns to Ask.
-fn cwd_of(data: &Path, args: &[String]) -> io::Result<(String, bool)> {
-    if let Some(id) = flag(args, "--session") {
-        core::check_id(id)?;
-        let spec = core::load(data, id)?;
-        let held = core::projects::held(data, &spec);
-        return Ok((spec.cwd, held));
-    }
+fn cwd_of(data: &Path, args: &[String]) -> (String, bool) {
     let project = flag(args, "--project");
     let folder = project
         .and_then(|p| {
@@ -31,7 +29,7 @@ fn cwd_of(data: &Path, args: &[String]) -> io::Result<(String, bool)> {
         })
         .map(|r| r.folder);
     let cwd = flag(args, "--cwd").map(String::from).or(folder);
-    Ok((cwd.unwrap_or_default(), held(data, project)))
+    (cwd.unwrap_or_default(), held(data, project))
 }
 
 /// Whether a project holds its sessions' turns to Ask: untrusted or unanswered [D166]. No project
@@ -82,7 +80,9 @@ fn levels(name: &Value, held: bool, chosen: &str) -> (Value, Value) {
 fn group(check: &Value, held: bool, chosen: &str, hidden: &[Value], older: &[Value]) -> Value {
     let unavailable = if check["path"].is_null() && check.get("path").is_some() {
         json!("install")
-    } else if check["models"].as_array().is_none_or(Vec::is_empty) && check["signed_in"] == false {
+    } else if check["account_usable"] == false
+        || (check["models"].as_array().is_none_or(Vec::is_empty) && check["signed_in"] == false)
+    {
         json!("sign-in")
     } else {
         Value::Null
@@ -106,7 +106,61 @@ fn group(check: &Value, held: bool, chosen: &str, hidden: &[Value], older: &[Val
     let (levels, level) = levels(&check["name"], held, chosen);
     json!({"provider": check["name"], "label": check["label"], "short": check["short"], "mark": check["mark"],
         "unavailable": unavailable, "models": models, "hidden": off, "error": check["error"],
-        "levels": levels, "level": level, "held": held, "from": check["from"]})
+        "levels": levels, "level": level, "held": held, "from": check["from"], "account": check["account"]})
+}
+
+pub(crate) fn allow_named_login(allowed: bool) -> io::Result<()> {
+    if allowed {
+        Ok(())
+    } else {
+        #[cfg(target_os = "macos")]
+        let host = "Mac";
+        #[cfg(not(target_os = "macos"))]
+        let host = "computer";
+        Err(io::Error::other(format!(
+            "Turned off for this iPhone on your {host}"
+        )))
+    }
+}
+
+fn active_agent<'a>(spec: &'a Spec, fold: &'a Fold) -> &'a str {
+    if fold.backend.is_empty() {
+        &spec.backend
+    } else {
+        &fold.backend
+    }
+}
+
+fn account_picks(
+    data: &Path,
+    args: &[String],
+    session: Option<&(Spec, Fold)>,
+) -> io::Result<BTreeMap<String, String>> {
+    if let Some((spec, fold)) = session {
+        let backend = active_agent(spec, fold);
+        let id = fold.accounts.get(backend).cloned().unwrap_or_default();
+        return Ok(adapters::get(backend)
+            .filter(|a| a.accounts().is_some())
+            .map_or_else(BTreeMap::new, |_| {
+                BTreeMap::from([(backend.to_string(), id)])
+            }));
+    }
+    let project = flag(args, "--project")
+        .map(|id| core::projects::get(data, id))
+        .transpose()?;
+    let mut picks = BTreeMap::new();
+    if let Some(project) = project
+        && let (Some(agent), Some(account)) = (project.default_agent, project.default_account)
+    {
+        picks.insert(agent, account);
+    }
+    if let Some(overrides) = flag(args, "--accounts") {
+        picks.extend(serde_json::from_str::<BTreeMap<String, String>>(overrides)?);
+    }
+    allow_named_login(
+        picks.is_empty() || !args.last().is_some_and(|a| a == "--without-named-account"),
+    )?;
+    Ok(picks)
 }
 
 /// `models [--session ID | --project P | --cwd D] [--fresh] [--all] [--older]`: the groups from each agent's last
@@ -119,7 +173,18 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     if args[0] == "set" {
         return set(data, args);
     }
-    let (cwd, held) = cwd_of(data, args)?;
+    let session = flag(args, "--session")
+        .map(|id| -> io::Result<_> {
+            core::check_id(id)?;
+            let spec = core::load(data, id)?;
+            let fold = core::fold(&spec.dir, true)?.fold;
+            Ok((spec, fold))
+        })
+        .transpose()?;
+    let (cwd, held) = session.as_ref().map_or_else(
+        || cwd_of(data, args),
+        |(spec, _)| (spec.cwd.clone(), core::projects::held(data, spec)),
+    );
     // A folder that's gone has no agent to check: it says so, never that no model is there.
     if let Some(why) = Some(&cwd)
         .filter(|c| !c.is_empty())
@@ -130,18 +195,35 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let mut ask = vec!["agents".to_string()];
     // No folder (a chat with no project): the home folder's check.
     if !cwd.is_empty() {
-        ask.extend(["--cwd".into(), cwd]);
+        ask.extend(["--cwd".into(), cwd.clone()]);
     }
     if !args.iter().any(|a| a == "--fresh") {
         ask.push("--cached".into());
     }
-    let reply = setup::run(data, &ask)?;
+    let picks = account_picks(data, args, session.as_ref())?;
+    let checks = if picks.is_empty() {
+        setup::run(data, &ask)?["agents"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+    } else {
+        let folder = if cwd.is_empty() {
+            adapters::home_path("")
+        } else {
+            PathBuf::from(&cwd)
+        };
+        setup::agents_for(
+            data,
+            &folder,
+            setup::available(),
+            !args.iter().any(|a| a == "--fresh"),
+            &picks,
+        )?
+    };
     let chosen = crate::settings::get(data, "default_level");
     // An agent turned off or a model hidden is left out, but a session keeps those it is on [D2079, D2082].
-    let (own, on) = match flag(args, "--session") {
-        Some(id) => {
-            let spec = core::load(data, id)?;
-            let f = core::fold(&spec.dir, true)?.fold;
+    let (own, on) = match session {
+        Some((spec, f)) => {
             let mut on: Vec<String> = f.models.iter().map(|(b, m)| format!("{b}/{m}")).collect();
             on.extend(
                 f.picked
@@ -168,14 +250,16 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         false => vec![],
     };
-    let mut groups: Vec<Value> = reply["agents"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    let mut groups: Vec<Value> = checks
+        .iter()
         .filter(|check| check["enabled"] == true || own.iter().any(|b| check["name"] == *b))
         .map(|check| {
             let mut g = group(check, held, &chosen, &hidden, &older);
-            g["usage"] = crate::usage::of_agent(data, check["name"].as_str().unwrap_or(""));
+            let provider = check["name"].as_str().unwrap_or("");
+            g["usage"] = crate::usage::of_agent(data, provider);
+            if let Some(id) = picks.get(provider) {
+                g["account"] = id.clone().into();
+            }
             g
         })
         .collect();
@@ -192,85 +276,6 @@ fn has_effort(model: &Value, effort: &str) -> bool {
         .into_iter()
         .flatten()
         .any(|e| e == effort)
-}
-
-/// The directory a new session runs in, shared with its catalogue preparation.
-pub(crate) fn start_cwd(
-    data: &Path,
-    args: &[String],
-    project: Option<&core::projects::Project>,
-) -> String {
-    let id = args.get(1).map_or("", String::as_str);
-    let worktree = project.is_some() && !has_opt(args, "--local");
-    opt(args, "--cwd")
-        .map(String::from)
-        .or_else(|| worktree.then(|| core::worktrees::path(data, id).display().to_string()))
-        .or_else(|| project.map(|p| p.folder.clone()))
-        .or_else(|| {
-            has_opt(args, "--scratch").then(|| {
-                core::session_dir(data, id)
-                    .join("scratch")
-                    .display()
-                    .to_string()
-            })
-        })
-        .unwrap_or_else(|| env::current_dir().unwrap_or_default().display().to_string())
-}
-
-fn start_folder(cwd: &str, project: Option<&core::projects::Project>) -> PathBuf {
-    match Path::new(cwd).is_dir() {
-        true => cwd.into(),
-        false => project.map_or_else(|| adapters::home_path(""), |p| p.folder.clone().into()),
-    }
-}
-
-/// Warm the session's catalogue before start takes the projects lock.
-pub(crate) fn prepare_start(data: &Path, args: &[String]) -> io::Result<()> {
-    if opt(args, "--effort").is_none()
-        || args
-            .get(1)
-            .is_some_and(|id| core::session_dir(data, id).join("session.json").exists())
-    {
-        return Ok(());
-    }
-    let backend = opt(args, "--backend").unwrap_or("fake");
-    let project = opt(args, "--project")
-        .map(|id| core::projects::get(data, id))
-        .transpose()?;
-    let cwd = start_folder(&start_cwd(data, args, project.as_ref()), project.as_ref());
-    if core::checked::saved(data, backend, &cwd).is_none() {
-        let a = adapters::get(backend)
-            .ok_or_else(|| io::Error::other("That agent isn't available."))?;
-        setup::agents(data, &cwd, vec![a], false)?;
-    }
-    Ok(())
-}
-
-/// Refuse an unsupported effort before making a session, using the selected model or the
-/// agent's reported default. A worktree or scratch folder not made yet uses its source folder.
-pub(crate) fn check_start(
-    data: &Path,
-    spec: &Spec,
-    project: Option<&core::projects::Project>,
-) -> io::Result<()> {
-    let Some(effort) = spec.effort.as_deref() else {
-        return Ok(());
-    };
-    let cwd = start_folder(&spec.cwd, project);
-    let check = core::checked::kept(data, &spec.backend, &cwd).unwrap_or_default();
-    let model = check["models"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|m| match &spec.model {
-            Some(id) => m["id"] == *id,
-            None => m["default"] == true,
-        })
-        .ok_or_else(|| io::Error::other("Choose an available model before setting its effort."))?;
-    if !has_effort(model, effort) {
-        return Err(io::Error::other("That effort isn't one this model has."));
-    }
-    Ok(())
 }
 
 /// `set <session> --agent B --model M [--effort E] [--fast] --op OP` [D129, D557]: the
@@ -302,13 +307,28 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
     };
     let effort = flag(args, "--effort");
     let spec = core::load(data, id)?;
+    let f = core::fold(&spec.dir, true)?.fold;
+    let current = active_agent(&spec, &f);
+    let account = f.accounts.get(current);
     // The check the pickers read for this folder (checked.rs) [C27].
-    if core::checked::kept(data, b, Path::new(&spec.cwd)).is_none() {
-        setup::run(data, &["agents", b, "--cwd", &spec.cwd].map(String::from))?;
-    }
-    let check = ["agents", b, "--cached", "--cwd", &spec.cwd].map(String::from);
-    let checks = setup::run(data, &check)?;
-    let g = group(&checks["agents"][0], false, "", &[], &[]);
+    let cwd = Path::new(&spec.cwd);
+    let check =
+        if let Some(agent) = adapters::get(b).filter(|a| b == current && a.accounts().is_some()) {
+            let id = account.map_or("", String::as_str);
+            let cached = core::checked::kept(data, &setup::check_name(b, Some(id)), cwd).is_some();
+            let picks = BTreeMap::from([(b.to_string(), id.to_string())]);
+            setup::agents_for(data, cwd, vec![agent], cached, &picks)?
+                .into_iter()
+                .next()
+                .unwrap_or_default()
+        } else {
+            if core::checked::kept(data, b, cwd).is_none() {
+                setup::run(data, &["agents", b, "--cwd", &spec.cwd].map(String::from))?;
+            }
+            let check = ["agents", b, "--cached", "--cwd", &spec.cwd].map(String::from);
+            setup::run(data, &check)?["agents"][0].clone()
+        };
+    let g = group(&check, false, "", &[], &[]);
     if !g["unavailable"].is_null() {
         return refuse(
             "not_set_up",
@@ -331,15 +351,16 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
     if fast && model["fast"].is_null() {
         return refuse("no_fast", "This model has no fast tier.");
     }
-    let f = core::fold(&spec.dir, true)?.fold;
-    let current = if f.backend.is_empty() {
-        &spec.backend
-    } else {
-        &f.backend
-    };
+    let latest = core::fold(&spec.dir, true)?.fold;
     // `--same`: a phone's unsigned pick, only of the agent the session is on now (remote `set`).
-    if b != current && args.iter().any(|a| a == "--same") {
-        return refuse("changed", "The session's agent changed. Look again.");
+    if active_agent(&spec, &latest) != current
+        || latest.accounts.get(current) != account
+        || b != current && args.iter().any(|a| a == "--same")
+    {
+        return refuse(
+            "changed",
+            "The session's agent or account changed. Look again.",
+        );
     }
     // The thread's line names both sides as the picker does [D76].
     let name = |id: &str| {
@@ -350,7 +371,7 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
             .map(|x| x["name"].clone())
     };
     let label = |b: &str| adapters::get(b).map_or_else(|| b.to_string(), |a| a.label().into());
-    let now = f
+    let now = latest
         .models
         .get(b)
         .cloned()

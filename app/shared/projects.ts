@@ -1,3 +1,4 @@
+import { type Agent, accountChoices, INHERIT_ACCOUNT, type SwitchAgent } from "./accounts";
 // A project's settings, the words both apps say of them: the desktop's (projects/settings.tsx) and the phone's
 // (mobile/src/settings/Projects.tsx) [D103].
 import type { Project } from "./rows";
@@ -53,3 +54,29 @@ export const PROJECT_ICONS = {
     "🦊", "🐙", "🐳", "🦄", "🍎", "⚡", "❤️", "🙂",
   ],
 } as const;
+
+/** One project default, shared by the desktop and phone settings. */
+type DefaultChoice = { provider: string; account: string | null; value: string; label: string; disabled: boolean; hint?: string };
+export function projectAgentChoices(accounts: SwitchAgent[], agents: Agent[] | null | undefined): DefaultChoice[] {
+  return accounts.flatMap<DefaultChoice>((agent) => {
+    const info = agents?.find((each) => each.name === agent.name);
+    const hint = !agent.installed ? "Not installed" : info?.enabled === false ? "Disabled in Providers" : undefined;
+    if (!agent.accounts) {
+      const unavailable = hint ?? (info?.signed_in === false && !info.models?.length ? "Sign in first" : undefined);
+      return [{ provider: agent.name, account: null, value: JSON.stringify([agent.name, null]), label: agent.label, disabled: Boolean(unavailable), hint: unavailable }];
+    }
+    return accountChoices(agent).map((choice) => ({
+      provider: agent.name,
+      account: choice.value,
+      value: JSON.stringify([agent.name, choice.value]),
+      label: `${agent.label} · ${choice.label}`,
+      disabled: Boolean(hint) || choice.disabled,
+      hint: hint ?? choice.hint,
+    }));
+  });
+}
+
+export const projectDefaultValue = (project: Pick<Project, "default_agent" | "default_account">) =>
+  project.default_agent ? JSON.stringify([project.default_agent, project.default_account ?? null]) : INHERIT_ACCOUNT;
+
+export const AUTOMATIC_AGENT = { value: INHERIT_ACCOUNT, label: "Automatic", hint: "Use the project's last model when available" };

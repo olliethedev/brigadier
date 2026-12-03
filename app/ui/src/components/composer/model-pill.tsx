@@ -8,8 +8,12 @@ import { ModelPicker, modelWords, type PickerProps } from "./model-picker";
  * The model pill in the composer's footer: mark, model, ⚡ on Fast, effort; no chevron [D84]. It or ⌘. opens and closes
  * the menu over it, as does `asked` going up; the keyboard then goes back to the field.
  */
-export function ModelPill({ disabled, asked, ...picker }: PickerProps & { disabled?: boolean; asked?: number }) {
+export function ModelPill({ disabled, asked, accountName, ...picker }: PickerProps & { disabled?: boolean; asked?: number; accountName?: string }) {
   const box = useRef<HTMLSpanElement>(null);
+  const group = picker.groups.find((each) => each.provider === picker.value.provider);
+  const provider = group?.label ?? picker.value.provider;
+  const context = accountName?.startsWith(`${provider} `) ? accountName : [provider, accountName].filter(Boolean).join(" · ");
+  const label = `${context}, ${picker.value.model ? modelWords(picker.groups, picker.value) : "Choose model"}`;
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
       const pill = box.current?.querySelector("button");
@@ -27,11 +31,13 @@ export function ModelPill({ disabled, asked, ...picker }: PickerProps & { disabl
         {...picker}
         disabled={disabled}
         asked={asked}
+        providerNames
+        labelContext={context}
         side="top"
         align="end"
         finalFocus={() => box.current?.closest("[data-slot=composer]")?.querySelector<HTMLElement>("[contenteditable=true]") ?? true}
         trigger={({ children, ...props }) => (
-          <ComposerPill {...props} aria-label={modelWords(picker.groups, picker.value)} data-slot="model-picker-trigger">
+          <ComposerPill {...props} className="max-w-80" aria-label={label} title={label} data-slot="model-picker-trigger">
             {children}
           </ComposerPill>
         )}

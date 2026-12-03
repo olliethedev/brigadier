@@ -129,6 +129,9 @@ pub struct Fold {
     #[serde(default)]
     pub setup_op: Option<String>,
     pub cids: BTreeMap<String, u32>,
+    /// The first input and any retries descended from it.
+    #[serde(default)]
+    pub first_inputs: BTreeSet<String>,
     pub unknown: u64,
     pub compactions: u64,
     pub items: u64,

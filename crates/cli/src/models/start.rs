@@ -1,0 +1,179 @@
+//! Account and model checks for preparing a new session.
+
+use super::{allow_named_login, has_effort};
+use crate::attach::book::{has_opt, opt};
+use crate::setup;
+use brigadier_core::adapters;
+use brigadier_core::fold::Fold;
+use brigadier_core::{self as core, Spec};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::{env, io};
+
+/// The directory a new session runs in, shared with its catalogue preparation.
+pub(crate) fn start_cwd(
+    data: &Path,
+    args: &[String],
+    project: Option<&core::projects::Project>,
+) -> String {
+    let id = args.get(1).map_or("", String::as_str);
+    let worktree = project.is_some() && !has_opt(args, "--local");
+    opt(args, "--cwd")
+        .map(String::from)
+        .or_else(|| worktree.then(|| core::worktrees::path(data, id).display().to_string()))
+        .or_else(|| project.map(|p| p.folder.clone()))
+        .or_else(|| {
+            has_opt(args, "--scratch").then(|| {
+                core::session_dir(data, id)
+                    .join("scratch")
+                    .display()
+                    .to_string()
+            })
+        })
+        .unwrap_or_else(|| env::current_dir().unwrap_or_default().display().to_string())
+}
+
+fn start_folder(cwd: &str, project: Option<&core::projects::Project>) -> PathBuf {
+    match Path::new(cwd).is_dir() {
+        true => cwd.into(),
+        false => project.map_or_else(|| adapters::home_path(""), |p| p.folder.clone().into()),
+    }
+}
+
+/// Warm the session's catalogue before start takes the projects lock.
+pub(crate) fn prepare_start(data: &Path, args: &[String], named_login: bool) -> io::Result<()> {
+    if args
+        .get(1)
+        .is_some_and(|id| core::session_dir(data, id).join("session.json").exists())
+    {
+        return Ok(());
+    }
+    let project = opt(args, "--project")
+        .map(|id| core::projects::get(data, id))
+        .transpose()?;
+    let backend = start_backend(args, project.as_ref());
+    let fixed = project.as_ref().and_then(|p| p.default_agent.as_deref()) == Some(backend);
+    let account = start_account(args, project.as_ref(), backend);
+    allow_named_login(named_login || account.is_none())?;
+    if has_opt(args, "--account") && opt(args, "--account").is_none() {
+        return Err(io::Error::other("--account needs an account ID."));
+    }
+    if !fixed && account.is_none() && opt(args, "--effort").is_none() {
+        return Ok(());
+    }
+    let cwd = start_folder(&start_cwd(data, args, project.as_ref()), project.as_ref());
+    let name = setup::check_name(backend, account);
+    if fixed || account.is_some() || core::checked::saved(data, &name, &cwd).is_none() {
+        let a = adapters::get(backend)
+            .ok_or_else(|| io::Error::other("That agent isn't available."))?;
+        let picks = account
+            .map(|id| BTreeMap::from([(backend.to_string(), id.to_string())]))
+            .unwrap_or_default();
+        setup::agents_for(data, &cwd, vec![a], false, &picks)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn start_backend<'a>(
+    args: &'a [String],
+    project: Option<&'a core::projects::Project>,
+) -> &'a str {
+    opt(args, "--backend")
+        .or_else(|| project?.default_agent.as_deref())
+        .unwrap_or("fake")
+}
+
+pub(crate) fn start_account<'a>(
+    args: &'a [String],
+    project: Option<&'a core::projects::Project>,
+    provider: &str,
+) -> Option<&'a str> {
+    opt(args, "--account").or_else(|| project?.account_for(provider))
+}
+
+/// Recheck a prepared chat's chosen login under the first-delivery fence, before any fallback.
+pub(crate) fn check_first_login(
+    data: &Path,
+    spec: &Spec,
+    fold: &Fold,
+    backend: Option<&str>,
+) -> io::Result<()> {
+    let Some(id) = spec.start_account.as_deref().filter(|_| {
+        fold.cids.is_empty()
+            && backend.is_none_or(|b| b == spec.backend)
+            && fold
+                .picked
+                .as_ref()
+                .is_none_or(|p| p.backend == spec.backend)
+    }) else {
+        return Ok(());
+    };
+    let agent = adapters::get(&spec.backend).ok_or_else(|| {
+        io::Error::other("Choose an available agent and account to start this chat.")
+    })?;
+    if agent.accounts().is_some() {
+        crate::accounts::for_account(data, agent, id, Path::new(&spec.cwd))?;
+    }
+    if crate::settings::enabled(data, &spec.backend) {
+        Ok(())
+    } else {
+        Err(io::Error::other(
+            "The selected agent or account is unavailable. Choose another before sending.",
+        ))
+    }
+}
+
+/// Refuse an unsupported effort before making a session, using the selected model or the
+/// agent's reported default. A worktree or scratch folder not made yet uses its source folder.
+pub(crate) fn check_start(
+    data: &Path,
+    spec: &Spec,
+    project: Option<&core::projects::Project>,
+    account: Option<&str>,
+) -> io::Result<()> {
+    let fixed = project.and_then(|p| p.default_agent.as_deref()) == Some(spec.backend.as_str());
+    if !fixed && account.is_none() && spec.effort.is_none() {
+        return Ok(());
+    }
+    let cwd = start_folder(&spec.cwd, project);
+    let name = setup::check_name(&spec.backend, account);
+    let check = core::checked::kept(data, &name, &cwd).unwrap_or_default();
+    if fixed
+        && (check["enabled"] != true
+            || check["path"].is_null()
+            || check["models"].as_array().is_none_or(Vec::is_empty))
+    {
+        return Err(io::Error::other(
+            "The project's default agent is unavailable. Choose another agent or account.",
+        ));
+    }
+    if let Some(id) = account {
+        let a = crate::accounts::agent(&spec.backend)?;
+        crate::accounts::for_account(data, a, id, &cwd)?;
+        if check["account_usable"] != true {
+            return Err(io::Error::other(
+                "The selected account isn't available. Check its sign-in or choose another account.",
+            ));
+        }
+    }
+    if spec.model.is_none() && spec.effort.is_none() {
+        return Ok(());
+    }
+    let model = check["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|m| match &spec.model {
+            Some(id) => m["id"] == *id,
+            None => m["default"] == true,
+        })
+        .ok_or_else(|| io::Error::other("Choose a model available to this account."))?;
+    if spec
+        .effort
+        .as_deref()
+        .is_some_and(|effort| !has_effort(model, effort))
+    {
+        return Err(io::Error::other("That effort isn't one this model has."));
+    }
+    Ok(())
+}
