@@ -23,7 +23,7 @@ use std::path::Path;
 /// The worker's request with this id, while it waits on its parent.
 pub(super) fn waiting(data: &Path, wid: &str, id: Option<&str>) -> Option<(String, Value)> {
     let f = core::fold(&core::session_dir(data, wid), true).ok()?.fold;
-    let t = f.turns.first()?;
+    let t = f.turn.as_ref()?;
     (t.asks.iter())
         .find(|(k, r)| r["to"] == "parent" && id.is_none_or(|id| id == k.as_str()))
         .map(|(k, r)| (k.clone(), r.clone()))
@@ -87,7 +87,7 @@ pub(crate) fn asked(data: &Path, wid: &str) -> io::Result<()> {
         return Ok(());
     };
     let f = core::fold(&core::session_dir(data, wid), true)?.fold;
-    let Some(t) = f.turns.first() else {
+    let Some(t) = f.turn.as_ref() else {
         return Ok(());
     };
     // One at a time, the one `answer` settles, so the parent's reply is for the ask it read.
@@ -104,7 +104,7 @@ pub(crate) fn question(data: &Path, wid: &str, mid: &str, text: &str) -> io::Res
         return Ok(());
     };
     let turn = core::fold(&core::session_dir(data, wid), true)?.fold;
-    let turn = turn.turns.first().map_or(String::new(), |t| t.id.clone());
+    let turn = turn.turn.as_ref().map_or(String::new(), |t| t.id.clone());
     let r = json!({"items": [{"text": text}]});
     write(data, &l, wid, mid, said(&l.title, wid, &r), &turn)
 }
@@ -248,7 +248,7 @@ pub fn for_user(data: &Path, me: &str, id: &str) -> Option<String> {
             h["why"].as_str().unwrap_or("")
         ));
     }
-    let (_, r) = (f.turns.first()?.asks.iter()).find(|(_, r)| r["to"].is_null())?;
+    let (_, r) = (f.turn.as_ref()?.asks.iter()).find(|(_, r)| r["to"].is_null())?;
     let what = match r["items"].is_array() {
         true => "to answer its question".to_string(),
         false => format!(

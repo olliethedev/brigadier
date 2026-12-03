@@ -220,8 +220,12 @@ impl Norm {
                     json!({"kind": "turn_end", "ok": ok})
                 }
                 Event::Text(t) => json!({"kind": "text", "text": t}),
+                Event::Commentary(t) => json!({"kind": "text", "text": t, "commentary": true}),
+                Event::Unanswered => json!({"kind": "unanswered"}),
                 Event::TextDelta(t) => json!({"kind": "text_delta", "text": t}),
                 Event::Reasoning(t) => json!({"kind": "reasoning", "text": t}),
+                Event::ReasoningDelta(t) => json!({"kind": "reasoning_delta", "text": t}),
+                Event::OutputDelta(id, t) => json!({"kind": "output_delta", "id": id, "text": t}),
                 // Brigadier's own `show_draft` as the card in the reply (Codex starts it twice).
                 Event::ToolStart(t)
                     if t.server.as_deref() == Some("brigadier") && t.name == "show_draft" =>

@@ -25,8 +25,8 @@ pub fn steer_as(
     let idle = core::fold(&spec.dir, true)
         .map_err(unsent)?
         .fold
-        .turns
-        .is_empty();
+        .turn
+        .is_none();
     let mut unanswered = false;
     if origin == "user" && idle {
         let (p, c) = (parts.clone(), Some(cid.as_str()));
@@ -69,10 +69,10 @@ pub fn steer_turn(
         None => msg.agent,
     };
     let reply = written(data, &spec.id, req, false, |f| {
-        let running = f.turns.first().is_some_and(|t| t.began);
+        let running = f.turn.as_ref().is_some_and(|t| t.began);
         let can = adapters::get(&f.backend).is_some_and(|a| a.can().steer);
         // A summary turn takes nothing: the message waits, then goes to the fresh one [rev 3 §2.2].
-        let summary = f.turns.first().is_some_and(|t| t.origin == "summary");
+        let summary = f.turn.as_ref().is_some_and(|t| t.origin == "summary");
         match (running, can) {
             _ if summary => Err(refused("busy", Value::Null)),
             (false, _) => Err(refused("not_running", Value::Null)),
@@ -104,7 +104,7 @@ pub fn tell(data: &Path, id: &str, cid: &str, text: &str, wake: bool) {
             if f.cids.contains_key(&cid) {
                 return;
             }
-            let last = (f.last.as_ref()).filter(|_| f.turns.is_empty());
+            let last = (f.last.as_ref()).filter(|_| f.turn.is_none());
             let went = match last.and_then(|l| l["id"].as_str()) {
                 Some(turn) if wake => {
                     crate::queue::own(&data, &id, turn, &cid, &text, false, &takes)

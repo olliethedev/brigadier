@@ -385,6 +385,7 @@ pub fn write(
                 // A test prompt passes once the agent shows it took it: its first words, thought or step [D70].
                 Event::TextDelta(_)
                 | Event::Text(_)
+                | Event::Commentary(_)
                 | Event::Reasoning(_)
                 | Event::ToolStart(_)
                     if run.opts.contains_key("test_prompt") =>

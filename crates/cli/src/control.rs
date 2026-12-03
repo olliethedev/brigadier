@@ -240,7 +240,7 @@ pub fn hush(data: &Path, rows: &BTreeMap<String, Value>) {
 
 /// What the running turn asks as `request`, or why nothing waits on it.
 fn pending<'a>(f: &'a Fold, request: &str) -> Result<&'a Value, Value> {
-    let asked = f.turns.first().and_then(|t| t.asks.get(request));
+    let asked = f.turn.as_ref().and_then(|t| t.asks.get(request));
     asked.ok_or_else(|| {
         let why = f.closed.get(request).map_or("unknown", String::as_str);
         refused("not_pending", why.into())
@@ -311,7 +311,7 @@ pub fn reply(
 ) -> io::Result<Option<Value>> {
     let f = core::fold(&core::session_dir(data, id), true).map_err(unsent)?;
     let review = by == Some("review");
-    let asked = f.fold.turns.first().and_then(|t| {
+    let asked = f.fold.turn.as_ref().and_then(|t| {
         let mut questions = t.asks.iter().filter(|(_, r)| {
             let plan = r["action"] == "plan" && (r["to"] == "review") == review;
             // The user's words never answer what a worker asked its parent [D131, D305].
@@ -332,7 +332,7 @@ pub fn reply(
     let cid = cid.map_or_else(new_cid, String::from);
     let req = with(json!({"cid": cid}), &mut control, &given);
     let reply = deliver(data, id, req, true, |f| {
-        match f.turns.first().and_then(|t| t.asks.get(request.as_str())) {
+        match f.turn.as_ref().and_then(|t| t.asks.get(request.as_str())) {
             Some(asked) => {
                 let mut msg = control.clone();
                 msg["request"] = asked.clone();
@@ -383,7 +383,7 @@ pub fn interrupt_from(
     from: Option<&str>,
 ) -> io::Result<Option<Value>> {
     let dir = core::session_dir(data, id);
-    let turn = core::fold(&dir, true)?.fold.turns.into_iter().next();
+    let turn = core::fold(&dir, true)?.fold.turn;
     // From its open tool, not the turn: a helper's own server can start after the turn's input.
     // shortcut: 1s early, as a tool's command can start before its line is logged; a server
     // started within 1s of the tool would count too, which no CLI here does.
@@ -393,7 +393,7 @@ pub fn interrupt_from(
     let req = json!({"cid": new_cid(), "control": {"kind": "interrupt", "by": by, "from": from}});
     let reply = deliver(data, id, req, false, |f| {
         let can = adapters::get(&f.backend).is_some_and(|a| a.can().stop);
-        match !f.turns.is_empty() && can {
+        match !f.turn.is_none() && can {
             true => Ok(json!({"kind": "interrupt"})),
             false => Err(refused("unsupported", Value::Null)),
         }
@@ -403,7 +403,7 @@ pub fn interrupt_from(
     }
     let started = Instant::now();
     while started.elapsed() < STOP_WAIT {
-        if core::fold(&dir, true)?.fold.turns.is_empty() {
+        if core::fold(&dir, true)?.fold.turn.is_none() {
             if let Some(since) = tool_since {
                 end_commands(&dir, since)?;
             }

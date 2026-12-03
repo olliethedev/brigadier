@@ -156,7 +156,7 @@ pub(super) fn waited(
         let answered = waiting().get(&out.mid).is_some_and(|w| w.2.is_some());
         let ended = answered
             || core::fold(&dir, true).is_ok_and(|f| {
-                f.fold.cids.contains_key(&out.mid) && !f.fold.turns.iter().any(|t| t.id == turn)
+                f.fold.cids.contains_key(&out.mid) && !f.fold.turns().any(|t| t.id == turn)
             });
         let late = started.elapsed() >= Duration::from_secs(secs) || !here();
         let sent = if ended || late { end() } else { None };

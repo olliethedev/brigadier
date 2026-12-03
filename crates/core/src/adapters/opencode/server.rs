@@ -44,9 +44,17 @@ pub(super) struct State {
     shells: BTreeSet<String>,
     /// Shells that exited, as their exit can come before their call says it went to the background.
     exited: HashSet<String>,
+    /// Steers OpenCode holds in its inbox, by its inbox id → Brigadier's cid: each is confirmed when
+    /// OpenCode says it took it in (`session.inbox.delivered`), never when it was only accepted [D6].
+    steering: HashMap<String, String>,
 }
 
 pub(super) type Shared = Arc<Mutex<State>>;
+
+/// An inbox item's delivery or cancel seen before its POST's answer named it.
+const TOOK: &str = "\0took";
+const TOOK_BACK: &str = "\0took-back";
+const CANCELLED: &str = "Cancelled before the agent read it.";
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let exe = args
@@ -172,7 +180,32 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
             return Ok(());
         }
     };
-    if let Some(id) = id {
+    // A steer accepted into the running turn's inbox is taken in at its next step: that says so.
+    let inbox = (result.as_ref().ok())
+        .filter(|_| error.is_none() && body["delivery"] == "steer")
+        .and_then(|(_, out)| serde_json::from_str::<Value>(out).ok())
+        .and_then(|v| v["data"]["id"].as_str().map(String::from));
+    let early = match (id, inbox) {
+        // Its event can beat this answer: then it was taken in already, or cancelled.
+        (Some(id), Some(inbox)) => {
+            let mut st = state.lock().unwrap();
+            match st.steering.remove(&inbox) {
+                Some(how) => Some((id, how)),
+                None => {
+                    st.steering.insert(inbox, id.into());
+                    None
+                }
+            }
+        }
+        (Some(id), None) => {
+            say(json!({"type": "brigadier.reply", "data": {"id": id, "error": error}}));
+            None
+        }
+        _ => None,
+    };
+    if let Some((id, how)) = early {
+        let error = (how == TOOK_BACK).then_some(CANCELLED);
+        // `how` is TOOK or TOOK_BACK: its event came first.
         say(json!({"type": "brigadier.reply", "data": {"id": id, "error": error}}));
     }
     // Its id for this message is where a later rewind cuts [D384].
@@ -297,6 +330,23 @@ fn event(server: &Server, state: &Shared, mut v: Value) {
             let id = d["requestID"].as_str().unwrap_or("");
             st.asked.remove(id);
         }
+        "session.inbox.delivered" | "session.inbox.cancelled"
+            if d["sessionID"] == st.session.as_str() =>
+        {
+            let inbox = d["inboxID"].as_str().unwrap_or("").to_string();
+            let took_back = kind == "session.inbox.cancelled";
+            match st.steering.remove(&inbox) {
+                Some(cid) if !cid.starts_with('\0') => {
+                    let error = took_back.then_some(CANCELLED);
+                    say(json!({"type": "brigadier.reply", "data": {"id": cid, "error": error}}));
+                }
+                // Before its POST's answer named it: kept for that answer to settle.
+                _ => drop(
+                    st.steering
+                        .insert(inbox, if took_back { TOOK_BACK } else { TOOK }.into()),
+                ),
+            }
+        }
         "form.created" if d["form"]["metadata"]["kind"] == "question" => {
             st.forms
                 .insert(d["form"]["id"].as_str().unwrap_or("").into());
@@ -396,7 +446,11 @@ fn event(server: &Server, state: &Shared, mut v: Value) {
                 "session.text.ended" | "session.reasoning.ended" => {
                     format!("{k}:{msg}:{}", d["ordinal"])
                 }
-                "session.execution.started" => return busy(&mut st, true, v),
+                "session.execution.started" => {
+                    // What came before an answer that never named it goes with the turn it came in.
+                    st.steering.retain(|_, cid| !cid.starts_with('\0'));
+                    return busy(&mut st, true, v);
+                }
                 "session.execution.succeeded"
                 | "session.execution.failed"
                 | "session.execution.interrupted" => {
@@ -404,6 +458,9 @@ fn event(server: &Server, state: &Shared, mut v: Value) {
                 }
                 // The reply as it's written, its piece alone: one line per piece adds up [D147].
                 "session.text.delta" => {
+                    return say(json!({"type": k, "data": {"delta": d["delta"]}}));
+                }
+                "session.reasoning.delta" => {
                     return say(json!({"type": k, "data": {"delta": d["delta"]}}));
                 }
                 k if k.ends_with(".delta") || k.starts_with("session.tool.input.") => return,

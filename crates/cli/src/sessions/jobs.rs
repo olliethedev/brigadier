@@ -134,7 +134,7 @@ pub(crate) fn end(
     let all = procs::all();
     let f = core::fold(&dir, true)?.fold;
     let paused = workers::link(data, id).is_some_and(|l| l.paused);
-    let cut = !f.turns.is_empty();
+    let cut = !f.turn.is_none();
     let works = match cut {
         true => owner::state(data, id) != fold::Owner::Dead,
         false => workers::busy(data, id),

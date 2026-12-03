@@ -11,7 +11,7 @@ impl Thread {
     }
 
     fn stopping(&self) -> bool {
-        self.fold.turns.first().is_some_and(|t| t.stopping)
+        self.fold.turn.as_ref().is_some_and(|t| t.stopping)
     }
 
     /// The user's Stop ends the limit: its line stays, without its switch [D51]. Said in the
@@ -62,11 +62,10 @@ impl Thread {
         }
         match kind {
             "text" | "text_delta" => self.said(item, kind, ts),
-            "reasoning" => {
-                let text = str_of("text");
-                // A step of its run, as a work log: a thought is one of the group's lines [D752].
-                self.step(json!({"kind": "reasoning", "heading": heading(&text), "text": text, "streaming": false}));
-            }
+            "unanswered" => self.open.iter_mut().for_each(|o| o.answer = None),
+            "reasoning" => self.thought_done(str_of("text")),
+            "reasoning_delta" => self.thought_delta(&str_of("text")),
+            "output_delta" => self.output_delta(&turn, &str_of("id"), &str_of("text")),
             "tool" => {
                 let step = str_of("step");
                 if let Some(parent) = item["parent"].as_str() {
@@ -184,8 +183,8 @@ impl Thread {
                 // A plan after its review carries the review's line, from the fold [§6].
                 let asked = self
                     .fold
-                    .turns
-                    .first()
+                    .turn
+                    .as_ref()
                     .and_then(|t| t.asks.get(&str_of("id")));
                 if let Some(line) = asked.map(|r| &r["reviewed"]).filter(|l| l.is_string()) {
                     request["reviewed"] = line.clone();
@@ -490,7 +489,7 @@ impl Thread {
 }
 
 /// The newest line that is bold alone (`**Reading the fold**`), as reasoning summaries head their parts.
-fn heading(text: &str) -> Option<String> {
+pub(super) fn heading(text: &str) -> Option<String> {
     text.lines()
         .rev()
         .map(str::trim)

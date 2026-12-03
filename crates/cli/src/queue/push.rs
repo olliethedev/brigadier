@@ -63,7 +63,7 @@ pub(super) fn steer(
                     None => (json!({"ok": false, "error": "paused"}), false),
                 });
             }
-            if !q.running.is_empty() && core::fold(dir, true)?.fold.turns.is_empty() {
+            if !q.running.is_empty() && core::fold(dir, true)?.fold.turn.is_none() {
                 let message = "A command is running: this goes once it ends.";
                 return Ok((
                     json!({"ok": false, "error": "command_running", "message": message}),

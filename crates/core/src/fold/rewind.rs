@@ -46,7 +46,7 @@ impl Fold {
 
     pub(super) fn mark(&mut self, item: &Value) {
         let (start, end) = (item["start"].as_str(), item["end"].as_str());
-        if let Some(t) = self.turns.first_mut() {
+        if let Some(t) = self.turn.as_mut() {
             if let Some(s) = start {
                 t.start.get_or_insert_with(|| s.into());
             }
@@ -76,7 +76,8 @@ impl Fold {
         if let Some(at) = (self.boundaries.iter()).position(|b| b.cid == item["to"]) {
             self.boundaries.truncate(at);
         }
-        self.turns.clear();
+        let gone = self.turn.take().into_iter().chain(self.waiting.drain(..));
+        self.closed_now.extend(gone.collect::<Vec<_>>());
         self.workers.clear(); // no block is held past a rewind [D521]
         self.last = None;
         (self.limit, self.resets, self.sign_in, self.refused) = (None, None, None, None);

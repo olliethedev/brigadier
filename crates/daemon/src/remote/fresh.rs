@@ -125,7 +125,7 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
 /// (`crates/cli/src/control.rs` `pending`). One it can't find is refused, never taken as one-time.
 fn pending(data: &Path, id: &str, request: &str) -> Option<Value> {
     let folded = brigadier_core::fold(&data.join("sessions").join(id), true).ok()?;
-    folded.fold.turns.first()?.asks.get(request).cloned()
+    folded.fold.turn.as_ref()?.asks.get(request).cloned()
 }
 
 /// `challenge {session, request, action}`: a nonce for this stream.

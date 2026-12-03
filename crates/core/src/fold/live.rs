@@ -90,8 +90,8 @@ pub struct Pending {
 
 impl Pending {
     /// Its CLI's new list, with the turns open now: the first, if any, started what's new in it.
-    pub(super) fn listed(&mut self, item: &serde_json::Value, turns: &[super::Turn]) {
-        let open = turns.first().map(super::Turn::report);
+    pub(super) fn listed(&mut self, item: &serde_json::Value, turn: Option<&super::Turn>) {
+        let open = turn.map(super::Turn::report);
         let ids = item["ids"].as_array().into_iter().flatten();
         let now: BTreeSet<String> = ids.filter_map(|i| i.as_str().map(String::from)).collect();
         if let Some(gone) = self.ids.iter().find(|i| !now.contains(*i)).cloned() {
@@ -199,7 +199,7 @@ fn left_running(
     let since = (child.and(fold.child.as_ref())).map_or(0, |c| procs::wall_us(c.start_us) / 1000);
     // Set beside the log's times: when each began by the wall clock [D193].
     let wall = |p: &procs::Proc| procs::wall_us(p.start_us);
-    let running = (fold.turns.first()).map_or(0, |t| t.first_tool);
+    let running = (fold.turn.as_ref()).map_or(0, |t| t.first_tool);
     // Out of the agent's tree, one is left whenever it was born: an orphan's own child, long after.
     let opened = (fold.windows.first().map(|w| w.0)).or((running > 0).then_some(running));
     let out = |p: &procs::Proc| {

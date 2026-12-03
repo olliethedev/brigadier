@@ -33,7 +33,7 @@ pub fn outlives(request: &Value) -> bool {
 impl Fold {
     /// A lost host ends delivered turns; unproven inputs stay available for explicit recovery.
     pub(crate) fn interrupt(&mut self, reason: Value, ts: u64) {
-        while self.turns.first().is_some_and(|t| t.delivered.is_some()) {
+        while self.turn.as_ref().is_some_and(|t| t.delivered.is_some()) {
             self.close("interrupted", reason.clone(), ts);
         }
     }
@@ -42,8 +42,7 @@ impl Fold {
     /// that holds them [D193, D238].
     pub(super) fn owner_started(&mut self, ts: u64) {
         self.interrupt(serde_json::json!({"owner_restarted": true}), ts);
-        self.turns
-            .iter_mut()
+        self.turns_mut()
             .filter(|t| t.delivered.is_none())
             .for_each(|t| t.orphaned = true);
         self.grants.clear();
@@ -60,11 +59,11 @@ impl Fold {
         (self.agents, self.pending) = Default::default();
         let per_turn = adapters::get(&child.backend).is_some_and(|a| a.per_turn());
         let clean = item["code"].as_i64() == Some(0);
-        let delivered = self.turns.first().is_some_and(|t| t.delivered.is_some());
-        let first = self.turns.first().and_then(|t| t.cid.clone());
+        let delivered = self.turn.as_ref().is_some_and(|t| t.delivered.is_some());
+        let first = self.turn.as_ref().and_then(|t| t.cid.clone());
         // Gone with an error before printing anything but it: it never read its message.
         let mute = item["code"].as_i64().is_some_and(|c| c != 0)
-            && self.turns.first().is_some_and(|t| !t.printed && !delivered);
+            && self.turn.as_ref().is_some_and(|t| !t.printed && !delivered);
         if per_turn && clean && delivered {
             self.close("done", Value::Null, ts);
         } else if first
@@ -73,7 +72,7 @@ impl Fold {
         {
             // It died before confirming its message, which it may have taken: uncertain,
             // as when its owner dies, so a Recover asks its record first [D66].
-            self.turns.iter_mut().for_each(|t| t.orphaned = true);
+            self.turns_mut().for_each(|t| t.orphaned = true);
         } else {
             if mute && let Some(c) = first {
                 self.acking.remove(&c);
@@ -92,7 +91,7 @@ impl Fold {
         match item["phase"].as_str() {
             Some("asked") => {
                 // A pick (`mockup` set) is no turn's: no call waits on it, only an offer's [C78].
-                let turn = (self.turns.first()).filter(|_| item["request"]["mockup"].is_null());
+                let turn = (self.turn.as_ref()).filter(|_| item["request"]["mockup"].is_null());
                 let turn = turn.map(|t| t.id.clone());
                 // A pick card drawn again over its row is still the one card.
                 if !self.mockups.cards.iter().any(|c| c.0 == id) {
@@ -112,7 +111,7 @@ impl Fold {
                 self.mockups.opened.push(id)
             }
             // Picked mid-turn, the pick's steer starts no turn: this one is held by it now.
-            Some("picked") if !self.turns.is_empty() => {
+            Some("picked") if !self.turn.is_none() => {
                 self.workers.insert(id);
             }
             Some("picked") if !self.mockups.building.contains(&id) => {
@@ -124,11 +123,7 @@ impl Fold {
 
     /// The child an input asked for: started (`spawned`) or never started (`failed`).
     pub(super) fn spawn_settled(&mut self, cid: &str, failed: bool) {
-        if let Some(t) = self
-            .turns
-            .iter_mut()
-            .find(|t| t.cid.as_deref() == Some(cid))
-        {
+        if let Some(t) = self.turns_mut().find(|t| t.cid.as_deref() == Some(cid)) {
             t.spawning = failed;
             t.orphaned |= failed;
         }
@@ -138,7 +133,7 @@ impl Fold {
     /// parent agent answers says so (`to: parent`). Brigadier's own with no turn waits by itself.
     pub(super) fn ask(&mut self, item: &Value, ts: u64) {
         let id = item["id"].as_str().unwrap_or("");
-        if outlives(&item["request"]) && self.turns.is_empty() {
+        if outlives(&item["request"]) && self.turn.is_none() {
             self.kept.insert(id.into(), item["request"].clone());
             return;
         }
@@ -148,7 +143,7 @@ impl Fold {
             request["to"] = to.into();
         }
         self.plan_asked(&mut request);
-        if let Some(t) = self.turns.first_mut().filter(|_| !id.is_empty()) {
+        if let Some(t) = self.turn.as_mut().filter(|_| !id.is_empty()) {
             t.asks.insert(id.into(), request);
         }
     }
@@ -156,8 +151,8 @@ impl Fold {
     /// A subagent asks after its parent's turn ended, held for it: the ask gets a turn of its own,
     /// so it waits on the user and can be answered [D128, D131].
     pub(super) fn held_ask(&mut self, ts: u64) {
-        if self.turns.is_empty() && !self.agents.is_empty() {
-            self.turns.push(super::Turn {
+        if self.turn.is_none() && !self.agents.is_empty() {
+            self.turn = Some(super::Turn {
                 id: format!("a{}", self.items),
                 origin: "agent".into(),
                 backend: self.backend.clone(),
@@ -173,11 +168,11 @@ impl Fold {
     /// That turn goes once nothing it was opened for waits.
     pub(super) fn unhold(&mut self) {
         if self
-            .turns
-            .first()
+            .turn
+            .as_ref()
             .is_some_and(|t| t.held && t.asks.is_empty())
         {
-            self.turns.remove(0);
+            self.close_held();
         }
     }
 
@@ -213,12 +208,12 @@ impl Fold {
             return false;
         }
         // A turn the user started in it is the user's conversation: its asks are theirs [D305].
-        if self.turns.first().is_some_and(|t| t.direct) {
+        if self.turn.as_ref().is_some_and(|t| t.direct) {
             return false;
         }
         // On Auto while its check gave no verdict, it asks as it would on Auto [D455].
         item["kind"] == "question"
-            || self.turns.first().is_some_and(|t| t.unchecked)
+            || self.turn.as_ref().is_some_and(|t| t.unchecked)
             || [&g["level"], &g["lead"]]
                 .iter()
                 .any(|l| matches!(l.as_str(), Some("auto" | "full")))
@@ -230,7 +225,7 @@ impl Fold {
             self.closed.insert(id.into(), why.into());
         }
         let mut left = vec![];
-        for t in &mut self.turns {
+        for t in self.turn.iter_mut().chain(&mut self.waiting) {
             if let Some(r) = t.asks.remove(id) {
                 left.push(r);
                 self.closed.insert(id.into(), why.into());
@@ -246,11 +241,11 @@ impl Fold {
     /// Every pending request of the first turn leaves: the turn ended [D77]. Brigadier's own stays
     /// up, its answer told to the agent as a message.
     pub(super) fn end_asks(&mut self, why: &str) {
-        let ids: Vec<String> = (self.turns.first())
+        let ids: Vec<String> = (self.turn.as_ref())
             .map(|t| t.asks.keys().cloned().collect())
             .unwrap_or_default();
         for id in ids {
-            let kept = (self.turns.first_mut()).filter(|t| t.asks.get(&id).is_some_and(outlives));
+            let kept = (self.turn.as_mut()).filter(|t| t.asks.get(&id).is_some_and(outlives));
             match kept.and_then(|t| t.asks.remove(&id)) {
                 Some(r) => drop(self.kept.insert(id, r)),
                 None => self.end_ask(&id, why),
@@ -268,7 +263,7 @@ impl Fold {
             Some("command") => true,
             Some("answer") => {
                 let id = c["request"].as_str().unwrap_or("");
-                let Some(t) = self.turns.first_mut() else {
+                let Some(t) = self.turn.as_mut() else {
                     return true;
                 };
                 if let Some(request) = t.asks.remove(id) {
@@ -287,7 +282,7 @@ impl Fold {
                 true
             }
             Some("interrupt") => {
-                if let Some(t) = self.turns.first_mut() {
+                if let Some(t) = self.turn.as_mut() {
                     t.stopping = true;
                     t.stop_by = c["by"].clone();
                     self.stop_from = c["from"].as_str().map(Into::into); // a graceful stop logs no `stopped` [C76]
@@ -305,12 +300,13 @@ impl Fold {
             Some("beside") => true,
             // A steer joins the turn that runs; with none running it is a message like any other.
             _ => {
-                let t = self.turns.first_mut().filter(|t| t.began);
+                let t = self.turn.as_mut().filter(|t| t.began);
                 let joins = item["steer"] == true && t.is_some();
                 if let Some(t) = t.filter(|_| joins) {
                     // The results that went with it join it too [D48].
                     t.took |= item["took"] == true;
                     t.quiet &= item["origin"] != "user";
+                    t.joined.push(cid.into());
                 }
                 // The user's steer is a message they sent: its row's place is this one's, as a turn's.
                 if joins && item["origin"] == "user" {
@@ -323,11 +319,7 @@ impl Fold {
 
     /// An input's delivery: its turn's message reached the agent, or its answer is answered.
     pub(super) fn delivered(&mut self, cid: &str, ts: u64) {
-        if let Some(t) = self
-            .turns
-            .iter_mut()
-            .find(|t| t.cid.as_deref() == Some(cid))
-        {
+        if let Some(t) = self.turns_mut().find(|t| t.cid.as_deref() == Some(cid)) {
             t.delivered = Some(ts);
         }
         self.delivered_control(cid);
@@ -341,6 +333,7 @@ impl Fold {
             return;
         }
         let Some(error) = item["error"].as_str() else {
+            self.join(cid);
             return self.delivered(cid, ts);
         };
         if let Some(id) = self.claims.remove(cid) {
@@ -349,7 +342,7 @@ impl Fold {
         self.granting.remove(cid);
         // A Stop's own (its interrupt cancelled the message unread): its turn ends as the Stop
         // has it, so Resume carries it on [D66].
-        if (self.turns.first()).is_some_and(|t| t.cid.as_deref() == Some(cid) && !t.stopping) {
+        if (self.turn.as_ref()).is_some_and(|t| t.cid.as_deref() == Some(cid) && !t.stopping) {
             self.close("failed", serde_json::json!({"refused": error}), ts);
         }
     }
@@ -391,10 +384,10 @@ mod tests {
         let input = |ts: u64, cid: &str, steer: bool| json!({"kind": "input", "ts": ts, "cid": cid, "origin": "user", "text": "hi", "backend": "fake", "steer": steer});
         f.take(&input(10, "a", false));
         f.take(&json!({"kind": "turn_start", "ts": 11}));
-        assert_eq!((f.sent, f.turns.len()), (10, 1));
+        assert_eq!((f.sent, f.turns().count()), (10, 1));
         f.take(&input(20, "b", true));
         assert_eq!(
-            (f.sent, f.turns.len()),
+            (f.sent, f.turns().count()),
             (20, 1),
             "it joins the turn and moves the row"
         );

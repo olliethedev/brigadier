@@ -334,7 +334,7 @@ pub(in crate::workers) fn write_as(
         0 => f.end(turn),
         at => (f.ends.get(turn).into_iter().flatten()).find(|e| e.at == at),
     };
-    let unended = of.end == u64::MAX || (of.end == 0 && f.turns.iter().any(|t| t.id == turn));
+    let unended = of.end == u64::MAX || (of.end == 0 && f.turns().any(|t| t.id == turn));
     // Brigadier stopped it, overnight or the like: cut off, as by a host's end.
     let cut = unended || logged.is_some_and(|e| e.how == "interrupted") || of.by.is_some();
     // Past a summary turn it wrote since, the turn that summary served [D92].

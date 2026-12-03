@@ -51,7 +51,7 @@ pub(super) fn fold_into(
     }
     let mut title = e.title.clone();
     let mut rewound = false;
-    let mut summary = (e.done.fold.turns.first()).is_some_and(|t| t.origin == "summary");
+    let mut summary = (e.done.fold.turn.as_ref()).is_some_and(|t| t.origin == "summary");
     let folded = core::fold_from(dir, Folded::clone(&e.done), |item| {
         rewound |= item["kind"] == "note" && item["event"] == "rewound";
         let skip = core::archive::summary(item, &mut summary);

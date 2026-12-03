@@ -106,7 +106,7 @@ fn try_first(data: &Path, id: &str, last: bool) -> io::Result<bool> {
             return Ok(false);
         }
         if item.shell.as_deref() == Some("wait") {
-            if f.turns.is_empty() && DRAINS.contains(&state.as_str()) {
+            if f.turn.is_none() && DRAINS.contains(&state.as_str()) {
                 match crate::tabs::terminal::shell::start(data, id, &item.id, &item.text) {
                     Ok(()) => {
                         q.items.remove(at);
@@ -133,7 +133,7 @@ fn try_first(data: &Path, id: &str, last: bool) -> io::Result<bool> {
         let state = status["state"].as_str().unwrap_or("");
         let free = match cut {
             // A turn still open in the log is ended by its child's exit, on its way.
-            true => state == "interrupted" && f.fold.turns.is_empty(),
+            true => state == "interrupted" && f.fold.turn.is_none(),
             false => DRAINS.contains(&state),
         };
         if live.owner != Owner::Alive || !free {

@@ -69,12 +69,12 @@ fn sent(
         || (origin.starts_with("peer:") && retry_of.is_some()))
         && backend.is_none()
         && f.picked.is_some()
-        && f.turns.is_empty();
+        && f.turn.is_none();
     // Past its threshold, or cut for it, the next input goes to a fresh conversation of the same
     // agent from the hand-off; a message into a running turn stays with it [D88, D108].
     // A rebirth's own input sent again after a crash is a rebirth again, its hand-off rebuilt [D54].
     let redo = retry_of
-        .and_then(|r| f.turns.iter().find(|t| t.cid.as_deref() == Some(r)))
+        .and_then(|r| f.turns().find(|t| t.cid.as_deref() == Some(r)))
         .and_then(|t| t.switch["why"].as_str())
         .filter(|why| matches!(*why, "rebirth" | "cut"));
     let cut = !renew && redo.map_or(origin == "system" && text.is_empty(), |why| why == "cut");
@@ -82,7 +82,7 @@ fn sent(
     let reborn = !picking
         && origin != "summary"
         && (redo.is_some()
-            || (backend.is_none() && f.turns.is_empty() && (cut || crate::rebirth::full(spec, f))));
+            || (backend.is_none() && f.turn.is_none() && (cut || crate::rebirth::full(spec, f))));
     let mut replace = None;
     let picked_fold;
     let f = if picking || reborn {
@@ -213,7 +213,7 @@ fn sent(
     }
     // The first snapshot can take 20 s on Windows: it runs while the launch is built, and every
     // way out of here waits for it, so no agent gets the message before it is taken.
-    let mut snap = Snap(f.turns.is_empty().then(|| {
+    let mut snap = Snap(f.turn.is_none().then(|| {
         let (spec, f, cid) = (spec.clone(), f.clone(), cid.to_string());
         thread::spawn(move || crate::rewind::before(&spec, &f, &cid))
     }));
@@ -228,8 +228,8 @@ fn sent(
     let mut f = f;
     // An agent that doesn't queue takes a message mid-turn only as a steer.
     // Nothing goes into a summary turn: busy, it waits in the queue for the fresh one [rev 3 §2.2].
-    let summarizing = f.turns.first().is_some_and(|t| t.origin == "summary");
-    if running && !summarizing && !a.per_turn() && f.turns.is_empty() {
+    let summarizing = f.turn.as_ref().is_some_and(|t| t.origin == "summary");
+    if running && !summarizing && !a.per_turn() && f.turn.is_none() {
         let mut bytes = String::new();
         // A change made mid-turn went to the child then (`relevel`); one since, before this message.
         if f.given.as_ref().map(unheld) != Some(setup.clone()) {
@@ -294,7 +294,7 @@ fn sent(
         return json!({"ok": false, "result": "refused", "error": "busy: a turn is running"});
     }
     // A message nobody can say arrived stays in the record: the new one starts after it, never as it.
-    if let Some(old) = (f.turns.first())
+    if let Some(old) = (f.turn.as_ref())
         .filter(|t| !running && retry_of.is_none() && t.delivered.is_none())
         .and_then(|t| t.cid.as_ref())
         .filter(|old| f.acking.contains_key(*old))
@@ -424,8 +424,7 @@ pub fn applied(dir: &std::path::Path, cid: &str, mut reply: Value) -> Value {
         if let Some(f) = f.as_ref().map(|f| &f.fold)
             && f.acking.contains_key(cid)
             && (f.child.as_ref().is_some_and(|c| c.exited)
-                || f.turns
-                    .iter()
+                || f.turns()
                     .any(|t| t.orphaned && t.cid.as_deref() == Some(cid))
                 || !brigadier_frames::lock_held(&dir.join("owner.lock")))
         {

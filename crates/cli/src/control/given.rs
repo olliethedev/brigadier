@@ -29,7 +29,7 @@ pub fn beside(data: &Path, id: &str, given: &Answers, request: Option<&str>) -> 
         given,
     );
     deliver(data, id, req, true, |f| {
-        if !f.turns.first().is_some_and(|t| t.began) {
+        if !f.turn.as_ref().is_some_and(|t| t.began) {
             return Err(refused("not_running", Value::Null));
         }
         let asked = request.map_or(Ok(&Value::Null), |r| pending(f, r))?;

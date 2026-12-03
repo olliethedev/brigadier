@@ -65,7 +65,7 @@ pub(crate) fn asking(data: &Path, rid: &str, row: &Value) {
     let of = l.review["of"].as_str().unwrap_or("");
     let user = |id: &str| {
         core::fold(&core::session_dir(data, id), true).is_ok_and(|f| {
-            (f.fold.turns.first()).is_some_and(|t| t.asks.values().any(|r| r["to"].is_null()))
+            (f.fold.turn.as_ref()).is_some_and(|t| t.asks.values().any(|r| r["to"].is_null()))
         })
     };
     let asks = row["worker"]["kind"] == "needsYou" || (row["state"] == "asking" && user(&l.parent));

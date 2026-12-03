@@ -266,7 +266,7 @@ impl Index {
                 e.orphaned_since = None;
             }
             let works = e.error.is_none() && fold::works(&f.fold, &live);
-            let rests = f.fold.turns.is_empty()
+            let rests = f.fold.turn.is_none()
                 && f.fold.workers.is_empty()
                 && (live.jobs, live.orphans) == (0, 0)
                 && live.left.is_empty()
@@ -310,7 +310,7 @@ impl Index {
                              "effort": run.as_ref().and_then(|s| s.effort.as_ref()), "fast": run.as_ref().is_some_and(|s| s.fast), "picked": f.fold.picked, "setup_op": f.fold.setup_op,
                              "queue": e.marks.queue, "steer": steer, "prs": e.marks.prs, "pr": e.marks.pr,
                              // A turn whose host is gone has nothing left to stop or queue behind [D60].
-                             "running": !f.fold.turns.is_empty() && !matches!(state.as_str(), Some("interrupted" | "undelivered")),
+                             "running": !f.fold.turn.is_none() && !matches!(state.as_str(), Some("interrupted" | "undelivered")),
                              "levels": levels, "level": level.as_ref().ok(), "level_refused": level.as_ref().err(), "held": held,
                              "level_op": e.spec.as_ref().and_then(|s| s.level_op.as_ref()), "forkOf": e.spec.as_ref().and_then(|s| s.fork_of.as_ref()),
                              // Its last turn was the user's Stop: Send and the queue offer Resume [D373, D2004].
@@ -360,7 +360,7 @@ impl Index {
             row["context"] = json!(f.fold.context); // how full its context is; a rebirth due now below [D88, D108]
             // A cut's input lost before its CLI read it, or a summary turn whose host died: the new
             // host ends that one failed, never sent again, and the renewal goes ahead [rev 3 §2.2].
-            let first = f.fold.turns.first();
+            let first = f.fold.turn.as_ref();
             let lost = (state == "undelivered"
                 && first.is_some_and(|t| t.switch["why"] == "cut" || t.switch["quiet"] == true))
                 || (state == "interrupted" && first.is_some_and(|t| t.origin == "summary"));
@@ -381,11 +381,11 @@ impl Index {
             // A cut for a model picked mid-turn is no rebirth [D124].
             let cut = f.fold.cut.as_deref().filter(|_| !f.fold.switched);
             // The user's Continue, till its fresh conversation starts.
-            let last = f.fold.last.as_ref().filter(|_| f.fold.turns.is_empty());
+            let last = f.fold.last.as_ref().filter(|_| f.fold.turn.is_none());
             let going = last.is_some_and(|l| f.fold.go_on.as_deref() == l["id"].as_str());
             row["optimizing"] = json!(
                 going
-                    || f.fold.turns.first().is_some_and(|t| cut == Some(&t.id)
+                    || f.fold.turn.as_ref().is_some_and(|t| cut == Some(&t.id)
                         || (!t.began
                             && matches!(t.switch["why"].as_str(), Some("rebirth" | "cut"))))
             );

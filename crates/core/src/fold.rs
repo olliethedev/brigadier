@@ -11,6 +11,7 @@ pub mod runs;
 mod status;
 pub mod todo;
 mod turns;
+mod waiting;
 pub use asks::outlives;
 pub use input::Picked;
 pub use live::own::beside;
@@ -30,7 +31,25 @@ pub use turns::{End, Turn};
 
 #[derive(Default, Serialize, Deserialize, Clone)]
 pub struct Fold {
-    pub turns: Vec<Turn>,
+    /// The one open turn, by the fold's shape: never two [D75 T1, D73]. The CLI's events are its
+    /// edges: its start (Claude `system/init`, Codex `turn/started`, OpenCode
+    /// `session.execution.started`) begins it, its end (`result`, `turn/completed`,
+    /// `session.execution.*`) or its process's death closes it. The input that opens one only shows
+    /// its message at once (plan D30) till that start. A second start joins it. The steps inside are
+    /// its tool items (Claude `tool_use`/`tool_result`, Codex items, OpenCode `session.tool.*` within
+    /// `session.step.*`); how they group into rows is the thread's look, kept apart [D71].
+    pub turn: Option<Turn>,
+    /// Messages logged while a turn was open, not yet taken in, in order. The CLI's receipt that the
+    /// open turn took one moves it in, a second bubble; at the turn's end the first left is the
+    /// next turn, which its CLI starts for it [D75 T1, T2].
+    #[serde(default)]
+    pub waiting: Vec<Turn>,
+    /// The turns the last item closed, in order, and a waiting message it moved into the open turn:
+    /// for the thread, which draws from them. Never saved.
+    #[serde(skip)]
+    pub closed_now: Vec<Turn>,
+    #[serde(skip)]
+    pub joined_now: Option<Turn>,
     /// The user's own messages to this worker, once each: `{cid, ts, text≤200, steer}` [D294, D303].
     #[serde(default)]
     pub direct: Vec<Value>,
@@ -243,6 +262,8 @@ impl Fold {
                 | "approval"
                 | "resolved"
                 | "reasoning"
+                | "reasoning_delta"
+                | "output_delta"
                 | "compaction"
                 | "retrying"
                 | "checking"
@@ -251,7 +272,7 @@ impl Fold {
                 | "denied"
         ) {
             self.last_out = ts;
-            if let Some(t) = self.turns.first_mut() {
+            if let Some(t) = self.turn.as_mut() {
                 t.began = true;
                 t.printed |= !matches!(kind, "stderr" | "unknown");
                 t.unchecked |= item["unchecked"] == true; // its own check gave no verdict [D455]
@@ -263,12 +284,12 @@ impl Fold {
         }
         match kind {
             "retrying" => {
-                if let Some(t) = self.turns.first_mut() {
+                if let Some(t) = self.turn.as_mut() {
                     t.retry = json!({"attempt": item["attempt"], "max": item["max"], "at": item["at"], "ts": ts});
                 }
             }
             "checking" | "text" | "text_delta" => {
-                if let Some(t) = self.turns.first_mut() {
+                if let Some(t) = self.turn.as_mut() {
                     t.checking = item["on"] == true;
                 }
             }
@@ -298,43 +319,8 @@ impl Fold {
                 self.spawn_settled(&str_of("cid"), false);
             }
             "exited" => self.exited(item, ts),
-            "turn_start" => {
-                let of = self.woke_of();
-                // Only the wake a subagent's end starts is proven to deal with it: a message's, an
-                // ask's or a summary's turn that starts first may take it in unseen, and a flag kept
-                // past it could be taken by a later wake for other work. It ends here, so a held
-                // follow-up waits longer, by design: never early [D48, D108].
-                let agent = std::mem::take(&mut self.pending.agent);
-                // The agent woke: what a held turn's subagent asked ends, as at any new turn.
-                if self.turns.first().is_some_and(|t| t.held) {
-                    self.close("withdrawn", Value::Null, ts);
-                }
-                if self.turns.is_empty() {
-                    self.turns.push(Turn {
-                        id: format!("a{}", self.items),
-                        origin: "agent".into(),
-                        of,
-                        backend: self.backend.clone(),
-                        ts,
-                        delivered: Some(ts),
-                        began: true,
-                        took: agent,
-                        ..Default::default()
-                    });
-                }
-            }
-            "turn_end" => {
-                let ok = item["ok"].as_bool().unwrap_or(true);
-                let stopped = self.turns.first().filter(|t| t.stopping);
-                let outcome = match () {
-                    _ if stopped.is_some() => "stopped",
-                    _ if ok => "done",
-                    _ => "failed",
-                };
-                let by = stopped.map(|t| t.stop_by.clone()).unwrap_or_default();
-                self.calls.clear();
-                self.close(outcome, by, ts);
-            }
+            "turn_start" => self.turn_started(ts),
+            "turn_end" => self.turn_ended(item, ts),
             "mark" => self.mark(item),
             "image" => {
                 let image = json!({"id": item["id"], "progress": item["progress"], "attachment": item["attachment"],
@@ -344,7 +330,7 @@ impl Fold {
                     None => self.images.push(image),
                 }
             }
-            "pending" => self.pending.listed(item, &self.turns),
+            "pending" => self.pending.listed(item, self.turn.as_ref()),
             // A command or watch sent to the background, by what the agent said it does [D187].
             "background" => {
                 self.tasks.push((ts, str_of("task")));
@@ -367,7 +353,7 @@ impl Fold {
                 }
                 self.run_started(item, ts);
                 let again = str_of("step").is_empty() || !self.new_call(item);
-                if let Some(t) = self.turns.first_mut() {
+                if let Some(t) = self.turn.as_mut() {
                     t.tool_started(item, ts, again);
                 }
             }
@@ -382,32 +368,32 @@ impl Fold {
                     }
                 }
                 if item["parent"].is_null() && self.agents.remove(&str_of("id")) {
-                    self.pending.ended(&str_of("id"), self.turns.is_empty());
+                    self.pending.ended(&str_of("id"), self.turn.is_none());
                     // The turn open now deals with its end, unless it started it; with none, or a
                     // held one, its wake does [D48]. An ask's or a summary's turn takes it in but tells
                     // nothing, and leaves no flag a later wake for other work could take: a held
                     // follow-up waits longer, by design [D108].
-                    match self.turns.first_mut() {
+                    match self.turn.as_mut() {
                         Some(t) if t.tools.contains(&str_of("id")) || t.quiet => {}
                         Some(t) if !t.held => t.took = true,
                         _ => self.pending.agent = true,
                     }
                 }
                 self.run_done(item, ts);
-                if let Some(t) = self.turns.first_mut() {
+                if let Some(t) = self.turn.as_mut() {
                     t.tools.remove(&str_of("id"));
                     t.edit_done(item);
                 }
             }
             // The backend's own record of a turn's edits [D95].
             "changes" => {
-                if let Some(t) = self.turns.first_mut() {
+                if let Some(t) = self.turn.as_mut() {
                     t.edited.extend(turns::paths_of(&item["changes"]));
                 }
             }
             "question" => {
                 self.ask(item, ts);
-                if let Some(t) = self.turns.first_mut() {
+                if let Some(t) = self.turn.as_mut() {
                     t.question = Some(str_of("text"));
                 }
             }
@@ -427,7 +413,7 @@ impl Fold {
             "level" => self.took("level", &item["level"]),
             "model" => self.took("real", &item["id"]),
             "answer" => {
-                if let Some(t) = self.turns.first_mut() {
+                if let Some(t) = self.turn.as_mut() {
                     t.question = None;
                 }
                 self.end_ask(&str_of("id"), "answered");
@@ -438,7 +424,7 @@ impl Fold {
                     .insert(str_of("backend"), item["list"].clone());
             }
             "resume_id" => {
-                self.turns.iter_mut().take(1).for_each(|t| t.printed = true);
+                self.turn.iter_mut().for_each(|t| t.printed = true);
                 let (backend, id) = (str_of("backend"), str_of("id"));
                 let account = self.accounts.get(&backend).cloned().unwrap_or_default();
                 self.convs.insert((backend.clone(), account, id.clone()));

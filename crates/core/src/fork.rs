@@ -207,7 +207,7 @@ fn order(dir: &Path, f: &Fold) -> Vec<String> {
             .filter(|b| b.origin != "fork")
             .map(|b| b.cid.clone()),
     );
-    order.extend(f.turns.iter().map(|t| t.id.clone()));
+    order.extend(f.turns().map(|t| t.id.clone()));
     order
 }
 

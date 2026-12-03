@@ -1,0 +1,125 @@
+//! The one open turn and the messages waiting behind it [D75 T1, T2]. Its edges are its CLI's:
+//! Claude's `system/init` and `result`, Codex's `turn/started` and `turn/completed`, OpenCode's
+//! `session.execution.*`; which messages it took in, the CLI's receipt for each (Claude's
+//! `user_message_uuids`, Codex's `turn/steer` reply, OpenCode's `session.inbox.delivered`).
+use super::{Fold, Turn};
+use serde_json::Value;
+
+impl Fold {
+    /// Its CLI started a turn. One while a turn is open joins it: the message its last turn left
+    /// is that turn's, and a ⌘Enter split's next start is the same block [D75 T1, D73].
+    pub(super) fn turn_started(&mut self, ts: u64) {
+        let of = self.woke_of();
+        // Only the wake a subagent's end starts is proven to deal with it: a message's, an
+        // ask's or a summary's turn that starts first may take it in unseen, and a flag kept
+        // past it could be taken by a later wake for other work. It ends here, so a held
+        // follow-up waits longer, by design: never early [D48, D108].
+        let agent = std::mem::take(&mut self.pending.agent);
+        // The agent woke: what a held turn's subagent asked ends, as at any new turn.
+        if self.turn.as_ref().is_some_and(|t| t.held) {
+            self.close("withdrawn", Value::Null, ts);
+        }
+        if self.turn.is_none() {
+            self.turn = Some(Turn {
+                id: format!("a{}", self.items),
+                origin: "agent".into(),
+                of,
+                backend: self.backend.clone(),
+                ts,
+                delivered: Some(ts),
+                began: true,
+                took: agent,
+                ..Default::default()
+            });
+        }
+    }
+
+    /// Its CLI ended the turn: stopped if the user asked, else as the CLI says.
+    pub(super) fn turn_ended(&mut self, item: &Value, ts: u64) {
+        let ok = item["ok"].as_bool().unwrap_or(true);
+        let stopped = self.turn.as_ref().filter(|t| t.stopping);
+        let outcome = match () {
+            _ if stopped.is_some() => "stopped",
+            _ if ok => "done",
+            _ => "failed",
+        };
+        let by = stopped.map(|t| t.stop_by.clone()).unwrap_or_default();
+        self.calls.clear();
+        self.close(outcome, by, ts);
+    }
+
+    /// A turn opened only for a held ask goes, leaving no end of its own.
+    pub(super) fn close_held(&mut self) {
+        self.closed_now.extend(self.turn.take());
+        self.promote();
+    }
+
+    /// The first message still waiting is the open turn now: its CLI starts it next.
+    pub(super) fn promote(&mut self) {
+        if self.turn.is_none() && !self.waiting.is_empty() {
+            self.turn = Some(self.waiting.remove(0));
+        }
+    }
+
+    /// The steers `turn` joined that its CLI hasn't confirmed: they wait, before what came later.
+    pub(super) fn carry(&mut self, turn: &Turn) {
+        let child = self
+            .child
+            .as_ref()
+            .filter(|c| !c.exited)
+            .map(|c| c.start_us);
+        let left = (turn.joined.iter()).filter_map(|cid| {
+            let i = self
+                .acking
+                .get(cid)
+                .filter(|i| child.is_some() && i["child"] == Value::from(child))?;
+            let s = |k: &str| i[k].as_str().unwrap_or("").to_string();
+            Some(Turn {
+                id: cid.clone(),
+                cid: Some(cid.clone()),
+                origin: s("origin"),
+                backend: s("backend"),
+                text: s("text"),
+                parts: i["parts"].clone(),
+                ts: i["ts"].as_u64().unwrap_or(0),
+                mid: true,
+                ..Default::default()
+            })
+        });
+        let mut all: Vec<Turn> = left.chain(self.waiting.drain(..)).collect();
+        all.sort_by_key(|t| t.ts);
+        self.waiting = all;
+    }
+
+    /// A waiting message its CLI says the open turn took in: a second bubble in it, never a turn
+    /// of its own [D75 T1].
+    pub(super) fn join(&mut self, cid: &str) {
+        let Some(at) = self
+            .waiting
+            .iter()
+            .position(|w| w.cid.as_deref() == Some(cid))
+        else {
+            return;
+        };
+        let Some(t) = self.turn.as_mut() else {
+            return;
+        };
+        let w = self.waiting.remove(at);
+        t.took |= w.took;
+        t.quiet &= w.quiet;
+        t.joined.push(cid.into());
+        if w.origin == "user" {
+            self.sent = w.ts;
+        }
+        self.joined_now = Some(w);
+    }
+
+    /// The open turn, then the messages waiting behind it.
+    pub fn turns(&self) -> impl Iterator<Item = &Turn> {
+        self.turn.iter().chain(&self.waiting)
+    }
+
+    pub fn turns_mut(&mut self) -> impl Iterator<Item = &mut Turn> {
+        self.turn.iter_mut().chain(&mut self.waiting)
+    }
+}

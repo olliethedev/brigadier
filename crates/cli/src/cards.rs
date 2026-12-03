@@ -44,7 +44,7 @@ fn withdraw(data: &Path, id: &str) {
     let Ok(f) = core::fold(&core::session_dir(data, id), true).map(|f| f.fold) else {
         return;
     };
-    let asked = (f.turns.first().map(|t| &t.asks).into_iter().flatten()).chain(&f.kept);
+    let asked = (f.turn.as_ref().map(|t| &t.asks).into_iter().flatten()).chain(&f.kept);
     let ours = |c: &str| crate::browser::ours(c) || crate::computer::ours(c);
     let left: Vec<_> = asked.filter(|(c, r)| outlives(r) && !ours(c)).collect();
     // Its host may have gone meanwhile: it writes what's withdrawn.

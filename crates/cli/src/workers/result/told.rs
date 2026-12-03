@@ -246,7 +246,7 @@ pub fn take(data: &Path, me: &str, wid: &str) -> Option<String> {
 /// a result is dropped, so it never reads later as finished [D3041].
 pub(in crate::workers) fn paused(data: &Path, l: &Link, wid: &str) -> std::io::Result<()> {
     let f = core::fold(&core::session_dir(data, wid), true)?.fold;
-    let ended = |t: &String| f.cids.contains_key(t) && !f.turns.iter().any(|x| &x.id == t);
+    let ended = |t: &String| f.cids.contains_key(t) && !f.turns().any(|x| &x.id == t);
     for turn in turns(&f).iter().filter(|t| ended(t)) {
         let path = path_of(data, &l.parent, wid, turn);
         if path.exists() {

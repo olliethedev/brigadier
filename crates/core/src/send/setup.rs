@@ -105,7 +105,7 @@ pub(super) fn idle(spec: &Spec, call: Call, needs_child: bool) -> Result<(u64, F
     let len = ping["len"].as_u64().ok_or(changed.clone())?;
     let f =
         crate::fold(&spec.dir, true).map_err(|e| json!({"ok": false, "error": e.to_string()}))?;
-    match f.fold.turns.is_empty() && (!needs_child || ping["child"].is_number()) {
+    match f.fold.turn.is_none() && (!needs_child || ping["child"].is_number()) {
         true => Ok((len, f.fold)),
         false => Err(changed),
     }
@@ -119,7 +119,7 @@ pub fn relevel(spec: &Spec, f: &Fold, child: Running, call: Call, cid: &str) -> 
     let Some(g) = f.given.as_ref() else {
         return Ok(());
     };
-    let backend = f.turns.first().map_or(&f.backend, |t| &t.backend);
+    let backend = f.turn.as_ref().map_or(&f.backend, |t| &t.backend);
     let Some(a) = adapters::get(backend) else {
         return Ok(());
     };
@@ -128,7 +128,7 @@ pub fn relevel(spec: &Spec, f: &Fold, child: Running, call: Call, cid: &str) -> 
     let want = level(spec, a, held).unwrap_or(Some("ask"));
     let rank = |l: Option<&str>| ["ask", "auto", "full"].iter().position(|x| Some(*x) == l);
     // But Ask on a turn its auto check gave no verdict on, which `due` leaves be [D455].
-    let unchecked = f.turns.first().is_some_and(|t| t.unchecked);
+    let unchecked = f.turn.as_ref().is_some_and(|t| t.unchecked);
     let (w, was) = (rank(want), rank(g["level"].as_str()));
     if w.is_some() && w < was && !unchecked {
         return Ok(());

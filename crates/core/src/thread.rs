@@ -5,7 +5,7 @@
 //! give the same thread, so ids and `n` stay stable across reads.
 
 use crate::adapters;
-use crate::fold::{Fold, Turn};
+use crate::fold::Fold;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -15,11 +15,13 @@ mod asks;
 mod changes;
 mod drafts;
 mod find;
+mod live;
 mod page;
 mod peer;
 mod pick;
 mod rows;
 mod saved;
+mod steer;
 mod subagents;
 mod team;
 mod turn;
@@ -159,22 +161,12 @@ pub struct Thread {
     points: Vec<String>,
     /// The reply row still being written, by index, until its whole text comes [D147].
     streaming: Option<usize>,
+    /// The thought still being written, by index, until its whole text comes [D6].
+    #[serde(default)]
+    thinking: Option<usize>,
     /// "You picked C", made between turns: drawn in the turn the pick wakes [mockup-rebuild D46].
     picked: Option<Value>,
 }
-
-/// Items that may close turns: only then is the status fold's list kept from before the push.
-const CLOSES: [&str; 9] = [
-    "exited",
-    "reply",
-    "turn_end",
-    "limited",
-    "sign_in",
-    "unresumable",
-    "stopped",
-    "note",
-    "input",
-];
 
 impl Thread {
     pub fn push(&mut self, item: &Value) {
@@ -190,20 +182,12 @@ impl Thread {
         self.startup.push(item);
         let ts = item["ts"].as_u64().unwrap_or(0);
         let kind = item["kind"].as_str().unwrap_or("");
-        let before: Vec<Turn> = if CLOSES.contains(&kind) {
-            self.fold.turns.clone()
-        } else {
-            vec![]
-        };
+        let open_before = self.fold.turn.as_ref().map(|t| t.id.clone());
         // An input while the agent waits on a question is its answer (the status fold's rule).
         let answering = kind == "input"
             && !item["control"].is_object()
             && item["steer"] != true
-            && self
-                .fold
-                .turns
-                .first()
-                .is_some_and(|t| t.question.is_some() && !t.held);
+            && (self.fold.turn.as_ref()).is_some_and(|t| t.question.is_some() && !t.held);
         // Another model or agent picked: its line the moment it's picked [D76].
         let pick = (kind == "note" && item["event"] == "setup").then(|| self.before_pick(item));
         // A rebirth's divider: done once the fresh conversation names itself, failed if its turn ends first [D88, D112].
@@ -255,37 +239,39 @@ impl Thread {
         } else if kind == "input" {
             // A joined input (a steer) keeps the running turn and adds no queued turn: its bubble
             // shows in that turn, a step of it, never its end: the reply above keeps no actions [D171].
-            let peer = item["origin"]
-                .as_str()
-                .and_then(|o| o.strip_prefix("peer:"));
-            if (item["origin"] == "user" || peer.is_some())
-                && item["steer"] == true
-                && before.len() == self.fold.turns.len()
-                && before
-                    .first()
-                    .zip(self.fold.turns.first())
-                    .is_some_and(|(before, after)| before.id == after.id)
-            {
-                let mut row = json!({"kind": "message", "role": "user", "text": item["text"],
-                    "streaming": false, "origin": "user", "sentAt": ts, "cid": item["cid"],
-                    "files": item["parts"]["files"], "draft": item["parts"]});
-                if let Some(from) = peer {
-                    row = Self::peer_item(from, adapters::s(item, &["text"]), ts, &item["cid"]);
-                }
-                row["steer"] = true.into();
-                self.steered(row);
+            let cid = item["cid"].as_str();
+            let joined = (self.fold.turn.as_ref())
+                .filter(|t| open_before.as_ref() == Some(&t.id))
+                .is_some_and(|t| cid.is_some_and(|c| t.joined.iter().any(|j| j == c)));
+            if joined {
+                self.joined_bubble(
+                    item["origin"].as_str().unwrap_or(""),
+                    &item["text"],
+                    &item["parts"],
+                    ts,
+                    &item["cid"],
+                );
             }
         } else {
             self.content(item, kind, ts);
         }
-        let after: HashSet<String> = self.fold.turns.iter().map(|t| t.id.clone()).collect();
+        // A waiting message its CLI took into the open turn: its bubble there now [D75 T1].
+        if let Some(w) = self.fold.joined_now.take() {
+            self.joined_bubble(
+                &w.origin,
+                &w.text.clone().into(),
+                &w.parts,
+                w.ts,
+                &w.id.clone().into(),
+            );
+        }
         let outcome = self
             .fold
             .last
             .as_ref()
             .map_or("failed", |l| l["outcome"].as_str().unwrap_or("failed"))
             .to_string();
-        for t in before.iter().filter(|t| !after.contains(&t.id)) {
+        for t in std::mem::take(&mut self.fold.closed_now) {
             // A turn opened only for a held turn's ask ends only what it asked: the block runs on.
             if t.held {
                 self.withdraw_all();
@@ -294,15 +280,15 @@ impl Thread {
             }
             // A queued input closed before it ran (a stop) still shows, as a turn of its own.
             if !self.shown.contains(&t.id) {
-                self.open_turn(t, ts);
+                self.open_turn(&t, ts);
             }
-            self.turn_ended(t, item, &outcome, ts);
+            self.turn_ended(&t, item, &outcome, ts);
             self.close_turn(&outcome, ts);
         }
         if let Some(t) = self
             .fold
-            .turns
-            .first()
+            .turn
+            .as_ref()
             // One opened only for a held turn's ask is that held turn's, never one of its own.
             .filter(|t| !t.held && !self.shown.contains(&t.id))
             .cloned()
@@ -316,6 +302,11 @@ impl Thread {
     /// Ends the open turn. Every outcome the status fold knows maps to one of the view's [D64].
     fn close_turn(&mut self, outcome: &str, ts: u64) {
         self.said(&Value::Null, "", ts);
+        // A thought whose whole text never came ends as written.
+        if let Some(at) = self.thinking.take().filter(|&at| at < self.items.len()) {
+            self.items[at]["streaming"] = false.into();
+            self.changed_items.insert(at);
+        }
         // What still waited ends with its turn: undecided, it reads as withdrawn.
         self.withdraw_all();
         // Its card goes with it, so the list is re-sent even when nothing else waited.

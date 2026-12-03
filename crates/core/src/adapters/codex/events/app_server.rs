@@ -30,6 +30,12 @@ pub fn events(v: &Value) -> Vec<Event> {
         "turn/completed" => completed(p),
         // The reply as it's written; its whole text follows when its item completes [D147].
         "item/agentMessage/delta" => vec![Event::TextDelta(s(p, &["delta"]).into())],
+        // Its thinking and a command's output as they come; each item's whole follows [D6].
+        "item/reasoning/summaryTextDelta" => vec![Event::ReasoningDelta(s(p, &["delta"]).into())],
+        "item/commandExecution/outputDelta" => vec![Event::OutputDelta(
+            s(p, &["itemId"]).into(),
+            s(p, &["delta"]).into(),
+        )],
         method @ ("item/started" | "item/completed") => {
             let kind = method.replace('/', ".");
             let exec = json!({"type": kind, "item": exec_item(&p["item"])});

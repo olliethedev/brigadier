@@ -412,7 +412,9 @@ fn notification(state: &Shared, v: &mut Value) {
             st.writing += p["delta"].as_str().unwrap_or("");
             return say(json!({"method": method, "params": {"delta": p["delta"]}}));
         }
-        "thread/tokenUsage/updated"
+        "item/reasoning/summaryTextDelta"
+        | "item/commandExecution/outputDelta"
+        | "thread/tokenUsage/updated"
         | "turn/plan/updated"
         | "error"
         | "model/rerouted"

@@ -64,7 +64,7 @@ fn at_level(data: &Path, spec: &Spec) -> io::Result<()> {
 /// a stricter level is left to stop its step [D17, D166, D70].
 pub(crate) fn live(data: &Path, spec: &Spec, f: &core::fold::Fold) -> io::Result<()> {
     let id = spec.id.as_str();
-    let ping = (!f.turns.is_empty()).then(|| owner::call(data, id, json!({"op": "ping"})));
+    let ping = (!f.turn.is_none()).then(|| owner::call(data, id, json!({"op": "ping"})));
     if let Some(Ok(ping)) = ping.filter(|p| p.as_ref().is_ok_and(|p| p["child"].is_number())) {
         let child = Some(ping["spawn"].as_u64().unwrap_or(0));
         let call = |req| owner::call(data, id, req);

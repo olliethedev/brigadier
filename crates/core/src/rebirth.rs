@@ -112,7 +112,7 @@ pub fn full(spec: &Spec, f: &Fold) -> bool {
 /// or the turn cut for that [D17, D557]; none otherwise, a running turn past its threshold included: it finishes, and
 /// rebirths after [D7, D10]. A stopped or paused session is left as the user left it.
 pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
-    if let Some(t) = f.turns.first() {
+    if let Some(t) = f.turn.as_ref() {
         // A summary turn is never cut: its own minutes bound it, then it's "late" [rev 3 §2.2]. A
         // tool it called got past the veto, open or done since the last look, or one that asks
         // (a question, an approval) and has no step of its own: it's stopped at once, as a
@@ -126,7 +126,7 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
         // A safe point: no tool runs, nothing waits on the user, and no turn its CLI queued
         // behind it would be stopped with it.
         let calm = !t.stopping && t.question.is_none() && t.began;
-        let calm = calm && t.asks.is_empty() && f.turns.len() == 1;
+        let calm = calm && t.asks.is_empty() && f.turns().count() == 1;
         // Only a stricter level, picked, held or a night ended, stops it, not waiting for the
         // running tool [D17, D166, C39]; or another agent picked with Switch now, at a step's end
         // [D557]. A model, an effort or a wider level goes on live [D17].
@@ -220,14 +220,14 @@ pub fn again_last(f: &Fold, last: &Value) -> bool {
 
 /// The guard stopped the last turn: Continue carries it on [D144].
 pub fn stalled(f: &Fold) -> bool {
-    let last = f.last.as_ref().filter(|_| f.turns.is_empty());
+    let last = f.last.as_ref().filter(|_| f.turn.is_none());
     last.is_some_and(|l| !again_last(f, l))
 }
 
 /// Whether the running turn, its window full, goes on in a fresh conversation.
 pub fn goes_on(f: &Fold) -> bool {
-    f.turns
-        .first()
+    f.turn
+        .as_ref()
         .is_some_and(|t| again(f, &t.id, &t.switch, t.moved))
 }
 

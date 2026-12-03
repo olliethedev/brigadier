@@ -360,7 +360,7 @@ fn at_once(data: &Path, id: &str, q: &Queue) -> io::Result<bool> {
         && drain::DRAINS.contains(&state.as_str())
         && first.is_some_and(|i| i.error.is_none());
     let waits = q.items.iter().any(|i| i.shell.as_deref() == Some("wait"));
-    Ok(f.turns.is_empty() && q.running.is_empty() && !waits && !goes)
+    Ok(f.turn.is_none() && q.running.is_empty() && !waits && !goes)
 }
 
 /// A `!` command ended: its report waits for the agent ahead of what waits already but other

@@ -77,6 +77,9 @@ pub fn result(v: &Value) -> Vec<Event> {
             classify(&said).unwrap_or(Event::Failed("", text))
         });
     }
+    if !failed && v["result"] == "" {
+        events.push(Event::Unanswered);
+    }
     events.push(Event::TurnEnd(!failed));
     events
 }

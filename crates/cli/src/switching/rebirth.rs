@@ -35,7 +35,7 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     owner::ensure(data, &spec)?;
     // Its input lost to a crash before any CLI read it: sent again, as a rebirth [D54].
     let f = core::fold(&spec.dir, true)?.fold;
-    if f.turns.first().is_some_and(|t| {
+    if f.turn.as_ref().is_some_and(|t| {
         (t.switch["why"] == "cut" || t.switch["quiet"] == true) && t.delivered.is_none()
     }) {
         return crate::queue::recover(data, id, false);
@@ -54,12 +54,12 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
         }
         return Ok(json!({"ok": true, "result": "late"}));
     }
-    if let Some(t) = f.turns.first() {
+    if let Some(t) = f.turn.as_ref() {
         // Logged before the stop, so its end is known as this one's, never the user's Stop.
         let cut = json!({"op": "note", "data": {"event": "rebirth_cut", "turn": t.id, "switch": why == "switch"}});
         owner::call(data, id, cut)?;
         let done = |f: &core::fold::Fold| {
-            f.turns.is_empty()
+            f.turn.is_none()
                 && f.last
                     .as_ref()
                     .is_some_and(|l| l["id"] == t.id.as_str() && l["outcome"] == "done")
@@ -77,7 +77,7 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
         return Ok(not_due);
     };
     let f = core::fold(&spec.dir, true)?.fold;
-    let Some(last) = f.last.as_ref().filter(|_| f.turns.is_empty()) else {
+    let Some(last) = f.last.as_ref().filter(|_| f.turn.is_none()) else {
         return Ok(not_due);
     };
     let Some(why) = core::rebirth::due(&spec, &f) else {
