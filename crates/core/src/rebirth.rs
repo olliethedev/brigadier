@@ -196,7 +196,9 @@ fn stricter(spec: &Spec, f: &Fold, t: &crate::fold::Turn) -> bool {
     // A refused level still stops a running command; it cannot keep its previous Full access.
     let now = crate::adapters::get(&t.backend)
         .map(|a| crate::level(spec, a, held).unwrap_or(Some("ask")));
-    let given = rank(f.given.as_ref().and_then(|g| g["level"].as_str()));
+    // An unconfirmed retune's wider level counts too: the child may run with it.
+    let given = |k: &str| rank(f.given.as_ref().and_then(|g| g[k].as_str()));
+    let given = given("level").max(given("tried"));
     !t.unchecked && rank(now.flatten()).zip(given).is_some_and(|(o, g)| o < g)
 }
 

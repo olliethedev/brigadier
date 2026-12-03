@@ -155,8 +155,21 @@ pub fn relevel(spec: &Spec, f: &Fold, child: Running, call: Call, cid: &str) -> 
         return Ok(());
     };
     let base = json!({"cid": cid, "origin": "user", "backend": backend});
-    let took = confirm(spec, call, &base, child, bytes, &ids)?;
+    // Unconfirmed, what the child runs with is unknown: the next message restarts it, as `retuned`'s.
+    // The wider level it may have is kept apart, for a stricter one to still stop its step.
+    let took = confirm(spec, call, &base, child, bytes, &ids).inspect_err(|_| {
+        let mut setup = g.clone();
+        setup["unknown"] = true.into();
+        if w > was {
+            setup["tried"] = want.into();
+        }
+        let _ = call(json!({"op": "note", "data": {"event": "retuned", "setup": setup}}));
+    })?;
     let mut setup = g.clone();
+    // A level confirmed now: one an earlier unconfirmed change tried is no longer in doubt.
+    if last.level != next.level {
+        setup.as_object_mut().map(|o| o.remove("tried"));
+    }
     if last.model != next.model {
         setup.as_object_mut().map(|o| o.remove("real"));
     }
