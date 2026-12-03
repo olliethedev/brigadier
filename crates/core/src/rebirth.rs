@@ -144,8 +144,8 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
         let now = f.picked.as_ref().is_some_and(|p| p.now).then_some("switch");
         let why = ["cut", "switch"].into_iter().find(|w| r["why"] == *w);
         // Not a summary written for an agent picked for the next message: that one waits [D90].
-        let renew =
-            (r["why"] == "rebirth" && f.picked.is_none() && full(spec, f)).then_some("renew");
+        let renew = (r["why"] == "rebirth" && f.picked.is_none() && full(spec, f) && !busy(f))
+            .then_some("renew");
         return why.or(now).or(renew);
     }
     // A switch's stop the turn beat by ending on its own is none [D108].
@@ -159,7 +159,7 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
         .picked
         .as_ref()
         .is_some_and(|p| p.backend != backend(spec, f));
-    if (other || last["outcome"] == "done" && full(spec, f))
+    if (other || last["outcome"] == "done" && full(spec, f) && !busy(f))
         && last["origin"] != "summary"
         && crate::summary::runs(f, last)
         && crate::summary::applies(spec, f)
@@ -170,6 +170,7 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     if last["outcome"] == "done"
         && f.picked.is_none()
         && full(spec, f)
+        && !busy(f)
         && last["origin"] != "summary"
         && crate::summary::runs(f, last)
     {
@@ -179,6 +180,12 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     let lost = last["switch"]["why"] == "cut" && last["never_ran"] == true;
     let going = f.go_on.is_some() && f.go_on.as_deref() == last["id"].as_str();
     (refused || lost || going).then_some("cut")
+}
+
+/// Subagents or background tasks its live CLI still runs: a renewal's new child would stop them
+/// and lose the wake their end brings, so it waits for them [D10].
+fn busy(f: &Fold) -> bool {
+    f.child.as_ref().is_some_and(|c| !c.exited) && (f.pending.wakes() || !f.agents.is_empty())
 }
 
 /// Whether the session's level, its project's trust included, is stricter than the one the
