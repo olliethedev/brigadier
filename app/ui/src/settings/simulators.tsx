@@ -78,7 +78,7 @@ export function SimulatorsPage() {
   };
   // With no download in this build, the row is there only for Remove of Brigadier's Android tool.
   const helper: Setup | null = status.helper?.kind === "ready" ? { kind: "ready", line: W.helperReady(status.size) } : (status.helper ?? (status.removable ? { kind: "ready", line: W.androidTools } : null));
-  return <SimulatorsView helper={helper} size={status.size} kept={W.kept(status.kept, gb)} xcode={status.xcode} runtime={status.runtime} android={status.android} error={error} acts={acts} />;
+  return <SimulatorsView helper={helper} size={status.size} kept={W.kept(status.kept, gb)} xcode={status.xcode} runtime={status.runtime} android={status.android} removable={status.removable} error={error} acts={acts} />;
 }
 
 /**
@@ -92,6 +92,7 @@ export function SimulatorsView({
   xcode,
   runtime,
   android,
+  removable = false,
   removing = false,
   error,
   acts,
@@ -103,6 +104,8 @@ export function SimulatorsView({
   xcode: Setup;
   runtime: Setup;
   android: Setup;
+  /** Brigadier's Android tool is there to remove, whatever the helper's row says. */
+  removable?: boolean;
   removing?: boolean;
   error?: string | null;
   acts?: Acts;
@@ -114,8 +117,9 @@ export function SimulatorsView({
   const readLicence = () => {
     setLicence({});
     acts?.licence().then(
-      (text) => setLicence({ text }),
-      (cause: unknown) => setLicence({ error: errorText(cause) }),
+      // Not if it was closed while it read.
+      (text) => setLicence((open) => open && { text }),
+      (cause: unknown) => setLicence((open) => open && { error: errorText(cause) }),
     );
   };
   const remove = () => {
@@ -127,7 +131,7 @@ export function SimulatorsView({
       {helper && (
         <SettingsSection title={W.download}>
           <SettingsCard>
-            <SetupRow label={W.helper} setup={helper} absent={W.helperAbsent(size)} action={W.download} going={W.downloading} onClick={acts?.download}>
+            <SetupRow label={W.helper} setup={helper} absent={W.helperAbsent(size)} action={W.download} going={W.downloading} onClick={acts?.download} keep={removable}>
               <Button variant="soft-destructive" size="sm" onClick={() => setAsking(true)}>
                 {W.remove}…
               </Button>
@@ -187,6 +191,7 @@ function SetupRow({
   going,
   onClick,
   href,
+  keep = false,
   children,
 }: {
   label: string;
@@ -199,6 +204,8 @@ function SetupRow({
   onClick?: () => void;
   /** A page the button opens instead. */
   href?: string;
+  /** Its children show when it isn't ready too. */
+  keep?: boolean;
   /** What a ready row offers. */
   children?: ReactNode;
 }) {
@@ -225,9 +232,12 @@ function SetupRow({
       error={setup.kind === "failed" ? setup.reason : null}
     >
       {setup.kind === "ready" ? children : setup.kind === "going" || setup.kind === "checking" ? null : (
-        <Button variant={setup.kind === "failed" ? "soft" : "default"} size="sm" disabled={off} onClick={onClick} {...link}>
-          {setup.kind === "failed" ? W.tryAgain : action}
-        </Button>
+        <>
+          {keep && children}
+          <Button variant={setup.kind === "failed" ? "soft" : "default"} size="sm" disabled={off} onClick={onClick} {...link}>
+            {setup.kind === "failed" ? W.tryAgain : action}
+          </Button>
+        </>
       )}
     </SettingsRow>
   );

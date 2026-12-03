@@ -169,6 +169,14 @@ fn sim_paths(mut args: Vec<String>) -> Vec<String> {
         .filter(|&i| !args[i].starts_with("--") && args[i - 1] != "--device")
         .collect();
     let nth = match words.first().map(|&i| args[i].as_str()) {
+        // `install android|ios` is Settings › Simulators' setup, not a file.
+        Some("install")
+            if words
+                .get(1)
+                .is_some_and(|&i| matches!(args[i].as_str(), "android" | "ios")) =>
+        {
+            return args;
+        }
         Some("install" | "screenshot") => 1,
         Some("push") => 2,
         _ => return args,

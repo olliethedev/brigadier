@@ -44,6 +44,8 @@ pub(super) fn verb(
         "launch" => {
             let p = arg(0, "the app's package")?;
             let pid = android::launch(s, p)?;
+            // Not running yet the moment `am start` returns, on a slow boot.
+            let pid = if pid.is_empty() { "not read yet".into() } else { pid };
             let front = |sc: &Screen| !sc.items.is_empty() && sc.app == p;
             let sc = screen::settled(data, here, me, d, Duration::from_secs(10), Some(&front))?;
             let shown = screen::shown(&d.name, &sc);

@@ -222,6 +222,7 @@ pub(super) fn boot(data: &Path, avd: &str) -> Result<String, String> {
         }
         if Instant::now() > until {
             let _ = child.kill();
+            let _ = child.wait();
             return Err("The emulator didn't finish booting in 5 minutes, and was stopped.".into());
         }
         thread::sleep(Duration::from_secs(1));
@@ -378,6 +379,10 @@ pub(super) fn logs(
 }
 
 pub(super) fn location(serial: &str, lat: &str, lon: &str) -> Result<(), String> {
+    // They go to the emulator's console as they are, where a newline would be a second command.
+    if lat.parse::<f64>().is_err() || lon.parse::<f64>().is_err() {
+        return Err(format!("Not sent: {lat},{lon} isn't a place."));
+    }
     let out = adb(&["-s", serial, "emu", "geo", "fix", lon, lat], 30)?;
     match out.contains("KO") {
         true => Err(format!("The emulator refused the location: {}", out.trim())),

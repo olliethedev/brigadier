@@ -115,14 +115,16 @@ fn device(me: &str, w: &Words, all: &[Device]) -> Result<Device, String> {
     let free: Vec<&Device> = (all.iter())
         .filter(|x| x.booted && holder::holder(&x.udid).is_none_or(|h| h == me))
         .collect();
+    // `boot android` or `boot ios`; else an iPhone, else an emulator: one that's down first.
+    let kind = w.rest.first().copied().unwrap_or("");
+    let fits = |x: &&Device| match kind {
+        "android" => x.android(),
+        "ios" => !x.android() && x.name.starts_with("iPhone"),
+        _ => x.android() || x.name.starts_with("iPhone"),
+    };
+    // One held that isn't the platform named isn't the one asked for.
+    let mine = mine.filter(|m| w.verb != "boot" || kind.is_empty() || fits(m));
     if let (None, "boot") = (mine, w.verb) {
-        // `boot android` or `boot ios`; else an iPhone, else an emulator: one that's down first.
-        let kind = w.rest.first().copied().unwrap_or("");
-        let fits = |x: &&Device| match kind {
-            "android" => x.android(),
-            "ios" => !x.android() && x.name.starts_with("iPhone"),
-            _ => x.android() || x.name.starts_with("iPhone"),
-        };
         let down = (all.iter())
             .filter(fits)
             .find(|x| !x.booted && holder::holder(&x.udid).is_none());

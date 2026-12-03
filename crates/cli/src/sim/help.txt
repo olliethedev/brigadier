@@ -4,7 +4,7 @@ brigadier sim: iOS Simulators (on a Mac) and Android emulators, for building and
   brigadier sim boot [ios|android] [--device <name|udid>]   boot one (a free iPhone, else an emulator) and wait till it's settled
   brigadier sim shutdown
   brigadier sim install <path/to/App.app|app.apk>   an iOS simulator build (xcodebuild -sdk iphonesimulator), or an APK
-  brigadier sim launch <bundle id|package> [-- <args>]  starts it fresh and shows its first screen
+  brigadier sim launch <bundle id|package> [-- <args>]  starts it fresh and shows its first screen (args: iOS only)
   brigadier sim open <url>                    a deep link or web page
   brigadier sim snapshot                      the screen's elements, each with a ref (e5), role, words, state and @x,y
   brigadier sim tap <ref|x,y> [--expect "<words>"]

@@ -159,8 +159,12 @@ fn phone(image: &str, abi: &str) -> Result<&'static str, String> {
         )?;
     }
     let target = image.split('/').nth(1).unwrap_or_default();
+    let ini = avd.join(format!("{NAME}.ini"));
+    if ini.is_file() {
+        return Ok(NAME);
+    }
     write(
-        avd.join(format!("{NAME}.ini")),
+        ini,
         format!(
             "avd.ini.encoding=UTF-8\npath={}\ntarget={target}\n",
             dir.display()
@@ -263,7 +267,11 @@ fn fetch(z: &Zip, to: &Path, got: &AtomicU64, stop: &AtomicBool) -> Result<(), S
                     let _ = child.wait();
                     return Err("Google's server sent more than was asked for.".into());
                 }
-                write_at(&file, &buf[..n], at).map_err(|e| e.to_string())?;
+                if let Err(e) = write_at(&file, &buf[..n], at) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(e.to_string());
+                }
                 at += n as u64;
                 got.fetch_add(n as u64, Ordering::Relaxed);
             }

@@ -73,10 +73,15 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
 type Work = fn(&Path, &dyn Fn(&'static str, u64, u64)) -> Result<(), String>;
 
 fn start(which: &'static str, data: &Path, work: Work) -> io::Result<Value> {
-    if going(which) {
-        return Ok(json!({"ok": true}));
+    // Checked and set under one lock: two at once would share one downloads folder.
+    {
+        let mut jobs = lock(&JOBS);
+        let jobs = jobs.get_or_insert_default();
+        if matches!(jobs.get(which), Some(Job::Going(..))) {
+            return Ok(json!({"ok": true}));
+        }
+        jobs.insert(which, Job::Going("", 0, 0));
     }
-    set(which, Some(Job::Going("", 0, 0)));
     let data = data.to_path_buf();
     thread::spawn(move || {
         let done = work(&data, &|step, d, s| {
