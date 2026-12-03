@@ -221,6 +221,14 @@ pub fn input(conn: u64, req: &Value) -> Value {
     }
 }
 
+/// `udid`'s holder changed: its views show who drives it now. A pause ends with the turn that held it.
+pub(super) fn held(udid: &str) {
+    if holder::holder(udid).is_none() && lock(&PAUSED).get_or_insert_default().remove(udid) {
+        RESUMED.notify_all();
+    }
+    tell(udid, json!({"ev": "state", "state": state(udid)}));
+}
+
 fn pause(udid: &str) {
     if lock(&PAUSED).get_or_insert_default().insert(udid.into()) {
         tell(udid, json!({"ev": "state", "state": state(udid)}));

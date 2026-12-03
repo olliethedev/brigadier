@@ -23,15 +23,18 @@ static HELD: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 
 /// `udid` is `me`'s now, unless another session holds it: then whom to name.
 pub(super) fn take(me: &str, udid: &str) -> Result<(), String> {
-    let mut held = lock(&HELD);
-    let held = held.get_or_insert_default();
-    match held.get(udid) {
-        Some(other) if other != me => Err(other.clone()),
-        _ => {
-            held.insert(udid.into(), me.into());
-            Ok(())
+    let new = {
+        let mut held = lock(&HELD);
+        let held = held.get_or_insert_default();
+        match held.get(udid) {
+            Some(other) if other != me => return Err(other.clone()),
+            _ => held.insert(udid.into(), me.into()).is_none(),
         }
+    };
+    if new {
+        super::live::held(udid);
     }
+    Ok(())
 }
 
 pub(super) fn holder(udid: &str) -> Option<String> {
@@ -43,11 +46,18 @@ pub(super) fn put_down(me: &str, udid: &str) {
     if let Some(held) = lock(&HELD).as_mut() {
         held.retain(|d, s| !(d == udid && s == me));
     }
+    super::live::held(udid);
 }
 
 /// `me` lets go of every device it holds.
 pub(super) fn release(me: &str) {
-    if let Some(held) = lock(&HELD).as_mut() {
-        held.retain(|_, s| s != me);
-    }
+    let gone: Vec<String> = match lock(&HELD).as_mut() {
+        Some(held) => {
+            let gone = held.iter().filter(|(_, s)| *s == me).map(|(d, _)| d.clone()).collect();
+            held.retain(|_, s| s != me);
+            gone
+        }
+        None => vec![],
+    };
+    gone.iter().for_each(|udid| super::live::held(udid));
 }
