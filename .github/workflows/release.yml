@@ -1,8 +1,8 @@
 name: Release
 # Builds each package on its own system's runner [D159, D160] and, for a version tag or a dispatch with publish on,
-# puts them all on one draft release, which the owner publishes (proposed). Signing, notarizing and SignPath run
+# puts them all on one draft release, which the owner publishes (proposed). Signing and notarizing run
 # only where their secrets are set; a draft needs GPG-signed checksums and both Mac packages signed and
-# notarized, while Windows may be unsigned until SignPath says yes [D169].
+# notarized. Windows ships unsigned [D39].
 on:
   push:
     tags: ["v*"]
@@ -141,15 +141,9 @@ jobs:
 
   windows:
     runs-on: windows-2025
-    # SignPath reads this job and downloads its artifacts with the job's token.
-    permissions:
-      contents: read
-      actions: read
     defaults:
       run:
         shell: bash
-    env:
-      SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -167,84 +161,12 @@ jobs:
         env:
           EXT: ${{ runner.os == 'Windows' && '.bat' || '' }}
       - run: scripts/package
-      - id: computer-use
-        if: env.SIGNPATH == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: win-computer-use-unsigned
-          path: target/pkg/x64/Brigadier Computer Use/*.exe
-          if-no-files-found: error
-      # The computer-use artifact configuration signs the helper and appends a signature to Cua's driver.
-      - if: env.SIGNPATH == 'true'
-        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: brigadier
-          signing-policy-slug: release-signing
-          artifact-configuration-slug: computer-use
-          github-artifact-id: ${{ steps.computer-use.outputs.artifact-id }}
-          wait-for-completion: true
-          output-artifact-directory: out/win-computer-use-signed
-      - if: env.SIGNPATH == 'true'
-        name: Pin the signed computer-use archive
-        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/computer-use-windows.ps1 Pack -Bin out/win-unpacked/resources/bin -Signed out/win-computer-use-signed
       - name: Contents
         run: |
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/computer-use-windows.ps1 Verify -Bin out/win-unpacked/resources/bin
           # The simulator's download is the one the app pins.
           test "$(sha256sum out/Brigadier-Simulator-*-x64-win.zip | cut -d' ' -f1)" = "$(node -p "require('./out/win-unpacked/resources/bin/simulator.json').sha256")"
           (cd out/win-unpacked && find . | sort) | tee out/contents-win.txt | grep -E '\.exe$|THIRD_PARTY|LICENSE|icons|app-update'
-      # SignPath, once it accepts the project [D169] (proposed): sign the app's files, build the installer from
-      # them, sign the installer, then give latest.yml the signed installer's hash.
-      - id: unpacked
-        if: env.SIGNPATH == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: win-unpacked
-          path: out/win-unpacked
-      - if: env.SIGNPATH == 'true'
-        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: brigadier
-          signing-policy-slug: release-signing
-          artifact-configuration-slug: app
-          github-artifact-id: ${{ steps.unpacked.outputs.artifact-id }}
-          wait-for-completion: true
-          output-artifact-directory: out/win-signed
-      - if: env.SIGNPATH == 'true'
-        run: rm out/*.exe out/*.blockmap out/latest.yml && PREPACKAGED=out/win-signed scripts/package
-      - id: installer
-        if: env.SIGNPATH == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: win-installer
-          path: out/*.exe
-      - if: env.SIGNPATH == 'true'
-        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: brigadier
-          signing-policy-slug: release-signing
-          artifact-configuration-slug: installer
-          github-artifact-id: ${{ steps.installer.outputs.artifact-id }}
-          wait-for-completion: true
-          output-artifact-directory: out
-      - if: env.SIGNPATH == 'true'
-        name: Re-hash latest.yml
-        run: |
-          node -e '
-            const fs = require("fs"), { createHash } = require("crypto");
-            let yml = fs.readFileSync("out/latest.yml", "utf8");
-            const exe = fs.readdirSync("out").find((f) => f.endsWith(".exe"));
-            const data = fs.readFileSync("out/" + exe);
-            const sha = createHash("sha512").update(data).digest("base64");
-            yml = yml.replace(/sha512: .*/g, "sha512: " + sha).replace(/size: \d+/, "size: " + data.length);
-            fs.writeFileSync("out/latest.yml", yml);
-            fs.rmSync("out/" + exe + ".blockmap", { force: true });'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: windows
@@ -334,7 +256,6 @@ jobs:
         env:
           GPG_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        # Only the final packages: SignPath's win-unpacked and win-installer are steps on the way.
         with:
           path: dist
           pattern: "{mac,windows,linux}"

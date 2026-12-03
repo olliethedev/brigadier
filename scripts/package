@@ -9,7 +9,6 @@
 # BRIGADIER_SIGN_IDENTITY (+ BRIGADIER_SIGN_KEYCHAIN) signs with that identity instead. Only one with an
 # Apple Team ID (a Developer ID) keeps the keychain's Always Allow across builds: the keychain ties code
 # without a team to each build's cdhash, so a self-signed certificate asks again every build [D492, D493].
-# PREPACKAGED=<folder> builds the Windows installer from an already built, signed app folder (release.yml).
 # Computer use's helper isn't in the app: each arch's is out/Brigadier-Computer-Use-<version>-<arch>.zip, signed (and notarized) on its
 # own, which the daemon downloads on first use from the release, pinned by the sha256 in Resources/bin/computer-use.json;
 # COMPUTER_USE_URL replaces the release's address in it, to test one served locally.
@@ -24,7 +23,7 @@ cd "$(git rev-parse --show-toplevel)"
 export PATH="$HOME/.cargo/bin:$PATH"
 # Packaged builds number themselves by commit count, as `pnpm start` does (proposed).
 BUILD=$(git rev-list --count HEAD)
-[ -n "${PREPACKAGED:-}" ] || pnpm build
+pnpm build
 case "$(uname -s)" in
   Darwin) OS=mac ARCHS=${ARCHS:-arm64} EXE= ;;
   Linux) OS=linux ARCHS=x64 EXE= ;;
@@ -50,7 +49,7 @@ EOF
   tar -xzf "target/cua/$CUA_SRC" -C target/cua/src
   CUA_RUST=target/cua/src/cua-cua-driver-rs-v0.54.0/libs/cua-driver/rust
 fi
-if [ "$OS" = win ] && [ -z "${PREPACKAGED:-}" ]; then
+if [ "$OS" = win ]; then
   CUA=cua-driver-rs-0.54.0-windows-x86_64-binary.zip
   CUA_SRC=cua-driver-rs-v0.54.0.tar.gz
   mkdir -p target/cua
@@ -69,13 +68,10 @@ EOF
   tar -xzf "target/cua/$CUA_SRC" -C target/cua/src-win "$CUA_LIBS/cua-driver/rust" "$CUA_LIBS/cua"
   CUA_RUST="target/cua/src-win/$CUA_LIBS/cua-driver/rust"
 fi
-if [ "$OS" = win ] && [ -n "${PREPACKAGED:-}" ]; then
-  powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/computer-use-windows.ps1 Verify -Bin "$PREPACKAGED/resources/bin"
-fi
 # Android's screen reader, one dex for every system and arch, put on the emulator by the daemon: needs a JDK 17+
 # and the Android SDK's platforms;android-36 and build-tools here, nothing on the user's machine.
-[ -n "${PREPACKAGED:-}" ] || app/main/simulator/android-reader/build target/brigadier-reader.dex
-for ARCH in $([ -n "${PREPACKAGED:-}" ] || echo $ARCHS); do
+app/main/simulator/android-reader/build target/brigadier-reader.dex
+for ARCH in $ARCHS; do
   case $OS-$ARCH in
     mac-arm64) TRIPLE=aarch64-apple-darwin ;;
     mac-x64) TRIPLE=x86_64-apple-darwin ;;
@@ -250,7 +246,6 @@ await build({
   targets: platform.createTarget(null, ...ARCHS.split(" ").map((a) => Arch[a])),
   // Only the release workflow's publish job uploads; config.publish still writes the update files.
   publish: "never",
-  ...(process.env.PREPACKAGED && { prepackaged: process.env.PREPACKAGED }),
   config: {
     appId,
     copyright: "Copyright © 2026 SYNCRA, SRL",
@@ -282,7 +277,7 @@ await build({
       execFileSync("node", ["scripts/notices", triple(Arch[arch]), path.join(OS === "mac" ? resources : appOutDir, "LICENSES.chromium.html"),
         path.join(resources, "THIRD_PARTY_LICENSES.txt")], { stdio: "inherit" });
       if (OS !== "mac") {
-        // shortcut: brigadier-android.exe goes unsigned until SignPath has an artifact configuration for it.
+        // brigadier-android.exe ships unsigned on Windows [D39].
         const helper = path.resolve(`target/pkg/${Arch[arch]}/Brigadier Simulator`);
         const file = `Brigadier-Simulator-${packager.appInfo.version}-${Arch[arch]}-${OS}.${OS === "win" ? "zip" : "tar.gz"}`;
         const tar = OS === "win" ? path.join(process.env.SYSTEMROOT, "System32", "tar.exe") : "tar";

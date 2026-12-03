@@ -1,8 +1,7 @@
 # Pack before building the installer, or check the manifest in the app that will ship.
 param(
     [Parameter(Mandatory)][ValidateSet('Pack', 'Verify')][string]$Mode,
-    [Parameter(Mandatory)][string]$Bin,
-    [string]$Signed
+    [Parameter(Mandatory)][string]$Bin
 )
 
 $ErrorActionPreference = 'Stop'
@@ -19,21 +18,10 @@ $base = if ($env:COMPUTER_USE_URL) { $env:COMPUTER_USE_URL.TrimEnd('/') }
         else { "https://github.com/syncra-studio/brigadier/releases/download/v$version" }
 
 if ($Mode -eq 'Pack') {
-    # Use the signed copies before computing either the archive hash or the file pins.
-    if ($Signed) {
-        foreach ($exe in $executables) {
-            $signedFile = Join-Path $Signed $exe
-            $original = Join-Path $stage $exe
-            if ((Get-FileHash -LiteralPath $signedFile).Hash -eq (Get-FileHash -LiteralPath $original).Hash) {
-                throw "SignPath returned unchanged bytes for $exe"
-            }
-            Copy-Item -LiteralPath $signedFile -Destination $original
-        }
-    }
     foreach ($exe in $executables) {
         $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $stage $exe)
         Write-Host "$exe $($signature.Status) $($signature.SignerCertificate.Subject)"
-        if (($Signed -or $exe -eq 'cua-driver.exe') -and $signature.Status -ne 'Valid') {
+        if ($exe -eq 'cua-driver.exe' -and $signature.Status -ne 'Valid') {
             throw "Invalid Authenticode signature for ${exe}: $($signature.StatusMessage)"
         }
     }
