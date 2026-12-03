@@ -152,8 +152,11 @@ pub(crate) fn first_run(
     backend: &str,
     retry_of: Option<&str>,
 ) -> Option<Spec> {
-    let account = spec.start_account.as_deref().filter(|_| {
+    // Only while it's still on that login: a switch (a limit's) moves it on for good.
+    let on = |id: &str| f.accounts.get(backend).map_or("", String::as_str) == id;
+    let account = spec.start_account.as_deref().filter(|id| {
         backend == spec.backend
+            && on(id)
             && (f.cids.is_empty() || retry_of.is_some_and(|id| f.first_inputs.contains(id)))
     });
     let run = as_run(spec, f, backend, account);
