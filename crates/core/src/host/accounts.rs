@@ -367,6 +367,9 @@ pub fn launch(spec: &Spec, call: crate::send::Call<'_>, mut req: Value) -> io::R
             return Ok(json!({"ok": false, "result": "refused", "error": error}));
         }
     }
+    if let Err(error) = crate::account::require_available(spec) {
+        return Ok(json!({"ok": false, "result": "refused", "error": error}));
+    }
     call(req)
 }
 

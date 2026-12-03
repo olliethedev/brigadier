@@ -149,7 +149,7 @@ export function ProvidersPage({ detail }: { detail?: string }) {
             : ask?.kind === "agents"
               ? SWITCH_ASKS.agents(targets)
               : ask?.kind === "remove"
-                ? SWITCH_ASKS.remove(ask.agent.label, ask.account.check.kept_apart, ask.chats)
+                ? SWITCH_ASKS.remove(ask.agent.label, ask.account.check.kept_apart, ask.chats, ask.account.external)
                 : ""
         }
         confirm={ask?.kind === "remove" ? "Remove" : "Turn on"}
