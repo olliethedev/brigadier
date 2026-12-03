@@ -109,23 +109,25 @@ pub(super) fn change(server: &Server, state: &Shared, c: &Value) {
             .map(|(i, _)| i.clone());
         (st.session.clone(), inbox)
     };
+    // Still there: Some(true); taken in: Some(false); its inbox unread: None, which proves nothing.
     let held = |i: &String| {
-        waiting(server, &session).is_some_and(|w| w.iter().any(|item| item["id"] == i.as_str()))
+        waiting(server, &session).map(|w| w.iter().any(|item| item["id"] == i.as_str()))
     };
-    let error = match inbox.filter(held) {
-        None => Some(crate::adapters::ALREADY_SENT.to_string()),
-        Some(i) => {
+    let error = match inbox.as_ref().map(|i| (i, held(i))) {
+        None | Some((_, Some(false))) => Some(crate::adapters::ALREADY_SENT.to_string()),
+        Some((_, None)) => Some("OpenCode's queue couldn't be read.".to_string()),
+        Some((i, Some(true))) => {
             let path = format!("/api/session/{session}/inbox/{i}");
             let done = match steer {
                 true => server.request("PATCH", &path, &json!({"delivery": "steer"})),
                 false => server.request("DELETE", &path, &Value::Null),
             };
             let ok = done.as_ref().is_ok_and(|(code, _)| *code < 300);
-            if steer {
-                state.lock().unwrap().queued.remove(&i);
+            if steer && ok {
+                state.lock().unwrap().queued.remove(i);
             } else if ok {
                 // Settled here, not by its `cancelled` event, which a stream down would miss.
-                receipt(&mut state.lock().unwrap(), &i, true);
+                receipt(&mut state.lock().unwrap(), i, true);
             }
             match done {
                 Ok(_) if ok => None,
@@ -146,11 +148,12 @@ pub(super) fn withdraw(server: &Server, state: &Shared) {
     };
     for i in queued {
         let path = format!("/api/session/{session}/inbox/{i}");
-        if server
-            .request("DELETE", &path, &Value::Null)
-            .is_ok_and(|(code, _)| code < 300)
-        {
-            receipt(&mut state.lock().unwrap(), &i, true);
+        let ok = (server.request("DELETE", &path, &Value::Null)).is_ok_and(|(code, _)| code < 300);
+        let mut st = state.lock().unwrap();
+        match ok {
+            true => receipt(&mut st, &i, true),
+            // Still in its inbox, which keeps it past the Stop: tracked for the next one.
+            false => drop(st.queued.insert(i)),
         }
     }
 }

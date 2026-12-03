@@ -59,6 +59,8 @@ impl Fold {
         (self.agents, self.pending) = Default::default();
         // The strip's rows still in its inbox never ran: they wait in the strip again, never a
         // turn of their own here [D65 Q19, D75 T2].
+        // shortcut: one OpenCode took in while its event stream was down, the helper gone before it
+        // came back, goes twice; reconcile with its inbox at the next open if that ever shows.
         for t in self.waiting.extract_if(.., |t| t.inbox) {
             let cid = t.cid.unwrap_or_default();
             if self.acking.remove(&cid).is_some() {

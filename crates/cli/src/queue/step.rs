@@ -47,7 +47,7 @@ pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
             .take_while(|i| !holds(i))
             .filter(|i| waits(i))
             .map(|i| {
-                (i.handed, i.inbox) = (Some(now), priority == "queue");
+                i.handed = Some(now);
                 i.clone()
             })
             .collect())
@@ -67,7 +67,20 @@ pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
             Err(e) => Ok(json!({"ok": false, "error": e.to_string()})),
         };
         match reply {
-            Ok(r) if r["ok"] == true => sent.push(uuid_of(&cid)),
+            Ok(r) if r["ok"] == true => {
+                sent.push(uuid_of(&cid));
+                // In its inbox now, its id known there: the user's to change till it's taken in.
+                // Till then it's only handed, so an Edit or Delete can't miss it.
+                if priority == "queue" {
+                    change(dir, |q| {
+                        let row = q.items.iter_mut().find(|i| i.id == item.id);
+                        if let Some(i) = row.filter(|i| i.handed.is_some()) {
+                            i.inbox = true;
+                        }
+                        Ok(())
+                    })?;
+                }
+            }
             Ok(_) => change(dir, |q| {
                 back(q, &item.id);
                 Ok(())
