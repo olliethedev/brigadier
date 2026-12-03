@@ -2,7 +2,7 @@ import { render } from "pele";
 import { useMemo, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { SvgXml } from "react-native-svg";
+import { type JsxAST, parse, SvgAst, type XmlAST } from "react-native-svg";
 import { copyWords, ENLARGE, languageName, sourceWords, undrawnWords } from "../../../app/shared/code";
 import { fixedColors } from "../../../app/shared/markdown";
 import { CopyButton, ToggleIconButton } from "../Button";
@@ -15,23 +15,34 @@ const FONT = 16;
 
 /**
  * pele's SVG as react-native-svg draws it: colours fixed, as it reads no CSS; the root's page styles dropped for its
- * font size; each style a shape keeps (a corner's `rx`, a node's own fill) as its attribute, over the one it had, in
- * points. pele's text is escaped and its links and images are off; SvgXml runs no script, so no sanitizer here [D53].
+ * font size, on a group inside it, as the root passes no font size on; each style a shape keeps (a corner's `rx`, a node's own fill) as its attribute, over the one it had, in
+ * points. pele's text is escaped and its links and images are off; SvgAst runs no script, so no sanitizer here [D53].
  */
 function forPhone(svg: string): string {
-  return fixedColors(svg, (name) => diagram[name]).replace(/<([\w:-]+)((?: [\w:-]+="[^"]*")*)(\s*\/?)>/g, (_, tag: string, list: string, end: string) => {
+  const flat = fixedColors(svg, (name) => diagram[name]).replace(/<([\w:-]+)((?: [\w:-]+="[^"]*")*)(\s*\/?)>/g, (_, tag: string, list: string, end: string) => {
     const attributes = new Map([...list.matchAll(/ ([\w:-]+)="([^"]*)"/g)].map(([, name, value]) => [name!, value!]));
     const rules = attributes.get("style")?.split(";") ?? [];
     attributes.delete("style");
-    if (tag === "svg") attributes.set("font-size", String(FONT));
-    else
+    if (tag !== "svg")
       for (const [name, value] of rules.map((rule) => rule.split(":").map((part) => part.trim())))
         if (name && value) attributes.set(name, value.replace(/px$/, "").replace(/"/g, "'"));
-    return `<${tag}${[...attributes].map(([name, value]) => ` ${name}="${value}"`).join("")}${end}>`;
+    return `<${tag}${[...attributes].map(([name, value]) => ` ${name}="${value}"`).join("")}${end}>${tag === "svg" ? `<g font-size="${FONT}">` : ""}`;
   });
+  return flat.replace(/<\/svg>\s*$/, "</g></svg>");
 }
 
-type Drawn = { xml: string; width: number; height: number } | { error: string };
+const ENTITY: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+// react-native-svg's parser keeps a text's entities as written, so pele's `A &amp; B` is decoded once parsed, never as markup.
+function decoded(node: XmlAST): XmlAST {
+  node.children = node.children.map((child) =>
+    typeof child !== "string"
+      ? decoded(child)
+      : child.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, e: string) => (e[0] === "#" ? String.fromCodePoint(Number(e[1] === "x" || e[1] === "X" ? `0${e.slice(1)}` : e.slice(1))) : ENTITY[e.toLowerCase()]!)),
+  );
+  return node;
+}
+
+type Drawn = { ast: JsxAST | null; width: number; height: number } | { error: string };
 // shortcut: never cleared, as the fold store; bound it if threads ever hold thousands of diagrams.
 const drawn = new Map<string, Drawn>();
 function draw(code: string, keep: string): Drawn {
@@ -40,7 +51,7 @@ function draw(code: string, keep: string): Drawn {
     try {
       // Each block's own SVG ids, as the desktop's, so one diagram's accTitle never labels another's.
       const { svg, width, height } = render(code, { links: false, images: false, fontSize: FONT, idPrefix: `pele-${keep.replace(/[^\w-]/g, "-")}` });
-      drawn.set(at, { xml: forPhone(svg), width, height });
+      drawn.set(at, { ast: parse(forPhone(svg), decoded), width, height });
     } catch (error) {
       drawn.set(at, { error: undrawnWords(error instanceof Error ? error.message : String(error)) });
     }
@@ -81,24 +92,24 @@ export function Diagram({ code, keep }: { code: string; keep: string }) {
       ) : (
         <Pressable accessibilityRole="imagebutton" accessibilityLabel={ENLARGE} onPress={() => setBig(true)} style={st.drawing}>
           <View style={{ width: "100%", maxWidth: done.width, aspectRatio: done.width / done.height }}>
-            <SvgXml xml={done.xml} width="100%" height="100%" />
+            <SvgAst ast={done.ast} override={{ width: "100%", height: "100%" }} />
           </View>
         </Pressable>
       )}
-      {big && "xml" in done ? <Enlarged {...done} onClose={() => setBig(false)} /> : null}
+      {big && "ast" in done ? <Enlarged {...done} onClose={() => setBig(false)} /> : null}
     </View>
   );
 }
 
 /** The diagram whole over the image viewer's backdrop, pinched or panned as an image is; ✕ closes it. */
-function Enlarged({ xml, width, height, onClose }: { xml: string; width: number; height: number; onClose: () => void }) {
+function Enlarged({ ast, width, height, onClose }: { ast: JsxAST | null; width: number; height: number; onClose: () => void }) {
   const screen = useWindowDimensions();
   const fit = Math.min(screen.width / width, screen.height / height);
   return (
     <Modal visible transparent animationType="fade" statusBarTranslucent supportedOrientations={["portrait", "landscape"]} onRequestClose={onClose}>
       <View style={[StyleSheet.absoluteFill, { backgroundColor: color.imageViewer }]} />
       <ScrollView minimumZoomScale={1} maximumZoomScale={5} centerContent bouncesZoom contentContainerStyle={st.whole}>
-        <SvgXml xml={xml} width={width * fit} height={height * fit} />
+        <SvgAst ast={ast} override={{ width: width * fit, height: height * fit }} />
       </ScrollView>
       <SafeAreaView edges={["top", "left", "right"]} style={st.bar} pointerEvents="box-none">
         <Round icon={X} label="Close" onPress={onClose} />

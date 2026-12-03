@@ -18,6 +18,8 @@ type Drawn = { svg: string } | { error: string };
 const drawn = new Map<string, Drawn>();
 // Each block's own SVG ids, so one diagram's accTitle never labels another's.
 const idOf = (keep: string) => `pele-${keep.replace(/[^\w-]/g, "-")}`;
+// The one enlarged diagram's image: freed when another is enlarged, as the viewer shows one at a time.
+let enlarged: string | undefined;
 
 // The SVG pele writes, with no links, images, foreign HTML or style sheets, as a diagram is the model's text [D53].
 const clean = (svg: string) =>
@@ -64,7 +66,9 @@ export function Diagram({ code, keep }: { code: string; keep: string }) {
     const root = box.current!.querySelector(".pele")!;
     const drawing = getComputedStyle(root);
     const fixed = fixedColors(new XMLSerializer().serializeToString(root), (name) => drawing.getPropertyValue(name).trim() || undefined);
-    viewImage([{ name: `${languageName("mermaid")}.svg`, url: URL.createObjectURL(new Blob([fixed], { type: "image/svg+xml" })) }], 0);
+    if (enlarged) URL.revokeObjectURL(enlarged);
+    enlarged = URL.createObjectURL(new Blob([fixed], { type: "image/svg+xml" }));
+    viewImage([{ name: `${languageName("mermaid")}.svg`, url: enlarged }], 0);
   };
   const frame = LOOKS.code;
   return (
