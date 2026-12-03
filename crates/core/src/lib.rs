@@ -5,6 +5,7 @@ mod account;
 pub mod adapters;
 pub mod agent;
 pub mod archive;
+mod atomic;
 pub mod background;
 pub mod checked;
 pub mod feedback;
@@ -60,6 +61,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 pub use account::{account_home, as_run, data_of, gone, leaving, marked, taken};
+pub use atomic::write_atomic;
 pub use kept::{fold, keep};
 pub use send::{
     Call, CallIn, Running, applied, level, reconnect, recover, relevel, send, with_back,
@@ -264,12 +266,6 @@ pub fn awake_mode(data: &Path) -> &'static str {
         .into_iter()
         .find(|m| *m == set.trim())
         .unwrap_or("work")
-}
-
-pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, bytes)?;
-    fs::rename(tmp, path)
 }
 
 pub fn create(data: &Path, spec: &Spec) -> io::Result<Spec> {
