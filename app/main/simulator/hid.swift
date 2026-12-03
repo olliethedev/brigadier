@@ -3,26 +3,30 @@
 // FBSimulatorControl/XPC: MIT License, Copyright (c) Meta Platforms, Inc. and affiliates.
 // The legacy Indigo route isn't used: from Xcode 27 the guest drops its keys and buttons.
 import Foundation
+import IOKit
 import XPC
 
 final class HID {
   static let service = "com.apple.coredevice.feature.remote.hid.digitizer"
+  /// The virtual machine's own controls, the orientation picker among them.
+  static let vendor = "com.apple.coredevice.feature.remote.hid.vendordefined"
   private static var open: [String: HID] = [:]
   private static let lock = NSLock()
 
   private let connection: xpc_connection_t
+  private let feature: String
   private var invalid = false
 
-  /// This device's connection, made and proven live on first use, made again once it's gone.
-  static func connection(_ device: NSObject) throws -> HID {
-    let udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
+  /// This device's connection to `feature`, made and proven live on first use, made again once it's gone.
+  static func connection(_ device: NSObject, _ feature: String = service) throws -> HID {
+    let key = "\((device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? "") \(feature)"
     lock.lock()
-    let had = open[udid]
+    let had = open[key]
     lock.unlock()
     if let had, !had.invalid { return had }
-    let made = try HID(device)
+    let made = try HID(device, feature)
     lock.lock()
-    open[udid] = made
+    open[key] = made
     lock.unlock()
     return made
   }
@@ -32,7 +36,8 @@ final class HID {
   private typealias ConnectionFromEndpoint = @convention(c) (xpc_object_t) -> Unmanaged<AnyObject>?
   private typealias EnableSim2Host = @convention(c) (xpc_connection_t) -> Void
 
-  private init(_ device: NSObject) throws {
+  private init(_ device: NSObject, _ feature: String) throws {
+    self.feature = feature
     // The service's port in the simulator's bootstrap namespace, as an endpoint marked
     // simulator-to-host, without which the service sees the peer and never a payload.
     let sel = NSSelectorFromString("lookup:error:")
@@ -42,7 +47,7 @@ final class HID {
       let s2h = dlsym(handle, "xpc_connection_enable_sim2host_4sim")
     else { throw Failure(words: "This Xcode's simulator has no dtuhidd route for input.") }
     var error: NSError?
-    let port = unsafeBitCast(device.method(for: sel), to: Lookup.self)(device, sel, HID.service as NSString, &error)
+    let port = unsafeBitCast(device.method(for: sel), to: Lookup.self)(device, sel, feature as NSString, &error)
     guard port != MACH_PORT_NULL else {
       throw Failure(words: "The simulator's input service wasn't found\(error.map { ": \($0.localizedDescription)" } ?? ".")")
     }
@@ -81,7 +86,7 @@ final class HID {
     let m = xpc_dictionary_create(nil, nil, 0)
     xpc_dictionary_set_string(m, "messageType", type)
     xpc_dictionary_set_bool(m, "isBarrier", barrier)
-    xpc_dictionary_set_string(m, "featureIdentifier", HID.service)
+    xpc_dictionary_set_string(m, "featureIdentifier", feature)
     xpc_dictionary_set_value(m, "payload", HID.dictionary(payload))
     return m
   }
@@ -93,6 +98,7 @@ final class HID {
       case let v as UInt64: xpc_dictionary_set_uint64(d, key, v)
       case let v as Double: xpc_dictionary_set_double(d, key, v)
       case let v as [String: Any]: xpc_dictionary_set_value(d, key, dictionary(v))
+      case let v as Data: v.withUnsafeBytes { xpc_dictionary_set_data(d, key, $0.baseAddress!, v.count) }
       default: break
       }
     }
@@ -160,6 +166,43 @@ final class HID {
     try send("IndigoButtonEvent", ["usagePage": UInt64(0x0C), "usageCode": code, "state": UInt64(1)])
     Thread.sleep(forTimeInterval: 0.05)
     try send("IndigoButtonEvent", ["usagePage": UInt64(0x0C), "usageCode": code, "state": UInt64(2)])
+    flush()
+  }
+
+  /// Turns the device as Simulator.app does: a GSEvent to the guest's PurpleWorkspacePort (idb's SimulatorPurpleHID,
+  /// serve-sim's HIDInjector), `orientation` in UIDeviceOrientation's numbers.
+  static func purple(_ device: NSObject, _ orientation: UInt32) throws {
+    let sel = NSSelectorFromString("lookup:error:")
+    var error: NSError?
+    let port = unsafeBitCast(device.method(for: sel), to: Lookup.self)(device, sel, "PurpleWorkspacePort", &error)
+    guard port != MACH_PORT_NULL else { throw Failure(words: "The simulator has no orientation port.") }
+    var buf = [UInt8](repeating: 0, count: 112)
+    let kr = buf.withUnsafeMutableBytes { raw -> kern_return_t in
+      let header = raw.baseAddress!.assumingMemoryBound(to: mach_msg_header_t.self)
+      header.pointee.msgh_bits = mach_msg_bits_t(MACH_MSG_TYPE_COPY_SEND)
+      header.pointee.msgh_size = 108
+      header.pointee.msgh_remote_port = port
+      header.pointee.msgh_id = 0x7B
+      // The GSEvent's type, a host event, at 0x18; its record's size at 0x48 and the orientation at 0x4C.
+      raw.storeBytes(of: UInt32(50 | 0x2_0000), toByteOffset: 0x18, as: UInt32.self)
+      raw.storeBytes(of: UInt32(4), toByteOffset: 0x48, as: UInt32.self)
+      raw.storeBytes(of: orientation, toByteOffset: 0x4C, as: UInt32.self)
+      return mach_msg_send(header)
+    }
+    guard kr == KERN_SUCCESS else { throw Failure(words: "The turn wasn't sent (\(kr)).") }
+  }
+
+  /// Turns the device, as Simulator's own orientation picker does (idb's SimulatorVendorHIDTransport): on the
+  /// vendor connection, `portrait`, `landscape-left`, `pud` or `landscape-right`.
+  func turn(_ orientation: String) throws {
+    let control: [String: Any] = [
+      "provider": "com.apple.Virtualization.VirtualMachines", "source": "orientation-picker-control", "type": "enum",
+      "value": orientation,
+    ]
+    guard let report = IOCFSerialize(control as CFDictionary, 1) as Data? else {
+      throw Failure(words: "The turn couldn't be written.")
+    }
+    try send("IndigoVendorDefinedEvent", ["usagePage": UInt64(0xFF61), "usage": UInt64(0x5B), "version": UInt64(0), "data": report])
     flush()
   }
 }

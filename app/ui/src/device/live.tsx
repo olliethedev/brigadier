@@ -35,9 +35,6 @@ function codecOf(data: Uint8Array): string | null {
 function unturn(u: number, v: number, rot: number): [number, number] {
   return rot === 1 ? [1 - v, u] : rot === 2 ? [1 - u, 1 - v] : rot === 3 ? [v, 1 - u] : [u, v];
 }
-function turn(x: number, y: number, rot: number): [number, number] {
-  return rot === 1 ? [y, 1 - x] : rot === 2 ? [1 - x, 1 - y] : rot === 3 ? [1 - y, x] : [x, y];
-}
 
 /** Where the picture sits inside its `object-contain` canvas. */
 function placed(canvas: HTMLCanvasElement) {
@@ -55,12 +52,13 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
   const [state, setState] = useState<DeviceState>({ kind: "starting" });
   const [landscape, setLandscape] = useState(false);
   const [logs, setLogs] = useState<LogLine[]>([]);
+  const [apps, setApps] = useState<{ list: { id: string; name: string }[]; app?: string }>({ list: [] });
   const [bootAt, setBootAt] = useState<number>();
   const [now, setNow] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const watch = useRef<string | null>(null);
-  const shown = useRef<{ picture?: Picture; rot: number }>({ rot: 0 });
+  const shown = useRef<{ picture?: Picture; rot: number; turn: number }>({ rot: 0, turn: 0 });
 
   const list = useCallback(() => ask({ op: "sim_devices" }, (reply) => setDevices(reply.ok ? reply.devices : { error: String(reply.error) })), []);
   useEffect(() => {
@@ -82,14 +80,24 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
     const [view, picture] = [canvas.current, shown.current.picture];
     if (!view || !picture) return;
     const [width, height] = picture instanceof VideoFrame ? [picture.displayWidth, picture.displayHeight] : [picture.width, picture.height];
-    if (view.width !== width || view.height !== height) [view.width, view.height] = [width, height];
-    view.getContext("2d")?.drawImage(picture, 0, 0);
+    // A quarter turn left for each of `turn`, about the middle.
+    const turn = shown.current.turn;
+    const [w, h] = turn % 2 ? [height, width] : [width, height];
+    if (view.width !== w || view.height !== h) [view.width, view.height] = [w, h];
+    const g = view.getContext("2d");
+    if (!g) return;
+    g.setTransform(1, 0, 0, 1, w / 2, h / 2);
+    g.rotate((-turn * Math.PI) / 2);
+    g.drawImage(picture, -width / 2, -height / 2);
+    g.setTransform(1, 0, 0, 1, 0, 0);
   }, []);
 
   useEffect(() => {
     if (!watching || !device) return;
     setState({ kind: "starting" });
     setLogs([]);
+    setApps({ list: [] });
+    let app: string | null = null;
     let mine: string | null = null;
     let gone = false;
     let decoder: VideoDecoder | undefined;
@@ -99,7 +107,8 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
     const show = (picture: Picture) => {
       shown.current.picture?.close();
       shown.current.picture = picture;
-      setLandscape(picture instanceof VideoFrame ? picture.displayWidth > picture.displayHeight : picture.width > picture.height);
+      const wide = picture instanceof VideoFrame ? picture.displayWidth > picture.displayHeight : picture.width > picture.height;
+      setLandscape(wide !== (shown.current.turn % 2 === 1));
       paint();
     };
     const keyframe = () => {
@@ -128,13 +137,19 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
       if (frame.sim !== mine) return;
       const push = frame as SimPush;
       if (push.ev === "frame") {
-        shown.current.rot = (push as { rot?: number }).rot ?? 0;
+        [shown.current.rot, shown.current.turn] = [push.rot ?? push.turn ?? 0, push.turn ?? 0];
         if (push.codec === "h264") return h264(push);
         // The newest PNG only: one still decoding when a newer lands is dropped.
         const n = ++pngs;
         void createImageBitmap(new Blob([bytesOf(push.data)], { type: "image/png" })).then((bitmap) => (n === pngs && mine ? show(bitmap) : bitmap.close()));
       } else if (push.ev === "state") setState(push.state);
       else if (push.ev === "logs") setLogs((was) => [...was, ...push.lines].slice(-LOG_CAP));
+      else if (push.ev === "apps") {
+        // Another app's logs start afresh.
+        if (push.app !== app) setLogs([]);
+        app = push.app;
+        setApps({ list: push.apps, app: push.app ?? undefined });
+      }
       else if (push.ev === "tap") ring(push.x, push.y);
       else if (push.ev === "ended") setState({ kind: "helperFailed", reason: push.error });
     };
@@ -154,7 +169,7 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
       mine = watch.current = null;
       if (decoder && decoder.state !== "closed") decoder.close();
       shown.current.picture?.close();
-      shown.current = { rot: 0 };
+      shown.current = { rot: 0, turn: 0 };
     };
   }, [watching, device?.id, attempt, paint]);
 
@@ -170,7 +185,8 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
   function ring(x: number, y: number) {
     const view = canvas.current;
     if (!view?.parentElement || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const [u, v] = turn(x, y, shown.current.rot);
+    // An agent's points are the screen as it reads, already turned.
+    const [u, v] = [x, y];
     const at = placed(view);
     const mark = document.createElement("div");
     mark.className = "brigadier-agent-press";
@@ -235,7 +251,8 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
     <DeviceTab
       devices={all}
       device={device}
-      apps={[]}
+      apps={apps.list}
+      app={apps.app}
       state={shownState}
       landscape={landscape}
       logs={logs}
@@ -265,6 +282,9 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
       }
       on={{
         device: setPicked,
+        app: (id) =>
+          watch.current &&
+          ask({ op: "sim_launch", watch: watch.current, app: id }, (reply) => reply.ok || showToast(String(reply.error), { tone: "error" })),
         button: (name) => send({ button: name }),
         continue: () => send({ paused: false }),
         stop: () => driver && run(["stop", driver]).catch((cause: unknown) => showToast(String(cause instanceof Error ? cause.message : cause), { tone: "error" })),

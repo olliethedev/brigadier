@@ -17,9 +17,12 @@ import VideoToolbox
 
 final class Frames {
   static var all: [String: Frames] = [:]
+  /// Each device's quarter turns from upright that Rotate made (main.swift).
+  static var turns: [String: Int] = [:]
   static let lock = NSLock()
 
   let id: String
+  let udid: String
   let queue: DispatchQueue
   let descriptors: [NSObject]
   let uuid = UUID()
@@ -38,6 +41,7 @@ final class Frames {
 
   init(id: String, device: NSObject) throws {
     self.id = id
+    udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
     queue = DispatchQueue(label: "frames.\(id)", qos: .userInteractive)
     idle = DispatchSource.makeTimerSource(queue: queue)
     _ = Sim.kit
@@ -141,6 +145,11 @@ final class Frames {
     key = false
     count += 1
     let (w32, h32) = (w, h)
+    // The framebuffer stays in the panel's frame when the device turns: the page turns the picture, as
+    // Simulator.app turns its window.
+    Frames.lock.lock()
+    let turn = Frames.turns[udid] ?? 0
+    Frames.lock.unlock()
     VTCompressionSessionEncodeFrame(
       session, imageBuffer: pixels, presentationTimeStamp: CMTime(value: count, timescale: 60), duration: .invalid,
       frameProperties: props, infoFlagsOut: nil
@@ -148,7 +157,7 @@ final class Frames {
       guard status == noErr, let sample, let (data, isKey) = Frames.annexB(sample) else {
         return FileHandle.standardError.write(Data("frames \(id): encode failed \(status)\n".utf8))
       }
-      emit(["ev": "frame", "watch": id, "codec": "h264", "key": isKey, "w": w32, "h": h32, "data": data.base64EncodedString()])
+      emit(["ev": "frame", "watch": id, "codec": "h264", "key": isKey, "w": w32, "h": h32, "turn": turn, "data": data.base64EncodedString()])
     }
     return true
   }

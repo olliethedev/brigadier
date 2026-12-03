@@ -99,6 +99,22 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
       throw Failure(words: "No keys to send.")
     }
     return [:]
+  case "button" where req["name"] as? String == "rotate":
+    // A quarter turn to the left each time, as the emulator's Rotate; counted here, so a helper that starts again
+    // starts from upright.
+    // shortcut: the turn isn't read back from the device, so one made in Simulator.app is missed; read CoreDevice's displayinfo (idb) when that matters.
+    let udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
+    Frames.lock.lock()
+    let turns = ((Frames.turns[udid] ?? 0) + 1) % 4
+    Frames.turns[udid] = turns
+    Frames.lock.unlock()
+    try HID.purple(device, [1, 3, 2, 4][turns])
+    // The views hear the turn now, whether or not the screen redraws.
+    Frames.lock.lock()
+    let views = Frames.all.values.filter { $0.udid == udid }
+    Frames.lock.unlock()
+    for f in views { f.queue.async { f.key = true; f.capture() } }
+    return [:]
   case "button":
     try HID.connection(device).button(req["name"] as? String ?? "")
     return [:]

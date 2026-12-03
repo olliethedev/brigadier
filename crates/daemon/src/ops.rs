@@ -264,14 +264,15 @@ pub(super) fn serve(
                     });
                 }
             },
-            "sim_devices" | "sim_boot" => {
+            "sim_devices" | "sim_boot" | "sim_launch" => {
                 let (out, data) = (out.clone(), PathBuf::from(data));
                 thread::spawn(move || {
-                    let mut reply = match req["op"] == "sim_boot" {
-                        true => {
+                    let mut reply = match req["op"].as_str() {
+                        Some("sim_boot") => {
                             brigadier::sim::live::boot(&data, req["device"].as_str().unwrap_or(""))
                         }
-                        false => brigadier::sim::live::devices(),
+                        Some("sim_launch") => brigadier::sim::live::launch(&data, conn, &req),
+                        _ => brigadier::sim::live::devices(),
                     };
                     reply["re"] = re;
                     let _ = out.send(reply.to_string());

@@ -46,6 +46,25 @@ pub(super) fn installed(data: &Path, me: &str, device: &str, app: &str, new: boo
     }
 }
 
+/// Every app any session installed on `device`, once each.
+pub(super) fn on(data: &Path, device: &str) -> Vec<String> {
+    let mut apps: Vec<String> = (fs::read_dir(dir(data).join("apps"))
+        .into_iter()
+        .flatten()
+        .flatten())
+    .filter(|e| e.file_name() != ".owed")
+    .filter_map(|e| fs::read_to_string(e.path()).ok())
+    .flat_map(|t| {
+        t.lines()
+            .filter_map(|l| l.strip_prefix(&format!("{device}\t")).map(String::from))
+            .collect::<Vec<_>>()
+    })
+    .collect();
+    apps.sort();
+    apps.dedup();
+    apps
+}
+
 /// Whether a session other than `me` has `line` in its record.
 fn others(data: &Path, me: &str, line: &str) -> bool {
     (fs::read_dir(dir(data).join("apps"))

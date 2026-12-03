@@ -21,6 +21,7 @@ mod screen;
 mod sdk;
 mod setup;
 mod simctl;
+mod tail;
 mod verbs;
 
 pub use asks::answered;

@@ -333,13 +333,7 @@ pub(super) fn logs(u: &str, w: &Words) -> Result<String, String> {
     }
     let mut p = vec![];
     if let Some(app) = w.get("--app") {
-        let q = simctl::quoted(app);
-        let exe = simctl::app_key(u, app, "CFBundleExecutable").map(|e| {
-            // Its own lines and prints, not the system frameworks' chatter in its process.
-            let e = simctl::quoted(&e);
-            format!(" OR (process == \"{e}\" AND NOT subsystem BEGINSWITH \"com.apple\")")
-        });
-        p.push(format!("(subsystem == \"{q}\"{})", exe.unwrap_or_default()));
+        p.push(super::tail::predicate(u, app));
     }
     if w.get("--errors").is_some() {
         p.push("(messageType == error OR messageType == fault)".into());

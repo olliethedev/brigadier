@@ -23,12 +23,15 @@ export type LogLine = { at: string; error?: boolean; text: string };
  * The live tab's wire (S.4). `{op: "sim_watch", device}` answers `{watch, platform}`, then pushes `SimPush`es until
  * `{op: "sim_watch", watch, stop: true}`; `{op: "sim_input", watch, ...SimInput}` relays the owner's input, in order.
  * A frame is one H.264 Annex B access unit (SPS and PPS in-band on each key frame), or a whole PNG where the helper
- * has no encoder; `data` is base64.
+ * has no encoder; `data` is base64. `{op: "sim_launch", watch, app}` is the app picker's launch.
  */
 export type SimPush = { sim: string } & (
-  | { ev: "frame"; codec: "h264" | "png"; key: boolean; w: number; h: number; data: string }
+  /** `rot`: quarter turns left the picture already has (Android); `turn`: ones the page gives it (iOS's panel frame). */
+  | { ev: "frame"; codec: "h264" | "png"; key: boolean; w: number; h: number; rot?: number; turn?: number; data: string }
   | { ev: "state"; state: DeviceState }
   | { ev: "logs"; lines: LogLine[] }
+  /** The app picker: the apps sessions installed on the device, and the one launched last, whose logs follow. */
+  | { ev: "apps"; apps: { id: string; name: string }[]; app: string | null }
   /** An agent's tap, 0–1 of the screen. */
   | { ev: "tap"; x: number; y: number }
   /** The stream stopped: the helper died or the device went. Retry watches again. */

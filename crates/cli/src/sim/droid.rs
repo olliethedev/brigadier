@@ -44,6 +44,7 @@ pub(super) fn verb(
             let p = arg(0, "the app's package")?;
             let before = screen::read(data, here, me, d).ok();
             let pid = android::launch(s, p)?;
+            super::tail::launched(data, d, p);
             // Not running yet the moment `am start` returns, on a slow boot.
             let pid = if pid.is_empty() { "not read yet".into() } else { pid };
             let front = |sc: &Screen| !sc.items.is_empty() && sc.app == p;

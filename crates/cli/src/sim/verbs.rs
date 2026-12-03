@@ -298,6 +298,7 @@ fn on_device(
                 .or_else(|| simctl::app_key(u, bundle, "CFBundleName"));
             let before = screen::read(data, here, me, d).ok();
             let pid = simctl::launch(u, bundle, &rest)?;
+            super::tail::launched(data, d, bundle);
             // Its own screen, not the one it came up over.
             let front =
                 |s: &Screen| !s.items.is_empty() && name.as_ref().is_none_or(|n| &s.app == n);

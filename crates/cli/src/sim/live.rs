@@ -35,8 +35,15 @@ fn push(w: &Watch, id: &str, mut frame: Value) -> bool {
     w.out.send(frame.to_string()).is_ok()
 }
 
+/// Whether any view watches `udid`.
+pub(super) fn watched(udid: &str) -> bool {
+    lock(&WATCHES)
+        .as_ref()
+        .is_some_and(|m| m.values().any(|w| w.udid == udid))
+}
+
 /// Every view of `udid` hears `frame`.
-fn tell(udid: &str, frame: Value) {
+pub(super) fn tell(udid: &str, frame: Value) {
     let mut all = lock(&WATCHES);
     let Some(map) = all.as_mut() else { return };
     map.retain(|id, w| w.udid != udid || push(w, id, frame.clone()));
@@ -159,6 +166,7 @@ pub fn watch(data: &Path, conn: u64, device: &str, re: Value, out: Sender<String
     if let Some(w) = lock(&WATCHES).get_or_insert_default().get(&id) {
         push(w, &id, json!({"ev": "state", "state": state(&d.udid)}));
     }
+    super::tail::watching(data, &d);
 }
 
 /// `{"op": "sim_watch", "watch", "stop": true}`.
@@ -216,6 +224,37 @@ pub fn input(conn: u64, req: &Value) -> Value {
     }
     match helper::post(call) {
         Ok(()) => json!({"ok": true}),
+        Err(e) => json!({"ok": false, "error": e}),
+    }
+}
+
+/// `{"op": "sim_launch", "watch", "app"}`: the tab's picker launches `app` on its view's device, the
+/// owner's act as a touch is, so an agent holding the device waits.
+pub fn launch(data: &Path, conn: u64, req: &Value) -> Value {
+    let udid = match lock(&WATCHES)
+        .get_or_insert_default()
+        .get(req["watch"].as_str().unwrap_or(""))
+    {
+        Some(w) if w.conn == conn => w.udid.clone(),
+        _ => return json!({"ok": false, "error": "not_watching"}),
+    };
+    let app = req["app"].as_str().unwrap_or("");
+    let found = verbs::devices().map(|all| all.into_iter().find(|d| d.udid == udid));
+    let Ok(Some(d)) = found else {
+        return json!({"ok": false, "error": "The device went."});
+    };
+    if holder::holder(&udid).is_some() {
+        pause(&udid);
+    }
+    let done = match &d.serial {
+        Some(s) if d.android() => android::launch(s, app).map(drop),
+        _ => super::simctl::launch(&udid, app, &[]).map(drop),
+    };
+    match done {
+        Ok(()) => {
+            super::tail::launched(data, &d, app);
+            json!({"ok": true})
+        }
         Err(e) => json!({"ok": false, "error": e}),
     }
 }

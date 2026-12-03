@@ -48,7 +48,7 @@ pub(super) fn avd_home() -> Option<PathBuf> {
         .or_else(|| Some(std::env::home_dir()?.join(".android").join("avd")))
 }
 
-fn adb_exe() -> Result<PathBuf, String> {
+pub(super) fn adb_exe() -> Result<PathBuf, String> {
     sdk()
         .map(|s| s.join("platform-tools").join(exe("adb")))
         .ok_or("No Android SDK: install it in Settings › Simulators.".into())
