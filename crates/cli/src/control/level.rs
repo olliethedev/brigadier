@@ -34,11 +34,51 @@ pub fn level(data: &Path, args: &[String]) -> io::Result<Value> {
         let _one = held_level(&spec.dir)?;
         spec = core::load(data, id)?;
         spec.level = Some(want.clone());
-        spec.level_op = op.map(String::from);
+        // The owner's pick: a worker given one keeps it when its lead's level changes [D91].
+        spec.level_op = Some(op.unwrap_or("owner").into());
         at_level(data, &spec)?;
         crate::overnight::picked(&spec.dir)?;
+        follow(data, id, want);
     }
     Ok(json!({"ok": true, "level": spec.level, "op": op}))
+}
+
+/// A lead's new level reaches its workers, theirs too, but not one whose level the owner set: live
+/// if wider, a stricter one stopping its running step once [D91, D17, D70]. One that can't take it keeps its own.
+fn follow(data: &Path, lead: &str, want: &str) {
+    for r in crate::workers::records(data, lead) {
+        let held = want != "ask" && crate::models::held(data, r.project.as_deref());
+        // Under its family's lock: one not made yet is made on the new level, never on the old.
+        let made = crate::workers::family_lock(data, &r.root).map(|_family| {
+            let made = core::load(data, &r.wid).is_ok();
+            let now = crate::workers::record(data, lead, &r.wid);
+            if let Some(mut now) = now.filter(|n| !made && n.state == "starting" && !held) {
+                now.level = Some(want.into());
+                let _ = crate::workers::save(data, lead, &now);
+            }
+            made
+        });
+        let Ok(_one) = core::load(data, &r.wid).and_then(|s| held_level(&s.dir)) else {
+            continue;
+        };
+        if made.is_ok_and(|m| !m) {
+            continue;
+        }
+        let Ok(mut spec) = core::load(data, &r.wid) else {
+            continue;
+        };
+        if spec.level_op.as_deref().is_some_and(|o| o != "lead") || held {
+            continue;
+        }
+        if spec.level.as_deref() != Some(want) {
+            spec.level = Some(want.into());
+            spec.level_op = Some("lead".into());
+            if at_level(data, &spec).is_err() {
+                continue;
+            }
+        }
+        follow(data, &r.wid, want);
+    }
 }
 
 /// The same for Brigadier's own change: a night's Full access, then the level it took over.
