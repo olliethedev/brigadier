@@ -15,6 +15,7 @@ use std::time::Duration;
 use std::{mem, thread};
 
 mod catch_up;
+mod inbox;
 use catch_up::catch_up;
 
 /// What the helper keeps while it runs: never written anywhere [D193].
@@ -50,11 +51,6 @@ pub(super) struct State {
 }
 
 pub(super) type Shared = Arc<Mutex<State>>;
-
-/// An inbox item's delivery or cancel seen before its POST's answer named it.
-const TOOK: &str = "\0took";
-const TOOK_BACK: &str = "\0took-back";
-const CANCELLED: &str = "Cancelled before the agent read it.";
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let exe = args
@@ -185,28 +181,12 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
         .filter(|_| error.is_none() && body["delivery"] == "steer")
         .and_then(|(_, out)| serde_json::from_str::<Value>(out).ok())
         .and_then(|v| v["data"]["id"].as_str().map(String::from));
-    let early = match (id, inbox) {
-        // Its event can beat this answer: then it was taken in already, or cancelled.
-        (Some(id), Some(inbox)) => {
-            let mut st = state.lock().unwrap();
-            match st.steering.remove(&inbox) {
-                Some(how) => Some((id, how)),
-                None => {
-                    st.steering.insert(inbox, id.into());
-                    None
-                }
-            }
-        }
+    match (id, inbox) {
+        (Some(id), Some(inbox)) => inbox::answered(state, id, inbox),
         (Some(id), None) => {
-            say(json!({"type": "brigadier.reply", "data": {"id": id, "error": error}}));
-            None
+            say(json!({"type": "brigadier.reply", "data": {"id": id, "error": error}}))
         }
-        _ => None,
-    };
-    if let Some((id, how)) = early {
-        let error = (how == TOOK_BACK).then_some(CANCELLED);
-        // `how` is TOOK or TOOK_BACK: its event came first.
-        say(json!({"type": "brigadier.reply", "data": {"id": id, "error": error}}));
+        _ => {}
     }
     // Its id for this message is where a later rewind cuts [D384].
     if let (Ok((_, out)), None, true) = (
@@ -330,22 +310,15 @@ fn event(server: &Server, state: &Shared, mut v: Value) {
             let id = d["requestID"].as_str().unwrap_or("");
             st.asked.remove(id);
         }
+        // A subagent's too: an answer with images steers into its own session.
         "session.inbox.delivered" | "session.inbox.cancelled"
-            if d["sessionID"] == st.session.as_str() =>
+            if d["sessionID"] == st.session.as_str()
+                || st
+                    .children
+                    .contains_key(d["sessionID"].as_str().unwrap_or("")) =>
         {
-            let inbox = d["inboxID"].as_str().unwrap_or("").to_string();
             let took_back = kind == "session.inbox.cancelled";
-            match st.steering.remove(&inbox) {
-                Some(cid) if !cid.starts_with('\0') => {
-                    let error = took_back.then_some(CANCELLED);
-                    say(json!({"type": "brigadier.reply", "data": {"id": cid, "error": error}}));
-                }
-                // Before its POST's answer named it: kept for that answer to settle.
-                _ => drop(
-                    st.steering
-                        .insert(inbox, if took_back { TOOK_BACK } else { TOOK }.into()),
-                ),
-            }
+            inbox::receipt(&mut st, d["inboxID"].as_str().unwrap_or(""), took_back);
         }
         "form.created" if d["form"]["metadata"]["kind"] == "question" => {
             st.forms
@@ -446,11 +419,7 @@ fn event(server: &Server, state: &Shared, mut v: Value) {
                 "session.text.ended" | "session.reasoning.ended" => {
                     format!("{k}:{msg}:{}", d["ordinal"])
                 }
-                "session.execution.started" => {
-                    // What came before an answer that never named it goes with the turn it came in.
-                    st.steering.retain(|_, cid| !cid.starts_with('\0'));
-                    return busy(&mut st, true, v);
-                }
+                "session.execution.started" => return busy(&mut st, true, v),
                 "session.execution.succeeded"
                 | "session.execution.failed"
                 | "session.execution.interrupted" => {

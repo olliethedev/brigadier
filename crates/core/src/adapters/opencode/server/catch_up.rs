@@ -81,6 +81,7 @@ pub(super) fn catch_up(server: &Server, state: &Shared) {
             _ => {}
         }
     }
+    super::inbox::took_while_away(server, state);
     let permissions = get("/permission");
     let forms: Vec<Value> = get("/form")
         .into_iter()

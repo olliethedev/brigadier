@@ -256,7 +256,9 @@ impl Thread {
             self.content(item, kind, ts);
         }
         // A waiting message its CLI took into the open turn: its bubble there now [D75 T1].
-        if let Some(w) = self.fold.joined_now.take() {
+        // A carried steer was drawn when it was sent: never a second bubble.
+        let joined = self.fold.joined_now.take();
+        if let Some(w) = joined.filter(|w| !self.cids.contains(&w.id)) {
             self.joined_bubble(
                 &w.origin,
                 &w.text.clone().into(),
