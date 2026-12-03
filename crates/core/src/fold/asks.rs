@@ -33,6 +33,8 @@ pub fn outlives(request: &Value) -> bool {
 impl Fold {
     /// A lost host ends delivered turns; unproven inputs stay available for explicit recovery.
     pub(crate) fn interrupt(&mut self, reason: Value, ts: u64) {
+        // Its agent is gone though its exit isn't logged yet: what its inbox held goes as at the exit.
+        self.inbox_gone();
         while self.turn.as_ref().is_some_and(|t| t.delivered.is_some()) {
             self.close("interrupted", reason.clone(), ts);
         }
@@ -49,18 +51,9 @@ impl Fold {
         self.granting.clear();
     }
 
-    /// Its child ended: what its turns come to, by what it had confirmed.
-    pub(super) fn exited(&mut self, item: &Value, ts: u64) {
-        let pid = item["pid"].as_i64().unwrap_or(0) as i32;
-        let Some(child) = self.child.as_mut().filter(|c| c.pid == pid) else {
-            return;
-        };
-        child.exited = true;
-        (self.agents, self.pending) = Default::default();
-        // The strip's rows still in its inbox never ran: they wait in the strip again, never a
-        // turn of their own here [D65 Q19, D75 T2].
-        // shortcut: one OpenCode took in while its event stream was down, the helper gone before it
-        // came back, goes twice; reconcile with its inbox at the next open if that ever shows.
+    /// The strip's rows still in its agent's inbox never ran: with its agent gone they wait in the
+    /// strip again, never a turn of their own here, so no close makes one the open turn [D65 Q19, D75 T2].
+    fn inbox_gone(&mut self) {
         for t in self.waiting.extract_if(.., |t| t.inbox) {
             let cid = t.cid.unwrap_or_default();
             if self.acking.remove(&cid).is_some() {
@@ -69,7 +62,20 @@ impl Fold {
                 self.replies.insert(cid, gone);
             }
         }
+    }
+
+    /// Its child ended: what its turns come to, by what it had confirmed.
+    pub(super) fn exited(&mut self, item: &Value, ts: u64) {
+        let pid = item["pid"].as_i64().unwrap_or(0) as i32;
+        let Some(child) = self.child.as_mut().filter(|c| c.pid == pid) else {
+            return;
+        };
+        child.exited = true;
+        (self.agents, self.pending) = Default::default();
+        // shortcut: one OpenCode took in while its event stream was down, the helper gone before it
+        // came back, goes twice; reconcile with its inbox at the next open if that ever shows.
         let per_turn = adapters::get(&child.backend).is_some_and(|a| a.per_turn());
+        self.inbox_gone();
         let clean = item["code"].as_i64() == Some(0);
         let delivered = self.turn.as_ref().is_some_and(|t| t.delivered.is_some());
         let first = self.turn.as_ref().and_then(|t| t.cid.clone());
