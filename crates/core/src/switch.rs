@@ -15,8 +15,8 @@ fn carry_on(moved: &str) -> String {
     )
 }
 
-/// What the same agent is told when a model picked mid-turn stopped it [D124].
-pub const SWITCHED: &str = "[The user switched your model or permission level mid-turn, so your last turn was stopped. A step that stop cut may read as refused or rejected; nobody refused it: redo it if still needed. Carry on from where you stopped: a reply cut off goes on from its last word, none of it repeated. Don't redo anything you already did.]";
+/// What the same agent is told when a stricter level stopped its running step [D17, D70].
+pub const STRICTER: &str = "[The permission level became stricter, so the running step was stopped. A step that stop cut may read as refused or rejected; nobody refused it: redo it under the new level if still needed. Carry on from where you stopped: a reply cut off goes on from its last word, none of it repeated. Don't redo anything you already did.]";
 
 /// Where the session goes: a backend, its account ("" is the computer's login), and its model
 /// when it changes; `label` and `from` name both sides (the model apart) for the thread's row.

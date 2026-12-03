@@ -24,7 +24,7 @@ mod steer;
 pub use given::beside;
 use given::with;
 pub use level::level;
-pub(crate) use level::{held_level, relevel};
+pub(crate) use level::{held_level, live, relevel};
 pub use steer::{steer_as, steer_turn, tell};
 
 pub(crate) fn refused(error: &str, why: Value) -> Value {
@@ -184,7 +184,7 @@ pub fn unchecked(data: &Path, rows: &BTreeMap<String, Value>) {
         let (data, id, ask) = (data.to_path_buf(), id.clone(), to == "ask");
         thread::spawn(move || {
             let relevel = || -> io::Result<()> {
-                let mut spec = core::load(&data, &id)?;
+                let mut spec = crate::routing::told(&data, &core::load(&data, &id)?);
                 if ask {
                     spec.level = Some("ask".into());
                 }

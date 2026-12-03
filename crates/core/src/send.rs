@@ -231,10 +231,8 @@ fn sent(
     let summarizing = f.turns.first().is_some_and(|t| t.origin == "summary");
     if running && !summarizing && !a.per_turn() && f.turns.is_empty() {
         let mut bytes = String::new();
-        if !f.turns.is_empty() {
-            // A working child keeps its setup: the change waits for the next turn start.
-            base["setup"] = f.given.clone().into();
-        } else if f.given.as_ref().map(unheld) != Some(setup.clone()) {
+        // A change made mid-turn went to the child then (`relevel`); one since, before this message.
+        if f.given.as_ref().map(unheld) != Some(setup.clone()) {
             let g = f.given.clone().unwrap_or_default();
             let text = |k: &str| g[k].as_str().map(String::from);
             let last = Spec {

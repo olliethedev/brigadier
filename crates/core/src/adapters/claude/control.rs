@@ -32,14 +32,9 @@ pub fn denied(v: &Value) -> Event {
     }
 }
 
-/// The level a permission mode Claude reports runs at; None for a mode no level names.
-fn level_of(mode: &str) -> Option<&'static str> {
-    match mode {
-        "default" => Some("ask"),
-        "auto" => Some("auto"),
-        "bypassPermissions" => Some("full"),
-        _ => None,
-    }
+/// The level a permission mode Claude reports runs at, `mode`'s inverse; None for a mode no level names.
+fn level_of(m: &str) -> Option<&'static str> {
+    ["ask", "auto", "full"].into_iter().find(|l| mode(l) == m)
 }
 
 /// A user message on stdin, its images as Claude's own base64 blocks [D2008]. Under its command id's
@@ -77,11 +72,11 @@ pub fn redial(spec: &Spec) -> String {
         .collect()
 }
 
-/// A level or model change goes to the idle child as its own requests, confirmed before the
-/// message [D222]; an effort, or its subagents' allowlist, has no such request, so the child starts
-/// again with it [D376].
+/// A level, model or effort goes to the child as its own confirmed requests, idle or mid-turn [D222,
+/// D17]; its subagents' allowlist, or an effort back to none, can't: it starts again [D376].
 pub fn retune(last: &Spec, next: &Spec) -> Retune {
-    if last.effort != next.effort || last.ruled.models != next.ruled.models {
+    let unset = last.effort != next.effort && next.effort.is_none();
+    if unset || last.ruled.models != next.ruled.models {
         return Retune::Restart;
     }
     let mut changes = vec![];
@@ -92,6 +87,11 @@ pub fn retune(last: &Spec, next: &Spec) -> Retune {
         // With none picked, the alias of its own default.
         let model = next.model.as_deref().unwrap_or("default");
         changes.push(json!({"subtype": "set_model", "model": model}));
+    }
+    if last.effort != next.effort
+        && let Some(e) = next.effort.as_deref()
+    {
+        changes.push(json!({"subtype": "apply_flag_settings", "settings": {"effortLevel": e}}));
     }
     if changes.is_empty() {
         return Retune::InMessage;

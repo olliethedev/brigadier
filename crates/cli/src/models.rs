@@ -360,5 +360,9 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
         "from_label": label(current), "to_label": label(b)});
     owner::ensure(data, &spec)?;
     owner::call(data, id, json!({"op": "note", "data": note}))?;
+    // Its own agent's running turn takes it live [D17]; one that can't, from its next turn start.
+    if b == current {
+        let _ = crate::control::live(data, &spec, &core::fold(&spec.dir, true)?.fold);
+    }
     Ok(json!({"ok": true, "op": op}))
 }

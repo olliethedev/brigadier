@@ -2,8 +2,9 @@
 //! last turn, or whose last turn ended done past its threshold; the fresh conversation starts from
 //! the hand-off alone, in the same session. A running turn is never cut for it: it finishes, then
 //! renews at once (after its summary, where one is written), unless a message waits in the queue,
-//! which `core::send` carries into the fresh one instead [D7, D10, D76]. A model or agent picked
-//! mid-turn cuts it, and the new one carries on from there [D124]. Past two empty fresh
+//! which `core::send` carries into the fresh one instead [D7, D10, D76]. A stricter level stops
+//! the running step, and it carries on under it; another agent picked with Switch now cuts it,
+//! and the new one carries on from there [D17, D557]. Past two empty fresh
 //! conversations in a row the loop guard holds it, till the user's Continue [D144].
 
 use crate::{owner, workers};
@@ -135,10 +136,10 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
         }
         return Ok(reply);
     }
-    // Another agent picked carries on from the hand-off; another model of this one, in the same
-    // conversation, told why it stopped [D110, D124].
+    // Another agent picked carries on from the hand-off; a stricter level, in the same
+    // conversation, told why it stopped [D110, D70].
     let msg = match why == "switch" && f.picked.is_none() {
-        true => Message::plain(core::switch::SWITCHED),
+        true => Message::plain(core::switch::STRICTER),
         false => Message::plain(""),
     };
     let origin = if why == "renew" { "renew" } else { "system" };

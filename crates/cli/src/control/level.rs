@@ -49,18 +49,27 @@ pub(crate) fn relevel(data: &Path, id: &str, level: Option<String>) -> io::Resul
 }
 
 fn at_level(data: &Path, spec: &Spec) -> io::Result<()> {
-    let id = spec.id.as_str();
     let f = core::fold(&spec.dir, true)?;
     // Checked against the agent the next message goes to [D225].
     if let Some(a) = adapters::get(crate::models::next_agent(spec, &f.fold)) {
         core::level(spec, a, false).map_err(io::Error::other)?;
     }
     // A running turn takes it now, before it's saved, so no cut races it [D166].
-    let ping = (!f.fold.turns.is_empty()).then(|| owner::call(data, id, json!({"op": "ping"})));
+    live(data, spec, &f.fold)?;
+    core::create(data, spec)?;
+    Ok(())
+}
+
+/// A running turn's child takes the session's level, model and effort now, its turn going on;
+/// a stricter level is left to stop its step [D17, D166, D70].
+pub(crate) fn live(data: &Path, spec: &Spec, f: &core::fold::Fold) -> io::Result<()> {
+    let id = spec.id.as_str();
+    let ping = (!f.turns.is_empty()).then(|| owner::call(data, id, json!({"op": "ping"})));
     if let Some(Ok(ping)) = ping.filter(|p| p.as_ref().is_ok_and(|p| p["child"].is_number())) {
         let child = Some(ping["spawn"].as_u64().unwrap_or(0));
         let call = |req| owner::call(data, id, req);
-        core::relevel(spec, &f.fold, child, &call, &new_cid()).map_err(|e| {
+        let spec = crate::routing::told(data, spec);
+        core::relevel(&spec, f, child, &call, &new_cid()).map_err(|e| {
             io::Error::other(
                 e["why"]
                     .as_str()
@@ -70,6 +79,5 @@ fn at_level(data: &Path, spec: &Spec) -> io::Result<()> {
             )
         })?;
     }
-    core::create(data, spec)?;
     Ok(())
 }

@@ -108,8 +108,8 @@ pub fn full(spec: &Spec, f: &Fold) -> bool {
 
 /// Why the session needs a rebirth on its own, now: "cut" for a last turn the window refused;
 /// "renew" for one ended done past its threshold, right after it [D10];
-/// "switch" for a running turn whose model or agent the user picked another of, or the turn cut
-/// for that [D124]; none otherwise, a running turn past its threshold included: it finishes, and
+/// "switch" for a running turn a stricter level stops, or another agent picked with Switch now,
+/// or the turn cut for that [D17, D557]; none otherwise, a running turn past its threshold included: it finishes, and
 /// rebirths after [D7, D10]. A stopped or paused session is left as the user left it.
 pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     if let Some(t) = f.turns.first() {
@@ -127,9 +127,11 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
         // behind it would be stopped with it.
         let calm = !t.stopping && t.question.is_none() && t.began;
         let calm = calm && t.asks.is_empty() && f.turns.len() == 1;
-        // A stricter level, picked, held or a night ended, doesn't wait for the running tool [D166, C39].
-        let switch = calm && switching(spec, f, &t.backend);
-        return (switch && (t.tools.is_empty() || stricter(spec, f, t))).then_some("switch");
+        // Only a stricter level, picked, held or a night ended, stops it, not waiting for the
+        // running tool [D17, D166, C39]; or another agent picked with Switch now, at a step's end
+        // [D557]. A model, an effort or a wider level goes on live [D17].
+        let now = f.picked.as_ref().is_some_and(|p| p.now) && t.tools.is_empty();
+        return (calm && (now || stricter(spec, f, t))).then_some("switch");
     }
     // The last turn: the window refused it, Brigadier stopped it for this, or this rebirth's own
     // input provably never reached a CLI; one that may have, isn't sent twice [D54]. The user's
@@ -189,23 +191,6 @@ fn stricter(spec: &Spec, f: &Fold, t: &crate::fold::Turn) -> bool {
         .map(|a| crate::level(spec, a, held).unwrap_or(Some("ask")));
     let given = rank(f.given.as_ref().and_then(|g| g["level"].as_str()));
     !t.unchecked && rank(now.flatten()).zip(given).is_some_and(|(o, g)| o < g)
-}
-
-/// Whether the user picked another agent and said Switch now [D557], or another model of `backend`
-/// than the running turn was given [D124], or a level its agent couldn't take mid-turn
-/// (`send::relevel`) [D166]. Another agent picked otherwise waits for the turn's end.
-fn switching(spec: &Spec, f: &Fold, backend: &str) -> bool {
-    let model = as_run(spec, f, backend, None).model;
-    let held = || crate::projects::held(&crate::data_of(spec), spec);
-    let level = || {
-        crate::adapters::get(backend).map(|a| crate::level(spec, a, held()).unwrap_or(Some("ask")))
-    };
-    f.picked.as_ref().is_some_and(|p| p.now)
-        || (f.given.as_ref()).is_some_and(|g| {
-            g["model"].as_str() != model.as_deref()
-                // Asking where its check gave no verdict is no switch: it goes back as the turn ends [D455].
-                || (!f.turns.first().is_some_and(|t| t.unchecked) && level().is_some_and(|l| g["level"].as_str() != l))
-        })
 }
 
 /// The fresh conversations in a row, this turn's the last, that a cut began and that did nothing
