@@ -21,14 +21,18 @@ const BAR = 64;
  * points. pele's text is escaped and its links and images are off; SvgAst runs no script, so no sanitizer here [D53].
  */
 function forPhone(svg: string): string {
+  // The outer svg only: an icon pele nests (an architecture diagram's) is a shape like any other.
+  let root = true;
   const flat = fixedColors(svg, (name) => diagram[name]).replace(/<([\w:-]+)((?: [\w:-]+="[^"]*")*)(\s*\/?)>/g, (_, tag: string, list: string, end: string) => {
+    const outer = root && tag === "svg";
+    if (outer) root = false;
     const attributes = new Map([...list.matchAll(/ ([\w:-]+)="([^"]*)"/g)].map(([, name, value]) => [name!, value!]));
     const rules = attributes.get("style")?.split(";") ?? [];
     attributes.delete("style");
-    if (tag !== "svg")
+    if (!outer)
       for (const [name, value] of rules.map((rule) => rule.split(":").map((part) => part.trim())))
         if (name && value) attributes.set(name, value.replace(/px$/, "").replace(/"/g, "'"));
-    return `<${tag}${[...attributes].map(([name, value]) => ` ${name}="${value}"`).join("")}${end}>${tag === "svg" ? `<g font-size="${FONT}">` : ""}`;
+    return `<${tag}${[...attributes].map(([name, value]) => ` ${name}="${value}"`).join("")}${end}>${outer ? `<g font-size="${FONT}">` : ""}`;
   });
   return flat.replace(/<\/svg>\s*$/, "</g></svg>");
 }
