@@ -19,6 +19,7 @@ import { openThread } from "../mac/mac";
 import { Folders } from "./Folders";
 import { Confirm } from "../act/Confirm";
 import { linkOf, macNow } from "../link";
+import { forMac } from "../compose/state";
 import { computers, type Listed, type ListedProject, shown, useSessions } from "../mac/mac";
 import { color, space, touch } from "../theme";
 import { actionsOf, archived as justArchived, archiveRows, askDelete, deleting, noted, type Opens, projectChoices, undoArchive } from "./actions";
@@ -87,12 +88,12 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
   const connected = pcs.map((each) => each.pk).join();
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
-    const offs = pcs.map((each) => actionsOf(each.pk).queues.subscribe(redraw));
+    const offs = pcs.flatMap((each) => [actionsOf(each.pk).queues.subscribe(redraw), forMac(each.pk).uncertain.subscribe(redraw)]);
     return () => offs.forEach((off) => off());
   }, [connected]);
   useEffect(() => pcs.forEach((each) => actionsOf(each.pk).caught(all[each.pk]?.rows)), [all, connected]);
   const pending = new Map(pcs.flatMap((each) => [...actionsOf(each.pk).queues.get()]));
-  const rows = laidOver(rust, pending)!;
+  const rows = laidOver(rust, pending)!.map((row) => forMac(row.mac).moving.of(row));
   const asked = useSyncExternalStore(deleting.subscribe, deleting.get);
   const words = asked && deleteAsk(asked.rows, asked.running);
   // What's folded, by the desktop's keys: "pinned", "projects", "none" and `project:<id>`.
