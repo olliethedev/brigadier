@@ -1,4 +1,6 @@
-//! The one Brigadier Simulator this daemon runs: its child, spoken to in JSON lines on its pipes.
+//! The helpers this daemon runs, each its child, spoken to in JSON lines on its pipes: Brigadier
+//! Simulator for iOS, and brigadier-android for Android's emulators (a request naming `grpc`), so
+//! Android never needs Xcode.
 //! It needs no macOS permissions, so it isn't started through LaunchServices as computer use's is;
 //! the pipe is private to the two, and its signature is checked before each launch (fetch.rs).
 //! A line with an `id` answers a call; one with an `ev` is the helper's own news, a live view's
@@ -26,7 +28,12 @@ struct Link {
     version: (String, bool),
 }
 
-static LINK: Mutex<Option<Link>> = Mutex::new(None);
+/// iOS's, then Android's.
+static LINKS: Mutex<[Option<Link>; 2]> = Mutex::new([None, None]);
+
+fn which(req: &Value) -> usize {
+    usize::from(req.get("grpc").is_some())
+}
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
 /// `req` answered by the helper within `wait`, its words on a failure.
@@ -39,13 +46,15 @@ pub(super) fn call(
     let id = NEXT.fetch_add(1, Ordering::SeqCst);
     req["id"] = id.into();
     let (tx, rx) = channel();
+    let k = which(&req);
     {
-        let mut link = lock(&LINK);
+        let mut links = lock(&LINKS);
+        let link = &mut links[k];
         if link
             .as_mut()
             .is_none_or(|l| l.child.try_wait().is_ok_and(|s| s.is_some()))
         {
-            *link = Some(launch(data, here)?);
+            *link = Some(launch(data, here, k == 1)?);
         }
         let l = link.as_mut().expect("launched");
         lock(&l.waiting).insert(id, tx);
@@ -63,7 +72,7 @@ pub(super) fn call(
         }
         Err(RecvTimeoutError::Timeout) => {
             // Stuck: it's ended, and the next call starts another.
-            if let Some(mut l) = lock(&LINK).take() {
+            if let Some(mut l) = lock(&LINKS)[k].take() {
                 let _ = l.child.kill();
             }
             Err(format!(
@@ -77,21 +86,25 @@ pub(super) fn call(
 /// `req` written to the running helper with no answer awaited: a live view's input, in order.
 pub(super) fn post(mut req: Value) -> Result<(), String> {
     req["id"] = Value::Null;
-    let mut link = lock(&LINK);
-    let l = (link.as_mut()).ok_or("Brigadier Simulator isn't running; nothing was sent.")?;
+    let mut links = lock(&LINKS);
+    let l = (links[which(&req)].as_mut())
+        .ok_or("Brigadier Simulator isn't running; nothing was sent.")?;
     (l.stdin.write_all(format!("{req}\n").as_bytes()))
         .map_err(|_| "Brigadier Simulator stopped; nothing was sent.".to_string())
 }
 
 /// A line for the results while CoreSimulator is one this helper wasn't checked on.
 pub(super) fn unchecked() -> Option<String> {
-    let link = lock(&LINK);
-    let (version, checked) = &link.as_ref()?.version;
+    let links = lock(&LINKS);
+    let (version, checked) = &links[0].as_ref()?.version;
     (!checked).then(|| format!("(CoreSimulator {version} is one Brigadier wasn't checked on: if a step misbehaves, that's likely why.)"))
 }
 
-fn launch(data: &Path, here: &dyn Fn() -> bool) -> Result<Link, String> {
-    let exe = fetch::need(data, here)?;
+fn launch(data: &Path, here: &dyn Fn() -> bool, android: bool) -> Result<Link, String> {
+    let exe = match android {
+        true => fetch::android(data, here)?,
+        false => fetch::need(data, here)?,
+    };
     let mut child = Command::new(&exe)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -126,7 +139,7 @@ fn launch(data: &Path, here: &dyn Fn() -> bool) -> Result<Link, String> {
         }
         // Gone: whoever waits hears it at once, and so does every live view.
         lock(&replies).clear();
-        super::live::helper_gone();
+        super::live::helper_gone(android);
     });
     let mut link = Link {
         child,
@@ -149,6 +162,9 @@ fn launch(data: &Path, here: &dyn Fn() -> bool) -> Result<Link, String> {
                 format!("Brigadier Simulator couldn't start: {e}")
             }));
     }
+    if android {
+        return Ok(link);
+    }
     let version = v["coreSimulator"].as_str().unwrap_or("unknown").to_string();
     link.version = (version, v["checked"] == true);
     Ok(link)
@@ -156,7 +172,8 @@ fn launch(data: &Path, here: &dyn Fn() -> bool) -> Result<Link, String> {
 
 /// Remove: the helper ends now; a later call would start it again.
 pub(super) fn stop() {
-    if let Some(mut l) = lock(&LINK).take() {
+    for l in lock(&LINKS).iter_mut().filter_map(Option::take) {
+        let mut l = l;
         let _ = l.child.kill();
     }
 }

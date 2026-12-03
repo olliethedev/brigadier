@@ -1,0 +1,23 @@
+[package]
+name = "brigadier-sim-android"
+version = "0.1.3"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# Inside the Brigadier Simulator download only: the daemon never links gRPC (simulator.md).
+[[bin]]
+name = "brigadier-android"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "=0.23.1"
+prost = "=0.14.6"
+serde_json.workspace = true
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "sync"] }
+tonic = { version = "=0.14.9", default-features = false, features = ["channel", "codegen"] }
+tonic-prost = "=0.14.9"
+
+[build-dependencies]
+protox = "=0.10.0"
+tonic-prost-build = "=0.14.9"

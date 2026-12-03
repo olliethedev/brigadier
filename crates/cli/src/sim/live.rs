@@ -77,7 +77,10 @@ fn grpc(serial: &str) -> Option<(u16, String)> {
 fn state(udid: &str) -> Value {
     match lock(&PAUSED).as_ref().is_some_and(|p| p.contains(udid)) {
         true => json!({"kind": "paused", "driver": holder::holder(udid).unwrap_or_default()}),
-        false => json!({"kind": "live", "driver": holder::holder(udid)}),
+        false => match holder::holder(udid) {
+            Some(driver) => json!({"kind": "live", "driver": driver}),
+            None => json!({"kind": "live"}),
+        },
     }
 }
 
@@ -229,14 +232,18 @@ pub(super) fn event(mut v: Value) {
     }
 }
 
-/// The helper died: each view ends with words; the page's Retry watches again, which starts another.
-pub(super) fn helper_gone() {
-    let all = lock(&WATCHES).take().unwrap_or_default();
-    for (id, w) in all {
-        push(
-            &w,
-            &id,
-            json!({"ev": "ended", "error": "Brigadier Simulator stopped."}),
-        );
-    }
+/// A helper died: each of its views ends with words; the page's Retry watches again, which starts another.
+pub(super) fn helper_gone(android: bool) {
+    let mut all = lock(&WATCHES);
+    all.get_or_insert_default().retain(|id, w| {
+        let its = w.target.get("grpc").is_some() == android;
+        if its {
+            push(
+                w,
+                id,
+                json!({"ev": "ended", "error": "Brigadier Simulator stopped."}),
+            );
+        }
+        !its
+    });
 }

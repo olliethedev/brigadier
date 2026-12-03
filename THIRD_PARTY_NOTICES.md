@@ -1039,3 +1039,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Android Emulator gRPC proto
+
+brigadier-android, inside the Brigadier Simulator download, is built from the Android Emulator's `emulator_controller.proto` (crates/sim-android/proto, from the emulator 37.3.10 package's `emulator/lib`), Copyright (C) 2018 The Android Open Source Project, under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Its gRPC client is tonic and prost (MIT), on tokio (MIT).

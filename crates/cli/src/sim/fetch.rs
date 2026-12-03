@@ -51,6 +51,27 @@ fn manifest() -> Option<Manifest> {
     })
 }
 
+/// A dev build with no pin runs the helpers built beside it (`swiftc`, `cargo build`); a release never does.
+fn built(name: &str) -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map(|e| {
+        e.with_file_name(name)
+            .with_extension(std::env::consts::EXE_EXTENSION)
+    });
+    match exe {
+        Ok(exe) if cfg!(debug_assertions) && exe.is_file() => Ok(exe),
+        _ => Err(format!("This build of Brigadier has no {NAME}.")),
+    }
+}
+
+/// brigadier-android, from the same download: beside Brigadier Simulator inside it on macOS.
+// shortcut: Linux and Windows have no download yet (w10 packages it there); until then only a dev build's.
+pub(super) fn android(data: &Path, here: &dyn Fn() -> bool) -> Result<PathBuf, String> {
+    if manifest().is_none() || !cfg!(target_os = "macos") {
+        return built("brigadier-android");
+    }
+    Ok(need(data, here)?.with_file_name("brigadier-android"))
+}
+
 enum State {
     Idle,
     Running(u64, u64),
@@ -63,7 +84,7 @@ static FETCH: Mutex<State> = Mutex::new(State::Idle);
 /// to FIRST while the caller waits, one that failed is tried again once it failed AGAIN ago.
 pub(super) fn need(data: &Path, here: &dyn Fn() -> bool) -> Result<PathBuf, String> {
     let Some(m) = manifest() else {
-        return Err(format!("This build of Brigadier has no {NAME}."));
+        return built("brigadier-simulator");
     };
     let app = data.join("simulator").join(&m.sha256).join(APP);
     let until = Instant::now() + FIRST;

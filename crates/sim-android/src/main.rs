@@ -1,0 +1,287 @@
+//! Brigadier Android: the daemon's Android emulator helper, one binary on macOS, Linux and Windows,
+//! inside the Brigadier Simulator download. It reaches each emulator through its own gRPC, secured by
+//! the token from `-grpc-use-token`. It speaks Brigadier Simulator's lines (crates/cli/src/sim/live.rs):
+//! one JSON request per line on stdin, answered by `id` on stdout, and `ev` lines of its own for a
+//! view's frames and its end. A request with a null `id` gets no answer.
+
+#[allow(clippy::all)]
+mod pb {
+    tonic::include_proto!("android.emulation.control");
+}
+
+use base64::Engine;
+use pb::emulator_controller_client::EmulatorControllerClient;
+use pb::{
+    image_format::ImgFormat, keyboard_event::KeyEventType, physical_model_value::PhysicalType,
+};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::io::Write;
+use std::sync::{Arc, Mutex};
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::task::AbortHandle;
+use tonic::metadata::{Ascii, MetadataValue};
+use tonic::service::interceptor::InterceptedService;
+use tonic::transport::Channel;
+
+#[derive(Clone)]
+struct Auth(MetadataValue<Ascii>);
+
+impl tonic::service::Interceptor for Auth {
+    fn call(&mut self, mut req: tonic::Request<()>) -> Result<tonic::Request<()>, tonic::Status> {
+        req.metadata_mut().insert("authorization", self.0.clone());
+        Ok(req)
+    }
+}
+
+type Client = EmulatorControllerClient<InterceptedService<Channel, Auth>>;
+
+/// One emulator: its client, its screen in pixels in its natural frame, and the turns Rotate made.
+struct Emu {
+    client: Client,
+    size: (f64, f64),
+    turns: Mutex<u32>,
+}
+
+static EMUS: Mutex<Option<HashMap<String, Arc<Emu>>>> = Mutex::new(None);
+static WATCHES: Mutex<Option<HashMap<String, AbortHandle>>> = Mutex::new(None);
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn line(v: &Value) {
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{v}");
+    let _ = out.flush();
+}
+
+fn words(s: tonic::Status) -> String {
+    match s.code() {
+        tonic::Code::Unavailable => {
+            "The emulator's gRPC isn't answering: is it still running?".into()
+        }
+        tonic::Code::Unauthenticated | tonic::Code::PermissionDenied => {
+            "The emulator refused its token.".into()
+        }
+        _ => format!("The emulator said: {}", s.message()),
+    }
+}
+
+async fn emu(req: &Value) -> Result<Arc<Emu>, String> {
+    let at = req["grpc"].as_str().ok_or("No emulator given.")?;
+    if let Some(e) = lock(&EMUS).get_or_insert_default().get(at) {
+        return Ok(e.clone());
+    }
+    let token = req["token"].as_str().ok_or("No gRPC token given.")?;
+    let auth =
+        MetadataValue::try_from(format!("Bearer {token}")).map_err(|_| "A bad gRPC token.")?;
+    let channel = (Channel::from_shared(format!("http://{at}")).map_err(|e| e.to_string())?)
+        .connect()
+        .await
+        .map_err(|e| format!("The emulator's gRPC at {at} didn't connect: {e}"))?;
+    let mut client = EmulatorControllerClient::with_interceptor(channel, Auth(auth))
+        .max_decoding_message_size(64 << 20);
+    let status = client.get_status(()).await.map_err(words)?.into_inner();
+    let px = |k: &str| {
+        status
+            .platform_config
+            .get(k)
+            .and_then(|v| v.parse::<f64>().ok())
+    };
+    let size = (
+        px("hw.lcd.width").unwrap_or(1080.0),
+        px("hw.lcd.height").unwrap_or(2400.0),
+    );
+    let e = Arc::new(Emu {
+        client,
+        size,
+        turns: Mutex::new(0),
+    });
+    lock(&EMUS)
+        .get_or_insert_default()
+        .insert(at.into(), e.clone());
+    Ok(e)
+}
+
+/// A view's frames, until unwatched or the stream ends. PNG at half size everywhere for now;
+/// macOS's H.264 comes in here.
+async fn watch(id: String, e: Arc<Emu>) -> Result<(), String> {
+    let format = pb::ImageFormat {
+        format: ImgFormat::Png as i32,
+        width: (e.size.0 / 2.0) as u32,
+        height: (e.size.1 / 2.0) as u32,
+        ..Default::default()
+    };
+    let mut stream = e
+        .client
+        .clone()
+        .stream_screenshot(format)
+        .await
+        .map_err(words)?
+        .into_inner();
+    let for_task = id.clone();
+    let task = tokio::spawn(async move {
+        let id = for_task;
+        let error = loop {
+            match stream.message().await {
+                Ok(Some(img)) => {
+                    let f = img.format.unwrap_or_default();
+                    let rot = f.rotation.map_or(0, |r| r.rotation);
+                    let data = base64::engine::general_purpose::STANDARD.encode(&img.image);
+                    line(
+                        &json!({"ev": "frame", "watch": id, "codec": "png", "key": true,
+                        "w": f.width, "h": f.height, "rot": rot, "data": data}),
+                    );
+                }
+                Ok(None) => break "The emulator ended the stream.".to_string(),
+                Err(s) => break words(s),
+            }
+        };
+        if lock(&WATCHES).get_or_insert_default().remove(&id).is_some() {
+            line(&json!({"ev": "ended", "watch": id, "error": error}));
+        }
+    });
+    lock(&WATCHES)
+        .get_or_insert_default()
+        .insert(id, task.abort_handle());
+    Ok(())
+}
+
+async fn key(e: &Emu, key: &str, kind: KeyEventType) -> Result<(), String> {
+    let ev = pb::KeyboardEvent {
+        event_type: kind as i32,
+        key: key.into(),
+        ..Default::default()
+    };
+    e.client
+        .clone()
+        .send_key(ev)
+        .await
+        .map_err(words)
+        .map(|_| ())
+}
+
+async fn handle(req: &Value) -> Result<Value, String> {
+    let op = req["op"].as_str().unwrap_or("");
+    if op == "version" {
+        return Ok(json!({"helper": "android", "version": env!("CARGO_PKG_VERSION")}));
+    }
+    if op == "unwatch" {
+        if let Some(task) = lock(&WATCHES)
+            .get_or_insert_default()
+            .remove(req["watch"].as_str().unwrap_or(""))
+        {
+            task.abort();
+        }
+        return Ok(json!({}));
+    }
+    let e = emu(req).await?;
+    match op {
+        "watch" => watch(req["watch"].as_str().ok_or("No watch id.")?.into(), e).await?,
+        // Every PNG frame is whole.
+        "keyframe" => {}
+        "press" => {
+            let at = |k: &str, n: f64| (req[k].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * n) as i32;
+            let touch = pb::Touch {
+                x: at("x", e.size.0),
+                y: at("y", e.size.1),
+                identifier: 0,
+                pressure: if req["phase"] == "up" { 0 } else { 1 },
+                expiration: pb::touch::EventExpiration::NeverExpire as i32,
+                ..Default::default()
+            };
+            let ev = pb::TouchEvent {
+                touches: vec![touch],
+                display: 0,
+            };
+            e.client.clone().send_touch(ev).await.map_err(words)?;
+        }
+        "key" => {
+            let k = req["key"].as_str().ok_or("No key given.")?;
+            // Shift is already in a printable key's value; the rest are held around it.
+            let held: Vec<&str> = (req["mods"].as_array().into_iter().flatten())
+                .filter_map(|m| match m.as_str()? {
+                    "ctrl" => Some("Control"),
+                    "alt" => Some("Alt"),
+                    "meta" => Some("Meta"),
+                    "shift" if k.chars().count() > 1 => Some("Shift"),
+                    _ => None,
+                })
+                .collect();
+            for m in &held {
+                key(&e, m, KeyEventType::Keydown).await?;
+            }
+            let sent = key(&e, k, KeyEventType::Keypress).await;
+            for m in held.iter().rev() {
+                key(&e, m, KeyEventType::Keyup).await?;
+            }
+            sent?;
+        }
+        "button" => match req["name"].as_str().unwrap_or("") {
+            "home" => key(&e, "GoHome", KeyEventType::Keypress).await?,
+            "back" => key(&e, "GoBack", KeyEventType::Keypress).await?,
+            "rotate" => {
+                let turns = {
+                    let mut t = lock(&e.turns);
+                    *t = (*t + 1) % 4;
+                    *t
+                };
+                // The device turned a quarter to the left each time, as the emulator's own Rotate.
+                let value = pb::ParameterValue {
+                    data: vec![0.0, 0.0, 90.0 * turns as f32],
+                };
+                let model = pb::PhysicalModelValue {
+                    target: PhysicalType::Rotation as i32,
+                    value: Some(value),
+                    ..Default::default()
+                };
+                e.client
+                    .clone()
+                    .set_physical_model(model)
+                    .await
+                    .map_err(words)?;
+            }
+            other => return Err(format!("No button {other}.")),
+        },
+        other => return Err(format!("No helper op `{other}`.")),
+    }
+    Ok(json!({}))
+}
+
+#[tokio::main]
+async fn main() {
+    let mut lines = BufReader::new(tokio::io::stdin()).lines();
+    // Input for one emulator goes in the order it came; each emulator's calls run one at a time.
+    let mut queues: HashMap<String, tokio::sync::mpsc::UnboundedSender<Value>> = HashMap::new();
+    while let Ok(Some(text)) = lines.next_line().await {
+        let Ok(req) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        let at = req["grpc"].as_str().unwrap_or("").to_string();
+        let queue = queues.entry(at).or_insert_with(|| {
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
+            tokio::spawn(async move {
+                while let Some(req) = rx.recv().await {
+                    let reply = handle(&req).await;
+                    if req["id"].is_null() {
+                        continue;
+                    }
+                    let mut body = match reply {
+                        Ok(mut body) => {
+                            body["ok"] = true.into();
+                            body
+                        }
+                        Err(e) => json!({"ok": false, "error": e}),
+                    };
+                    body["id"] = req["id"].clone();
+                    line(&body);
+                }
+            });
+            tx
+        });
+        let _ = queue.send(req);
+    }
+    // The daemon closed the pipe: it's gone, and so is this.
+    std::process::exit(0);
+}
