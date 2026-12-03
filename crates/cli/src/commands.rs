@@ -23,13 +23,14 @@ fn kept(data: &Path, backend: &str, project: Option<&str>) -> Option<PathBuf> {
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let owner = arg(args, 1)?;
-    let (backend, project, listed, run) = if owner == HOME_DRAFT {
+    let (backend, project, listed, run, account) = if owner == HOME_DRAFT {
         let backend = flag(args, "--backend").unwrap_or_default().to_string();
         (
             backend,
             flag(args, "--project").map(String::from),
             None,
             None,
+            String::new(),
         )
     } else {
         let spec = core::load(data, owner)?;
@@ -47,7 +48,14 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         ) {
             a.locate(&run, list);
         }
-        (backend, spec.project, listed, Some(run))
+        let account = f
+            .fold
+            .accounts
+            .get(&backend)
+            .filter(|_| run.account.is_some())
+            .cloned()
+            .unwrap_or_default();
+        (backend, spec.project, listed, Some(run), account)
     };
     let at = kept(data, &backend, project.as_deref());
     let mut commands = match (listed, &at) {
@@ -96,6 +104,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
     }
     if let Some(run) = &run {
+        if let Some(list) = commands.as_array_mut() {
+            crate::plugins::profiles::chat(data, &backend, &account, run, list);
+        }
         relative(&mut commands, &run.cwd);
     }
     // `reveal <name>`: a listed file outside the checkout shows in Finder, as the old app's file links [D2098].

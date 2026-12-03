@@ -264,6 +264,10 @@ pub trait Adapter: Sync {
     fn mcp_servers(&self, _folder: &Path) -> Vec<Value> {
         vec![]
     }
+    /// Native MCP settings in one profile, read for display only.
+    fn mcp_profile(&self, _spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
+        self.mcp_servers(folder.unwrap_or(&home_path("")))
+    }
     /// Every server of its own config its launch of `spec` may start, those only its CLI runs too:
     /// none of them is work left running [D105, D114].
     fn launched_servers(&self, spec: &Spec) -> Vec<Value> {

@@ -86,7 +86,7 @@ export function DetailsPage({
   const mark = { kind, name, detail, logo: entry?.id ?? item?.catalog };
   const some = item && "projects" in item.scope ? item.scope.projects : null;
   const toggle = (id: string, on: boolean) => onScope({ projects: on ? [...some!, id] : some!.filter((each) => each !== id) });
-  const first = kind === "skill" ? "Folder" : /^[a-z]+:\/\//.test(detail) ? "Address" : "Command";
+  const first = kind === "skill" ? "Folder" : item?.host ? "Host" : /^[a-z]+:\/\//.test(detail) ? "Address" : "Command";
   const [signIn, setSignIn] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);

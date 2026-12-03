@@ -5,6 +5,7 @@
 mod browse;
 mod catalog;
 mod found;
+pub(crate) mod profiles;
 mod view;
 
 use brigadier_core::library::{self, secrets};
@@ -132,11 +133,13 @@ fn list(data: &Path) -> Value {
             own.extend(skills.filter(|k| k["kind"] == "skill").map(|k| (*a, k)));
         }
     }
+    let (connections, native_items) = profiles::settings(data, &all, &items);
     let unreached = view::unreached(data);
     let shown: Vec<Value> = (items.iter())
         .map(|i| {
             let detail = match i["kind"] == "skill" {
                 true => json!(library::skill_dir(data, i)),
+                false if i["found"].is_array() => view::native_address(i).into(),
                 false => library::detail(i).into(),
             };
             // Where an agent's own skill of its name stays on, that agent uses its own [D415].
@@ -183,10 +186,11 @@ fn list(data: &Path) -> Value {
             json!({"key": i["key"], "kind": i["kind"], "name": i["name"], "description": i["description"],
                 "detail": detail, "on": i["on"] == true, "scope": i["scope"], "status": status,
                 "sign_in": i.get("sign_in"), "signed_in": signed_in, "agents": agents.iter().map(|a| a.label()).collect::<Vec<_>>(),
-                "note": note, "catalog": catalog::id(i), "with": i.get("with"), "set": i.get("set"), "from": i.get("from"), "found": i.get("found"), "repo": found::repo(i), "folders": own_folders})
+                "host": i["url"].as_str().and_then(profiles::host).filter(|_| i["found"].is_array()),
+                "connections": connections.get(key), "note": note, "catalog": catalog::id(i), "with": i.get("with"), "set": i.get("set"), "from": i.get("from"), "found": i.get("found"), "repo": found::repo(i), "folders": own_folders})
         })
         .collect();
-    json!({"ok": true, "items": shown, "projects": projects, "catalog": catalog::page(&items)})
+    json!({"ok": true, "items": shown, "native_items": native_items, "projects": projects, "catalog": catalog::page(&items)})
 }
 
 fn refuse(why: &str) -> io::Error {

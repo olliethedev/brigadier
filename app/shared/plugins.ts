@@ -6,6 +6,22 @@ export type Scope = { all: true } | { projects: string[] };
 export type Kind = "server" | "skill";
 /** A remote server's standing; null for a skill or a local server. */
 export type Status = "signed_in" | "needs_sign_in" | "cant_reach" | "off";
+/** One native MCP connection, with the provider profile and source that supply it. */
+export type McpConnection = {
+  agent: string;
+  profile: string;
+  source?: string | null;
+  host?: string | null;
+};
+
+export type NativeMcpConnection = McpConnection & {
+  provider: string;
+  account: string;
+  place: string;
+  name: string;
+  status: "off" | "unknown";
+};
+
 /** One item of the library, as Rust's `plugins` says it [D2043]. `note` is a quiet line: a skill an agent keeps its own copy of (D415), a server each agent signs in to itself (wave4 D2045). */
 export type Item = {
   key: string;
@@ -32,6 +48,10 @@ export type Item = {
   from?: string | null;
   /** Project ids where it was found; "" means at home, independent of where it is switched on. */
   found?: string[] | null;
+  connections?: NativeMcpConnection[] | null;
+  host?: string | null;
+  /** A native-only row with no controls in Brigadier’s library. */
+  native_only?: boolean;
   /** A skill's folders of the user's own, which Remove leaves. */
   folders?: string[];
   set?: string | null;

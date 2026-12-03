@@ -4,7 +4,8 @@
 use crate::adapters::{cli_home, files, home_path};
 use crate::{Spec, library};
 use serde_json::{Map, Value, json};
-use std::io;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 /// The user's MCP servers in its global config, user scope, this folder's local scope, its
@@ -12,10 +13,35 @@ use std::path::{Path, PathBuf};
 /// each with its `source`, the file or plugin it comes from [D565].
 // shortcut: `${VAR}` in values isn't expanded; upgrade when a relay call needs one.
 pub fn mcp_servers(folder: &Path) -> Vec<Value> {
-    let (config, mcp) = (home_path(".claude.json"), folder.join(".mcp.json"));
-    let (v, project) = (read(&config), read(&mcp));
-    let local = &v["projects"][folder.display().to_string()]["mcpServers"];
-    let (config, mcp) = (config.display().to_string(), mcp.display().to_string());
+    read_servers(
+        Some(folder),
+        &home_path(".claude.json"),
+        &home_path(".claude"),
+    )
+}
+
+pub(super) fn profile(spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
+    let home = cli_home(spec, ".claude", "");
+    let config = match spec.account.is_some() {
+        true => home.join(".claude.json"),
+        false => home_path(".claude.json"),
+    };
+    read_servers(folder, &config, &home)
+}
+
+fn read_servers(folder: Option<&Path>, config: &Path, home: &Path) -> Vec<Value> {
+    let v = read(config);
+    let (project, mcp) = folder.map_or_else(
+        || (Value::Null, String::new()),
+        |folder| {
+            let path = folder.join(".mcp.json");
+            (read(&path), path.display().to_string())
+        },
+    );
+    let local = folder.map_or(&Value::Null, |folder| {
+        &v["projects"][folder.display().to_string()]["mcpServers"]
+    });
+    let config = config.display().to_string();
     let all = [
         (local, &config),
         (&project["mcpServers"], &mcp),
@@ -29,7 +55,7 @@ pub fn mcp_servers(folder: &Path) -> Vec<Value> {
             d
         })
         .collect();
-    found.extend(plugin_servers(folder));
+    found.extend(read_plugins(folder, home));
     found
 }
 
@@ -78,21 +104,28 @@ pub fn plugin_on(key: &str, folders: Option<&[PathBuf]>) -> io::Result<()> {
 /// local `enabledPlugins` winning, named as Claude names them, `plugin:<plugin>:<server>`
 /// (code.claude.com/docs/en/plugins-reference) [D565].
 fn plugin_servers(folder: &Path) -> Vec<Value> {
-    let settings = [
-        home_path(".claude/settings.json"),
-        folder.join(".claude/settings.json"),
-        folder.join(".claude/settings.local.json"),
-    ];
+    read_plugins(Some(folder), &home_path(".claude"))
+}
+
+fn read_plugins(folder: Option<&Path>, home: &Path) -> Vec<Value> {
+    let local = folder.into_iter().flat_map(|folder| {
+        [
+            folder.join(".claude/settings.json"),
+            folder.join(".claude/settings.local.json"),
+        ]
+    });
+    let settings = std::iter::once(home.join("settings.json")).chain(local);
     let mut on = Map::new();
-    for f in settings.iter().map(|f| read(f)) {
+    for f in settings.map(|f| read(&f)) {
         on.extend(f["enabledPlugins"].as_object().cloned().unwrap_or_default());
     }
-    let installed = read(&home_path(".claude/plugins/installed_plugins.json"));
+    let installed = read(&home.join("plugins/installed_plugins.json"));
     let mut all = vec![];
     for (key, _) in on.iter().filter(|(_, v)| **v == true) {
         let installs = installed["plugins"][key].as_array().cloned();
         let installs = installs.unwrap_or_default();
-        let here = (installs.iter()).find(|i| i["projectPath"].as_str() == folder.to_str());
+        let here =
+            (installs.iter()).find(|i| i["projectPath"].as_str() == folder.and_then(Path::to_str));
         if let Some(root) = here
             .or(installs.first())
             .and_then(|i| i["installPath"].as_str())
@@ -154,6 +187,37 @@ fn held(spec: &Spec, cwd: &Path) -> Map<String, Value> {
     all
 }
 
+/// Keep a worker's native settings under the session's private directory, for Claude to read
+/// at launch. The command line holds a path, and each new launch replaces the previous config.
+fn worker_config(dir: &Path, servers: Map<String, Value>) -> String {
+    let path = dir.join("worker-mcp.json");
+    if servers.is_empty() {
+        let _ = fs::remove_file(&path);
+        return r#"{"mcpServers":{}}"#.into();
+    }
+    let tmp = path.with_extension(format!("{}.tmp", files::uuid()));
+    let mut options = OpenOptions::new();
+    let wrote = brigadier_frames::private(options.create_new(true).write(true))
+        .open(&tmp)
+        .and_then(|mut file| {
+            let written = file.write_all(json!({"mcpServers": servers}).to_string().as_bytes());
+            drop(file);
+            let replaced = written.and_then(|()| fs::rename(&tmp, &path));
+            if replaced.is_err() {
+                let _ = fs::remove_file(&tmp);
+            }
+            replaced
+        });
+    match wrote {
+        Ok(()) => path.display().to_string(),
+        // Claude reports the unreadable config and cannot start with stale settings.
+        Err(_) => dir
+            .join(format!("unavailable-mcp-{}.json", files::uuid()))
+            .display()
+            .to_string(),
+    }
+}
+
 /// A worker's launch is naked [D89]; any other gets the library.
 pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String)>) {
     let cwd = Path::new(&spec.cwd);
@@ -162,7 +226,7 @@ pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String
         let worker = spec.dir == crate::session_dir(&crate::data_of(spec), &spec.id)
             && !spec.opts.contains_key("no_tools");
         let servers = if worker { held(spec, cwd) } else { Map::new() };
-        super::control::naked(argv, servers);
+        super::control::naked(argv, &worker_config(&spec.dir, servers));
         // How it signs in stays, though the user's settings don't: their helper commands, never a value.
         let user = read(&cli_home(spec, ".claude", "settings.json"));
         let at = argv.iter().rposition(|a| a == "--settings");

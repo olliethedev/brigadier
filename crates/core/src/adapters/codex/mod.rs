@@ -231,6 +231,10 @@ impl Adapter for Codex {
         control::shared(&crate::data_dir(), &home_path(".codex"), folder)
     }
 
+    fn mcp_profile(&self, spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
+        let home = cli_home(spec, ".codex", "");
+        control::profile(&crate::data_of(spec), &home, folder)
+    }
     fn launched_servers(&self, spec: &Spec) -> Vec<Value> {
         let home = cli_home(spec, ".codex", "");
         control::servers(&crate::data_of(spec), &home, Path::new(&spec.cwd))
