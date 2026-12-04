@@ -206,6 +206,8 @@ type FieldProps = {
   onSubmitNew?: () => void;
   /** Esc in the field; without it Esc is left to the page (the send button's stop). */
   onEscape?: () => void;
+  /** The keyboard left the field (not for one of its own menus). */
+  onLeave?: () => void;
   /** ↑ in an empty field: pulls the last queued message back; true when it did. */
   onPullQueued?: () => boolean;
   /** The `@` menu's results; without it `@` is plain text. */
@@ -273,6 +275,7 @@ export function ComposerField({
         data-slot="composer-field"
         data-scrolled={scrolled || undefined}
         data-shell={bang || undefined}
+        onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && props.onLeave?.()}
         onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
         className={cx("relative w-full cursor-text data-shell:ps-7 data-shell:font-mono", size === "line" ? "overflow-hidden" : "scroll-gutter overflow-y-auto data-scrolled:mask-fade-top", box)}
       >

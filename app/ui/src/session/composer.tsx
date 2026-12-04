@@ -348,13 +348,16 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   // the push is in line as it's clicked, with the Stops seen then, so a later one never goes first.
   const sendNow = (message: string, pulled: Pulled | null, steer: boolean, cid: string, parts: string | undefined, sub: Sub) =>
     pulled ? void steerQueued(pulled.qid, pulled.slot, queue(message, pulled.qid, pulled, parts, sub)) : now(message, steer, cid, parts, sub);
-  const changed = (blank: boolean) => {
-    setEmpty(blank);
+  // Left empty while a queued message was pulled back to edit, it goes back to its place; emptied only to type it again,
+  // it stays that edit, under its id: put back at once, the agent could take the old words before the new ones [D49].
+  const putBack = useRef(() => {});
+  putBack.current = () => {
     const pulled = editing.current;
-    if (!blank || !pulled) return;
+    if (!pulled || !blank(typed.current)) return;
     editing.current = null;
     act({ kind: "add", qid: pulled.qid, text: pulled.text, slot: pulled.slot, shell: pulled.shell }, ["restore"]);
   };
+  useEffect(() => () => putBack.current(), []);
   const stuck = row?.queue?.items.find((each) => each.error);
   const stop = () => {
     setStopError(null);
@@ -471,9 +474,10 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
           typed.current = parts;
           keepDraft(run, id, { parts, attachmentIds: files.tileIds });
           setShell(!worker && isShell(parts));
-          changed(blank(parts));
+          setEmpty(blank(parts));
         }}
         onSubmit={submit} shell={!toWorker && !worker}
+        onLeave={() => putBack.current()}
         onSubmitNew={inProject ? submitNew : undefined}
         commands={extras.commands}
         onOpen={extras.onOpen}

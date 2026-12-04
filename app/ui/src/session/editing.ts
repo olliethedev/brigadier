@@ -5,7 +5,7 @@ import { type ComposerRow, editAsked, type Kept } from "./queued";
 import type { ComposerFieldHandle } from "../components/composer/field";
 
 /** A queued message pulled back to edit, which Rust keeps meanwhile (`queue.editing`): sending puts it back in its slot
- * under its id, emptying the field puts the original back. */
+ * under its id, leaving the field empty puts the original back. */
 export type Pulled = { qid: string; slot: number; text: string; to?: string; shell?: boolean; /** Its files, tiles and chips. */ tiles?: readonly string[]; /** The row's stamp when it was taken. */ at?: number };
 
 /** Each session's message pulled back to edit, kept past its composer closing, as the phone's is. */

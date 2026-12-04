@@ -230,7 +230,7 @@ export function Composer({ id }: { id: string }) {
   useKeptGone(id, row, letGo, show);
   const resuming = live.some((op) => op.kind === "resume");
   const stuck = row?.queue?.items.find((each) => each.error);
-  /** Typed: kept as the draft; emptied while a queued message was pulled back, that message goes back to its place. */
+  /** Typed: kept as the draft. */
   const typed = (next: string) => {
     if (!next) escaped$.current = false;
     words$.current = next;
@@ -238,12 +238,17 @@ export function Composer({ id }: { id: string }) {
     const parts = partsNow();
     named$.current = parts.filter(named);
     keep(parts);
-    const pulled = editing.get();
-    if (pulled && isEmpty({ parts, attachmentIds: [] })) {
-      editing.set(null);
-      act({ kind: "add", qid: pulled.qid, text: pulled.text, slot: pulled.slot }, ["restore"]);
-    }
   };
+  // Left empty while a queued message was pulled back to edit, it goes back to its place; emptied only to type it again,
+  // it stays that edit, under its id: put back at once, the agent could take the old words before the new ones [D49].
+  const putBack = useRef(() => {});
+  putBack.current = () => {
+    const pulled = editing.get();
+    if (!pulled || !isEmpty({ parts: partsNow(), attachmentIds: [] })) return;
+    editing.set(null);
+    act({ kind: "add", qid: pulled.qid, text: pulled.text, slot: pulled.slot }, ["restore"]);
+  };
+  useEffect(() => () => putBack.current(), []);
   // The caret moved to the end of what putAt put in, held till the field reports it there or 300 ms pass: one already there never reports [D175].
   const [placed, setPlaced] = useState<number>();
   useEffect(() => { if (placed === undefined) return; const done = setTimeout(() => setPlaced(undefined), 300); return () => clearTimeout(done); }, [placed]);
@@ -457,7 +462,7 @@ export function Composer({ id }: { id: string }) {
           <View style={compact ? st.line : undefined}>
             {compact ? plus : null}
             <View style={compact ? st.grow : undefined}>
-              <Field words={words} chips={named$.current} shell={shell} placeholder={placeholder} night={night.now !== null} compact={compact} dim={voice.up} caret={placed} onChange={typed} onCursor={lookAt} onFocus={setFocused} />
+              <Field words={words} chips={named$.current} shell={shell} placeholder={placeholder} night={night.now !== null} compact={compact} dim={voice.up} caret={placed} onChange={typed} onCursor={lookAt} onFocus={(on) => (setFocused(on), !on && putBack.current())} />
             </View>
             {compact ? <>{mic}{send}{voice.row}</> : null}
           </View>
