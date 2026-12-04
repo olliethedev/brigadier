@@ -14,6 +14,7 @@ import { numbersOf } from "../composer/field";
 import { CopyButton } from "../copy-button";
 import { cx } from "../cx";
 import { ErrorLine } from "../error-line";
+import { ScrollFade } from "../scroll-fade";
 import { TooltipIconButton } from "../icon-button";
 import { openChip } from "../../session/commands";
 import { urlOf } from "../../session/files";
@@ -101,8 +102,8 @@ export function UserBubble({
   useLayoutEffect(() => {
     const element = box.current;
     if (!element) return;
-    // The cut is 20 lines down, or the end of a code block crossing it, so no block is cut through; a text line it
-    // crosses is left out whole, so the fade above Show more never shows half a line [D107].
+    // The cut is 20 lines down, or the end of a code block crossing it, so no block is cut through. Its edge lies under
+    // the fade's solid foot, so a line it crosses never shows [D121].
     const measure = () => {
       delete element.dataset.cut;
       if (more) return setClipped(false);
@@ -113,17 +114,7 @@ export function UserBubble({
         const edge = block.getBoundingClientRect();
         if (edge.top - top < cut && edge.bottom - top > cut) end = Math.max(end, Math.ceil(edge.bottom - top));
       }
-      const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-      const range = document.createRange();
-      lines: for (let text = texts.nextNode(); text; text = texts.nextNode()) {
-        if (text.parentElement?.closest("[data-look]")) continue;
-        range.selectNodeContents(text);
-        for (const line of range.getClientRects()) {
-          if (line.top - top >= end) break lines;
-          if (line.bottom - top > end + 1) end = Math.floor(line.top - top);
-        }
-      }
-      if (end !== cut) element.dataset.cut = String(end);
+      if (end > cut) element.dataset.cut = String(end);
       setClipped(element.scrollHeight > end + 1);
     };
     measure();
@@ -135,6 +126,8 @@ export function UserBubble({
   }, [more]);
   // Stacked: the agent's full column, the bubble kept so it stands apart; files and actions stay left [D914, D915].
   const stacked = useSettings().value?.message_layout === "stacked";
+  // Cut: the text runs to the bubble's foot and fades out under a Show more laid over it, no row of its own [D121].
+  const collapsed = clipped && !more;
   const side = stacked ? "items-start" : "items-end";
   return (
     <div className={cx("group/user flex flex-col gap-y-1", side)}>
@@ -143,8 +136,8 @@ export function UserBubble({
         {files}
         {/* A message of only files (a paste, an image) has no bubble under them. */}
         {(text.trim() !== "" || chips || !files) && (
-        <div className={cx("flex max-w-full min-w-0 flex-col rounded-thread bg-bubble px-4 py-2.5 text-chat text-chat-foreground", stacked && "self-stretch", dimmed && "opacity-row-disabled")}>
-          <div ref={box} data-bubble data-clipped={(clipped && !more) || undefined} className={cx(!more && "user-message-cut")}>
+        <div className={cx("relative flex max-w-full min-w-0 flex-col rounded-thread bg-bubble px-4 py-2.5 text-chat text-chat-foreground", collapsed && "pb-0", stacked && "self-stretch", dimmed && "opacity-row-disabled")}>
+          <div ref={box} data-bubble className={cx(!more && "user-message-cut")}>
             {chips ? (
               <AttachmentsContext value={chips.files}>
                 <ChipNumbers value={chips.numbers}>
@@ -157,13 +150,14 @@ export function UserBubble({
               <Markdown text={text} keep={keep} />
             )}
           </div>
+          {collapsed && <ScrollFade surface="bubble" className="rounded-b-thread" />}
           {(clipped || more) && (
             <button
               type="button"
               aria-expanded={more}
               data-kept={`${keep}:more`}
               onClick={() => setMore(!more)}
-              className="flex cursor-pointer items-center gap-0.5 self-start rounded-control pt-1 text-xs text-muted-foreground hover:text-foreground focus-visible:focus-ring"
+              className={cx("flex cursor-pointer items-center gap-0.5 self-start rounded-control text-xs text-muted-foreground hover:text-foreground focus-visible:focus-ring", collapsed ? "absolute bottom-2.5 left-4 z-10" : "pt-1")}
             >
               {more ? "Show less" : "Show more"}
               <ChevronRightAlt className={cx("size-icon-xs transition-transform", more ? "-rotate-90" : "rotate-90")} />

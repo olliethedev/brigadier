@@ -944,10 +944,6 @@
 @utility user-message-cut {
   max-height: attr(data-cut px, var(--spacing-user-message));
   overflow-y: clip;
-  /* Cut, its last 3 lines fade into the bubble instead of ending mid-line; find counts them hidden (find-hits.ts) [D107]. */
-  &[data-clipped] {
-    mask-image: linear-gradient(to bottom, #000 calc(100% - 3lh), transparent);
-  }
 }
 
 /* WebKit marks only selectable text, and moves a mark on other text onto the next selectable text: the thread's text
@@ -1509,6 +1505,11 @@
   &[data-surface="sidebar"] {
     --fade-fill: var(--color-sidebar-solid);
   }
+  /* A cut user bubble's foot (message.tsx): a solid band under its Show more, the text dissolving above it [D121]. */
+  &[data-surface="bubble"] {
+    --fade-fill: var(--color-bubble);
+    height: calc(2 * var(--spacing-fade-bottom));
+  }
   &[data-while-more] {
     opacity: 0;
     animation:
@@ -1533,6 +1534,11 @@
   );
   &[data-surface="sidebar"] {
     --fade-fill: var(--color-sidebar-solid);
+  }
+  /* A cut user bubble's foot (message.tsx): a solid band under its Show more, the text dissolving above it [D121]. */
+  &[data-surface="bubble"] {
+    --fade-fill: var(--color-bubble);
+    height: calc(2 * var(--spacing-fade-bottom));
   }
   &[data-while-more] {
     opacity: 0;
