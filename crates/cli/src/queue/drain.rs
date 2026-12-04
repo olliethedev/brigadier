@@ -164,6 +164,11 @@ fn try_first(data: &Path, id: &str, last: bool) -> io::Result<bool> {
             q.items[at].error = Some("This session was archived".into());
             return Ok(false);
         }
+        // A finished worker's freed worktree comes back before its next message, as a send's does [D143].
+        if let Err(e) = crate::workers::bring_back(data, id) {
+            q.items[at].error = Some(e.to_string());
+            return Ok(false);
+        }
         owner::ensure(data, &spec)?;
         let ping = owner::call(data, id, json!({"op": "ping"}))?;
         let Some(len) = ping["len"].as_u64() else {
