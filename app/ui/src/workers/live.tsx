@@ -8,6 +8,7 @@ import { CardSection } from "../panel/card";
 import { Line } from "../panel/source/rows";
 import { showToast } from "../components/toast";
 import { errorText, run } from "../onboarding/api";
+import { maskEmails } from "../../../shared/accounts";
 import { openTab } from "../shell/tab-store";
 import type { Item, Session, StepKind, Turn } from "../thread/item";
 import type { Source } from "../thread/thread";
@@ -62,7 +63,7 @@ const asWorker = (row: Row & { worker: WorkerRow }, mockup?: Mockup): Worker => 
   heardAt: row.updated,
   model: row.worker.model,
   brief: row.worker.brief,
-  receipt: row.worker.receipt,
+  receipt: row.worker.receipt ? maskEmails(row.worker.receipt) : row.worker.receipt,
   review: row.worker.review ?? undefined,
   asked: row.worker.asked ?? undefined,
   why: row.worker.why ?? undefined,

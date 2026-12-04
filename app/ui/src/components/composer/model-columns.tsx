@@ -296,13 +296,16 @@ function Columns({ picker, ...props }: ColumnsProps & { picker: Picker }) {
         <Search picker={picker} className="mx-3 h-10 border-b border-divider" />
         {props.providerNames && (
           <div className="mx-3 flex min-h-10 shrink-0 items-center justify-between gap-2 border-b border-divider">
-            <span className="shrink-0 truncate text-label font-medium">{picker.needle ? "All providers" : picker.group?.label ?? MODEL_WORDS.favorites}</span>
+            {/* The chat's login follows its agent on the same line, half hidden [D133]. */}
+            <span className="flex min-w-0 items-baseline gap-1">
+              <span className="shrink-0 truncate text-label font-medium">{picker.needle ? "All providers" : picker.group?.label ?? MODEL_WORDS.favorites}</span>
+              {!picker.needle && props.login && props.login.provider === picker.group?.provider && (
+                <span title={props.login.name} className="min-w-0 truncate text-xs text-muted-foreground">
+                  · {props.login.name}
+                </span>
+              )}
+            </span>
             {!picker.needle && picker.group && props.accountPicker?.(picker.group, picker.root)}
-            {!picker.needle && props.login && props.login.provider === picker.group?.provider && (
-              <span title={props.login.name} className="min-w-0 truncate text-xs text-muted-foreground">
-                {props.login.name}
-              </span>
-            )}
           </div>
         )}
         <Models picker={picker} {...props} />

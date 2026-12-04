@@ -104,7 +104,7 @@ function SwitchPast({ id, change }: { id: string; change: Switch }) {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => void run(["accounts"]).then((reply) => reply.ok !== false && setAgents(reply.agents ?? [])), [id]);
   const agent = agents?.find((each) => each.name === change.backend);
-  const name = (account: Account) => account.name || (account.check.email ? maskEmails(account.check.email) : account.id === "" ? OWN_LOGIN : "another account");
+  const name = (account: Account) => account.name ? maskEmails(account.name) : (account.check.email ? maskEmails(account.check.email) : account.id === "" ? OWN_LOGIN : "another account");
   const others = (agent?.accounts?.list ?? []).filter((each) => each.id !== (change.account ?? "") && each.check.signed_in === true && each.check.kept_apart !== false);
   // Never Try again's automatic switch: where it goes is picked after the signature, so the phone names the account.
   const links =

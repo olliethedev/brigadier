@@ -7,6 +7,7 @@ import { cx } from "../cx";
 import { UsageBar } from "../usage-bar";
 
 import type { Quota } from "../../../../shared/session/model";
+import { maskEmails } from "../../../../shared/accounts";
 export type { Quota } from "../../../../shared/session/model";
 
 /**
@@ -24,7 +25,9 @@ const Tip = ({ words, children }: { words: string; children: ReactElement }) => 
   </Tooltip>
 );
 
-export function QuotaLeft({ account: { name, limits } }: { account: Quota }) {
+export function QuotaLeft({ account: { name: label, limits } }: { account: Quota }) {
+  // Rust names an unnamed account by its email: half hidden [D133].
+  const name = maskEmails(label);
   const now = Date.now();
   const over = (limit: Quota["limits"][number]) => limit.resets !== null && limit.resets <= now;
   const top = tightest(limits.filter((limit): limit is Limit => limit.used !== null && !over(limit)));

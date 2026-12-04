@@ -21,7 +21,7 @@ import { AgentPage } from "./agent-page";
 import { type Account, type SwitchAgent, accountChats, loadAccounts, removeAccount, setAgents, setAuto, useAccounts } from "./api";
 import { AgentMark, CheckAgainButton, OVERVIEW_ROWS, PlanChip, ROW_TITLE, SetupLine, standing, useFailed } from "./parts";
 import { UsageMeter, tightest } from "./usage";
-import { AT_LIMIT, SWITCH_ASKS } from "../../../shared/accounts";
+import { AT_LIMIT, SWITCH_ASKS, accountName } from "../../../shared/accounts";
 
 /** The page's rows, for Settings search: only those drawn on it, not on an agent's own page. */
 export const PROVIDERS_ROWS = {
@@ -140,7 +140,7 @@ export function ProvidersPage({ detail }: { detail?: string }) {
             : ask?.kind === "agents"
               ? SWITCH_ASKS.agentsTitle
               : ask?.kind === "remove"
-                ? SWITCH_ASKS.removeTitle(ask.account.name)
+                ? SWITCH_ASKS.removeTitle(accountName(ask.account))
                 : null
         }
         description={

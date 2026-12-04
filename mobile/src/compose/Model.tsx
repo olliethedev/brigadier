@@ -21,6 +21,7 @@ import type { Runner } from "../../../app/shared/session/run";
 import { forMac, newId } from "./state";
 import { afterTurn, effortLabel, MODEL_WORDS, noFast, noMatch, notSetUp, showOlder, switchAsk } from "../../../app/shared/session/composer";
 import { Confirm } from "../act/Confirm";
+import { maskEmails } from "../../../app/shared/accounts";
 import { refusal } from "../powers/powers";
 
 // The Mac answers `models --fresh` at most once a minute for each phone.
@@ -97,8 +98,8 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
   const picked = row?.picked;
   const group = groups?.find((each) => each.provider === value.provider);
   const model = group?.models.find((each) => each.id === value.model);
-  // The chat's login, as its CLI reports it, is in the sheet, never on the pill [D127, D129].
-  const login = row?.account_label ?? undefined;
+  // The chat's login, as its CLI reports it and half hidden, is in the sheet, never on the pill [D127, D129, D133].
+  const login = row?.account_label ? maskEmails(row.account_label) : undefined;
   const modelName = model?.name ?? value.model;
   const effort = value.effort ? effortLabel(value.effort) : model && model.efforts.length > 0 ? MODEL_WORDS.defaultEffort : null;
   const fast = value.fast === true && Boolean(model?.fast);
@@ -204,10 +205,10 @@ function Sheet({ groups, own, login, value, onPick, onClose }: { groups: ModelGr
           {agents.map((each) => (
             <Pressable key={each.provider} accessibilityRole="radio" accessibilityState={{ checked: each.provider === browsed }} onPress={() => (setBrowsed(each.provider), setQuery(""))} style={({ pressed }) => [st.item, pressed && st.pressed]}>
               <ProviderMark mark={each.mark} size={20} />
-              <View style={{ flex: 1 }}>
-                <Text style={st.name} numberOfLines={1}>{each.label}</Text>
-                {each.provider === own && login ? <Text style={g.detail} numberOfLines={1}>{login}</Text> : null}
-              </View>
+              <Text style={[st.name, { flex: 1 }]} numberOfLines={1}>
+                {each.label}
+                {each.provider === own && login ? <Text style={g.detail}> · {login}</Text> : null}
+              </Text>
               {each.provider === browsed ? <Check width={17} height={17} color={color.link} /> : null}
             </Pressable>
           ))}

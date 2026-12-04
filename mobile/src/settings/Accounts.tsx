@@ -17,7 +17,7 @@ import { SetupBlock, SIZE } from "./Setup";
 /** An account's title, as the desktop's row names it: its name, else its email masked, else whose it is. */
 const titleOf = (account: Account) => {
   const email = account.check.email ?? null;
-  return account.name && account.name !== email ? account.name : email ? maskEmails(email) : account.id === "" ? OWN_LOGIN : "New account";
+  return account.name && account.name !== email ? maskEmails(account.name) : email ? maskEmails(email) : account.id === "" ? OWN_LOGIN : "New account";
 };
 
 function lineOf(account: Account, label: string): string {

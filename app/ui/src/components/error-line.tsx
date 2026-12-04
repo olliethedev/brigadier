@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { Info } from "../icons";
+import { maskEmails } from "../../../shared/accounts";
 import { cx } from "./cx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
 
@@ -11,7 +12,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
  * stay at the end. `wrap` lets it wrap instead, the actions following its last word, for a reason the user must read.
  */
 export function ErrorLine({
-  error,
+  error: raw,
   size = "xs",
   actions,
   wrap,
@@ -23,7 +24,9 @@ export function ErrorLine({
   wrap?: boolean;
   className?: string;
 }) {
-  if (!error) return null;
+  if (!raw) return null;
+  // An account's email in an error is half hidden [D133].
+  const error = maskEmails(raw);
   const text = size === "sm" ? "text-sm leading-5.25" : "text-xs";
   if (actions === undefined) {
     return (

@@ -1,6 +1,7 @@
 // The words rows say, written from what Rust sent, for both apps [D58]: formatting only, no drawing.
 import type { FileChange, Item, Progress, SetupStep, StepKind, Turn, Work } from "./thread";
 import type { Reset, Row } from "./rows";
+import { maskEmails } from "./accounts";
 
 /** A step's verb while it runs, once done and while it waits to start ("Reading", "Read", "read"), by kind. */
 export const VERBS: Record<StepKind, [string, string, string]> = {
@@ -368,6 +369,12 @@ type Switch = Extract<Item, { kind: "switch" }>;
  * `tip` on its ⓘ. `from` names the side that hit it; `carries`, the session's carry-on at the reset.
  */
 export function switchWords(change: Switch, state: Switch["state"], from: string, carries?: Reset | null): { status?: string; words?: string; tip?: string } {
+  const { status, words, tip } = switchParts(change, state, maskEmails(from), carries);
+  // An account's label may be an email: half hidden, as everywhere but Providers' eye [D133].
+  return { status: status && maskEmails(status), words: words && maskEmails(words), tip: tip && maskEmails(tip) };
+}
+
+function switchParts(change: Switch, state: Switch["state"], from: string, carries?: Reset | null): { status?: string; words?: string; tip?: string } {
   const to = change.model ? `${change.to} · ${change.model}` : (change.to ?? "");
   const refused = change.reason === "unresumable";
   const hit = refused ? `${from} couldn’t resume this conversation` : change.reason === "credits" ? `Out of credits on ${from}` : `Usage limit on ${from}`;
