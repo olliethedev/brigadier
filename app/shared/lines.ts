@@ -80,7 +80,7 @@ function lines({ items, out, starts, counts }: Walk, from: number, turns: Readon
   let thoughts = false;
   let group: { span: [number, number]; line: GroupLine } | null = null;
   let before: Item | undefined;
-  // A turn its agent woke for on its own, with no input: its header goes over its first step or reply [D106, D118].
+  // A turn its agent woke for on its own, with no input: its header goes over its first step, reply or steer [D106, D118, D189].
   let woke: string | null = null;
   let marks: Extract<Line, { type: "marks" }> | null = null;
   const end = () => {
@@ -94,7 +94,8 @@ function lines({ items, out, starts, counts }: Walk, from: number, turns: Readon
   const gap = (item: Item | null, step: boolean): Gap => {
     const last = out.at(-1);
     if (!last) return "first";
-    if (item?.kind === "message" && item.role === "user") return "input";
+    // A message right under another, or under its own turn's header (a steer), stacks with it: one block, not a new turn [D189].
+    if (item?.kind === "message" && item.role === "user") return (last.type === "item" && last.item.kind === "message" && last.item.role === "user") || (last.type === "work" && last.turn.id === item.turnId) ? "part" : "input";
     if (last.type === "item" && last.item.kind === "message" && last.item.role === "user") return "turn";
     if (item && last.type !== "work" && last.type !== "setup" && last.item.turnId !== item.turnId) return "turn";
     return step ? "step" : "part";
@@ -122,7 +123,8 @@ function lines({ items, out, starts, counts }: Walk, from: number, turns: Readon
       counts.push(out.length);
       woke = null;
     } else if (item.turnId !== before?.turnId) woke = item.turnId;
-    const wakes = woke === item.turnId && works(item);
+    // With no opening message drawn (a Resume's), the header goes over its first row even when that's a steer, so the steer sits in the block [D189].
+    const wakes = woke === item.turnId && (works(item) || (item.kind === "message" && item.steer === true));
     if (wakes) woke = null;
     const turn = turns.get(item.turnId);
     // A turn held open for its subagents draws as running: one block, never folded till it ends [D118].
