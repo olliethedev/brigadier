@@ -9,6 +9,7 @@
  */
 
 import { inner, keyWay, touches, type Way } from "./inner";
+import { reduced, slide } from "./slide";
 
 /** Within this of the end counts as at the end. */
 export const AT_END = 24;
@@ -24,7 +25,6 @@ const PLACE_RATE = 46.25;
 /** Rust's rows come in bursts that regroup a moment later: work is followed only if it still outgrows the view then. */
 const SETTLE_MS = 150;
 
-const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const canSnap = () => CSS.supports("container-type", "scroll-state") && CSS.supports("scroll-snap-type", "block proximity");
 
 /** The latest turn's: still (it grows into the space), watching the work, following the work, following. */
@@ -113,11 +113,13 @@ export class Follow {
     this.last = this.distance();
     this.top = el.scrollTop;
   }
-  /** At the end, following it. */
-  private toEnd() {
+  /** At the end, following it; `slides`, as a turn adds to the end: the rows slide from where they were drawn [D130]. */
+  private toEnd(slides = false) {
+    const from = this.top;
     this.stick = true;
     this.setDistance(0);
     this.snap();
+    if (slides && !this.intent && this.el && this.phase !== "idle") slide(this.el.firstElementChild, this.el.scrollTop - from, this.el.clientHeight);
   }
   private ceiling() {
     const view = this.el?.clientHeight ?? 0;
@@ -137,10 +139,10 @@ export class Follow {
     return below > AT_END;
   }
 
-  // The end snap: while following at the very end with no space, the browser keeps the view there.
+  // The end snap: while following at the very end with no space and no turn running, the browser keeps the view there.
   private snap() {
     const el = this.el;
-    if (el && canSnap() && this.stick && this.last <= 1 && this.intent?.way !== "away" && this.space.get() === 0) el.toggleAttribute("data-end-snap", true);
+    if (el && canSnap() && this.phase === "idle" && this.stick && this.last <= 1 && this.intent?.way !== "away" && this.space.get() === 0) el.toggleAttribute("data-end-snap", true);
   }
   private unsnap() {
     this.el?.removeAttribute("data-end-snap");
@@ -301,6 +303,7 @@ export class Follow {
     if (was === next) return;
     this.phase = next;
     if (next !== "idle") this.arriving = null;
+    if (next === "idle") this.snap(); else this.unsnap();
     if (this.mode === "follow") return;
     const mode = this.mode;
     if (was !== "work" && next === "work" && mode === "still") this.mode = was === "idle" && this.atEnd() && this.space.get() === 0 ? "workFollow" : "watch";
@@ -308,7 +311,7 @@ export class Follow {
       this.mode = mode === "workFollow" ? "follow" : "still";
       if (mode === "workFollow") {
         this.clear();
-        this.setDistance(0);
+        this.toEnd(true);
       }
     }
     if (next === "idle") this.mode = "still";
@@ -442,8 +445,8 @@ export class Follow {
     // Snapped at the end, the browser keeps it there; a snap that missed is put right here.
     if (this.snapping() && this.distance() <= 1) return this.hooks.changed();
     const now = this.distance();
-    // Following stays at the end through any growth or resize (stick goes only by the user's own scrolling).
-    if (this.stick && now > 0 && this.intent?.way !== "away") this.toEnd();
+    // Following stays at the end through any growth or resize (stick goes only by the user's own scrolling), or a clamp.
+    if (this.stick && (now > 0 || el.scrollTop < this.top) && this.intent?.way !== "away") this.toEnd(true);
     // Moved by layout only: a scroll still on its way keeps the distance it started from.
     else if (el.scrollTop === this.top) this.last = now;
     this.hooks.changed();
@@ -475,7 +478,7 @@ export class Follow {
     spacer.setAttribute("height", String(this.space.get()));
     if (grown < 0 && !this.intent && el.scrollTop < this.top) el.scrollTop = this.top;
     if (this.mode === "follow" || (this.mode === "workFollow" && this.phase === "work")) {
-      if (this.distance() > (this.snapping() ? 1 : 0)) this.toEnd();
+      if (this.distance() > (this.snapping() ? 1 : 0)) this.toEnd(true);
       return;
     }
     if (this.mode !== "watch" || this.phase !== "work") return;
@@ -491,7 +494,7 @@ export class Follow {
       if (this.mode !== "watch" || this.phase !== "work" || this.space.get() > 0 || this.distance() <= 1) return;
       this.mode = "workFollow";
       this.clear();
-      this.toEnd();
+      this.toEnd(true);
     }, SETTLE_MS);
   }
 }

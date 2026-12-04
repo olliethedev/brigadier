@@ -214,3 +214,11 @@ export function withSetup(rows: Line[], id: string, setup: Setup | null | undefi
   const head: Line = { type: "work", id: workKey(turn.id), gap: "turn", turn, work: undefined, open: null };
   return [...rows.slice(0, at + 1), head, line, ...rows.slice(at + 1)];
 }
+
+/** The rows that came under the rest since `was`, to fade in: none when none came, or they took others' place (a group) [D130]. */
+export function cameUnder(was: readonly Line[], now: readonly Line[]): string[] {
+  if (now.length <= was.length) return [];
+  const had = new Set(was.map((line) => line.id));
+  const last = now.findLastIndex((line) => had.has(line.id));
+  return last < 0 ? [] : now.slice(Math.max(last + 1, was.length)).map((line) => line.id);
+}

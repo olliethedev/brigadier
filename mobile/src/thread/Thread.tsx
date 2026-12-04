@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { FlatList, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, StyleSheet, Text, View } from "react-native";
 import { KeyboardChatScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
-import Reanimated, { type SharedValue, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
+import Reanimated, { LinearTransition, type SharedValue, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ArrowDown } from "../../../app/ui/src/icons";
 import { Skeleton, Spinning } from "../Loader";
@@ -21,7 +21,7 @@ import type { Paired } from "../mac/Drawer";
 import { useDown } from "../compose/Live";
 import type { Mac } from "../../modules/link";
 import { color, space, text } from "../theme";
-import { type Line, lineMaker, withSetup, workKey } from "../../../app/shared/lines";
+import { cameUnder, type Line, lineMaker, withSetup, workKey } from "../../../app/shared/lines";
 import { FindBar, findGoTo, finding } from "./Find";
 import { DrawBoundary, Row } from "./Row";
 import { SentBubbles } from "./rows/message";
@@ -214,6 +214,15 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
   const toEnd = () => list.current?.scrollToOffset({ offset: end(), animated: false });
   // Inverted, so it opens at the newest row and stays there as rows come.
   const data = useMemo(() => (flat ? lines : lines.slice().reverse()), [lines, flat]);
+  // At the newest row, what comes makes room smoothly: the rows above slide up on the UI thread and the new ones fade
+  // in, instead of jumping by its height; not while the reader is up the thread, nor under Reduce Motion [D130].
+  const smooth = !flat && pinned;
+  const drawn = useRef(lines);
+  const fresh = useMemo(() => {
+    const came = smooth ? cameUnder(drawn.current, lines) : [];
+    drawn.current = lines;
+    return new Set(came);
+  }, [lines]);
   useFindGoTo(session.id, lines, flat, list, setOpened, () => (follow.current = false));
   // One function for the list's life, so a row whose line is the same skips a redraw as a reply streams.
   const toggle = useCallback(
@@ -301,7 +310,7 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
   const jumpAt = useAnimatedStyle(() => ({ transform: [{ translateY: -pad.value - gap }] }));
   return (
     <View style={styles.fill}>
-      <FlatList
+      <Reanimated.FlatList
         // Remade when the setting changes: an offset of one list is the other end of the other.
         key={flat ? "flat" : "inverted"}
         ref={list}
@@ -312,7 +321,10 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
         keyboardDismissMode="interactive"
         // Allow or Copy works on the first tap while typing; the drag still takes the keyboard away.
         keyboardShouldPersistTaps="handled"
-        renderItem={({ item }) => <Row line={item} onToggle={toggle} dated={dated.has(item.id)} />}
+        renderItem={({ item }) => <Row line={item} onToggle={toggle} dated={dated.has(item.id)} fresh={fresh.has(item.id)} />}
+        itemLayoutAnimation={smooth ? SLIDE : undefined}
+        // Its cells take the slide, or drop it, as the reader comes to the newest row or leaves it.
+        extraData={smooth}
         // Find's row not measured yet: near it by the rows' average, then to it once drawn.
         // Retried once: a row still not measured a moment later is left near, not retried for good.
         onScrollToIndexFailed={({ index, averageItemLength }) => {
@@ -378,6 +390,9 @@ export function useLift() {
 
 /** How far from the newest row, in points, the jump back to it shows. */
 const AWAY = 200;
+
+/** The rows above what came slide up into place over this long, as the desktop's thread/slide.ts [D130]. */
+const SLIDE = LinearTransition.duration(180);
 
 /** The worktree's setup row under its input (app/shared/lines.ts); before its input is in (a start still setting up, or one that failed doing it), the newest row. */
 const setupRow = (rows: Line[], session: Session): Line[] =>

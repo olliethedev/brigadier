@@ -2,13 +2,14 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, 
 import { Virtualizer, type CacheSnapshot, type VirtualizerHandle } from "virtua";
 
 import type { Session } from "./item";
-import { lineMaker, withSetup, type Line } from "./lines";
+import { cameUnder, lineMaker, withSetup, type Line } from "./lines";
 import { MessageRail } from "./rail";
 import { LineRow } from "./rows";
 import { COLUMN } from "../components/composer/composer";
 import { Find } from "./find";
 import { Follow, OLDER, type Phase, type Space } from "./follow";
 import { takePlace } from "./place";
+import { fadeIn } from "./slide";
 import { store, useAgentLabel, useAgents } from "../onboarding/api";
 import { launching } from "../components/thread/setup";
 import { cx } from "../components/cx";
@@ -333,8 +334,11 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
       const came = last < 0 ? undefined : data[last + 1];
       if (came) follow.arrive(came.id);
     }
+    // Rows a turn added under the rest fade in as they slide into place [D130].
+    const fresh = phase !== "idle" && after === null ? cameUnder(drawnData.current, data) : [];
     drawnData.current = data;
     follow.resized();
+    if (fresh.length && follow.el) fadeIn(follow.el, fresh);
     fill();
   }, [follow, data]);
 
