@@ -72,6 +72,20 @@ const failed = (cause: unknown) => showToast(String(cause instanceof Error ? cau
 // The last device list any view read: a view opening in a new place starts from it, not "Finding devices…" (D101).
 let lastList: Listed[] | undefined;
 
+// A view's last frame, handed to its device's next view in this window, so a move to another place shows it at once, not
+// Starting up (D107). Taken only within a second, so a view opened later never shows an old frame as live.
+// shortcut: one frame per device stays held until its next view, or for good if none comes; fine at a few devices.
+const handed = new Map<string, { picture: Picture; rot: number; turn: number; at: number }>();
+const take = (id: string | undefined) => {
+  const was = id === undefined ? undefined : handed.get(id);
+  if (!was || id === undefined) return undefined;
+  handed.delete(id);
+  if (performance.now() - was.at < 1000) return was;
+  was.picture.close();
+  return undefined;
+};
+const sizeOf = (picture: Picture) => (picture instanceof VideoFrame ? { w: picture.displayWidth, h: picture.displayHeight } : { w: picture.width, h: picture.height });
+
 /**
  * A device, live. In a main-area tab (`place` "tab") it's the session's device, as S.4's (D56); elsewhere it's `id`,
  * app-wide, whoever holds it (D52, D55). `active` false (a hidden tab, a closed panel) stops the stream.
@@ -81,12 +95,13 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   const { views } = useViews();
   const shownPage = useShown();
   const [zoom, setZoom] = useState<Zoom>("fit");
-  const [size, setSize] = useState<{ w: number; h: number }>();
+  const [took] = useState(() => take(id));
+  const [size, setSize] = useState<{ w: number; h: number } | undefined>(took && sizeOf(took.picture));
   const [flags, setFlags] = useState<Flags>(FLAGS);
   const [devices, setDevices] = useState<Listed[] | { error: string } | undefined>(lastList);
   const [picked, setPicked] = useState<string>();
-  const [state, setState] = useState<DeviceState>({ kind: "starting" });
-  const [landscape, setLandscape] = useState(false);
+  const [state, setState] = useState<DeviceState>({ kind: took ? "live" : "starting" });
+  const [landscape, setLandscape] = useState(took ? (sizeOf(took.picture).w > sizeOf(took.picture).h) !== (took.turn % 2 === 1) : false);
   const [logs, setLogs] = useState<LogLine[]>([]);
   const [apps, setApps] = useState<{ list: { id: string; name: string }[]; app?: string }>({ list: [] });
   const [bootAt, setBootAt] = useState<number>();
@@ -95,7 +110,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   const [shape, setShape] = useState<Shape>();
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const watch = useRef<string | null>(null);
-  const shown = useRef<{ picture?: Picture; rot: number; turn: number }>({ rot: 0, turn: 0 });
+  const shown = useRef<{ picture?: Picture; rot: number; turn: number }>(took ? { picture: took.picture, rot: took.rot, turn: took.turn } : { rot: 0, turn: 0 });
 
   const list = useCallback(
     () =>
@@ -169,6 +184,18 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     g.drawImage(picture, -width / 2, -height / 2);
     g.setTransform(1, 0, 0, 1, 0, 0);
   }, []);
+
+  // Gone from this place: its last frame goes to its next view (above). Before the reset below, which then finds none.
+  useEffect(
+    () => () => {
+      const { picture, rot, turn } = shown.current;
+      if (!picture || id === undefined) return;
+      handed.get(id)?.picture.close();
+      handed.set(id, { picture, rot, turn, at: performance.now() });
+      shown.current = { rot: 0, turn: 0 };
+    },
+    [id],
+  );
 
   // Another device, the daemon gone, or a boot or shut down: no picture and not shown as live. A view only hidden
   // keeps both, so it resumes on its last frame instead of Starting up (D74).

@@ -190,12 +190,13 @@ const GAP = 12;
 
 /** The pictures in picture over the chat (D51): dragged by the hover header, snapped to the nearest corner on release, resized from their side edges. */
 /** `active` false (the panel expanded over them) stops their streams; they keep their last frame (D74). */
-export function Pips({ active = true }: { active?: boolean }) {
+/** `below`, a device tab in front: they keep clear of its two header rows, its picker, Open in and zoom (D107). */
+export function Pips({ active = true, below = false }: { active?: boolean; below?: boolean }) {
   const { views } = useViews();
   const area = useRef<HTMLDivElement>(null);
   return (
     // A size container, so a PiP's width can follow the chat's height.
-    <div ref={area} className="device-pips pointer-events-none absolute inset-0 z-20 overflow-hidden">
+    <div ref={area} className={cx("device-pips pointer-events-none absolute inset-x-0 bottom-0 z-20 overflow-hidden", below ? "top-17" : "top-0")}>
       {views.pips.map((pip) => {
         const before = views.pips.filter((each) => each.corner === pip.corner && views.pips.indexOf(each) < views.pips.indexOf(pip));
         return <FloatingDevice key={pip.device} active={active} device={pip.device} corner={pip.corner} width={pip.width} offset={before.reduce((sum, each) => sum + (each.width * 19) / 9 + GAP, 0)} area={area} />;
@@ -205,7 +206,7 @@ export function Pips({ active = true }: { active?: boolean }) {
 }
 
 function FloatingDevice({ active, device, corner, width, offset, area }: { active: boolean; device: string; corner: Corner; width: number; offset: number; area: React.RefObject<HTMLDivElement | null> }) {
-  // While dragged or resized: where it is, in the area's pixels, and which edge lights.
+  // While dragged or resized: where it is, in the window's pixels (fixed, so it can pass over the sidebar), and which edge lights.
   const [moving, setMoving] = useState<{ x: number; y: number; w: number; edge?: "left" | "right" } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const [top, left] = [corner[0] === "t", corner[1] === "l"];
@@ -218,27 +219,27 @@ function FloatingDevice({ active, device, corner, width, offset, area }: { activ
     // A press on a header button stays a click.
     if (!edge && (event.target as HTMLElement).closest("button")) return;
     event.preventDefault();
-    const from = { x: event.clientX, y: event.clientY, left: own.left - room.left, top: own.top - room.top, w: own.width };
+    const from = { x: event.clientX, y: event.clientY, left: own.left, top: own.top, w: own.width, h: own.height };
     let now = { x: from.left, y: from.top, w: from.w, edge };
     setMoving(now);
+    // Kept inside the window and left of the right panels, which end the chat's area; the sidebar may be crossed (D107).
+    const clamp = (value: number, most: number) => Math.min(Math.max(value, 0), Math.max(most, 0));
     const onMove = (move: PointerEvent) => {
       const [dx, dy] = [move.clientX - from.x, move.clientY - from.y];
-      if (!edge) now = { ...now, x: from.left + dx, y: from.top + dy };
+      if (!edge) now = { ...now, x: clamp(from.left + dx, room.right - from.w), y: clamp(from.top + dy, innerHeight - from.h) };
       else {
-        const w = Math.min(PIP_MAX, Math.max(PIP_MIN, from.w + (edge === "right" ? dx : -dx)));
-        now = { ...now, w, x: edge === "left" ? from.left + from.w - w : from.left };
+        // Also no taller than theme.css's device-pip lets it be; at a bottom corner it grows upward, so it stays in the window.
+        const most = Math.min(edge === "right" ? room.right - from.left : from.left + from.w, ((room.height - 2 * GAP) * 9) / 19);
+        const w = Math.min(PIP_MAX, most, Math.max(PIP_MIN, from.w + (edge === "right" ? dx : -dx)));
+        now = { ...now, w, x: edge === "left" ? from.left + from.w - w : from.left, y: top ? from.top : from.top + from.h - (from.h * w) / from.w };
       }
       setMoving(now);
     };
-    const onUp = (up: PointerEvent) => {
+    const onUp = () => {
       removeEventListener("pointermove", onMove);
       removeEventListener("pointerup", onUp);
       setMoving(null);
-      // Out of the window: a window of its own there (D57).
-      if (!edge && (up.clientX < 0 || up.clientY < 0 || up.clientX > innerWidth || up.clientY > innerHeight)) {
-        return toWindow(device, around({ x: up.screenX, y: up.screenY }));
-      }
-      const middle = { x: now.x + now.w / 2, y: now.y + (box.current?.offsetHeight ?? height(now.w)) / 2 };
+      const middle = { x: now.x - room.left + now.w / 2, y: now.y - room.top + (box.current?.offsetHeight ?? height(now.w)) / 2 };
       const next = `${middle.y < room.height / 2 ? "t" : "b"}${middle.x < room.width / 2 ? "l" : "r"}` as Corner;
       placePip(device, next, now.w);
     };
@@ -254,7 +255,7 @@ function FloatingDevice({ active, device, corner, width, offset, area }: { activ
       ref={box}
       data-slot="device-pip"
       {...place}
-      className={cx("device-pip pointer-events-auto absolute flex flex-col", moving && !moving.edge && "cursor-grabbing")}
+      className={cx("device-pip pointer-events-auto flex flex-col", moving ? "fixed" : "absolute", moving && !moving.edge && "cursor-grabbing")}
     >
       <DeviceView id={device} place="pip" active={active} grip={{ onPointerDown: (event) => start(event) }} />
       {(["left", "right"] as const).map((edge) => (
