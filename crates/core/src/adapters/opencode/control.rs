@@ -48,7 +48,10 @@ pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, Strin
     // alone, the CLI's own built-in skills and commands kept [D60, D62].
     naked::launch(spec, &mut config, env);
     if let Some(kit) = crate::library::kit(spec, &[]) {
-        library(&mut config, &kit, &[]);
+        // The user's own config alone: a project's names programs, and the naked launch reads none.
+        let user = super::super::home_path(".config/opencode");
+        let own = super::commands::mcp_servers(&user);
+        library(&mut config, &kit, &own);
     }
     naked::guard(spec, &mut config);
     config
@@ -58,9 +61,34 @@ pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, Strin
 /// (opencode.ai/docs/skills#precedence), its local servers by their Brigadier names, and the
 /// user's own copy of each server off for this session (opencode.ai/docs/mcp-servers) [D407].
 fn library(config: &mut Value, kit: &crate::library::Kit, own: &[Value]) {
-    config["skills"] = json!([kit.skills]);
+    // After a skill run's own folder, which the library mustn't replace [D60].
+    let mut skills = config["skills"].as_array().cloned().unwrap_or_default();
+    skills.push(json!(kit.skills));
+    config["skills"] = skills.into();
     let mut mcp = serde_json::Map::new();
     let (given, off) = crate::library::split(&kit.servers, own);
+    let local = |s: &Value| {
+        let args = s["args"].as_array().cloned().unwrap_or_default();
+        let command: Vec<Value> = std::iter::once(s["command"].clone()).chain(args).collect();
+        let env = s["env"].as_object();
+        json!({"type": "local", "command": command, "environment": env.cloned().unwrap_or_default()})
+    };
+    // The user's own copy a found server yields to, its env and headers too: the naked launch
+    // reads no config of theirs [D62, D64].
+    let kept = own.iter().filter(|o| {
+        (kit.servers.iter()).any(|s| crate::library::keeps(s) && crate::library::same(o, s))
+    });
+    for o in kept {
+        let entry = match o["url"].is_string() {
+            true => {
+                json!({"type": "remote", "url": o["url"], "headers": o["headers"].as_object().cloned().unwrap_or_default()})
+            }
+            false => local(o),
+        };
+        // Read twice (its folder is the user's), the first of a name stands.
+        mcp.entry(o["name"].as_str().unwrap_or("").to_string())
+            .or_insert(entry);
+    }
     for s in &given {
         let name = crate::library::named(s["name"].as_str().unwrap_or(""));
         // A remote one through the proxy, its own OAuth off; one only each agent signs in to keeps it.
@@ -72,13 +100,7 @@ fn library(config: &mut Value, kit: &crate::library::Kit, own: &[Value]) {
             mcp.insert(name, remote);
             continue;
         }
-        let args = s["args"].as_array().cloned().unwrap_or_default();
-        let command: Vec<Value> = std::iter::once(s["command"].clone()).chain(args).collect();
-        let env = s["env"].as_object().cloned().unwrap_or_default();
-        mcp.insert(
-            name,
-            json!({"type": "local", "command": command, "environment": env}),
-        );
+        mcp.insert(name, local(s));
     }
     for name in off {
         // Off whether its entry is replaced or merged: a stub that never connects.
@@ -180,7 +202,7 @@ pub fn rules(spec: &Spec) -> Value {
     // computer use is missing; here it's `brigadier computer` [D922].
     let folder = folder.chain([rule("skill", "computer-use", "deny")]);
     // Its own skills the library holds off here (opencode.ai/docs/skills#permissions).
-    let hidden = crate::library::hidden(&crate::data_of(spec), spec.project.as_deref());
+    let hidden = crate::library::hidden(&crate::data_of(spec), crate::library::scope(spec));
     let own = super::commands::fixed(Some(std::path::Path::new(&spec.cwd)));
     let off: Vec<Value> = (own.iter().filter(|k| hidden.has(k)))
         .map(|k| rule("skill", k["name"].as_str().unwrap_or(""), "deny"))

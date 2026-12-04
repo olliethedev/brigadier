@@ -297,6 +297,13 @@ pub fn split(servers: &[Value], own: &[Value]) -> (Vec<Value>, Vec<String>) {
     (given, off)
 }
 
+/// The project whose library `spec` reads: its own, else a skill run's caller's (`scope`) [D62].
+pub fn scope(spec: &Spec) -> Option<&str> {
+    spec.project
+        .as_deref()
+        .or(spec.opts.get("scope").map(String::as_str))
+}
+
 /// The library for a launch of `spec`, a naked one's too [D62], its skills linked by their plain
 /// names but those in `skip` (the agent's own copy wins there, D415), and no server only through
 /// `brigadier` [D62]; None for the message writer's (not in the session's own folder), a run with
@@ -309,7 +316,7 @@ pub fn kit(spec: &Spec, skip: &[String]) -> Option<Kit> {
     let dir = spec.dir.join("plugins");
     // Only its own files: the links go, never what they point at [D35].
     let _ = fs::remove_dir_all(dir.join(".claude"));
-    let mut all = on_for(&data, spec.project.as_deref());
+    let mut all = on_for(&data, scope(spec));
     all.retain(|i| i["relay"] != true);
     if all.is_empty() {
         return None;

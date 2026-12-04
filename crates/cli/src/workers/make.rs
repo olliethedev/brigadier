@@ -102,7 +102,9 @@ pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<
     if let Some(n) = flags("--mockup").and_then(|n| n.parse::<u64>().ok()) {
         asked["mockup"] = n.into();
     }
-    if let Some(s) = skill {
+    if let Some(mut s) = skill {
+        // No worktree, but its caller's project still scopes its library [D62].
+        s["project"] = parent.project.clone().into();
         asked["skill"] = s;
     }
     let reserved = (|| -> Result<Record, Value> {

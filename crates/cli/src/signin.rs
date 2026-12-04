@@ -136,7 +136,8 @@ fn item(data: &Path, key: &str) -> Option<Value> {
 
 /// The key of the library remote server session `session` was given as `name`.
 fn served(data: &Path, session: &str, name: &str) -> Option<String> {
-    let project = brigadier_core::load(data, session).ok()?.project;
+    let spec = brigadier_core::load(data, session).ok()?;
+    let project = library::scope(&spec).map(String::from);
     let mine = |i: &Value| {
         i["kind"] == "server"
             && i["url"].is_string()

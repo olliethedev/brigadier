@@ -158,7 +158,7 @@ fn library(spec: &Spec, open: &mut Value) -> Value {
     // (config reference, `plugins.<plugin>.mcp_servers.<server>`).
     let data = crate::data_of(spec);
     let own = servers(spec);
-    let held = crate::library::own_off(&data, spec.project.as_deref(), &own);
+    let held = crate::library::own_off(&data, crate::library::scope(spec), &own);
     for s in own
         .iter()
         .filter(|s| held.iter().any(|n| s["name"] == n.as_str()))
@@ -214,7 +214,7 @@ fn skills_off(
     home: &std::path::Path,
     cwd: &std::path::Path,
 ) {
-    let hidden = crate::library::hidden(&crate::data_of(spec), spec.project.as_deref());
+    let hidden = crate::library::hidden(&crate::data_of(spec), crate::library::scope(spec));
     let own = super::super::Adapter::fixed_commands(&super::Codex, Some(cwd), Some(spec));
     // One found where it's kept is linked there itself: off, the library's would go with it.
     let links = spec.dir.join("plugins/.claude/skills");

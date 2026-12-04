@@ -404,6 +404,8 @@ fn run(
                 f.get("--project").map(|p| cx.project(p)).transpose()?;
             }
             id if n == 2 => drop(cx.visible(id)?),
+            // `/mcp`'s server list [D54].
+            id if n == 3 && a(2)? == "servers" => drop(cx.visible(id)?),
             _ => return Err(REFUSED),
         },
         "rewind" => {

@@ -15,7 +15,9 @@ pub(crate) const NEVER: [&str; 4] = ["ultrareview", "logout", "config", "design-
 /// (`by`); `path`, the first file, for `brigadier skill <name>`.
 pub(crate) fn all(data: &Path, me: &str) -> (Vec<Value>, Hidden) {
     let spec = core::load(data, me).ok();
-    let project = spec.as_ref().and_then(|s| s.project.clone());
+    let project = spec
+        .as_ref()
+        .and_then(|s| core::library::scope(s).map(String::from));
     let cwd = PathBuf::from(spec.map(|s| s.cwd).unwrap_or_default());
     let hidden = core::library::hidden(data, project.as_deref());
     // shortcut: the test agent is no agent to run a skill on; drop this if it ever needs one.

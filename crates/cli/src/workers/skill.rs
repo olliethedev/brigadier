@@ -237,10 +237,14 @@ fn signs(e: &str) -> bool {
 pub(super) fn opts(r: &Record) -> Vec<(String, String)> {
     let s = &r.asked["skill"];
     let opt = |k: &str, v: &Value| v.as_str().map(|v| (k.to_string(), v.to_string()));
-    [opt("connector", &s["connector"]), opt("skill", &s["path"])]
-        .into_iter()
-        .flatten()
-        .collect()
+    [
+        opt("connector", &s["connector"]),
+        opt("skill", &s["path"]),
+        opt("scope", &s["project"]),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// A skill run's first message, as `send`'s args: the command alone, its chip naming its file

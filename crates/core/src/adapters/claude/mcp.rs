@@ -206,7 +206,7 @@ pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String
 /// Its own skills the library holds off here: `skillOverrides` (code.claude.com/docs/en/skills),
 /// which a plugin's skill doesn't take.
 fn skills_held(spec: &Spec, cwd: &Path) -> Map<String, Value> {
-    let hidden = library::hidden(&crate::data_of(spec), spec.project.as_deref());
+    let hidden = library::hidden(&crate::data_of(spec), library::scope(spec));
     (super::commands::fixed(Some(cwd), Some(spec)).iter())
         .filter(|k| hidden.has(k))
         .filter_map(|k| Some((k["name"].as_str()?.to_string(), "off".into())))

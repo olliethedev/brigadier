@@ -114,7 +114,9 @@ fn refuse(message: &str) -> Value {
 /// out, and an agent's own copy of a library one [D407].
 fn servers(data: &Path, me: &str) -> (Vec<Value>, PathBuf) {
     let spec = core::load(data, me).ok();
-    let id = spec.as_ref().and_then(|s| s.project.clone());
+    let id = spec
+        .as_ref()
+        .and_then(|s| core::library::scope(s).map(String::from));
     let project = id.as_ref().and_then(|p| projects::get(data, p).ok());
     let cwd = PathBuf::from(spec.map(|s| s.cwd).unwrap_or_default());
     // A project's own files (`.mcp.json`, `.codex/config.toml`) name programs: read only once it's

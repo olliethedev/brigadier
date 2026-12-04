@@ -37,7 +37,7 @@ pub(super) fn mcp_lines(dir: &Path, fold: &super::Fold, backend: &str) -> Vec<Ve
     let mut servers = crate::adapters::get(backend).map_or(vec![], |a| a.launched_servers(&spec));
     servers.extend(crate::library::on_for(
         &crate::data_of(&spec),
-        spec.project.as_deref(),
+        crate::library::scope(&spec),
     ));
     let line = |s: &serde_json::Value| {
         let args = s["args"].as_array().into_iter().flatten();
