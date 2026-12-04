@@ -1,5 +1,6 @@
 // A session's row and a project as Rust keeps them, and the facts a row carries, for both apps [D58].
 import type { StepKind } from "./thread";
+import { STILL_STARTING } from "./session/turn";
 import { hhmm, plural, resetWords } from "./words";
 
 export type Daemon = { pid: number; version: string; build: number };
@@ -218,7 +219,7 @@ const STATE_WORDS: Record<string, string | null> = {
   unresumable: "Can't resume on this account",
   stalled: "Stalled · no output for a while",
   unresponsive: "Not responding",
-  no_turn_started: "Still starting",
+  no_turn_started: STILL_STARTING,
   error: "Couldn't read this session",
   stopped: "Stopped",
   idle: null,

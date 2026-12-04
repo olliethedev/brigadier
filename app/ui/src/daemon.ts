@@ -269,6 +269,16 @@ window.addEventListener("message", (event) => {
   };
 });
 
+/** Rust's state for one session's row, so a line drawn by it redraws only when it changes. */
+export const useRowState = (id: string | undefined): string | undefined =>
+  useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => (id === undefined ? undefined : view.rows?.find((row) => row.id === id)?.state),
+  );
+
 /** Resolves once the daemon has said hello: a folder Finder opens the app with reaches the page before it does. */
 export const connected = (): Promise<void> =>
   new Promise((done) => {

@@ -20,6 +20,8 @@ export type Worker = {
   name: string;
   kind: WorkerStateKind;
   word: string;
+  /** Rust's state for its session: its live line goes by it [D170]. */
+  state?: string;
   /** What it does right now while it works ("Running pnpm build", "Thinking…"), else its state word. */
   now?: string;
   startedAt: number;

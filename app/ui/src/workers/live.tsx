@@ -55,6 +55,7 @@ const asWorker = (row: Row & { worker: WorkerRow }, mockup?: Mockup): Worker => 
   id: row.id,
   name: row.title,
   kind: row.worker.kind,
+  state: row.state,
   // A mockup's words are its record's, but while its worker waits on the user's answer, as an approval, it says so.
   word: (mockup && row.state !== "waiting_answer" && row.state !== "sign_in" && statusOf(mockup)) || row.worker.word,
   startedAt: row.worker.started,

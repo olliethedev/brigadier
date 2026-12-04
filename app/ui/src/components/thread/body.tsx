@@ -20,7 +20,9 @@ import { ApprovalRow, CompactionDivider, NoticeRow, QuestionRow, UnknownRow } fr
 import { FileChangeRow } from "./file-change";
 import { ArrowRotateCw, Plug, ShieldExclamation } from "../../icons";
 import { ChangeLine, InlineStatus, ThreadLine } from "./line";
-import { AssistantMessage, ThinkingLine, UserBubble } from "./message";
+import { AssistantMessage, LiveLine, ThinkingLine, UserBubble } from "./message";
+import { useRowState } from "../../daemon";
+import { liveLine } from "../../../../shared/session/turn";
 import { ErrorState } from "./error-state";
 import { RewindContext } from "./rewind";
 import { SubagentRow } from "../../workers/subagents";
@@ -61,7 +63,9 @@ type StepLine = Pick<Extract<Line, { type: "item" }>, "id" | "item" | "turn" | "
  */
 export function GroupLine({ item, turn, open, steps, live, members, onToggle }: { item: Group; turn: Turn | undefined; open: boolean; steps: StepLine[]; live?: Item; members: readonly Item[]; onToggle: (id: string) => void }) {
   const going = turn?.status === "running" || turn?.held === true;
-  const now = live?.kind === "reasoning" ? <ThinkingLine heading={live.heading} /> : live ? <Body item={live} turn={turn} step={false} /> : item.run && going && <ThinkingLine />;
+  // Thinking only while Rust says the agent works, never under an open question [D170].
+  const line = liveLine(useRowState(useContext(SessionOfThread)?.id));
+  const now = live?.kind === "reasoning" ? line && <LiveLine line={line} heading={live.heading} /> : live ? <Body item={live} turn={turn} step={false} /> : item.run && going && line && <LiveLine line={line} />;
   const ended = members.filter((member) => !running(member) && !(member.kind === "reasoning" && member.streaming));
   if (!now && !ended.length) return null;
   return (

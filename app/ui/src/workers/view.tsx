@@ -13,10 +13,12 @@ import type { Item, Setup, Turn, Work } from "../thread/item";
 import { type Line, lineMaker } from "../thread/lines";
 import { Markdown } from "../thread/markdown";
 import { GroupLine } from "../components/thread/body";
+import { LiveLine } from "../components/thread/message";
 import { px } from "../components/resize-handle";
 import { duration, hhmm, useSecond } from "../thread/words";
 import { finished, waiting, type Worker } from "./chip";
 import { WORKERS_LABEL } from "./list";
+import { liveLine } from "../../../shared/session/turn";
 
 /*
  * One worker in its tab, as the old app's WorkerDetail, WorkerThread and WorkerBrief [D3013] under a
@@ -230,7 +232,8 @@ export function WorkerThread({ worker, items, turns, setup, footer }: { worker: 
           </Collapsible>
         )}
         {rows.slice(previous.length).map((line) => <Row key={line.id} line={line} onToggle={toggle} />)}
-        {working && thinking(rows) && <div className="shimmer truncate text-sm motion-reduce:animate-none">Thinking</div>}
+        {/* Never while it waits on its lead or stalls: Rust's state says it isn't thinking [D170]. */}
+        {working && thinking(rows) && <LiveLine line={liveLine(worker.state)} />}
         {/* What it waits for: the user, or a limit's reset. */}
         {(worker.kind === "needsYou" || worker.kind === "limit") && <p data-slot="worker-waits" className="text-sm text-quiet-foreground">{worker.word}</p>}
         {footer}

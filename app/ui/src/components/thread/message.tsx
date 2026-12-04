@@ -22,6 +22,7 @@ import { useSettings } from "../../settings/api";
 import { SaveAsNote } from "../../note/save";
 import { datedAfter, datedMessages, datedWords, sentAt } from "../../../../shared/words";
 import { failedWords } from "../../../../shared/session/composer";
+import { STILL_STARTING } from "../../../../shared/session/turn";
 export { datedAfter, datedMessages, sentAt };
 
 
@@ -271,6 +272,12 @@ export function AnswerMarks({ text, time, fork, older = false }: { text: string;
 }
 
 /** The live "Thinking" line while the agent thinks: the thought's newest heading if there is one. */
+/** The running turn's live line by Rust's state: Thinking, a calm "Still starting" in its place, or none [D148, D170]. */
+export function LiveLine({ line, heading }: { line: "thinking" | "starting" | null; heading?: string | null }) {
+  if (line === "starting") return <p className="w-fit max-w-full truncate text-sm leading-5.25 text-quiet-foreground">{STILL_STARTING}</p>;
+  return line && <ThinkingLine heading={heading} />;
+}
+
 export function ThinkingLine({ heading }: { heading?: string | null }) {
   const words = heading || "Thinking";
   return (

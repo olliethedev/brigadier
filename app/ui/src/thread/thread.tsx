@@ -14,7 +14,9 @@ import { store, useAgentLabel, useAgents } from "../onboarding/api";
 import { launching } from "../components/thread/setup";
 import { cx } from "../components/cx";
 import { Skeleton } from "../components/skeleton";
-import { JumpSign, ThinkingLine, datedMessages } from "../components/thread/message";
+import { JumpSign, LiveLine, datedMessages } from "../components/thread/message";
+import { useRowState } from "../daemon";
+import { liveLine } from "../../../shared/session/turn";
 import { ScrollFade } from "../components/scroll-fade";
 
 /**
@@ -198,7 +200,10 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   const last = turnList?.at(-1);
   const tailTurn = tail && (tail.type === "item" || tail.type === "group" || tail.type === "marks" ? tail.item.turnId : tail.type === "work" ? tail.turn.id : undefined);
   const answered = tail?.type === "item" && ((tail.item.kind === "question" && tail.item.answer !== null) || (tail.item.kind === "approval" && (tail.item.decision === "approved" || tail.item.decision === "denied")));
+  // By Rust's state: none while it waits on an answer or its stall, retry or safety hold says so below [D170].
+  const line = liveLine(useRowState(session?.id ?? id));
   const thinking =
+    line !== null &&
     after === null &&
     running &&
     (answered ||
@@ -382,7 +387,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
         <div data-footer>
           <div className={`${COLUMN} pb-8`}>
             {after !== null && <Newer after={after} newer={source.newer} />}
-            {thinking && <div className="pt-3"><ThinkingLine /></div>}
+            {thinking && <div className="pt-3"><LiveLine line={line} /></div>}
             {/* With no rows yet, the footer is the first row, with a first row's gap (rows.tsx). */}
             {hasFooter && after === null && <div data-rows={rows.length > 0 || undefined} data-first={rows.length === 0 || undefined} className={`${rows.length > 0 ? "pt-3" : "pt-8"} empty:hidden`}>{footer}</div>}
             <Spacer space={space} />

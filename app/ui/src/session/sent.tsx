@@ -2,8 +2,9 @@ import { useEffect, useSyncExternalStore } from "react";
 
 import { sends, sendState } from "../../../shared/session/sent";
 import { type Draft, plainText } from "../components/composer/draft";
-import { ThinkingLine, UserBubble, datedAfter } from "../components/thread/message";
-import { threadSource, useDaemon, view } from "../daemon";
+import { LiveLine, UserBubble, datedAfter } from "../components/thread/message";
+import { threadSource, useDaemon, useRowState, view } from "../daemon";
+import { liveLine } from "../../../shared/session/turn";
 import { sendDropped } from "../sidebar/actions";
 import { sendFailed } from "../thread/follow";
 import type { Source } from "../thread/thread";
@@ -41,6 +42,9 @@ export function SentBubbles({ id, source = threadSource, run = daemonRun, hover 
   // Rust's queue may show a send it queued instead before its answer comes: the queue's row, never both [D30].
   const queued = (useDaemon().rows?.find((row) => row.id === id) as ComposerRow | undefined)?.queue?.items;
   const shown = list.filter((each) => !done(each) && !queued?.some((item) => item.id === each.cid));
+  // Its own Thinking only when the thread draws none: a running turn's line is the thread's, by Rust's state [D170].
+  const state = useRowState(id);
+  const line = session?.turns.at(-1)?.status === "running" ? null : liveLine(state);
   if (shown.length === 0) return null;
   // Dated as their rows will be (after the thread's last message, or the bubble before), so a row takes its place without a shift.
   let previous: { sentAt?: number } | undefined = session?.items.findLast((item) => item.kind === "message");
@@ -69,7 +73,7 @@ export function SentBubbles({ id, source = threadSource, run = daemonRun, hover 
           />
         );
       })}
-      {shown.at(-1)!.stuck === undefined && <div className="in-data-footer:-mt-5"><ThinkingLine /></div>}
+      {shown.at(-1)!.stuck === undefined && line && <div className="in-data-footer:-mt-5"><LiveLine line={line} /></div>}
     </div>
   );
 }

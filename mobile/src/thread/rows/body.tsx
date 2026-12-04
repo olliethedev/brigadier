@@ -1,6 +1,9 @@
 // One item's row by its kind, after the desktop's components/thread/body.tsx and thread/rows.tsx; with the group
 // line and a skill's steps, which draw rows in turn.
+import { useSyncExternalStore } from "react";
 import { View } from "react-native";
+import { liveLine } from "../../../../app/shared/session/turn";
+import { lists, thread } from "../../mac/mac";
 import type { Item, Turn } from "../../../../app/shared/thread";
 import { type Group, running, type StepLine } from "../../../../app/shared/lines";
 import { ApprovalRow, QuestionRow } from "./asks";
@@ -87,8 +90,10 @@ function UnknownRow({ keep, raw }: { keep: string; raw: unknown }) {
  * thought, or Thinking while it is the running turn's latest run. Once the run ends, what its steps did [D755, D762].
  */
 export function GroupLine({ item, turn, open, steps, live, members, onToggle }: { item: Group; turn: Turn | undefined; open: boolean; steps: Pick<StepLine, "id" | "item" | "turn" | "step">[]; live?: Item; members: readonly Item[]; onToggle: (id: string) => void }) {
-  const going = turn?.status === "running" || turn?.held === true;
-  const now = live?.kind === "reasoning" ? <ThinkingLine heading={live.heading} /> : live ? <Body item={live} turn={turn} step={false} /> : item.run && going ? <ThinkingLine /> : null;
+  // Thinking only while Rust says the agent works, never under an open question [D170].
+  const thinks = liveLine(useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((row) => row.id === thread.get()?.id)?.state)) === "thinking";
+  const going = (turn?.status === "running" || turn?.held === true) && thinks;
+  const now = live?.kind === "reasoning" ? thinks && <ThinkingLine heading={live.heading} /> : live ? <Body item={live} turn={turn} step={false} /> : item.run && going ? <ThinkingLine /> : null;
   const ended = members.filter((member) => !running(member) && !(member.kind === "reasoning" && member.streaming));
   if (!now && !ended.length) return null;
   const words = groupWords(ended);
