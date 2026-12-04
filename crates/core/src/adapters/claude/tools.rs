@@ -233,11 +233,11 @@ pub fn tool_end(b: &Value, result: &Value, parent: Option<String>) -> Vec<Event>
                 _ => answer,
             }
         }
-        // Its note that the agent's `cd` was undone is the CLI's, not the command's output.
+        // A shell result's note that the agent's `cd` was undone is the CLI's, not the command's.
         None => {
             let out = text(&b["content"]);
             let (head, last) = out.rsplit_once('\n').unwrap_or(("", &out));
-            match last.starts_with("Shell cwd was reset to ") {
+            match result["stdout"].is_string() && last.starts_with("Shell cwd was reset to ") {
                 true => head.into(),
                 false => out,
             }
