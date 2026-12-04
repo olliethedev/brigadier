@@ -101,7 +101,8 @@ export function UserBubble({
   useLayoutEffect(() => {
     const element = box.current;
     if (!element) return;
-    // The cut is 20 lines down, or the end of a code block crossing it, so no block is cut through.
+    // The cut is 20 lines down, or the end of a code block crossing it, so no block is cut through; a text line it
+    // crosses is left out whole, so the fade above Show more never shows half a line [D107].
     const measure = () => {
       delete element.dataset.cut;
       if (more) return setClipped(false);
@@ -112,7 +113,17 @@ export function UserBubble({
         const edge = block.getBoundingClientRect();
         if (edge.top - top < cut && edge.bottom - top > cut) end = Math.max(end, Math.ceil(edge.bottom - top));
       }
-      if (end > cut) element.dataset.cut = String(end);
+      const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      lines: for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+        if (text.parentElement?.closest("[data-look]")) continue;
+        range.selectNodeContents(text);
+        for (const line of range.getClientRects()) {
+          if (line.top - top >= end) break lines;
+          if (line.bottom - top > end + 1) end = Math.floor(line.top - top);
+        }
+      }
+      if (end !== cut) element.dataset.cut = String(end);
       setClipped(element.scrollHeight > end + 1);
     };
     measure();
