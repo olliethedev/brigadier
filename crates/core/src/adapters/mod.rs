@@ -412,3 +412,9 @@ pub fn home_path(rest: &str) -> PathBuf {
 pub fn s<'a>(v: &'a Value, path: &[&str]) -> &'a str {
     path.iter().fold(v, |v, k| &v[*k]).as_str().unwrap_or("")
 }
+
+/// Settings' "Run my Claude Code hooks in agents": the user's own hooks and plugins on naked
+/// agents, on unless turned off [D61].
+pub fn user_hooks() -> bool {
+    crate::writer::git_setting("user_hooks").as_deref() != Some("false")
+}

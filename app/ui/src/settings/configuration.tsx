@@ -14,6 +14,7 @@ export const CONFIGURATION_ROWS = {
   ...Object.fromEntries(LEVELS.map(({ level, label, detail }) => [level, { label, description: detail, section: "Default permission level" }])),
   workers: CONFIGURATION_WORDS.workers,
   memory: CONFIGURATION_WORDS.memory,
+  user_hooks: CONFIGURATION_WORDS.user_hooks,
   ...GIT_ROWS,
 } as const;
 
@@ -26,6 +27,7 @@ export function ConfigurationPage() {
   const { value: settings, error } = useSettings();
   const save = useSave();
   const memory = useSave();
+  const hooks = useSave();
   const pick = (level: Settings["default_level"]) => save.run(() => setSetting("default_level", level));
   return (
     <SettingsPage title="Configuration" description={CONFIGURATION_LINE}>
@@ -52,6 +54,7 @@ export function ConfigurationPage() {
         <SettingsSection title="Agents">
           <SettingsCard>
             <SwitchRow row={CONFIGURATION_ROWS.memory} checked={settings.memory} save={memory} onChange={(on) => setSetting("memory", on)} />
+            <SwitchRow row={CONFIGURATION_ROWS.user_hooks} checked={settings.user_hooks} save={hooks} onChange={(on) => setSetting("user_hooks", on)} />
           </SettingsCard>
         </SettingsSection>
       )}

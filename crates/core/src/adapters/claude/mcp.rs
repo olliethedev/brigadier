@@ -243,9 +243,9 @@ pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String
                 }
             }
             // Its commands and skills are back [D60]: those the library holds off stay off.
-            let skills = skills_held(spec, cwd);
-            if !skills.is_empty() {
-                settings["skillOverrides"] = skills.into();
+            // Beside the computer-use skill held off at every launch [D28].
+            for (name, off) in skills_held(spec, cwd) {
+                settings["skillOverrides"][name] = off;
             }
             argv[at + 1] = settings.to_string();
         }
@@ -267,8 +267,8 @@ pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String
         if !denied.is_empty() {
             settings["deniedMcpServers"] = denied.into();
         }
-        if !skills.is_empty() {
-            settings["skillOverrides"] = skills.into();
+        for (name, off) in skills {
+            settings["skillOverrides"][name] = off;
         }
         argv[at + 1] = settings.to_string();
     }

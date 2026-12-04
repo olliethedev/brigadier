@@ -66,6 +66,22 @@ fn main() {
         }
         return;
     }
+    // The computer-use guards: Claude's Bash hook, and its shell prefix, which sees each command as
+    // it runs, a hook's rewrite included [D28, D929].
+    if hook.is_some_and(|h| h == "drive") {
+        let input: serde_json::Value =
+            serde_json::from_reader(std::io::stdin()).unwrap_or_default();
+        let command = input["tool_input"]["command"].as_str().unwrap_or_default();
+        if brigadier_core::adapters::claude::hooks::drives(command) {
+            eprintln!("{}", brigadier_core::adapters::claude::hooks::DRIVE);
+            process::exit(2);
+        }
+        return;
+    }
+    #[cfg(unix)]
+    if hook.is_some_and(|h| h == "shell") {
+        shell(args.get(2).map_or("", String::as_str));
+    }
     // Claude's step ended: what waits in the strip goes in at its next one [D34, D49].
     if hook.is_some_and(|h| h == "step") {
         let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
@@ -282,4 +298,41 @@ fn no_daemon(data: &Path, blocked: bool) -> Option<Value> {
             json!({"ok": false, "error": "Brigadier isn't running, so `brigadier` can't answer now."}),
         ),
     }
+}
+
+/// Claude's shell prefix [D28]: a command that drives the user's apps is refused (exit 1, so a hook
+/// refused never blocks a tool); any other runs as Claude runs it, a hook under `/bin/sh` and a
+/// Bash call under its own shell: `CLAUDE_CODE_SHELL`, else `$SHELL`, as bash or zsh, else the
+/// first zsh, then bash (code.claude.com/docs/en/env-vars).
+/// shortcut: a hook is told by `CLAUDE_PROJECT_DIR`, which Claude Code 2.1.336 sets for hooks and
+/// not Bash calls (their env is Brigadier's own list); recheck if a Bash call runs under /bin/sh.
+#[cfg(unix)]
+fn shell(command: &str) -> ! {
+    use std::os::unix::process::CommandExt;
+    if brigadier_core::adapters::claude::hooks::drives(command) {
+        eprintln!("{}", brigadier_core::adapters::claude::hooks::DRIVE);
+        process::exit(1);
+    }
+    let named = |v: &str| {
+        let s = env::var(v).ok()?;
+        let name = Path::new(&s).file_name()?.to_str()?;
+        (name == "bash" || name == "zsh").then_some(s)
+    };
+    let hook = env::var_os("CLAUDE_PROJECT_DIR").is_some();
+    let shells = match hook {
+        true => vec!["/bin/sh".to_string()],
+        false => named("CLAUDE_CODE_SHELL")
+            .or_else(|| named("SHELL"))
+            .into_iter()
+            .chain(["zsh".into(), "bash".into()])
+            .collect(),
+    };
+    for sh in shells {
+        let e = process::Command::new(sh).arg("-c").arg(command).exec();
+        if e.kind() != std::io::ErrorKind::NotFound {
+            complain(e);
+            break;
+        }
+    }
+    process::exit(126)
 }

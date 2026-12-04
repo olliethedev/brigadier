@@ -18,7 +18,7 @@ const SWITCH: &[&str] = &["true", "false"];
 const SWITCH_OFF: &[&str] = &["false", "true"];
 
 /// Each setting: its key, its choices and its default, the first.
-const KEYS: [(&str, &[&str]); 20] = [
+const KEYS: [(&str, &[&str]); 21] = [
     // The level a new session starts on where its project is trusted [D187].
     ("default_level", &["auto", "ask", "full"]),
     // When a finished session sends a notice [D200, D2022].
@@ -60,6 +60,8 @@ const KEYS: [(&str, &[&str]); 20] = [
     ),
     // Each CLI's own memory in sessions, read at each launch; workers never [D2049, D89].
     ("memory", SWITCH_OFF),
+    // The user's own Claude Code hooks and their plugins' run in agents, on unless turned off [D61].
+    ("user_hooks", SWITCH),
     // Where a web link and a local dev URL open: Brigadier's browser or the default one [D507].
     ("web_links_in", &["brigadier", "system"]),
     ("local_links_in", &["brigadier", "system"]),

@@ -20,6 +20,8 @@ export type Settings = {
   workers: string;
   /** Each agent's own memory in sessions, off unless turned on; workers never [D2049]. */
   memory: boolean;
+  /** The user's own hooks and their plugins' run in agents; on unless turned off [D61]. */
+  user_hooks: boolean;
   /** Where web links and local dev URLs open: Brigadier's browser or the default one (Settings › Browser) [D507]. */
   web_links_in: "brigadier" | "system";
   local_links_in: "brigadier" | "system";
@@ -82,6 +84,12 @@ export const CONFIGURATION_WORDS = {
   memory: {
     label: "Agents’ own memory",
     description: "Let each agent keep its own notes between sessions. Workers never do. A running session picks it up the next time its agent starts.",
+    section: "Agents",
+  },
+  // The label is the owner's [D61]; the description is proposed.
+  user_hooks: {
+    label: "Run my Claude Code hooks in agents",
+    description: "Your own hooks and your plugins’ hooks run in every agent, after Brigadier’s. A running session picks it up the next time its agent starts.",
     section: "Agents",
   },
 } as const;

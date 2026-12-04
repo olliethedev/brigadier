@@ -5,6 +5,7 @@
 mod cleanup;
 mod commands;
 mod control;
+pub mod hooks;
 pub mod mcp;
 mod models;
 mod tools;

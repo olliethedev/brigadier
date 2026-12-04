@@ -132,6 +132,9 @@ export function Configuration() {
         <Row label={W.memory.label} line={W.memory.description} error={failed.memory}>
           <Toggle label={W.memory.label} on={now.memory} onChange={(on) => set("memory", W.memory.label, String(on), onOff(on))} />
         </Row>
+        <Row label={W.user_hooks.label} line={W.user_hooks.description} error={failed.user_hooks}>
+          <Toggle label={W.user_hooks.label} on={now.user_hooks} onChange={(on) => set("user_hooks", W.user_hooks.label, String(on), onOff(on))} />
+        </Row>
       </Section>
       {sheet}
     </Page>

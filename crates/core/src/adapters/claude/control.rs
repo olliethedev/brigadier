@@ -151,12 +151,11 @@ pub fn standing(spec: &Spec) -> Vec<String> {
     // Brigadier's own tools, always loaded and never asked about: they only show the user things.
     let tools = json!({"mcpServers": {"brigadier": {"command": me, "args": ["mcp-server"], "alwaysLoad": true}}});
     // Its thinking as summaries, so thoughts are lines of the work [D752]; no idle compaction (proposed).
-    // The desktop app's synced computer-use skill says computer use is missing; here it's
-    // `brigadier computer`, so that skill is refused with the way to it [D922].
-    let skill = "grep -q 'computer-use\"' || exit 0; echo 'Not here: in Brigadier the user'\\''s Mac apps are `brigadier computer`; `brigadier help computer` says how.' >&2; exit 2";
-    // osascript to System Events or an app, and cliclick, drive the user's apps in front of them:
-    // refused, with the way that stays behind (proposed) [D929].
-    let drive = "i=$(cat); case \"$i\" in *cliclick*) ;; *osascript*) printf %s \"$i\" | grep -qiE 'system +events|tell +app|application *\\(' || exit 0;; *) exit 0;; esac; echo 'Refused: osascript to System Events or an app, and cliclick, drive the user'\\''s apps in front of them. Use `brigadier computer` (in the background); `brigadier help computer` says how.' >&2; exit 2";
+    // The computer-use guards, one place for them and the shell's check [D922, D929].
+    let (skill, drive) = (
+        super::hooks::SKILL,
+        stop.replace("hook stop claude", "hook drive"),
+    );
     // Its own commands are safe [D2026], so Auto's classifier never judges one: it refused a send.
     let mut allow = vec!["mcp__brigadier__show_draft".to_string()];
     allow.extend(agent_rules().map(|r| format!("Bash({r})")));
@@ -183,6 +182,8 @@ pub fn standing(spec: &Spec) -> Vec<String> {
             hooks.push(guard);
         }
     }
+    // The user's own hooks come after all of Brigadier's [D61].
+    super::hooks::add(spec, &mut settings, &me);
     // A worker's launch leaves the user's settings out, and their global rules file with them:
     // given here, as the plan says a worker has it [D89, D99].
     // An added account's home links it only if it was there when the account was made.

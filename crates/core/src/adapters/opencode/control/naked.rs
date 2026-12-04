@@ -21,7 +21,7 @@ pub(super) fn launch(spec: &Spec, config: &mut Value, env: &mut Vec<(String, Str
         env.push((key.into(), "1".into()));
     }
     let user = home_path(".config/opencode");
-    let on = hooks_on();
+    let on = crate::adapters::user_hooks();
     // `~/.agents/skills` has no switch of its own: its loader goes (research/opencode §6).
     let mut plugins = vec![json!("-opencode.config.compatibility")];
     for name in ["opencode.json", "opencode.jsonc"] {
@@ -61,11 +61,6 @@ pub(super) fn launch(spec: &Spec, config: &mut Value, env: &mut Vec<(String, Str
         }
     }
     config["plugins"] = plugins.into();
-}
-
-/// Settings' "Run my hooks in agents", on unless turned off [D61].
-fn hooks_on() -> bool {
-    crate::writer::git_setting("user_hooks").as_deref() != Some("false")
 }
 
 /// A config's plugin entries, the older `plugin` too, each with its options; a path relative to
