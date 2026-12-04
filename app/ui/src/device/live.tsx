@@ -63,7 +63,7 @@ function useShown() {
   return shown;
 }
 
-/** Devices the panel's "+" opened shut down, to boot once their card shows. */
+/** Devices picked or added shut down in the panel, to boot once their card shows. */
 export const bootOnShow = new Set<string>();
 
 const failed = (cause: unknown) => showToast(String(cause instanceof Error ? cause.message : cause), { tone: "error" });
@@ -141,15 +141,15 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     g.setTransform(1, 0, 0, 1, 0, 0);
   }, []);
 
-  // Another device, or the daemon gone: no picture and not shown as live. A view only hidden keeps both, so it
-  // resumes on its last frame instead of Starting up (D74).
+  // Another device, the daemon gone, or a boot or shut down: no picture and not shown as live. A view only hidden
+  // keeps both, so it resumes on its last frame instead of Starting up (D74).
   useEffect(
     () => () => {
       setState({ kind: "starting" });
       shown.current.picture?.close();
       shown.current = { rot: 0, turn: 0 };
     },
-    [daemon, device?.id],
+    [daemon, device?.id, device?.booted],
   );
 
   useEffect(() => {
@@ -284,6 +284,8 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       list();
     });
   };
+  // A panel's card is keyed by its device: another device's card is a new one, which boots it as it shows.
+  const bootThere = (id: string) => (place === "tab" ? boot(id) : void bootOnShow.add(id));
   // Picked from the panel's "+" while shut down: it boots as it shows, as the picker's Available does.
   useEffect(() => {
     if (device && !device.booted && bootOnShow.delete(device.id)) boot(device.id);
@@ -299,10 +301,10 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     ? { kind: "inUse", session: title(held) }
     : bootAt !== undefined
       ? { kind: "booting", seconds: Math.max(0, Math.floor((now - bootAt) / 1000)) }
-      : state.kind === "helperFailed"
-        ? state
-        : !device.booted
-          ? { kind: "off" }
+      : !device.booted
+        ? { kind: "off" }
+        : state.kind === "helperFailed"
+          ? state
           : state.kind === "live" && state.driver
             ? { kind: "live", driver: title(state.driver) }
             : state.kind === "paused"
@@ -393,7 +395,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
           else replaceTab(device.id, next);
           setState({ kind: "starting" });
           // Available devices boot when picked (D66).
-          if (all.find((each) => each.id === next)?.booted === false) boot(next);
+          if (all.find((each) => each.id === next)?.booted === false) bootThere(next);
           else list();
         },
         add: (platform: Platform) =>
@@ -402,7 +404,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
             list();
             if (place === "tab") setPicked(reply.device);
             else replaceTab(device.id, reply.device);
-            boot(reply.device);
+            bootThere(reply.device);
           }),
         shutDown: () => control({ control: "shutdown" }, () => list()),
         chord: (key: string, mods: Mod[]) => send({ key: { key, mods } }),
