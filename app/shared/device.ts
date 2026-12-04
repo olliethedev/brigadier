@@ -16,7 +16,9 @@ export type DeviceState =
   | { kind: "downloading"; done: number; size: number }
   | { kind: "downloadFailed"; reason: string }
   | { kind: "missing"; what: Missing; runtime?: string }
-  | { kind: "inUse"; session: string };
+  | { kind: "inUse"; session: string }
+  /** Its window of its own shows it (D57); Show here brings it back. */
+  | { kind: "elsewhere"; name: string };
 export type LogLine = { at: string; error?: boolean; text: string };
 
 /**
@@ -46,6 +48,28 @@ export type SimInput =
   /** The decoder missed a key frame or lost its place: the next frame is one. */
   | { keyframe: true };
 
+/**
+ * S.6's controls (simulator.md "Controls", D51, D53): `{op: "sim_control", device, ...Control}`; a platform without one
+ * answers that it hasn't. `clipboard` answers `{text}`; `screenshot` and `record: false` answer the file's `path`.
+ */
+export type Control =
+  | { control: "appearance"; value: "light" | "dark" | "toggle" }
+  | { control: "hardwareKeyboard"; value: boolean }
+  | { control: "softwareKeyboard" }
+  | { control: "showKeyboard"; value: boolean }
+  | { control: "slowAnimations"; value: boolean }
+  | { control: "statusBar"; value: "live" | "941" | "full" }
+  | { control: "addMedia"; path: string }
+  | { control: "clipboard" }
+  | { control: "setClipboard"; text: string }
+  | { control: "screenshot" }
+  | { control: "record"; value: boolean }
+  | { control: "shutdown" }
+  /** Shows the last screenshot or recording saved from this device in the file manager. */
+  | { control: "reveal" };
+/** What `sim_devices` lists: S.4's device, booted or not, the session holding it. */
+export type Listed = Device & { booted: boolean; holder: string | null };
+
 /** An Android install's step: its tool, the download in bytes, unpacking it, the phone. */
 export type SetupStep = "tool" | "download" | "unpack" | "phone";
 /** One download or install: being checked, not there, going (done of size), failed with its words, or there. */
@@ -62,7 +86,7 @@ export const DEVICE_WORDS = {
   device: "Device",
   app: "App",
   noApp: "No app open",
-  rotate: "Rotate",
+  rotate: "Rotate right",
   home: "Home",
   back: "Back",
   logs: "Logs",
@@ -97,6 +121,71 @@ export const DEVICE_WORDS = {
   inUse: (session: string) => `“${session}” is using this device`,
   inUseLine: "A device belongs to one session at a time. Pick another one, or open that session.",
   openSession: "Open session",
+  // S.6 (D51): the card, its menus, the picker, the pill, picture in picture and windows.
+  devices: "Devices",
+  addDevice: "Add a device",
+  booted: "Booted",
+  available: "Available (will boot)",
+  addSimulator: "Add simulator…",
+  addEmulator: "Add emulator…",
+  shutDown: (name: string) => `Shut down ${name}`,
+  edit: "Edit",
+  deviceMenu: "Device",
+  view: "View",
+  undo: "Undo",
+  redo: "Redo",
+  cut: "Cut",
+  copy: "Copy",
+  paste: "Paste",
+  delete: "Delete",
+  selectAll: "Select all",
+  macClipboard: "Use Mac clipboard when pasting",
+  getClipboard: "Get clipboard",
+  sendClipboard: "Send clipboard",
+  appearance: "Appearance",
+  light: "Light",
+  dark: "Dark",
+  toggle: "Toggle",
+  keyboard: "Keyboard",
+  hardwareKeyboard: "Connect hardware keyboard",
+  softwareKeyboard: "Toggle software keyboard",
+  showKeyboard: "Show on-screen keyboard",
+  addMedia: "Add photos, videos or files…",
+  slowAnimations: "Slow animations",
+  statusBar: "Status bar",
+  statusLive: "Live",
+  status941: "9:41",
+  statusFull: "9:41, full signal and battery",
+  openApp: "App",
+  zoomIn: "Zoom in",
+  zoomOut: "Zoom out",
+  zoomFit: "Zoom to fit",
+  physical: "Physical size",
+  fit: "Fit",
+  toPanel: "Show in the Devices panel",
+  screenshot: "Save screenshot",
+  record: "Record video",
+  stopRecording: "Stop recording",
+  saved: (path: string) => `Saved to ${path}`,
+  added: "Added to the device",
+  gotClipboard: "Copied the device's clipboard",
+  sentClipboard: "Sent your clipboard to the device",
+  pip: "Picture in picture",
+  newWindow: "Open in new window",
+  backToPanel: "Back to the panel",
+  backToBrigadier: "Back to Brigadier",
+  close: "Close",
+  expand: "Expand",
+  collapse: "Collapse",
+  shownElsewhere: "Shown in its own window",
+  shownElsewhereLine: (name: string) => `${name} is open in a window of its own.`,
+  showHere: "Show here",
+  shutDownTitle: "Shut down",
+  shutDownLine: (name: string) => `${name} isn't running. Agents can boot it too.`,
+  noDevices: "No devices here yet",
+  noMore: "Every device is open",
+  dragHint: "Drag to reorder; out of the window for a window of its own",
+  noDevicesLine: "Add one with +, or from an agent's brigadier sim boot.",
 };
 
 export const SIMULATOR_WORDS = {

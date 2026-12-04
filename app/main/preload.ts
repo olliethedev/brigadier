@@ -45,6 +45,14 @@ contextBridge.exposeInMainWorld("brigadier", {
   closesTab: (on: boolean) => ipcRenderer.send("closes-tab", on),
   ignoreMenuKeys: (on: boolean) => ipcRenderer.send("ignore-menu-keys", on),
   openLink: (url: string) => ipcRenderer.send("open-link", url),
+  // Device windows (device/views.ts): the layout's list to keep, a window closed or moved, one brought forward.
+  deviceWindows: (list: { device: string; x: number; y: number; w: number; h: number }[]) => ipcRenderer.send("device-windows", list),
+  onDeviceWindow: (listener: (what: "closed" | "bounds", device: string, bounds?: { x: number; y: number; w: number; h: number }) => void) => {
+    const heard = (_event: unknown, what: "closed" | "bounds", device: string, bounds?: { x: number; y: number; w: number; h: number }) => listener(what, device, bounds);
+    ipcRenderer.on("device-window", heard);
+    return () => void ipcRenderer.off("device-window", heard);
+  },
+  focusDeviceWindow: (device: string) => ipcRenderer.send("device-window-focus", device),
   saveAttachment: (at: string, name: string): Promise<boolean> => ipcRenderer.invoke("save-attachment", at, name),
   pathForFile: (file: File) => webUtils.getPathForFile(file),
   notify: (notice: { title: string; body: string; silent: boolean; sound?: string; session?: string }) => ipcRenderer.invoke("notify", notice),

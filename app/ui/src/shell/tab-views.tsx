@@ -30,7 +30,8 @@ import { MockupTab } from "../mockup/live";
 import { showReview, useInMockup } from "../mockup/store";
 import { NoteTab } from "./note-tab";
 import { UNTITLED_NOTE } from "../../../shared/notes";
-import { RightPanelSlot } from "./right-panel";
+import { RightPanelSlot, useDevicesExpanded } from "./right-panel";
+import { Pips } from "../device/places";
 import { SummarySlot } from "./summary-card";
 import { CHAT, HOME, isRef, openTab, replaceTab, revealOf, type Tab, TAB_KINDS, useTabs } from "./tab-store";
 
@@ -178,9 +179,11 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
   // Home's tabs read the picked project's repository until the first message makes its session [D279].
   const home = useHomeProject();
   const host = owner === HOME ? (home?.id ?? null) : null;
+  const expanded = useDevicesExpanded(owner);
   return (
     <main className="flex min-h-0 flex-1 overflow-clip bg-background">
-      <div className="relative flex min-h-0 min-w-0 flex-1">
+      <div className={cx("relative flex min-h-0 min-w-0 flex-1", expanded && "hidden")}>
+        <Pips />
         <div inert={active !== CHAT} className="flex min-h-0 min-w-0 flex-1 flex-col">
           <SummarySlot owner={owner}>{children}</SummarySlot>
         </div>

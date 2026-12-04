@@ -1,89 +1,274 @@
-import type { ReactNode } from "react";
+import type { HTMLAttributes, KeyboardEvent, ReactNode } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "../components/menu";
 import { ProgressLine } from "../components/progress-line";
-import { Select } from "../components/select";
-import { ArrowLeft, ArrowRotateCw, ArrowUpRight, Download, House, Phone, Spinner } from "../icons";
+import { ArrowLeft, ArrowRotateCw, ArrowUpRight, Check, ChevronDown, Download, ExternalLink, House, Minus, Phone, Plus, Spinner, X } from "../icons";
+import { Camera } from "../icons/browser";
+import { DragDots, MinimizeRight } from "../icons/note";
 import { Banner } from "../browser/toolbar-parts";
-import { DEVICE_WORDS as W, type Device, type DeviceState, type LogLine, percent } from "../../../shared/device";
+import { DeviceFrame, PLAIN, type Shape } from "./frame";
+import { pressOf, strokeOf } from "../shortcuts";
+import { DEVICE_WORDS as W, type Control, type Device, type DeviceState, type LogLine, type Platform, percent } from "../../../shared/device";
 
-/** What the tab's controls do; the gallery passes none. `action` is the one button a state without a screen shows. */
+/** Where a device view sits (simulator.md "Several device views at once"): a main-area tab (D56), the Devices panel (D64), a picture in picture or a window of its own (D57). */
+export type Place = "tab" | "panel" | "pip" | "window";
+/** "fit" fills the card; a number is the size against physical (1: one CSS pixel per device point). */
+export type Zoom = "fit" | number;
+export type Mod = "shift" | "ctrl" | "alt" | "meta";
+/** The menus' toggles as this view last set them. */
+export type Flags = { hardwareKeyboard: boolean; showKeyboard: boolean; slow: boolean; statusBar: "live" | "941" | "full"; macClipboard: boolean; recording: boolean };
+export const FLAGS: Flags = { hardwareKeyboard: true, showKeyboard: false, slow: false, statusBar: "live", macClipboard: true, recording: false };
+
+/** What the card's controls do; the gallery passes none. `action` is the one button a state without a screen shows. */
 export type DeviceActions = {
   device?: (id: string) => void;
+  add?: (platform: Platform) => void;
+  shutDown?: () => void;
   app?: (id: string) => void;
   button?: (name: "home" | "back" | "rotate") => void;
+  /** An Edit chord, as the device's own keyboard would send it. */
+  chord?: (key: string, mods: Mod[]) => void;
+  paste?: () => void;
+  control?: (control: Control) => void;
+  flags?: (next: Partial<Flags>) => void;
+  addMedia?: () => void;
+  getClipboard?: () => void;
+  sendClipboard?: () => void;
+  zoom?: (to: Zoom | "in" | "out") => void;
+  /** Panel ↔ PiP ↔ window ↔ back; from a main-area tab, into the panel. */
+  move?: (to: "panel" | "pip" | "window") => void;
+  expand?: () => void;
+  close?: () => void;
   continue?: () => void;
   stop?: () => void;
   action?: () => void;
 };
 
+const MAC = window.brigadier ? window.brigadier.platform === "darwin" : /Mac/.test(navigator.platform);
+/** The card's keys (simulator.md "Controls", D51), while it has focus; ⌘ is Ctrl off macOS. */
+const KEYS = {
+  home: "CmdOrCtrl+Shift+H",
+  rotate: "CmdOrCtrl+Right",
+  screenshot: "CmdOrCtrl+S",
+  record: "CmdOrCtrl+R",
+  zoomIn: "CmdOrCtrl+=",
+  zoomOut: "CmdOrCtrl+-",
+  fit: "CmdOrCtrl+0",
+  physical: "CmdOrCtrl+1",
+  softwareKeyboard: "CmdOrCtrl+K",
+  pip: "CmdOrCtrl+Alt+P",
+  window: "CmdOrCtrl+Alt+N",
+  back: "CmdOrCtrl+Alt+B",
+  undo: "CmdOrCtrl+Z",
+  redo: "CmdOrCtrl+Shift+Z",
+  cut: "CmdOrCtrl+X",
+  copy: "CmdOrCtrl+C",
+  paste: "CmdOrCtrl+V",
+  selectAll: "CmdOrCtrl+A",
+} as const;
+type KeyName = keyof typeof KEYS;
+const SHOWN = Object.fromEntries(Object.entries(KEYS).map(([name, accelerator]) => [name, pressOf(accelerator)])) as Record<KeyName, string>;
+const keyOf = (event: globalThis.KeyboardEvent): KeyName | undefined => {
+  const press = strokeOf(event);
+  return (Object.keys(KEYS) as KeyName[]).find((each) => SHOWN[each] === press || (each === "zoomIn" && press === pressOf("CmdOrCtrl+Shift+=")));
+};
+/** Whether a press is the card's, so the screen doesn't type it too. */
+export const cardKey = (event: globalThis.KeyboardEvent) => keyOf(event) !== undefined;
+
+/** A card's main-area chord as the device takes it: ⌘ on iOS, Ctrl on Android. */
+const EDIT: Record<"undo" | "redo" | "cut" | "copy" | "selectAll", [string, Mod[]]> = { undo: ["z", []], redo: ["z", ["shift"]], cut: ["x", []], copy: ["c", []], selectAll: ["a", []] };
+
 /**
- * A Device tab: one iOS Simulator or Android emulator, its screen in a device frame, with rotate, home and back
- * (Android), the device and app pickers, and its logs beside the screen (simulator.md "The tab"). live.tsx puts the
- * helper's frames on a canvas where `screen` is.
+ * A device card: one iOS Simulator or Android emulator, its screen in a device frame (simulator.md "The tab", D65).
+ * Its header holds the picker and where it can go; then who holds it, the Edit, Device and View menus with zoom, the
+ * phone, and a floating pill: Back (Android), Home, Rotate, Screenshot, Record. A PiP shows the phone alone, its header
+ * on hover; a window has its own header (D67). live.tsx puts the helper's frames on a canvas where `screen` is.
  */
 export function DeviceTab({
   devices,
   device,
+  place = "tab",
+  holder,
   apps,
   app,
   state,
   screen,
+  shape = PLAIN,
   landscape,
   logs,
+  zoom = "fit",
+  physical,
+  flags = FLAGS,
+  grip,
   on = {},
 }: {
-  devices: Device[];
-  device: Device;
+  devices: (Device & { booted?: boolean })[];
+  device: Device & { booted?: boolean };
+  place?: Place;
+  /** The session holding it, shown under the header (D52). */
+  holder?: string | null;
   apps: { id: string; name: string }[];
   app?: string;
   state: DeviceState;
   /** What the device shows while it runs. */
   screen?: ReactNode;
+  /** The device's screen as read from its data, which its frame is drawn around (D70). */
+  shape?: Shape;
   landscape?: boolean;
   logs: LogLine[];
+  zoom?: Zoom;
+  /** The phone's width at physical size, in CSS pixels, once a frame came. */
+  physical?: number;
+  flags?: Flags;
+  /** The header's drag handle: the panel's tab drags, a PiP moves. */
+  grip?: HTMLAttributes<HTMLElement>;
   on?: DeviceActions;
 }) {
   const live = state.kind === "live" || state.kind === "paused";
   const notice = live ? null : <Notice state={state} action={on.action} />;
+  const ios = device.platform === "ios";
+  const width = zoom !== "fit" && physical ? Math.round(physical * zoom) : undefined;
+
+  // The card's keys while it has focus; the rest go on to the app, or to the device from its screen.
+  function keys(event: KeyboardEvent<HTMLDivElement>) {
+    const name = keyOf(event.nativeEvent);
+    if (!name) return;
+    const screenKey = ["undo", "redo", "cut", "copy", "paste", "selectAll"].includes(name);
+    // Edit chords are the device's only from its screen; elsewhere in the card they're the app's.
+    if (screenKey && !(event.target instanceof HTMLCanvasElement)) return;
+    const done = run(name);
+    if (done === false) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  function run(name: KeyName): false | void {
+    const can = live || ["pip", "window", "back"].includes(name);
+    if (!can) return false;
+    if (name === "home") return on.button?.("home");
+    if (name === "rotate") return on.button?.("rotate");
+    if (name === "screenshot") return on.control?.({ control: "screenshot" });
+    if (name === "record") return on.control?.({ control: "record", value: !flags.recording });
+    if (name === "zoomIn") return on.zoom?.("in");
+    if (name === "zoomOut") return on.zoom?.("out");
+    if (name === "fit") return on.zoom?.("fit");
+    if (name === "physical") return on.zoom?.(1);
+    if (name === "softwareKeyboard") return ios ? on.control?.({ control: "softwareKeyboard" }) : false;
+    if (name === "pip") return place === "pip" ? on.move?.("panel") : place === "panel" ? on.move?.("pip") : false;
+    if (name === "window") return place === "window" ? false : on.move?.("window");
+    if (name === "back") return place === "window" ? on.move?.("panel") : false;
+    if (name === "paste") return on.paste?.();
+    const [key, mods] = EDIT[name];
+    on.chord?.(key, [...mods, ios ? "meta" : "ctrl"]);
+  }
+
+  if (place === "pip") {
+    return (
+      <div data-pane="device" data-place="pip" tabIndex={-1} onKeyDown={keys} className="group/pip relative flex min-h-0 flex-1 flex-col outline-none">
+        <div
+          {...grip}
+          data-grip
+          className="absolute inset-x-0 top-0 z-10 flex h-8 cursor-grab items-center gap-0.5 border-b border-divider bg-menu px-1.5 opacity-0 transition-opacity group-hover/pip:opacity-100 group-focus-within/pip:opacity-100"
+        >
+          <span className="min-w-0 flex-1 truncate text-xs font-medium">{device.name}</span>
+          <Icon tip={W.backToPanel} keys={SHOWN.pip} onClick={() => on.move?.("panel")}>
+            <MinimizeRight className="-scale-x-100" />
+          </Icon>
+          <Icon tip={W.newWindow} keys={SHOWN.window} onClick={() => on.move?.("window")}>
+            <ExternalLink />
+          </Icon>
+          <Icon tip={W.close} onClick={on.close}>
+            <X />
+          </Icon>
+        </div>
+        <DeviceFrame shape={shape} ios={ios} landscape={landscape} live={live} className="w-full">
+          {notice ? <div className="m-auto w-full px-3">{notice}</div> : screen}
+        </DeviceFrame>
+      </div>
+    );
+  }
+
+  const grey = !live && "pointer-events-none opacity-disabled";
   return (
-    <div data-pane="device" className="@container flex min-h-0 flex-1 flex-col">
-      <div data-slot="device-toolbar" className="flex h-panel-header shrink-0 items-center gap-1.5 border-b border-border px-2">
-        <Select
-          label={W.device}
-          icon={<Phone />}
-          value={device.id}
-          options={devices.map((each) => ({ value: each.id, label: each.name, hint: each.os }))}
-          onChange={(id) => on.device?.(id)}
-          align="start"
-          className="shrink!"
-        />
-        <Select
-          label={W.app}
-          value={app ?? ""}
-          placeholder={W.noApp}
-          options={apps.map((each) => ({ value: each.id, label: each.name }))}
-          onChange={(id) => on.app?.(id)}
-          disabled={!live || apps.length === 0}
-          align="start"
-          className="shrink!"
-        />
+    <div data-pane="device" data-place={place} onKeyDown={keys} className="@container flex min-h-0 flex-1 flex-col">
+      {place === "window" ? (
+        // Its own header holds the traffic lights, as the main window's does (D67); it drags the window.
+        <div className={cx("app-drag flex h-10 shrink-0 items-center gap-1.5 border-b border-divider bg-chrome pe-1.5", MAC ? "ps-20" : "ps-3")}>
+          <span className="min-w-0 truncate text-label font-medium">{device.name}</span>
+          <span className="shrink-0 text-xs text-muted-foreground">{device.os}</span>
+          <div className="flex-1" />
+          <Icon tip={W.backToBrigadier} keys={SHOWN.back} className="app-no-drag" onClick={() => on.move?.("panel")}>
+            <MinimizeRight className="-scale-x-100" />
+          </Icon>
+          {/* Windows and Linux draw their own buttons over the header's end. */}
+          {!MAC && <div className="w-34 shrink-0" />}
+        </div>
+      ) : (
+        <div data-slot="device-toolbar" className="flex h-9 shrink-0 items-center gap-1 border-b border-divider px-1.5">
+          {place === "panel" && (
+            <span {...grip} data-grip className="cursor-grab px-0.5 text-muted-foreground svg:size-icon-sm">
+              <DragDots />
+            </span>
+          )}
+          <Picker devices={devices} device={device} place={place} on={on} />
+          <div className="flex-1" />
+          {place === "tab" ? (
+            <Icon tip={W.toPanel} onClick={() => on.move?.("panel")}>
+              <MinimizeRight />
+            </Icon>
+          ) : (
+            <>
+              <Icon tip={W.pip} keys={SHOWN.pip} onClick={() => on.move?.("pip")}>
+                <MinimizeRight />
+              </Icon>
+              <Icon tip={W.close} onClick={on.close}>
+                <X />
+              </Icon>
+            </>
+          )}
+        </div>
+      )}
+      {holder && (
+        <div data-slot="device-holder" className="flex items-center gap-1.5 px-3 pt-1.5 text-xs text-muted-foreground">
+          <span className="size-1.5 shrink-0 rounded-full bg-success" />
+          <span className="truncate">{holder}</span>
+        </div>
+      )}
+      <div className={cx("flex h-8 shrink-0 items-center gap-0.5 px-1.5 text-label", grey)}>
+        <EditMenu ios={ios} flags={flags} on={on} run={run} />
+        <DeviceMenu ios={ios} flags={flags} apps={apps} app={app} on={on} run={run} />
+        <ViewMenu place={place} on={on} run={run} />
         <div className="flex-1" />
-        {device.platform === "android" && (
-          <TooltipIconButton tooltip={W.back} size="icon-md" className="rounded-capsule" disabled={!live} onClick={() => on.button?.("back")}>
-            <ArrowLeft />
-          </TooltipIconButton>
-        )}
-        <TooltipIconButton tooltip={W.home} size="icon-md" className="rounded-capsule" disabled={!live} onClick={() => on.button?.("home")}>
-          <House />
-        </TooltipIconButton>
-        <TooltipIconButton tooltip={W.rotate} size="icon-md" className="rounded-capsule" disabled={!live} onClick={() => on.button?.("rotate")}>
-          <ArrowRotateCw />
-        </TooltipIconButton>
+        <Icon tip={W.zoomOut} keys={SHOWN.zoomOut} onClick={() => on.zoom?.("out")}>
+          <Minus />
+        </Icon>
+        <button type="button" onClick={() => on.zoom?.("fit")} className={cx("rounded-control px-1.5 py-1 text-xs", zoom === "fit" ? "bg-fill" : "text-muted-foreground hover:bg-fill")}>
+          {W.fit}
+        </button>
+        <button type="button" onClick={() => on.zoom?.(1)} className={cx("rounded-control px-1.5 py-1 text-xs", zoom === 1 ? "bg-fill" : "text-muted-foreground hover:bg-fill")}>
+          1×
+        </button>
+        <Icon tip={W.zoomIn} keys={SHOWN.zoomIn} onClick={() => on.zoom?.("in")}>
+          <Plus />
+        </Icon>
       </div>
       {state.kind === "paused" && (
         <Banner slot="device-paused" text={W.paused(state.driver)}>
@@ -93,7 +278,7 @@ export function DeviceTab({
         </Banner>
       )}
       <div className="flex min-h-0 flex-1">
-        <div data-slot="device-screen" className={cx("relative flex min-w-0 flex-1 items-center justify-center p-6", state.kind === "live" && state.driver && "pt-14")}>
+        <div data-slot="device-screen" className={cx("relative flex min-w-0 flex-1 flex-col items-center gap-3 p-4", width ? "overflow-auto" : "justify-center", state.kind === "live" && state.driver && "pt-14")}>
           {state.kind === "live" && state.driver && (
             // The browser's agent pill, hanging from the pane's top; the owner's first touch is the take-over.
             <div className="brigadier-agent-pill">
@@ -107,34 +292,225 @@ export function DeviceTab({
               </div>
             </div>
           )}
-          {/* With no screen yet, what's happening shows inside the frame, so the tab keeps its shape (run D5). */}
-          <div
-            className={cx(
-              "relative flex max-h-full max-w-full overflow-hidden rounded-alert border-4 border-muted bg-surface-under",
-              landscape ? "aspect-19/9 w-full" : "aspect-9/19 h-full",
-            )}
+          {/* With no screen yet, what's happening shows inside the frame, so the card keeps its shape (run D5). */}
+          <DeviceFrame
+            shape={shape}
+            ios={ios}
+            landscape={landscape}
+            live={live}
+            width={width}
+            className={width ? "m-auto" : landscape ? "max-h-full w-full min-h-0" : "max-w-full min-h-0 flex-1"}
           >
             {notice ? <div className="m-auto w-full px-5">{notice}</div> : screen}
+          </DeviceFrame>
+          <div className={cx("flex shrink-0 items-center gap-0.5 rounded-capsule border border-border bg-menu p-0.5 shadow-overlay", grey)}>
+            {!ios && (
+              <Icon tip={W.back} round onClick={() => on.button?.("back")}>
+                <ArrowLeft />
+              </Icon>
+            )}
+            <Icon tip={W.home} keys={SHOWN.home} round onClick={() => run("home")}>
+              <House />
+            </Icon>
+            <Icon tip={W.rotate} keys={SHOWN.rotate} round onClick={() => run("rotate")}>
+              <ArrowRotateCw />
+            </Icon>
+            <Icon tip={W.screenshot} keys={SHOWN.screenshot} round onClick={() => run("screenshot")}>
+              <Camera />
+            </Icon>
+            <Icon tip={flags.recording ? W.stopRecording : W.record} keys={SHOWN.record} round onClick={() => run("record")}>
+              <svg viewBox="0 0 16 16" aria-hidden>
+                {flags.recording ? <rect x="4" y="4" width="8" height="8" rx="1.5" className="fill-destructive" /> : <circle cx="8" cy="8" r="5" className="fill-destructive" />}
+              </svg>
+            </Icon>
           </div>
         </div>
-        {/* In the narrow right panel the screen takes the width; the logs show in the full tab. */}
-        <aside aria-label={W.logs} className="hidden w-80 shrink-0 flex-col border-l border-divider @3xl:flex">
-          <div className="flex h-control-lg shrink-0 items-center px-3 text-label font-medium">{W.logs}</div>
-          {logs.length === 0 ? (
-            <EmptyState title={W.noLogs} className="px-3" />
-          ) : (
-            <ol className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 font-mono text-code">
-              {logs.map((line, at) => (
-                <li key={at} className={cx("wrap-break-word", line.error && "text-destructive")}>
-                  <span className="text-muted-foreground">{line.at} </span>
-                  {line.text}
-                </li>
-              ))}
-            </ol>
-          )}
-        </aside>
+        {/* The logs show beside the screen in the wide main-area tab only. */}
+        {place === "tab" && (
+          <aside aria-label={W.logs} className="hidden w-80 shrink-0 flex-col border-l border-divider @3xl:flex">
+            <div className="flex h-control-lg shrink-0 items-center px-3 text-label font-medium">{W.logs}</div>
+            {logs.length === 0 ? (
+              <EmptyState title={W.noLogs} className="px-3" />
+            ) : (
+              <ol className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 font-mono text-code">
+                {logs.map((line, at) => (
+                  <li key={at} className={cx("wrap-break-word", line.error && "text-destructive")}>
+                    <span className="text-muted-foreground">{line.at} </span>
+                    {line.text}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </aside>
+        )}
       </div>
     </div>
+  );
+}
+
+function Icon({ tip, keys, round, className, onClick, children }: { tip: string; keys?: string; round?: boolean; className?: string; onClick?: () => void; children: ReactNode }) {
+  return (
+    <TooltipIconButton tooltip={tip} shortcut={keys} size="icon-md" className={cx(round && "rounded-capsule", className)} onClick={onClick}>
+      {children}
+    </TooltipIconButton>
+  );
+}
+
+const MENU_TRIGGER = "rounded-control px-2 py-1 outline-none hover:bg-fill data-popup-open:bg-fill";
+const item = (title: string, onClick?: () => void, keys?: string) => (
+  <DropdownMenuItem onClick={onClick}>
+    {title}
+    {keys && <DropdownMenuShortcut>{keys}</DropdownMenuShortcut>}
+  </DropdownMenuItem>
+);
+
+/** The device picker (D66): Booted, then Available (will boot), Add, Open in new window, Shut down. */
+function Picker({ devices, device, place, on }: { devices: (Device & { booted?: boolean })[]; device: Device & { booted?: boolean }; place: Place; on: DeviceActions }) {
+  const booted = devices.filter((each) => each.booted);
+  const rest = devices.filter((each) => !each.booted);
+  const row = (each: Device & { booted?: boolean }) => (
+    <DropdownMenuItem key={each.id} onClick={() => on.device?.(each.id)}>
+      <span className="flex w-4 shrink-0 justify-center">{each.id === device.id ? <Check className="size-icon-sm" /> : each.booted ? <span className="size-1.5 rounded-full bg-success" /> : null}</span>
+      <span className="min-w-0 flex-1 truncate">{each.name}</span>
+      <DropdownMenuShortcut>{each.os}</DropdownMenuShortcut>
+    </DropdownMenuItem>
+  );
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger className="flex min-w-0 items-center gap-1 rounded-control px-1.5 py-1 text-label outline-none hover:bg-fill data-popup-open:bg-fill">
+        <span className="truncate font-medium">{device.name}</span>
+        <span className="shrink-0 text-muted-foreground">{device.os}</span>
+        <ChevronDown className="size-icon-sm shrink-0 text-muted-foreground" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-64">
+        {booted.length > 0 && <DropdownMenuLabel>{W.booted}</DropdownMenuLabel>}
+        {booted.map(row)}
+        {rest.length > 0 && <DropdownMenuLabel>{W.available}</DropdownMenuLabel>}
+        {rest.map(row)}
+        <DropdownMenuSeparator />
+        {MAC && item(W.addSimulator, () => on.add?.("ios"))}
+        {item(W.addEmulator, () => on.add?.("android"))}
+        <DropdownMenuSeparator />
+        {place !== "window" && item(W.newWindow, () => on.move?.("window"), SHOWN.window)}
+        {device.booted && <DropdownMenuItem variant="destructive" onClick={on.shutDown}>{W.shutDown(device.name)}</DropdownMenuItem>}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+type MenuProps = { ios: boolean; flags: Flags; on: DeviceActions; run: (name: KeyName) => void };
+
+function EditMenu({ flags, on, run }: MenuProps) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger className={MENU_TRIGGER}>{W.edit}</DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-60">
+        {item(W.undo, () => run("undo"), SHOWN.undo)}
+        {item(W.redo, () => run("redo"), SHOWN.redo)}
+        <DropdownMenuSeparator />
+        {item(W.cut, () => run("cut"), SHOWN.cut)}
+        {item(W.copy, () => run("copy"), SHOWN.copy)}
+        {item(W.paste, () => run("paste"), SHOWN.paste)}
+        {item(W.delete, () => on.chord?.("Backspace", []))}
+        {item(W.selectAll, () => run("selectAll"), SHOWN.selectAll)}
+        <DropdownMenuSeparator />
+        <DropdownMenuCheckboxItem checked={flags.macClipboard} onCheckedChange={(macClipboard) => on.flags?.({ macClipboard })}>
+          {W.macClipboard}
+        </DropdownMenuCheckboxItem>
+        {item(W.getClipboard, on.getClipboard)}
+        {item(W.sendClipboard, on.sendClipboard)}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function DeviceMenu({ ios, flags, apps, app, on, run }: MenuProps & { apps: { id: string; name: string }[]; app?: string }) {
+  const control = (each: Control) => on.control?.(each);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger className={MENU_TRIGGER}>{W.deviceMenu}</DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-60">
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>{W.appearance}</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            {item(W.light, () => control({ control: "appearance", value: "light" }))}
+            {item(W.dark, () => control({ control: "appearance", value: "dark" }))}
+            {item(W.toggle, () => control({ control: "appearance", value: "toggle" }))}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>{W.keyboard}</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="min-w-64">
+            {ios ? (
+              <>
+                <DropdownMenuCheckboxItem
+                  checked={flags.hardwareKeyboard}
+                  onCheckedChange={(value) => (on.flags?.({ hardwareKeyboard: value }), control({ control: "hardwareKeyboard", value }))}
+                >
+                  {W.hardwareKeyboard}
+                </DropdownMenuCheckboxItem>
+                {item(W.softwareKeyboard, () => run("softwareKeyboard"), SHOWN.softwareKeyboard)}
+              </>
+            ) : (
+              <DropdownMenuCheckboxItem checked={flags.showKeyboard} onCheckedChange={(value) => (on.flags?.({ showKeyboard: value }), control({ control: "showKeyboard", value }))}>
+                {W.showKeyboard}
+              </DropdownMenuCheckboxItem>
+            )}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        {item(W.addMedia, on.addMedia)}
+        <DropdownMenuCheckboxItem checked={flags.slow} onCheckedChange={(value) => (on.flags?.({ slow: value }), control({ control: "slowAnimations", value }))}>
+          {W.slowAnimations}
+        </DropdownMenuCheckboxItem>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>{W.statusBar}</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="min-w-64">
+            <DropdownMenuRadioGroup
+              value={flags.statusBar}
+              onValueChange={(value: Flags["statusBar"]) => (on.flags?.({ statusBar: value }), control({ control: "statusBar", value }))}
+            >
+              <DropdownMenuRadioItem value="live">{W.statusLive}</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="941">{W.status941}</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="full">{W.statusFull}</DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        {apps.length > 0 && (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>{W.openApp}</DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              <DropdownMenuRadioGroup value={app ?? ""} onValueChange={(id: string) => on.app?.(id)}>
+                {apps.map((each) => (
+                  <DropdownMenuRadioItem key={each.id} value={each.id}>
+                    {each.name}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function ViewMenu({ place, on, run }: Omit<MenuProps, "ios" | "flags"> & { place: Place }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger className={MENU_TRIGGER}>{W.view}</DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-60">
+        {item(W.zoomIn, () => run("zoomIn"), SHOWN.zoomIn)}
+        {item(W.zoomOut, () => run("zoomOut"), SHOWN.zoomOut)}
+        {item(W.zoomFit, () => run("fit"), SHOWN.fit)}
+        {item(W.physical, () => run("physical"), SHOWN.physical)}
+        <DropdownMenuSeparator />
+        {place === "tab" && item(W.toPanel, () => on.move?.("panel"))}
+        {place === "panel" && item(W.pip, () => run("pip"), SHOWN.pip)}
+        {place === "panel" && item(W.expand, on.expand)}
+        {place !== "window" && item(W.newWindow, () => run("window"), SHOWN.window)}
+        {place === "window" && item(W.backToBrigadier, () => run("back"), SHOWN.back)}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -159,12 +535,14 @@ function Notice({ state, action }: { state: DeviceState; action?: () => void }) 
   }
   const [icon, title, detail, label] =
     state.kind === "off"
-      ? [Phone, W.off, W.offLine, W.boot]
-      : state.kind === "notDownloaded"
-      ? [Download, W.notDownloaded, W.notDownloadedLine(state.size), <><Download aria-hidden />{W.download}</>]
-      : state.kind === "missing"
-        ? [Phone, W.missing[state.what].title, W.missing[state.what].line, <>{W.missing[state.what].install}{state.what === "xcode" && <ArrowUpRight aria-hidden />}</>]
-        : [Phone, W.inUse(state.session), W.inUseLine, W.openSession];
+      ? [Phone, W.shutDownTitle, W.offLine, W.boot]
+      : state.kind === "elsewhere"
+        ? [ExternalLink, W.shownElsewhere, W.shownElsewhereLine(state.name), W.showHere]
+        : state.kind === "notDownloaded"
+          ? [Download, W.notDownloaded, W.notDownloadedLine(state.size), <><Download aria-hidden />{W.download}</>]
+          : state.kind === "missing"
+            ? [Phone, W.missing[state.what].title, W.missing[state.what].line, <>{W.missing[state.what].install}{state.what === "xcode" && <ArrowUpRight aria-hidden />}</>]
+            : [Phone, W.inUse(state.session), W.inUseLine, W.openSession];
   return (
     // EmptyState's own padding spaces the button.
     <div className="flex flex-col items-center">

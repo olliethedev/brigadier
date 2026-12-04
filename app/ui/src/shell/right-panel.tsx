@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import { cx } from "../components/cx";
 import { TooltipIconButton, type TooltipIconButtonProps } from "../components/icon-button";
 import { ResizeHandle } from "../components/resize-handle";
-import { DeviceView } from "../device/live";
+import { DevicesPanel } from "../device/places";
+import { useViews } from "../device/views";
 import { Phone, Sidebar } from "../icons";
 import { useDaemon } from "../daemon";
 import { FilesView, useFilesAhead } from "../files/views";
@@ -32,6 +33,14 @@ export function useHasPanel(owner: string): boolean {
   return (row ?? starting)?.project !== null;
 }
 
+/** The Devices panel expanded over the whole area right of the sidebar, the chat hidden (D51). */
+export function useDevicesExpanded(owner: string): boolean {
+  const memory = usePanelMemory();
+  const has = useHasPanel(owner);
+  const { views } = useViews();
+  return has && memory.open && memory.view === "device" && views.expanded;
+}
+
 /** The toggle as drawn: 32 round at the row's end, pressed while open [D40]. */
 export function PanelToggleButton({ open, ...props }: { open: boolean } & Omit<TooltipIconButtonProps, "tooltip">) {
   return (
@@ -52,7 +61,7 @@ export function RightPanelToggle({ owner, className }: { owner: string; classNam
   if (!has) return null;
   return (
     <span className={cx("app-no-drag flex gap-1", className)}>
-      <TooltipIconButton look="round" tooltip="Device" pressed={memory.open && memory.view === "device"} aria-controls="right-panel-content" onClick={() => toggle(memory, "device")}>
+      <TooltipIconButton look="round" tooltip="Devices" pressed={memory.open && memory.view === "device"} aria-controls="right-panel-content" onClick={() => toggle(memory, "device")}>
         <Phone />
       </TooltipIconButton>
       <PanelToggleButton open={memory.open && memory.view === "files"} onClick={() => toggle(memory, "files")} />
@@ -81,6 +90,7 @@ export function RightPanelSlot({ owner }: { owner: string }) {
   usePanelFromRust();
   useGitWatch(has ? owner : null);
   useFilesAhead(owner, !has || open);
+  const expanded = useDevicesExpanded(owner);
   const [resizing, setResizing] = useState(false);
   // Its contents stay through the closing slide, then go, so a closed panel reads nothing.
   const [shown, setShown] = useState(open);
@@ -101,28 +111,28 @@ export function RightPanelSlot({ owner }: { owner: string }) {
   }, [has, memory]);
 
   if (!has) return null;
-  const name = memory.view === "device" ? "Device" : "Files";
+  const name = memory.view === "device" ? "Devices" : "Files";
   return (
     <aside
       aria-label={name}
       data-slot="right-panel"
       data-state={open ? "expanded" : "collapsed"}
       data-width={memory.width ?? undefined}
-      className={cx("right-panel-width-source start-hairline relative flex h-full min-h-0 shrink-0 before:transition-opacity before:duration-300 before:ease-sidebar motion-reduce:before:transition-none", !open && "before:opacity-0")}
+      className={cx("right-panel-width-source start-hairline relative flex h-full min-h-0", expanded ? "flex-1" : "shrink-0", " before:transition-opacity before:duration-300 before:ease-sidebar motion-reduce:before:transition-none", !open && "before:opacity-0")}
     >
       <div
         inert={!open}
         data-resizing={resizing || undefined}
         onTransitionEnd={(event) => event.target === event.currentTarget && !open && setShown(false)}
-        className={cx("sidebar-motion h-full overflow-clip", open ? "right-panel-width" : "w-0")}
+        className={cx("sidebar-motion h-full overflow-clip", expanded ? "w-full" : open ? "right-panel-width" : "w-0")}
       >
-        <div className="right-panel-width flex h-full min-h-0 flex-col">
+        <div className={cx(expanded ? "w-full" : "right-panel-width", "flex h-full min-h-0 flex-col")}>
           <div id="right-panel-content" className="flex min-h-0 flex-1 flex-col">
-            {shown && (memory.view === "device" ? <DeviceView key={owner} owner={owner} /> : <Files key={owner} owner={owner} />)}
+            {shown && (memory.view === "device" ? <DevicesPanel active={open} /> : <Files key={owner} owner={owner} />)}
           </div>
         </div>
       </div>
-      {open && (
+      {open && !expanded && (
         <ResizeHandle label={`Resize ${name}`} resizing={resizing} setResizing={setResizing} onWidth={setPanelWidth} onClose={() => setPanelOpen(false)} />
       )}
     </aside>

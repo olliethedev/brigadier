@@ -62,6 +62,7 @@ import { Strip } from "./sidebar/strip";
 import { Thread, type ThreadHandle } from "./thread/thread";
 import { installBrowserAgent } from "./browser/agent";
 import { installTabLayer } from "./browser/layer";
+import { DeviceWindowPage, useDeviceWindows } from "./device/places";
 import { installLinks } from "./browser/links";
 import "./theme.css";
 
@@ -89,6 +90,7 @@ function App() {
   // Rust's rows, with the sessions Home is still starting [D30].
   const rows = useStartingRows(open);
   const chats = reviewChats.use();
+  useDeviceWindows();
   // ⌘N and File › New Chat: the draft last open, from anywhere [D184].
   useEffect(() => window.brigadier?.onMenu((command) => command === "new-session" && newChat()), []);
   useEffect(() => window.brigadier?.onDaemonWarning(daemon?.pid, (warning) => {
@@ -395,12 +397,14 @@ void import("./review/diff-view").then((view) => view.warmReview());
 
 // `pnpm thread` builds the thread demo in place of the app.
 const Screen = import.meta.env.VITE_SCREEN === "thread" ? lazy(() => import("./thread/demo").then(({ Demo }) => ({ default: Demo }))) : null;
-if (Screen) endLaunchScreen(true);
+if (Screen || new URLSearchParams(location.search).has("device")) endLaunchScreen(true);
 
 // The platform the window is drawn for, which the `win:` styles read [new-design].
 if (window.brigadier) document.documentElement.dataset.platform = window.brigadier.platform;
+// A device's own window (D57) is that device alone: no tabs layer, and never agents' browser calls.
+const deviceWindow = new URLSearchParams(location.search).get("device");
 // The browser's pages, under the app, and the agents' calls on them.
-if (window.brigadier) {
+if (window.brigadier && !deviceWindow) {
   installTabLayer();
   installBrowserAgent();
 }
@@ -412,6 +416,11 @@ createRoot(document.getElementById("root")!).render(
       <Suspense>
         <Screen />
       </Suspense>
+    ) : deviceWindow ? (
+      <>
+        <DeviceWindowPage device={deviceWindow} />
+        <Toaster className="top-2" />
+      </>
     ) : (
       <>
         <DrawBoundary summary="This view couldn’t be shown" className="mx-auto w-full max-w-reading px-6 pt-8">

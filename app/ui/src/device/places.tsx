@@ -1,0 +1,240 @@
+import { DragDropProvider } from "@dnd-kit/react";
+import { isSortable, useSortable } from "@dnd-kit/react/sortable";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+
+import { cx } from "../components/cx";
+import { EmptyState } from "../components/empty-state";
+import { TooltipIconButton } from "../components/icon-button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
+import { ask, useDaemon } from "../daemon";
+import { Phone, Plus, X } from "../icons";
+import { DEVICE_WORDS as W, type Listed } from "../../../shared/device";
+import { bootOnShow, DeviceView } from "./live";
+import {
+  around,
+  closeTab,
+  closeWindow,
+  type Corner,
+  moveWindow,
+  placePip,
+  reorderTabs,
+  setExpanded,
+  showTab,
+  toPanel,
+  toPip,
+  toWindow,
+  useViews,
+  useViewsFromRust,
+} from "./views";
+
+/*
+ * Where device views live besides a main-area tab (simulator.md "Several device views at once"): the Devices panel's
+ * tabs, one device shown at a time (D64); pictures in picture floating over the chat (D51); windows of their own (D57).
+ */
+
+/** Every device, listed afresh when asked. */
+function useDevices(): [Listed[], () => void] {
+  const { daemon } = useDaemon();
+  const [devices, setDevices] = useState<Listed[]>([]);
+  const list = useCallback(() => ask({ op: "sim_devices" }, (reply) => reply.ok && setDevices(reply.devices)), []);
+  useEffect(() => {
+    if (daemon) list();
+  }, [daemon, list]);
+  return [devices, list];
+}
+
+/** A drop at a page point: outside the window opens a window there, VS Code's way; over the chat, a PiP. */
+function dropped(device: string, at: { x: number; y: number }, chatEnd: number): boolean {
+  if (at.x < 0 || at.y < 0 || at.x > innerWidth || at.y > innerHeight) {
+    toWindow(device, around({ x: window.screenX + at.x, y: window.screenY + at.y }));
+    return true;
+  }
+  if (at.x < chatEnd) {
+    toPip(device, at.y < innerHeight / 2 ? (at.x < chatEnd / 2 ? "tl" : "tr") : at.x < chatEnd / 2 ? "bl" : "br");
+    return true;
+  }
+  return false;
+}
+
+/** The Devices panel (D64): a tab per device with "+", the one in front live; Expand takes the whole area (D51). */
+export function DevicesPanel({ active }: { active: boolean }) {
+  const { views } = useViews();
+  const [devices, list] = useDevices();
+  const panel = useRef<HTMLDivElement>(null);
+  const name = (id: string) => devices.find((each) => each.id === id)?.name ?? id;
+  const front = views.active && views.tabs.includes(views.active) ? views.active : views.tabs[0];
+  const unopened = devices.filter((each) => !views.tabs.includes(each.id) && !views.pips.some((pip) => pip.device === each.id));
+  return (
+    <div ref={panel} data-slot="devices-panel" className="flex min-h-0 flex-1 flex-col">
+      <DragDropProvider
+        onDragEnd={({ operation, canceled }) => {
+          const { source, position } = operation;
+          if (canceled || !isSortable(source)) return;
+          const left = panel.current?.getBoundingClientRect().left ?? innerWidth;
+          if (dropped(String(source.id), position.current, left)) return;
+          if (source.index !== source.initialIndex) {
+            const tabs = views.tabs.filter((each) => each !== source.id);
+            tabs.splice(source.index, 0, String(source.id));
+            reorderTabs(tabs);
+          }
+        }}
+      >
+        <div role="tablist" aria-label={W.devices} className="flex h-10 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-divider px-1.5 text-xs">
+          {views.tabs.map((id, index) => (
+            <DeviceTabButton key={id} id={id} index={index} name={name(id)} front={id === front} count={views.tabs.length} />
+          ))}
+          <DropdownMenu onOpenChange={(open) => open && list()}>
+            <DropdownMenuTrigger render={<TooltipIconButton tooltip={W.addDevice} size="icon-md" />}>
+              <Plus />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="min-w-60">
+              {unopened.length === 0 && <DropdownMenuLabel>{W.noMore}</DropdownMenuLabel>}
+              {unopened.map((each) => (
+                <DropdownMenuItem key={each.id} onClick={() => (each.booted || bootOnShow.add(each.id), toPanel(each.id))}>
+                  <span className="flex w-4 shrink-0 justify-center">{each.booted && <span className="size-1.5 rounded-full bg-success" />}</span>
+                  <span className="min-w-0 flex-1 truncate">{each.name}</span>
+                  <DropdownMenuShortcut>{each.os}</DropdownMenuShortcut>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </DragDropProvider>
+      {front ? (
+        <DeviceView key={front} id={front} place="panel" active={active} onExpand={() => setExpanded(!views.expanded)} />
+      ) : (
+        <EmptyState variant="centered" icon={Phone} title={W.noDevices} detail={W.noDevicesLine} className="m-auto" />
+      )}
+    </div>
+  );
+}
+
+function DeviceTabButton({ id, index, name, front, count }: { id: string; index: number; name: string; front: boolean; count: number }) {
+  const { ref, isDragging } = useSortable({ id, index });
+  return (
+    <div ref={ref} className={cx("group flex shrink-0 items-center rounded-control", front ? "bg-fill font-medium" : "text-muted-foreground hover:bg-fill", isDragging && "opacity-60")}>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={front}
+        title={count > 1 ? W.dragHint : undefined}
+        onClick={() => showTab(id)}
+        className="max-w-40 truncate py-1.5 ps-2.5 pe-1 outline-none"
+      >
+        {name}
+      </button>
+      <button type="button" aria-label={`${W.close} ${name}`} onClick={() => closeTab(id)} className="me-1 rounded-control p-0.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 svg:size-icon-sm">
+        <X />
+      </button>
+    </div>
+  );
+}
+
+const PIP_MIN = 140;
+const PIP_MAX = 520;
+const GAP = 12;
+
+/** The pictures in picture over the chat (D51): dragged by the hover header, snapped to the nearest corner on release, resized from their side edges. */
+export function Pips() {
+  const { views } = useViews();
+  const area = useRef<HTMLDivElement>(null);
+  return (
+    <div ref={area} className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+      {views.pips.map((pip) => {
+        const before = views.pips.filter((each) => each.corner === pip.corner && views.pips.indexOf(each) < views.pips.indexOf(pip));
+        return <FloatingDevice key={pip.device} device={pip.device} corner={pip.corner} width={pip.width} offset={before.reduce((sum, each) => sum + (each.width * 19) / 9 + GAP, 0)} area={area} />;
+      })}
+    </div>
+  );
+}
+
+function FloatingDevice({ device, corner, width, offset, area }: { device: string; corner: Corner; width: number; offset: number; area: React.RefObject<HTMLDivElement | null> }) {
+  // While dragged or resized: where it is, in the area's pixels, and which edge lights.
+  const [moving, setMoving] = useState<{ x: number; y: number; w: number; edge?: "left" | "right" } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const [top, left] = [corner[0] === "t", corner[1] === "l"];
+  const height = (w: number) => (w * 19) / 9;
+
+  function start(event: ReactPointerEvent, edge?: "left" | "right") {
+    const own = box.current?.getBoundingClientRect();
+    const room = area.current?.getBoundingClientRect();
+    if (!own || !room || event.button !== 0) return;
+    // A press on a header button stays a click.
+    if (!edge && (event.target as HTMLElement).closest("button")) return;
+    event.preventDefault();
+    const from = { x: event.clientX, y: event.clientY, left: own.left - room.left, top: own.top - room.top, w: own.width };
+    let now = { x: from.left, y: from.top, w: from.w, edge };
+    setMoving(now);
+    const onMove = (move: PointerEvent) => {
+      const [dx, dy] = [move.clientX - from.x, move.clientY - from.y];
+      if (!edge) now = { ...now, x: from.left + dx, y: from.top + dy };
+      else {
+        const w = Math.min(PIP_MAX, Math.max(PIP_MIN, from.w + (edge === "right" ? dx : -dx)));
+        now = { ...now, w, x: edge === "left" ? from.left + from.w - w : from.left };
+      }
+      setMoving(now);
+    };
+    const onUp = (up: PointerEvent) => {
+      removeEventListener("pointermove", onMove);
+      removeEventListener("pointerup", onUp);
+      setMoving(null);
+      // Out of the window: a window of its own there (D57).
+      if (!edge && (up.clientX < 0 || up.clientY < 0 || up.clientX > innerWidth || up.clientY > innerHeight)) {
+        return toWindow(device, around({ x: up.screenX, y: up.screenY }));
+      }
+      const middle = { x: now.x + now.w / 2, y: now.y + (box.current?.offsetHeight ?? height(now.w)) / 2 };
+      const next = `${middle.y < room.height / 2 ? "t" : "b"}${middle.x < room.width / 2 ? "l" : "r"}` as Corner;
+      placePip(device, next, now.w);
+    };
+    addEventListener("pointermove", onMove);
+    addEventListener("pointerup", onUp);
+  }
+
+  // The height is the frame's own, from the device's shape.
+  const style = moving ? { left: moving.x, top: moving.y, width: moving.w } : { [left ? "left" : "right"]: GAP, [top ? "top" : "bottom"]: GAP + offset, width };
+  return (
+    <div
+      ref={box}
+      data-slot="device-pip"
+      style={style}
+      className={cx("pointer-events-auto absolute flex flex-col", moving && !moving.edge && "cursor-grabbing")}
+    >
+      <DeviceView id={device} place="pip" grip={{ onPointerDown: (event) => start(event) }} />
+      {(["left", "right"] as const).map((edge) => (
+        <div
+          key={edge}
+          aria-hidden
+          onPointerDown={(event) => start(event, edge)}
+          className={cx("absolute inset-y-0 z-20 w-1.5 cursor-ew-resize hover:bg-primary", edge === "left" ? "start-0" : "end-0", moving?.edge === edge && "bg-primary")}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** The main window keeps the device windows to the layout, and hears one closed, moved or resized (D57). */
+export function useDeviceWindows(): void {
+  useViewsFromRust(true);
+  const { views, loaded } = useViews();
+  useEffect(() => {
+    if (loaded) window.brigadier?.deviceWindows(views.windows);
+  }, [loaded, views.windows]);
+  useEffect(
+    () =>
+      window.brigadier?.onDeviceWindow((what, device, bounds) => {
+        if (what === "closed") closeWindow(device);
+        else if (bounds) moveWindow(device, bounds);
+      }),
+    [],
+  );
+}
+
+/** A device's own window (D67): its header, then the card; it hears the layout as every window does. */
+export function DeviceWindowPage({ device }: { device: string }) {
+  useViewsFromRust();
+  return (
+    <div className="flex h-dvh min-h-0 flex-col bg-background">
+      <DeviceView id={device} place="window" />
+    </div>
+  );
+}

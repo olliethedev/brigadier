@@ -6,8 +6,11 @@ import { showToast } from "../components/toast";
 import { ask, simHandlers, useDaemon } from "../daemon";
 import { Phone } from "../icons";
 import { run } from "../onboarding/api";
-import { DEVICE_WORDS as W, type Device, type DeviceState, type LogLine, type SimInput, type SimPush } from "../../../shared/device";
-import { DeviceTab } from "./tab";
+import { fileManager } from "../../../shared/files";
+import { DEVICE_WORDS as W, type Control, type DeviceState, type Listed, type LogLine, type Platform, type SimInput, type SimPush } from "../../../shared/device";
+import type { Shape } from "./frame";
+import { cardKey, DeviceTab, FLAGS, type Flags, type Mod, type Place, type Zoom } from "./tab";
+import { around, closePip, closeTab, closeWindow, replaceTab, toPanel, toPip, toWindow, useViews } from "./views";
 
 /*
  * The Device tab, live (simulator.md "The tab"): the helper's frames over the daemon socket, H.264 through WebCodecs or
@@ -15,7 +18,6 @@ import { DeviceTab } from "./tab";
  * decides the take-over (sim/live.rs): the owner's first touch pauses the agent holding the device.
  */
 
-type Listed = Device & { booted: boolean; holder: string | null };
 type Picture = VideoFrame | ImageBitmap;
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "Dead", "Process", "Unidentified"]);
 const LOG_CAP = 500;
@@ -43,9 +45,40 @@ function placed(canvas: HTMLCanvasElement) {
   return { left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, width, height, box };
 }
 
-/** The session's device, live; `active` false (a hidden tab) stops the stream. */
-export function DeviceView({ owner, active = true }: { owner: string; active?: boolean }) {
+const STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3];
+/**
+ * Device points per frame pixel. shortcut: iOS phones are 3×, smaller screens 2×; an Android phone is taken as 412 dp
+ * wide. Ask the device for its scale (simctl's device type, `wm density`) if physical size reads wrong on one.
+ */
+const scaleOf = (platform: Platform, w: number, h: number) => (platform === "ios" ? (Math.min(w, h) >= 1000 ? 3 : 2) : Math.min(w, h) / 412);
+
+/** Whether the page is shown: a minimized window or hidden tab stops its streams (simulator.md "Load"). */
+function useShown() {
+  const [shown, setShown] = useState(!document.hidden);
+  useEffect(() => {
+    const heard = () => setShown(!document.hidden);
+    document.addEventListener("visibilitychange", heard);
+    return () => document.removeEventListener("visibilitychange", heard);
+  }, []);
+  return shown;
+}
+
+/** Devices the panel's "+" opened shut down, to boot once their card shows. */
+export const bootOnShow = new Set<string>();
+
+const failed = (cause: unknown) => showToast(String(cause instanceof Error ? cause.message : cause), { tone: "error" });
+
+/**
+ * A device, live. In a main-area tab (`place` "tab") it's the session's device, as S.4's (D56); elsewhere it's `id`,
+ * app-wide, whoever holds it (D52, D55). `active` false (a hidden tab, a closed panel) stops the stream.
+ */
+export function DeviceView({ owner, id, place = "tab", active = true, grip, onExpand }: { owner?: string; id?: string; place?: Place; active?: boolean; grip?: Parameters<typeof DeviceTab>[0]["grip"]; onExpand?: () => void }) {
   const { daemon, rows } = useDaemon();
+  const { views } = useViews();
+  const shownPage = useShown();
+  const [zoom, setZoom] = useState<Zoom>("fit");
+  const [size, setSize] = useState<{ w: number; h: number }>();
+  const [flags, setFlags] = useState<Flags>(FLAGS);
   const [devices, setDevices] = useState<Listed[] | { error: string }>();
   const [picked, setPicked] = useState<string>();
   const [state, setState] = useState<DeviceState>({ kind: "starting" });
@@ -55,24 +88,35 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
   const [bootAt, setBootAt] = useState<number>();
   const [now, setNow] = useState(0);
   const [attempt, setAttempt] = useState(0);
+  const [shape, setShape] = useState<Shape>();
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const watch = useRef<string | null>(null);
   const shown = useRef<{ picture?: Picture; rot: number; turn: number }>({ rot: 0, turn: 0 });
 
   const list = useCallback(() => ask({ op: "sim_devices" }, (reply) => setDevices(reply.ok ? reply.devices : { error: String(reply.error) })), []);
-  useEffect(() => {
-    if (daemon) list();
-  }, [daemon, list]);
-
   const all = Array.isArray(devices) ? devices : [];
   const device =
+    (id !== undefined ? all.find((each) => each.id === id) : undefined) ??
     all.find((each) => each.id === picked) ??
     all.find((each) => each.holder === owner) ??
     all.find((each) => each.booted && !each.holder) ??
     all.find((each) => each.platform === "ios") ??
     all[0];
-  const held = device?.holder && device.holder !== owner ? device.holder : null;
-  const watching = Boolean(daemon && active && device?.booted && !held);
+  // Only a main-area tab is the session's; app-wide views show the holder instead (D52).
+  const held = place === "tab" && device?.holder && device.holder !== owner ? device.holder : null;
+  // A device in its own window rests elsewhere, with Show here (D57).
+  const elsewhere = place !== "window" && Boolean(device && views.windows.some((each) => each.device === device.id));
+  // Read again when it comes back from its window: it may have booted or shut down there.
+  useEffect(() => {
+    if (daemon && !elsewhere) list();
+  }, [daemon, list, elsewhere]);
+  // Its screen's shape, for its frame (D70); an emulator's cut-out is known once it runs.
+  useEffect(() => {
+    if (!daemon || !device) return;
+    setShape(undefined);
+    ask({ op: "sim_shape", device: device.id }, (reply) => reply.ok && setShape(reply.shape));
+  }, [daemon, device?.id, device?.booted]);
+  const watching = Boolean(daemon && active && shownPage && device?.booted && !held && !elsewhere);
   // Only a watch hears its holder change: one held elsewhere is asked again till it's free.
   useEffect(() => {
     if (!held || !active || !daemon) return;
@@ -97,9 +141,20 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
     g.setTransform(1, 0, 0, 1, 0, 0);
   }, []);
 
+  // Another device, or the daemon gone: no picture and not shown as live. A view only hidden keeps both, so it
+  // resumes on its last frame instead of Starting up (D74).
+  useEffect(
+    () => () => {
+      setState({ kind: "starting" });
+      shown.current.picture?.close();
+      shown.current = { rot: 0, turn: 0 };
+    },
+    [daemon, device?.id],
+  );
+
   useEffect(() => {
     if (!watching || !device) return;
-    setState({ kind: "starting" });
+    if (!shown.current.picture) setState({ kind: "starting" });
     setLogs([]);
     setApps({ list: [] });
     let app: string | null = null;
@@ -113,7 +168,9 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
     const show = (picture: Picture) => {
       shown.current.picture?.close();
       shown.current.picture = picture;
-      const wide = picture instanceof VideoFrame ? picture.displayWidth > picture.displayHeight : picture.width > picture.height;
+      const [pw, ph] = picture instanceof VideoFrame ? [picture.displayWidth, picture.displayHeight] : [picture.width, picture.height];
+      const wide = pw > ph;
+      setSize((was) => (was?.w === pw && was.h === ph ? was : { w: pw, h: ph }));
       setLandscape(wide !== (shown.current.turn % 2 === 1));
       paint();
     };
@@ -175,11 +232,7 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
       simHandlers.delete(handler);
       if (mine) ask({ op: "sim_watch", watch: mine, stop: true });
       mine = watch.current = null;
-      // No stream now (the daemon went, the tab hid): not shown as live; a new watch starts it again.
-      setState({ kind: "starting" });
       if (decoder && decoder.state !== "closed") decoder.close();
-      shown.current.picture?.close();
-      shown.current = { rot: 0, turn: 0 };
     };
   }, [watching, device?.id, attempt, paint]);
 
@@ -214,29 +267,35 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
   }
 
   function key(event: KeyboardEvent<HTMLCanvasElement>) {
-    // ⌘ combinations stay the app's (close, switch tabs); composing waits for its text.
-    if (event.nativeEvent.isComposing || event.metaKey || MODIFIERS.has(event.key)) return;
+    // ⌘ combinations stay the app's (close, switch tabs), the card's own go to it; composing waits for its text.
+    if (event.nativeEvent.isComposing || event.metaKey || MODIFIERS.has(event.key) || cardKey(event.nativeEvent)) return;
     event.preventDefault();
     const mods = (["shift", "ctrl", "alt"] as const).filter((mod) => event[`${mod}Key`]);
     send({ key: { key: event.key, mods } });
   }
 
-  const boot = () => {
-    if (!device) return;
+  const boot = (which = device?.id) => {
+    if (!which) return;
     setBootAt(Date.now());
     setNow(Date.now());
-    ask({ op: "sim_boot", device: device.id }, (reply) => {
+    ask({ op: "sim_boot", device: which }, (reply) => {
       setBootAt(undefined);
       if (!reply.ok) setState({ kind: "helperFailed", reason: String(reply.error) });
       list();
     });
   };
+  // Picked from the panel's "+" while shut down: it boots as it shows, as the picker's Available does.
+  useEffect(() => {
+    if (device && !device.booted && bootOnShow.delete(device.id)) boot(device.id);
+  }, [device?.id, device?.booted]);
 
   if (!devices) return <EmptyState variant="centered" icon={Phone} title={W.finding} className="m-auto" />;
   if (!Array.isArray(devices)) return <ErrorLine error={devices.error} wrap className="m-auto px-5" />;
   if (!device) return <EmptyState variant="centered" icon={Phone} title={W.none} detail={W.noneLine} className="m-auto" />;
 
-  const shownState: DeviceState = held
+  const shownState: DeviceState = elsewhere
+    ? { kind: "elsewhere", name: device.name }
+    : held
     ? { kind: "inUse", session: title(held) }
     : bootAt !== undefined
       ? { kind: "booting", seconds: Math.max(0, Math.floor((now - bootAt) / 1000)) }
@@ -251,21 +310,54 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
               : state;
   const driver = state.kind === "live" || state.kind === "paused" ? state.driver : undefined;
   const action =
-    shownState.kind === "off"
-      ? boot
+    shownState.kind === "elsewhere"
+      ? () => (place === "tab" ? closeWindow(device.id) : toPanel(device.id))
+      : shownState.kind === "off"
+      ? () => boot()
       : shownState.kind === "inUse"
         ? () => void (window.location.hash = `#thread/${encodeURIComponent(held ?? "")}`)
         : () => (list(), setState({ kind: "starting" }), setAttempt((n) => n + 1));
+
+  const control = (each: Control, then?: (reply: Record<string, any>) => void) =>
+    ask({ op: "sim_control", device: device.id, ...each }, (reply) => (reply.ok ? then?.(reply) : failed(reply.error)));
+  // A screenshot or recording lands on the Desktop, as Claude's do; the toast shows where (proposed).
+  const saved = (reply: Record<string, any>) =>
+    showToast(W.saved(String(reply.path)), { tone: "success", actions: [{ label: `Show in ${fileManager(window.brigadier?.platform)}`, run: () => control({ control: "reveal" }) }] });
+  const clipboard = () => navigator.clipboard.readText().catch(() => "");
+  const physical = size ? (landscape ? Math.max(size.w, size.h) : Math.min(size.w, size.h)) / scaleOf(device.platform, size.w, size.h) : undefined;
+  const zoomTo = (to: Zoom | "in" | "out") => {
+    if (to !== "in" && to !== "out") return setZoom(to);
+    // From fit, the steps start at the size the frame shows now.
+    const frame = canvas.current?.parentElement?.parentElement;
+    const now = zoom !== "fit" ? zoom : frame && physical ? frame.getBoundingClientRect().width / physical : 1;
+    const next = to === "in" ? STEPS.find((step) => step > now + 0.01) : STEPS.findLast((step) => step < now - 0.01);
+    if (next) setZoom(next);
+  };
+  const move = (to: "panel" | "pip" | "window") => {
+    if (to === "panel") return toPanel(device.id);
+    if (to === "pip") return toPip(device.id);
+    if (place === "window") return;
+    const box = canvas.current?.getBoundingClientRect();
+    const at = box ? { x: window.screenX + box.left + box.width / 2, y: window.screenY + box.top } : { x: window.screenX + innerWidth / 2, y: window.screenY + 80 };
+    toWindow(device.id, around(at));
+  };
 
   return (
     <DeviceTab
       devices={all}
       device={device}
+      place={place}
+      holder={device.holder ? title(device.holder) : null}
       apps={apps.list}
       app={apps.app}
       state={shownState}
+      shape={shape}
       landscape={landscape}
       logs={logs}
+      zoom={zoom}
+      physical={physical}
+      flags={flags}
+      grip={grip}
       screen={
         <div className="relative h-full w-full">
           <canvas
@@ -277,6 +369,9 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
             data-own-keys
             aria-label={device.name}
             className="h-full w-full touch-none object-contain outline-none"
+            // While the screen has focus the app menu's keys are the device's: ⌘C copies there, ⌘S saves its screenshot.
+            onFocus={() => window.brigadier?.ignoreMenuKeys(true)}
+            onBlur={() => window.brigadier?.ignoreMenuKeys(false)}
             onPointerDown={(event) => {
               if (event.button !== 0) return;
               event.currentTarget.setPointerCapture(event.pointerId);
@@ -292,13 +387,50 @@ export function DeviceView({ owner, active = true }: { owner: string; active?: b
       }
       on={{
         // Another device starts afresh, from a fresh list: the last one's failure isn't its.
-        device: (id) => id !== device.id && (setPicked(id), setState({ kind: "starting" }), list()),
+        device: (next) => {
+          if (next === device.id) return;
+          if (place === "tab") setPicked(next);
+          else replaceTab(device.id, next);
+          setState({ kind: "starting" });
+          // Available devices boot when picked (D66).
+          if (all.find((each) => each.id === next)?.booted === false) boot(next);
+          else list();
+        },
+        add: (platform: Platform) =>
+          ask({ op: "sim_create", platform }, (reply) => {
+            if (!reply.ok) return failed(reply.error);
+            list();
+            if (place === "tab") setPicked(reply.device);
+            else replaceTab(device.id, reply.device);
+            boot(reply.device);
+          }),
+        shutDown: () => control({ control: "shutdown" }, () => list()),
+        chord: (key: string, mods: Mod[]) => send({ key: { key, mods } }),
+        paste: () => {
+          const chord = () => send({ key: { key: "v", mods: [device.platform === "ios" ? "meta" : "ctrl"] } });
+          if (!flags.macClipboard) return chord();
+          void clipboard().then((text) => control({ control: "setClipboard", text }, chord));
+        },
+        control: (each: Control) =>
+          control(each, (reply) => {
+            if (each.control === "screenshot" || (each.control === "record" && !each.value)) saved(reply);
+            if (each.control === "record") setFlags((was) => ({ ...was, recording: each.value }));
+          }),
+        flags: (next: Partial<Flags>) => setFlags((was) => ({ ...was, ...next })),
+        addMedia: () =>
+          void window.brigadier?.pickFile(W.addMedia).then((path) => path && control({ control: "addMedia", path }, () => showToast(W.added, { tone: "success" }))),
+        getClipboard: () => control({ control: "clipboard" }, (reply) => void navigator.clipboard.writeText(String(reply.text ?? "")).then(() => showToast(W.gotClipboard))),
+        sendClipboard: () => void clipboard().then((text) => control({ control: "setClipboard", text }, () => showToast(W.sentClipboard))),
+        zoom: zoomTo,
+        move,
+        expand: onExpand,
+        close: () => (place === "pip" ? closePip(device.id) : place === "window" ? closeWindow(device.id) : closeTab(device.id)),
         app: (id) =>
           watch.current &&
           ask({ op: "sim_launch", watch: watch.current, app: id }, (reply) => reply.ok || showToast(String(reply.error), { tone: "error" })),
         button: (name) => send({ button: name }),
         continue: () => send({ paused: false }),
-        stop: () => driver && run(["stop", driver]).catch((cause: unknown) => showToast(String(cause instanceof Error ? cause.message : cause), { tone: "error" })),
+        stop: () => driver && run(["stop", driver]).catch(failed),
         action,
       }}
     />
