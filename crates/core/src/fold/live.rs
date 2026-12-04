@@ -221,6 +221,7 @@ fn left_running(
                                 .contains(&wall(p))
                     }) || (after(p) && said_by(fold, wall(p)).next().is_some()))))
             && !kept(p)
+            && !console(p)
     };
     let found: Vec<&procs::Proc> = mine.iter().filter(|p| born(p)).collect();
     let pids: BTreeSet<i32> = found.iter().map(|p| p.pid).collect();
@@ -361,14 +362,21 @@ pub fn end(tree: &[(i32, u64)], grace: Duration) {
     left().iter().for_each(|&&(p, s)| procs::kill_checked(p, s));
 }
 
-/// Windows' console host, which a console program started without a console gets as its child:
-/// it ends with that console, so it's never a helper or a job.
+/// Never a helper or a job, by name (the one exception to `background.rs`'s "never by name"), as
+/// nothing else tells them: Windows' console host, which a console program started without one
+/// gets as its child and which ends with that console; and git's own file-system monitor, which a
+/// `git status` starts detached, which stays in the agent's job on Windows, and which git starts
+/// again when it's needed (#927).
 fn console(p: &procs::Proc) -> bool {
-    let name = |e: std::path::PathBuf| {
-        e.file_name()
-            .is_some_and(|n| n.eq_ignore_ascii_case("conhost.exe"))
+    let Some(exe) = procs::exe(p.pid) else {
+        return false;
     };
-    cfg!(windows) && procs::exe(p.pid).is_some_and(name)
+    let name = exe.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let git = || {
+        procs::program_name(name).eq_ignore_ascii_case("git")
+            && procs::args(p.pid).is_some_and(|a| a.0.iter().any(|a| a == "fsmonitor--daemon"))
+    };
+    (cfg!(windows) && name.eq_ignore_ascii_case("conhost.exe")) || git()
 }
 
 /// `dir`: the session's own folder.
