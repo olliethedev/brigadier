@@ -119,7 +119,7 @@ export function loadSheets(screen: string) {
     worker("w2", "Fix the flaky login redirect test", "working", "Working", 7),
     worker("w3", "Write the release notes for 1.4", "paused", "Paused", 12),
     worker("w4", "Audit", "needsYou", "Needs you", 20),
-    worker("w5", "Rename the settings keys", "done", "Done", 40),
+    worker("w5", "Rename the settings keys", "done", "Finished", 40),
   ];
   lists.set({ ...lists.get(), rows: [{ ...s1, ...extra } as Row, ...lists.get().rows.slice(1), ...team] });
   const open = thread.get()!;

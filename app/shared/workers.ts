@@ -82,7 +82,7 @@ export const stillRunning = (n: number) => `${n} ${n === 1 ? "worker" : "workers
 const SUBAGENT_STATES: Record<Progress, [WorkerStateKind, string]> = {
   pending: ["working", "Waiting"],
   running: ["working", "Working"],
-  done: ["done", "Done"],
+  done: ["done", "Finished"],
   failed: ["failed", "Failed"],
   cancelled: ["stopped", "Stopped"],
 };

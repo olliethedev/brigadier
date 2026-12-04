@@ -54,8 +54,8 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
                 Some(base) => ("merged", format!("Merged into {base}")),
                 None => ("merged", "Merged".into()),
             },
-            Some(_) if last["landed"] == false => ("doneNotMerged", "Done · not merged".into()),
-            Some(_) => ("done", "Done".into()),
+            Some(_) if last["landed"] == false => ("doneNotMerged", "Finished · not merged".into()),
+            Some(_) => ("done", "Finished".into()),
             None if state == "failed" || state == "interrupted" => ("failed", "Failed".into()),
             None if state == "new" => ("working", "Starting".into()),
             // A mockup worker between rounds waits on the user's pick once the round is all in, else
