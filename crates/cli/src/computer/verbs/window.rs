@@ -256,6 +256,11 @@ pub(super) fn read(
         };
     }
     let id = |w: &Value| w["window_id"].as_u64().unwrap_or(0);
+    let title_of = |w: &Value| w["title"].as_str().unwrap_or("").to_string();
+    #[cfg(not(windows))]
+    let titled = |w: &Value| format!("{} \"{}\"", id(w), title_of(w));
+    #[cfg(windows)]
+    let titled = |w: &Value| format!("{} {}", id(w), roles::quoted(&title_of(w)));
     // By the window's own id, which stays while it's open: a position moves as others come and go.
     let asked = match w.values.get("--window") {
         None => None,
@@ -268,21 +273,7 @@ pub(super) fn read(
                 {
                     return Ok(page);
                 }
-                #[cfg(not(windows))]
-                let list: Vec<String> = (all.iter())
-                    .map(|w| format!("{} \"{}\"", id(w), w["title"].as_str().unwrap_or("")))
-                    .collect();
-                #[cfg(windows)]
-                let list: Vec<String> = all
-                    .iter()
-                    .map(|w| {
-                        format!(
-                            "{} {}",
-                            id(w),
-                            roles::quoted(w["title"].as_str().unwrap_or(""))
-                        )
-                    })
-                    .collect();
+                let list: Vec<String> = all.iter().map(titled).collect();
                 return Err(refuse(&format!(
                     "{} has no window {n}; its windows by id: {}.",
                     s.app,
@@ -448,9 +439,17 @@ pub(super) fn read(
     } else {
         s.app.clone()
     };
+    // The others by id: a read sticks to the window last read, so this is how one reaches them.
+    let others: Vec<String> = (all.iter().filter(|w| id(w) != s.window))
+        .take(5)
+        .map(titled)
+        .collect();
+    let others =
+        (!others.is_empty()).then(|| format!("; the others: --window {}", others.join(", ")));
+    let others = others.unwrap_or_default();
     #[cfg(windows)]
     let mut text = format!(
-        "{} (pid {}) · {} · --window {} ({nth} of {}) · {total} elements\n{shown}",
+        "{} (pid {}) · {} · --window {} ({nth} of {}{others}) · {total} elements\n{shown}",
         roles::quoted(&app),
         s.pid,
         roles::quoted(title),
@@ -459,7 +458,7 @@ pub(super) fn read(
     );
     #[cfg(not(windows))]
     let mut text = format!(
-        "{} (pid {}) · \"{title}\" · --window {} ({nth} of {}) · {total} elements\n{}",
+        "{} (pid {}) · \"{title}\" · --window {} ({nth} of {}{others}) · {total} elements\n{}",
         s.app,
         s.pid,
         s.window,
