@@ -14,7 +14,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Each device's recording under way (iOS: simctl's child; Android: the emulator's file) and when it
 /// started, so every view shows its running time and the stop says its length (D131).
-static RECORDING: Mutex<Option<HashMap<String, (Option<Child>, PathBuf, SystemTime)>>> = Mutex::new(None);
+type Recording = (Option<Child>, PathBuf, SystemTime);
+static RECORDING: Mutex<Option<HashMap<String, Recording>>> = Mutex::new(None);
 /// Android's three animation scales before Slow animations, put back when it's turned off.
 static SCALES: Mutex<Option<HashMap<String, Vec<String>>>> = Mutex::new(None);
 const SCALE_KEYS: [&str; 3] = [
@@ -30,9 +31,14 @@ pub(super) fn recording(udid: &str) -> Option<u64> {
     Some(at.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)
 }
 
-/// A stopped recording's reply: its file and its length in whole seconds.
-fn stopped(file: PathBuf, at: SystemTime) -> Value {
-    json!({"path": file, "seconds": at.elapsed().map(|d| d.as_secs()).unwrap_or(0)})
+/// A stopped recording's reply: its file and its length in whole seconds, up to the stop (not the file's finishing).
+fn stopped(file: PathBuf, seconds: u64) -> Value {
+    json!({"path": file, "seconds": seconds})
+}
+
+/// How long it has recorded, read as Stop is asked for: finishing the file can take seconds more.
+fn length(at: SystemTime) -> u64 {
+    at.elapsed().map(|d| d.as_secs()).unwrap_or(0)
 }
 
 /// `{"op": "sim_control", "device", "control", "value"?, "path"?, "text"?}`.
@@ -180,12 +186,13 @@ fn ios(data: &Path, d: &simctl::Device, what: &str, req: &Value) -> Result<Value
             let (child, file, at) = (lock(&RECORDING).get_or_insert_default().remove(udid))
                 .ok_or("Nothing is recording on this device.")?;
             let mut child = child.ok_or("Nothing is recording on this device.")?;
+            let seconds = length(at);
             // simctl finishes the file on an interrupt, as on ⌃C.
             let _ = Command::new("kill")
                 .args(["-INT", &child.id().to_string()])
                 .status();
             let _ = child.wait();
-            Ok(stopped(file, at))
+            Ok(stopped(file, seconds))
         }
         "shutdown" => simctl::shutdown(udid).map(|_| json!({})),
         other => Err(format!("{other} isn't on iOS.")),
@@ -349,8 +356,9 @@ fn droid(
         "record" => {
             let (_, file, at) = (lock(&RECORDING).get_or_insert_default().remove(avd))
                 .ok_or("Nothing is recording on this device.")?;
+            let seconds = length(at);
             android::adb(&["-s", serial, "emu", "screenrecord", "stop"], 60)?;
-            Ok(stopped(file, at))
+            Ok(stopped(file, seconds))
         }
         "shutdown" => emulator::shutdown(serial).map(|_| json!({})),
         other => Err(format!("{other} isn't on Android.")),

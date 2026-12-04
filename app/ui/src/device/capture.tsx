@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 
 import { DEVICE_WORDS as W } from "../../../shared/device";
 import { fileManager } from "../../../shared/files";
@@ -43,12 +43,17 @@ function leave(id: number): void {
 /** The device's thumbnails over its view's lower right, newest in front. */
 export function Captures({ device }: { device: string }) {
   const all = useSyncExternalStore(captures.subscribe, captures.get).filter((each) => each.device === device);
-  // The pointer on one, or its menu open, keeps them all.
-  const [held, setHeld] = useState(0);
-  const hold = (on: boolean) => setHeld((n) => Math.max(0, n + (on ? 1 : -1)));
+  // The pointer on one, or its menu open, keeps them all. React counts the menu's portal as inside, so leaving into
+  // it was never heard: the pointer is read from the DOM's over and out instead.
+  const [hover, setHover] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const held = hover || menu;
   const newest = all.at(-1)?.id;
-  // A thumbnail trashed under the pointer never hears it leave.
-  if (!all.length && held) setHeld(0);
+  // A thumbnail trashed under the pointer, or with its menu open, never hears it leave.
+  if (!all.length && held) {
+    setHover(false);
+    setMenu(false);
+  }
   useEffect(() => {
     if (held || newest === undefined) return;
     const timer = setTimeout(() => captures.get().forEach((each) => each.device === device && leave(each.id)), SHOWN_MS);
@@ -57,23 +62,34 @@ export function Captures({ device }: { device: string }) {
   if (!all.length) return null;
   const shown = all.slice(-3);
   return (
-    <div className="absolute end-3 bottom-3 z-10 grid" onPointerEnter={() => hold(true)} onPointerLeave={() => hold(false)}>
+    <div
+      className="absolute end-3 bottom-3 z-10 grid"
+      onPointerOver={(event) => setHover(event.currentTarget.contains(event.target as Node))}
+      onPointerOut={(event) => !event.currentTarget.contains(event.relatedTarget as Node | null) && setHover(false)}
+    >
       {shown.map((each, at) => (
-        <Thumb key={each.id} capture={each} depth={shown.length - 1 - at} hold={hold} />
+        <Thumb key={each.id} capture={each} depth={shown.length - 1 - at} onMenu={setMenu} gone={() => setHover(false)} />
       ))}
     </div>
   );
 }
 
-function Thumb({ capture, depth, hold }: { capture: Capture; depth: number; hold: (on: boolean) => void }) {
+function Thumb({ capture, depth, onMenu, gone }: { capture: Capture; depth: number; onMenu: (open: boolean) => void; gone: () => void }) {
   const video = capture.seconds !== undefined;
+  const thumb = useRef<HTMLButtonElement>(null);
   const ask = (what: "drag" | "reveal" | "open" | "trash") => window.brigadier?.capture(what, capture.url);
   const act = (run: () => Promise<unknown> | undefined) => void Promise.resolve(run()).catch(() => showToast(W.fileGone, { tone: "error" }));
   const reveal = () => act(() => ask("reveal"));
   const open = () => (video ? act(() => ask("open")) : viewImage([{ name: capture.name, url: capture.url, reveal }], 0));
   const copy = () => void copyImage(capture.url);
   const save = () => act(() => window.brigadier?.saveAttachment(capture.url, capture.name));
-  const trash = () => act(() => ask("trash")?.then(() => drop(capture.id)));
+  const trash = () =>
+    act(() =>
+      ask("trash")?.then(() => {
+        drop(capture.id);
+        gone();
+      }),
+    );
 
   function keys(event: KeyboardEvent) {
     const mod = MAC ? event.metaKey : event.ctrlKey;
@@ -95,10 +111,11 @@ function Thumb({ capture, depth, hold }: { capture: Capture; depth: number; hold
         capture.leaving && "translate-x-8 opacity-0",
       )}
     >
-      <ContextMenu onOpenChange={hold}>
+      <ContextMenu onOpenChange={onMenu}>
         <ContextMenuTrigger
           render={
             <button
+              ref={thumb}
               type="button"
               draggable
               aria-label={W.capture(capture.name)}
@@ -123,7 +140,8 @@ function Thumb({ capture, depth, hold }: { capture: Capture; depth: number; hold
             <img src={capture.url} alt="" draggable={false} className="block max-h-40 max-w-24" />
           )}
         </ContextMenuTrigger>
-        <ContextMenuContent className="min-w-44">
+        {/* Beside the thumbnail, not over it at the pointer (owner, D131 review). */}
+        <ContextMenuContent anchor={thumb} side="inline-start" align="end" sideOffset={8} className="min-w-44">
           <ContextMenuItem onClick={open}>
             {video ? <Play /> : <ArrowUpRight />}
             {W.open}

@@ -66,7 +66,8 @@ app.setPath("userData", path.join(dataDir, "chromium"));
 if (process.platform !== "darwin" && !app.requestSingleInstanceLock()) app.exit(0);
 // mockup: one-file variants' pages, never on the app's origin (browser/mockupCheck.ts) [mockup-rebuild D14].
 protocol.registerSchemesAsPrivileged([
-  { scheme: "app", privileges: { standard: true, secure: true } },
+  // stream: a capture thumbnail's recording plays from it (D131); without it a <video> reads a format error.
+  { scheme: "app", privileges: { standard: true, secure: true, stream: true } },
   { scheme: "mockup", privileges: { standard: true, secure: true } },
 ]);
 
