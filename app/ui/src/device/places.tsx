@@ -226,8 +226,8 @@ function FloatingDevice({ device, corner, width, offset, area }: { device: strin
     <div
       ref={box}
       data-slot="device-pip"
-      // Never taller than half the chat, so it can't bury the messages.
-      style={{ ...style, maxWidth: "calc(50cqh * 9 / 19)" }}
+      // Never taller than the chat, so a short window can't lose its bottom; a small default keeps the messages (D75).
+      style={{ ...style, maxWidth: `calc((100cqh - ${2 * GAP}px) * 9 / 19)` }}
       className={cx("pointer-events-auto absolute flex flex-col", moving && !moving.edge && "cursor-grabbing")}
     >
       <DeviceView id={device} place="pip" grip={{ onPointerDown: (event) => start(event) }} />
