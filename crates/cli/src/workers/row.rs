@@ -31,11 +31,13 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
             },
         ),
         _ if l.paused => ("paused", "Paused".into()),
-        "logged" | "starting" | "working" | "silent" | "retrying" | "checking" | "uncertain"
-        | "stalled" | "asking" => ("working", "Working".into()),
+        "logged" | "starting" | "working" | "silent" | "retrying" | "checking" | "stalled"
+        | "asking" => ("working", "Working".into()),
         "reconnecting" => ("working", "Reconnecting…".into()),
         // Its last message never reached it, or its host doesn't answer: never an older turn's Done.
         "undelivered" => ("failed", "Couldn't send".into()),
+        // Its agent ended without saying it took its message: Resume checks its own record [D66].
+        "uncertain" => ("failed", "Couldn't confirm it got the message".into()),
         "unresponsive" => ("working", "Not responding".into()),
         "no_turn_started" => ("working", "Not started yet".into()),
         // A turn that ended with background jobs left has ended: its result says how [D324], once

@@ -13,8 +13,6 @@ pub struct Server {
 impl Server {
     fn connect(&self, method: &str, path: &str, body: &Value) -> io::Result<TcpStream> {
         let mut stream = TcpStream::connect(&self.addr)?;
-        // The event stream beats every 15 s; silence for a minute is a dead connection.
-        stream.set_read_timeout(Some(Duration::from_secs(60)))?;
         let body = if body.is_null() {
             String::new()
         } else {
@@ -30,7 +28,8 @@ impl Server {
         Ok(stream)
     }
 
-    /// One request: its status and body.
+    /// One request: its status and body, however long its server takes to start the session's
+    /// instance (its plugins and MCP servers): its own answer is the readiness, never a clock.
     pub fn request(&self, method: &str, path: &str, body: &Value) -> io::Result<(u16, String)> {
         let mut r = BufReader::new(self.connect(method, path, body)?);
         let (status, chunked) = head(&mut r)?;
@@ -48,7 +47,10 @@ impl Server {
 
     /// Reads the event stream until it ends, handing each event to `on`.
     pub fn events(&self, mut on: impl FnMut(Value)) -> io::Result<()> {
-        let mut r = BufReader::new(self.connect("GET", "/api/event", &Value::Null)?);
+        let stream = self.connect("GET", "/api/event", &Value::Null)?;
+        // The event stream beats every 15 s; silence for a minute is a dead connection.
+        stream.set_read_timeout(Some(Duration::from_secs(60)))?;
+        let mut r = BufReader::new(stream);
         let (status, chunked) = head(&mut r)?;
         if status != 200 {
             return Err(io::Error::other(format!("event stream: {status}")));

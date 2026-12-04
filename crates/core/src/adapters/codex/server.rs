@@ -182,7 +182,9 @@ fn call(state: &Shared, method: &str, params: Value) -> Result<Value, String> {
         params,
         Pending::Wait(tx),
     );
-    (rx.recv_timeout(Duration::from_secs(60)))
+    // However slow its start (its MCP servers start with a thread): the stdout reader ends the
+    // helper if the server ends first.
+    rx.recv()
         .map_err(|_| format!("Codex didn't answer {method}"))?
 }
 

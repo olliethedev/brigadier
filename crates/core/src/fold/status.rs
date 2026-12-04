@@ -363,9 +363,18 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
         // A child's gate opens, and its input is written, only after its `spawned` record: with the
         // owner gone and no such record, the log proves no child read this [D60, D82].
         let never_ran = turn.spawning && (turn.orphaned || live.owner == Owner::Dead);
+        // An agent that acks answers while it lives, however long its start takes (its servers,
+        // a loaded Mac): its own reply settles it, not a clock.
+        let answering = acks
+            && live.owner == Owner::Alive
+            && !turn.orphaned
+            && live.child.as_ref().is_some_and(|c| !c.stopped);
+        let waited = live.now.saturating_sub(turn.ts);
         return match () {
             _ if young => ("logged", Value::Null),
-            // Written to an agent whose own reply never came: it may have taken it [D82, D222].
+            _ if answering && waited > timing.no_start_ms => ("no_turn_started", waited.into()),
+            _ if answering => ("starting", waited.into()),
+            // Written to an agent gone without its reply: it may have taken it [D82, D222].
             _ if acks && !never_ran => ("uncertain", turn.cid.clone().into()),
             _ => ("undelivered", turn.cid.clone().into()),
         };
