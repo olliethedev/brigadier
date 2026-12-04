@@ -138,13 +138,13 @@ fn running_android(serial: &str) -> Result<Value, String> {
     let (w, h) = (size
         .lines()
         .filter_map(|l| l.split(": ").nth(1)?.split_once('x'))
-        .last())
+        .next_back())
     .and_then(|(w, h)| Some((w.trim().parse::<f64>().ok()?, h.trim().parse::<f64>().ok()?)))
     .ok_or("`wm size` didn't read.")?;
     let dpi = (density
         .lines()
         .filter_map(|l| l.split(": ").nth(1)?.trim().parse::<f64>().ok())
-        .last())
+        .next_back())
     .unwrap_or(160.0);
     // RoundedCorner{position=TopLeft, radius=0, …}, in that order round the screen.
     let radii: Vec<f64> = ["TopLeft", "TopRight", "BottomRight", "BottomLeft"]
