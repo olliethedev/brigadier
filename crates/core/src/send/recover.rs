@@ -9,7 +9,10 @@ use crate::{Spec, adapters, as_run, sweep};
 use brigadier_frames::{log, procs};
 use serde_json::{Value, json};
 
-/// What Resume says after the user's Stop, the old app's line [D2022].
+/// What Resume sends with nothing waiting: the user's own visible Continue, as they'd type it in the CLI [D196].
+const CONTINUE: &str = "Continue";
+
+/// What Resume said after the user's Stop before D196, the old app's line, still read in older logs [D2022].
 pub(crate) const RESUME: &str = "[The user stopped you, then asked you to resume. Continue their request from where you left off.]";
 
 /// What carries on a turn the network cut, once it is back [D339].
@@ -44,6 +47,7 @@ pub fn reconnect(spec: &Spec, f: &Fold, child: Running, call: Call, now: bool) -
 /// The one recovery. An unproven delivery is re-sent only when a person asks (never by itself), and
 /// to an agent that acks only when the log proves no child read it [D54, D82, D222]; an interrupted
 /// turn continues through the backend's resume id. `more`: what goes with the user's Resume [D329].
+/// `waiting`: a message of the user's waits to go next, which carries a stopped turn on alone [D196].
 pub fn recover(
     spec: &Spec,
     f: &Fold,
@@ -51,6 +55,7 @@ pub fn recover(
     child: Running,
     call: Call,
     more: &Message,
+    waiting: bool,
 ) -> Value {
     let status = fold::status(f, live);
     let state = status["state"].as_str().unwrap_or("");
@@ -156,12 +161,18 @@ pub fn recover(
             let acked = last["delivered"] == true
                 && adapters::get(backend.unwrap_or(&f.backend)).is_some_and(|a| a.acks());
             let carried = !resend && request && last["said"] == false && !acked;
+            // Carried on in the user's words only: their request again, else a Continue they see [D196].
             let (cid, origin, said) = match resend {
                 true => (format!("{old}.r{now}"), from, "resent"),
-                false => (format!("rs{now}"), "system", "continued"),
+                false if carried => (format!("rs{now}"), "system", "continued"),
+                false => (format!("rs{now}"), "user", "continued"),
             };
             // Another agent picked since takes it on, from the hand-off [D90].
             let picked = f.picked.is_some();
+            // A message waiting goes next, as the turn's own input, once the queue goes on: nothing else is sent [D196].
+            if waiting && !resend && !carried && !picked && more.agent.is_empty() && !more.took {
+                return json!({"ok": true, "result": "waiting", "recovered": "waiting"});
+            }
             // With no agent alive and no conversation to resume, the line would start a new one without the request.
             if !resend
                 && !carried
@@ -174,11 +185,11 @@ pub fn recover(
             let mut msg = if resend {
                 again(spec, last["text"].as_str().unwrap_or(""), &last["parts"])
             } else {
-                Message::plain(RESUME)
+                Message::plain(CONTINUE)
             };
             if carried {
                 let m = again(spec, last["text"].as_str().unwrap_or(""), &last["parts"]);
-                msg.agent = format!("{RESUME}\n\n{}", m.agent);
+                msg.agent = m.agent;
                 msg.images = m.images;
                 if m.parts["back"].is_array() {
                     msg.parts = json!({"back": m.parts["back"]});
@@ -276,7 +287,7 @@ fn taken(spec: &Spec, child: Running, call: Call, more: &Message, cid: &str) -> 
         Err(e) => return json!({"ok": false, "error": e.to_string()}),
     };
     let live = fold::live(&f, fold::Owner::Alive, &spec.dir, &procs::all());
-    let mut reply = recover(spec, &f, &live, child, call, more);
+    let mut reply = recover(spec, &f, &live, child, call, more, false);
     reply["accepted"] = cid.into();
     reply
 }

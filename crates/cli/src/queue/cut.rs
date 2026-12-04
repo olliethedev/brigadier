@@ -129,6 +129,8 @@ pub fn recover(data: &Path, id: &str, queued: bool) -> io::Result<Value> {
             return Ok(json!({"ok": true, "result": "queued", "recovered": "queued", "cid": cid}));
         }
     }
+    // The queue's own Resume, which then goes on: a message of the user's waiting carries the stopped turn on alone [D196].
+    let waiting = queued && read(&spec.dir).is_ok_and(|q| first(&spec.dir, &q).is_some_and(|at| q.items[at].shell.is_none()));
     let _fence = core::session::fence(data, &spec)?;
     let f = core::fold(&spec.dir, true)?;
     let live = fold::live(&f.fold, Owner::Alive, &spec.dir, &procs::all());
@@ -141,7 +143,7 @@ pub fn recover(data: &Path, id: &str, queued: bool) -> io::Result<Value> {
     };
     let spec = crate::routing::told(data, &spec);
     let reply = crate::peers::held::recovery(data, id, || {
-        core::recover(&spec, &f.fold, &live, crate::child(data, id), &call, &more)
+        core::recover(&spec, &f.fold, &live, crate::child(data, id), &call, &more, waiting)
     })?;
     if matches!(
         reply["result"].as_str(),

@@ -26,23 +26,11 @@ impl Thread {
         self.steered(row);
     }
 
-    /// A steer's bubble goes where the turn is now: its steps still running move below it, the
-    /// same tool's row under a new id [D78]. It stays where it arrived, never folded, the user's
-    /// as another session's [D332, D548].
+    /// A steer's bubble goes in where it's sent, under the step still running: the CLI takes it as
+    /// that step ends, so the steps stay where they ran and the bubble sits where the CLI took it.
+    /// It stays where it arrived, never folded, the user's as another session's [D332, D548, D195].
     pub(super) fn steered(&mut self, row: Value) {
-        let steer = self.kept_row(row);
-        let from = self.open.as_ref().map_or(steer, |o| o.from);
-        let running: Vec<usize> = (from..steer)
-            .filter(|&at| {
-                let row = &self.items[at];
-                row["progress"] == "running"
-                    && row["hidden"] != true
-                    && matches!(row["kind"].as_str(), Some("tool" | "fileChange"))
-            })
-            .collect();
-        for at in running {
-            self.move_down(at);
-        }
+        self.kept_row(row);
     }
 
     /// A step's row moves to the turn's end under a new id, its old row hidden: what finds it by
