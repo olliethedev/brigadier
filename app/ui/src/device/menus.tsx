@@ -1,7 +1,7 @@
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "../components/menu";
 import { TooltipIconButton } from "../components/icon-button";
 import { Check, ChevronDown, ExternalLink } from "../icons";
-import { MinimizeRight, OpenIn as OpenInIcon, PictureInPicture, TabPlace } from "../icons/note";
+import { MinimizeRight, PictureInPicture, TabPlace } from "../icons/note";
 import { pressOf } from "../shortcuts";
 import { DEVICE_WORDS as W, type Control, type Device } from "../../../shared/device";
 import type { DeviceActions, Flags, Place } from "./tab";
@@ -54,7 +54,7 @@ export function OpenIn({ place, on, className }: { place: Place; on: DeviceActio
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<TooltipIconButton tooltip={W.openIn} size="icon-md" className={className} />}>
-        <OpenInIcon />
+        <PictureInPicture />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-52">
         {places(place, on)}
