@@ -9,7 +9,10 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { showToast } from "../components/toast";
 import { ask, useDaemon } from "../daemon";
 import { AgentCursor } from "../browser/tab-icon";
-import { Phone, Plus, X } from "../icons";
+import { Phone, Plus } from "../icons";
+import { TabFace } from "../shell/other-tab";
+import { SENSORS } from "../shell/tab-bar";
+import { SLIDE } from "../shell/tab-group";
 import { DEVICE_WORDS as W, type Listed, type Platform } from "../../../shared/device";
 import { bootOnShow, DeviceView } from "./live";
 import { MAC } from "./menus";
@@ -104,6 +107,7 @@ export function DevicesPanel({ active }: { active: boolean }) {
   return (
     <div ref={panel} data-slot="devices-panel" className="flex min-h-0 flex-1 flex-col">
       <DragDropProvider
+        sensors={SENSORS}
         onDragEnd={({ operation, canceled }) => {
           const { source, position } = operation;
           if (canceled || !isSortable(source)) return;
@@ -116,12 +120,14 @@ export function DevicesPanel({ active }: { active: boolean }) {
           }
         }}
       >
-        <div role="tablist" aria-label={W.devices} className="flex h-10 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-divider px-1.5 text-xs">
-          {views.tabs.map((id, index) => (
-            <DeviceTabButton key={id} id={id} index={index} name={name(id)} front={id === front} count={views.tabs.length} />
-          ))}
+        <div className="@container flex h-10 shrink-0 items-center border-b border-divider px-1.5">
+          <div role="tablist" aria-label={W.devices} data-count={views.tabs.length + 1} data-panel className="session-tab-list hide-scrollbar flex h-8 min-w-0 items-center overflow-x-auto">
+            {views.tabs.map((id, index) => (
+              <DeviceTab key={id} id={id} index={index} name={name(id)} front={id === front} separator={id !== front && views.tabs[index + 1] !== front} />
+            ))}
+          </div>
           <DropdownMenu onOpenChange={(open) => open && list()}>
-            <DropdownMenuTrigger render={<TooltipIconButton tooltip={W.addDevice} size="icon-md" />}>
+            <DropdownMenuTrigger render={<TooltipIconButton look="bar" tooltip={W.addDevice} className="session-tab-new" />}>
               <Plus />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="min-w-60">
@@ -141,7 +147,12 @@ export function DevicesPanel({ active }: { active: boolean }) {
         </div>
       </DragDropProvider>
       {front ? (
-        <DeviceView key={front} id={front} place="panel" active={active} onExpand={() => setExpanded(!views.expanded)} />
+        // Each tab's view stays mounted, the ones behind paused on their last frame, so a switch never starts one over (D101).
+        views.tabs.map((id) => (
+          <div key={id} className={cx("flex min-h-0 flex-1 flex-col", id !== front && "hidden")}>
+            <DeviceView id={id} place="panel" active={active && id === front} onExpand={() => setExpanded(!views.expanded)} />
+          </div>
+        ))
       ) : (
         <EmptyState variant="centered" icon={Phone} title={W.noDevices} detail={W.noDevicesLine} className="m-auto" />
       )}
@@ -149,27 +160,11 @@ export function DevicesPanel({ active }: { active: boolean }) {
   );
 }
 
-function DeviceTabButton({ id, index, name, front, count }: { id: string; index: number; name: string; front: boolean; count: number }) {
-  const { ref, isDragging } = useSortable({ id, index });
-  const held = useHeld(id);
-  return (
-    <div ref={ref} className={cx("group flex shrink-0 items-center rounded-control", front ? "bg-fill font-medium" : "text-muted-foreground hover:bg-fill", isDragging && "opacity-60")}>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={front}
-        title={count > 1 ? W.dragHint : undefined}
-        onClick={() => showTab(id)}
-        className="flex max-w-40 items-center gap-1 py-1.5 ps-2.5 pe-1 outline-none"
-      >
-        {held && <AgentCursor />}
-        <span className="truncate">{name}</span>
-      </button>
-      <button type="button" aria-label={`${W.close} ${name}`} onClick={() => closeTab(id)} className="me-1 rounded-control p-0.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 svg:size-icon-sm">
-        <X />
-      </button>
-    </div>
-  );
+/** A device's tab, drawn as a main-area tab is (D98); dragged to reorder, or out to a PiP or a window of its own (D77). */
+function DeviceTab({ id, index, name, front, separator }: { id: string; index: number; name: string; front: boolean; separator: boolean }) {
+  const { ref, handleRef } = useSortable({ id, index, transition: SLIDE });
+  const icon = useHeld(id) ? <AgentCursor /> : <Phone className="size-icon-md shrink-0" />;
+  return <TabFace id={id} name={name} icon={icon} selected={front} separator={separator} closing={false} fresh={false} onFresh={() => undefined} sortRef={ref} handleRef={handleRef} onSelect={() => showTab(id)} onClose={() => closeTab(id)} />;
 }
 
 const PIP_MIN = 140;

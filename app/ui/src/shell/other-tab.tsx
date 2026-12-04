@@ -33,7 +33,7 @@ function TabIcon({ owner, tab }: { owner: string; tab: Tab }) {
 }
 
 /** A tab's face: its fill, rule and slides, its icon, title and ×. `menu`, its right-click menu. */
-function TabFace({ id, name, icon, after, selected, separator, closing, fresh, onFresh, keycap, italic, folded, color, sortRef, handleRef, onSelect, onClose, onDoubleClick, onKeyDown, menu }: { id: string; name: string; icon: ReactNode; after?: ReactNode; selected: boolean; separator: boolean; closing: boolean; fresh: boolean; onFresh: () => void; keycap?: string | undefined; italic?: boolean; folded?: boolean; color?: string | undefined; sortRef?: Ref<HTMLDivElement>; handleRef?: Ref<HTMLButtonElement>; onSelect: () => void; onClose: () => void; onDoubleClick?: () => void; onKeyDown?: (event: ReactKeyboardEvent) => void; menu?: ReactNode }) {
+export function TabFace({ id, name, icon, after, selected, separator, closing, fresh, onFresh, keycap, italic, folded, color, sortRef, handleRef, onSelect, onClose, onDoubleClick, onKeyDown, menu }: { id: string; name: string; icon: ReactNode; after?: ReactNode; selected: boolean; separator: boolean; closing: boolean; fresh: boolean; onFresh: () => void; keycap?: string | undefined; italic?: boolean; folded?: boolean; color?: string | undefined; sortRef?: Ref<HTMLDivElement>; handleRef?: Ref<HTMLButtonElement>; onSelect: () => void; onClose: () => void; onDoubleClick?: () => void; onKeyDown?: (event: ReactKeyboardEvent) => void; menu?: ReactNode }) {
   const shell = (
     <div
       ref={sortRef}

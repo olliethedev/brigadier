@@ -190,7 +190,6 @@ export const DEVICE_WORDS = {
   shutDownLine: (name: string) => `${name} isn't running. Agents can boot it too.`,
   noDevices: "No devices here yet",
   noMore: "Every device is open",
-  dragHint: "Drag to reorder; out of the window for a window of its own",
   noDevicesLine: "Add one with +, or from an agent's brigadier sim boot.",
 };
 

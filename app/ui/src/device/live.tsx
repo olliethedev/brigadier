@@ -141,11 +141,11 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     setHolder(`tab:${owner}`, driven ? "held" : null);
     return () => setHolder(`tab:${owner}`, null);
   }, [place, owner, driven]);
-  // Only a watch hears its holder change: one held elsewhere is asked again till it's free, any other unwatched one
-  // now and then, so its agent's cursor shows (D75) and a shut-down one learns it was booted elsewhere.
+  // Only a watch hears its holder change: a shown one held elsewhere is asked again till it's free, any other shown
+  // unwatched one now and then, so its agent's cursor shows (D75) and a shut-down one learns it was booted elsewhere.
   const unwatched = Boolean(device && !watching);
   useEffect(() => {
-    if (!daemon || !(held ? active : unwatched)) return;
+    if (!daemon || !active || !(held || unwatched)) return;
     const again = setInterval(list, held ? 3000 : 5000);
     return () => clearInterval(again);
   }, [held, active, unwatched, daemon, list]);

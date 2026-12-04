@@ -30,7 +30,7 @@ const CLOSING_MS = 100;
 // line, its last button 8 from the window's end [D43 D44 D48 D823 D40].
 export const BAR = "app-drag titlebar-clear fixed start-0 end-2 top-0 flex h-tab-bar items-center gap-2 win:pe-caption";
 // A press is a click until it moves: a drag that started on the press would take the click.
-const SENSORS = [PointerSensor.configure({ activationConstraints: [new PointerActivationConstraints.Distance({ value: 5 })] })];
+export const SENSORS = [PointerSensor.configure({ activationConstraints: [new PointerActivationConstraints.Distance({ value: 5 })] })];
 type Ask = (group: { name: string; key: string }) => void;
 /** The strip's sortable items in order: each tab, and before each group's first, the group's chip by its key. */
 type Item = Tab | string;
