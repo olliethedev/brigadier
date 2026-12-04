@@ -47,7 +47,8 @@ export function covered(line: Row, items: readonly Item[]): Item[] {
   out = [];
   for (let at = firstAt(items, span[0]); at < items.length && (items[at]!.n ?? 0) <= span[1]; at++) {
     const item = items[at]!;
-    if (!item.hidden && !kept.includes(item.n!)) out.push(item);
+    // A group's own, as it opens: a thought it doesn't show there is no match [D172].
+    if (!item.hidden && !kept.includes(item.n!) && (line.type !== "group" || line.members.includes(item))) out.push(item);
   }
   coveredBy.set(line, out);
   return out;

@@ -76,6 +76,8 @@ export function lineMaker() {
 function lines({ items, out, starts, counts }: Walk, from: number, turns: ReadonlyMap<string, Turn>, work: ReadonlyMap<string, Work>, open: ReadonlySet<string>): void {
   let fold: [number, number] | null = null;
   let kept: number[] = [];
+  // Thoughts show only in a turn's "Worked for" opened, never in the live thread, as the CLIs keep thinking out of view [D172].
+  let thoughts = false;
   let group: { span: [number, number]; line: GroupLine } | null = null;
   let before: Item | undefined;
   // A turn its agent woke for on its own, with no input: its header goes over its first step or reply [D106, D118].
@@ -113,6 +115,7 @@ function lines({ items, out, starts, counts }: Walk, from: number, turns: Readon
       end();
       // A running turn's shut work ends with it.
       fold = null;
+      thoughts = false;
     }
     if (opens(item)) {
       starts.push(at);
@@ -139,6 +142,7 @@ function lines({ items, out, starts, counts }: Walk, from: number, turns: Readon
       // Shut while it runs: all it has done so far and does next, till the turn ends [D93].
       fold = foldable && !opened ? done.folded : live && !opened ? [item.n ?? 0, Number.MAX_SAFE_INTEGER] : null;
       kept = (live ? turn.kept : done?.kept) ?? [];
+      thoughts = foldable && opened === true;
     }
     // Its first row too: an empty span (a worktree's turn with only its reply) folds nothing [D85, D118].
     if (fold && !within(item.n, fold)) fold = null;
@@ -155,18 +159,21 @@ function lines({ items, out, starts, counts }: Walk, from: number, turns: Readon
         continue;
       }
       if (group.line.live?.kind === "reasoning") group.line.live = undefined;
+      if (item.kind === "reasoning" && !thoughts) continue;
       if (group.line.open) group.line.steps.push({ type: "item", id: item.id, gap: "step", item, turn, step: true });
       continue;
     }
     group = null;
+    if (item.kind === "reasoning" && !thoughts) continue;
     if (item.kind === "group") {
       // Every run of steps between the agent's words, one step or many, is one group line, the same live,
       // ended, stopped, resumed or reloaded: one line saying what its steps did [D697, D755].
       const members: Item[] = [];
-      for (let next = at + 1; next < items.length && within(items[next]!.n, item.span); next++) if (!items[next]!.hidden) members.push(items[next]!);
-      // A run that ended with one step, a thought too, is that step's own row: nothing to sum up [D762].
+      for (let next = at + 1; next < items.length && within(items[next]!.n, item.span); next++) if (!items[next]!.hidden && (thoughts || items[next]!.kind !== "reasoning")) members.push(items[next]!);
+      // A run that ended with one step is that step's own row: nothing to sum up [D762]. Thoughts alone are each their
+      // own row, by their first words, never a bare "Thought" [D172].
       const [only] = members;
-      if (members.length === 1 && !running(only!) && !(live && item.run)) continue;
+      if (!(live && item.run) && ((members.length === 1 && !running(only!)) || members.every((member) => member.kind === "reasoning"))) continue;
       const line: GroupLine = { type: "group", id: item.id, gap: gap(item, false), item, turn, open: open.has(item.id), steps: [], members };
       push(line);
       group = { span: item.span, line };
