@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
+import { Button } from "../components/button";
 import { EmptyState } from "../components/empty-state";
 import { ErrorLine } from "../components/error-line";
 import { showToast } from "../components/toast";
@@ -102,13 +103,15 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     [],
   );
   const all = Array.isArray(devices) ? devices : [];
+  // A view of its own device shows that one or none: one deleted outside Brigadier isn't stood in for.
   const device =
-    (id !== undefined ? all.find((each) => each.id === id) : undefined) ??
-    all.find((each) => each.id === picked) ??
-    all.find((each) => each.holder === owner) ??
-    all.find((each) => each.booted && !each.holder) ??
-    all.find((each) => each.platform === "ios") ??
-    all[0];
+    id !== undefined
+      ? all.find((each) => each.id === id)
+      : (all.find((each) => each.id === picked) ??
+        all.find((each) => each.holder === owner) ??
+        all.find((each) => each.booted && !each.holder) ??
+        all.find((each) => each.platform === "ios") ??
+        all[0]);
   // A main-area tab of no device of its own (before D77) is the session's; the rest show the holder instead (D52).
   const mine = place === "tab" && id === undefined;
   const held = mine && device?.holder && device.holder !== owner ? device.holder : null;
@@ -317,6 +320,16 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
 
   if (!devices) return <EmptyState variant="centered" icon={Phone} title={W.finding} className="m-auto" />;
   if (!Array.isArray(devices)) return <ErrorLine error={devices.error} wrap className="m-auto px-5" />;
+  if (!device && id !== undefined) {
+    return (
+      <div className="m-auto flex flex-col items-center">
+        <EmptyState variant="centered" icon={Phone} title={W.gone} detail={W.goneLine} />
+        <Button size="sm" variant="soft" onClick={() => closeTab(id)}>
+          {W.close}
+        </Button>
+      </div>
+    );
+  }
   if (!device) return <EmptyState variant="centered" icon={Phone} title={W.none} detail={W.noneLine} className="m-auto" />;
 
   const shownState: DeviceState = elsewhere

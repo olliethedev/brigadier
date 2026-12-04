@@ -94,6 +94,8 @@ export const DEVICE_WORDS = {
   finding: "Finding devices…",
   none: "No simulators or emulators",
   noneLine: "Set them up in Settings › Simulators.",
+  gone: "This device is gone",
+  goneLine: "It was deleted outside Brigadier.",
   agent: "An agent",
   off: "Not running",
   offLine: "Boot it to use it here. Agents can use it too.",
