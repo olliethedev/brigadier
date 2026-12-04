@@ -1,11 +1,12 @@
 // S.6's looks for the owner to pick (simulator.md "Several device views at once", D54): each look's options side by
 // side on fake devices, ?s=<look>; with none, a list of them. Not the app: nothing here reaches a daemon or a helper.
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import "./mockup.css";
 import { Button } from "../../src/components/button";
 import { cx } from "../../src/components/cx";
+import { DeviceFrame, type Shape } from "../../src/device/frame";
 import { EmptyState } from "../../src/components/empty-state";
 import { TooltipIconButton } from "../../src/components/icon-button";
 import { itemClasses, menuSurface, MenuRow, DropdownMenuLabel } from "../../src/components/menu";
@@ -277,6 +278,53 @@ function PanelHead({ children }: { children?: ReactNode }) {
   );
 }
 
+/** Look 8's devices, each with the shape `sim_shape` read for it (D70); shapes.json is made by a script, not kept. */
+function Frames() {
+  const [shapes, setShapes] = useState<Record<string, Shape>>();
+  useEffect(() => void fetch("./shapes.json").then((r) => r.json()).then(setShapes), []);
+  if (!shapes) return <p className="p-8 text-sm text-muted-foreground">No shapes.json beside the page.</p>;
+  const each = (name: string, width: number, extra?: { landscape?: boolean; dark?: boolean; off?: boolean }) => {
+    const shape = shapes[name];
+    const ios = !name.startsWith("Medium");
+    return (
+      <figure className="flex flex-col items-center gap-3">
+        <DeviceFrame shape={shape} ios={ios} landscape={extra?.landscape} width={width}>
+          {extra?.off ? (
+            <InFrame title="Shut down" detail={`${name} isn't running.`} action="Boot" />
+          ) : (
+            <div className={cx("size-full", !extra?.dark && "theme-light")}>
+              <Screen platform={ios ? "ios" : "android"} />
+            </div>
+          )}
+        </DeviceFrame>
+        <figcaption className="text-center text-xs text-muted-foreground">
+          {name}
+          <br />
+          {shape.island ? "Dynamic Island" : shape.mask && !shape.home && shape.kind === "phone" && ios ? "notch, from its mask" : shape.home ? "home button" : shape.cutout ? "cut-out as the device reports it" : "no cut-out"}
+        </figcaption>
+      </figure>
+    );
+  };
+  return (
+    <div className="flex flex-col gap-10">
+      <div className="flex items-end gap-10">
+        {each("iPhone 17", 200)}
+        {each("iPhone 17e", 194)}
+        {each("iPhone SE (3rd generation)", 187)}
+        {each("Medium Phone", 190)}
+        {each("Medium Phone, punch-hole", 190)}
+        {each("iPad Pro 11-inch (M5)", 330)}
+        {each("iPad (9th generation)", 320)}
+      </div>
+      <div className="flex items-end gap-10">
+        {each("iPhone 17e", 380, { landscape: true, dark: true })}
+        {each("iPhone 17", 200, { off: true })}
+        {each("Medium Phone, punch-hole", 380, { landscape: true, dark: true })}
+      </div>
+    </div>
+  );
+}
+
 const LOOKS: Record<string, { title: string; page: ReactNode }> = {
   panel: {
     title: "1. The Devices panel with three devices",
@@ -481,6 +529,16 @@ const LOOKS: Record<string, { title: string; page: ReactNode }> = {
         </Option>
         <Option letter="Shown elsewhere" title="Show here" line="The device is in its own window; this view rests until Show here brings it back.">
           <Card d={IPHONE} off className="w-80" phone="w-[246px]" screen={<InFrame title="Shown in its own window" detail="iPhone 17 Pro is open in a window of its own." action="Show here" glyph={ExternalLink} />} />
+        </Option>
+      </Side>
+    ),
+  },
+  frames: {
+    title: "8. The phone's frame from each device's data (D69, D70)",
+    page: (
+      <Side>
+        <Option letter="A" title="Side buttons drawn" line="Each screen's own size, corners and cut-out from Xcode's device type or the running emulator; bezels and buttons by family. Second row: landscape, and Shut down in the frame." pick>
+          <Frames />
         </Option>
       </Side>
     ),
