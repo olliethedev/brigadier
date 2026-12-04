@@ -1,5 +1,6 @@
-//! Windows and Linux: an emulator's RGB888 frame as I420 (BT.601, studio range) for their H.264
-//! encoders, cropped to even sides as 4:2:0 needs.
+//! Windows and Linux: an emulator's RGB888 frame as I420 (BT.709, studio range, what Chromium assumes of
+//! a stream that doesn't say, as these encoders' don't) for their H.264 encoders, cropped to even sides as
+//! 4:2:0 needs.
 
 /// The frame's Y, U and V planes back to back, and its even width and height.
 pub fn i420(rgb: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
@@ -17,13 +18,13 @@ pub fn i420(rgb: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
             for (dx, dr) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                 let p = px(x + dx, r + dr);
                 y[(r + dr) * ew + x + dx] =
-                    (((66 * p[0] + 129 * p[1] + 25 * p[2] + 128) >> 8) + 16) as u8;
+                    (((47 * p[0] + 157 * p[1] + 16 * p[2] + 128) >> 8) + 16) as u8;
                 (0..3).for_each(|c| sum[c] += p[c]);
             }
             let [rr, g, b] = sum.map(|s| s / 4);
             let at = r / 2 * ew / 2 + x / 2;
-            u[at] = (((-38 * rr - 74 * g + 112 * b + 128) >> 8) + 128) as u8;
-            v[at] = (((112 * rr - 94 * g - 18 * b + 128) >> 8) + 128) as u8;
+            u[at] = (((-26 * rr - 86 * g + 112 * b + 128) >> 8) + 128) as u8;
+            v[at] = (((112 * rr - 102 * g - 10 * b + 128) >> 8) + 128) as u8;
         }
     }
     (out, ew, eh)

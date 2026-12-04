@@ -56,7 +56,7 @@ impl Encoder {
                 t.SetUINT64(&MF_MT_FRAME_RATE, (60 << 32) | 1)?;
                 t.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, (1 << 32) | 1)?;
                 t.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
-                t.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT601.0 as u32)?;
+                t.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32)?;
                 t.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32)?;
                 Ok(t)
             };
@@ -67,7 +67,8 @@ impl Encoder {
             out.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High.0 as u32)?;
             // An encoder takes its output type first.
             mft.SetOutputType(0, &out, 0)?;
-            mft.SetInputType(0, &video(&MFVideoFormat_I420)?, 0)?;
+            // Its own name for I420; it refuses the I420 FOURCC itself.
+            mft.SetInputType(0, &video(&MFVideoFormat_IYUV)?, 0)?;
             let header = mft
                 .GetOutputCurrentType(0)
                 .and_then(|t| {
