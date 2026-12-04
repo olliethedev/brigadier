@@ -17,7 +17,7 @@ const INLINE: usize = 80;
 /// A description's most characters.
 const LINE: usize = 100;
 /// The trigger, its bytes held by `scripts/limits` [D529, D544].
-const RULE: &str = include_str!("standing/repos.txt");
+pub const RULE: &str = include_str!("standing/repos.txt");
 
 fn err<T>(message: impl Into<String>) -> io::Result<T> {
     Err(io::Error::other(message.into()))

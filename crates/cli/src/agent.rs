@@ -23,33 +23,7 @@ const WAIT_MAX: u64 = 600;
 pub(crate) const LAST_MOST: u64 = 1000;
 const LIMIT_MOST: u64 = 100;
 
-const HELP: &str = "brigadier: your tools for your own session and workers, the other sessions in Brigadier, the user's apps and your models.
-
-  brigadier sessions          yours and your workers first, with where each stands, then the other sessions
-  brigadier read <id>[#n]     a session's last messages, or around one reference; --user for only the user's own words
-  brigadier send <id> \"…\"    message another session; --wait for its answer
-  brigadier wait [<id>]       wait until a session, else one of your workers, stops working, up to a timeout
-  brigadier start \"<brief>\"   start a worker: another agent, a worktree of its own, or a long job
-  brigadier stop <id>         stop a worker you started
-  brigadier new \"<message>\"   only when the user asks for a new session, or a fork: starts theirs, not a worker
-  brigadier models            the agents, models and efforts you may use
-  brigadier skill [name]      the user's skills, or one whole
-  brigadier notes [id]        the user's notes in your project, or one whole
-  brigadier keep \"<line>\"     keep a goal change or a decision for good; it starts every fresh conversation
-  brigadier search \"…\"        every session's past: messages, tool calls, errors holding these words
-  brigadier show <file|url>   show the user a file at its line, or a web page, in your session's tabs
-  brigadier preview <name> -- <cmd>  your dev server or test app: one per worktree and name, reused while it runs
-  brigadier terminal …        the user's terminal tabs and ! commands: list, read their output; open one for the user
-  brigadier mcp list|tools|call  the user's MCP servers: list them, their tools, call one
-  brigadier browser …         Brigadier's browser, one tab of yours: open pages in it, snapshot, click and type, close it when done
-  brigadier computer …        the user's Mac apps, in the background, when files, shell and CLIs can't; never osascript
-  brigadier mockup \"<what>\" --title \"<name>\" [--count N]   before a big UI change, never a small fix: offer the user a mockup first
-  brigadier overnight …       the user's Overnight, only once they turned it on: ready, decided, proven, left, report
-  brigadier repo <name>       in a chat on a folder of repos: your own copy of a repo, before your first edit there
-  brigadier help [command]    this, or one command's help; `help commits` for the commit style
-
-Every command takes --help, and --json for JSON. Output is capped; each says how to read less.
-Do small work yourself, code changes of a few files with their checks too; start no worker for it. A worker (`start`) is for independent parallel parts, long jobs (a build, a live run, research, an audit), work needing its own worktree or another agent, and computer use, web pages aside (`brigadier browser`). Your own subagents are for read-only look-ups. If the user says who does a job, that wins.";
+const HELP: &str = include_str!("agent/help.txt");
 
 /// Each command's help, its value flags and its plain flags.
 fn spec(cmd: &str) -> Option<crate::relay::Spec> {
@@ -216,9 +190,21 @@ pub fn run(
     };
     if call.has("--help") || call.cmd == "help" {
         let commits = core::writer::style(core::agent::COMMITS);
+        // A folder chat's rule with its map; any other chat's, the rule alone and why [D16].
+        let repos = (call.id == Some("repos")).then(|| {
+            let spec = core::load(data, me).ok();
+            (spec.as_ref().and_then(core::folder::standing)).unwrap_or_else(|| {
+                format!(
+                    "{}\nThis chat isn't on a folder of repos, so it has no map.",
+                    core::folder::RULE.trim()
+                )
+            })
+        });
         let text: &str = match call.id {
             Some("commits" | "commit") => &commits,
             Some("reviews") => include_str!("agent/reviews.txt"),
+            Some("lead") => core::agent::LEAD,
+            Some("repos") => repos.as_deref().unwrap_or(""),
             Some("browser") => crate::browser::HELP,
             Some("overnight") => crate::overnight::agent::HELP,
             Some("computer") => crate::computer::HELP,

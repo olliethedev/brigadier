@@ -33,7 +33,7 @@ pub mod peers;
 mod plugins;
 pub mod preview;
 pub mod queue;
-mod relay;
+pub mod relay;
 mod rename;
 pub mod rewind;
 mod routing;

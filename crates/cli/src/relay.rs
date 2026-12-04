@@ -2,6 +2,7 @@
 //! a naked worker's only way to them: the user's own skills, read only from each agent's own
 //! folders, and past sessions.
 
+pub mod instructions;
 pub(crate) mod mockup;
 mod show;
 
@@ -99,6 +100,11 @@ A mockup worker reports each variant: --round N --variant A…F --name \"<name>\
 --url <page> (or --file <one html file>, with no dev server) [--shot <png>], each step it starts with
 --doing \"<a few words>\", and --real <url> once the pick is wired in. Brigadier loads each page itself before the user sees it.",
             &["--title", "--count", "--reuse", "--of", "--round", "--variant", "--name", "--why", "--url", "--file", "--shot", "--real", "--doing", "--use", "--note"],
+            &[],
+        ),
+        "instructions" => (
+            "brigadier instructions [--json]\n\nThe user's global rule files (Claude Code's CLAUDE.md, Codex's AGENTS.md, and OpenCode's for an OpenCode agent) and this project's CLAUDE.md and AGENTS.md from its repo root down to your folder, each whole with the files it names by @path. Run it before your first step on a task and follow them as if written in your instructions.",
+            &[],
             &[],
         ),
         "terminal" => (crate::tabs::terminal::agent::HELP, &[], &[]),

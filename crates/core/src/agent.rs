@@ -14,7 +14,7 @@ pub const SESSION: &str = "BRIGADIER_SESSION";
 pub const GRANT: &str = "BRIGADIER_GRANT";
 
 /// The commands an agent may run [D2026]; the daemon refuses every other.
-pub const COMMANDS: [&str; 21] = [
+pub const COMMANDS: [&str; 22] = [
     "sessions",
     "read",
     "send",
@@ -36,6 +36,7 @@ pub const COMMANDS: [&str; 21] = [
     "new",
     "overnight",
     "keep",
+    "instructions",
 ];
 
 /// How a message from another session opens, for its receiving agent; its bubble shows the rest [D2034].
@@ -48,7 +49,7 @@ pub const LINE: &str = include_str!("agent-line.txt");
 /// renderer, their bytes held by `scripts/limits` [D527, D529]: the commit style [D1029], a
 /// session's lead rule, which a worker doesn't get [D181, D387], asking [D484, D526] and the voice.
 pub const COMMITS: &str = include_str!("standing/commits.txt");
-const LEAD: &str = include_str!("standing/lead.txt");
+pub const LEAD: &str = include_str!("standing/lead.txt");
 const ASK: &str = include_str!("standing/ask.txt");
 const VOICE: &str = include_str!("standing/voice.txt");
 

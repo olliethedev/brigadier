@@ -187,6 +187,10 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
     if args.first().is_some_and(|a| a == "preview") {
         return Some(brigadier::preview::run(&args[1..]));
     }
+    // So are the rule files: its own folder and its own CLI homes, an added account's included [D58].
+    if args.first().is_some_and(|a| a == "instructions") {
+        return Some(brigadier::relay::instructions::run(&args[1..]));
+    }
     let ask = || -> std::io::Result<(wire::Conn, Value)> {
         let mut conn = wire::connect_daemon(&data.join("daemon.sock"), Duration::from_secs(5))?;
         let who = conn.call(&json!({"id": 1, "op": "who"}))?;
