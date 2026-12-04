@@ -297,7 +297,7 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
     let check =
         if let Some(agent) = adapters::get(b).filter(|a| b == current && a.accounts().is_some()) {
             let id = account.map_or("", String::as_str);
-            let cached = core::checked::kept(data, &setup::check_name(b, Some(id)), cwd).is_some();
+            let cached = core::checked::kept_on(data, b, Some(id), cwd).is_some();
             let picks = BTreeMap::from([(b.to_string(), id.to_string())]);
             setup::agents_for(data, cwd, vec![agent], cached, &picks)?
                 .into_iter()

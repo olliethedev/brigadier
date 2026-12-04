@@ -32,6 +32,16 @@ pub fn name(agent: &str, account: Option<&str>) -> String {
     account.map_or_else(|| agent.to_string(), |id| format!("{agent}.account-{id}"))
 }
 
+/// `kept` for `agent` on `account`. The computer's login ("") also reads the check made with no
+/// account picked when that one ran on it: that check runs on the Use pick, else that login.
+pub fn kept_on(data: &Path, agent: &str, account: Option<&str>, cwd: &Path) -> Option<Value> {
+    kept(data, &name(agent, account), cwd).or_else(|| {
+        (account == Some(""))
+            .then(|| kept(data, agent, cwd))?
+            .filter(|c| c["account"] == "")
+    })
+}
+
 /// The check saved for exactly this folder: under its key, else under the path as given (checks
 /// kept before keys were canonical).
 pub fn saved(data: &Path, agent: &str, cwd: &Path) -> Option<Value> {
