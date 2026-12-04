@@ -39,14 +39,16 @@ export const batchNames = (workers: readonly Named[]) => {
 const FINISHED_KINDS: ReadonlySet<WorkerStateKind> = new Set(["merged", "doneNotMerged", "done"]);
 
 /** A failed worker Brigadier cut off, not its work: Rust's row word for it (workers/row.rs, #929). */
-const cutOff = (worker: { kind: WorkerStateKind; word?: string }) => worker.kind === "failed" && worker.word === "Cut off";
+const cutOff = (worker: Named) => worker.kind === "failed" && worker.word === "Cut off";
 
 /**
  * How the batch went: working while any is on hand, else finished, with errors when one failed; cut off when every one
  * was, as their own lines say. Workers whose End has its own "Ended" row (`endRows`) keep their start, so the end reads
- * once, in its place [D328].
+ * once, in its place [D328]. A batch of one reads as that worker's own line: needs you, paused, its merge.
  */
-export function batchWords(workers: readonly { kind: WorkerStateKind; word?: string }[], endRows = false): string {
+export function batchWords(workers: readonly Named[], endRows = false): string {
+  const [only] = workers;
+  if (workers.length === 1 && !(endRows && only!.kind === "stopped")) return outcomeWords(only!);
   if (workers.some(onHand)) return "started working";
   if (workers.length > 0 && workers.every(cutOff)) return "cut off";
   if (workers.some((worker) => worker.kind === "failed")) return "finished with errors";
