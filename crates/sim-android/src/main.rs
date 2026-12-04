@@ -4,9 +4,15 @@
 //! one JSON request per line on stdin, answered by `id` on stdout, and `ev` lines of its own for a
 //! view's frames and its end. A request with a null `id` gets no answer.
 
+// Each platform's H.264 encoder, one `Encoder` interface; PNG where none is built (D27, D40, D60).
 #[cfg(target_os = "macos")]
 mod h264;
+#[cfg(windows)]
+#[path = "mf.rs"]
+mod h264;
 mod keys;
+#[cfg(windows)]
+mod yuv;
 #[allow(clippy::all)]
 mod pb {
     tonic::include_proto!("android.emulation.control");
@@ -135,18 +141,17 @@ async fn stream(e: &Emu, raw: bool) -> Result<tonic::Streaming<pb::Image>, Strin
     Ok(frames.map_err(words)?.into_inner())
 }
 
-/// A view's frames, until unwatched or the stream ends. The Mac asks for raw frames and encodes them
-/// to H.264 as the iOS helper does; PNG at half size elsewhere (30–50 fps as measured), and on the Mac
-/// if VideoToolbox refuses.
+/// A view's frames, until unwatched or the stream ends. Raw frames encoded to H.264 as the iOS helper
+/// does where the platform has an encoder; PNG at half size where it has none or it refuses.
 async fn watch(id: String, e: Arc<Emu>) -> Result<(), String> {
-    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
-    let mut raw = cfg!(target_os = "macos");
+    #[cfg_attr(not(any(target_os = "macos", windows)), allow(unused_mut))]
+    let mut raw = cfg!(any(target_os = "macos", windows));
     let mut frames = stream(&e, raw).await?;
     let key = Arc::new(tokio::sync::Notify::new());
     let (for_task, asked) = (id.clone(), key.clone());
     let task = tokio::spawn(async move {
         let id = for_task;
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         let mut enc: Option<h264::Encoder> = None;
         let mut last: Option<pb::Image> = None;
         let error = loop {
@@ -164,7 +169,7 @@ async fn watch(id: String, e: Arc<Emu>) -> Result<(), String> {
             };
             let f = img.format.clone().unwrap_or_default();
             let rot = f.rotation.map_or(0, |r| r.rotation);
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             if raw {
                 if enc.as_ref().is_none_or(|x| x.size != (f.width, f.height)) {
                     enc = h264::Encoder::new(&id, f.width, f.height);

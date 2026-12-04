@@ -1,0 +1,37 @@
+//! Windows and Linux: an emulator's RGB888 frame as I420 (BT.601, studio range) for their H.264
+//! encoders, cropped to even sides as 4:2:0 needs.
+
+/// The frame's Y, U and V planes back to back, and its even width and height.
+pub fn i420(rgb: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
+    let (ew, eh) = (w & !1, h & !1);
+    let mut out = vec![0u8; ew * eh * 3 / 2];
+    let (y, uv) = out.split_at_mut(ew * eh);
+    let (u, v) = uv.split_at_mut(ew * eh / 4);
+    let px = |x: usize, r: usize| {
+        let i = (r * w + x) * 3;
+        [rgb[i] as i32, rgb[i + 1] as i32, rgb[i + 2] as i32]
+    };
+    for r in (0..eh).step_by(2) {
+        for x in (0..ew).step_by(2) {
+            let mut sum = [0; 3];
+            for (dx, dr) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let p = px(x + dx, r + dr);
+                y[(r + dr) * ew + x + dx] =
+                    (((66 * p[0] + 129 * p[1] + 25 * p[2] + 128) >> 8) + 16) as u8;
+                (0..3).for_each(|c| sum[c] += p[c]);
+            }
+            let [rr, g, b] = sum.map(|s| s / 4);
+            let at = r / 2 * ew / 2 + x / 2;
+            u[at] = (((-38 * rr - 74 * g + 112 * b + 128) >> 8) + 128) as u8;
+            v[at] = (((112 * rr - 94 * g - 18 * b + 128) >> 8) + 128) as u8;
+        }
+    }
+    (out, ew, eh)
+}
+
+/// The Annex B stream's NAL unit types, in order.
+pub fn nal_types(data: &[u8]) -> impl Iterator<Item = u8> + '_ {
+    data.windows(4)
+        .filter(|s| s[..3] == [0, 0, 1])
+        .map(|s| s[3] & 0x1f)
+}
