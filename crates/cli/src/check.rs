@@ -135,9 +135,21 @@ fn seen(cmd: &str) -> String {
     });
     let path = env::var_os("PATH").unwrap_or_default();
     let programs = (brigadier_core::adapters::programs(cmd).into_iter())
+        // Past wrappers and their options (`env A=1`, `timeout 60`), as `programs` reads them.
         .filter_map(|part| {
+            let wrapper = |w: &str| {
+                let name = Path::new(w)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(w);
+                matches!(
+                    name,
+                    "timeout" | "env" | "nice" | "nohup" | "time" | "exec" | "command"
+                ) || w.starts_with(['-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'])
+                    || w.contains('=')
+            };
             part.split_whitespace()
-                .find(|w| !w.contains('='))
+                .find(|w| !wrapper(w))
                 .map(String::from)
         })
         .map(|w| {
@@ -272,11 +284,16 @@ fn begin(
     ]);
     let (lock, ready) = &*CACHE;
     let mut cache = lock.lock().unwrap();
-    let started = Instant::now();
+    let (started, mut waited) = (Instant::now(), false);
     loop {
         cache.retain(
             |_, s| !matches!(s, Slot::Done { at, .. } if now_ms().saturating_sub(*at) > DAY_MS),
         );
+        let alive = |s: Option<&Slot>| matches!(s, Some(Slot::Running { pid, start_us, .. }) if procs::same(*pid, *start_us).is_some());
+        // One that waited takes its snapshot again: the tree may have moved meanwhile.
+        if waited && !alive(cache.get(&key)) {
+            return json!({"ok": true, "again": true});
+        }
         let running = match cache.get(&key) {
             Some(Slot::Done {
                 exit,
@@ -305,8 +322,7 @@ fn begin(
                 );
                 return json!({"ok": true, "exit": exit, "output": output, "said": said});
             }
-            Some(Slot::Running { pid, start_us, .. }) => procs::same(*pid, *start_us).is_some(),
-            None => false,
+            other => alive(other),
         };
         if !running {
             // Never started, or its runner is gone: this caller runs it.
@@ -330,40 +346,50 @@ fn begin(
             return json!({"ok": true, "again": true});
         }
         cache = ready.wait_timeout(cache, Duration::from_secs(1)).unwrap().0;
+        waited = true;
     }
 }
 
 fn end(me: &str, key: &str, pid: i32, exit: i64, output: &str) -> Value {
     let (lock, ready) = &*CACHE;
-    let taken = {
-        let mut cache = lock.lock().unwrap();
-        match cache.get(key) {
-            Some(Slot::Running { pid: p, by, .. }) if *p == pid && by == me => cache.remove(key),
-            _ => None,
-        }
+    let ours = |s: Option<&Slot>| matches!(s, Some(Slot::Running { pid: p, by, .. }) if *p == pid && by == me);
+    // Held as running till its last snapshot is taken, so no identical one starts meanwhile.
+    let found = match lock.lock().unwrap().get(key) {
+        s @ Some(Slot::Running { top, fp, .. }) if ours(s) => Some((top.clone(), fp.clone())),
+        _ => None,
     };
-    let Some(Slot::Running { top, fp, by, .. }) = taken else {
-        ready.notify_all();
+    let Some((top, fp)) = found else {
         return json!({"ok": true, "said": "Not credited: this run wasn't the one Brigadier was waiting for."});
     };
-    let after = lost::fingerprint(&top).ok().flatten();
-    let said = match (after.as_deref() == Some(fp.as_str()), top_and_head(&top)) {
-        (true, Some((_, head))) => {
+    let held = lost::fingerprint(&top).ok().flatten() == Some(fp);
+    let head = top_and_head(&top).map(|(_, h)| h).filter(|_| held);
+    let mut cache = lock.lock().unwrap();
+    let said = match (ours(cache.get(key)), head) {
+        (true, Some(head)) => {
             let said = format!(
                 "Credited: kept for this snapshot (HEAD {}); the same check here is reused, not run again.",
                 &head[..head.len().min(10)]
             );
-            let slot = Slot::Done {
-                exit,
-                output: output.to_string(),
-                by,
-                at: now_ms(),
-                head,
-            };
-            lock.lock().unwrap().insert(key.to_string(), slot);
+            let (by, at, output) = (me.to_string(), now_ms(), output.to_string());
+            cache.insert(
+                key.to_string(),
+                Slot::Done {
+                    exit,
+                    output,
+                    by,
+                    at,
+                    head,
+                },
+            );
             said
         }
-        _ => "Not credited: the tree changed while it ran, so its result isn't kept.".to_string(),
+        (true, None) => {
+            cache.remove(key);
+            "Not credited: the tree changed while it ran, so its result isn't kept.".to_string()
+        }
+        (false, _) => {
+            "Not credited: this run wasn't the one Brigadier was waiting for.".to_string()
+        }
     };
     ready.notify_all();
     json!({"ok": true, "said": said})
