@@ -224,15 +224,15 @@ fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> Value {
                         // The account picked with Use, including a linked profile that's offline.
                         let mut picked = v["use"][a.name()].as_str().unwrap_or("").to_string();
                         // The computer's login signed in to an account also added here: one row, the
-                        // added one's, saying it is this computer's login, in use when either is.
-                        let who = |c: &Value| {
-                            (c["signed_in"] == true && c["email"].is_string()).then(|| {
-                                (c["email"].as_str().unwrap_or("").to_lowercase(), c["org"].clone())
-                            })
+                        // added one's, in use when either is; not a linked profile, whose folder differs.
+                        let who = |r: &Value| {
+                            let c = &r["check"];
+                            (r["external"] != true && c["signed_in"] == true && c["email"].is_string())
+                                .then(|| (c["email"].as_str().unwrap_or("").to_lowercase(), c["org"].clone()))
                         };
-                        let own = who(&rows[0]["check"]);
+                        let own = who(&rows[0]);
                         if let Some(at) = own.and_then(|own| {
-                            (1..rows.len()).find(|&i| who(&rows[i]["check"]).as_ref() == Some(&own))
+                            (1..rows.len()).find(|&i| who(&rows[i]).as_ref() == Some(&own))
                         }) {
                             rows[at]["own_login"] = true.into();
                             let in_use = picked.is_empty() || rows.iter().all(|r| r["id"] != picked);
