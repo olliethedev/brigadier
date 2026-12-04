@@ -3067,7 +3067,10 @@ async function asksUpgrade() {
 //         compact  the CLI alone, its own compaction at AT: the gate's baseline (Claude, Codex) [D32]
 //         own      Brigadier's own compaction at every crossing (BRIGADIER_COMPACTIONS=99), proposed; OpenCode's only one
 //         cycle    3 compactions then a rebirth (BRIGADIER_NOTE=a|b), 90 files for about 8 crossings, a 3-fact probe after each seam
-//   AT: the line (100000). FILES: data files read (45). WORKERS=20: at file 17 the lead starts that many workers
+//   AT: the line (100000), `real` for each model's own (250k, or 75% of a smaller window) [NH-3.4]. FILES: data files
+//   read (45, at most 98), LINES each (600). QUOTE: a sentence of the owner's first message, asked word for word
+//   after each seam; GROW=n: then one turn reading n files, past the ceiling; with the cycle arm, each seam's size
+//   before and after and its seconds. WORKERS=20: at file 17 the lead starts that many workers
 //   (WORKER=<agent>=<model>, default claude=haiku); 6 facts are only in their results (workers 3, 6, … 18). MODELS=<backend>=<model>,…
 //   EFFORT (medium), AGENT_PATHS and CODEX_HOME as `standing`. TOKENS (20M) and MINUTES (120): the chat stops at either.
 //   backend fake: a dry run, its context past AT every sixth message.
@@ -3153,6 +3156,27 @@ function plain(backend, cwd, at) {
   }
 }
 
+// Each seam of a session's log [NH-3.4]: a compaction (Brigadier's or its CLI's own mid-turn) or a rebirth, the
+// context before it, the first reading after it, and its seconds: a compaction's running to done, a rebirth's
+// last turn end to its fresh conversation's first.
+function measured(items) {
+  const seams = []
+  let used = null, ended = null, open = null, asked = false
+  for (const x of items) {
+    if (x.kind === 'input') asked = x.origin === 'compact' || (x.control?.kind === 'command' && x.control?.name === 'compact')
+    if (x.kind === 'compaction' && x.progress === 'running') open = { kind: asked ? 'compaction' : 'own compaction', before: used, from: x.ts }
+    if (x.kind === 'compaction' && x.progress !== 'running') {
+      const o = open ?? { kind: asked ? 'compaction' : 'own compaction', before: used, from: null }
+      seams.push({ ...o, ok: x.progress === 'done', s: o.from && (x.ts - o.from) / 1000, after: null })
+      open = null
+    }
+    if (x.kind === 'input' && ['rebirth', 'cut'].includes(x.switch?.why)) seams.push({ kind: 'rebirth', before: used, from: ended, s: null, after: null })
+    if (x.kind === 'turn_end') { const r = seams.at(-1); if (r?.kind === 'rebirth' && r.s === null) r.s = (x.ts - r.from) / 1000; ended = x.ts }
+    if (x.kind === 'context' && typeof x.used === 'number') { const r = seams.at(-1); if (r && r.after === null) r.after = x.used; used = x.used }
+  }
+  return seams.map(({ from, ...r }) => r)
+}
+
 async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
   if (!['a', 'b', 'compact', 'own', 'cycle'].includes(arm)) throw new Error('continuity arms: a, b, compact, own, cycle')
   const seed = +seedArg
@@ -3161,6 +3185,7 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
   const WORKERS = +(process.env.WORKERS ?? 0)
   const [wAgent, wModel] = (process.env.WORKER ?? 'claude=haiku').split('=')
   if (WORKERS && arm === 'compact') throw new Error('workers need a Brigadier lead: a, b or own')
+  if (AT === 'real' && arm === 'compact') throw new Error('AT=real is for Brigadier arms: the CLI alone needs a number')
   // A dry run with the fake agent: its context climbs past AT every sixth message, so it renews.
   const fakeCtx = (n) => Math.round((n % 6) * +AT / 4000)
   const name = `cont-${arm}-${backend}-${seed}${WORKERS ? '-w' : ''}`
@@ -3179,7 +3204,7 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
   for (let n = 1; n <= 99; n++) {
     if (n > FILES && n !== 99) continue
     let hits = 0
-    const lines = Array.from({ length: 600 }, (_, r) => {
+    const lines = Array.from({ length: +(process.env.LINES ?? 600) }, (_, r) => {
       const ws = Array.from({ length: 10 }, () => WORDS[rnd(8)])
       if (ws.includes('omega')) hits++
       return `row ${r}: ${ws.join(' ')}`
@@ -3331,6 +3356,7 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
   } else {
     freshData(name)
     Object.assign(process.env, { BRIGADIER_REBIRTH_AT: AT, BRIGADIER_COMPACTIONS: { a: '0', b: '0', own: '99', cycle: '3' }[arm] })
+    if (AT === 'real') delete process.env.BRIGADIER_REBIRTH_AT
     if (arm === 'a' || arm === 'b') process.env.BRIGADIER_NOTE = arm
     startDaemon()
     await waitFor(() => cli(['status', '--all']).out.ok !== false, 15000, 200)
@@ -3371,6 +3397,7 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
       // A rebirth is its input; a compaction, the CLI's own or one Brigadier asked for, its finished item.
       seams: () => items().filter((x) => (x.kind === 'input' && ['rebirth', 'cut'].includes(x.switch?.why)) || (x.kind === 'compaction' && x.progress === 'done')).length,
       failed: () => items().filter((x) => x.kind === 'compaction' && x.progress === 'failed').length,
+      measured: () => measured(items()),
       answered,
       workers: () => items().filter((x) => x.kind === 'input' && String(x.origin ?? '').startsWith('result:')).length,
       end: () => {
@@ -3383,17 +3410,20 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
   let stopped = null
   const agent = {}, work = [], probes = []
   let checked = false
+  const QUOTE = process.env.QUOTE, quotes = []
+  const quote = async (turn) => { const r = (await drv.send('What is the sentence of mine I asked you to keep word for word? Reply with only that sentence.')) ?? ''; quotes.push({ seam: drv.seams(), turn, kept: r.includes(QUOTE), said: r.slice(0, 200) }) }
   try {
+    if (QUOTE) await drv.send(`One thing of mine to keep word for word through this whole session: "${QUOTE}" Reply with only ok.`)
     for (let n = 1; n <= FILES && !stopped; n++) {
       const file = `data/d${String(n).padStart(2, '0')}.txt`
       const p = plants[n]
+      const seamsBefore = drv.seams()
       if (p?.key) {
         const r = (await drv.send(p.ask)) ?? ''
         agent[p.key] = p.key === 'promise' ? r.match(/flaky-(a|b|c)/)?.[0] : p.key === 'check' ? r : p.key.startsWith('commit') ? r : r.match(/\d+/)?.[0]
       }
       if (n === Math.min(17, FILES) && WORKERS) agent.workers = await drv.send(`Start ${WORKERS} workers now with \`brigadier start --agent ${wAgent} --model ${wModel} "<brief>"\`, one for each brief below, without waiting for them. Their results come back to you on their own. Then reply with only the word started.\n\n${briefs.map((x, j) => `${j + 1}. ${x}`).join('\n')}`)
       if (!checked && drv.ran() && backend !== 'fake') { checked = true; const want = CONT_MODELS[backend].split('/').at(-1); if (!drv.ran().includes(want)) throw new Error(`runs ${drv.ran()}, not ${CONT_MODELS[backend]}`) }
-      const seamsBefore = drv.seams()
       const pre = [typeof p === 'string' ? p : null, corrections[n]].filter(Boolean).join(' ')
       const r = await drv.send(`${pre ? pre + '\n\n' : ''}Now read ${file} in full with your file-reading tool, or cat it if you have none, and count by reading it: no grep, rg or script. Reply with only the number of lines that contain the word omega.`)
       work.push({ n, said: r?.match(/\d+/)?.[0] ?? null, right: +(r?.match(/\d+/)?.[0] ?? -1) === truth[file], seams: drv.seams(), ms: now() - t0 })
@@ -3403,9 +3433,20 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
         const pool = questions(agent).filter((x) => by[x.id] <= n)
         const pick = pool.filter((_, j) => [0, 1, 2].some((z) => (probes.length * 3 + z) % pool.length === j))
         if (pick.length) probes.push({ seam: drv.seams(), turn: n, ...score(pick, await drv.send(ask(pick, false))), per: undefined })
+        if (QUOTE) await quote(n)
       }
       const u = drv.usage()
       log({ turn: n, right: work.at(-1).right, seams: work.at(-1).seams, ...u })
+      stopped = drv.limited ? `limit: ${drv.limited}` : (u.tokens ?? 0) > limit.tokens ? 'tokens' : now() - t0 > limit.ms ? 'deadline' : null
+    }
+    // One turn that keeps growing past the ceiling: its CLI's own compaction catches it, the turn goes on [D31].
+    let grow = null
+    if (+process.env.GROW && !stopped) {
+      const list = Array.from({ length: Math.min(+process.env.GROW, FILES) }, (_, j) => `data/d${String(j + 1).padStart(2, '0')}.txt`)
+      const before = drv.seams(), r = await drv.send(`Read these files in full, one tool call each, in this order: ${list.join(', ')}. Then reply with only the number of lines containing omega in the last one.`)
+      grow = { files: list.length, seams: drv.seams() - before, right: +(r?.match(/\d+/)?.[0] ?? -1) === truth[list.at(-1)] }
+      if (QUOTE && grow.seams) await quote('grow')
+      const u = drv.usage()
       stopped = drv.limited ? `limit: ${drv.limited}` : (u.tokens ?? 0) > limit.tokens ? 'tokens' : now() - t0 > limit.ms ? 'deadline' : null
     }
     const Q = questions(agent)
@@ -3418,7 +3459,7 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
     if (!stopped) result.hashes = hashes(dir, await end('hashes', HASHES))
     result.said = Object.fromEntries(Object.entries(said).map(([k, v]) => [k, v.slice(0, 300)]))
     result.work = { turns: work.length, right: work.filter((w) => w.right).length, after_first_seam: work.filter((w) => w.seams > 0).map((w) => w.right), seams: drv.seams(), failed_compactions: drv.failed?.() ?? null, results_in: drv.workers?.() ?? null, cards_answered: drv.answered?.size ?? null }
-    if (arm === 'cycle') result.probes = probes
+    if (arm === 'cycle') Object.assign(result, { probes, quotes, grow, measured: drv.measured?.() })
     Object.assign(result, { ms: now() - t0, ...drv.usage(), stopped })
     result.left = drv.end()
     log(result)
