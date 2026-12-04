@@ -399,8 +399,7 @@ fn remove(data: &Path) -> Result<(), String> {
         return Err(format!("A device didn't stop, so nothing was deleted: {e}"));
     }
     // The phones Add emulator made are Brigadier's (D58); Install's and the user's own stay.
-    super::control::remove_added(data)
-        .map_err(|e| format!("A phone didn't stop, so nothing more was deleted: {e}"))?;
+    super::control::remove_added(data).map_err(|e| format!("Nothing more was deleted: {e}"))?;
     helper::stop();
     for dir in ["simulator", "android", "openh264"] {
         match fs::remove_dir_all(data.join(dir)) {

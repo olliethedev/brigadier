@@ -6,10 +6,10 @@ import { app, ipcMain, nativeImage, shell } from "electron";
 
 /*
  * A device's screenshots and recordings, as its capture thumbnail uses them (app/ui/src/device/capture.tsx, D131).
- * Rust names them "<device> <date> at <time>.<png|mov|webm>" on the Desktop (crates/cli/src/sim/control.rs `desktop`);
+ * Rust names them "<device> <date> at <time>[ <n>].<png|mov|webm>" on the Desktop (crates/cli/src/sim/control.rs `desktop`);
  * the page names one by `/capture/<name>`, and nothing else on the Desktop can be read, dragged or trashed this way.
  */
-const NAME = /^[^./\\\0][^/\\\0]* (\d{4}-\d\d-\d\d at \d\d\.\d\d\.\d\d|\d+)\.(png|mov|webm)$/;
+const NAME = /^[^./\\\0][^/\\\0]* (\d{4}-\d\d-\d\d at \d\d\.\d\d\.\d\d|\d+)( \d+)?\.(png|mov|webm)$/;
 
 /** The capture's file, by `/capture/<name>`, if it's still there. */
 export function captureFile(pathname: string): string | null {

@@ -51,16 +51,26 @@ pub fn control(data: &Path, req: &Value) -> Value {
         Err(e) => return json!({"ok": false, "error": e}),
     };
     let what = req["control"].as_str().unwrap_or("");
-    if what == "record" && req["value"] == true && recording(&d.udid).is_some() {
-        return json!({"ok": false, "error": "This device is already recording."});
-    }
     if !d.booted {
         return json!({"ok": false, "error": format!("{} isn't running.", d.name)});
+    }
+    let start = what == "record" && req["value"] == true;
+    if start {
+        // Taken under one lock, so two views starting at once start one recorder; it's replaced as it starts.
+        let mut all = lock(&RECORDING);
+        let all = all.get_or_insert_default();
+        if all.contains_key(&d.udid) {
+            return json!({"ok": false, "error": "This device is already recording."});
+        }
+        all.insert(d.udid.clone(), (None, PathBuf::new(), SystemTime::now()));
     }
     let done = match &d.serial {
         Some(serial) if d.android() => droid(data, serial, &d, what, req),
         _ => ios(data, &d, what, req),
     };
+    if start && done.is_err() {
+        lock(&RECORDING).get_or_insert_default().remove(&d.udid);
+    }
     match done {
         Ok(mut v) => {
             v["ok"] = true.into();
@@ -70,7 +80,7 @@ pub fn control(data: &Path, req: &Value) -> Value {
     }
 }
 
-/// A new file on the Desktop: "<device> <date time>.<ext>".
+/// A new file on the Desktop: "<device> <date time>[ <n>].<ext>".
 /// shortcut: home's Desktop folder, and the local time from `date` (seconds since 1970 where there's
 /// none, as on Windows); read the known-folder path if someone's Desktop lands elsewhere (OneDrive).
 fn desktop(name: &str, ext: &str) -> PathBuf {
@@ -94,7 +104,15 @@ fn desktop(name: &str, ext: &str) -> PathBuf {
             }
         })
         .collect();
-    home.join("Desktop").join(format!("{clean} {stamp}.{ext}"))
+    let dir = home.join("Desktop");
+    // A second capture in the same second gets " 2", as macOS's own do.
+    (1..)
+        .map(|n| match n {
+            1 => dir.join(format!("{clean} {stamp}.{ext}")),
+            n => dir.join(format!("{clean} {stamp} {n}.{ext}")),
+        })
+        .find(|p| !p.exists())
+        .unwrap_or_default()
 }
 
 fn ios(data: &Path, d: &simctl::Device, what: &str, req: &Value) -> Result<Value, String> {
@@ -369,6 +387,9 @@ fn droid(
 /// iPhone of the newest type and runtime, the user's like any other; or a new phone AVD, Brigadier's,
 /// listed so Remove deletes it.
 pub fn create(data: &Path, req: &Value) -> Value {
+    // One at a time, so two windows adding at once don't both take the same free name.
+    static CREATING: Mutex<()> = Mutex::new(());
+    let _one = lock(&CREATING);
     let made = match req["platform"].as_str() {
         Some("ios") => new_iphone(),
         Some("android") => {
@@ -443,8 +464,13 @@ pub(super) fn remove_added(data: &Path) -> Result<(), String> {
             emulator::shutdown(&serial)?;
         }
         if let Some(home) = android::avd_home() {
-            let _ = fs::remove_dir_all(home.join(format!("{name}.avd")));
-            let _ = fs::remove_file(home.join(format!("{name}.ini")));
+            let gone = |r: std::io::Result<()>| match r {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            };
+            gone(fs::remove_dir_all(home.join(format!("{name}.avd"))))
+                .and(gone(fs::remove_file(home.join(format!("{name}.ini")))))
+                .map_err(|e| format!("Couldn't delete the emulator {name}: {e}"))?;
         }
         records::avd_removed(data, &name);
     }
