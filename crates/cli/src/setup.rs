@@ -69,6 +69,14 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 // `setup <agent> code <code>`: a code pasted from its sign-in's code page.
                 Some("code") => send_code(data, a, &id, args.get(3).map_or("", String::as_str)),
                 Some(action @ ("install" | "sign-in" | "update")) => {
+                    if account
+                        .as_deref()
+                        .is_some_and(|id| core::account::external_home(data, id).is_some())
+                    {
+                        return Err(io::Error::other(
+                            "Sign in to linked profiles from your terminal.",
+                        ));
+                    }
                     let size = (size("--cols"), size("--rows"));
                     start(data, a, &id, action, account.as_deref(), size)
                 }

@@ -9,10 +9,10 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { ChevronDown, ChevronRight, DotsHorizontal, Eye, EyeOff, Plus, Spinner } from "../icons";
 import type { useAgentSetup } from "../onboarding/agents";
 import type { Agent } from "../onboarding/api";
-import { type Account, type SwitchAgent, addAccount, closeSignIn, loadAccounts, readAccounts, removeAccount, renameAccount, signIn, signInRun, signedOut, startOn } from "./api";
+import { type Account, type SwitchAgent, addAccount, closeSignIn, linkAccount, loadAccounts, readAccounts, removeAccount, renameAccount, signIn, signInRun, signedOut, startOn } from "./api";
 import { ROW_LINE, ROW_TITLE, SetupLine, hasEmail, maskEmails, planName, useFailed } from "./parts";
 import { LimitLine, TightestUsage, tightest } from "./usage";
-import { OWN_LOGIN } from "../../../shared/accounts";
+import { OWN_LOGIN, PROFILE_UNAVAILABLE } from "../../../shared/accounts";
 
 /** How often the accounts are checked again while a sign-in runs. */
 const RECHECK_MS = 2000;
@@ -94,6 +94,16 @@ export function AccountRows({
         setStarting(false);
       }
     });
+  const link = () =>
+    act("link", async () => {
+      setStarting(true);
+      try {
+        const folder = await window.brigadier?.pickFolder();
+        if (folder) await linkAccount(agent.name, folder);
+      } finally {
+        setStarting(false);
+      }
+    });
 
   // An agent that keeps one login: that login, as onboarding checked it. The computer's login shows only while signed in [D2065].
   // An agent that keeps several logins in one home lists each as an account [D2078].
@@ -165,6 +175,12 @@ export function AccountRows({
             onClick={() => void (oneHome ? setup.begin(agent, "sign-in") : add())}
           />
           <ErrorLine error={failed.add} className="px-4 pb-3" />
+          {accounts?.accounts && (
+            <>
+              <LinkRow label="Use existing profile…" busy={starting} disabled={!online || !agent.path || starting} onClick={() => void link()} />
+              <ErrorLine error={failed.link} className="px-4 pb-3" />
+            </>
+          )}
         </div>
       )}
     </>
@@ -251,7 +267,8 @@ function AccountRow({
     </Button>
   );
   const line: ReactNode[] = [];
-  if (!c.installed) line.push(`${label} isn't installed`);
+  if (c.profile_unavailable) line.push(PROFILE_UNAVAILABLE);
+  else if (!c.installed) line.push(`${label} isn't installed`);
   else {
     // Under a name of its own, the email shows on the line below.
     if (renamed && email)
@@ -263,12 +280,13 @@ function AccountRow({
       );
     if (account.sign_in?.running) line.push("Signing in…");
     // A check that failed (a timeout, a crash) says nothing of the sign-in: its error shows below.
-    else if (!signedIn) line.push(c.error ? "Couldn't check its sign-in" : "Not signed in");
+    else if (!signedIn) line.push(c.error ? "Couldn't check its sign-in" : account.external ? "Sign in from your terminal" : "Not signed in");
     else if (c.kept_apart === false) line.push(`${c.how} · this sign-in kind isn't kept apart, so it's never used`);
     else if (c.plan) line.push(`${planName(c.plan)} plan`);
   }
   // Called "This computer's login" already, the line doesn't say it again.
   if ((own || account.own_login) && title !== OWN_LOGIN) line.push(OWN_LOGIN);
+  if (account.external && !c.profile_unavailable) line.push("Linked profile");
   const menu = Boolean(onRename) || !own;
   const limited = account.limited_until !== null && Date.now() < account.limited_until;
   const limitsId = useId();
@@ -333,18 +351,18 @@ function AccountRow({
               </Fragment>
             ))}
           </span>
-          {c.error && <span className="text-xs text-destructive">{c.error}</span>}
+          {c.error && !c.profile_unavailable && <span className="text-xs text-destructive">{c.error}</span>}
           <ErrorLine error={error} />
         </div>
         <span className="flex w-37.5 shrink-0 items-center justify-end">
           {limited ? <Badge variant="warning">Hit its limit</Badge> : usage}
         </span>
         <div className="flex w-24 shrink-0 items-center justify-end gap-2.5">
-          {!own && !signedIn && !account.sign_in?.running ? (
+          {!own && !account.external && !signedIn && !account.sign_in?.running ? (
             <Button variant="soft" size="sm" disabled={!online || !c.installed || busy} onClick={onSignIn}>
               Sign in
             </Button>
-          ) : inUse && signedIn ? (
+          ) : inUse && signedIn && c.kept_apart !== false ? (
             <Badge variant="success" title="New chats start on this account" className="shrink-0">
               In use
             </Badge>
@@ -367,7 +385,7 @@ function AccountRow({
                     Rename
                   </DropdownMenuItem>
                 )}
-                {!own && signedIn && (
+                {!own && !account.external && signedIn && (
                   <DropdownMenuItem disabled={!online || busy} onClick={onSignIn}>
                     Sign in again
                   </DropdownMenuItem>

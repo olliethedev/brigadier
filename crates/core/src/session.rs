@@ -5,8 +5,7 @@
 
 use crate::fold::{Fold, Live, Owner};
 use crate::{
-    Spec, adapters, as_run, check_id, data_of, projects, share, sweep as kill_left, worktrees,
-    write_atomic,
+    Spec, adapters, check_id, data_of, projects, share, sweep as kill_left, worktrees, write_atomic,
 };
 use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
@@ -390,7 +389,7 @@ pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
             continue;
         };
         // Each conversation is cleaned where it lives: its account's home [D35, D51].
-        let spec = &as_run(spec, f, backend, Some(account));
+        let spec = &crate::account::as_cleanup(spec, f, backend, account);
         // The id came from the CLI's output: never let an odd one widen what gets deleted.
         if check_id(id).is_err() {
             left.push(format!(

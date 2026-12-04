@@ -221,6 +221,11 @@ export async function addAccount(agent: string): Promise<string> {
   return reply.account as string;
 }
 
+export async function linkAccount(agent: string, folder: string): Promise<void> {
+  await run(["accounts", "link", agent, folder]);
+  await loadAccounts(agent);
+}
+
 /** Signs an added account in again, with the setup's own sign-in in its folder [D29]. */
 export async function signIn(agent: string, id: string): Promise<void> {
   await run(["setup", agent, "sign-in", "--account", id, ...SIZE]);

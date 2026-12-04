@@ -48,6 +48,13 @@ pub(crate) fn starting(data: &Path, spec: Spec) -> Spec {
     picked(data, spec).0
 }
 
+/// `starting` for a commit or feedback writer, which has no thread to tell: Err where a chat on
+/// its Use pick wouldn't start, such as a linked profile that's unavailable.
+pub(crate) fn writing(data: &Path, spec: Spec) -> Result<Spec, String> {
+    let (spec, c) = picked(data, spec);
+    fell_back(data, &spec, c.as_ref(), "writer").map(|_| spec)
+}
+
 /// The same, with what the check of its Use pick said, where one ran.
 pub(crate) fn picked(data: &Path, spec: Spec) -> (Spec, Option<Value>) {
     let v = load(data);
@@ -60,9 +67,8 @@ pub(crate) fn picked(data: &Path, spec: Spec) -> (Spec, Option<Value>) {
 }
 
 /// What a new session on `spec`, a "chat" or a "worker", says when the account picked with Use,
-/// checked `c`, can't take it [C36, C38]: it starts on the computer's login, which Providers shows
-/// while it is signed in [D2065], and its thread says why (words proposed). With that login
-/// signed out, or no Use pick and the login signed out, it doesn't start (Err, its words).
+/// checked `c`, can't take it [C36, C38]. A linked profile must be usable. A managed account can
+/// fall back to the computer's login while it is signed in [D2065], with a note in the thread.
 pub(crate) fn fell_back(
     data: &Path,
     spec: &Spec,
@@ -90,6 +96,16 @@ pub(crate) fn fell_back(
         _ => "couldn't be checked",
     };
     let name = switching::label(&v, a, id);
+    if c.is_some_and(|c| c["profile_unavailable"] == true) {
+        return Err(format!(
+            "{name}'s linked profile folder is unavailable. Restore the folder or choose another account."
+        ));
+    }
+    if brigadier_core::account::external_home(data, id).is_some() {
+        return Err(format!(
+            "The linked profile {name} {why}. Sign in from your terminal or choose another account."
+        ));
+    }
     match login_ok(data, a) {
         false => Err(format!(
             "{name} {why}, and this computer's login is signed out. Sign in to start this {what}."

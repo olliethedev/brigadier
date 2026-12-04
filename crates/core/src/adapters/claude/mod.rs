@@ -16,7 +16,7 @@ pub mod veto;
 use super::setup::{first_field, newest};
 use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Done, Event, Failed, Fork, Launch, ModelInfo,
-    Retune, Rewound, Seed, Timing, Who, home_path, probe_as, s, version,
+    Retune, Rewound, Seed, Timing, Who, probe_as, s, version,
 };
 use crate::Spec;
 use serde_json::Value;
@@ -150,11 +150,11 @@ impl Adapter for Claude {
         })
     }
 
-    /// The folder each transcript was written in, from its own record.
+    /// The folder each transcript was written in, from its own record, linked profiles' too.
     fn projects(&self) -> Vec<PathBuf> {
-        newest(&home_path(".claude/projects"), ".jsonl", 1, 300)
-            .iter()
-            .filter_map(|p| first_field(p, &["cwd"]).map(PathBuf::from))
+        (crate::account::cli_homes(self.name(), ".claude").iter())
+            .flat_map(|home| newest(&home.join("projects"), ".jsonl", 1, 300))
+            .filter_map(|p| first_field(&p, &["cwd"]).map(PathBuf::from))
             .collect()
     }
 
@@ -486,8 +486,8 @@ impl Adapter for Claude {
 
     /// A message it took is in its transcript under the UUID it was written with. One missing
     /// proves nothing: a steer's is kept only as text [D66].
-    fn accepted(&self, _spec: &Spec, resume: &str, cid: &str) -> bool {
-        cleanup::holds(resume, &super::uuid_of(cid))
+    fn accepted(&self, spec: &Spec, resume: &str, cid: &str) -> bool {
+        cleanup::holds(spec, resume, &super::uuid_of(cid))
     }
 
     fn transcript(&self, spec: &Spec, resume: &str) -> Option<(u64, u64)> {

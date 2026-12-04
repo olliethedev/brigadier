@@ -207,20 +207,23 @@ pub(crate) fn written(
     let spec = core::load(data, id)?;
     let mut f = core::fold(&spec.dir, true)?.fold;
     // One gone, off, hidden or barred leaves it to the session's own agent [D1224].
-    let chosen = chosen(data);
+    let mut chosen = chosen(data);
     if let Some(c) = &chosen
         && !f.accounts.contains_key(&c.backend)
     {
         let backend = c.backend.clone();
-        let on = crate::accounts::starting(
+        let on = crate::accounts::start::writing(
             data,
             core::Spec {
-                backend,
+                backend: backend.clone(),
                 ..spec.clone()
             },
         );
-        f.accounts
-            .extend(on.starts_on.map(|id| (c.backend.clone(), id)));
+        match on {
+            Ok(on) => f.accounts.extend(on.starts_on.map(|id| (backend, id))),
+            // Its Use pick can't take it, as a chat wouldn't start there.
+            Err(_) => chosen = None,
+        }
     }
     let active = core::writer::writing(&spec.dir)?;
     active.lock_shared()?;

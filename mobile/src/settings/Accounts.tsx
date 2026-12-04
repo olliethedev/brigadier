@@ -4,7 +4,7 @@
 import { askText } from "../ask";
 import { useState } from "react";
 import { Pressable } from "react-native";
-import { type Account, type Agent, maskEmails, OVERVIEW_ROWS, OWN_LOGIN, planName, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
+import { type Account, type Agent, maskEmails, OVERVIEW_ROWS, OWN_LOGIN, planName, PROFILE_UNAVAILABLE, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
 import { DotsHorizontal } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { color } from "../theme";
@@ -22,16 +22,18 @@ const titleOf = (account: Account) => {
 
 function lineOf(account: Account, label: string): string {
   const c = account.check;
+  if (c.profile_unavailable) return PROFILE_UNAVAILABLE;
   const line: string[] = [];
   if (!c.installed) line.push(`${label} isn't installed`);
   else {
     if (account.name && c.email && account.name !== c.email) line.push(maskEmails(c.email));
     if (account.sign_in?.running) line.push("Signing in…");
-    else if (c.signed_in !== true) line.push(c.error ? "Couldn't check its sign-in" : "Not signed in");
+    else if (c.signed_in !== true) line.push(c.error ? "Couldn't check its sign-in" : account.external ? "Sign in from your terminal" : "Not signed in");
     else if (c.kept_apart === false) line.push(`${c.how} · this sign-in kind isn't kept apart, so it's never used`);
     else if (c.plan) line.push(`${planName(c.plan)} plan`);
   }
   if ((account.id === "" || account.own_login) && titleOf(account) !== OWN_LOGIN) line.push(OWN_LOGIN);
+  if (account.external) line.push("Linked profile");
   return line.join(" · ");
 }
 
@@ -53,7 +55,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
     askText("Name this account", account.name).then((named) => named !== null && ask(account.id, change(`${name} account's name`, named.trim() || "Its own name", ["accounts", "rename", agent.name, account.id, named.trim()]), onChanged));
   const remove = (account: Account) =>
     void run(["accounts", "remove", account.id, "--check"]).then((reply) =>
-      ask(account.id, { destructive: true, title: SWITCH_ASKS.removeTitle(titleOf(account)), body: SWITCH_ASKS.remove(name, account.check.kept_apart, reply.ok ? reply.chats : null), shown: titleOf(account), args: ["accounts", "remove", account.id], confirm: "Remove" }, onChanged),
+      ask(account.id, { destructive: true, title: SWITCH_ASKS.removeTitle(titleOf(account)), body: SWITCH_ASKS.remove(name, account.check.kept_apart, reply.ok ? reply.chats : null, account.external), shown: titleOf(account), args: ["accounts", "remove", account.id], confirm: "Remove" }, onChanged),
     );
   const now = Date.now();
   return (
@@ -72,7 +74,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
             <Row
               key={account.id || account.name}
               label={titleOf(account)}
-              line={[lineOf(account, name), inUse ? "In use" : null, limited ? "Hit its limit" : null].filter(Boolean).join(" · ")}
+              line={[lineOf(account, name), inUse && (!account.external || account.check.signed_in === true && account.check.kept_apart !== false) ? "In use" : null, limited ? "Hit its limit" : null].filter(Boolean).join(" · ")}
               error={failed[account.id]}
               below={
                 <>
@@ -101,7 +103,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
       </Section>
       <MenuSheet visible={menu !== null} onClose={() => setMenu(null)} onDismiss={() => (next?.(), setNext(null))}>
         {menu && !(menu.id === (kept?.use ?? "")) && menu.check.signed_in === true && menu.check.kept_apart !== false ? <MenuItem title="Use" onPress={() => pick(() => use(menu))} /> : null}
-        {menu?.id ? <MenuItem title={menu.check.signed_in === true ? "Sign in again" : "Sign in"} onPress={() => pick(() => signIn(menu))} /> : null}
+        {menu?.id && !menu.external ? <MenuItem title={menu.check.signed_in === true ? "Sign in again" : "Sign in"} onPress={() => pick(() => signIn(menu))} /> : null}
         {menu ? <MenuItem title="Rename" onPress={() => pick(() => rename(menu))} /> : null}
         {menu?.id ? <MenuItem title="Remove" onPress={() => pick(() => remove(menu))} /> : null}
       </MenuSheet>

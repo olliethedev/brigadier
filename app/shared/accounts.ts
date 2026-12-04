@@ -61,6 +61,8 @@ export type Run = NonNullable<Agent["setup"]>;
 export type Account = {
   id: string;
   name: string;
+  /** The user manages sign-in in an existing profile outside Brigadier. */
+  external?: boolean;
   check: {
     installed: boolean;
     signed_in?: boolean | null;
@@ -70,6 +72,7 @@ export type Account = {
     plan?: string | null;
     org?: string | null;
     kept_apart?: boolean;
+    profile_unavailable?: boolean;
     models?: string[];
     /** Its usage limits, shortest window first; null where they weren't read [D28]. */
     usage?: Limit[] | null;
@@ -157,8 +160,8 @@ export const SWITCH_ASKS = {
   agents: (targets: string[]) =>
     `When an agent's accounts are all at their limit, the conversation goes to another vendor's agent${targets.length ? ` (${listNames(targets)})` : ""}, and that agent sees the whole thread, including what it read. You turn it on at your own risk.`,
   removeTitle: (name: string) => `Remove ${name}?`,
-  remove: (label: string, keptApart: boolean | undefined, chats: number | null | undefined) =>
-    `${keptApart === false ? "Its sign-in kind isn't kept in its own folder, so it isn't signed out: only its folder is deleted." : `${label} signs it out with its own sign-out, then its folder is deleted.`} Your history stays.${chats === null ? " Chats on this account will go on with this computer's login." : chats ? ` ${chats} chat${chats === 1 ? "" : "s"} on this account will go on with this computer's login.` : ""}`,
+  remove: (label: string, keptApart: boolean | undefined, chats: number | null | undefined, external?: boolean) =>
+    `${external ? "Brigadier disconnects this profile. Its folder and sign-in stay in place." : keptApart === false ? "Its sign-in kind isn't kept in its own folder, so it isn't signed out: only its folder is deleted." : `${label} signs it out with its own sign-out, then its folder is deleted.`} Your history stays.${chats === null ? " Chats on this account will go on with this computer's login." : chats ? ` ${chats} chat${chats === 1 ? "" : "s"} on this account will go on with this computer's login.` : ""}`,
 } as const;
 
 /** What an agent switched off means, on its page's line. */
@@ -166,6 +169,8 @@ const OFF_NOTE = "Off: its models are hidden from the model picker, and it gets 
 
 /** The computer's own login, as an account row names it. */
 export const OWN_LOGIN = "This computer's login";
+
+export const PROFILE_UNAVAILABLE = "Linked profile folder unavailable";
 
 /**
  * How an agent stands, as the old app's row and page said it: the dot's tone and its line. The row counts its

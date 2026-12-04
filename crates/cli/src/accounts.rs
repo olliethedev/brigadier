@@ -1,31 +1,23 @@
-//! Accounts and switching [D51]. Each extra account is its own CLI home under `accounts/<id>`,
-//! signed in by the CLI's own sign-in in a terminal, so no credential is ever copied, shared or
-//! seen; the computer's own login is never touched. Automatic switching is off until turned on,
-//! per agent for accounts and once for agents. Off means
-//! no work at all: no probes, no switch. Nothing here names a provider: each adapter says how it
-//! keeps accounts apart [D43].
+//! Accounts and switching [D51]. An added account uses a managed CLI home or a linked profile.
+//! The CLI handles sign-in. Automatic switching is off until turned on, per agent for accounts
+//! and once for agents. Off means no probes or switching. Each adapter says how it keeps its
+//! accounts apart [D43].
 
-use crate::{setup, switching, usage};
+use crate::{flag, setup, switching, usage};
+use brigadier_core::account::{account_slot, external_home};
 use brigadier_core::adapters::{self, Adapter, probe_as};
 use brigadier_core::{self as core, SETUP, Spec, account_home};
 use serde_json::{Value, json};
-use std::io;
-use std::path::Path;
-use std::sync::Mutex;
-use std::{fs, thread};
+use std::{fs, io, path::Path, sync::Mutex, thread};
 
+mod link;
 pub(crate) mod reset;
-mod start;
+pub(crate) mod start;
 pub(crate) use start::{
     check_as, fell_back, for_account, login_ok, picked, session_label, starting, tell, told,
 };
 
 pub(crate) static STORE: Mutex<()> = Mutex::new(());
-
-fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
-    let i = args.iter().position(|a| a == name)?;
-    args.get(i + 1).map(String::as_str)
-}
 
 /// `accounts.json`: the extra accounts, which agents switch accounts automatically, whether agents
 /// switch, when each account last hit a limit, the account each agent's new sessions start on
@@ -116,6 +108,9 @@ pub(crate) fn check(a: &dyn Adapter, data: &Path, id: &str, cwd: &str) -> Value 
     let Some(exe) = a.exe() else {
         return json!({"installed": false});
     };
+    if let Some(unavailable) = link::unavailable(data, a.name(), id) {
+        return unavailable;
+    }
     let spec = on_account(a, data, id, cwd);
     let checked = match a.check(&spec, &exe, Path::new(cwd)) {
         Ok(c) => {
@@ -163,6 +158,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 size("--rows"),
             )
         }
+        ("accounts", Some("link")) => link::run(data, args),
         ("accounts", Some("remove")) => remove(
             data,
             args.get(2).map_or("", String::as_str),
@@ -211,7 +207,7 @@ fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> Value {
                                     s.spawn(move || match (fresh(a), a.exe()) {
                                         (_, None) => (id, name, json!({"installed": false})),
                                         (true, _) => (id.clone(), name, check(a, data, &id, home)),
-                                        (false, _) => (id.clone(), name, usage::last_check(data, a.name(), &id)),
+                                        (false, _) => (id.clone(), name, link::unavailable(data, a.name(), &id).unwrap_or_else(|| usage::last_check(data, a.name(), &id))),
                                     })
                                 })
                                 .collect();
@@ -220,12 +216,12 @@ fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> Value {
                         let mut rows: Vec<Value> = checks
                             .into_iter()
                             .map(|(id, name, c)| {
-                                json!({"id": id, "name": name, "check": c, "usage": usage::limits(&usage::of(data, a.name(), &id)),
+                                json!({"id": id, "name": name, "check": c, "external": external_home(data, &id).is_some(), "usage": usage::limits(&usage::of(data, a.name(), &id)),
                                     "limited_until": v["limited"][format!("{}/{id}", a.name())],
                                     "sign_in": (!id.is_empty()).then(|| setup::run_state(data, &sign_in_id(a.name(), &id), Some(a)))})
                             })
                             .collect();
-                        // The account picked with Use, while it is usable; else the computer's login.
+                        // The account picked with Use, including a linked profile that's offline.
                         let mut picked = v["use"][a.name()].as_str().unwrap_or("").to_string();
                         // The computer's login signed in to an account also added here: one row, the
                         // added one's, saying it is this computer's login, in use when either is.
@@ -245,7 +241,7 @@ fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> Value {
                                 picked = rows[at - 1]["id"].as_str().unwrap_or("").to_string();
                             }
                         }
-                        let in_use = rows.iter().any(|r| r["id"] == picked.as_str() && usable(&r["check"]));
+                        let in_use = rows.iter().any(|r| r["id"] == picked.as_str() && (usable(&r["check"]) || r["external"] == true));
                         json!({"vendor": acc.vendor, "list": rows, "auto": listed(v, "auto", a.name()),
                             "use": if in_use { picked.as_str() } else { "" }})
                     });
@@ -425,9 +421,12 @@ fn take_away(
             crate::owner::release(data, s)?;
         }
     }
-    let home = account_home(data, id);
-    let c = check(a, data, id, &adapters::home_path("").display().to_string());
-    let mut note = Value::Null;
+    let (mut note, home) = (Value::Null, account_slot(data, id));
+    let linked = link::unlinking(data, a, id, &ids)?;
+    let c = match &linked {
+        Some(_) => Value::Null,
+        None => check(a, data, id, &adapters::home_path("").display().to_string()),
+    };
     if c["signed_in"] == true {
         match (c["kept_apart"] == true, a.accounts(), a.exe()) {
             (true, Some(acc), Some(exe)) => {
@@ -484,6 +483,7 @@ fn take_away(
     save(data, &v)?;
     drop(_one);
     usage::forget(data, a.name(), id)?;
+    link::hand_off(data, a, &linked.unwrap_or_default());
     Ok(json!({"ok": true, "note": note}))
 }
 

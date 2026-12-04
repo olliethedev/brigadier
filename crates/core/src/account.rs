@@ -1,4 +1,4 @@
-//! The account a session's backend runs on [D51]: its CLI home in the data folder.
+//! The account a session's backend runs on [D51].
 
 use crate::fold::Fold;
 use crate::{Spec, adapters, check_id, data_dir};
@@ -7,15 +7,43 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// An account's CLI home: `accounts/<id>` in the data folder [D51].
-pub fn account_home(data: &Path, id: &str) -> PathBuf {
+/// Brigadier's own directory for an added account [D51].
+pub fn account_slot(data: &Path, id: &str) -> PathBuf {
     data.join("accounts").join(id)
 }
 
-/// Whether added account `id` was removed: its home is gone, so its chats go on with the
+/// A CLI profile selected by the user. Its slot holds only the reference.
+pub fn external_home(data: &Path, id: &str) -> Option<PathBuf> {
+    check_id(id).ok()?;
+    let path = PathBuf::from(
+        std::fs::read_to_string(account_slot(data, id).join("brigadier-external-home")).ok()?,
+    );
+    path.is_absolute().then_some(path)
+}
+
+/// The folder passed to the CLI, either its linked profile or its Brigadier-managed home.
+pub fn account_home(data: &Path, id: &str) -> PathBuf {
+    external_home(data, id).unwrap_or_else(|| account_slot(data, id))
+}
+
+/// Whether added account `id` was removed: its Brigadier slot is gone, so its chats go on with the
 /// computer's login [C40]. "" (the login) never is.
 pub fn gone(data: &Path, id: &str) -> bool {
-    !id.is_empty() && !account_home(data, id).is_dir()
+    !id.is_empty() && !account_slot(data, id).is_dir()
+}
+
+pub const PROFILE_UNAVAILABLE: &str = "The linked profile folder is unavailable.";
+
+/// Keep the selected identity when its profile goes offline, and refuse to launch on it.
+pub(crate) fn require_available(spec: &Spec) -> Result<(), &'static str> {
+    if spec
+        .account
+        .as_ref()
+        .is_some_and(|(_, home)| !home.is_dir())
+    {
+        return Err(PROFILE_UNAVAILABLE);
+    }
+    Ok(())
 }
 
 /// Drops from a session's fold the accounts that were removed, for the session folder `dir`.
@@ -31,7 +59,7 @@ pub fn removed(dir: &Path) -> BTreeMap<String, u64> {
     let Some(data) = dir.parent().and_then(Path::parent) else {
         return BTreeMap::new();
     };
-    // Only once its home is gone: a Remove cut short before that took nothing away.
+    // Only once its slot is gone: a Remove cut short before that took nothing away.
     (store(data)["removed"].as_object().into_iter().flatten())
         .filter(|(id, _)| gone(data, id))
         .filter_map(|(id, at)| Some((id.clone(), at.as_u64()?)))
@@ -51,6 +79,24 @@ fn store(data: &Path) -> Value {
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default()
+}
+
+/// The registered linked profiles belonging to this CLI.
+pub(crate) fn linked_homes(data: &Path, agent: &str) -> Vec<PathBuf> {
+    store(data)["accounts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry["agent"] == agent && !marked(entry))
+        .filter_map(|entry| external_home(data, entry["id"].as_str()?))
+        .collect()
+}
+
+/// A CLI's own home and its linked profiles': every home its records may be in.
+pub(crate) fn cli_homes(agent: &str, default: &str) -> Vec<PathBuf> {
+    let mut homes = linked_homes(&crate::data_dir(), agent);
+    homes.insert(0, adapters::home_path(default));
+    homes
 }
 
 /// Whether added account entry `e` (accounts.json) is being removed: its mark names the live
@@ -100,6 +146,29 @@ pub fn data_of(spec: &Spec) -> PathBuf {
         .and_then(Path::parent)
         .map(Path::to_path_buf)
         .unwrap_or_else(data_dir)
+}
+
+/// Where a session keeps the folder of linked profile `id` after it was unlinked, for delete.
+pub fn unlinked_home(dir: &Path, id: &str) -> PathBuf {
+    dir.join(format!("linked-{id}.home"))
+}
+
+/// `as_run` for removing a recorded conversation's files: an unlinked profile's are still where
+/// it ran, which its session kept [D35].
+pub fn as_cleanup(spec: &Spec, f: &Fold, backend: &str, account: &str) -> Spec {
+    let mut run = as_run(spec, f, backend, Some(account));
+    let kept = (run.account.is_none() && check_id(account).is_ok())
+        .then(|| std::fs::read_to_string(unlinked_home(&spec.dir, account)).ok())
+        .flatten()
+        .map(PathBuf::from)
+        .filter(|home| home.is_absolute());
+    let var = adapters::get(backend)
+        .and_then(|a| a.accounts())
+        .map(|a| a.var);
+    run.account = run
+        .account
+        .or(kept.zip(var).map(|(home, var)| (var.into(), home)));
+    run
 }
 
 /// The spec `backend` runs with now: the account and model its last switch set [D51]. `account`

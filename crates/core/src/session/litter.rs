@@ -7,7 +7,7 @@ use crate::worktrees::{
     self,
     lost::{self, Guard},
 };
-use crate::{Spec, adapters, as_run, check_id, data_of, projects, share};
+use crate::{Spec, adapters, check_id, data_of, projects, share};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
@@ -35,7 +35,7 @@ pub(crate) fn takes(spec: &Spec) -> Vec<PathBuf> {
     if let Ok(f) = crate::fold(&spec.dir, true) {
         for (backend, account, id) in &f.fold.convs {
             let a = adapters::get(backend).filter(|_| check_id(id).is_ok());
-            let spec = as_run(spec, &f.fold, backend, Some(account));
+            let spec = crate::account::as_cleanup(spec, &f.fold, backend, account);
             all.extend(a.into_iter().flat_map(|a| a.external(&spec, id)));
         }
     }
@@ -115,7 +115,10 @@ pub(super) fn drop(spec: &Spec, freed: Option<&Path>) {
             let Some(a) = adapters::get(backend).filter(|_| check_id(id).is_ok()) else {
                 continue;
             };
-            for path in a.scratch(&as_run(spec, &f.fold, backend, Some(account)), id) {
+            for path in a.scratch(
+                &crate::account::as_cleanup(spec, &f.fold, backend, account),
+                id,
+            ) {
                 if lost::repo_inside(&path, &[]) {
                     continue;
                 }

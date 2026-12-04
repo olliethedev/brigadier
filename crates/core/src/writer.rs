@@ -291,6 +291,8 @@ pub fn write(
     _active: &fs::File,
     secs: u64,
 ) -> Result<String, Failure> {
+    // A linked profile that's gone is refused here too, so the CLI never makes an empty home.
+    crate::account::require_available(run).map_err(fail)?;
     fs::create_dir_all(&run.dir).map_err(|e| fail(e.to_string()))?;
     let launch = a.launch(run, None, Some(prompt));
     let (exe, args) = launch

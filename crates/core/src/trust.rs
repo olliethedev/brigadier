@@ -142,7 +142,9 @@ fn files(
             paths.extend(
                 accounts
                     .flatten()
-                    .map(|d| d.path().join(trust.file))
+                    .map(|d| d.path())
+                    .chain(crate::account::linked_homes(data, a.name()))
+                    .map(|home| home.join(trust.file))
                     .filter(|p| p.symlink_metadata().is_ok()),
             );
         }
@@ -243,10 +245,10 @@ fn keep(records: &mut Records, id: &str, entries: Vec<Entry>) {
     }
 }
 
-/// Before a turn: the run's CLI gets the project's answer in its own home first.
-/// Err only when an untrusted answer couldn't be written, so the CLI could trust the folder on
-/// its own (D182, proposed: the turn is refused).
+/// Before a turn: require the profile's folder and give its CLI the project's trust answer.
+/// Refuse an untrusted turn if the answer cannot be written [D182].
 pub fn ensure(spec: &Spec, a: &dyn Adapter) -> Result<(), String> {
+    crate::account::require_available(spec)?;
     let Some(trust) = a.accounts().and_then(|x| x.trust) else {
         return Ok(());
     };
