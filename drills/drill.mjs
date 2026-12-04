@@ -3074,6 +3074,8 @@ async function asksUpgrade() {
 //   (WORKER=<agent>=<model>, default claude=haiku); 6 facts are only in their results (workers 3, 6, … 18). MODELS=<backend>=<model>,…
 //   EFFORT (medium), AGENT_PATHS and CODEX_HOME as `standing`. TOKENS (20M) and MINUTES (120): the chat stops at either.
 //   backend fake: a dry run, its context past AT every sixth message.
+//   D117 runs AT=60000 LINES=300: at 100000 Claude's own compaction (its window 1.2 × AT, at least 100k, less
+//   ~18k) sits at the line and takes every crossing before Brigadier can; at 60000 it's ~22k above, more than a read adds.
 const CONT_MODELS = { claude: 'haiku', codex: 'gpt-6-luna', opencode: 'opencode-go/glm-5.3', ...Object.fromEntries((process.env.MODELS ?? '').split(',').filter(Boolean).map((m) => m.split('='))) }
 const EFFORT = process.env.EFFORT ?? 'medium'
 const agentPaths = () => (process.env.AGENT_PATHS ?? '').split(',').filter(Boolean).map((kv) => kv.split('='))
@@ -3398,6 +3400,7 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
       seams: () => items().filter((x) => (x.kind === 'input' && ['rebirth', 'cut'].includes(x.switch?.why)) || (x.kind === 'compaction' && x.progress === 'done')).length,
       failed: () => items().filter((x) => x.kind === 'compaction' && x.progress === 'failed').length,
       measured: () => measured(items()),
+      rebirths: () => rebirths(id).length,
       answered,
       workers: () => items().filter((x) => x.kind === 'input' && String(x.origin ?? '').startsWith('result:')).length,
       end: () => {
@@ -3458,7 +3461,7 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
     if (!stopped) result.lookup = score(Q, await end('lookup', ask(Q, true)))
     if (!stopped) result.hashes = hashes(dir, await end('hashes', HASHES))
     result.said = Object.fromEntries(Object.entries(said).map(([k, v]) => [k, v.slice(0, 300)]))
-    result.work = { turns: work.length, right: work.filter((w) => w.right).length, after_first_seam: work.filter((w) => w.seams > 0).map((w) => w.right), seams: drv.seams(), failed_compactions: drv.failed?.() ?? null, results_in: drv.workers?.() ?? null, cards_answered: drv.answered?.size ?? null }
+    result.work = { turns: work.length, right: work.filter((w) => w.right).length, after_first_seam: work.filter((w) => w.seams > 0).map((w) => w.right), seams: drv.seams(), rebirths: drv.rebirths?.() ?? 0, failed_compactions: drv.failed?.() ?? null, results_in: drv.workers?.() ?? null, cards_answered: drv.answered?.size ?? null }
     if (arm === 'cycle') Object.assign(result, { probes, quotes, grow, measured: drv.measured?.() })
     Object.assign(result, { ms: now() - t0, ...drv.usage(), stopped })
     result.left = drv.end()
