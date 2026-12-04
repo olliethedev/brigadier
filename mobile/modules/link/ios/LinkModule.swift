@@ -2,6 +2,7 @@ import CryptoKit
 import ExpoModulesCore
 import LocalAuthentication
 import Network
+import QuickLook
 import UIKit
 
 public class LinkModule: Module {
@@ -52,6 +53,12 @@ public class LinkModule: Module {
         AsyncFunction("unlock") { (reason: String, promise: Promise) in
             LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, _ in promise.resolve(ok) }
         }
+
+        // iOS's QuickLook over the app, read only, for a file on the phone (`file://…`), done once it's closed [D146].
+        AsyncFunction("preview") { (uri: String, promise: Promise) in
+            guard let url = URL(string: uri), url.isFileURL else { return promise.resolve(false) }
+            Preview.show(url) { promise.resolve($0) }
+        }.runOnQueue(.main)
 
         Function("cover") { (shown: Bool, armed: Bool) in
             DispatchQueue.main.async {
@@ -320,5 +327,63 @@ enum Away {
         guard task != .invalid else { return }
         UIApplication.shared.endBackgroundTask(task)
         task = .invalid
+    }
+}
+
+/// iOS's own viewer (QuickLook) over the app, read only: a PDF, or any file it can show, from a file on the phone [D146].
+/// It sits in the app's own window, so Face ID's cover (its own window above every other) still covers it.
+final class Preview: NSObject, QLPreviewControllerDataSource, QLPreviewControllerDelegate {
+    /// The one shown: the controller holds its data source weakly.
+    private static var shown: Preview?
+    private let url: URL
+    private let done: (Bool) -> Void
+    private weak var controller: QLPreviewController?
+    private var over = false
+    /// Presented once: a controller not presented any more after that was closed.
+    private var up = false
+
+    private init(_ url: URL, done: @escaping (Bool) -> Void) {
+        self.url = url
+        self.done = done
+    }
+
+    /// `done(true)` once it is closed; `done(false)` when there is no window to show it over, or one is still shown.
+    static func show(_ url: URL, done: @escaping (Bool) -> Void) {
+        // One closed without its delegate hearing (its presenter went first) no longer holds the place.
+        if let old = shown, old.up, old.controller?.presentingViewController == nil { old.finish(true) }
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        guard shown == nil, var top = windows.first(where: { $0.windowLevel == .normal && $0.isKeyWindow })?.rootViewController
+            ?? windows.first(where: { $0.windowLevel == .normal })?.rootViewController else { return done(false) }
+        while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
+        let preview = Preview(url, done: done)
+        let controller = QLPreviewController()
+        controller.dataSource = preview
+        controller.delegate = preview
+        preview.controller = controller
+        shown = preview
+        let present = { [top] in
+            top.present(controller, animated: true) { preview.up = true }
+            // UIKit refuses a presenter that isn't in the window, only logging it, and may hold one till a transition
+            // ends: one not up in 2 s was refused, and nothing would close it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                if !preview.up, controller.presentingViewController == nil { preview.finish(false) }
+            }
+        }
+        // A sheet still coming up (the one this opens from) takes it once it's in.
+        if let coming = top.transitionCoordinator { coming.animate(alongsideTransition: nil) { _ in present() } } else { present() }
+    }
+
+    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem { url as NSURL }
+    /// Read only: no markup on a copy of the Mac's file.
+    func previewController(_ controller: QLPreviewController, editingModeFor previewItem: QLPreviewItem) -> QLPreviewItemEditingMode { .disabled }
+    func previewControllerDidDismiss(_ controller: QLPreviewController) { finish(true) }
+
+    /// Once only: the place is given up and the caller told.
+    private func finish(_ shown: Bool) {
+        guard !over else { return }
+        over = true
+        if Preview.shown === self { Preview.shown = nil }
+        done(shown)
     }
 }

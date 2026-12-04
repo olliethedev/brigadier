@@ -1,6 +1,6 @@
 //! `attachment {owner, attachment, offset}`: a file's bytes to the phone over the channel, in
 //! pieces (remote design §4.4; msgs/w40-outline.md §R2 1) [beat-competitors D51]. Served: a
-//! visible session's sent `attachments/` and `viewed/` images, and this device's own unsent files
+//! visible session's sent `attachments/` and `viewed/` copies, and this device's own unsent files
 //! (`drafts/<device>-attachments/` in the session, or in the data folder for its Home drafts,
 //! `owner: "@home"`), and the images of a visible session's project's notes. Never the Mac's own
 //! drafts, and never through a link.

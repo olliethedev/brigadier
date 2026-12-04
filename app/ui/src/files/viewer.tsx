@@ -18,6 +18,26 @@ import { CodeLines } from "./code-lines";
 import { baseName, dirName } from "./tree";
 import type { FileRead } from "./types";
 import { fileManager } from "../../../shared/files";
+import { urlOf } from "../session/files";
+
+/** A PDF in Chromium's own viewer [D146]: by `url`, or a checkout's by a copy for this Mac's page, as an image click's (`attach peek`). */
+function PdfFrame({ url, owner, path }: { url?: string; owner?: string; path: string }) {
+  const [src, setSrc] = useState(url);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (url || !owner) return;
+    let live = true;
+    ask({ op: "run", args: ["attach", owner, "peek", path] }, (reply) => {
+      if (!live) return;
+      // The same copy's address may hold a newer file: each read asks for it anew.
+      if (reply.ok) setSrc(`${urlOf(owner, reply.id)}?${Date.now()}`);
+      else setError(String(reply.error ?? "Couldn't show this PDF."));
+    });
+    return () => void (live = false);
+  }, [url, owner, path]);
+  if (error) return <ErrorLine size="sm" error={error} className="p-4" />;
+  return src ? <iframe src={src} title={baseName(path)} className="min-h-0 w-full flex-1 border-0" /> : <div aria-busy className="flex-1" />;
+}
 
 /**
  * A file tab, ported from the old FileTabView [D48, D1002]: one of the checkout's files, read only, with its line
@@ -64,6 +84,7 @@ export function FileViewer({
   reveal = 0,
   active,
   onReveal,
+  pdf,
 }: {
   /** Whose checkout the file is in, so its relative links and images are its; left out for a file that isn't a checkout's. */
   owner?: string;
@@ -77,6 +98,8 @@ export function FileViewer({
   active: boolean;
   /** Shows the file in Finder; left out where there's nothing to show. */
   onReveal?: () => void;
+  /** A PDF's own address (an attachment's); a checkout's PDF has a copy made to show. */
+  pdf?: string;
 }) {
   const file = read.state === "read" ? read.file : null;
   // A read that answers within a moment shows with no skeleton before it, as VS Code's does [D1310].
@@ -132,6 +155,8 @@ export function FileViewer({
         <p className="m-auto p-4 text-sm text-muted-foreground">{read.carried ? "This file isn't in this session's copy" : "This file was deleted or moved"}</p>
       ) : read.state === "failed" ? (
         <ErrorLine size="sm" error={read.error} className="p-4" />
+      ) : file!.text === null && /\.pdf$/i.test(path) && (pdf || owner) ? (
+        <PdfFrame url={pdf} owner={owner} path={path} />
       ) : file!.text === null ? (
         <p className="p-4 text-sm text-muted-foreground">Binary file not shown</p>
       ) : (

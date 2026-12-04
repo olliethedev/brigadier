@@ -253,8 +253,8 @@ function openWindow(): void {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
-      // The browser's pages are <webview>s of this page; main guards what each may be (browser/browserHost.ts).
-      webviewTag: true,
+      // The browser's pages are <webview>s of this page, guarded by browser/browserHost.ts; plugins: the page's own PDF viewer, never a webview's [D146].
+      webviewTag: true, plugins: true,
     },
   });
   // A web link (a sign-in's code page) opens in the browser; nothing opens in the app.

@@ -1,4 +1,4 @@
-// Images a reply names by their path on the Mac (`attach <id> view`, crates/daemon/src/remote/rows.rs): one in the session's
+// Images and files a reply names by their path on the Mac (`attach <id> view`, crates/daemon/src/remote/rows.rs): one in the session's
 // checkout comes as asked; any other only as its own resolved path, signed with no prompt (power `paths`, D57). The
 // Mac's copy then comes through `attachment`: a reply's own image (`![…](path)`) drawn in place, as the desktop's
 // ReplyImage; a tapped path opened whole, as the desktop's viewer [D140]. What each came to is kept apart from the reply,
@@ -10,10 +10,11 @@ import { forMac } from "../compose/state";
 import { macNow } from "../link";
 import { thread } from "../mac/mac";
 import { forgetImage, ThreadImage, Viewer } from "../thread/Image";
+import { AttachmentSheet } from "../thread/Attachment";
 import { ViewImage } from "../thread/view-image";
 import { color, radius } from "../theme";
 import { refusal } from "./powers";
-import { absolute } from "../../../app/shared/files";
+import { absolute, IMAGE_FILE } from "../../../app/shared/files";
 import { pathOf } from "../../../app/shared/markdown";
 import { store } from "../../../app/shared/store";
 
@@ -21,7 +22,7 @@ import { store } from "../../../app/shared/store";
 let asks = 0;
 
 /** A path asked (`n`, its ask): being read, to sign, shown (the Mac's copy's id), or refused in the Mac's words (at `failed`); `inline`, the reply's own image, asked while it was `early` (still written). */
-type Viewed = { path: string; n: number; sign?: string; id?: string; error?: string; failed?: number; inline?: boolean; early?: boolean };
+type Viewed = { path: string; n: number; sign?: string; id?: string; mime?: string; error?: string; failed?: number; inline?: boolean; early?: boolean };
 /** A reply's image that couldn't be read is read again once this old, when its row is drawn again, as the desktop's. */
 const AGAIN_MS = 10_000;
 const NONE: readonly Viewed[] = [];
@@ -47,7 +48,7 @@ export function ReplyImages({ keep, streaming = false, children }: { keep: strin
     if (reply.ok) {
       forgetImage(owner!, reply.id);
       // A tap's is kept until its viewer shows it, so a row scrolled off meanwhile still opens it when it's back.
-      return set(n, { id: reply.id });
+      return set(n, { id: reply.id, mime: reply.mime });
     }
     // To sign: the path the Mac resolved it to, or an absolute path already in that form.
     const sign = reply.error === "not_canonical" && typeof reply.path === "string" ? reply.path : !again && reply.error === "Needs Face ID" && absolute(sent) ? sent : null;
@@ -69,10 +70,18 @@ export function ReplyImages({ keep, streaming = false, children }: { keep: strin
   };
   // A tap opens it whole as it comes, as the desktop's viewer opens on the click; nothing stays under the reply.
   const whole = shown.find((each) => !each.inline && each.id);
+  const close = (each: Viewed) => () => setShown((now) => now.filter((one) => one.n !== each.n));
   return (
     <ViewImage.Provider value={owner ? view : null}>
       <Inline.Provider value={owner ? { at, streaming, show } : null}>{children}</Inline.Provider>
-      {whole ? <Viewer images={[{ attachment: whole.id!, label: whole.path, owner }]} index={0} onClose={() => setShown((now) => now.filter((each) => each.n !== whole.n))} /> : null}
+      {whole && owner ? (
+        // Any other file read only in its sheet, a PDF in QuickLook, as the desktop's tab shows it [D146].
+        (whole.mime ? whole.mime.startsWith("image/") : IMAGE_FILE.test(whole.path)) ? (
+          <Viewer images={[{ attachment: whole.id!, label: whole.path, owner }]} index={0} onClose={close(whole)} />
+        ) : (
+          <AttachmentSheet owner={owner} file={{ id: whole.id!, name: whole.path, mime: whole.mime ?? "application/octet-stream" }} onClose={close(whole)} />
+        )
+      ) : null}
       {shown.filter((each) => !each.inline && !each.id).map((each) => (
         <View key={each.path} style={st.viewed}>
           {each.error ? (

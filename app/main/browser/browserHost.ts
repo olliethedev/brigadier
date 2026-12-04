@@ -85,6 +85,8 @@ export function installBrowserHost(origin: string): void {
       preferences.sandbox = true;
       preferences.webSecurity = true;
       preferences.allowRunningInsecureContent = false;
+      // The app's own page shows PDFs (main.ts); a web page's plugins stay off.
+      preferences.plugins = false;
     });
   });
 

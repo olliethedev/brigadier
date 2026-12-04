@@ -26,6 +26,8 @@ declare class Link extends NativeModule<{ data: (e: { b: string; n: number; mac:
   unlock(reason: string): Promise<boolean>;
   /** Require Face ID's cover in its own window above every sheet and alert [D190]; `armed`: it goes up as the app leaves. Undefined off iOS and on older builds. */
   cover?(shown: boolean, armed: boolean): void;
+  /** iOS's QuickLook over the app, read only, for a file on the phone (`file://…`): true once it's closed, false when there was no window to show it over. Undefined on older builds [D146]. */
+  preview?(uri: string): Promise<boolean>;
   /** Direct (D71): a fresh local port and this phone's public addresses from it ("ip:port", IPv6 bracketed). */
   gather(): Promise<{ port: number; cands: string[] }>;
   /** `denied` when this phone may not use the local network. */

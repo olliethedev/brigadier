@@ -1,9 +1,9 @@
 // A reply's refs, as the desktop's thread/refs.tsx draws them: a word remarkRefs marked is a PR the session's card
 // lists, a `/` command its composer lists, another session, or a file or folder Rust's `paths` finds, where the answer
-// names it; anything else stays the word [D251]. Phone-only: a command's chip opens nothing (its source is the Mac's), a
-// folder neither, nor a file outside the checkout that isn't an image (no Files tab or Finder here); a file in it opens
-// read only (FileSheet), an image in the reply's viewer (ReplyImages), where the Mac says its reader reads that same
-// file (`opens`), else either says it opens on the Mac.
+// names it; anything else stays the word [D251]. Phone-only: a command's chip opens nothing (its source is the Mac's); a
+// folder opens This computer's browser at it (no Finder here); a file opens read only, in the checkout's reader
+// (FileSheet) where the Mac says it reads that same file (`opens`), else, and an image anywhere, through the reply's copy
+// (ReplyImages): an image in its viewer, any other file in its sheet [D146].
 import { useNavigation } from "@react-navigation/native";
 import { createContext, type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { Text } from "react-native";
@@ -24,7 +24,7 @@ import { RowIcon } from "./rows/parts";
 import { ViewImage } from "./view-image";
 
 /** A `paths` hit as the phone gets it: no Mac path but an outside one's, which only power (e) lets it see (D81). */
-type Hit = { path: string; folder: boolean; image: boolean; outside?: boolean; opens?: boolean };
+type Hit = { path: string; at?: string; folder: boolean; image: boolean; outside?: boolean; opens?: boolean };
 const Found = createContext<Record<string, Hit>>({});
 /** The phone's `paths` asks, one at a time: the Mac answers a device's second while one runs with `busy`. */
 let asking: Promise<unknown> = Promise.resolve();
@@ -106,19 +106,19 @@ export function RefWord({ word, label, plain }: { word: string; label?: ReactNod
   }
   const row = word !== owner ? rows.find((each) => each.id === word) : undefined;
   const hit = row ? undefined : found[word.replace(LINE, "")];
+  // A folder, in This computer's browser at it.
+  const browse = hit?.folder ? () => sheet.set({ kind: "files", id: owner, mac: hit.at ?? hit.path }) : undefined;
   if (hit?.folder && !hit.outside) {
     return (
-      <Text style={{ color: color.link }}>
+      <Text style={{ color: color.link }} accessibilityRole="link" onPress={browse}>
         <RowIcon icon={Folder} />
         {hit.path.slice(hit.path.lastIndexOf("/") + 1)}
       </Text>
     );
   }
   if (hit) {
-    const file = () => sheet.set({ kind: "file", id: owner, path: hit.path, shut: !hit.opens });
-    // An image in the reply's viewer outside the checkout, or in it where the viewer reads that same file (`opens`).
-    const image = hit.outside || hit.opens ? view && (() => view(hit.path)) : file;
-    const open = hit.image ? image : hit.outside ? null : file;
+    const copy = view && (() => view(hit.path));
+    const open = hit.folder ? browse : hit.opens && !hit.image && !hit.outside ? () => sheet.set({ kind: "file", id: owner, path: hit.path }) : copy;
     return <FileRef word={label ?? word} open={open ?? undefined} />;
   }
   if (!row) return plain;

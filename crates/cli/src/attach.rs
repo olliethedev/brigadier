@@ -132,7 +132,8 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
             }
         }
         // An image a thread's link or reply names, anywhere on disk, copied under the session's own `viewed/` for
-        // the page to show from there, so it goes with the session [D35, D290]. `at` is its file, or the copy once that's gone.
+        // the page to show from there, so it goes with the session [D35, D290]; for `view`, any file a phone opens
+        // read only, a PDF in QuickLook, and for `peek` a PDF too [D146]. `at` is its file, or the copy once that's gone.
         // `peek` is the same for a link's click on this Mac, under `peeked/`, which only this Mac's page reads: no
         // file outside the project is handed to a phone. `hover` is its hover card's: what is there now, kept ten minutes.
         verb @ ("view" | "peek" | "hover") => {
@@ -142,10 +143,18 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
             }
             let path = named(data, owner, asked);
             let at = path.as_ref().filter(|p| p.is_file());
-            let Some(name) = Path::new(asked)
-                .file_name()
-                .filter(|n| is_image(n.as_ref()) || svg(n.as_ref()))
-            else {
+            let Some(name) = Path::new(asked).file_name().filter(|n| match verb {
+                "view" => true,
+                // This Mac's page shows a PDF in Chromium's viewer [D146].
+                "peek" => {
+                    is_image(n.as_ref())
+                        || svg(n.as_ref())
+                        || Path::new(n)
+                            .extension()
+                            .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+                }
+                _ => is_image(n.as_ref()) || svg(n.as_ref()),
+            }) else {
                 return Ok(json!({"ok": false, "error": "This isn't an image to show.", "at": at}));
             };
             // By the path as asked, so a copy is found with its checkout gone too.
@@ -223,7 +232,9 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
                 Some(Err(e)) => return Err(e),
                 _ => return Err(io::ErrorKind::NotFound.into()),
             }
-            Ok(json!({"ok": true, "id": id, "at": at.unwrap_or(&file)}))
+            Ok(
+                json!({"ok": true, "id": id, "at": at.unwrap_or(&file), "mime": message::mime(&file)}),
+            )
         }
         // A file or folder a thread's link names outside the checkout shows in Finder, as the old app's [D2098, D290].
         // An attachment by its id (an image the agent made) shows its file [D300].

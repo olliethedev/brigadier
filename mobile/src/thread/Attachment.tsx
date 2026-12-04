@@ -1,7 +1,9 @@
 // A file that isn't an image, opened as the desktop opens it in its attachment tab (shell/attachment-tab.tsx): its text
-// read only, or, for one with no text to show (a PDF, an archive), its name and kind with Share, so iOS can preview,
-// keep or send it. Its bytes come as an image's do, through `attachment` (crates/daemon/src/remote/files.rs).
-import { useEffect, useState } from "react";
+// read only, or, for one with no text to show (a PDF, an archive), iOS's QuickLook over it as it comes, as the desktop
+// shows a PDF in its viewer [D146], and its name and kind with Open and Share, so iOS can preview, keep or send it. Its
+// bytes come as an image's do, through `attachment` (crates/daemon/src/remote/files.rs).
+import { useEffect, useRef, useState } from "react";
+import Link from "../../modules/link";
 import { ActivityIndicator, Share, StyleSheet, Text } from "react-native";
 import { baseName, kindOf } from "../../../app/shared/session/composer";
 import { DialogButton } from "../Button";
@@ -34,6 +36,14 @@ export function AttachmentSheet({ owner, file, onClose }: { owner: string; file:
     return () => void (live = false);
   }, [owner, file.id]);
   const name = baseName(file.name);
+  // Its copy on the phone lasts only while QuickLook shows it.
+  const preview = (uri: string) => asFile(uri, (f) => Link.preview!(f.uri), name).catch(() => undefined);
+  const shown = useRef(false);
+  useEffect(() => {
+    if (!read || !("uri" in read) || !Link.preview || file.mime.startsWith("image/") || shown.current) return;
+    shown.current = true;
+    void preview(read.uri);
+  }, [read]);
   const ext = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : "";
   return (
     <Sheet title={name} description={kindOf(file.name, file.mime)} onClose={onClose}>
@@ -47,7 +57,10 @@ export function AttachmentSheet({ owner, file, onClose }: { owner: string; file:
           {read.cut ? <Text style={st.note}>Showing its first 256 KB.</Text> : null}
         </>
       ) : (
-        <DialogButton title="Share…" variant="secondary" onPress={() => void asFile(read.uri, (f) => Share.share({ url: f.uri }), name).catch(() => undefined)} />
+        <>
+          {Link.preview ? <DialogButton title="Open" onPress={() => void preview(read.uri)} /> : null}
+          <DialogButton title="Share…" variant="secondary" onPress={() => void asFile(read.uri, (f) => Share.share({ url: f.uri }), name).catch(() => undefined)} />
+        </>
       )}
     </Sheet>
   );

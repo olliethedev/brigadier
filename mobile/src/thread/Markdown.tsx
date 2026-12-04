@@ -301,7 +301,7 @@ const components: Components = {
     const parts = ((node as Node | undefined)?.children ?? []).filter((each) => !(each.type === "text" && !each.value?.trim()));
     const image = parts.length === 1 && parts[0]!.tagName === "img" ? (parts[0]!.properties as { src?: unknown; alt?: unknown }) : undefined;
     // A web image stays a link to the browser: only a path is the Mac's to read.
-    const local = image && !/^([a-z][a-z0-9+.-]+:(?!\/\/\/)|\/\/)/i.test(String(image.src ?? ""));
+    const local = image && !/^([a-z][a-z0-9+.-]+:(?!\/\/\/)|\/\/)/i.test(String(image.src ?? "")) && IMAGE.test(pathOf(String(image.src ?? "")));
     const words = <Words>{children}</Words>;
     return local ? <InlineImage src={String(image!.src ?? "")} alt={String(image!.alt ?? "")} fallback={words} /> : words;
   },

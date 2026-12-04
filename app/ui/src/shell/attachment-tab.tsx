@@ -4,6 +4,7 @@ import { ErrorLine } from "../components/error-line";
 import { FileViewer } from "../files/viewer";
 import type { FileRead } from "../files/types";
 import { daemonRun } from "../session/composer";
+import { urlOf } from "../session/files";
 import { PASTE_LABEL } from "../../../shared/chips";
 export { PASTE_LABEL, PR_FIX } from "../../../shared/chips";
 
@@ -38,7 +39,7 @@ export function AttachmentTab({ owner, id, label, active }: { owner: string; id:
   }, [owner, id, active]);
   // A cut preview is never edited: saved, it would drop the rest.
   if (isPasteLabel(label) && !sent && read.state === "read" && read.file.text !== null && !read.file.truncated) return <PastePage owner={owner} id={id} label={label} text={read.file.text} active={active} />;
-  return <FileViewer path={label} read={read} active={active} />;
+  return <FileViewer path={label} read={read} active={active} pdf={/\.pdf$/i.test(label) ? urlOf(owner, id) : undefined} />;
 }
 
 /** The composer's pasted text as the old app's PastedTextView, kept under its id; sent or taken out, it says so [D2098]. */
