@@ -177,7 +177,7 @@ function DeviceTab({ id, index, name, front }: { id: string; index: number; name
     button: "flex max-w-40 cursor-pointer items-center gap-1 py-1.5 ps-2.5 pe-1.75 outline-none",
     // Room for the × kept always, so a tab never widens as it shows; the main tabs' ×, a size smaller and nearer the end, clear of the title (D116, D118).
     title: "me-4 truncate",
-    close: cx(CLOSE_UNPLACED, "end-1 size-4 [&_svg]:size-3"),
+    close: cx(CLOSE_UNPLACED, "end-1 size-4 *:size-3"),
   };
   // No icon but the agent's cursor while one drives it, as before (D104).
   const icon = useHeld(id) ? <AgentCursor /> : null;

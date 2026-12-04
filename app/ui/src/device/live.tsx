@@ -9,6 +9,7 @@ import { Phone } from "../icons";
 import { run } from "../onboarding/api";
 import { fileManager } from "../../../shared/files";
 import { DEVICE_WORDS as W, type Control, type DeviceState, type Listed, type LogLine, type Platform, type SimInput, type SimPush } from "../../../shared/device";
+import { handed, sizeOf, take, type Picture } from "./handed";
 import type { Shape } from "./frame";
 import { cardKey, DeviceTab, FLAGS, type Flags, type Mod, type Place, type Zoom } from "./tab";
 import { around, closeTab, heard, setHolder, swap, toMain, toPanel, toPip, toWindow, useHeld, useViews, type Where } from "./views";
@@ -19,7 +20,6 @@ import { around, closeTab, heard, setHolder, swap, toMain, toPanel, toPip, toWin
  * decides the take-over (sim/live.rs): the owner's first touch pauses the agent holding the device.
  */
 
-type Picture = VideoFrame | ImageBitmap;
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "Dead", "Process", "Unidentified"]);
 const LOG_CAP = 500;
 
@@ -72,19 +72,6 @@ const failed = (cause: unknown) => showToast(String(cause instanceof Error ? cau
 // The last device list any view read: a view opening in a new place starts from it, not "Finding devices…" (D101).
 let lastList: Listed[] | undefined;
 
-// A view's last frame, handed to its device's next view in this window, so a move to another place shows it at once, not
-// Starting up (D107). Taken only within a second, so a view opened later never shows an old frame as live.
-// shortcut: one frame per device stays held until its next view, or for good if none comes; fine at a few devices.
-const handed = new Map<string, { picture: Picture; rot: number; turn: number; at: number }>();
-const take = (id: string | undefined) => {
-  const was = id === undefined ? undefined : handed.get(id);
-  if (!was || id === undefined) return undefined;
-  handed.delete(id);
-  if (performance.now() - was.at < 1000) return was;
-  was.picture.close();
-  return undefined;
-};
-const sizeOf = (picture: Picture) => (picture instanceof VideoFrame ? { w: picture.displayWidth, h: picture.displayHeight } : { w: picture.width, h: picture.height });
 
 /**
  * A device, live. In a main-area tab (`place` "tab") it's the session's device, as S.4's (D56); elsewhere it's `id`,
