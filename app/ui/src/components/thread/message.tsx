@@ -54,6 +54,7 @@ export function UserBubble({
   dimmed = false,
   dated = false,
   older = true,
+  under = false,
   files,
   owner,
   parts,
@@ -80,6 +81,8 @@ export function UserBubble({
   dated?: boolean;
   /** Its actions only on hover; else in view, as a failed one's. */
   older?: boolean;
+  /** Another message right under it: its actions show beside it, taking no row, so the two stack [D193]. */
+  under?: boolean;
   /** Its files, above the bubble. */
   files?: ReactNode;
   /** The session (or Home's draft) its files are kept in. */
@@ -131,10 +134,12 @@ export function UserBubble({
   // Cut: the text runs to the bubble's foot and fades out under a Show more laid over it, no row of its own [D121].
   const collapsed = clipped && !more;
   const side = stacked ? "items-start" : "items-end";
+  // Beside it only where there's room: the stacked layout's bubble takes the full column.
+  const beside = under && !stacked;
   return (
     <div className={cx("group/user flex flex-col gap-y-1", side)}>
       {dated && time !== undefined && <TimeSeparator at={time} />}
-      <div className={cx("flex min-w-0 flex-col gap-y-1", stacked ? "w-full" : "max-w-7/10", side)}>
+      <div className={cx("relative flex min-w-0 flex-col gap-y-1", stacked ? "w-full" : "max-w-7/10", side)}>
         {files}
         {/* A message of only files (a paste, an image) has no bubble under them. */}
         {(text.trim() !== "" || chips || !files) && (
@@ -175,10 +180,12 @@ export function UserBubble({
         </div>
         )}
         {/* Hover-only, its space kept so nothing shifts; a failed or unconfirmed message's stay in view. 26 squares 2 apart,
-            4 under the bubble and 4 over the next row's gap, so the next row sits 46 under it [D84]. */}
+            4 under the bubble and 4 over the next row's gap, so the next row sits 46 under it [D84]; with a message right
+            under it, beside the bubble, so that one sits 4 under it [D193]. */}
         <div
           className={cx(
-            "mb-1 flex items-center gap-0.5 text-muted-foreground",
+            "flex items-center gap-0.5 text-muted-foreground",
+            beside ? "absolute end-full bottom-0 me-1 whitespace-nowrap" : "mb-1",
             older && !failed && !unconfirmed && "opacity-0 transition-opacity group-focus-within/user:opacity-100 group-hover/user:opacity-100",
           )}
         >

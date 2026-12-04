@@ -31,7 +31,7 @@ import { GroupRow, ThoughtRow } from "./work";
 import { NOTICE_WORDS, FAILED_CAUSE as CAUSE, TURN_FAILED as FAILED, toolFix } from "../../../../shared/words";
 import { ToolFixLine } from "../../session/tool-fix";
 
-function UserRow({ id, cid, text, time, dated, files, draft, older }: { older?: boolean; id: string; cid: string | undefined; text: string; time: number | undefined; dated: boolean; files: readonly SentFile[]; draft?: Draft | null }) {
+function UserRow({ id, cid, text, time, dated, files, draft, older, under }: { older?: boolean; under?: boolean; id: string; cid: string | undefined; text: string; time: number | undefined; dated: boolean; files: readonly SentFile[]; draft?: Draft | null }) {
   const offer = useContext(RewindContext)?.offer(cid ?? "", text);
   const session = useContext(SessionOfThread)?.id;
   const at = (file: string) => `/attachment/${session}/${file}`;
@@ -43,7 +43,7 @@ function UserRow({ id, cid, text, time, dated, files, draft, older }: { older?: 
   );
   // A message asking to repair a PR says so over it, "PR fix" [D171].
   const fix = draft?.parts.some((part) => typeof part !== "string" && part.kind === "paste" && PR_FIX.test(part.preview ?? "")) && <span className="w-fit text-sm text-muted-foreground">PR fix</span>;
-  const bubble = <UserBubble keep={id} text={text} time={time} dated={dated} older={older} rewind={cid ? offer : undefined} files={fix ? <>{sent}{fix}</> : sent} owner={session} parts={draft?.parts} />;
+  const bubble = <UserBubble keep={id} text={text} time={time} dated={dated} older={older} under={under} rewind={cid ? offer : undefined} files={fix ? <>{sent}{fix}</> : sent} owner={session} parts={draft?.parts} />;
   // Reaching the message asks Rust ahead, so its rewind dialog opens whole [D480]. No box of its own.
   return cid && offer ? (
     <div className="contents" onPointerEnter={offer.look} onFocus={offer.look}>
@@ -106,7 +106,7 @@ function Said({ backend }: { backend: string | undefined }) {
  * `turn` says whether a question still waits (its turn runs). `dated`: a user's message with its date above. `again`:
  * a failed turn's actions, the app's (Retry and what its reason offers), or a line's (Continue).
  */
-export function Body({ item, turn, step, dated = false, actions = true, older, fork, again }: { item: Item; turn: Turn | undefined; step: boolean; dated?: boolean; actions?: boolean; older?: boolean; fork?: ReactNode; again?: ReactNode }) {
+export function Body({ item, turn, step, dated = false, actions = true, older, under, fork, again }: { item: Item; turn: Turn | undefined; step: boolean; dated?: boolean; actions?: boolean; older?: boolean; /** The user's message with another right under it. */ under?: boolean; fork?: ReactNode; again?: ReactNode }) {
   switch (item.kind) {
     case "group":
       return null;
@@ -117,7 +117,7 @@ export function Body({ item, turn, step, dated = false, actions = true, older, f
           <>
             {/* Each side of a turn heads itself for a screen reader. */}
             <h2 className="sr-only">You said:</h2>
-            <UserRow id={item.id} cid={item.cid} text={item.draft?.shell ? "```sh\n" + item.draft.shell + "\n```" : item.text} time={item.sentAt} dated={dated} files={item.files ?? []} draft={item.draft?.shell ? null : item.draft} older={older} />
+            <UserRow id={item.id} cid={item.cid} text={item.draft?.shell ? "```sh\n" + item.draft.shell + "\n```" : item.text} time={item.sentAt} dated={dated} files={item.files ?? []} draft={item.draft?.shell ? null : item.draft} older={older} under={under} />
           </>
         );
       }

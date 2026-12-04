@@ -23,7 +23,7 @@ import "./markdown.css";
 
 // The first row 32 under the pane's top, find's bar over it [D205]; then an even 12 between rows [D84], and 32 over
 // the user's message: 64 from the answer's words, its actions between.
-const GAPS: Record<Gap, string> = { first: "pt-8", input: "pt-8", turn: "pt-3", part: "pt-3", step: "pt-1" };
+const GAPS: Record<Gap, string> = { first: "pt-8", input: "pt-8", turn: "pt-3", part: "pt-3", step: "pt-1", stack: "pt-1" };
 
 export type LineProps = Line & { onToggle: (id: string) => void; dated?: boolean; older?: boolean };
 
@@ -76,6 +76,7 @@ export const LineRow = memo(function LineRow(props: LineProps) {
           step={props.step}
           dated={props.dated}
           older={props.older}
+          under={props.under}
           actions={props.item.kind !== "message" || !props.item.final || props.actions === true}
           fork={fork}
           again={

@@ -13,7 +13,7 @@ import { GroupLine } from "./rows/body";
 import { WorkHeader } from "./rows/work";
 
 // The first row 32 under the top; then an even 12 between rows [D84], and 32 over the user's message.
-const GAPS: Record<Gap, number> = { first: space(8), input: space(8), turn: space(3), part: space(3), step: space(1) };
+const GAPS: Record<Gap, number> = { first: space(8), input: space(8), turn: space(3), part: space(3), step: space(1), stack: space(1) };
 
 /** A row a turn just added fades in as the rows above slide up (Thread.tsx) [D130]. */
 const ENTER = FadeIn.duration(180);
@@ -34,7 +34,7 @@ export const Row = memo(function Row({ line, onToggle, dated, fresh }: { line: L
         ) : line.type === "group" ? (
           <GroupLine {...line} onToggle={onToggle} />
         ) : (
-          <Body item={line.item} turn={line.turn} step={line.step} batch={line.batch} actions={line.item.kind !== "message" || !line.item.final || line.actions === true} />
+          <Body item={line.item} turn={line.turn} step={line.step} batch={line.batch} under={line.under} actions={line.item.kind !== "message" || !line.item.final || line.actions === true} />
         )}
       </DrawBoundary>
     </Reanimated.View>

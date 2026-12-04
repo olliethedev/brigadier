@@ -4,15 +4,16 @@ import type { Item, Session, Setup, Turn, Work } from "./thread";
 
 export type Group = Extract<Item, { kind: "group" }>;
 
-/** Space above a row: the first row, the user's message, a new turn, a new part of a turn, the next step of an opened group. */
-export type Gap = "first" | "input" | "turn" | "part" | "step";
+/** Space above a row: the first row, the user's message, a new turn, a new part of a turn, the next step of an opened group,
+ * the user's message right under another (one stack, as in the CLI) [D189, D193]. */
+export type Gap = "first" | "input" | "turn" | "part" | "step" | "stack";
 
 export type Line =
   | { type: "setup"; id: string; gap: Gap; setup: NonNullable<Session["setup"]> }
   /** A finished answer's actions, after the turn's rows. */
   | { type: "marks"; id: string; gap: Gap; item: Extract<Item, { kind: "message" }>; turn: Turn | undefined }
   /** An item: `step` when it is one of an opened group's steps; `batch`, subagents started together, its item first. */
-  | { type: "item"; id: string; gap: Gap; item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" }>[] }
+  | { type: "item"; id: string; gap: Gap; item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" }>[]; /** The user's message with another right under it: its actions take no row of their own [D193]. */ under?: boolean }
   /**
    * A group row. `steps`: what it shows opened, in one capped box; `live`: its running step or thinking, drawn under its line;
    * `members`: every step it holds, which its words say [D755].
@@ -94,8 +95,8 @@ function lines({ items, out, starts, counts }: Walk, from: number, turns: Readon
   const gap = (item: Item | null, step: boolean): Gap => {
     const last = out.at(-1);
     if (!last) return "first";
-    // A message right under another, or under its own turn's header (a steer), stacks with it: one block, not a new turn [D189].
-    if (item?.kind === "message" && item.role === "user") return (last.type === "item" && last.item.kind === "message" && last.item.role === "user") || (last.type === "work" && last.turn.id === item.turnId) ? "part" : "input";
+    // A message right under another stacks with it, as in the CLI; under its own turn's header (a steer) it's that block's [D189, D193].
+    if (item?.kind === "message" && item.role === "user") return last.type === "item" && last.item.kind === "message" && last.item.role === "user" ? "stack" : last.type === "work" && last.turn.id === item.turnId ? "part" : "input";
     if (last.type === "item" && last.item.kind === "message" && last.item.role === "user") return "turn";
     if (item && last.type !== "work" && last.type !== "setup" && last.item.turnId !== item.turnId) return "turn";
     return step ? "step" : "part";
@@ -198,7 +199,10 @@ function lines({ items, out, starts, counts }: Walk, from: number, turns: Readon
       last.batch = [...(last.batch ?? [last.item]), item];
       continue;
     }
-    push({ type: "item", id: item.id, gap: gap(item, false), item, turn, step: false });
+    const space = gap(item, false);
+    // A copy, not a change: an earlier walk's line may be kept as it was.
+    if (space === "stack") out[out.length - 1] = { ...(out.at(-1) as StepLine), under: true };
+    push({ type: "item", id: item.id, gap: space, item, turn, step: false });
   }
   bare();
   end();

@@ -67,7 +67,7 @@ export function SentBubbles({ id, session, onSent }: { id: string; session: Sess
 }
 
 /** The user's message: its files over it, and over those "PR fix" when it asks to repair a PR [D171, D2107]. */
-export function UserBubble({ item }: { item: Message }) {
+export function UserBubble({ item, under = false }: { item: Message; /** Another message right under it [D193]. */ under?: boolean }) {
   // Its commands and mentions drawn in place as the desktop's UserBubble draws them [D2107, D140].
   const chips = useMemo(() => {
     const parts = item.draft?.parts;
@@ -85,7 +85,7 @@ export function UserBubble({ item }: { item: Message }) {
       {fix && <Text style={st.time}>PR fix</Text>}
     </>
   );
-  return <Bubble keep={item.id} text={words} chips={chips?.list} time={item.sentAt} files={above || undefined} actions={<UserActions item={item} />} />;
+  return <Bubble keep={item.id} text={words} chips={chips?.list} time={item.sentAt} files={above || undefined} actions={<UserActions item={item} />} under={under} />;
 }
 
 /** Under the user's message, as the desktop's: Copy, and Edit, our rewind to it, where Rust says one can go back there [D86]. */
@@ -134,8 +134,9 @@ function Files({ files }: { files: readonly SentFile[] }) {
  * The user's bubble on the right, its Markdown with every line break kept [D85]: `files` over it, its time under it,
  * folding past 20 lines with Show more.
  */
-function Bubble({ keep, text: words, chips, time, files, actions }: { keep: string; text: string; /** What its `chip:n` links draw. */ chips?: readonly Named[]; time?: number; files?: ReactNode; /** After its time: Copy, Edit. */ actions?: ReactNode }) {
+function Bubble({ keep, text: words, chips, time, files, actions, under = false }: { keep: string; text: string; /** What its `chip:n` links draw. */ chips?: readonly Named[]; time?: number; files?: ReactNode; /** After its time: Copy, Edit. */ actions?: ReactNode; /** Another message right under it: its row shows on a tap, so the two stack [D193]. */ under?: boolean }) {
   const stacked = useSyncExternalStore(settings.subscribe, () => settings.get()?.message_layout === "stacked");
+  const [shown, setShown] = useState(false);
   const [more, setMore] = useKept(`${keep}:more`);
   const lines = words.split("\n");
   const folds = lines.length > FOLD_LINES;
@@ -145,7 +146,7 @@ function Bubble({ keep, text: words, chips, time, files, actions }: { keep: stri
         {files}
         {/* A message of only files (a paste, an image) has no bubble under them. */}
         {(words.trim() !== "" || !files) && (
-          <View style={[st.bubble, stacked && { alignSelf: "stretch" }]}>
+          <Pressable disabled={!under} accessibilityHint={under ? "Shows its time, Copy and Edit" : undefined} onPress={() => setShown(!shown)} style={[st.bubble, stacked && { alignSelf: "stretch" }]}>
             {/* A fold cut through a fence leaves it open, so it offers no Copy of half its code (as a reply still streaming). */}
             <Markdown bubble chips={chips} keep={keep} streaming={folds && !more} text={folds && !more ? lines.slice(0, FOLD_LINES).join("\n") : words} />
             {folds && (
@@ -154,10 +155,10 @@ function Bubble({ keep, text: words, chips, time, files, actions }: { keep: stri
                 <View style={{ transform: [{ rotate: more ? "-90deg" : "90deg" }] }}><RowIcon icon={ChevronRightAlt} size={11} /></View>
               </Pressable>
             )}
-          </View>
+          </Pressable>
         )}
-        {/* In view: the phone has no hover to show them on. */}
-        {(time !== undefined || actions) && (
+        {/* In view: the phone has no hover to show them on; with a message right under it, on a tap [D193]. */}
+        {(time !== undefined || actions) && (!under || shown) && (
           <View style={st.actions}>
             {time !== undefined && <Text style={[st.time, st.stamp]}>{sentAt(time)}</Text>}
             {actions}
