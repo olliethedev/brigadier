@@ -41,6 +41,20 @@ fn said(i: &Value) -> bool {
         && i["text"].as_str().is_some_and(|t| !t.trim().is_empty())
 }
 
+/// Words that ask for an answer without opening anything.
+const UNLOOKED: [&str; 10] = [
+    "from memory",
+    "without running any tools",
+    "without any tools",
+    "without reading",
+    "do not run any tools",
+    "don't run any tools",
+    "do not read any files",
+    "don't read any files",
+    "do not open any files",
+    "don't open any files",
+];
+
 /// What the steps after `items[from..]` were given: their inputs and commands.
 fn steps(items: &[Value]) -> String {
     let text = |v: &Value| v.as_str().map_or_else(|| v.to_string(), String::from);
@@ -309,8 +323,14 @@ pub fn turn_end(spec: &Spec, f: &Fold, items: &[Value], night: bool, seen: &Valu
         }
     }
 
-    // C3: a path the user's newest message named that no step since has given.
-    if let Some(at) = items.iter().rposition(said) {
+    // C3: a path the user's newest message named that no step since has given, unless that
+    // message said to answer without looking.
+    if let Some(at) = items.iter().rposition(said)
+        && !(UNLOOKED.iter()).any(|p| {
+            let low = items[at]["text"].as_str().unwrap_or("").to_lowercase();
+            low.replace('’', "'").contains(p)
+        })
+    {
         let message = &items[at];
         let key = message["cid"]
             .as_str()
