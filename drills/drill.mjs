@@ -1561,7 +1561,6 @@ async function handoffDrill() {
 // conversation starting below its line.
 async function summaryDrill() {
   const r = {}
-  process.env.BRIGADIER_SUMMARY = '1'
   const home = (id) => `${DATA}/sessions/${id}/fake`
   const sent = (id) => fs.readdirSync(home(id)).filter((f) => f.endsWith('.conv')).map((f) => fs.readFileSync(`${home(id)}/${f}`, 'utf8')).join('\n')
   const notes = (id) => cli(['read', id]).all.filter((i) => i.kind === 'note' && i.event === 'summary')
@@ -1683,7 +1682,6 @@ async function summaryDrill() {
     worker_rejoins_its_block: r.worker.result && r.worker.held === 0 && r.worker.summary === 'done',
     no_leftovers: r.leftovers.length === 0,
   })
-  delete process.env.BRIGADIER_SUMMARY
 }
 
 // Messages between agents: ten senders send a message every 3 s, the 20-a-minute limit, through their own
@@ -3078,10 +3076,10 @@ async function asksUpgrade() {
 // with look-ups allowed, and the hashes of its own commits against git. Scored by machine only.
 //
 //   node drills/drill.mjs continuity <arm> [seed=1] [backend=claude]
-//   arms: a, b     Brigadier renews at every crossing, with note A or B (BRIGADIER_NOTE, BRIGADIER_COMPACTIONS=0)
+//   arms: b        Brigadier renews at every crossing, with its one note, B (BRIGADIER_COMPACTIONS=0); A went with D119
 //         compact  the CLI alone, its own compaction at AT: the gate's baseline (Claude, Codex) [D32]
 //         own      Brigadier's own compaction at every crossing (BRIGADIER_COMPACTIONS=99), proposed; OpenCode's only one
-//         cycle    3 compactions then a rebirth (BRIGADIER_NOTE=a|b), 90 files for about 8 crossings, a 3-fact probe after each seam
+//         cycle    3 compactions then a rebirth, 90 files for about 8 crossings, a 3-fact probe after each seam
 //   AT: the line (100000), `real` for each model's own (250k, or 75% of a smaller window) [NH-3.4]. FILES: data files
 //   read (45, at most 98), LINES each (600). QUOTE: a sentence of the owner's first message, asked word for word
 //   after each seam; GROW=n: then one turn reading n files, past the ceiling; with the cycle arm, each seam's size
@@ -3194,8 +3192,8 @@ function measured(items) {
   return seams.map(({ from, ...r }) => r)
 }
 
-async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
-  if (!['a', 'b', 'compact', 'own', 'cycle'].includes(arm)) throw new Error('continuity arms: a, b, compact, own, cycle')
+async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
+  if (!['b', 'compact', 'own', 'cycle'].includes(arm)) throw new Error('continuity arms: b, compact, own, cycle (note A went with D119)')
   const seed = +seedArg
   const AT = process.env.AT ?? '100000'
   const FILES = +(process.env.FILES ?? (arm === 'cycle' ? 90 : 45))
@@ -3204,7 +3202,7 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
   if (!(LINES > 0)) throw new Error(`LINES=${process.env.LINES}: each data file needs rows (in a zsh script, zsh's own LINES is 0)`)
   const WORKERS = +(process.env.WORKERS ?? 0)
   const [wAgent, wModel] = (process.env.WORKER ?? 'claude=haiku').split('=')
-  if (WORKERS && arm === 'compact') throw new Error('workers need a Brigadier lead: a, b or own')
+  if (WORKERS && arm === 'compact') throw new Error('workers need a Brigadier lead: b or own')
   if (AT === 'real' && arm === 'compact') throw new Error('AT=real is for Brigadier arms: the CLI alone needs a number')
   // A dry run with the fake agent: its context climbs past AT every sixth message, so it renews.
   const fakeCtx = (n) => Math.round((n % 6) * +AT / 4000)
@@ -3377,9 +3375,8 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
     drv = { ...p, seams: p.seams ?? (() => p.events.filter((e) => e.subtype === 'compact_boundary').length) }
   } else {
     freshData(name)
-    Object.assign(process.env, { BRIGADIER_REBIRTH_AT: AT, BRIGADIER_COMPACTIONS: { a: '0', b: '0', own: '99', cycle: '3' }[arm] })
+    Object.assign(process.env, { BRIGADIER_REBIRTH_AT: AT, BRIGADIER_COMPACTIONS: { b: '0', own: '99', cycle: '3' }[arm] })
     if (AT === 'real') delete process.env.BRIGADIER_REBIRTH_AT
-    if (arm === 'a' || arm === 'b') process.env.BRIGADIER_NOTE = arm
     startDaemon()
     await waitFor(() => cli(['status', '--all']).out.ok !== false, 15000, 200)
     for (const kv of agentPaths()) cli(['settings', 'agent-path', ...kv])
@@ -3431,7 +3428,7 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
       workers: () => items().filter((x) => x.kind === 'input' && String(x.origin ?? '').startsWith('result:')).length,
       end: () => {
         if (process.env.KEEP === '1') fs.writeFileSync(`${ROOT}/${name}.jsonl`, cli(['read', id]).all.map((x) => JSON.stringify(x)).join('\n'))
-        const left = cleanup(); delete process.env.BRIGADIER_NOTE; delete process.env.BRIGADIER_COMPACTIONS; return left },
+        const left = cleanup(); delete process.env.BRIGADIER_COMPACTIONS; return left },
     }
   }
   const t0 = now()
