@@ -3445,7 +3445,7 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
     const give = async () => {
       const batch = briefs.slice(given, given + 5)
       given += batch.length
-      if (batch.length) agent.workers = await drv.send(`Start ${batch.length} workers now with \`brigadier start --agent ${wAgent} --model ${wModel} "<brief>"\`, one for each brief below, without waiting for them. Their results come back to you on their own. One refused for the family's limit, start again once a result comes in. Then reply with only the word started.\n\n${batch.map((x) => `- ${x}`).join('\n')}`)
+      if (batch.length) agent.workers = await drv.send(`Start ${batch.length} workers now with \`brigadier start --agent ${wAgent} --model ${wModel} --title "<name>" "<brief>"\`, one for each brief below, without waiting for them. Their results come back to you on their own. One refused for the family's limit, start again once a result comes in. Then reply with only the word started.\n\n${batch.map((x) => `- ${x}`).join('\n')}`)
     }
     for (let n = 1; n <= FILES && !stopped; n++) {
       const file = `data/d${String(n).padStart(2, '0')}.txt`

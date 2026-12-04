@@ -23,7 +23,7 @@ a passing failure or a cut, --retry runs on the same pick again.
 that tries to break the work and commits nothing. <id> reviews your worker's commits against its brief; session
 your own plan or merged work, given in the brief. `brigadier help reviews` says when.
 
---title names the worker in the user's team list and in its result: what this one does that its siblings don't ("Send invoice to Telegram"), never the tool it uses. Without it, the brief's first words name it.
+--title, required, names the worker in the user's team list and in its result: what this one does that its siblings don't ("Send invoice to Telegram"), never the tool it uses.
 Write the brief as a task for someone new: Target, Change, Do not touch, Files it owns, Acceptance.
 Your uncommitted edits aren't in its worktree. It commits on its branch and merges it into yours itself; its result says if it did, or why not.
 It reaches MCP servers through `brigadier mcp`, on Brigadier's one sign-in, so such a job can go to it too.

@@ -423,7 +423,7 @@ pub fn agent(
             "Computer use isn't on Linux, only on macOS and Windows: use files, the shell or `brigadier browser`.",
         ),
         Some(job) => crate::agent::refuse(&format!(
-            "Computer use runs in a worker: brigadier start --job \"{job}\" \"<brief>\""
+            "Computer use runs in a worker: brigadier start --job \"{job}\" --title \"<name>\" \"<brief>\""
         )),
         _ => verbs::agent(data, me, args, rows, here),
     }

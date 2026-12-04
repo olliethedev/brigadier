@@ -7,7 +7,7 @@ use super::{
     Link, Record, closing, family_lock, git, place, record, refuse, result, save, setting,
     write_json,
 };
-use crate::{control, models, owner, routing, settings, title};
+use crate::{control, models, owner, routing, settings};
 use brigadier_core::{self as core, Spec, adapters, projects};
 use brigadier_frames::log;
 use serde_json::{Value, json};
@@ -56,6 +56,13 @@ pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<
     if brief.trim().is_empty() {
         return refuse("`brigadier start` needs a brief: what to do, in quotes.");
     }
+    // Only the lead knows what sets a worker apart from its siblings; a brief's first words don't.
+    let named = flags("--title").filter(|t| !t.trim().is_empty());
+    if named.is_none() && retry.is_none() && review.is_none() {
+        return refuse(
+            "`brigadier start` needs --title \"<two to four words>\": what this worker does that its siblings don't (\"Send invoice to Telegram\"), never the tool it uses. The user tells your workers apart by it.",
+        );
+    }
     let Ok(parent) = core::load(data, me) else {
         return refuse("Your session can't be read.");
     };
@@ -85,11 +92,10 @@ pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<
     let dirty = base.is_some()
         && at.is_none()
         && git(&parent.cwd, &["status", "--porcelain"]).is_some_and(|s| !s.is_empty());
-    // Proposed: `--title` names it; else its brief does [D3029].
-    let named = flags("--title").filter(|t| !t.trim().is_empty());
+    // `--title` names it; a retry or a review keeps its own [D3029].
     let title = (named.or(retry.as_ref().map(|r| r.title.clone())))
         .or(review.as_ref().map(|r| r.title.clone()))
-        .unwrap_or_else(|| title::from(brief));
+        .unwrap_or_default();
     let mut asked = json!({"job": flags("--job"), "agent": flags("--agent"), "model": flags("--model"),
         "effort": flags("--effort")});
     // A mockup worker's variant count, from its offer's Yes [D2067]; agents can't pass --mockup.

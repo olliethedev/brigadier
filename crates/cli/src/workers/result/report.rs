@@ -370,7 +370,7 @@ pub(in crate::workers) fn write_as(
         );
     }
     if how == "refused" {
-        text += "Its provider's safety checks stopped it and it isn't coming back; sent again, it's likely refused again. Ask the user, or give the work to another agent: `brigadier start --job \"<job>\" --agent <another> \"<brief>\"`.\n";
+        text += "Its provider's safety checks stopped it and it isn't coming back; sent again, it's likely refused again. Ask the user, or give the work to another agent: `brigadier start --job \"<job>\" --agent <another> --title \"<name>\" \"<brief>\"`.\n";
     }
     if direct {
         text = compact(

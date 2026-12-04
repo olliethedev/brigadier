@@ -243,13 +243,13 @@ pub(super) fn limits(jobs: &[Value], now: &[Value]) -> Result<Vec<Value>, String
 /// What a session's agent is told of the jobs, after its lead rule [D387, §4]; Review left out,
 /// as `--reviewing` and the switch use it.
 pub(crate) fn lead(jobs: &[Value]) -> String {
-    let mut text = "The user's jobs say which model does which work. Every worker you start names the job whose line fits, with `brigadier start --job \"<job>\" \"<brief>\"`:\n".to_string();
+    let mut text = "The user's jobs say which model does which work. Every worker you start names the job whose line fits, with `brigadier start --job \"<job>\" --title \"<name>\" \"<brief>\"`:\n".to_string();
     for j in startable(jobs) {
         text += &format!("- {}: {}\n", str_of(j, "name"), str_of(j, "for"));
     }
     // A start with neither --job nor --model is refused with how to fix it, so that isn't said here [D529].
     text += "To review code, a plan or a pull request: `brigadier start --reviewing session \"<what>\"`, or `--reviewing <id>` for your worker's commits; never a job.\n";
-    text += "An image to make or edit: your own image tool, else `brigadier start --images \"<brief>\"`; never drawn with code.";
+    text += "An image to make or edit: your own image tool, else `brigadier start --images --title \"<name>\" \"<brief>\"`; never drawn with code.";
     text
 }
 
