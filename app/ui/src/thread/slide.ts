@@ -8,10 +8,16 @@ const EASE = "cubic-bezier(0.2, 0, 0, 1)";
 
 export const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** `target` drawn `by` px off where it now is, sliding into place; more than `most` (a view) just jumps. */
+/**
+ * `target` drawn `by` px off where it now is, sliding into place; more than `most` (a view) just jumps. Its parent clips
+ * it only while it slides, so a slide never adds to what scrolls, and a row Virtua hasn't measured yet isn't cut off.
+ */
 export function slide(target: Element | null | undefined, by: number, most: number) {
   if (!target || Math.abs(by) < 1 || Math.abs(by) > most || reduced()) return;
-  target.animate([{ transform: `translateY(${by}px)` }, { transform: "translateY(0)" }], { duration: SLIDE_MS, easing: EASE, composite: "add" });
+  const clip = target.parentElement;
+  clip?.toggleAttribute("data-sliding", true);
+  const done = () => target.getAnimations().length || clip?.removeAttribute("data-sliding");
+  target.animate([{ transform: `translateY(${by}px)` }, { transform: "translateY(0)" }], { duration: SLIDE_MS, easing: EASE, composite: "add" }).finished.then(done, done);
 }
 
 /** The rows of these ids in `scroller`'s view fade in. */

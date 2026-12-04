@@ -361,8 +361,8 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
           follow.scroll();
         }}
       >
-        {/* Clipped below, so a slide of the rows (slide.ts) never adds to what scrolls [D130]. */}
-        <div className="overflow-y-clip">
+        {/* Clipped while the rows slide (slide.ts), so a slide never adds to what scrolls [D130]. */}
+        <div className="data-sliding:overflow-y-clip">
           <Virtualizer
             ref={list}
             scrollRef={scrollEl}
