@@ -123,7 +123,14 @@ pub fn compact() -> Value {
         "kind": "command", "path": null, "instant": true})
 }
 
-/// Its compact, then each enabled skill `skills/list` gave, by its file
+/// Its compact, then the commands Brigadier maps to its calls [D54, D60].
+pub fn own() -> Vec<Value> {
+    std::iter::once(compact())
+        .chain(super::super::control::mapped::rows())
+        .collect()
+}
+
+/// Its own, then each enabled skill `skills/list` gave, by its file
 /// [D2009, D2011]. Its own description of compact, from its TUI's (codex-rs/tui/src/slash_command.rs).
 fn commands(list: &Value) -> Vec<Value> {
     let entries = list["data"].as_array().into_iter().flatten();
@@ -133,7 +140,7 @@ fn commands(list: &Value) -> Vec<Value> {
             json!({"name": k["name"], "description": k["description"], "kind": "skill",
             "path": k["path"], "instant": false})
         });
-    std::iter::once(compact()).chain(skills).collect()
+    own().into_iter().chain(skills).collect()
 }
 
 /// Whether a failed turn hit a usage limit.

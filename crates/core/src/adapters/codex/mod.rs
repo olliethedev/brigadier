@@ -219,9 +219,9 @@ impl Adapter for Codex {
         }
     }
 
-    /// Level, model and effort ride on the next `turn/start`, checked with it [D222].
-    fn retune(&self, _last: &Spec, _next: &Spec) -> Retune {
-        Retune::InMessage
+    /// Level, model and effort ride on the next `turn/start`, checked with it [D222]; a mapped call's (`control::mapped`).
+    fn retune(&self, last: &Spec, next: &Spec) -> Retune {
+        control::mapped::retune(last, next)
     }
 
     fn control(&self, spec: &Spec, msg: &Value) -> Result<Delivery, String> {
@@ -242,10 +242,13 @@ impl Adapter for Codex {
         control::servers(spec)
     }
 
-    /// Its compact and its skills, its plugins' too (`control::skill_roots`).
+    /// Its compact, the commands mapped to calls, and its skills, its plugins' too (`control::skill_roots`).
     fn fixed_commands(&self, cwd: Option<&Path>, run: Option<&Spec>) -> Vec<Value> {
         let skills = super::files::skills_in(control::skill_roots(cwd, run));
-        std::iter::once(events::compact()).chain(skills).collect()
+        events::own().into_iter().chain(skills).collect()
+    }
+    fn relayed(&self) -> &'static [&'static str] {
+        &["review", "imagegen"]
     }
 
     fn launch(&self, spec: &Spec, resume: Option<&str>, text: Option<&str>) -> Launch {

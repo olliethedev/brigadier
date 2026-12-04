@@ -2,7 +2,7 @@
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { Alert } from "react-native";
 import type { Chip as PanelChip } from "../../../app/shared/chips";
-import { body, type Draft, inlineFiles, isEmpty, payload, plainText, sendMode } from "../../../app/shared/draft";
+import { body, type Draft, inlineFiles, isEmpty, payload, picksCommand, plainText, sendMode } from "../../../app/shared/draft";
 import { withChips } from "../../../app/shared/chips";
 import { sessionId, sideArgs } from "../../../app/shared/session/side";
 import { askEdit, editAnswered, editAsked, editedParts, goneReply, inOrder, type Kept, pausesSeen, rowShown, moveArgs, movedOps, type QueuedMessage, queueFailure, steerOp, toArgs } from "../../../app/shared/session/queued";
@@ -221,7 +221,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     if (message.startsWith("--")) return setError("A message can't start with --");
     const draft = body(parts, tiles, sent);
     // Enter queues, held it steers [D65 Q7]. A paused worker's waits till Resume [D3041].
-    const mode = chosen ?? (!connected ? "now" : row?.worker?.kind === "paused" ? "queue" : sendMode(running || commands, other, canSteer && running));
+    const mode = chosen ?? (!connected ? "now" : row?.worker?.kind === "paused" ? "queue" : sendMode(running || commands, other, canSteer && running && !picksCommand(parts)));
     if (!chosen && mode === "now" && paused && items.length > 0) {
       const words = pausedWords(items.length);
       return Alert.alert(words.title, words.body, [

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { type PermissionLevel, PermissionPicker } from "../components/composer/pickers";
 import { ErrorLine } from "../components/error-line";
@@ -18,7 +18,10 @@ export function LevelPicker({
   level,
   held,
   onChange,
+  asked,
 }: {
+  /** Going up opens its menu: the chat's /permissions [D54]. */
+  asked?: number;
   levels: readonly PermissionLevel[];
   /** The level shown: Rust's, or the user's pick until Rust has it. */
   level: PermissionLevel | null;
@@ -26,7 +29,7 @@ export function LevelPicker({
   onChange: (level: PermissionLevel) => void;
 }) {
   if (levels.length === 0) return null;
-  return <PermissionPicker value={level ?? levels[0]!} levels={levels} untrusted={held} onChange={onChange} />;
+  return <PermissionPicker value={level ?? levels[0]!} levels={levels} untrusted={held} onChange={onChange} asked={asked} />;
 }
 
 /**
@@ -34,8 +37,17 @@ export function LevelPicker({
  * `level_op` reaches it; only the newest pick's refusal undoes it, with Rust's words [D30, D40]. It applies from the
  * next turn.
  */
+/** Opens the session's permission menu: its `/permissions` [D54]. */
+export const askLevel = new EventTarget();
+
 export function SessionLevel({ id, row }: { id: string; row: LevelRow | undefined }) {
   const [pending, setPending] = useState<{ op: string; level: PermissionLevel } | null>(null);
+  const [asked, setAsked] = useState(0);
+  useEffect(() => {
+    const ask = () => setAsked((n) => n + 1);
+    askLevel.addEventListener("ask", ask);
+    return () => askLevel.removeEventListener("ask", ask);
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const latest = useRef("");
 
@@ -55,7 +67,7 @@ export function SessionLevel({ id, row }: { id: string; row: LevelRow | undefine
 
   return (
     <>
-      <LevelPicker levels={levelsOf(row?.levels ?? [], row?.backend, row?.model, listOf(modelScope(id, row)))} level={pending?.level ?? row?.level ?? null} held={row?.held === true} onChange={pick} />
+      <LevelPicker levels={levelsOf(row?.levels ?? [], row?.backend, row?.model, listOf(modelScope(id, row)))} level={pending?.level ?? row?.level ?? null} held={row?.held === true} onChange={pick} asked={asked} />
       <ErrorLine error={error ?? row?.level_refused ?? null} className="min-w-0 truncate" />
     </>
   );

@@ -29,6 +29,7 @@ import { openTerminal, Tabs } from "./Tabs";
 import { AttachPr, CreatePr, Prs, PrView } from "./Prs";
 import { MenuItem, MenuLabel, MenuSheet, SheetFlow } from "./Sheet";
 import { ShellOutput } from "./Shell";
+import { Servers } from "./Servers";
 import { Sources } from "./Sources";
 import { Workers } from "../workers/Workers";
 import { TeamGlyph } from "../../../app/ui/src/icons/worker-glyphs";
@@ -192,6 +193,8 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
       );
     case "sources":
       return <Sources id={id} onClose={close} />;
+    case "servers":
+      return <Servers id={id} onClose={close} />;
     case "workers":
       return <SheetFlow key="workers"><Workers id={id} agent={open.agent} worker={open.worker} onClose={close} /></SheetFlow>;
     case "mockup":

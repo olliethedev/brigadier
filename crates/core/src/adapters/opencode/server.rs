@@ -134,6 +134,8 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
         ("POST", at("/model"), json!({"model": c["model"]}))
     } else if c["permissions"].is_array() {
         ("PATCH", at(""), json!({"permissions": c["permissions"]}))
+    } else if c["title"].is_string() {
+        ("PATCH", at(""), json!({"title": c["title"]}))
     } else if c["prompt"].is_object() || c["command"].is_object() {
         // Under Ask, no turn runs that the user's saved rules would let skip an ask [D166, D266].
         if let Some(why) = skipping(server, state) {

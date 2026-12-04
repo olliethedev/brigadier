@@ -5,6 +5,7 @@
 
 mod again;
 pub mod answers;
+mod chips;
 pub mod notes;
 pub use again::again;
 
@@ -197,6 +198,7 @@ fn compose_on(
     notes::freeze(&data, &spec.dir, &mut parts)?;
     let mut mentioned = vec![];
     let (mut agent, mut notes) = (String::new(), vec![]);
+    let mut lead: Option<String> = None;
     let file = |id: &str| file_in(&sent(&spec.dir), id);
     for part in parts["parts"].as_array().into_iter().flatten() {
         let label = part["label"].as_str().unwrap_or("");
@@ -242,7 +244,25 @@ fn compose_on(
             // what it asks after it.
             (Some("command"), Some("tool")) => {
                 agent += label.trim_start_matches('/');
-                notes.push(tool(part["id"].as_str().unwrap_or("")).into());
+                notes.push(chips::tool(part["id"].as_str().unwrap_or("")).into());
+            }
+            // Another agent's: this one runs it there, a row the thread shows [D54, D60].
+            (Some("command"), _) if let Some(note) = chips::elsewhere(part) => {
+                agent += label.trim_start_matches('/');
+                notes.push(note);
+            }
+            // The agent's own: the first leads the message, the one it runs; a later command is
+            // its name, never a `/` sent dead [D54].
+            (Some("command"), Some(kind)) if chips::native(part) => match lead {
+                None => lead = Some(label.to_string()),
+                Some(_) if kind == "skill" => agent += label,
+                Some(_) => agent += label.trim_start_matches('/'),
+            },
+            // A server's chip from before servers left the `/` list: named, never run.
+            (Some("command"), _) => {
+                let name = label.trim_start_matches('/');
+                agent += name;
+                notes.push(format!("[mentions the MCP server {name}]"));
             }
             (Some("mention"), Some(kind)) => {
                 agent += label;
@@ -262,6 +282,9 @@ fn compose_on(
             }
             _ => agent += label,
         }
+    }
+    if let Some(lead) = lead {
+        agent = format!("{lead} {}", agent.trim_start());
     }
     for id in (parts["attachmentIds"].as_array().into_iter().flatten()).filter_map(Value::as_str) {
         match file(id) {
@@ -307,7 +330,7 @@ fn compose_on(
             serde_json::json!({"id": id, "name": name, "mime": mime(&path), "bytes": bytes, "pasted": pasted(&id)})
         })
         .collect();
-    let commands = commands(spec, &parts)?;
+    let commands = chips::commands(spec, &parts)?;
     parts["files"] = files.into();
     Ok(Message {
         text: text.into(),
@@ -319,55 +342,10 @@ fn compose_on(
     })
 }
 
-/// What a tool chip asks of the agent, by its id in app/ui/src/components/composer/tools.tsx.
-fn tool(id: &str) -> &'static str {
-    match id {
-        "computer" => {
-            "Use computer use (`brigadier computer`) for this, and have your workers use it too."
-        }
-        "browser" => {
-            "Use Brigadier's browser (`brigadier browser`) for this, and have your workers use it too."
-        }
-        "mockup" => "Draw me a mockup first (`brigadier mockup`), before building it.",
-        "image" => "Make or edit the images this needs with your image tool.",
-        "research" => "Research this on the web, and give me your sources.",
-        "workers" => "Split this job across workers (`brigadier start`) that run in parallel.",
-        _ => "",
-    }
-}
-
-/// Each command chip as its agent last listed it, so its adapter can send it in the agent's own
-/// form; one not listed keeps its name and kind [D164, D2009].
-fn commands(spec: &Spec, parts: &Value) -> io::Result<Vec<Value>> {
-    let chips: Vec<&Value> = (parts["parts"].as_array().into_iter().flatten())
-        .filter(|p| p["kind"] == "command" && p["type"] != "tool")
-        .collect();
-    if chips.is_empty() {
-        return Ok(vec![]);
-    }
-    let f = crate::fold(&spec.dir, true)?.fold;
-    let backend = if f.backend.is_empty() {
-        &spec.backend
-    } else {
-        &f.backend
-    };
-    let listed = f.commands.get(backend).and_then(Value::as_array);
-    Ok((chips.iter())
-        .map(|c| {
-            let id = c["id"].as_str().unwrap_or("");
-            let (kind, name) = id.split_once(':').unwrap_or(("command", id));
-            let found = listed
-                .into_iter()
-                .flatten()
-                .find(|l| l["name"] == name && l["kind"] == kind);
-            found
-                .cloned()
-                // A `skill run` chip names its file: its child hasn't listed any yet [D60].
-                .unwrap_or_else(
-                    || serde_json::json!({"name": name, "kind": kind, "path": c["path"]}),
-                )
-        })
-        .collect())
+/// Whether a draft holds one of its agent's own commands, which waits for a turn's end, never
+/// steered into it [D54].
+pub fn commands_in(parts: &Value) -> bool {
+    (parts["parts"].as_array().into_iter().flatten()).any(chips::native)
 }
 
 /// A mentioned session's latest messages, as the old app's: newest first until 30 or 24 kB, then

@@ -44,20 +44,42 @@ export function fuzzyMatch(text: string, query: string): { rank: 0 | 1 | 2; at: 
   return { rank: 2, at };
 }
 
-/** Commands matching `query`, best first within each kind, the kinds in order so no heading repeats. */
-export function commandMatches<T extends { id: string; label: string; kind: CommandKind }>(commands: readonly T[], query: string): T[] {
+/** What the `/` menu ranks a command by: its kind, its other names (Claude's `/review` for `/code-review`), and `from`, another agent's that runs there. */
+type Ranked = { id: string; label: string; kind: CommandKind; aliases?: readonly string[] | null; from?: string };
+
+/** Commands matching `query`: a name typed whole first, then best first within each kind, the kinds in order so no heading repeats; another agent's last, by agent [D54]. */
+export function commandMatches<T extends Ranked>(commands: readonly T[], query: string): T[] {
   const order = { command: 0, tool: 1, skill: 2, mcp: 3, prompt: 4 };
-  const rank = (command: T) => Math.min(fuzzyMatch(command.label, query)?.rank ?? 3, fuzzyMatch(command.id, query)?.rank ?? 3);
+  const group = (command: T) => (command.from ? `5 ${command.from}` : `${order[command.kind]}`);
+  const names = (command: T) => [command.label, command.id, ...(command.aliases ?? []).map((alias) => `/${alias}`)];
+  const rank = (command: T) => Math.min(...names(command).map((name) => fuzzyMatch(name, query)?.rank ?? 3));
+  // A name typed whole comes first, its group with it so no heading repeats: `/review` never picks `/ultrareview`.
+  const want = query.toLowerCase().replace(/^\/?/, "/");
+  const exact = (command: T) => (names(command).some((name) => name.toLowerCase().replace(/^\/?/, "/") === want) ? 0 : 1);
+  const found = commands.filter((command) => exact(command) === 0).map(group);
+  const first = (command: T) => (found.includes(group(command)) ? 0 : 1);
   return commands
-    .map((command) => ({ command, rank: rank(command) }))
+    .map((command) => ({ command, rank: rank(command), exact: exact(command) }))
     .filter(({ rank }) => rank < 3)
-    .sort((a, b) => order[a.command.kind] - order[b.command.kind] || a.rank - b.rank)
+    .sort((a, b) => first(a.command) - first(b.command) || group(a.command).localeCompare(group(b.command)) || a.exact - b.exact || a.rank - b.rank)
     .map(({ command }) => command);
 }
 
-/** A command as the `/` menu lists it, from Rust's `commands` reply. */
-export function listedCommand(each: { name: string; description?: string; kind: CommandKind; instant: boolean }) {
+/** A listed command typed whole as the message's first word and sent without picking it: its chip, so it runs and
+ * never goes as dead text [D54]. A row that runs at once (Brigadier's own) is `ownTyped`'s. */
+export function typedChip<T extends { id: string; label: string; kind: CommandKind; instant: boolean }>(text: string, commands: readonly T[]) {
+  const word = /^\s*(\/\S+)/.exec(text)?.[1];
+  const command = word ? commands.find((each) => !each.instant && each.label === word) : undefined;
+  return command ? { kind: "command" as const, id: command.id, type: command.kind, label: command.label } : null;
+}
+
+/** A row of Rust's `commands` reply: `on`/`from`, another agent's (its name, its label) that runs there [D54, D60]. */
+export type ListedCommand = { name: string; description?: string; hint?: string | null; aliases?: string[] | null; kind: CommandKind; instant: boolean; on?: string; from?: string };
+
+/** A command as the `/` menu lists it, from Rust's `commands` reply; another agent's is a `run:<agent>:<name>` chip. */
+export function listedCommand(each: ListedCommand) {
   // A prompt kept as Claude listed it before prompts had a kind of their own ("mcp", a server's); library names have no `_`.
   const kind = each.kind === "mcp" && each.name.startsWith("mcp__") ? "prompt" : each.kind;
-  return { id: `${kind}:${each.name}`, kind, label: `/${each.name}`, description: each.description || undefined, instant: each.instant };
+  const id = each.on ? `run:${each.on}:${each.name}` : `${kind}:${each.name}`;
+  return { id, kind, label: `/${each.name}`, description: each.description || undefined, hint: each.hint || undefined, aliases: each.aliases ?? undefined, from: each.from, instant: each.instant };
 }

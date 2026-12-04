@@ -94,7 +94,7 @@ export function PlusSheet(props: {
     setLeaving(top.key);
     Animated.parallel([slide(top.x, width), slide(under.x, 0)]).start(() => ((moving.current = false), setStack((now) => now.slice(0, -1))));
   };
-  const kinds = onCommand ? KINDS.map((kind) => ({ kind, of: [...tools(), ...(props.listed ?? [])].filter((command) => command.kind === kind) })).filter((each) => each.of.length > 0) : [];
+  const kinds = onCommand ? KINDS.map((kind) => ({ kind, of: [...tools(), ...(props.listed ?? [])].filter((command) => command.kind === kind && !command.from) })).filter((each) => each.of.length > 0) : [];
   const chats = onChat ? (props.chats ?? []) : [];
   const titleOf = (page: Page) => (page.kind === "main" ? "Add to message" : page.kind === "level" ? "Permission" : page.kind === "chats" ? "Chats" : page.kind === "mac" ? (page.path === "~" ? "This computer" : baseName(page.path)) : KIND_HEADINGS[page.kind]);
   const body = (page: Page) =>

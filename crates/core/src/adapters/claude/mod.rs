@@ -286,6 +286,9 @@ impl Adapter for Claude {
     fn own_skill_wins(&self) -> bool {
         true
     }
+    fn relayed(&self) -> &'static [&'static str] {
+        &["code-review", "security-review"]
+    }
     fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
         mcp::mcp_servers(folder)
     }
@@ -336,6 +339,7 @@ impl Adapter for Claude {
             // Its compaction, Brigadier's `/compact` or its own [D31].
             ("system", "status") => turn::status(&v),
             ("system", "compact_boundary") => vec![Event::Compaction("done")],
+            ("system", "commands_changed") => commands::commands(&v).into_iter().collect(),
             // A background subagent still listed with work of its own [D67].
             ("system", "background_tasks_changed") => {
                 let tasks = v["tasks"].as_array().cloned().unwrap_or_default();

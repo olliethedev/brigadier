@@ -15,10 +15,12 @@ import { SETTINGS_PAGES, type SettingsPageId } from "../settings/pages";
 import { ROUTING_ROWS } from "../settings/routing";
 import { openSettings } from "../settings/shell";
 import { HOME_DRAFT } from "./draft";
-import { listedCommand } from "../../../shared/menus";
+import { type ListedCommand, listedCommand, typedChip } from "../../../shared/menus";
+import type { Draft } from "../components/composer/draft";
+import { useOwnCommands } from "./own-commands";
 import { urlOf } from "./files";
 
-type Listed = { name: string; description?: string; kind: SlashCommand["kind"]; path?: string | null; instant: boolean };
+type Listed = ListedCommand & { path?: string | null };
 
 /**
  * A composer's `/` menu, its + menu and what a chip opens, for `owner` (a session's id, or Home's draft): the agent's
@@ -26,7 +28,9 @@ type Listed = { name: string; description?: string; kind: SlashCommand["kind"]; 
  * through the agent's own call [D164, D315, D2009, D2011]. Asked again when `fresh` changes (a turn starts or ends) or a menu opens (Settings › Plugins may have changed since).
  * Home's `backend`: undefined until its project and model are known, the menu loading meanwhile; null, no agent to ask [D178].
  */
-export function useComposerCommands({ owner, run, field, backend, project, extra = [], fresh, onFiles }: { owner: string; run: Runner; field: RefObject<ComposerFieldHandle | null>; backend?: string | null; project?: string | null; extra?: (SlashCommand & { run?: () => void })[]; fresh?: unknown; onFiles: (files: File[]) => void }) {
+export function useComposerCommands({ owner, run, field, backend, project, extra: more = [], own = false, fresh, onFiles }: { owner: string; run: Runner; field: RefObject<ComposerFieldHandle | null>; backend?: string | null; project?: string | null; extra?: (SlashCommand & { run?: () => void })[]; /** Brigadier's own controls (/model, /rename, …): a chat's [D54]. */ own?: boolean; fresh?: unknown; onFiles: (files: File[]) => void }) {
+  const owned = useOwnCommands(owner, own);
+  const extra = [...owned.rows, ...more];
   // Kept with what it was asked for: another agent's or project's list reads as loading, never as this one's [D178].
   const [kept, setKept] = useState<{ key: string; list: SlashCommand[] } | null>(null);
   const [chats, setChats] = useState<Mention[]>([]);
@@ -78,8 +82,19 @@ export function useComposerCommands({ owner, run, field, backend, project, extra
 
   const onOpen = (kind: OpenKind, id: string, name?: string) => openChip(owner, kind, id, listed?.find((each) => each.id === id), run, name);
 
-  const plus = <PlusMenu onFiles={onFiles} field={field} commands={commands} chats={chats} />;
-  return { commands, onOpen, plus };
+  const plus = (
+    <>
+      <PlusMenu onFiles={onFiles} field={field} commands={commands} chats={chats} />
+      {owned.dialog}
+    </>
+  );
+  /** The draft with a listed command typed whole at its start as its chip (`typedChip`). */
+  const chipped = (parts: Draft["parts"]): Draft["parts"] => {
+    const [first, ...rest] = parts;
+    const chip = typeof first === "string" && all ? typedChip(first, all) : null;
+    return chip && typeof first === "string" ? [chip, first.slice(first.indexOf(chip.label) + chip.label.length), ...rest] : parts;
+  };
+  return { commands, onOpen, plus, typed: owned.typed, chipped };
 }
 
 /** Each session's `/` list as its composer last read it, for the chips its answers draw [D251]. */

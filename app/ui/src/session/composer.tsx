@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { SharedComposer } from "../components/composer/composer";
 import { body, type Draft, isEmpty, plainText, sendMode, swapWords } from "../components/composer/draft";
 import { asWords, commandOf, isShell } from "../../../shared/shell";
+import { picksCommand } from "../../../shared/draft";
 import { ComposerField, type ComposerFieldHandle } from "../components/composer/field";
 import { QueueCard } from "../components/composer/queue";
 import { PausedSendDialog } from "../components/composer/rail";
@@ -231,7 +232,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
 
   // Send as new, from a project session only: ⌥⌘⏎, ⌘-click on Send, or the /new chip in the text [D183, D204].
   const inProject = Boolean(row?.project) && !worker;
-  const extras = useComposerCommands({ owner: id, run, field, extra: worker ? [] : [...(inProject ? [NEW_SESSION] : []), { ...OVERNIGHT, run: () => overnight(id, night ? "off" : "on") }], fresh: running, onFiles: (picked) => picked.forEach((file) => files.attach(crypto.randomUUID(), file, false)) });
+  const extras = useComposerCommands({ owner: id, run, field, own: !worker, extra: worker ? [] : [...(inProject ? [NEW_SESSION] : []), { ...OVERNIGHT, run: () => overnight(id, night ? "off" : "on") }], fresh: running, onFiles: (picked) => picked.forEach((file) => files.attach(crypto.randomUUID(), file, false)) });
   /** Empties the field for a message that's going, and answers the queued message it was edited from. */
   const take = () => {
     const pulled = editing.current;
@@ -317,10 +318,12 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     });
   };
   const submit = (other: boolean) => {
-    const parts = field.current?.parts() ?? [];
+    const parts = extras.chipped(field.current?.parts() ?? []);
     if (held || files.hold(parts)) return;
     const command = to || worker ? null : commandOf(parts);
     if (command !== null) return runCommand(command, parts);
+    const rest = to || worker ? null : extras.typed(parts); // Brigadier's own, typed: never the CLI's text [D54].
+    if (rest !== null) return void (take(), rest && (field.current?.set([rest]), setEmpty(false)));
     if (!to && !worker && isShell(parts)) return; // a command with nothing to run
     if (to && !isEmpty({ parts, attachmentIds: files.tiles() })) return sendTo(to, parts, files.tiles(), other);
     if (inProject && parts.some(isNew)) return submitNew();
@@ -332,7 +335,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     }
     // The chips go after the words, and leave once it's sent or queued; a failed send keeps them in its message.
     const message = withChips(plainText(parts), chips);
-    const mode = worker && row?.worker?.kind === "paused" ? "queue" : sendMode(running || commands, other, canSteer && running); // Held till Resume [D3041].
+    const mode = worker && row?.worker?.kind === "paused" ? "queue" : sendMode(running || commands, other, canSteer && running && !picksCommand(parts)); // Held till Resume [D3041].
     if (mode === "now" && paused && items.length > 0) {
       askingChips.current = chips;
       return setAsking(message);

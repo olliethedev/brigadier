@@ -276,6 +276,11 @@ pub trait Adapter: Sync {
     fn fixed_commands(&self, _cwd: Option<&Path>, _run: Option<&Spec>) -> Vec<Value> {
         vec![]
     }
+    /// Its report-style commands another agent's chat offers, run here by `brigadier skill run`
+    /// ("From <agent> · runs there"), each shown only where its list has it [D54, D60].
+    fn relayed(&self) -> &'static [&'static str] {
+        &[]
+    }
     /// The user's own MCP servers its config holds for `folder`, read only, for the relay: each
     /// `{name, command, args, env, cwd}` or `{name, url, headers}` [D100].
     fn mcp_servers(&self, _folder: &Path) -> Vec<Value> {

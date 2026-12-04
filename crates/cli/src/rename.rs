@@ -123,6 +123,11 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     }
     core::write_atomic(&spec.dir.join("title"), name.as_bytes())?;
     drop(checkout_lock);
+    // Its running agent's own name for the thread too, where it keeps one; one that keeps none, or
+    // isn't running, refuses and nothing changes [D54].
+    let named = json!({"kind": "rename", "title": name});
+    let req = json!({"cid": crate::control::new_cid(), "control": named});
+    let _ = crate::control::deliver(data, id, req, false, |_| Ok(named.clone()));
     Ok(json!({"ok": true, "at": index::touched(&spec.dir), "branch": next, "reason": reason}))
 }
 

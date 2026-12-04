@@ -48,8 +48,39 @@ export const WINDOWS_COMPUTER_TOOL_LINE = "Use the apps on this computer";
 export const KIND_HEADINGS = { command: "Commands", tool: "Tools", skill: "Skills", mcp: "MCP servers", prompt: "MCP prompts" } as const;
 export const MENU_NOTES = { searching: "Searching…", noResults: "No results", loading: "Loading…", noCommands: "No commands" } as const;
 
-/** The /new and /overnight commands' words. */
-export const NEW_SESSION_WORDS = { label: "/new", description: "Send the message as a new session, and stay here" } as const;
+/** A `/` row's heading: its kind's, or another agent's that runs there [D54]. */
+export const commandHeading = (command: { kind: keyof typeof KIND_HEADINGS; from?: string }) => (command.from ? `From ${command.from} · runs there` : KIND_HEADINGS[command.kind]);
+
+/** The /new and /overnight commands' words; /new is also typed /clear [D54]. */
+export const NEW_SESSION_WORDS = { label: "/new", description: "Send the message as a new session, and stay here", aliases: ["clear", "reset"] };
+
+/** Brigadier's own controls in every chat's `/` list: each opens its own, the CLI's text never sent [D54]. */
+export const OWN_COMMANDS = [
+  { name: "model", description: "Choose the model" },
+  { name: "effort", description: "Choose the model's effort" },
+  { name: "fast", description: "Turn Fast on or off" },
+  { name: "permissions", description: "Choose the permission level" },
+  { name: "rename", description: "Rename this chat" },
+  { name: "mcp", description: "This chat's MCP servers and their connections" },
+  { name: "resume", description: "Open another chat" },
+] as const;
+export type OwnCommand = (typeof OWN_COMMANDS)[number]["name"];
+/** Brigadier's own as `/` rows, each run at once by its composer (`own:<name>`). */
+export const ownRows = () => OWN_COMMANDS.map(({ name, description }) => ({ id: `own:${name}`, kind: "command" as const, label: `/${name}`, description, instant: true }));
+/**
+ * A message typed as one of Brigadier's own commands and sent without picking it: its control runs, the CLI never gets
+ * its text [D54]. Its name (`new` for /new, /clear and /reset) and the words after it, which stay in the field.
+ */
+export function ownTyped(parts: readonly unknown[]): { name: OwnCommand | "new"; rest: string } | null {
+  if (!parts.every((part) => typeof part === "string")) return null;
+  const [, word = "", rest = ""] = /^\s*\/(\S+)\s*([\s\S]*)$/.exec(parts.join("")) ?? [];
+  const name = ["new", "clear", "reset"].includes(word) ? "new" : OWN_COMMANDS.find((each) => each.name === word)?.name;
+  return name ? { name, rest: rest.trim() } : null;
+}
+/** `/mcp`'s list (item 904). */
+export const SERVERS_WORDS = { title: "MCP servers", empty: "This chat has no MCP servers.", off: "Off" } as const;
+/** A server's connection as the chat uses it, as Plugins says one: agent · profile, then host · source. */
+export type ChatServer = { name: string; agent: string; profile: string; host?: string | null; source?: string | null; on: boolean };
 export const OVERNIGHT_WORDS = { label: "/overnight", description: "Finish the job while you’re away" } as const;
 
 /** The field, its footer and Send. */

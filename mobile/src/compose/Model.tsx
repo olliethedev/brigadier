@@ -1,7 +1,7 @@
 // The session's model pill and its sheet, as the desktop's session/model.tsx, model-picker.tsx and model-columns.tsx:
 // the session's own agent's models, and the other agents set up on the Mac, whose model asks "Switch to X?" with Face
 // ID first (switch-agent.tsx, rows.rs `set`); a worker's shown but fixed [D293].
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { asGroups, choiceOf, effortOf, favorites, isOld as old, loadModels, type Model, type ModelChoice, type ModelGroup, type ModelRow, modelScope, setArgs, star } from "../../../app/shared/session/model";
 import { failure } from "../../../app/shared/session/run";
@@ -23,6 +23,10 @@ import { afterTurn, effortLabel, MODEL_WORDS, noFast, noMatch, notSetUp, showOld
 import { Confirm } from "../act/Confirm";
 import { maskEmails } from "../../../app/shared/accounts";
 import { refusal } from "../powers/powers";
+import { store } from "../../../app/shared/store";
+
+/** Opens the open chat's model sheet: its /model, /effort and /fast [D54]. */
+export const askModel = store(0);
 
 // The Mac answers `models --fresh` at most once a minute for each phone.
 let freshAt = 0;
@@ -70,6 +74,13 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
   // Settled once Rust's row has taken it.
   if (pending && row?.setup_op === pending.op) setPending(null);
   const value = pending?.choice ?? choiceOf(row);
+  // The chat's /model, /effort or /fast opens the sheet where it can open; registered before any return, as hooks must be.
+  const opener = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    const off = askModel.subscribe(() => opener.current?.());
+    return () => void off();
+  }, []);
+  opener.current = null;
   if (!value) return null;
 
   const show = () => {
@@ -95,6 +106,7 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
       setError(failure(reply));
     });
   };
+  if (connected && ownGroups && !row?.worker) opener.current = show;
   const picked = row?.picked;
   const group = groups?.find((each) => each.provider === value.provider);
   const model = group?.models.find((each) => each.id === value.model);

@@ -6,6 +6,7 @@ mod browse;
 mod catalog;
 mod found;
 mod profiles;
+pub use profiles::servers;
 mod view;
 
 use brigadier_core::library::{self, secrets};

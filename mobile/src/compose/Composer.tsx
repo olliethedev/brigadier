@@ -31,7 +31,8 @@ import { ArrowUp, PlayTriangle, Stop } from "../../../app/ui/src/icons";
 import { Shimmer } from "./motion";
 import * as Haptics from "expo-haptics";
 import { Glass, useUnderSheet } from "../Glass";
-import { type Command, Commands, Mentions, NEW_SESSION, OVERNIGHT, useCommands } from "./Menus";
+import { type Command, Commands, Mentions, NEW_SESSION, OVERNIGHT, tools, useCommands } from "./Menus";
+import { useOwn } from "./own";
 import { PlusButton, PlusSheet } from "./Plus";
 import { ModelPill } from "./Model";
 import { QueueCard } from "./Queue";
@@ -192,7 +193,8 @@ export function Composer({ id }: { id: string }) {
   const asked = lastTurn !== undefined && (session?.items.some((item) => item.kind === "question" && item.turnId === lastTurn) ?? false);
   const inProject = Boolean(row?.project) && !worker;
   const { listed, chats } = useCommands(id, running, opened);
-  const extra: Command[] = worker ? [] : [...(inProject ? [NEW_SESSION] : []), OVERNIGHT];
+  const own = useOwn(id, !worker, () => (setMenu(null), setPlusOpen(true)));
+  const extra: Command[] = worker ? [] : [...own.rows, ...(inProject ? [NEW_SESSION] : []), OVERNIGHT];
 
   // Rust's queue, with this phone's actions on it shown at once and its adds Rust may not hold.
   const live = liveOps(ops, row, session);
@@ -222,7 +224,9 @@ export function Composer({ id }: { id: string }) {
     if (tiles.some((each) => each.state === "ready" && each.mime.startsWith("image/")) && !mac.models.takesImages(target?.backend, target?.model, modelScope(toRow?.id ?? id, target))) return W.noImages;
     return undefined;
   };
-  const { act, steerQueued, edit, show, submit, toAgain, toEdit, toDiscard, stop, resume, move, letGo } = sendActions({ id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, sign, setToSending, setTo, setStopping });
+  const { act, steerQueued, edit, show, submit: submitAs, toAgain, toEdit, toDiscard, stop, resume, move, letGo } = sendActions({ id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, sign, setToSending, setTo, setStopping });
+  // Brigadier's own, typed and sent without picking it, runs its control: never the CLI's text [D54].
+  const submit = (other: boolean) => void (shell || to || toWorker || !own.typed(partsNow(), setField) ? (own.chip(words$.current, [...tools(), ...(listed ?? []), ...extra], named$), submitAs(other)) : undefined);
   useKeptGone(id, row, letGo, show);
   const resuming = live.some((op) => op.kind === "resume");
   const stuck = row?.queue?.items.find((each) => each.error);
@@ -277,7 +281,7 @@ export function Composer({ id }: { id: string }) {
       replace("");
       return night.ask(night.now ? "off" : "on");
     }
-    if (command.instant) return runCommand(command);
+    if (command.instant) return own.pick(command) ? replace("") : runCommand(command);
     put({ kind: "command", id: command.id, type: command.kind, label: command.label });
   };
   /** A chip from the + menu where the caret last was, spaced off what's around it. */

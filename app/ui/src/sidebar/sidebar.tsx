@@ -23,7 +23,7 @@ import type { Project } from "../projects/projects";
 import { newSession } from "../home/start";
 import { openAddProject, setShowProject } from "../projects/store";
 import { keysOf, matches } from "../shortcuts";
-import { pin, rename, useShown } from "./actions";
+import { askRename, pin, rename, useShown } from "./actions";
 import { ArchivedFlyout, attentionOf, ChatsFlyout, NoProjects, ProjectSquare, SessionSquare } from "./flyout";
 import { RenameDialog } from "./menu";
 import { ProjectAsk, ProjectRow } from "./project-row";
@@ -178,6 +178,13 @@ export function AppSidebar({
     };
     addEventListener("keydown", onKeyDown);
     return () => removeEventListener("keydown", onKeyDown);
+  });
+
+  // The open chat's /rename opens its form [D54].
+  useEffect(() => {
+    const open = () => activeRow && setRenaming(activeRow);
+    askRename.addEventListener("ask", open);
+    return () => askRename.removeEventListener("ask", open);
   });
 
   const row = (each: SessionRow, layout?: { badged?: boolean; indent?: boolean }) => (

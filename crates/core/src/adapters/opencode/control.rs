@@ -341,10 +341,24 @@ pub fn steer(spec: &Spec, msg: &Value, session: &Value) -> Value {
             json!({"text": msg["text"], "description": msg["description"], "delivery": "steer"});
         return json!({"synthetic": synthetic, "session": session});
     }
-    let mut p = prompt(spec, s(msg, &["text"]));
-    let queue = msg["priority"] == "queue";
-    p["delivery"] = if queue { "queue" } else { "steer" }.into();
-    json!({"prompt": p, "session": session})
+    let mut line = said(spec, s(msg, &["text"]));
+    // A command is never steered in: it waits in its inbox for the turn's end [D54, D65 Q19].
+    let key = if line["command"].is_object() {
+        "command"
+    } else {
+        "prompt"
+    };
+    let queue = msg["priority"] == "queue" || key == "command";
+    line[key]["delivery"] = if queue { "queue" } else { "steer" }.into();
+    json!({key: line[key], "session": session})
+}
+
+/// The chat renamed in Brigadier names its session too (`PATCH` its title) [D54].
+pub fn other(msg: &Value) -> Result<Value, String> {
+    match msg["kind"] == "rename" {
+        true => Ok(json!({"title": msg["title"]})),
+        false => Err("unknown control message".into()),
+    }
 }
 
 /// Its `--version` line ("1.19.5", "opencode v2.2.7") names a version before 2.

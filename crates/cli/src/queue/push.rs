@@ -52,6 +52,16 @@ pub(super) fn steer(
             if q.stops != first {
                 return Ok((json!({"ok": false, "error": "paused"}), false));
             }
+            // A command never steers in: it waits for the turn's end [D54].
+            let running = || core::fold(dir, true).map(|f| f.fold.turn.is_some());
+            let item = q.items.iter().find(|i| i.id == qid);
+            if item.is_some_and(|i| core::message::commands_in(&i.parts)) && running()? {
+                let message = "A command waits for the turn to end.";
+                return Ok((
+                    json!({"ok": false, "error": "command_waits", "message": message}),
+                    false,
+                ));
+            }
             // Waiting in its agent's inbox: a steer there; it leaves on its receipt [D65 Q19].
             if let Some(reply) = super::inbox::steer(data, id, q, qid)? {
                 return Ok((reply, false));

@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+mod calls;
 mod child;
 mod image;
 mod limits;
@@ -38,6 +39,8 @@ enum Pending {
     Steer(String),
     /// A start that carried steers which missed their turn, by its message's client id.
     Start(String, String),
+    /// A goal change that runs no turn (calls.rs).
+    Goal(String),
 }
 const QUIET: Pending = Pending::Reply(String::new()); // A reply nobody waits on.
 
@@ -204,6 +207,10 @@ fn command(state: &Shared, c: &Value) -> Result<(), String> {
     // A line with a turn and a steer steers the turn that runs, else starts its own [D117].
     let starts = c["turn"].is_object() && (c["steer"].is_null() || turn.is_empty());
     st.stopped = c["interrupt"] == true || (st.stopped && !starts);
+    // A mapped command's call in its turn's place (calls.rs) [D54].
+    if calls::send(st, c, &thread, &cid) {
+        return Ok(());
+    }
     if starts {
         let mut params = c["turn"].clone();
         params["threadId"] = thread.into();
@@ -279,6 +286,7 @@ fn from_server(state: &Shared, mut v: Value) {
         }
         Pending::Steer(cid) => steer::answered(st, &cid, result),
         Pending::Start(cid, by) => steer::started(st, &cid, &by, result),
+        Pending::Goal(cid) => calls::goal(&cid, result),
     }
 }
 

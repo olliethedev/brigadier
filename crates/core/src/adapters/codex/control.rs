@@ -53,6 +53,10 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
         open["threadId"] = id.into();
     }
     open["config"] = library(spec, &mut open);
+    // The thread's own effort, which a mapped call (`review/start`) runs on; turns name their own.
+    if let Some(effort) = &spec.effort {
+        open["config"]["model_reasoning_effort"] = effort.as_str().into();
+    }
     // The ChatGPT app's computer-use plugins (`<plugin>@<marketplace>` in its plugin cache) go
     // around `brigadier computer` and its worker hand-off: off for this thread only [D943].
     let cache = super::super::cli_home(spec, ".codex", "plugins/cache");
@@ -260,6 +264,7 @@ fn skills_config(
     all
 }
 
+pub(super) mod mapped;
 mod mcp;
 mod veto;
 pub(super) use mcp::skill_roots;
@@ -322,6 +327,8 @@ pub fn control(spec: &Spec, msg: &Value) -> Result<Delivery, String> {
             json!({"id": spec.cid, "steer": input(spec, s(msg, &["text"])), "thread": asked["thread"], "turn": asked["turn"]})
         }
         Some("interrupt") => json!({"id": spec.cid, "interrupt": true}),
+        // The chat renamed in Brigadier names its thread too [D54].
+        Some("rename") => json!({"id": spec.cid, "name": msg["title"]}),
         // Codex has no channel for it: the note steers the turn that runs, else starts the wake
         // that joins the block [D117].
         Some("stop_task") => {
@@ -349,7 +356,8 @@ pub fn command(spec: &Spec, name: &str) -> Result<Delivery, String> {
 /// Codex checks them with the prompt and refuses it whole if it can't apply them [D222].
 pub fn turn(spec: &Spec, text: &str) -> Value {
     let (policy, reviewer, _, sandbox) = level(spec);
-    let mut turn = json!({"input": input(spec, text), "approvalPolicy": policy,
+    let (text, call) = mapped::of(spec, text);
+    let mut turn = json!({"input": input(spec, &text), "approvalPolicy": policy,
         "approvalsReviewer": reviewer, "sandboxPolicy": {"type": sandbox}, "clientUserMessageId": spec.cid});
     // A folder chat's copies commit into their repos' own git folders [D494].
     let mut roots = crate::folder::git_dirs(spec);
@@ -375,7 +383,11 @@ pub fn turn(spec: &Spec, text: &str) -> Value {
         true => super::models::fast_tier().into(),
         false => "default".into(),
     };
-    json!({"id": spec.cid, "turn": turn})
+    let mut line = json!({"id": spec.cid, "turn": turn});
+    if let Some((key, call)) = call {
+        line[key] = call;
+    }
+    line
 }
 
 /// An answer as the line that carries Codex's own result. A deny's reason goes into the turn just

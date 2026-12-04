@@ -68,7 +68,9 @@ export function CommandChips({ commands }: { commands: SlashCommand[] | null }) 
   const [editor] = useLexicalComposerContext();
   useEffect(() => {
     // One that runs at once when picked stays plain when typed.
-    const byLabel = new Map((commands ?? []).filter((command) => !command.instant).map((command) => [command.label, command]));
+    // By its other names too: `/clear ` is /new's chip [D54].
+    const typed = (commands ?? []).filter((command) => !command.instant);
+    const byLabel = new Map(typed.flatMap((command) => [command.label, ...(command.aliases ?? []).map((alias) => `/${alias}`)].map((label) => [label, command] as const)));
     if (byLabel.size === 0) return;
     return editor.registerNodeTransform(TextNode, (node) => {
       if (!node.isSimpleText()) return;

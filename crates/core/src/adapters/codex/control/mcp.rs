@@ -78,7 +78,12 @@ pub(in crate::adapters::codex) fn skill_roots(
     let home = run.map_or_else(|| home_path(".codex"), |s| cli_home(s, ".codex", ""));
     let data = run.map_or_else(crate::data_dir, crate::data_of);
     let own = (cwd.map(|c| c.join(".agents/skills")).into_iter())
-        .chain([home.join("skills"), home_path(".agents/skills")])
+        // Its bundled skills (imagegen, openai-docs, …) are in `skills/.system`, listed before any chat.
+        .chain([
+            home.join("skills"),
+            home.join("skills/.system"),
+            home_path(".agents/skills"),
+        ])
         .map(|r| (r, String::new()));
     let plugins = (plugins(&data, &home, cwd).into_iter())
         .filter(|(key, _)| !key.contains("computer-use"))

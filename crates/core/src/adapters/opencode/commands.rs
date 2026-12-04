@@ -44,10 +44,13 @@ pub(super) fn list(server: &Server, dir: &str) {
         let path = k["path"].as_str().filter(|p| p.starts_with('/'));
         json!({"name": k["id"], "description": k["description"], "kind": "skill", "path": path, "instant": false})
     });
-    let all: Vec<Value> = std::iter::once(compact())
-        .chain(commands)
-        .chain(skills)
-        .collect();
+    // A skill named as one of its commands shows once, as the command [D54].
+    let mut all: Vec<Value> = std::iter::once(compact()).chain(commands).collect();
+    for k in skills {
+        if !all.iter().any(|c| c["name"] == k["name"]) {
+            all.push(k);
+        }
+    }
     say(json!({"type": "brigadier.commands", "data": all}));
 }
 

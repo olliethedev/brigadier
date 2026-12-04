@@ -13,6 +13,8 @@ const actions = sessionActions(
   (words, error) => showToast(words, error ? { tone: "error" } : undefined),
 );
 export const { pin, label, archive, restore, rename, seen } = actions;
+/** Opens the open session's rename form: its `/rename` [D54]. */
+export const askRename = new EventTarget();
 
 const moving = sentRows(goingOf);
 export const sendDropped = moving.dropped;

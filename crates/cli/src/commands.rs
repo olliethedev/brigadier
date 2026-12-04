@@ -83,24 +83,39 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 json!(fixed.unwrap_or_default())
             }),
     };
-    // The user's skills removed or not on for the project, whichever agent lists them.
+    // The user's skills removed or not on for the project, whichever agent lists them; Brigadier's
+    // own controls, whose CLI text never goes; servers, which are `/mcp`'s, not rows [D54].
     let hidden = core::library::hidden(data, project.as_deref());
     if let Some(l) = commands.as_array_mut() {
-        l.retain(|each| !hidden.has(each));
+        l.retain(|each| {
+            let name = each["name"].as_str().unwrap_or("");
+            !hidden.has(each) && !OWN.contains(&name) && each["kind"] != "mcp"
+        });
     }
-    // The library's skills and servers on for the project, at once, before any CLI ran [D409].
+    // The library's skills on for the project, at once, before any CLI ran [D409].
     for i in core::library::on_for(data, project.as_deref()) {
-        let skill = i["kind"] == "skill";
-        let path = skill.then(|| Path::new(i["path"].as_str().unwrap_or("")).join("SKILL.md"));
-        if let Some(l) =
-            (commands.as_array_mut()).filter(|l| !l.iter().any(|l| l["name"] == i["name"]))
+        let path = Path::new(i["path"].as_str().unwrap_or("")).join("SKILL.md");
+        if let Some(l) = (commands.as_array_mut())
+            .filter(|l| i["kind"] == "skill" && !l.iter().any(|l| l["name"] == i["name"]))
         {
             l.push(json!({"name": i["name"], "description": i["description"],
-                "kind": if skill { "skill" } else { "mcp" }, "path": path, "instant": false}));
+                "kind": "skill", "path": path, "instant": false}));
         }
+    }
+    // Then the other agents' short list that runs there [D54, D60].
+    let cwd = run.as_ref().map(|run| PathBuf::from(&run.cwd));
+    if let Some(l) = commands.as_array_mut() {
+        elsewhere(data, &backend, project.as_deref(), cwd.as_deref(), l);
     }
     if let Some(run) = &run {
         relative(&mut commands, &run.cwd);
+    }
+    // `servers`: `/mcp`'s list, each server with the connection this chat uses [#904].
+    if args.get(2).map(String::as_str) == Some("servers") {
+        let run = run.ok_or_else(|| io::Error::other("Home's draft has no servers yet"))?;
+        return Ok(
+            json!({"ok": true, "servers": crate::plugins::servers(data, &backend, &run, project.as_deref())}),
+        );
     }
     // `reveal <name>`: a listed file outside the checkout shows in Finder, as the old app's file links [D2098].
     if args.get(2).map(String::as_str) == Some("reveal") {
@@ -117,6 +132,48 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         };
     }
     Ok(json!({"ok": true, "commands": commands}))
+}
+
+/// Brigadier's own controls in every chat, with Claude's aliases for them: the CLI's rows of these
+/// names never show, so their text never goes [D54]. Compact stays the CLI's: its own call.
+const OWN: [&str; 11] = [
+    "model",
+    "effort",
+    "fast",
+    "new",
+    "clear",
+    "reset",
+    "rename",
+    "name",
+    "mcp",
+    "resume",
+    "permissions",
+];
+
+/// Each other installed agent's report-style commands (`relayed`) its own list has, as rows that
+/// run there through `brigadier skill run`, a name the chat's agent lists showing once [D54, D60].
+fn elsewhere(data: &Path, me: &str, project: Option<&str>, cwd: Option<&Path>, l: &mut Vec<Value>) {
+    // shortcut: the test agent is no agent to run a skill on, as `relay/skills.rs`.
+    let others = adapters::all()
+        .into_iter()
+        .filter(|a| a.name() != me && a.name() != "fake");
+    for a in others.filter(|a| !a.relayed().is_empty() && a.exe().is_some()) {
+        let kept = kept(data, a.name(), project).and_then(|at| fs::read(at).ok());
+        let theirs: Vec<Value> = (kept.and_then(|b| serde_json::from_slice(&b).ok()))
+            .unwrap_or_else(|| a.fixed_commands(cwd, None));
+        for name in a.relayed() {
+            // A list kept before it had the command (Codex's mapped ones) reads its fixed one.
+            let found = |l: Vec<Value>| l.into_iter().find(|c| c["name"] == *name);
+            let Some(c) = found(theirs.clone()).or_else(|| found(a.fixed_commands(cwd, None)))
+            else {
+                continue;
+            };
+            if !l.iter().any(|own| own["name"] == *name) {
+                l.push(json!({"name": name, "description": c["description"], "hint": c["hint"],
+                    "kind": c["kind"], "path": null, "instant": false, "on": a.name(), "from": a.label()}));
+            }
+        }
+    }
 }
 
 /// A file in the checkout opens in Files' viewer by its path there; one outside it keeps its whole path [D146].

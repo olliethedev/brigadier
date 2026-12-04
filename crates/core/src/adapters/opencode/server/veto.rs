@@ -9,7 +9,8 @@ use serde_json::{Value, json};
 /// is kept for then, the veto staying on top of it, and answered. Whether that took the line.
 pub(super) fn before(server: &Server, state: &Shared, c: &Value) -> Result<bool, String> {
     let message = (c["prompt"].is_object() || c["command"].is_object()) && c["summary"].is_null();
-    let message = message && c["prompt"]["delivery"].is_null();
+    let message =
+        message && c["prompt"]["delivery"].is_null() && c["command"]["delivery"].is_null();
     let back = message
         .then(|| state.lock().unwrap().vetoed.take())
         .flatten();

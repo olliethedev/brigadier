@@ -13,7 +13,7 @@ import { $putWithSpace, ChipNode } from "./chip";
 import type { Chip } from "./draft";
 import { PlusButton } from "./composer";
 import { ToolIcon } from "./tools";
-import { KIND_HEADINGS, MENU_NOTES } from "../../../../shared/session/composer";
+import { commandHeading, KIND_HEADINGS, MENU_NOTES } from "../../../../shared/session/composer";
 import { commandMatches, type CommandKind, fuzzyMatch, type Mention, type MentionGroup } from "../../../../shared/menus";
 export { fuzzyMatch };
 export type { Mention };
@@ -41,6 +41,10 @@ export type SlashCommand = {
   /** Its own icon from Rust: an SVG mark or a same-origin image; without one, its kind's. */
   icon?: string | null;
   hint?: string;
+  /** Its other names, which find it too (Claude's `/review` for `/code-review`, `/clear` for `/new`). */
+  aliases?: readonly string[];
+  /** Another agent's, which runs there: its rows go last, under "From <agent> · runs there" [D54]. */
+  from?: string;
   disabled?: boolean;
   /** Runs at once when picked (/compact); otherwise picking types its `label` where the `/` was, the rest kept. */
   instant: boolean;
@@ -335,8 +339,8 @@ export function SlashPlugin({ commands, onRun, onMenu }: Commands) {
           <Panel anchor={anchor}>
             {props.options.map((option, index) => {
               const command = option.value;
-              const group = KIND_HEADINGS[command.kind];
-              const previous = index > 0 ? KIND_HEADINGS[props.options[index - 1]!.value.kind] : null;
+              const group = commandHeading(command);
+              const previous = index > 0 ? commandHeading(props.options[index - 1]!.value) : null;
               return (
                 <div key={option.key} className="contents">
                   {group && group !== previous && <MenuHeading>{group}</MenuHeading>}
@@ -380,7 +384,7 @@ export function PlusMenu({
   const field = () => card?.querySelector<HTMLElement>("[contenteditable]") ?? null;
   const add = (chip: Chip) => composerField.current!.insert(chip);
   const kind = (wanted: "tool" | "skill" | "mcp" | "prompt") => {
-    const listed = commands.commands?.filter((command) => command.kind === wanted) ?? [];
+    const listed = commands.commands?.filter((command) => command.kind === wanted && !command.from) ?? [];
     return (
       listed.length > 0 && (
         <>

@@ -316,6 +316,8 @@ impl Fold {
             // A setup the agent confirms before a turn's message: no turn of its own [D222].
             Some("retune") => true,
             Some("stop_task") => true,
+            // The chat's new name for its agent's own thread [D54].
+            Some("rename") => true,
             // A waiting row's change in its agent's own inbox [D65 Q19].
             Some("inbox") => true,
             // An answer's images, before it.

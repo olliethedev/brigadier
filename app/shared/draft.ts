@@ -57,6 +57,10 @@ export function sendMode(running: boolean, other: boolean, canSteer: boolean): S
   return other && canSteer ? "steer" : "queue";
 }
 
+/** A command of the agent's own is in the draft: it never steers in, it waits for the turn's end [D54]. */
+export const picksCommand = (parts: Draft["parts"]) =>
+  parts.some((part) => typeof part !== "string" && part.kind === "command" && ["command", "skill", "prompt"].includes(part.type) && part.id.includes(":") && !part.id.startsWith("run:"));
+
 /** The draft as Rust takes it, when it holds more than words; none for plain text [D109]. */
 export const payload = (parts: Draft["parts"], tiles: readonly string[]): string | undefined =>
   parts.some((part) => typeof part !== "string") || tiles.length > 0 ? JSON.stringify({ parts, attachmentIds: tiles }) : undefined;

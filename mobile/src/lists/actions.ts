@@ -171,7 +171,8 @@ export function rowMenu(row: Row, mac: string, opens?: Opens) {
   choose(row.title || "New session", choices.map((each) => each.label), { message: leftWords(row), destructiveButtonIndex: choices.length - 1 }).then((at) => at !== null && choices[at]?.run());
 }
 
-function rename(row: Row, mac: string) {
+/** Rename session: a row's action, and its chat's /rename [D54]. */
+export function rename(row: Row, mac: string) {
   askText("Rename session", row.title).then((value) => value !== null && void renamed(row, mac, value));
 }
 

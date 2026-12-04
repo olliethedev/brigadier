@@ -339,7 +339,7 @@ impl Adapter for OpenCode {
                 line["permission"] = p;
                 line
             }
-            _ => return Err("unknown control message".into()),
+            _ => control::other(msg)?,
         };
         line["id"] = spec.cid.clone().into();
         Ok(Delivery::Stdin(format!("{line}\n")))

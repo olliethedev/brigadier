@@ -28,7 +28,10 @@ export function PermissionPicker({
   levels = ALL_LEVELS,
   untrusted = false,
   select,
+  asked = 0,
 }: {
+  /** Going up opens its menu. */
+  asked?: number;
   value: PermissionLevel;
   onChange: (level: PermissionLevel) => void;
   /** The levels the agent has, from its adapter; one it lacks isn't offered. */
@@ -38,11 +41,17 @@ export function PermissionPicker({
   select?: string;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [seen, setSeen] = useState(asked);
+  if (asked !== seen) {
+    setSeen(asked);
+    setOpen(true);
+  }
   const value = untrusted ? "ask" : chosen;
   const { label, Icon } = LEVELS.find((each) => each.level === value)!;
   return (
     <>
-      <DropdownMenu modal={false}>
+      <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
         {select ? (
           <DropdownMenuTrigger
             render={

@@ -10,15 +10,15 @@ import { color, fontWeight, mono, opacity, space, touch } from "../theme";
 import { Glass } from "../Glass";
 import { COMMAND_TONES, CommandSymbol, MentionSymbol } from "./KindIcons";
 import { forMac } from "./state";
-import { KIND_HEADINGS, MENU_NOTES, NEW_SESSION_WORDS, OVERNIGHT_WORDS, TOOL_LINES } from "../../../app/shared/session/composer";
+import { commandHeading, MENU_NOTES, NEW_SESSION_WORDS, OVERNIGHT_WORDS, TOOL_LINES } from "../../../app/shared/session/composer";
 import { store } from "../../../app/shared/store";
-import { commandMatches, type CommandKind, fuzzyMatch, listedCommand, type Mention, type MentionGroup } from "../../../app/shared/menus";
+import { commandMatches, type CommandKind, fuzzyMatch, type ListedCommand, listedCommand, type Mention, type MentionGroup } from "../../../app/shared/menus";
 import { isMac } from "../pair/pair";
 export { fuzzyMatch };
 export type { Mention };
 
 /** A `/` list row: the agent's command, or Brigadier's own; `run`, one the composer runs itself (/overnight). */
-export type Command = { id: string; kind: CommandKind; label: string; description?: string; instant: boolean; /** Its own icon from Rust: an SVG mark or an image. */ icon?: string | null };
+export type Command = { id: string; kind: CommandKind; label: string; description?: string; instant: boolean; /** Its own icon from Rust: an SVG mark or an image. */ icon?: string | null; /** Its other names, which find it too. */ aliases?: readonly string[]; /** Another agent's, which runs there [D54]. */ from?: string; hint?: string };
 
 /** Brigadier's own tools, as the desktop's tools.tsx. */
 const TOOLS: Command[] = TOOL_LINES.map(([id, line]): Command => ({ id, kind: "tool", label: `/${id}`, description: line, instant: false }));
@@ -96,7 +96,7 @@ export function useCommands(id: string, fresh: unknown, opened: number) {
     let live = true;
     void run(["commands", id]).then((reply) => {
       if (!live) return;
-      const list: { name: string; description?: string; kind: Command["kind"]; instant: boolean; icon?: string | null }[] = reply.ok ? (reply.commands ?? []) : [];
+      const list: (ListedCommand & { icon?: string | null })[] = reply.ok ? (reply.commands ?? []) : [];
       const commands = list.map((each) => ({ ...listedCommand(each), icon: each.icon }));
       listedOf.set(new Map(listedOf.get()).set(id, commands));
       // shortcut: the newest 20 sessions' lists only, by when they were read; enough for the threads the cache keeps.
@@ -122,8 +122,8 @@ export function Commands({ listed, extra, query, onPick }: { listed: Command[] |
     <Panel>
       {shown.map((each, at) => (
         <View key={each.id}>
-          {at === 0 || shown[at - 1].kind !== each.kind ? <MenuHeading>{KIND_HEADINGS[each.kind]}</MenuHeading> : null}
-          <MenuRow icon={<CommandSymbol command={each} />} title={<MatchedText words={each.label} query={query} />} detail={each.description} onPress={() => onPick(each)} />
+          {at === 0 || commandHeading(shown[at - 1]) !== commandHeading(each) ? <MenuHeading>{commandHeading(each)}</MenuHeading> : null}
+          <MenuRow icon={<CommandSymbol command={each} />} title={<MatchedText words={each.label} query={query} />} detail={each.description} hint={each.hint} onPress={() => onPick(each)} />
         </View>
       ))}
       {shown.length === 0 ? listed ? <MenuNote>{MENU_NOTES.noCommands}</MenuNote> : <Spinning words={MENU_NOTES.loading} /> : null}

@@ -5,11 +5,66 @@ use crate::Spec;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-/// Its own commands, from its init line: skills and MCP prompts (`mcp__<server>__<prompt>`) by
-/// name, the rest as commands, less those bound to its terminal; none runs at once, each is sent
-/// as text [D164, D2009]. The line names no files: `locate` finds them, knowing the account
-/// [D2098].
+/// Never in its `/` list: its terminal's screens, wizards, debug, or what Brigadier's Settings and
+/// Accounts own (research/builtins-rivals §3.6). Brigadier's own controls go in `commands.rs`.
+const HIDDEN: [&str; 24] = [
+    "autocompact",
+    "config",
+    "usage-credits",
+    "extra-usage",
+    "import",
+    "auto-mode-setup",
+    "agents",
+    "list-agents",
+    "doctor",
+    "color",
+    "focus",
+    "heapdump",
+    "__remote-workflow",
+    "workflow-launch-exec",
+    "reload-plugins",
+    "help",
+    "status",
+    "memory",
+    "hooks",
+    "export",
+    "release-notes",
+    "plugin",
+    "login",
+    "logout",
+];
+
+/// A row of its list, with its description (`menuDescription` first), argument hint and aliases as
+/// its `initialize` answer gave them, kept by `keep`: its init line names them only [D54].
+fn row(name: &str, kind: &str, known: &[Value]) -> Value {
+    let c = (known.iter().find(|c| c["name"] == name)).cloned();
+    let c = c.unwrap_or_default();
+    let said = |k: &str| c[k].as_str().filter(|s| !s.is_empty()).map(String::from);
+    let description = said("menuDescription").or(said("description"));
+    json!({"name": name, "description": description.unwrap_or_default(), "hint": said("argumentHint"),
+        "aliases": c["aliases"], "kind": kind, "path": null, "instant": false})
+}
+
+/// Its commands as its last `initialize` answer described them.
+fn described() -> Vec<Value> {
+    (std::fs::read(kept()).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+/// Its own commands, from its init line or `commands_changed`: skills and MCP prompts
+/// (`mcp__<server>__<prompt>`) by name, the rest as commands, less those bound to its terminal or
+/// hidden; none runs at once, each is sent as text [D164, D2009, D54]. The line names no files:
+/// `locate` finds them, knowing the account [D2098].
 pub fn commands(v: &Value) -> Option<Event> {
+    let shown = |name: &&str| !HIDDEN.contains(name);
+    // A list given whole, as `initialize` gives it.
+    if let Some(all) = v["commands"].as_array() {
+        let names = all.iter().filter_map(|c| c["name"].as_str()).filter(shown);
+        return Some(Event::Commands(
+            names.map(|n| row(n, "command", all)).collect(),
+        ));
+    }
     let names = |key: &str| -> Vec<&str> {
         (v[key].as_array().into_iter().flatten())
             .filter_map(Value::as_str)
@@ -24,7 +79,9 @@ pub fn commands(v: &Value) -> Option<Event> {
         .collect::<Vec<_>>();
     let list = (listed.iter().chain(&unlisted))
         .copied()
-        .filter(|name| !terminal.contains(name));
+        .filter(|name| !terminal.contains(name))
+        .filter(shown);
+    let known = described();
     let list = list.map(|name| {
         let kind = if skills.contains(&name) {
             "skill"
@@ -33,7 +90,7 @@ pub fn commands(v: &Value) -> Option<Event> {
         } else {
             "command"
         };
-        json!({"name": name, "description": "", "kind": kind, "path": null, "instant": false})
+        row(name, kind, &known)
     });
     v["slash_commands"]
         .is_array()
@@ -108,12 +165,11 @@ pub fn keep(commands: &Value) {
 /// Before its first init line: its builtin commands as its last check listed them, then the commands and skills its
 /// folders hold, each by name once, as the old app scanned them [D2098].
 pub fn fixed(cwd: Option<&Path>, run: Option<&Spec>) -> Vec<Value> {
-    let builtin: Vec<Value> = (std::fs::read(kept()).ok())
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
+    let builtin = described();
     let mut list: Vec<Value> = (builtin.iter())
         .filter(|c| c["builtin"] != false)
-        .map(|c| json!({"name": c["name"], "description": c["description"], "kind": "command", "path": null, "instant": false}))
+        .filter_map(|c| c["name"].as_str().filter(|n| !HIDDEN.contains(n)))
+        .map(|name| row(name, "command", &builtin))
         .collect();
     let roots = roots(cwd, run);
     for (kind, folder) in [("command", "commands"), ("skill", "skills")] {
