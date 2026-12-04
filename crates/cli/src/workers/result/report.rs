@@ -247,10 +247,11 @@ pub(in crate::workers) fn write_as(
             text += &format!("  {line}\n");
         }
         // Its own changes: from where it forked, the base's upstream when it rebased onto that [D456].
-        let own = if merged {
-            from.to_string()
-        } else {
-            fork(&cwd, base)
+        // With no commits of its own, none: a merge's diff is others' work [O18 N2].
+        let own = match (merged, commits) {
+            (true, _) => from.to_string(),
+            (false, 0) => "HEAD".into(),
+            _ => fork(&cwd, base),
         };
         let stat =
             git(&cwd, &["diff", "--shortstat", &format!("{own}...HEAD")]).unwrap_or_default();
@@ -312,6 +313,7 @@ pub(in crate::workers) fn write_as(
             text += &format!("Not merged into {base} in {name}.\n");
             merge = format!("unmerged={base}");
         }
+        let from = if made == 0 { "HEAD".into() } else { from };
         let num = git(&at, &["diff", "--numstat", &format!("{from}...HEAD")]).unwrap_or_default();
         for mut n in num
             .lines()
