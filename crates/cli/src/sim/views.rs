@@ -1,6 +1,6 @@
 //! Where device views live, app-wide (simulator.md "Several device views at once", D55): the Devices
 //! panel's tabs and the one in front (D64), whether it's expanded, each picture in picture's corner
-//! and width, and each window's bounds, in `sim-views.json`, so a relaunch puts them back. Every
+//! and width, each window's bounds and each main-area tab's session, in `sim-views.json`, so a relaunch puts them back. Every
 //! window's page hears each change, so one window's move shows in the others.
 
 use super::lock;
@@ -21,6 +21,15 @@ struct Views {
     expanded: bool,
     pips: Vec<Pip>,
     windows: Vec<Window>,
+    mains: Vec<Main>,
+}
+
+/// A device in a session's main-area tab (D77); `owner` "" until the main window's session takes it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Main {
+    device: String,
+    owner: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -60,7 +69,7 @@ fn state(views: &Views) -> Value {
 }
 
 /// `{"op": "sim_views"}` answers the layout and tells this page every later change;
-/// `{"op": "sim_views", "set": {tabs, active, expanded, pips, windows}}` replaces it.
+/// `{"op": "sim_views", "set": {tabs, active, expanded, pips, windows, mains}}` replaces it.
 pub fn views(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
     let _one = lock(&FILE);
     let mut views = read(data);

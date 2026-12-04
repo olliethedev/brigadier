@@ -23,10 +23,11 @@ import {
 import { ProgressLine } from "../components/progress-line";
 import { ArrowLeft, ArrowRotateCw, ArrowUpRight, Check, ChevronDown, Download, ExternalLink, House, Minus, Phone, Plus, Spinner, X } from "../icons";
 import { Camera } from "../icons/browser";
-import { DragDots, MinimizeRight } from "../icons/note";
+import { DragDots, MinimizeRight, OpenIn as OpenInIcon, PictureInPicture, TabPlace } from "../icons/note";
 import { AgentCursor } from "../browser/tab-icon";
 import { Banner } from "../browser/toolbar-parts";
 import { DeviceFrame, PLAIN, type Shape } from "./frame";
+import type { Where } from "./views";
 import { pressOf, strokeOf } from "../shortcuts";
 import { DEVICE_WORDS as W, type Control, type Device, type DeviceState, type LogLine, type Platform, percent } from "../../../shared/device";
 
@@ -56,7 +57,7 @@ export type DeviceActions = {
   sendClipboard?: () => void;
   zoom?: (to: Zoom | "in" | "out") => void;
   /** Panel ↔ PiP ↔ window ↔ back; from a main-area tab, into the panel. */
-  move?: (to: "panel" | "pip" | "window") => void;
+  move?: (to: Where) => void;
   expand?: () => void;
   close?: () => void;
   continue?: () => void;
@@ -194,13 +195,8 @@ export function DeviceTab({
         >
           {driven && <AgentCursor />}
           <span className="min-w-0 flex-1 truncate text-xs font-medium">{device.name}</span>
-          <Icon tip={W.backToPanel} keys={SHOWN.pip} onClick={() => on.move?.("panel")}>
-            <MinimizeRight className="-scale-x-100" />
-          </Icon>
-          <Icon tip={W.newWindow} keys={SHOWN.window} onClick={() => on.move?.("window")}>
-            <ExternalLink />
-          </Icon>
-          <Icon tip={W.close} onClick={on.close}>
+          <OpenIn place={place} on={on} />
+          <Icon tip={W.backToPanel} onClick={on.close}>
             <X />
           </Icon>
         </div>
@@ -226,6 +222,7 @@ export function DeviceTab({
           <span className="min-w-0 truncate text-label font-medium">{device.name}</span>
           <span className="shrink-0 text-xs text-muted-foreground">{device.os}</span>
           <div className="flex-1" />
+          <OpenIn place={place} on={on} className="app-no-drag" />
           <Icon tip={W.backToBrigadier} keys={SHOWN.back} className="app-no-drag" onClick={() => on.move?.("panel")}>
             <MinimizeRight className="-scale-x-100" />
           </Icon>
@@ -242,19 +239,11 @@ export function DeviceTab({
           {driven && <AgentCursor />}
           <Picker devices={devices} device={device} place={place} on={on} />
           <div className="flex-1" />
-          {place === "tab" ? (
-            <Icon tip={W.toPanel} onClick={() => on.move?.("panel")}>
-              <MinimizeRight />
+          <OpenIn place={place} on={on} />
+          {place === "panel" && (
+            <Icon tip={W.close} onClick={on.close}>
+              <X />
             </Icon>
-          ) : (
-            <>
-              <Icon tip={W.pip} keys={SHOWN.pip} onClick={() => on.move?.("pip")}>
-                <MinimizeRight />
-              </Icon>
-              <Icon tip={W.close} onClick={on.close}>
-                <X />
-              </Icon>
-            </>
           )}
         </div>
       )}
@@ -365,6 +354,36 @@ function Icon({ tip, keys, round, className, onClick, children }: { tip: string;
     <TooltipIconButton tooltip={tip} shortcut={keys} size="icon-md" className={cx(round && "rounded-capsule", className)} onClick={onClick}>
       {children}
     </TooltipIconButton>
+  );
+}
+
+// Where a device can go from where it is (D77), each with its icon; × anywhere but the panel sends it home too.
+const PLACES: { to: Where; title: string; icon: typeof TabPlace; keys?: KeyName }[] = [
+  { to: "panel", title: W.inPanel, icon: MinimizeRight },
+  { to: "tab", title: W.inTab, icon: TabPlace },
+  { to: "pip", title: W.pip, icon: PictureInPicture, keys: "pip" },
+  { to: "window", title: W.inWindow, icon: ExternalLink, keys: "window" },
+];
+const places = (place: Place, on: DeviceActions) =>
+  PLACES.filter((each) => each.to !== place).map(({ to, title, icon: Glyph, keys }) => (
+    <DropdownMenuItem key={to} onClick={() => on.move?.(to)}>
+      <Glyph />
+      {title}
+      {keys && (to !== "pip" || place === "panel") && <DropdownMenuShortcut>{SHOWN[keys]}</DropdownMenuShortcut>}
+    </DropdownMenuItem>
+  ));
+
+/** Open in: the device's other places (D77). */
+function OpenIn({ place, on, className }: { place: Place; on: DeviceActions; className?: string }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<TooltipIconButton tooltip={W.openIn} size="icon-md" className={className} />}>
+        <OpenInIcon />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-52">
+        {places(place, on)}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -516,11 +535,11 @@ function ViewMenu({ place, on, run }: Omit<MenuProps, "ios" | "flags"> & { place
         {item(W.zoomFit, () => run("fit"), SHOWN.fit)}
         {item(W.physical, () => run("physical"), SHOWN.physical)}
         <DropdownMenuSeparator />
-        {place === "tab" && item(W.toPanel, () => on.move?.("panel"))}
-        {place === "panel" && item(W.pip, () => run("pip"), SHOWN.pip)}
         {place === "panel" && item(W.expand, on.expand)}
-        {place !== "window" && item(W.newWindow, () => run("window"), SHOWN.window)}
-        {place === "window" && item(W.backToBrigadier, () => run("back"), SHOWN.back)}
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>{W.openIn}</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>{places(place, on)}</DropdownMenuSubContent>
+        </DropdownMenuSub>
       </DropdownMenuContent>
     </DropdownMenu>
   );

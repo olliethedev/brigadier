@@ -36,6 +36,33 @@ export function MinimizeRight(props: IconProps) {
   );
 }
 
+/** A frame with a small one in its corner: picture in picture (D77). */
+export function PictureInPicture(props: IconProps) {
+  return (
+    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
+      <path fillRule="evenodd" d="M5 4h14a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Zm0 2a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1H5Zm8 6h4a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-2a1 1 0 0 1 1-1Z" />
+    </svg>
+  );
+}
+
+/** A frame with a tab on its top edge: a tab bar's tab (D77). */
+export function TabPlace(props: IconProps) {
+  return (
+    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
+      <path fillRule="evenodd" d="M5 4h14a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Zm-1 6v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7H4Zm0-2h7V6H5a1 1 0 0 0-1 1v1Zm9 0h7V7a1 1 0 0 0-1-1h-6v2Z" />
+    </svg>
+  );
+}
+
+/** Two windows, one over the other: Open in, a device's places (D77). */
+export function OpenIn(props: IconProps) {
+  return (
+    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
+      <path fillRule="evenodd" d="M8 3h11a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-1v-2h1a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v1H5V6a3 3 0 0 1 3-3ZM5 8h10a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3v-7a3 3 0 0 1 3-3Zm0 2a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-7a1 1 0 0 0-1-1H5Z" />
+    </svg>
+  );
+}
+
 /** A page block's drag handle: two columns of three dots (10 × 16), the old app's. */
 export function DragDots(props: IconProps) {
   return (

@@ -28,7 +28,7 @@ pub(crate) fn relative(data: &Path, id: &str, target: String) -> io::Result<Stri
     }
 }
 
-/// A file, PR, attachment, note, browser and mockup tab need their target, a Review tab may have one (its file), every other kind refuses one. A
+/// A file, PR, attachment, note, browser and mockup tab need their target, a Review or Device tab may have one (its file, its device), every other kind refuses one. A
 /// file's is its file, relative and staying in the session's checkout; a PR's is its number, written plainly so one
 /// PR is one tab [D1032].
 pub(crate) fn check_target(kind: &str, target: Option<&str>) -> io::Result<()> {
@@ -47,6 +47,10 @@ pub(crate) fn check_target(kind: &str, target: Option<&str>) -> io::Result<()> {
             core::check_id(id).is_ok() && !name.is_empty() && !name.contains(['/', '\0'])
         }),
         ("note" | "mockup" | "workers" | "subagents", Some(id)) => core::check_id(id).is_ok(),
+        // A simulator's UDID or an emulator's AVD name; none, before D77, the session's own device.
+        ("device", Some(id)) => {
+            !id.is_empty() && id.len() <= 256 && !id.contains(|c: char| c.is_control() || c == '/')
+        }
         // A web page only: no file: or other scheme opens in the browser [D506].
         ("browser", Some(url)) => {
             url.len() <= URL_MAX

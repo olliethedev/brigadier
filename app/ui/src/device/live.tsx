@@ -10,7 +10,7 @@ import { fileManager } from "../../../shared/files";
 import { DEVICE_WORDS as W, type Control, type DeviceState, type Listed, type LogLine, type Platform, type SimInput, type SimPush } from "../../../shared/device";
 import type { Shape } from "./frame";
 import { cardKey, DeviceTab, FLAGS, type Flags, type Mod, type Place, type Zoom } from "./tab";
-import { around, closePip, closeTab, closeWindow, replaceTab, setHolder, toPanel, toPip, toWindow, useHeld, useViews } from "./views";
+import { around, closeTab, heard, setHolder, swap, toMain, toPanel, toPip, toWindow, useHeld, useViews, type Where } from "./views";
 
 /*
  * The Device tab, live (simulator.md "The tab"): the helper's frames over the daemon socket, H.264 through WebCodecs or
@@ -97,7 +97,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     () =>
       ask({ op: "sim_devices" }, (reply) => {
         setDevices(reply.ok ? reply.devices : { error: String(reply.error) });
-        if (reply.ok) for (const each of reply.devices as Listed[]) setHolder(each.id, each.holder);
+        if (reply.ok) heard(reply.devices);
       }),
     [],
   );
@@ -109,8 +109,9 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     all.find((each) => each.booted && !each.holder) ??
     all.find((each) => each.platform === "ios") ??
     all[0];
-  // Only a main-area tab is the session's; app-wide views show the holder instead (D52).
-  const held = place === "tab" && device?.holder && device.holder !== owner ? device.holder : null;
+  // A main-area tab of no device of its own (before D77) is the session's; the rest show the holder instead (D52).
+  const mine = place === "tab" && id === undefined;
+  const held = mine && device?.holder && device.holder !== owner ? device.holder : null;
   // A device in its own window rests elsewhere, with Show here (D57).
   const elsewhere = place !== "window" && Boolean(device && views.windows.some((each) => each.device === device.id));
   // Read again when it comes back from its window: it may have booted or shut down there.
@@ -307,7 +308,8 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     });
   };
   // A panel's card is keyed by its device: another device's card is a new one, which boots it as it shows.
-  const bootThere = (id: string) => (place === "tab" ? boot(id) : void bootOnShow.add(id));
+  // A card that stays, or a window whose new one opens in another page, boots it now; the rest on show.
+  const bootThere = (id: string) => (mine || place === "window" ? boot(id) : void bootOnShow.add(id));
   // Picked from the panel's "+" while shut down: it boots as it shows, as the picker's Available does.
   useEffect(() => {
     if (device && !device.booted && bootOnShow.delete(device.id)) boot(device.id);
@@ -335,7 +337,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   const driver = state.kind === "live" || state.kind === "paused" ? state.driver : undefined;
   const action =
     shownState.kind === "elsewhere"
-      ? () => (place === "tab" ? closeWindow(device.id) : toPanel(device.id))
+      ? () => toPanel(device.id)
       : shownState.kind === "off"
       ? () => boot()
       : shownState.kind === "inUse"
@@ -357,9 +359,10 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     const next = to === "in" ? STEPS.find((step) => step > now + 0.01) : STEPS.findLast((step) => step < now - 0.01);
     if (next) setZoom(next);
   };
-  const move = (to: "panel" | "pip" | "window") => {
+  const move = (to: Where) => {
     if (to === "panel") return toPanel(device.id);
     if (to === "pip") return toPip(device.id);
+    if (to === "tab") return toMain(device.id);
     if (place === "window") return;
     const box = canvas.current?.getBoundingClientRect();
     const at = box ? { x: window.screenX + box.left + box.width / 2, y: window.screenY + box.top } : { x: window.screenX + innerWidth / 2, y: window.screenY + 80 };
@@ -414,8 +417,8 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
         // Another device starts afresh, from a fresh list: the last one's failure isn't its.
         device: (next) => {
           if (next === device.id) return;
-          if (place === "tab") setPicked(next);
-          else replaceTab(device.id, next);
+          if (mine) setPicked(next);
+          else swap(device.id, next);
           setState({ kind: "starting" });
           // Available devices boot when picked (D66).
           if (all.find((each) => each.id === next)?.booted === false) bootThere(next);
@@ -425,8 +428,8 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
           ask({ op: "sim_create", platform }, (reply) => {
             if (!reply.ok) return failed(reply.error);
             list();
-            if (place === "tab") setPicked(reply.device);
-            else replaceTab(device.id, reply.device);
+            if (mine) setPicked(reply.device);
+            else swap(device.id, reply.device);
             bootThere(reply.device);
           }),
         shutDown: () => control({ control: "shutdown" }, () => list()),
@@ -449,7 +452,8 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
         zoom: zoomTo,
         move,
         expand: onExpand,
-        close: () => (place === "pip" ? closePip(device.id) : place === "window" ? closeWindow(device.id) : closeTab(device.id)),
+        // The panel's × closes it; anywhere else, home to the panel (D77).
+        close: () => (place === "panel" ? closeTab(device.id) : toPanel(device.id)),
         app: (id) =>
           watch.current &&
           ask({ op: "sim_launch", watch: watch.current, app: id }, (reply) => reply.ok || showToast(String(reply.error), { tone: "error" })),

@@ -6,7 +6,8 @@ import { NavRow } from "../components/nav";
 import { Kbd } from "../components/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { DeviceView } from "../device/live";
-import { Dock, Phone, PullRequestOpen, StickyNote } from "../icons";
+import { useMainDevices } from "../device/views";
+import { Dock, PullRequestOpen, StickyNote } from "../icons";
 import { FileViewer } from "../files/viewer";
 import { useHomeProject } from "../home/start";
 import { Actions } from "../landing/actions";
@@ -81,14 +82,6 @@ function NewTab({ owner, tab, archived, active }: { owner: string; tab: Tab; arc
                 <Kbd>{keysOf("new-note")[0]}</Kbd>
               </span>
               <span className={LABEL}>New note</span>
-            </button>
-          </Card>
-          <Card why={shut}>
-            <button type="button" disabled={archived} onClick={() => replaceTab(owner, tab.id, "device")} className={TOOL}>
-              <span className={TOP}>
-                <Phone className={ICON} />
-              </span>
-              <span className={LABEL}>{TAB_KINDS.device.name}</span>
             </button>
           </Card>
           <Card why={null}>
@@ -180,6 +173,7 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
   const home = useHomeProject();
   const host = owner === HOME ? (home?.id ?? null) : null;
   const expanded = useDevicesExpanded(owner);
+  useMainDevices(owner);
   return (
     <main className="flex min-h-0 flex-1 overflow-clip bg-background">
       <div className={cx("relative flex min-h-0 min-w-0 flex-1", expanded && "hidden")}>
@@ -222,7 +216,7 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
               ) : tab.kind === "workers" || tab.kind === "subagents" ? (
                 <TeamTab owner={owner} kind={tab.kind} target={tab.target} />
               ) : tab.kind === "device" ? (
-                <DeviceView owner={owner} active={tab.id === active} />
+                <DeviceView owner={owner} id={tab.target} active={tab.id === active} />
               ) : tab.kind === "mockup" ? (
                 <MockupTab key={tab.target} owner={owner} tab={tab} active={tab.id === active} />
               ) : (

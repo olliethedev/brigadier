@@ -3,23 +3,28 @@ import { useEffect, useSyncExternalStore } from "react";
 import { showToast } from "../components/toast";
 import { ask, simHandlers, useDaemon } from "../daemon";
 import { setPanelOpen, setPanelView } from "../panel/memory";
+import { closeTab as closeMainTab, openTab, useTabs, useTabsRead } from "../shell/tab-store";
 
 /*
  * Where device views live, app-wide (simulator.md "Several device views at once", D55): the Devices panel's tabs and
- * the one in front (D64), expanded or not, each picture in picture's corner and width, each window's bounds. Rust keeps
- * it (crates/cli/src/sim/views.rs) and tells every window each change; a change shows here at once.
- * A device is in one place: a panel tab, a PiP or a window; one in a window keeps its tab, resting (D57).
+ * the one in front (D64), expanded or not, each picture in picture's corner and width, each window's bounds, each
+ * main-area tab's session. Rust keeps it (crates/cli/src/sim/views.rs) and tells every window each change; a change
+ * shows here at once. A device is in one place: the panel, its home, or a main-area tab, a PiP or a window; × on any of
+ * those sends it home, the panel opening on it (D77, D78).
  */
 
 export type Corner = "tl" | "tr" | "bl" | "br";
 export type Pip = { device: string; corner: Corner; width: number };
 export type Bounds = { x: number; y: number; w: number; h: number };
 export type DeviceWindow = Bounds & { device: string };
-export type Views = { tabs: string[]; active: string | null; expanded: boolean; pips: Pip[]; windows: DeviceWindow[] };
+/** A device in a session's main-area tab; `owner` "" until the main window's shown session takes it. */
+export type Main = { device: string; owner: string };
+export type Views = { tabs: string[]; active: string | null; expanded: boolean; pips: Pip[]; windows: DeviceWindow[]; mains: Main[] };
+export type Where = "panel" | "tab" | "pip" | "window";
 
 const PIP_WIDTH = 180;
 let rev = -1;
-let views: Views = { tabs: [], active: null, expanded: false, pips: [], windows: [] };
+let views: Views = { tabs: [], active: null, expanded: false, pips: [], windows: [], mains: [] };
 let loaded = false;
 const listeners = new Set<() => void>();
 
@@ -30,7 +35,7 @@ function land(reply: Record<string, any>, opensPanel = false) {
   const back = opensPanel && reply.active && views.windows.some((each) => each.device === reply.active) && !(reply.windows ?? []).some((each: DeviceWindow) => each.device === reply.active);
   if (back) setPanelView("device");
   loaded = true;
-  views = { tabs: reply.tabs ?? [], active: reply.active ?? null, expanded: Boolean(reply.expanded), pips: reply.pips ?? [], windows: reply.windows ?? [] };
+  views = { tabs: reply.tabs ?? [], active: reply.active ?? null, expanded: Boolean(reply.expanded), pips: reply.pips ?? [], windows: reply.windows ?? [], mains: reply.mains ?? [] };
   for (const listener of listeners) listener();
 }
 
@@ -61,50 +66,89 @@ function change(next: (now: Views) => Views) {
   ask({ op: "sim_views", set: views }, (reply) => (reply.ok ? land(reply) : showToast(String(reply.error), { tone: "error" })));
 }
 
-const without = (now: Views, device: string, from: { tabs?: boolean; pips?: boolean; windows?: boolean }): Views => {
-  const tabs = from.tabs ? now.tabs.filter((each) => each !== device) : now.tabs;
+/** The layout with `device` nowhere. */
+const without = (now: Views, device: string): Views => {
+  const tabs = now.tabs.filter((each) => each !== device);
   const at = now.tabs.indexOf(device);
-  const active = now.active === device && from.tabs ? (tabs[Math.max(0, at - 1)] ?? null) : now.active;
   return {
     ...now,
     tabs,
-    active,
-    pips: from.pips ? now.pips.filter((each) => each.device !== device) : now.pips,
-    windows: from.windows ? now.windows.filter((each) => each.device !== device) : now.windows,
+    active: now.active === device ? (tabs[Math.max(0, at - 1)] ?? null) : now.active,
+    pips: now.pips.filter((each) => each.device !== device),
+    windows: now.windows.filter((each) => each.device !== device),
+    mains: now.mains.filter((each) => each.device !== device),
   };
 };
 
-/** Into the Devices panel, in front, which shows: Add, Expand back from a PiP, Back to Brigadier, Show here. */
+/** Where `device` is now, if anywhere. */
+export const whereIs = (now: Views, device: string): Where | null =>
+  now.windows.some((each) => each.device === device) ? "window" : now.pips.some((each) => each.device === device) ? "pip" : now.mains.some((each) => each.device === device) ? "tab" : now.tabs.includes(device) ? "panel" : null;
+
+/** Home to the Devices panel, in front, the panel open on it (D78): Add, ×, Back to Brigadier, Show here. */
 export function toPanel(device: string) {
   change((now) => {
-    const rest = without(now, device, { pips: true, windows: true });
-    return { ...rest, tabs: rest.tabs.includes(device) ? rest.tabs : [...rest.tabs, device], active: device };
+    const rest = without(now, device);
+    return { ...rest, tabs: [...rest.tabs, device], active: device };
   });
   setPanelView("device");
 }
 
+// The panel's last device leaving it leaves the chat the whole width (look 5).
+const leavePanel = (device: string) => views.tabs.length === 1 && views.tabs[0] === device && setPanelOpen(false);
+
+/** Into a main-area tab of the session the main window shows (D77). */
+export function toMain(device: string) {
+  leavePanel(device);
+  change((now) => {
+    const rest = without(now, device);
+    return { ...rest, mains: [...rest.mains, { device, owner: "" }] };
+  });
+}
+
+/**
+ * A session's main-area device tabs follow the layout (D77): it takes a device sent to a tab from anywhere; one whose tab
+ * was closed goes home to the panel; a tab whose device moved on closes.
+ */
+export function useMainDevices(owner: string) {
+  const { views: now, loaded } = useViews();
+  const { tabs } = useTabs(owner);
+  const read = useTabsRead(owner);
+  useEffect(() => {
+    if (!loaded || !read) return;
+    const shown = tabs.filter((tab) => tab.kind === "device" && tab.target);
+    const asked = now.mains.filter((each) => each.owner === "");
+    if (asked.length) {
+      change((was) => ({ ...was, mains: was.mains.map((each) => (each.owner === "" ? { ...each, owner } : each)) }));
+      for (const each of asked) openTab(owner, "device", each.device);
+      return;
+    }
+    for (const each of now.mains) if (each.owner === owner && !shown.some((tab) => tab.target === each.device)) toPanel(each.device);
+    for (const tab of shown) if (!now.mains.some((each) => each.owner === owner && each.device === tab.target)) closeMainTab(owner, tab.id);
+  }, [loaded, read, tabs, now.mains, owner]);
+}
+
 export const showTab = (device: string) => change((now) => ({ ...now, active: device }));
-export const closeTab = (device: string) => change((now) => without(now, device, { tabs: true }));
+export const closeTab = (device: string) => change((now) => without(now, device));
 export const reorderTabs = (tabs: string[]) => change((now) => ({ ...now, tabs }));
 export const setExpanded = (expanded: boolean) => change((now) => ({ ...now, expanded }));
 
-/** Floating in the main window, out of the panel. */
+/** Floating in the main window. */
 export function toPip(device: string, corner: Corner = "tr") {
-  // The panel's last device floating off leaves the chat the whole width (look 5).
-  if (views.tabs.length === 1 && views.tabs[0] === device) setPanelOpen(false);
-  change((now) => ({ ...without(now, device, { tabs: true, pips: true, windows: true }), pips: [...now.pips.filter((each) => each.device !== device), { device, corner, width: PIP_WIDTH }] }));
+  leavePanel(device);
+  change((now) => ({ ...without(now, device), pips: [...now.pips.filter((each) => each.device !== device), { device, corner, width: PIP_WIDTH }] }));
 }
 export const placePip = (device: string, corner: Corner, width: number) =>
   change((now) => ({ ...now, pips: now.pips.map((each) => (each.device === device ? { device, corner, width: Math.round(width) } : each)) }));
-export const closePip = (device: string) => change((now) => without(now, device, { pips: true }));
 
-/** In a window of its own at `bounds`; its panel tab, if any, rests with Show here (D57). */
+/** In a window of its own at `bounds` (D57). */
 export function toWindow(device: string, bounds: Bounds) {
-  change((now) => ({ ...without(now, device, { pips: true, windows: true }), windows: [...now.windows.filter((each) => each.device !== device), { device, ...bounds }] }));
+  leavePanel(device);
+  change((now) => ({ ...without(now, device), windows: [...now.windows.filter((each) => each.device !== device), { device, ...bounds }] }));
 }
 export const moveWindow = (device: string, bounds: Bounds) =>
   change((now) => ({ ...now, windows: now.windows.map((each) => (each.device === device ? { device, ...bounds } : each)) }));
-export const closeWindow = (device: string) => change((now) => without(now, device, { windows: true }));
+/** A device window closed: by its ×, home to the panel; one closed as its device moved on stays where it went. */
+export const windowClosed = (device: string) => views.windows.some((each) => each.device === device) && toPanel(device);
 
 // The session holding each device, as its watch or the device list last told; `tab:<owner>` is a session's own
 // main-area Device tab (D75).
@@ -115,6 +159,21 @@ export function setHolder(key: string, holder: string | null | undefined) {
   if (holder) holders.set(key, holder);
   else holders.delete(key);
   for (const listener of heldListeners) listener();
+}
+const names = new Map<string, string>();
+/** A device list's word on each device: who holds it, its name. */
+export function heard(devices: { id: string; name: string; holder?: string | null }[]) {
+  for (const each of devices) {
+    if (names.get(each.id) !== each.name) (names.set(each.id, each.name), heldListeners.forEach((listener) => listener()));
+    setHolder(each.id, each.holder);
+  }
+}
+/** A device's name, once a list told it: a main-area tab's title (D77). */
+export function useDeviceName(id: string | undefined): string | undefined {
+  return useSyncExternalStore(
+    (listener) => (heldListeners.add(listener), () => void heldListeners.delete(listener)),
+    () => (id ? names.get(id) : undefined),
+  );
 }
 /** Whether an agent holds or drives the device (or a session's main-area device, `tab:<owner>`). */
 export function useHeld(key: string | undefined): boolean {
@@ -128,8 +187,18 @@ export function useHeld(key: string | undefined): boolean {
 export const around = (at: { x: number; y: number }, width = 380, height = 820): Bounds => ({ x: Math.round(at.x - width / 2), y: Math.round(at.y - 20), w: width, h: height });
 
 /** The picker in a panel tab: another device takes this one's tab, in front. */
-export const replaceTab = (from: string, to: string) =>
+/** `to` takes `from`'s place, wherever that is, leaving its own (D77); a main-area tab's session opens it afresh. */
+export const swap = (from: string, to: string) =>
   change((now) => {
-    const tabs = now.tabs.filter((each) => each !== to).map((each) => (each === from ? to : each));
-    return { ...now, tabs: tabs.includes(to) ? tabs : [...tabs, to], active: to };
+    const rest = without(now, to);
+    if (!whereIs(rest, from)) return { ...rest, tabs: [...rest.tabs, to], active: to };
+    const is = (each: { device: string }) => each.device === from;
+    return {
+      ...rest,
+      tabs: rest.tabs.map((each) => (each === from ? to : each)),
+      active: rest.active === from ? to : rest.active,
+      pips: rest.pips.map((each) => (is(each) ? { ...each, device: to } : each)),
+      windows: rest.windows.map((each) => (is(each) ? { ...each, device: to } : each)),
+      mains: rest.mains.map((each) => (is(each) ? { device: to, owner: "" } : each)),
+    };
   });

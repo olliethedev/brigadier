@@ -14,7 +14,7 @@ import { bootOnShow, DeviceView } from "./live";
 import {
   around,
   closeTab,
-  closeWindow,
+  windowClosed,
   type Corner,
   moveWindow,
   placePip,
@@ -24,7 +24,7 @@ import {
   toPanel,
   toPip,
   toWindow,
-  setHolder,
+  heard,
   useHeld,
   useViews,
   useViewsFromRust,
@@ -36,8 +36,8 @@ import {
  */
 
 /** A session's main-area Device tab's icon: the agent's cursor while one drives its device (D75). */
-export function DeviceTabIcon({ owner }: { owner: string }) {
-  return useHeld(`tab:${owner}`) ? <AgentCursor /> : <Phone className="size-icon-md shrink-0" />;
+export function DeviceTabIcon({ owner, device }: { owner: string; device?: string }) {
+  return useHeld(device ?? `tab:${owner}`) ? <AgentCursor /> : <Phone className="size-icon-md shrink-0" />;
 }
 
 /** Every device, listed afresh when asked; each one's holder goes to the store (D75). */
@@ -49,7 +49,7 @@ function useDevices(active = false): [Listed[], () => void] {
       ask({ op: "sim_devices" }, (reply) => {
         if (!reply.ok) return;
         setDevices(reply.devices);
-        for (const each of reply.devices as Listed[]) setHolder(each.id, each.holder);
+        heard(reply.devices);
       }),
     [],
   );
@@ -253,7 +253,7 @@ export function useDeviceWindows(): void {
   useEffect(
     () =>
       window.brigadier?.onDeviceWindow((what, device, bounds) => {
-        if (what === "closed") closeWindow(device);
+        if (what === "closed") windowClosed(device);
         else if (bounds) moveWindow(device, bounds);
       }),
     [],
