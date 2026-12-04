@@ -69,6 +69,9 @@ export const bootOnShow = new Set<string>();
 
 const failed = (cause: unknown) => showToast(String(cause instanceof Error ? cause.message : cause), { tone: "error" });
 
+// The last device list any view read: a view opening in a new place starts from it, not "Finding devices…" (D101).
+let lastList: Listed[] | undefined;
+
 /**
  * A device, live. In a main-area tab (`place` "tab") it's the session's device, as S.4's (D56); elsewhere it's `id`,
  * app-wide, whoever holds it (D52, D55). `active` false (a hidden tab, a closed panel) stops the stream.
@@ -80,7 +83,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   const [zoom, setZoom] = useState<Zoom>("fit");
   const [size, setSize] = useState<{ w: number; h: number }>();
   const [flags, setFlags] = useState<Flags>(FLAGS);
-  const [devices, setDevices] = useState<Listed[] | { error: string }>();
+  const [devices, setDevices] = useState<Listed[] | { error: string } | undefined>(lastList);
   const [picked, setPicked] = useState<string>();
   const [state, setState] = useState<DeviceState>({ kind: "starting" });
   const [landscape, setLandscape] = useState(false);
@@ -97,7 +100,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   const list = useCallback(
     () =>
       ask({ op: "sim_devices" }, (reply) => {
-        setDevices(reply.ok ? reply.devices : { error: String(reply.error) });
+        setDevices(reply.ok ? (lastList = reply.devices) : { error: String(reply.error) });
         if (reply.ok) heard(reply.devices);
       }),
     [],
