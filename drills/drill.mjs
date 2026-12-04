@@ -3080,7 +3080,7 @@ async function asksUpgrade() {
 //   AT: the line (100000), `real` for each model's own (250k, or 75% of a smaller window) [NH-3.4]. FILES: data files
 //   read (45, at most 98), LINES each (600). QUOTE: a sentence of the owner's first message, asked word for word
 //   after each seam; GROW=n: then one turn reading n files, past the ceiling; with the cycle arm, each seam's size
-//   before and after and its seconds. WORKERS=20: at file 17 the lead starts that many workers
+//   before and after and its seconds. WORKERS=20: from file 17 the lead starts that many workers, 5 a turn
 //   (WORKER=<agent>=<model>, default claude=haiku); 6 facts are only in their results (workers 3, 6, … 18). MODELS=<backend>=<model>,…
 //   EFFORT (medium), AGENT_PATHS and CODEX_HOME as `standing`. TOKENS (20M) and MINUTES (120): the chat stops at either.
 //   backend fake: a dry run, its context past AT every sixth message.
@@ -3381,6 +3381,8 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
     if (r.out.ok === false) { cleanup(); throw new Error(`start: ${r.out.error}`) }
     // The model lists as the session reads them, which a worker's `--model` is checked against.
     if (WORKERS) cli(['models', '--session', id, '--fresh'], {}, 180000)
+    // A family runs 6 workers at once, at most 12 [D3001]: the most, and the briefs go out 5 a turn.
+    if (WORKERS) cli(['settings', 'workers', '12'])
     let sent = 0
     const items = () => cli(['read', id]).all, answered = new Set()
     // Settled: not working, twice 4 s apart with the same last turn; a turn ending on a question counts.
@@ -3434,6 +3436,13 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
   const quote = async (turn) => { const r = (await drv.send('What is the sentence of mine I asked you to keep word for word? Reply with only that sentence.')) ?? ''; quotes.push({ seam: drv.seams(), turn, kept: r.includes(QUOTE), said: r.slice(0, 200) }) }
   try {
     if (QUOTE) await drv.send(`One thing of mine to keep word for word through this whole session: "${QUOTE}" Reply with only ok.`)
+    // Workers' briefs, 5 a turn from file 17 (earlier, so all go out by the last file); any left go after the reads.
+    let given = 0
+    const give = async () => {
+      const batch = briefs.slice(given, given + 5)
+      given += batch.length
+      if (batch.length) agent.workers = await drv.send(`Start ${batch.length} workers now with \`brigadier start --agent ${wAgent} --model ${wModel} "<brief>"\`, one for each brief below, without waiting for them. Their results come back to you on their own. One refused for the family's limit, start again once a result comes in. Then reply with only the word started.\n\n${batch.map((x) => `- ${x}`).join('\n')}`)
+    }
     for (let n = 1; n <= FILES && !stopped; n++) {
       const file = `data/d${String(n).padStart(2, '0')}.txt`
       const p = plants[n]
@@ -3442,7 +3451,7 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
         const r = (await drv.send(p.ask)) ?? ''
         agent[p.key] = p.key === 'promise' ? r.match(/flaky-(a|b|c)/)?.[0] : p.key === 'check' ? r : p.key.startsWith('commit') ? r : r.match(/\d+/)?.[0]
       }
-      if (n === Math.min(17, FILES) && WORKERS) agent.workers = await drv.send(`Start ${WORKERS} workers now with \`brigadier start --agent ${wAgent} --model ${wModel} "<brief>"\`, one for each brief below, without waiting for them. Their results come back to you on their own. Then reply with only the word started.\n\n${briefs.map((x, j) => `${j + 1}. ${x}`).join('\n')}`)
+      if (n >= Math.max(1, Math.min(17, FILES - Math.ceil(WORKERS / 5) + 1))) await give()
       if (!checked && drv.ran() && backend !== 'fake') { checked = true; const want = CONT_MODELS[backend].split('/').at(-1); if (!drv.ran().includes(want)) throw new Error(`runs ${drv.ran()}, not ${CONT_MODELS[backend]}`) }
       const pre = [typeof p === 'string' ? p : null, corrections[n]].filter(Boolean).join(' ')
       const r = await drv.send(`${pre ? pre + '\n\n' : ''}Now read ${file} in full with your file-reading tool, or cat it if you have none, and count by reading it: no grep, rg or script. Reply with only the number of lines that contain the word omega.`)
@@ -3459,6 +3468,7 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
       log({ turn: n, right: work.at(-1).right, seams: work.at(-1).seams, ...u })
       stopped = drv.limited ? `limit: ${drv.limited}` : (u.tokens ?? 0) > limit.tokens ? 'tokens' : now() - t0 > limit.ms ? 'deadline' : null
     }
+    while (given < WORKERS && !stopped) await give()
     // One turn that keeps growing past the ceiling: its CLI's own compaction catches it, the turn goes on [D31].
     let grow = null
     if (+process.env.GROW && !stopped) {
