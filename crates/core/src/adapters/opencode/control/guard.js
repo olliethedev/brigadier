@@ -11,7 +11,9 @@ const SKILL =
 const BRIGADIER = __BRIGADIER__
 const refused = (command) => {
   const r = spawnSync(BRIGADIER, ["hook", "drive"], { input: JSON.stringify({ tool_input: { command } }) })
-  return r.status === 2 ? String(r.stderr).trim() : null
+  if (r.status === 0) return null
+  // Not checked (Brigadier missing or killed) is refused too, so the guard never silently lapses.
+  return r.status === 2 ? String(r.stderr).trim() : `Refused: Brigadier's guard couldn't check this command (${r.error ?? `exit ${r.status ?? r.signal}`}).`
 }
 
 const drives = (command) =>

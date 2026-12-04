@@ -53,7 +53,8 @@ const BEFORE: [(&str, &[&str]); 19] = [
 /// redirections and wrappers (`command` too, but not its `-v` look-up); `sh -c`'s, `env -S`'s and
 /// `eval`'s script too, and a heredoc a shell reads; a comment, or a heredoc another program reads, isn't.
 // shortcut: a program an interpreter starts (python's subprocess, node's spawn) isn't read, nor a `$(…)` in an
-// unquoted heredoc's body, nor a heredoc piped into a shell; a PATH shim would catch them.
+// unquoted heredoc's body, nor a heredoc piped into a shell; a PATH shim would catch them. A `case`
+// pattern (`claude|codex)`) reads as a command and is refused; upgrade if a real script hits it.
 pub fn starts_agent(command: &str) -> Option<String> {
     let names: Vec<String> = (super::all().into_iter())
         .filter(|a| a.name() != "fake")
@@ -76,10 +77,8 @@ fn started(command: &str, names: &[String], depth: u8) -> Option<String> {
     parts(command).into_iter().find_map(|words| {
         let (mut words, mut takes): (_, &[&str]) = (words.into_iter(), &[]);
         while let Some(word) = words.next() {
-            // A redirection, its target with it or next.
-            let op = word.trim_start_matches(|c: char| c.is_ascii_digit());
-            if op.starts_with(['<', '>']) {
-                if op.chars().all(|c| "<>&|".contains(c)) {
+            if let Some(apart) = redirection(&word) {
+                if apart {
                     words.next();
                 }
                 continue;
@@ -119,9 +118,9 @@ fn started(command: &str, names: &[String], depth: u8) -> Option<String> {
                         // Past its options, and the values `-o pipefail`'s kind take.
                         let mut script = None;
                         while let Some(w) = words.next() {
-                            if SHELL_VALUES.contains(&w.as_str()) {
+                            if redirection(&w) == Some(true) || SHELL_VALUES.contains(&w.as_str()) {
                                 words.next();
-                            } else if !w.starts_with(['-', '+']) {
+                            } else if !w.starts_with(['-', '+']) && redirection(&w).is_none() {
                                 script = Some(w);
                                 break;
                             }
@@ -150,6 +149,13 @@ fn started(command: &str, names: &[String], depth: u8) -> Option<String> {
     })
 }
 
+/// A redirection word (`2>/dev/null`, `>`): whether its target is the next word.
+fn redirection(word: &str) -> Option<bool> {
+    let op = word.trim_start_matches(|c: char| c.is_ascii_digit());
+    op.starts_with(['<', '>'])
+        .then(|| op.chars().all(|c| "<>&|".contains(c)))
+}
+
 /// Its parts, each its words, read as the shell reads them: quotes and backslashes taken off, a
 /// separator inside quotes a word's, but a `$(…)` or backtick inside double quotes a part of its
 /// own, its outer words kept; comments dropped; a heredoc's body a last word of the part that opens
@@ -160,7 +166,7 @@ fn parts(command: &str) -> Vec<Vec<String>> {
     // Each substitution opened inside double quotes: the quote, closer, words and word to go back to.
     let mut inside: Vec<(Option<char>, char, Vec<String>, String)> = vec![];
     // Heredocs opened on this line, by their end words and parts: their bodies start on the next.
-    let mut ends: Vec<(String, usize)> = vec![];
+    let mut ends: Vec<(String, bool, usize)> = vec![];
     let cut = |words: &mut Vec<String>, word: &mut String, all: &mut Vec<Vec<String>>| {
         if !word.is_empty() {
             words.push(std::mem::take(word));
@@ -246,7 +252,8 @@ fn parts(command: &str) -> Vec<Vec<String>> {
                     continue;
                 }
                 i += 1;
-                i += usize::from(c.get(i) == Some(&'-'));
+                let tabs = c.get(i) == Some(&'-');
+                i += usize::from(tabs);
                 while c.get(i).is_some_and(|n| *n == ' ' || *n == '\t') {
                     i += 1;
                 }
@@ -261,11 +268,11 @@ fn parts(command: &str) -> Vec<Vec<String>> {
                     i += 1;
                 }
                 // The part that opens it is the next cut: its words so far, or a cut before it.
-                ends.extend((!end.is_empty()).then_some((end, all.len())));
+                ends.extend((!end.is_empty()).then_some((end, tabs, all.len())));
             }
             (None, '\n') if !ends.is_empty() => {
                 cut(&mut words, &mut word, &mut all);
-                for (end, at) in std::mem::take(&mut ends) {
+                for (end, tabs, at) in std::mem::take(&mut ends) {
                     let mut body = String::from(BODY);
                     while i < c.len() {
                         let from = i;
@@ -274,7 +281,13 @@ fn parts(command: &str) -> Vec<Vec<String>> {
                         }
                         let line: String = c[from..i].iter().collect();
                         i += 1;
-                        if line.trim() == end {
+                        // `<<-` takes off leading tabs only; `<<` ends at the word alone.
+                        if (if tabs {
+                            line.trim_start_matches('\t')
+                        } else {
+                            &line
+                        }) == end
+                        {
                             break;
                         }
                         body.extend([line.as_str(), "\n"]);
