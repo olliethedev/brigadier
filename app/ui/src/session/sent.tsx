@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 
 import { sends, sendState } from "../../../shared/session/sent";
 import { type Draft, plainText } from "../components/composer/draft";
+import { showToast } from "../components/toast";
 import { LiveLine, UserBubble, datedAfter } from "../components/thread/message";
 import { threadSource, useDaemon, useRowState, view } from "../daemon";
 import { liveLine } from "../../../shared/session/turn";
@@ -16,7 +17,7 @@ import { flagOf, forget, type Going, uncertain, useGoingOf } from "./uncertain";
 export { addArgs, chipArgs, draftArgs, sendOp } from "../../../shared/session/sent";
 
 /** This Mac's sends (app/shared/session/sent.ts), each on the connection it went on. */
-const sending = sendState(uncertain, drafts, { connection: () => view.daemon, sendFailed: (cid) => (sendFailed(cid), sendDropped(cid)) });
+const sending = sendState(uncertain, drafts, { connection: () => view.daemon, sendFailed: (cid) => (sendFailed(cid), sendDropped(cid)), told: (why) => showToast(why, { tone: "error" }) });
 export const { keep, go, answered, adopt, again, discard, sendMessage } = sending;
 
 /** Session `id`'s messages Rust may not hold, handed to it on each new connection (app/shared/session/sent.ts). */

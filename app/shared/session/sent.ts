@@ -32,9 +32,10 @@ export const sendOp = (id: string, text: string, cid: string, how: { parts?: str
 
 /**
  * One Mac's sends [D58]. `connection`: the connection now, the one a message goes on (only a later one hands it to Rust
- * again); `sendFailed`: a send refused, or queued by Rust, so the thread gives up the space it kept for it.
+ * again); `sendFailed`: a send refused, or queued by Rust, so the thread gives up the space it kept for it; `told`, where
+ * the app has toasts: another CLI's own command refused, said there, not under the field [D175, D388].
  */
-export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, sendFailed }: { connection: () => unknown; sendFailed: (cid: string) => void }) {
+export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, sendFailed, told }: { connection: () => unknown; sendFailed: (cid: string) => void; told?: (why: string) => void }) {
   const { forget, keepGoing, keptOf, markGoing, tellDrops, keptChipsBack } = uncertain;
   const { resyncDraft, takeBack } = drafts;
   // The connection each message went on, or was last handed over on: only a later one hands it to Rust again.
@@ -66,7 +67,9 @@ export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, se
       forget(id, entry.cid);
       // Given back before (`again`), it's in the draft already, or comes with a save now.
       if (reply.again) return resyncDraft(run, id);
-      return takeBack(run, id, { cid: entry.cid, parts: reply.parts, attachmentIds: reply.attachmentIds, chips: reply.chips?.length ? reply.chips : entry.chips, error: failure(reply) });
+      const toast = reply.error === "elsewhere" && told !== undefined;
+      if (toast) told(failure(reply));
+      return takeBack(run, id, { cid: entry.cid, parts: reply.parts, attachmentIds: reply.attachmentIds, chips: reply.chips?.length ? reply.chips : entry.chips, error: toast ? undefined : failure(reply) });
     }
     // Logged: the thread shows the turn and how it ended; a queue add that went is Rust's queue's row.
     const went = reply.ok || reply.logged === true || reply.result === "logged";
