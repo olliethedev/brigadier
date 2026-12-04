@@ -323,6 +323,8 @@ pub(in crate::workers) fn write_as(
         }
         commits += made;
     }
+    // All of them, as its branch above counts all its commits since it began.
+    text += &crate::workers::review::elsewhere(data, wid, &f);
     let ran = &l.ran;
     let ran: Vec<&str> = [&ran["agent"], &ran["model"], &ran["effort"]]
         .iter()

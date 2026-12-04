@@ -20,7 +20,7 @@ mod line;
 mod plan;
 mod task;
 pub(crate) use plan::{plan_gone, plan_held};
-pub(crate) use task::{at, plan};
+pub(crate) use task::{at, elsewhere, plan};
 
 use super::{Link, git, link, records, refuse, result, write_json};
 use crate::{owner, routing};
@@ -151,14 +151,14 @@ pub(super) fn holds(
                 "since": r["head"], "head": r["head"],
                 "asked": r["at"], "at": r["at"], "line": null});
             let _ = save(data, wid, l);
-            let spans = task::spans(data, wid, &l.review["since"]);
-            if spans.is_empty() {
+            let (spans, out) = task::new_work(data, wid, &l.review, f);
+            if spans.is_empty() && out.is_empty() {
                 // Nothing new of its own: as it was.
                 l.review = r;
                 let _ = save(data, wid, l);
                 return Some(how);
             }
-            match task::needs(data, wid, turn, &spans, f) {
+            match task::needs(data, wid, turn, &spans, f, &out) {
                 Need::Review(why) => l.review["why"] = why.into(),
                 Need::Skip(why) => {
                     skip(data, l, wid, turn, &why);

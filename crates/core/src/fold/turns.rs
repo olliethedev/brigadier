@@ -146,6 +146,9 @@ pub struct End {
     /// Who stopped it, for one that was stopped: "user", "pause", "stall", "overnight"…
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
+    /// The paths its edit steps confirm they changed, as the steps named them (`Runs::agent`'s share).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub edited: BTreeSet<String>,
 }
 
 /// The paths a FileChange list names.
@@ -397,6 +400,7 @@ impl Fold {
                 by: (outcome == "stopped")
                     .then(|| reason.as_str().map(String::from))
                     .flatten(),
+                edited: turn.edited.clone(),
             };
             let ends = self.ends.entry(turn.report().into()).or_default();
             ends.push(end);

@@ -27,6 +27,103 @@ fn trees(data: &Path, wid: &str) -> Vec<(String, std::path::PathBuf, String)> {
         .collect()
 }
 
+/// Code files its edit steps changed outside every folder it commits in, in a git repository: work
+/// none of its commits hold, as in a worktree it made itself (#923). Those of the turns that ended
+/// after `since` (ms; 0 for all), carried and fix turns too. Paths whole.
+pub(super) fn outside(data: &Path, wid: &str, f: &Fold, since: u64) -> Vec<String> {
+    // Its real place, `..` and links resolved, so a path can't pass for one inside by its words.
+    let real = |p: &Path| {
+        let file = p.file_name().map(|n| n.to_owned());
+        let parent = p.parent().and_then(|d| std::fs::canonicalize(d).ok());
+        let path = std::fs::canonicalize(p)
+            .ok()
+            .or_else(|| parent.zip(file).map(|(d, n)| d.join(n)));
+        let s = path.map_or(String::new(), |p| p.display().to_string());
+        match cfg!(windows) {
+            true => s.replace('\\', "/").to_lowercase(),
+            false => s,
+        }
+    };
+    // Its recorded worktrees and its own folder (a no-project worker's scratch), not all of its
+    // session's: a second worktree it adds there is still outside.
+    let cwd = core::load(data, wid).map_or(String::new(), |s| s.cwd);
+    let mine: Vec<String> = (trees(data, wid).into_iter().map(|(_, _, at)| at))
+        .chain([cwd.clone()])
+        .filter(|m| !m.is_empty())
+        .map(|m| real(Path::new(&m)))
+        .filter(|m| !m.is_empty())
+        .map(|m| m.trim_end_matches('/').to_string() + "/")
+        .collect();
+    let edited: std::collections::BTreeSet<&String> = (f.ends.values().flatten())
+        .filter(|e| e.at > since)
+        .flat_map(|e| &e.edited)
+        .collect();
+    let mut tops = std::collections::HashMap::<std::path::PathBuf, Option<String>>::new();
+    (edited.into_iter())
+        .filter_map(|p| {
+            // A relative one as its CLI named it, from where it works.
+            let path = Path::new(&cwd).join(p);
+            let at = real(&path);
+            if !path.is_absolute() || at.is_empty() || mine.iter().any(|m| at.starts_with(m)) {
+                return None;
+            }
+            let dir = path.parent()?.to_path_buf();
+            let top = (tops.entry(dir.clone()))
+                .or_insert_with(|| {
+                    git(
+                        &dir.display().to_string(),
+                        &["rev-parse", "--show-toplevel"],
+                    )
+                })
+                .clone()?;
+            // Its kind by its place in its repository, not by the folders above that.
+            let rel = at
+                .strip_prefix(&(real(Path::new(&top)) + "/"))
+                .unwrap_or(&at);
+            // Where it is, not as named: its reviewer works from another folder.
+            core::git::needs::counts(&top, rel).then(|| path.display().to_string())
+        })
+        .collect()
+}
+
+/// The card's line for all its `outside` edits, or "".
+pub(crate) fn elsewhere(data: &Path, wid: &str, f: &Fold) -> String {
+    let out = outside(data, wid, f, 0);
+    let n = match out.len() {
+        0 => return String::new(),
+        1 => "1 file".into(),
+        n => format!("{n} files"),
+    };
+    format!(
+        "It also edited {n} outside its folder, which this card doesn't count: {}.\n",
+        few(&out)
+    )
+}
+
+/// "`a.rs`, `b.rs` and 3 more": the first few of `paths`.
+pub(crate) fn few(paths: &[String]) -> String {
+    let shown: Vec<String> = paths.iter().take(3).map(|p| format!("`{p}`")).collect();
+    match paths.len().saturating_sub(3) {
+        0 => shown.join(", "),
+        n => format!("{} and {n} more", shown.join(", ")),
+    }
+}
+
+/// What a review starting as `review` is of: its commits since, and its edits outside its folder
+/// since its last review (its first: all of them).
+pub(super) fn new_work(
+    data: &Path,
+    wid: &str,
+    review: &Value,
+    f: &Fold,
+) -> (Vec<Span>, Vec<String>) {
+    let since = review["asked"].as_u64().unwrap_or(0);
+    (
+        spans(data, wid, &review["since"]),
+        outside(data, wid, f, since),
+    )
+}
+
 /// Its commits past where `since` left each worktree (`heads`), or where it began.
 pub(super) fn spans(data: &Path, wid: &str, since: &Value) -> Vec<Span> {
     (trees(data, wid).into_iter())
@@ -48,13 +145,29 @@ pub(super) fn spans(data: &Path, wid: &str, since: &Value) -> Vec<Span> {
 
 /// Whether the switch reviews `spans` of `wid`'s `turn`, by rule A from the commits
 /// [beat-competitors D35, D46, D56]; commits git can't read are reviewed.
-pub(super) fn needs(data: &Path, wid: &str, turn: &str, spans: &[Span], f: &Fold) -> Need {
+pub(super) fn needs(
+    data: &Path,
+    wid: &str,
+    turn: &str,
+    spans: &[Span],
+    f: &Fold,
+    out: &[String],
+) -> Need {
     let read: Option<Vec<_>> = spans.iter().map(|s| read(data, wid, s)).collect();
     let Some(read) = read else {
         return Need::Review("its commits couldn't be read".into());
     };
     let said = last_of_turn(data, wid, turn);
-    core::git::needs::needs(&read, f.runs.last.as_ref(), said.as_deref())
+    let need = core::git::needs::needs(&read, f.runs.last.as_ref(), said.as_deref());
+    // What it changed elsewhere isn't in its commits: never a skip or a quick look of those alone.
+    match out {
+        [] => need,
+        _ if matches!(need, Need::Review(_)) => need,
+        out => Need::Review(format!(
+            "it edited code outside its own branch: {}",
+            few(out)
+        )),
+    }
 }
 
 /// One span's commits as rule A and the quick look read them; None where git can't. A mockup's
@@ -222,7 +335,11 @@ pub(crate) fn plan(
         true => spans(data, of, &l.review["since"]),
         false => spans(data, of, &Value::Null),
     };
-    if spans.is_empty() {
+    let fold = core::fold(&core::session_dir(data, of), true).map(|f| f.fold);
+    // As its commits: what came since its last review for the switch's, all for the agent's.
+    let since = (l.review["asked"].as_u64()).filter(|_| switch);
+    let out = fold.map_or(vec![], |f| outside(data, of, &f, since.unwrap_or(0)));
+    if spans.is_empty() && out.is_empty() {
         return Err(refuse(&format!("Nothing to review: {of} made no commits.")));
     }
     let mut work = String::new();
@@ -239,6 +356,15 @@ pub(crate) fn plan(
                 )
             }
         };
+    }
+    if !out.is_empty() {
+        work += &format!(
+            "\nIt also edited these files outside its folder, which no commit above holds; review them where they are: {}.",
+            out.iter()
+                .map(|p| format!("`{p}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
     }
     // After an earlier review or skip: what came since is what this one is of.
     let later = switch && l.review["asked"].is_u64();
@@ -266,7 +392,9 @@ pub(crate) fn plan(
         brief,
         title,
         // Its own worktree's head; a folder chat's reviewer takes each repository itself.
-        base: (spans[0].repo.is_empty()).then(|| spans[0].head.clone()),
+        base: (spans.first())
+            .filter(|s| s.repo.is_empty())
+            .map(|s| s.head.clone()),
         authors,
         mark,
     })

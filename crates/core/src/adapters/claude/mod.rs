@@ -15,8 +15,8 @@ pub mod veto;
 
 use super::setup::{first_field, newest};
 use super::{
-    Accounts, Adapter, Can, Check, Cut, Delivery, Done, Event, Failed, Fork, Launch, ModelInfo,
-    Retune, Rewound, Seed, Timing, Who, probe_as, s, version,
+    Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Fork, Launch, ModelInfo, Retune,
+    Rewound, Seed, Timing, Who, probe_as, s, version,
 };
 use crate::Spec;
 use serde_json::Value;
@@ -351,20 +351,9 @@ impl Adapter for Claude {
                 s(&v, &["task_id"]).into(),
                 s(&v, &["description"]).into(),
             )],
-            // A subagent's end, also one that ran in the background past its call's result [D78].
+            // A subagent's or a background command's end, also past its call's result [D78].
             ("system", "task_notification") if !s(&v, &["tool_use_id"]).is_empty() => {
-                // Its report, where it handed one back; a stopped one's summary is only its title.
-                let report = match s(&v, &["handback_report", "text"]) {
-                    "" if v["status"] == "completed" => s(&v, &["summary"]),
-                    report => report,
-                };
-                vec![Event::ToolEnd(Done {
-                    id: s(&v, &["tool_use_id"]).into(),
-                    output: report.into(),
-                    ok: s(&v, &["status"]) == "completed",
-                    child: v["task_id"].as_str().map(String::from),
-                    ..Default::default()
-                })]
+                vec![Event::ToolEnd(tools::notified(&v))]
             }
             // Its own retries, its reroute past a refusal, a reply withheld, an action its rule turned
             // down: as its SDK types them [D487].

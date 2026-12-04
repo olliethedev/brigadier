@@ -110,6 +110,31 @@ pub fn tool_start(b: &Value, parent: Option<String>) -> Vec<Event> {
     })]
 }
 
+/// A subagent's or a background command's `task_notification` as its call's end [D78].
+pub(super) fn notified(v: &Value) -> Done {
+    // Its report, where it handed one back; a stopped one's summary is only its title.
+    let report = match s(v, &["handback_report", "text"]) {
+        "" if v["status"] == "completed" => s(v, &["summary"]),
+        report => report,
+    };
+    // A background command's code, only in its words: "… failed with exit code 3" [#923].
+    let exit = (s(v, &["summary"]).strip_prefix("Background command "))
+        .and_then(|w| w.rsplit_once("exit code "))
+        .and_then(|(_, n)| {
+            n.trim_end_matches(|c: char| !c.is_ascii_digit())
+                .parse()
+                .ok()
+        });
+    Done {
+        id: s(v, &["tool_use_id"]).into(),
+        output: report.into(),
+        ok: s(v, &["status"]) == "completed",
+        exit,
+        child: v["task_id"].as_str().map(String::from),
+        ..Default::default()
+    }
+}
+
 /// A `tool_result` block, with the structured result the CLI puts beside it.
 pub fn tool_end(b: &Value, result: &Value, parent: Option<String>) -> Vec<Event> {
     let id = s(b, &["tool_use_id"]);

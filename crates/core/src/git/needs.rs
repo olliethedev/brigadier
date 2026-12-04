@@ -171,6 +171,20 @@ fn excluded(f: &Value) -> bool {
     LOCKS.contains(&name) || f["generated"] == true || (doc && !built)
 }
 
+/// Whether a file of the repository at `top`, by its `path` there, counts: not a lockfile,
+/// generated file or doc.
+pub fn counts(top: &str, path: &str) -> bool {
+    let line = [path.as_bytes(), b"\0"].concat();
+    let attr = git(
+        top,
+        &["check-attr", "-z", "linguist-generated", "--stdin"],
+        line,
+    );
+    let attr = String::from_utf8_lossy(&attr.unwrap_or_default()).into_owned();
+    let generated = matches!(attr.split('\0').nth(2), Some("set" | "true"));
+    !excluded(&serde_json::json!({"path": path, "generated": generated}))
+}
+
 /// A test by its path alone, whatever its counts.
 fn test(path: &str) -> bool {
     let lower = path.to_lowercase();
