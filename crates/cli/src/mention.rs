@@ -165,8 +165,9 @@ pub fn paths(data: &Path, req: &Value) -> Value {
 }
 
 /// `paths` over `listed`, the checkout's listing (none: a plain folder's). A phone's (`phone`) says
-/// too whether `review-file` reads that same file (`opens`); `only` answers from `listed` alone,
-/// reading no path of ours (no caller asks it since every phone has `paths`, D55) [D81, D115].
+/// too whether `review-file` reads that same file, or for an image the reply's viewer (`opens`);
+/// `only` answers from `listed` alone, reading no path of ours (no caller asks it since every phone
+/// has `paths`, D55) [D81, D115].
 pub fn paths_in(
     data: &Path,
     req: &Value,
@@ -270,7 +271,8 @@ pub fn paths_in(
             let image = !folder && shown(Path::new(&path));
             let mut hit = json!({"path": path, "at": at, "folder": folder, "image": image});
             if phone {
-                hit["opens"] = opens.into();
+                // An image opens in the reply's viewer, `attach … view`, which reads the folder this lookup did [D140].
+                hit["opens"] = (opens || image).into();
             } else if checkout.is_some_and(|c| git::inside(c, &path).is_err()) {
                 // A tracked link that leads out of the checkout: no tab reads it, so it shows in Finder.
                 hit["outside"] = true.into();

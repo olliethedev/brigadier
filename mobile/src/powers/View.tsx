@@ -1,69 +1,81 @@
 // Images a reply names by their path on the Mac (`attach <id> view`, crates/daemon/src/remote/rows.rs): one in the session's
 // checkout comes as asked; any other only as its own resolved path, signed with no prompt (power `paths`, D57). The
-// Mac's copy then comes through `attachment`, drawn under the reply. What each tap came to is kept apart from the reply,
+// Mac's copy then comes through `attachment`: a reply's own image (`![…](path)`) drawn in place, as the desktop's
+// ReplyImage; a tapped path opened whole, as the desktop's viewer [D140]. What each came to is kept apart from the reply,
 // so a reply folded away or scrolled off mid-signature loses neither.
-import { type ReactNode, useState, useSyncExternalStore } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useSyncExternalStore } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { signed } from "../act/act";
 import { forMac } from "../compose/state";
 import { macNow } from "../link";
 import { thread } from "../mac/mac";
-import { forgetImage, type Picture, ThreadImage, Viewer } from "../thread/Image";
+import { forgetImage, ThreadImage, Viewer } from "../thread/Image";
 import { ViewImage } from "../thread/view-image";
-import { color } from "../theme";
+import { color, radius } from "../theme";
 import { refusal } from "./powers";
 import { absolute } from "../../../app/shared/files";
+import { pathOf } from "../../../app/shared/markdown";
 import { store } from "../../../app/shared/store";
 
 // Every ask's number, unique in the app.
 let asks = 0;
 
-/** A path asked (`n`, its newest ask): being read, to sign, shown (the Mac's copy's id), or refused in the Mac's words. */
-type Viewed = { path: string; n: number; sign?: string; id?: string; error?: string };
+/** A path asked (`n`, its ask): being read, to sign, shown (the Mac's copy's id), or refused in the Mac's words (at `failed`); `inline`, the reply's own image, asked while it was `early` (still written). */
+type Viewed = { path: string; n: number; sign?: string; id?: string; error?: string; failed?: number; inline?: boolean; early?: boolean };
+/** A reply's image that couldn't be read is read again once this old, when its row is drawn again, as the desktop's. */
+const AGAIN_MS = 10_000;
 const NONE: readonly Viewed[] = [];
 /** Each reply's taps, by Mac, session and reply. */
 const viewed = store<ReadonlyMap<string, readonly Viewed[]>>(new Map());
 
-/** The reply's text with its images' paths to tap, and each one tapped under it; `keep`, the reply's id. */
-export function ReplyImages({ keep, children }: { keep: string; children: ReactNode }) {
+/** The reply's own images: where its Markdown draws them, and whether it is still being written. */
+const Inline = createContext<{ at: string; streaming: boolean; show: (path: string) => void } | null>(null);
+
+/** The reply's text with its images drawn and paths to tap, a tap's wait or refusal under it; `keep`, the reply's id. */
+export function ReplyImages({ keep, streaming = false, children }: { keep: string; streaming?: boolean; children: ReactNode }) {
   const { run } = forMac();
   const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
   const at = `${macNow()}\n${owner}\n${keep}`;
   const shown = useSyncExternalStore(viewed.subscribe, () => viewed.get().get(at) ?? NONE);
-  const [whole, setWhole] = useState<Picture | null>(null);
   const setShown = (change: (now: readonly Viewed[]) => readonly Viewed[]) => viewed.set(new Map(viewed.get()).set(at, change(viewed.get().get(at) ?? NONE)));
   // An older ask's answer is dropped: only a path's newest counts.
-  const set = (path: string, n: number, next: Omit<Viewed, "path" | "n">) => setShown((now) => now.map((each) => (each.path === path && each.n === n ? { path, n, ...next } : each)));
+  const set = (n: number, next: Omit<Viewed, "path" | "n">) => setShown((now) => now.map((each) => (each.n === n ? { ...each, ...next } : each)));
   /** The Mac's answer to `attach … view`: a path to sign comes back once; never one it turned down by its words. */
-  const answered = (path: string, n: number, sent: string, again: boolean) => (reply: Record<string, any>) => {
-    if (!(viewed.get().get(at) ?? NONE).some((each) => each.path === path && each.n === n)) return;
+  const answered = (n: number, sent: string, again: boolean) => (reply: Record<string, any>) => {
+    const was = (viewed.get().get(at) ?? NONE).find((each) => each.n === n);
+    if (!was) return;
     if (reply.ok) {
       forgetImage(owner!, reply.id);
-      // Opened whole as it comes, as the desktop's viewer opens on the tap; it stays under the reply after.
-      setWhole({ attachment: reply.id, label: path });
-      return set(path, n, { id: reply.id });
+      // A tap's is kept until its viewer shows it, so a row scrolled off meanwhile still opens it when it's back.
+      return set(n, { id: reply.id });
     }
     // To sign: the path the Mac resolved it to, or an absolute path already in that form.
     const sign = reply.error === "not_canonical" && typeof reply.path === "string" ? reply.path : !again && reply.error === "Needs Face ID" && absolute(sent) ? sent : null;
-    if (sign === null) return set(path, n, { error: refusal(reply) });
-    set(path, n, { sign });
-    void signed(["attach", owner!, "view", sign]).then(answered(path, n, sign, true));
+    if (sign === null) return set(n, { error: refusal(reply), failed: Date.now() });
+    set(n, { sign });
+    void signed(["attach", owner!, "view", sign]).then(answered(n, sign, true));
   };
-  const view = (path: string) => {
-    if (!owner) return;
+  const ask = (path: string, inline: boolean) => {
     const n = ++asks;
-    setShown((now) => [...now.filter((each) => each.path !== path), { path, n }]);
-    void run(["attach", owner, "view", path]).then(answered(path, n, path, false));
+    setShown((now) => [...now.filter((each) => each.path !== path || each.inline !== inline), { path, n, inline, early: inline && streaming }]);
+    void run(["attach", owner!, "view", path]).then(answered(n, path, false));
   };
+  const view = (path: string) => owner && ask(path, false);
+  // Read once; one refused while its reply was still written is read again when it ends, and any refused one when drawn
+  // again a while later (the Mac may be back), as the desktop's.
+  const show = (path: string) => {
+    const had = (viewed.get().get(at) ?? NONE).find((each) => each.path === path && each.inline);
+    if (owner && (!had || (had.error && ((had.early && !streaming) || Date.now() - had.failed! > AGAIN_MS)))) ask(path, true);
+  };
+  // A tap opens it whole as it comes, as the desktop's viewer opens on the click; nothing stays under the reply.
+  const whole = shown.find((each) => !each.inline && each.id);
   return (
     <ViewImage.Provider value={owner ? view : null}>
-      {children}
-      {whole ? <Viewer images={[{ ...whole, owner }]} index={0} onClose={() => setWhole(null)} /> : null}
-      {shown.map((each) => (
+      <Inline.Provider value={owner ? { at, streaming, show } : null}>{children}</Inline.Provider>
+      {whole ? <Viewer images={[{ attachment: whole.id!, label: whole.path, owner }]} index={0} onClose={() => setShown((now) => now.filter((each) => each.n !== whole.n))} /> : null}
+      {shown.filter((each) => !each.inline && !each.id).map((each) => (
         <View key={each.path} style={st.viewed}>
-          {each.id ? (
-            <ThreadImage owner={owner} attachment={each.id} label={each.path} style={st.image} whole />
-          ) : each.error ? (
+          {each.error ? (
             <Text style={st.error}>{each.error}</Text>
           ) : (
             <ActivityIndicator color={color.mutedForeground} style={{ alignSelf: "flex-start" }} />
@@ -75,9 +87,27 @@ export function ReplyImages({ keep, children }: { keep: string; children: ReactN
   );
 }
 
+/** A reply's own image (`![alt](path)`, its paragraph's only part), in place as the desktop's ReplyImage: at its own shape once read, its name and the Mac's words if it can't be. */
+export function InlineImage({ src, alt, fallback }: { src: string; alt: string; /** Outside a reply (a bubble, a PR's text): as it was. */ fallback: ReactNode }) {
+  const inline = useContext(Inline);
+  const path = pathOf(src);
+  const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
+  const each = useSyncExternalStore(viewed.subscribe, () => (inline ? viewed.get().get(inline.at)?.find((one) => one.path === path && one.inline) : undefined));
+  // Again when its read fails, so one that ended while it was read still gets its one more read.
+  useEffect(() => inline?.show(path), [inline?.at, inline?.streaming, path, each?.failed]);
+  if (!inline) return fallback;
+  if (each?.id) return <ThreadImage owner={owner} attachment={each.id} label={alt || path} style={st.image} whole fit />;
+  return (
+    <View style={st.viewed}>
+      {each?.error ? <Text style={st.error}>{each.error}</Text> : <ActivityIndicator color={color.mutedForeground} style={{ alignSelf: "flex-start" }} />}
+      <Text style={st.name} numberOfLines={1}>{alt || path.split("/").pop()}</Text>
+    </View>
+  );
+}
+
 const st = StyleSheet.create({
   viewed: { gap: 4 },
-  image: { width: "100%", aspectRatio: 4 / 3, borderRadius: 10 },
+  image: { width: "100%", aspectRatio: 4 / 3, borderRadius: radius.image },
   name: { fontSize: 13, color: color.mutedForeground },
   error: { fontSize: 15, color: color.destructive },
 });

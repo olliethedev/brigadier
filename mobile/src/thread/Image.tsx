@@ -117,16 +117,18 @@ function usePicture({ owner, attachment, mime, rev = "" }: Picture) {
  * An image of the open thread's session (or `owner`'s), drawn once its bytes are in. A tap opens it whole in the viewer,
  * among `set` (its message's images) when it is one of several; held, Copy, Save to Photos and Share.
  */
-export function ThreadImage({ set, style, whole, ...picture }: Picture & { style: StyleProp<ImageStyle>; /** Fitted whole in its box, not cropped to fill it. */ whole?: boolean; set?: readonly Picture[] }) {
+export function ThreadImage({ set, style, whole, fit, ...picture }: Picture & { style: StyleProp<ImageStyle>; /** Fitted whole in its box, not cropped to fill it. */ whole?: boolean; /** Its box takes the image's own shape once read, at most as wide as the desktop's ReplyImage (widthOf, D289). */ fit?: boolean; set?: readonly Picture[] }) {
   const { uri, from } = usePicture(picture);
   const [open, setOpen] = useState(false);
+  const [shape, setShape] = useState<number | null>(null);
+  const sized = fit && shape ? [style as object, { aspectRatio: shape, maxWidth: shape >= 2 ? "100%" : shape > 1.01 ? space(120) : space(100) }] : style;
   if (!uri) return <View accessibilityRole="image" accessibilityLabel={picture.label} style={[style as object, { backgroundColor: color.fill }]} />;
   const images = set && set.length > 1 ? set.map((each) => ({ ...each, owner: each.owner ?? from })) : [{ ...picture, owner: from }];
   return (
     <>
       {/* The box is the Pressable's, so a width in percent still has its parent's to go by. */}
-      <Pressable accessibilityRole="imagebutton" accessibilityLabel={picture.label} accessibilityHint="Opens it whole; hold for Copy, Save and Share" onPress={() => setOpen(true)} onLongPress={() => offer(uri)} style={[style as object, { overflow: "hidden" }]}>
-        <Native source={{ uri }} style={{ width: "100%", height: "100%" }} resizeMode={whole ? "contain" : "cover"} />
+      <Pressable accessibilityRole="imagebutton" accessibilityLabel={picture.label} accessibilityHint="Opens it whole; hold for Copy, Save and Share" onPress={() => setOpen(true)} onLongPress={() => offer(uri)} style={[sized as object, { overflow: "hidden" }]}>
+        <Native source={{ uri }} style={{ width: "100%", height: "100%" }} resizeMode={whole ? "contain" : "cover"} onLoad={fit ? (e) => setShape(e.nativeEvent.source.width / e.nativeEvent.source.height || null) : undefined} />
       </Pressable>
       {/* Beside the thumbnail, not in it, so no touch in the viewer reaches the thumbnail's own. */}
       {open ? <Viewer images={images} index={Math.max(0, images.findIndex((each) => each.attachment === picture.attachment))} onClose={() => setOpen(false)} /> : null}

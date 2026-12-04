@@ -41,6 +41,8 @@ export const dirName = (path: string) => path.slice(0, Math.max(0, cut(path)));
 
 /** A file the image viewer shows rather than the code view, by its name, as Rust's own `is_image`. */
 export const IMAGE_FILE = /\.(png|jpe?g|gif|webp)$/i;
+/** The image a step read (Claude's Read, Codex's image_view): its path, drawn in its row, as its CLI gives the model only the picture [D140]. */
+export const readImage = (kind: string | undefined, input: string) => (kind === "read" && IMAGE_FILE.test(input.trim()) ? input.trim() : undefined);
 
 export type Folder = { folders: Map<string, Folder>; files: string[]; ignored: boolean };
 export type Tree = { root: Folder; ignoredFiles: ReadonlySet<string>; /** A folder chat's: its repos top, in Rust's order. */ repos: boolean };

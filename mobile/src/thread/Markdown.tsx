@@ -7,37 +7,54 @@ import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { calloutLabel, callouts, calloutWarns, codeWord, fenceOf, fenceWalk, linkPath, nestUnderItems, type Node, pathOf, remarkRefs, textOf } from "../../../app/shared/markdown";
 import { holdLink, openLink } from "../browser/links";
-import { color, fontWeight, leading, mono, radius, space, text as type } from "../theme";
+import { color, fontWeight, leading, mono, radius, space, spacing, text as type } from "../theme";
 import { CodeBlock } from "./Code";
 import { Diagram } from "./Diagram";
 import { Check, Eye, Info, Warning } from "../../../app/ui/src/icons";
 import { RowIcon } from "./rows/parts";
+import { CommandIcon, MentionSymbol } from "../compose/KindIcons";
+import { chipTone, type Command } from "../compose/Menus";
+import type { Named } from "../compose/parts";
+import type { Mention } from "../../../app/shared/menus";
 import { RefWord } from "./Refs";
+import { InlineImage } from "../powers/View";
 import { Draft, MessageCard, MessageFrame, WritingCard } from "./ReplyCards";
 
 /** Shows an image a reply names by its path on the Mac; none where nothing can (the user's own bubble, a thought). */
 import { ViewImage } from "./view-image";
 const IMAGE = /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?|svg)$/i;
 /** The text a block's words take, whether they sit on the user's bubble, and where a fence still being written ends (-1: none). */
-const Look = createContext<{ base: TextStyle; bubble: boolean; openEnd: number; keep: string; onLink?: (url: string) => void }>({ base: {}, bubble: false, openEnd: -1, keep: "" });
+const Look = createContext<{ base: TextStyle; bubble: boolean; openEnd: number; keep: string; onLink?: (url: string) => void; chips?: readonly Named[] }>({ base: {}, bubble: false, openEnd: -1, keep: "" });
 /** How deep a list is (a child bullet list draws circles) and the marker of the item being drawn. */
 const Depth = createContext(0);
 const Marker = createContext("");
 
 /**
- * A code span, markdown.css's px-1.5 each side of it drawn as an unbreakable zero-width mark that wide, as a nested
- * text can't pad; one that is an image's path shows it. Phone-only: square corners, as iOS fills a run of text as a
- * plain box (a view inside the text could round it, but would keep a long path from wrapping with its sentence).
+ * A code span, markdown.css's rounded-sm box px-1.5 each side, as the desktop's [D140]. iOS fills a nested text's
+ * background only as a square box, so the box is views in the text, one for each piece the line may break after (a
+ * space, a `/`, or every 12 characters of an unbroken run, as markdown.css's wrap-break-word breaks one a line can't
+ * hold; a piece wider than its line would wrap inside its own box): the first rounded at its start, the last at its
+ * end, as a span the browser cuts over two lines. Not a tap of its own: as the desktop's, only a ref (RefWord) opens.
+ * Inline views drop from a text's long-press Copy.
  */
 function Code({ text }: { text: string }) {
-  const view = useContext(ViewImage);
-  const { bubble } = useContext(Look);
-  const style = [st.inlineCode, bubble && st.bubbleCode];
-  const pad = <Text style={st.codePad}>{"\u2060"}</Text>;
-  if (!view || !IMAGE.test(text) || /\s/.test(text.trim())) return <Text style={style}>{pad}{text}{pad}</Text>;
+  const { bubble, base } = useContext(Look);
+  const pieces = text.match(/[^\s/]{1,12}[\s/]*|[\s/]+/g) ?? [text];
+  return pieces.map((piece, at) => (
+    <View key={at} style={[st.codeBox, bubble && st.bubbleCode, at === 0 && st.codeStart, at === pieces.length - 1 && st.codeEnd]}>
+      <Text style={[st.inlineCode, { color: base.color }]}>{piece}</Text>
+    </View>
+  ));
+}
+
+/** A sent command or mention, in place as the desktop's ComposerChip: its kind's icon and its name, in its tone. */
+function ChipWord({ chip }: { chip: Named }) {
+  const command = chip.kind === "command";
+  const name = command || ["note", "chat", "tab", "plugin"].includes(chip.type) ? chip.label : chip.label.slice(chip.label.lastIndexOf("/") + 1);
   return (
-    <Text style={[style, st.link]} accessibilityRole="link" accessibilityHint="Shows the image" onPress={() => view(text.trim())}>
-      {pad}{text}{pad}
+    <Text style={{ color: chipTone(chip) }}>
+      {command ? <CommandIcon command={{ id: chip.id, kind: chip.type as Command["kind"], label: chip.label, instant: false }} sm /> : <MentionSymbol item={chip as Mention} size={spacing.iconSm} />}
+      {name}
     </Text>
   );
 }
@@ -45,7 +62,9 @@ function Code({ text }: { text: string }) {
 /** A link that opens in Brigadier's browser (src/browser/links.ts), mail in Mail; an image's path shows it; a `#section` or any other path can't open on the phone, so it reads as text. */
 function Link({ url, children }: { url: string; children: ReactNode }) {
   const view = useContext(ViewImage);
-  const { onLink } = useContext(Look);
+  const { onLink, chips } = useContext(Look);
+  const chip = url.startsWith("chip:") ? chips?.[Number(url.slice(5))] : undefined;
+  if (chip) return <ChipWord chip={chip} />;
   const web = /^(https?:|mailto:)/i.test(url);
   const path = web ? "" : pathOf(url);
   if (view && IMAGE.test(path)) {
@@ -56,7 +75,7 @@ function Link({ url, children }: { url: string; children: ReactNode }) {
     );
   }
   if (url.startsWith("#")) return <Text style={st.link}>{children}</Text>;
-  if (!web) return <Text style={st.inlineCode}>{children}</Text>;
+  if (!web) return <Text style={[st.inlineCode, st.codeBox]}>{children}</Text>;
   return (
     <Text style={st.link} accessibilityRole="link" accessibilityHint={url} onPress={() => (onLink ? onLink(url) : openLink(url))} onLongPress={() => holdLink(url)}>
       {children}
@@ -277,7 +296,15 @@ function Pre({ node }: { node?: Node }) {
 const components: Components = {
   div: ({ children }) => <Flow>{children}</Flow>,
   section: ({ children }) => <Flow>{children}</Flow>,
-  p: ({ children }) => <Words>{children}</Words>,
+  // A paragraph that is only an image draws it in place, as the desktop's ReplyImage [D140].
+  p: ({ node, children }) => {
+    const parts = ((node as Node | undefined)?.children ?? []).filter((each) => !(each.type === "text" && !each.value?.trim()));
+    const image = parts.length === 1 && parts[0]!.tagName === "img" ? (parts[0]!.properties as { src?: unknown; alt?: unknown }) : undefined;
+    // A web image stays a link to the browser: only a path is the Mac's to read.
+    const local = image && !/^([a-z][a-z0-9+.-]+:(?!\/\/\/)|\/\/)/i.test(String(image.src ?? ""));
+    const words = <Words>{children}</Words>;
+    return local ? <InlineImage src={String(image!.src ?? "")} alt={String(image!.alt ?? "")} fallback={words} /> : words;
+  },
   h1: ({ children }) => <Heading level={1}>{children}</Heading>,
   h2: ({ children }) => <Heading level={2}>{children}</Heading>,
   h3: ({ children }) => <Heading level={3}>{children}</Heading>,
@@ -303,7 +330,7 @@ const components: Components = {
   // A link to a session the Mac lists is its ref, as the desktop's; a web, mail or anchor link stays a link.
   a: ({ href, children }) => {
     const link = <Link url={href ?? ""}>{children}</Link>;
-    return !href || /^(https?:|mailto:|#)/i.test(href) ? link : <RefWord word={linkPath(href)} label={children} plain={link} />;
+    return !href || /^(https?:|mailto:|#|chip:)/i.test(href) ? link : <RefWord word={linkPath(href)} label={children} plain={link} />;
   },
   img: ({ src, alt }) => <Link url={String(src ?? "")}>{alt || String(src ?? "").split("/").pop()}</Link>,
   strong: ({ children }) => <Text style={st.strong}>{children}</Text>,
@@ -342,14 +369,14 @@ const keepUrl = (url: string) => url;
 
 /** Markdown drawn in `style`'s text: an answer's, or (with `bubble`) the user's bubble's; `keep` keys its cards' folds. */
 /** `onLink`: where a web link opens, outside a thread (a PR's description); else Brigadier's browser over the thread. */
-export const Markdown = memo(function Markdown({ text, keep, style, bubble = false, streaming = false, onLink }: { text: string; keep: string; style?: TextStyle; bubble?: boolean; streaming?: boolean; onLink?: (url: string) => void }) {
+export const Markdown = memo(function Markdown({ text, keep, style, bubble = false, streaming = false, onLink, chips }: { text: string; keep: string; style?: TextStyle; bubble?: boolean; streaming?: boolean; onLink?: (url: string) => void; /** The user's bubble's chips, its `chip:n` links. */ chips?: readonly Named[] }) {
   const base: TextStyle = StyleSheet.flatten([st.text, style]) ?? st.text;
   const source = nestUnderItems(text);
   // As the desktop's openFence, less a quote's next `>`: only a reply still streaming has a fence still open.
   const codeAt = fenceWalk();
   const openEnd = streaming && source.trimEnd().split("\n").map(codeAt).at(-1) !== null ? source.replace(/[\s>]+$/, "").length : -1;
   return (
-    <Look.Provider value={{ base, bubble, openEnd, keep, onLink }}>
+    <Look.Provider value={{ base, bubble, openEnd, keep, onLink, chips }}>
       <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks, remarkRefs]} rehypePlugins={[callouts, collapse, box]} components={components} allowedElements={allowed} unwrapDisallowed urlTransform={keepUrl}>
         {source}
       </ReactMarkdown>
@@ -365,9 +392,11 @@ const st = StyleSheet.create({
   del: { textDecorationLine: "line-through" },
   sup: { fontSize: type.xs.fontSize },
   link: { color: color.chatLink },
-  inlineCode: { fontFamily: mono, fontSize: 15, backgroundColor: color.codeCard },
+  inlineCode: { fontFamily: mono, fontSize: 15 },
+  codeBox: { backgroundColor: color.codeCard },
+  codeStart: { paddingStart: space(1.5), borderTopLeftRadius: radius.sm, borderBottomLeftRadius: radius.sm },
+  codeEnd: { paddingEnd: space(1.5), borderTopRightRadius: radius.sm, borderBottomRightRadius: radius.sm },
   bubbleCode: { backgroundColor: color.fillHover },
-  codePad: { letterSpacing: space(1.5) },
   list: { marginStart: space(6) },
   item: { paddingStart: space(1) },
   marker: { position: "absolute", right: "100%" },

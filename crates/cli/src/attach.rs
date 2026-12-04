@@ -330,7 +330,7 @@ fn named(data: &Path, owner: &str, asked: &str) -> Option<PathBuf> {
         return Some(std::env::home_dir()?.join(rest));
     }
     let asked = asked.trim_start_matches("./");
-    let checkout = git::checkout(data, &Target::Session(owner)).ok()?;
+    let checkout = git::files_of(data, &Target::Session(owner)).ok()?;
     if let Some(at) = git::inside(&checkout, asked).ok().filter(|at| at.is_file()) {
         return Some(at);
     }

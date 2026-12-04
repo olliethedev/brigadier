@@ -45,8 +45,8 @@ export function CommandSymbol({ command }: { command: Command }) {
 
 const MENTION_ICONS: Partial<Record<Mention["type"], typeof File>> = { chat: Chat, tab: Globe, plugin: Plugin, folder: Folder, note: StickyNote };
 /** A mention row's icon at iOS's size: a worker's own glyph, else its kind's (a chat, a tab, a note, a plugin, a folder or a file), a note's orange. */
-export function MentionSymbol({ item }: { item: Mention }) {
+export function MentionSymbol({ item, size = 20 }: { item: Mention; size?: number }) {
   if (item.type === "worker" || item.type === "direct") return <WorkerGlyph id={item.id} />;
   const Icon = MENTION_ICONS[item.type] ?? File;
-  return <Icon width={20} height={20} color={item.type === "note" ? color.warning : color.mutedForeground} />;
+  return <Icon width={size} height={size} color={item.type === "note" ? color.warning : color.mutedForeground} />;
 }

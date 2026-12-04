@@ -14,7 +14,7 @@ import { copiedReply, tidy } from "../../../../app/shared/markdown";
 import { NOTE_WORDS } from "../../../../app/shared/notes";
 import { failure } from "../../../../app/shared/session/run";
 import { CopyButton, ToggleIconButton } from "../../Button";
-import { Card, OnItsWay } from "../../compose/parts";
+import { Card, type Named, named, OnItsWay } from "../../compose/parts";
 import { forMac, newId } from "../../compose/state";
 import { lists, thread } from "../../mac/mac";
 import { ReplyImages } from "../../powers/View";
@@ -65,9 +65,16 @@ export function SentBubbles({ id, session, onSent }: { id: string; session: Sess
 
 /** The user's message: its files over it, and over those "PR fix" when it asks to repair a PR [D171, D2107]. */
 export function UserBubble({ item }: { item: Message }) {
-  const words = item.draft?.shell ? "```sh\n" + item.draft.shell + "\n```" : item.text;
+  // Its commands and mentions drawn in place as the desktop's UserBubble draws them [D2107, D140].
+  const chips = useMemo(() => {
+    const parts = item.draft?.parts;
+    if (!parts?.some(named)) return null;
+    const list: Named[] = [];
+    return { list, markdown: parts.map((part) => (typeof part === "string" ? part : named(part) ? `[@](chip:${list.push(part) - 1})` : "")).join("") };
+  }, [item.draft]);
+  const words = item.draft?.shell ? "```sh\n" + item.draft.shell + "\n```" : (chips?.markdown ?? item.text);
   const files = item.files ?? [];
-  // The desktop shows an image or paste chip in the text instead [D2107]; the phone draws no chips, so all go above.
+  // The desktop shows an image or paste chip in the text instead [D2107]; the phone draws those above.
   const fix = item.draft?.parts.some((part) => typeof part !== "string" && part.kind === "paste" && PR_FIX.test(part.preview ?? ""));
   const above = (files.length > 0 || fix) && (
     <>
@@ -75,7 +82,7 @@ export function UserBubble({ item }: { item: Message }) {
       {fix && <Text style={st.time}>PR fix</Text>}
     </>
   );
-  return <Bubble keep={item.id} text={words} time={item.sentAt} files={above || undefined} actions={<UserActions item={item} />} />;
+  return <Bubble keep={item.id} text={words} chips={chips?.list} time={item.sentAt} files={above || undefined} actions={<UserActions item={item} />} />;
 }
 
 /** Under the user's message, as the desktop's: Copy, and Edit, our rewind to it, where Rust says one can go back there [D86]. */
@@ -124,7 +131,7 @@ function Files({ files }: { files: readonly SentFile[] }) {
  * The user's bubble on the right, its Markdown with every line break kept [D85]: `files` over it, its time under it,
  * folding past 20 lines with Show more.
  */
-function Bubble({ keep, text: words, time, files, actions }: { keep: string; text: string; time?: number; files?: ReactNode; /** After its time: Copy, Edit. */ actions?: ReactNode }) {
+function Bubble({ keep, text: words, chips, time, files, actions }: { keep: string; text: string; /** What its `chip:n` links draw. */ chips?: readonly Named[]; time?: number; files?: ReactNode; /** After its time: Copy, Edit. */ actions?: ReactNode }) {
   const stacked = useSyncExternalStore(settings.subscribe, () => settings.get()?.message_layout === "stacked");
   const [more, setMore] = useKept(`${keep}:more`);
   const lines = words.split("\n");
@@ -137,7 +144,7 @@ function Bubble({ keep, text: words, time, files, actions }: { keep: string; tex
         {(words.trim() !== "" || !files) && (
           <View style={[st.bubble, stacked && { alignSelf: "stretch" }]}>
             {/* A fold cut through a fence leaves it open, so it offers no Copy of half its code (as a reply still streaming). */}
-            <Markdown bubble keep={keep} streaming={folds && !more} text={folds && !more ? lines.slice(0, FOLD_LINES).join("\n") : words} />
+            <Markdown bubble chips={chips} keep={keep} streaming={folds && !more} text={folds && !more ? lines.slice(0, FOLD_LINES).join("\n") : words} />
             {folds && (
               <Pressable accessibilityRole="button" accessibilityState={{ expanded: more }} onPress={() => setMore(!more)} hitSlop={6} style={st.more}>
                 <Text style={st.time}>{more ? "Show less" : "Show more"}</Text>
@@ -181,7 +188,7 @@ export function AssistantMessage({ item, final }: { item: Message; final: boolea
   const said = useMemo(() => tidy(item.text), [item.text]);
   return (
     <View style={{ gap: space(1.5) }}>
-      <ReplyImages keep={item.id}>
+      <ReplyImages keep={item.id} streaming={item.streaming}>
         <AnswerRefs text={said} done={!item.streaming}>
           <Markdown text={said} keep={item.id} streaming={item.streaming} />
         </AnswerRefs>

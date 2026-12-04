@@ -293,7 +293,7 @@ pub(super) fn row(
                 // (power (e), step 1), so the CLI's search by name never reaches past it.
                 ("view", 4) if !owner.starts_with('@') => {
                     let path = a(3)?;
-                    let checkout = git::checkout(cx.data, &Target::Session(owner)).ok();
+                    let checkout = git::files_of(cx.data, &Target::Session(owner)).ok();
                     let found = (checkout.as_ref())
                         .and_then(|c| git::inside(c, path.trim_start_matches("./")).ok());
                     // The CLI reads `~/…` as the home folder before the checkout (`attach::named`).

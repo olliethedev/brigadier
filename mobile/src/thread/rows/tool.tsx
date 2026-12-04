@@ -5,6 +5,8 @@ import type { PendingApproval } from "../../../../app/shared/cards";
 import type { Item, Progress, StepKind } from "../../../../app/shared/thread";
 import { actionWords, shellEnding, toolObject, type ToolFix, VERBS } from "../../../../app/shared/words";
 import { running } from "../../../../app/shared/lines";
+import { readImage } from "../../../../app/shared/files";
+import { InlineImage, ReplyImages } from "../../powers/View";
 import { DialogButton } from "../../Button";
 import { thread } from "../../mac/mac";
 import { forMac } from "../../compose/state";
@@ -106,7 +108,7 @@ export function ToolRow({
           ) : command ? (
             <ShellBox keep={keep} command={line || object} output={output} progress={progress} exitCode={exitCode} />
           ) : (
-            <ToolDetail keep={keep} name={server ? `${object}: ${actionWords(name)}` : name} what={server ? actionWords(name) : "Input"} input={input} output={output} failed={progress === "failed"} />
+            <ToolDetail keep={keep} image={readImage(kind, input)} name={server ? `${object}: ${actionWords(name)}` : name} what={server ? actionWords(name) : "Input"} input={input} output={output} failed={progress === "failed"} />
           )}
         </>
       }
@@ -143,7 +145,15 @@ export function ShellBox({ keep, command, output, progress, exitCode }: { keep: 
 }
 
 /** `what`: its input's title, an MCP tool's own words ("search jira issues"). */
-function ToolDetail({ keep, name, what, input, output, failed }: { keep: string; name: string; what: string; input: string; output: string; failed: boolean }) {
+function ToolDetail({ keep, image, name, what, input, output, failed }: { keep: string; /** The image it read, drawn as its output, as the desktop's. */ image?: string; name: string; what: string; input: string; output: string; failed: boolean }) {
+  if (image && !output && !failed) {
+    return (
+      <View style={st.toolDetail}>
+        <Box title={what}><Capped keep={`${keep}:in`} text={input} style={st.boxText} /></Box>
+        <ReplyImages keep={keep}><InlineImage src={image} alt="" fallback={null} /></ReplyImages>
+      </View>
+    );
+  }
   return (
     <View style={st.toolDetail}>
       {failed && <ErrorLine error={`${name} failed.`} />}

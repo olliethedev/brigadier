@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useContext, useMemo } from "react";
 
 import { Check, Mcp, Stop } from "../../icons";
 import type { Progress, StepKind } from "../../thread/item";
@@ -10,6 +10,9 @@ import { cx } from "../cx";
 import { ErrorLine } from "../error-line";
 import { DETAIL, OpeningRow, ROW, StepIcon, Words } from "./activity-row";
 import { actionWords, shellEnding, toolObject, VERBS } from "../../../../shared/words";
+import { readImage } from "../../../../shared/files";
+import { SessionOfThread } from "../../accounts/limit";
+import { ReplyImage } from "./image";
 export { toolObject, VERBS };
 
 
@@ -119,7 +122,7 @@ export function ToolRow({
           ) : command ? (
             <ShellBox keep={keep} command={line || object} output={output} progress={progress} exitCode={exitCode} />
           ) : (
-            <ToolDetail name={server ? `${object}: ${actionWords(name)}` : name} what={server ? actionWords(name) : "Input"} input={input} output={output} failed={progress === "failed"} />
+            <ToolDetail keep={keep} image={readImage(kind, input)} name={server ? `${object}: ${actionWords(name)}` : name} what={server ? actionWords(name) : "Input"} input={input} output={output} failed={progress === "failed"} />
           )}
         </>
       }
@@ -206,7 +209,16 @@ export function ToolBox({ title, children }: { title?: string; children: ReactNo
 }
 
 /** `what`: its input's title, an MCP tool's own words ("search jira issues") as the old app's. */
-function ToolDetail({ name, what, input, output, failed }: { name: string; what: string; input: string; output: string; failed: boolean }) {
+function ToolDetail({ keep, image, name, what, input, output, failed }: { keep: string; /** The image it read, drawn as its output. */ image?: string; name: string; what: string; input: string; output: string; failed: boolean }) {
+  const owner = useContext(SessionOfThread)?.id;
+  if (image && owner && !output && !failed) {
+    return (
+      <div className="flex min-w-0 flex-col gap-1 pt-1">
+        <ToolBox title={what}>{input}</ToolBox>
+        <ReplyImage src={image} owner={owner} keep={keep} />
+      </div>
+    );
+  }
   return (
     <div className="flex min-w-0 flex-col gap-1 pt-1">
       {failed && <ErrorLine size="sm" error={`${name} failed.`} />}
