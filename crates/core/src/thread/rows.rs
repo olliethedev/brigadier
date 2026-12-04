@@ -318,6 +318,8 @@ impl Thread {
             k @ ("sign_in" | "note") if k == "sign_in" || item["event"] == "sign_in" => {
                 self.kept_row(json!({"kind": "notice", "reason": "sign-in", "text": item["message"], "plugin": item["server"].as_str().map(crate::library::key)}));
             }
+            // Compacting inside a renewal (its summary turn): that divider is the seam [D112].
+            "compaction" if self.cutting.is_some() => {}
             "compaction" => {
                 self.break_group();
                 let progress = item["progress"].as_str().unwrap_or("done");
