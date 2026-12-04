@@ -92,7 +92,8 @@ export function RightPanelSlot({ owner }: { owner: string }) {
   useFilesAhead(owner, !has || open);
   const expanded = useDevicesExpanded(owner);
   const [resizing, setResizing] = useState(false);
-  // Its contents stay through the closing slide, then go, so a closed panel reads nothing.
+  // Its contents stay through the closing slide, then go, so a closed panel reads nothing. Devices stays, paused, so
+  // its tabs keep their titles and its views their last frame when it opens again (D97).
   const [shown, setShown] = useState(open);
   if (open && !shown) setShown(true);
   useEffect(() => {
@@ -128,7 +129,7 @@ export function RightPanelSlot({ owner }: { owner: string }) {
       >
         <div className={cx(expanded ? "w-full" : "right-panel-width", "flex h-full min-h-0 flex-col")}>
           <div id="right-panel-content" className="flex min-h-0 flex-1 flex-col">
-            {shown && (memory.view === "device" ? <DevicesPanel active={open} /> : <Files key={owner} owner={owner} />)}
+            {memory.view === "device" ? <DevicesPanel active={open} /> : shown && <Files key={owner} owner={owner} />}
           </div>
         </div>
       </div>
