@@ -43,7 +43,7 @@ export function SubagentRow({ items }: { items: readonly Agent[] }) {
   );
 }
 
-/** The card's Subagents section: a line each while a few work, else their glyphs with "N working · N done". */
+/** The card's Subagents section: a line each while a few work, else their glyphs with "N working · N finished". */
 export function SubagentsCard({ owner }: { owner: string }) {
   const agents = useAgents(owner);
   const workers = useMemo(() => agents.map(asSubagent), [agents]);

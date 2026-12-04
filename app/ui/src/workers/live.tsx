@@ -370,7 +370,7 @@ function WorkerView({ worker, owner, onBack }: { worker: Worker; owner: string; 
 
 /**
  * The card's one row for a session's workers or its CLI's own subagents [D142 D150]: up to 4 glyphs,
- * those at work first, and "2 working", with "1 done" at its end when some finished; else "2 done". It opens their
+ * those at work first, and "2 working", with "1 finished" at its end when some finished; else "2 finished" [D176]. It opens their
  * tab on the list; no controls here, they're in the composer strip and the thread.
  */
 export function TeamCard({ owner, title, workers, tab }: { owner: string; title: string; workers: readonly Worker[]; tab?: TeamKind }) {
@@ -394,10 +394,10 @@ function TeamLine({ workers, outline }: { workers: readonly Worker[]; outline: b
     <Line
       onClick={() => open(null)}
       icon={<span className="flex items-center gap-1">{glyphs.map((worker) => <WorkerGlyph key={worker.id} id={worker.id} outline={outline} className="size-4" />)}</span>}
-      end={active.length > 0 && done > 0 && `${done} done`}
+      end={active.length > 0 && done > 0 && `${done} finished`}
       className={active.length === 0 ? "text-muted-foreground" : undefined}
     >
-      {active.length > 0 ? `${active.length} working` : `${done} done`}
+      {active.length > 0 ? `${active.length} working` : `${done} finished`}
     </Line>
   );
 }
