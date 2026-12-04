@@ -1,0 +1,311 @@
+//! `brigadier skill run` [D47, D60]: a skill or command run on the agent that has it, as a worker of
+//! the caller's in the caller's own folder (no worktree, branch or merge line), its first message
+//! the command alone, on the adapter's own launch for the caller's account and level with
+//! Brigadier's guards [D28]. The caller waits as `brigadier wait` does: the child's prompts and
+//! questions come to it [D83], and its stop, or its shell gone, stops the child. A claude.ai
+//! connector's call (`mcp/connectors.rs`) is one of these on Claude's cheap model.
+
+use super::{Record, at_work, end, ended, link, record, records, refuse};
+use crate::relay::skills::{self, NEVER};
+use brigadier_core::adapters;
+use brigadier_frames::procs;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::sync::Mutex;
+
+/// A run's wait, and its longest: a review takes minutes.
+const WAIT: u64 = 600;
+
+/// The skill runs a caller's wait is on now: their results come to it, not into its turn.
+static WAITING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+type Rows<'a> = &'a dyn Fn() -> Vec<Value>;
+type Here<'a> = &'a dyn Fn() -> bool;
+
+/// `skill run <name> [--on A] [--timeout S] [<args>…]` for session `me`'s agent.
+pub fn run(data: &Path, me: &str, args: &[String], rows: Rows, here: Here) -> Value {
+    let mut words = args.iter().map(String::as_str);
+    let name = words
+        .next()
+        .unwrap_or("")
+        .trim_start_matches('/')
+        .to_string();
+    let (mut on, mut secs, mut given) = (None, WAIT, vec![]);
+    while let Some(w) = words.next() {
+        match w {
+            "--on" => on = words.next(),
+            "--timeout" => match words.next().and_then(|s| s.parse::<u64>().ok()) {
+                Some(s) if s > 0 => secs = s.min(WAIT),
+                _ => return refuse("--timeout takes a whole number of seconds, at most 600."),
+            },
+            "--json" => {}
+            w => given.push(w),
+        }
+    }
+    if name.is_empty() || name.starts_with('-') {
+        return refuse(
+            "`brigadier skill run <name> [--on <agent>] [<args>…]`; `brigadier skill` lists them.",
+        );
+    }
+    if NEVER.contains(&name.as_str()) {
+        return refuse(&format!("/{name} is the user's to run, never an agent's."));
+    }
+    let (all, hidden) = skills::all(data, me);
+    let found = all.iter().find(|k| k["name"] == name.as_str());
+    if let (None, Some(why)) = (found, hidden.why(&name)) {
+        return refuse(&format!(
+            "The skill {name:?} is {why} in Settings › Plugins."
+        ));
+    }
+    let Some(found) = found else {
+        return refuse(&format!(
+            "No skill or command {name:?}. `brigadier skill` lists them."
+        ));
+    };
+    // Where it runs: --on, else the caller's own agent where it has it, else the first that does.
+    let mine = brigadier_core::load(data, me).ok().and_then(|s| {
+        let f = brigadier_core::fold(&s.dir, true).ok()?.fold;
+        Some(crate::models::next_agent(&s, &f).to_string())
+    });
+    let on_it = |a: &str| found["by"][a].is_object();
+    let target = match on {
+        Some(a) => a.to_string(),
+        None if mine.as_deref().is_some_and(on_it) => mine.unwrap_or_default(),
+        None => (found["on"].as_array().into_iter().flatten())
+            .find_map(|a| a.as_str().map(String::from))
+            .unwrap_or_default(),
+    };
+    if !on_it(&target) {
+        return refuse(&format!(
+            "{target} doesn't list {name}. `brigadier skill` marks where each runs."
+        ));
+    }
+    let (kind, path) = (&found["by"][&target]["kind"], &found["by"][&target]["path"]);
+    let model = match ready(data, me, &target, &name) {
+        Ok(m) => m,
+        Err(e) => return e,
+    };
+    let args = given.join(" ");
+    let skill = json!({"name": name, "kind": kind, "path": path, "args": args});
+    let flags = [
+        ("--agent", target.clone()),
+        ("--model", model),
+        ("--title", format!("/{name}")),
+        ("--skill", skill.to_string()),
+        ("pinned", String::new()),
+    ];
+    let brief = format!("/{name} {args}").trim_end().to_string();
+    go(data, me, &flags, &brief, secs, rows, here).0
+}
+
+/// A connector's `tools` or `call`, asked of a Claude child on its cheap model with that connector
+/// alone: its answer, its last message.
+pub fn connector(data: &Path, me: &str, server: &str, ask: &str, rows: Rows, here: Here) -> Value {
+    use brigadier_core::adapters::claude::connector::{AGENT, MODEL};
+    if let Err(e) = ready(data, me, AGENT, server) {
+        return e;
+    }
+    let flags = [
+        ("--agent", AGENT.to_string()),
+        ("--model", MODEL.into()),
+        ("--title", server.into()),
+        ("--skill", json!({ "connector": server }).to_string()),
+        ("pinned", String::new()),
+    ];
+    let (reply, wid) = go(data, me, &flags, ask, WAIT, rows, here);
+    let answer =
+        (wid.filter(|_| reply["done"] == true && reply["state"] != "asking")).and_then(|w| {
+            crate::relay::archive(data, &w, false)
+                .into_iter()
+                .rev()
+                .find(|e| e.from == "agent")
+        });
+    match answer {
+        Some(e) => json!({"ok": true, "text": crate::agent::cap(&e.text)}),
+        None => reply,
+    }
+}
+
+/// Whether `agent` can run one now: installed, with a model the user lets work run on (else it
+/// isn't signed in); that model.
+fn ready(data: &Path, me: &str, agent: &str, what: &str) -> Result<String, Value> {
+    let Some(a) = adapters::get(agent) else {
+        return Err(refuse(&format!(
+            "{agent:?} isn't an agent. `brigadier models` lists them."
+        )));
+    };
+    if a.exe().is_none() {
+        return Err(fail(
+            &format!("{} isn't installed, so {what} can't run on it.", a.label()),
+            "Install",
+        ));
+    }
+    // An instance never checked has no models yet, as a start finds (`check_unchecked`).
+    let cwd = brigadier_core::load(data, me)
+        .map(|s| s.cwd)
+        .unwrap_or_default();
+    crate::routing::check_unchecked(data, &cwd);
+    crate::routing::default_model(data, me, agent).ok_or_else(|| {
+        let why = format!(
+            "{} has no model you can use: sign in to it in Brigadier.",
+            a.label()
+        );
+        fail(&why, "Accounts")
+    })
+}
+
+/// Starts the child and waits for it: its result, its ask, or still working; its id once started.
+fn go(
+    data: &Path,
+    me: &str,
+    flags: &[(&str, String)],
+    brief: &str,
+    secs: u64,
+    rows: Rows,
+    here: Here,
+) -> (Value, Option<String>) {
+    let flag = |k: &str| (flags.iter().find(|(f, _)| *f == k)).map(|(_, v)| v.clone());
+    let started = super::start(data, me, brief, &flag);
+    let Some(wid) = started["id"].as_str().map(String::from) else {
+        let e = started["error"].as_str().unwrap_or("It didn't start.");
+        let marked = if signs(e) {
+            fail(e, "Accounts")
+        } else {
+            started.clone()
+        };
+        return (marked, None);
+    };
+    // Held at a usage limit: the user decides on its card, and its result comes by itself.
+    if started["held"].is_string() {
+        return (json!({"ok": true, "text": started["text"]}), Some(wid));
+    }
+    let reply = crate::agent::wait::wait(data, me, std::slice::from_ref(&wid), secs, rows, here);
+    // A caller whose shell call ended (its timeout) gets the result later like any worker's; the
+    // user's Stop and the session's end still stop the run (`still`, the family delete).
+    let text = reply["text"].as_str().unwrap_or("").to_string();
+    let how = link(data, &wid).map(|l| l.last["how"].as_str().unwrap_or("").to_string());
+    let shown = match how.as_deref().unwrap_or("") {
+        "failed" | "refused" | "limit" if reply["state"] != "asking" => {
+            let what = flag("--title").unwrap_or_default();
+            let why = (text.lines())
+                .find_map(|l| l.strip_prefix("It didn't start: "))
+                .map_or_else(|| format!("`brigadier read {wid}` says why."), String::from);
+            let marker = if how.as_deref() == Some("limit") || signs(&text) {
+                "Accounts"
+            } else {
+                "Retry"
+            };
+            fail(&format!("{what} didn't finish: {why}"), marker)
+        }
+        _ if reply["state"] == "asking" => {
+            json!({"ok": true, "state": "asking", "text": crate::agent::cap(&format!(
+            "{text}\nThen `brigadier wait {wid}` for its result."))})
+        }
+        _ if reply["ok"] != true => reply.clone(),
+        _ => json!({"ok": true, "done": reply["done"], "text": crate::agent::cap(&text)}),
+    };
+    (shown, Some(wid))
+}
+
+/// One plain line, its fix's button last: ` [Accounts]`, ` [Install]` or ` [Retry]`; the thread's
+/// tool row draws it as that button (app/shared/words.ts `fixOf`).
+fn fail(line: &str, fix: &str) -> Value {
+    let line = line.lines().next().unwrap_or("").trim_end();
+    json!({"ok": false, "error": format!("{line} [{fix}]")})
+}
+
+/// Whether an error is about signing in.
+fn signs(e: &str) -> bool {
+    let e = e.to_lowercase();
+    [
+        "sign in",
+        "signed in",
+        "signed-in",
+        "log in",
+        "login",
+        "logged in",
+        "authenticat",
+        "api key",
+    ]
+    .iter()
+    .any(|w| e.contains(w))
+}
+
+/// A skill run's launch options: a connector call's connector, a skill's file (its adapter loads
+/// it where the child's own folders may not have it).
+pub(super) fn opts(r: &Record) -> Vec<(String, String)> {
+    let s = &r.asked["skill"];
+    let opt = |k: &str, v: &Value| v.as_str().map(|v| (k.to_string(), v.to_string()));
+    [opt("connector", &s["connector"]), opt("skill", &s["path"])]
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+/// A skill run's first message, as `send`'s args: the command alone, its chip naming its file
+/// (Claude's `/<name>`, Codex's skill item, OpenCode's command), or a connector's ask.
+pub(super) fn first(r: &Record) -> Option<Vec<String>> {
+    let s = r.asked["skill"].as_object()?;
+    let mut args: Vec<String> = ["send", &r.wid, &r.brief, "--cid", &r.cid]
+        .map(String::from)
+        .into();
+    if let Some(name) = s.get("name").and_then(Value::as_str) {
+        let kind = s.get("kind").and_then(Value::as_str).unwrap_or("command");
+        let rest = s.get("args").and_then(Value::as_str).unwrap_or("");
+        let chip = json!({"kind": "command", "type": kind, "id": format!("{kind}:{name}"),
+            "label": format!("/{name}"), "path": s.get("path")});
+        let rest = format!(" {rest}").trim_end().to_string();
+        args.extend([
+            "--parts".into(),
+            json!({ "parts": [chip, rest] }).to_string(),
+        ]);
+    }
+    Some(args)
+}
+
+/// After the user's Stop on a session: its turn alone ended, and its skill runs with it; the thread
+/// says which of its workers still run, one click from stopping too [D3009, D3011].
+pub fn still(data: &Path, id: &str) {
+    let all = procs::all();
+    let runs: Vec<String> = (records(data, id).into_iter())
+        .filter(|r| r.asked["skill"].is_object())
+        .filter(|r| r.state == "starting" || at_work(data, &r.wid, &all))
+        .map(|r| r.wid)
+        .collect();
+    for w in &runs {
+        let _ = end(data, id, w, "user");
+    }
+    if !runs.is_empty() {
+        ended(data, id, &runs, "user");
+    }
+    let ids = super::working(data, id);
+    if !ids.is_empty() {
+        let still = json!({"event": "worker", "phase": "still", "ids": ids});
+        super::note(data, id, still);
+    }
+}
+
+/// Held while a wait is on skill runs among `ids`.
+pub(crate) struct Waiting(Vec<String>);
+
+pub(crate) fn waiting(data: &Path, me: &str, ids: &[String]) -> Waiting {
+    let runs: Vec<String> = (ids.iter())
+        .filter(|w| record(data, me, w).is_some_and(|r| r.asked["skill"].is_object()))
+        .cloned()
+        .collect();
+    WAITING.lock().unwrap().extend(runs.iter().cloned());
+    Waiting(runs)
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        let mut waiting = WAITING.lock().unwrap();
+        self.0.iter().for_each(|w| _ = waiting.remove(w));
+    }
+}
+
+/// Whether worker `wid` is a skill run its caller waits on now.
+pub(crate) fn waited(wid: &str) -> bool {
+    WAITING.lock().unwrap().contains(wid)
+}

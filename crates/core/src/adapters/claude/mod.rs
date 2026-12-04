@@ -4,6 +4,7 @@
 
 mod cleanup;
 mod commands;
+pub mod connector;
 mod control;
 pub mod hooks;
 pub mod mcp;

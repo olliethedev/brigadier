@@ -262,6 +262,7 @@ fn skills_config(
 
 mod mcp;
 mod veto;
+pub(super) use mcp::skill_roots;
 
 /// Its servers in `spec`'s home and folder, including ones that run only inside Codex.
 pub fn servers(spec: &Spec) -> Vec<Value> {

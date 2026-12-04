@@ -3,10 +3,12 @@ import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { PendingApproval } from "../../../../app/shared/cards";
 import type { Item, Progress, StepKind } from "../../../../app/shared/thread";
-import { actionWords, shellEnding, toolObject, VERBS } from "../../../../app/shared/words";
+import { actionWords, shellEnding, toolObject, type ToolFix, VERBS } from "../../../../app/shared/words";
 import { running } from "../../../../app/shared/lines";
 import { DialogButton } from "../../Button";
 import { thread } from "../../mac/mac";
+import { forMac } from "../../compose/state";
+import { settingsAsk } from "../../lists/Sessions";
 import { sheet } from "../../sheets/open";
 import { color, fontWeight, radius, space, text } from "../../theme";
 import { Check, Mcp, Stop } from "../../../../app/ui/src/icons";
@@ -147,6 +149,25 @@ function ToolDetail({ keep, name, what, input, output, failed }: { keep: string;
       {failed && <ErrorLine error={`${name} failed.`} />}
       {input ? <Box title={what}><Capped keep={`${keep}:in`} text={input} style={st.boxText} /></Box> : null}
       {output ? <Box title="Output"><Capped keep={`${keep}:out`} text={output} style={st.boxText} /></Box> : !failed && <Text style={[text.sm, { color: color.mutedForeground }]}>Tool returned no content</Text>}
+    </View>
+  );
+}
+
+/**
+ * A failed `brigadier skill run` or `brigadier mcp` under its row, as the desktop's session/tool-fix.tsx [D60]: its plain
+ * line and one button. Accounts opens Providers, Install the agent's page, Retry asks the agent to run it again.
+ */
+export function ToolFixLine({ fix, command }: { fix: ToolFix; command: string }) {
+  const go = () => {
+    const id = thread.get()?.id;
+    if (fix.fix !== "Retry") return settingsAsk.set({ at: fix.fix === "Install" && fix.agent ? { page: "agent", name: fix.agent } : { page: "providers" } });
+    const { run, sends } = forMac();
+    if (id) void sends.sendMessage(run, id, `Run \`${command}\` again.`);
+  };
+  return (
+    <View style={[s.wrap, st.under]}>
+      <ErrorLine error={fix.line} />
+      <DialogButton title={fix.fix} variant="link-blue" size="inline" onPress={go} />
     </View>
   );
 }

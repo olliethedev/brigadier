@@ -178,6 +178,14 @@ pub fn run(
 ) -> Value {
     let help = args.iter().any(|a| a == "--help");
     match args.first().map(String::as_str) {
+        Some("skill") if args.get(1).is_some_and(|a| a == "run") && !help => {
+            return workers::skill::run(data, me, &args[2..], rows, here);
+        }
+        Some("mcp")
+            if let Some(reply) = crate::mcp::connectors::run(data, me, args, rows, here) =>
+        {
+            return reply;
+        }
         Some("mcp" | "terminal") => return crate::relay::worded(data, me, args),
         Some("overnight") => return crate::overnight::agent::run(data, me, args),
         Some("browser") if help => return json!({"ok": true, "text": crate::browser::HELP}),

@@ -242,12 +242,9 @@ impl Adapter for Codex {
         control::servers(spec)
     }
 
-    /// Its compact and the repo's, account's and user's `.agents` skills (ext/skills host_roots.rs).
+    /// Its compact and its skills, its plugins' too (`control::skill_roots`).
     fn fixed_commands(&self, cwd: Option<&Path>, run: Option<&Spec>) -> Vec<Value> {
-        let home = run.map_or_else(|| home_path(".codex"), |s| cli_home(s, ".codex", ""));
-        let roots = (cwd.map(|c| c.join(".agents/skills")).into_iter())
-            .chain([home.join("skills"), home_path(".agents/skills")]);
-        let skills = super::files::skills_in(roots.map(|r| (r, String::new())));
+        let skills = super::files::skills_in(control::skill_roots(cwd, run));
         std::iter::once(events::compact()).chain(skills).collect()
     }
 

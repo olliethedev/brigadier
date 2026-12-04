@@ -362,7 +362,10 @@ fn commands(spec: &Spec, parts: &Value) -> io::Result<Vec<Value>> {
                 .find(|l| l["name"] == name && l["kind"] == kind);
             found
                 .cloned()
-                .unwrap_or_else(|| serde_json::json!({"name": name, "kind": kind, "path": null}))
+                // A `skill run` chip names its file: its child hasn't listed any yet [D60].
+                .unwrap_or_else(
+                    || serde_json::json!({"name": name, "kind": kind, "path": c["path"]}),
+                )
         })
         .collect())
 }

@@ -188,8 +188,17 @@ fn worker_config(dir: &Path, servers: Map<String, Value>) -> String {
 pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String)>) {
     let cwd = Path::new(&spec.cwd);
     if spec.naked {
+        // A connector call's child keeps the account's claude.ai connectors, that one alone [D60].
+        if let Some(name) = spec.opts.get("connector") {
+            return super::connector::launch(spec, cwd, name, argv, env);
+        }
         let (servers, _) = library(spec, cwd, argv, env);
         super::control::naked(argv, &worker_config(&spec.dir, servers));
+        // A skill run's skill, in a folder Claude reads skills from [D60].
+        let run = spec.dir.join("skill-run");
+        if library::run_skill(spec, &run.join(".claude/skills")).is_some() {
+            argv.extend(["--add-dir".into(), run.display().to_string()]);
+        }
         // How it signs in stays, though the user's settings don't: their helper commands, never a value.
         let user = read(&cli_home(spec, ".claude", "settings.json"));
         let at = argv.iter().rposition(|a| a == "--settings");

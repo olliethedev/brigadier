@@ -4,6 +4,7 @@
 //! server is kept while it is used, so what a server holds for its client stays good for the next
 //! call; it closes after `IDLE` unused.
 
+pub(crate) mod connectors;
 mod http;
 mod list;
 mod reach;
@@ -152,6 +153,7 @@ fn servers(data: &Path, me: &str) -> (Vec<Value>, PathBuf) {
             all.push(s);
         }
     }
+    all.extend(connectors::listed(data, me));
     (all, cwd)
 }
 

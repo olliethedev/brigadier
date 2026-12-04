@@ -2,22 +2,15 @@
 
 use super::config;
 use serde_json::Value;
+use std::path::{Path, PathBuf};
 
 /// Its MCP servers in the folder's `.codex/config.toml` and its home's, read only, each as the
 /// relay takes it [D100], and those of the plugins on in them, each with the file or plugin it
 /// comes from [D565].
 // shortcut: `env_vars` and `bearer_token_env_var` aren't passed; upgrade with the library (4.12).
-pub(super) fn read(
-    data: &std::path::Path,
-    home: &std::path::Path,
-    folder: Option<&std::path::Path>,
-) -> Vec<Value> {
-    let (mut all, mut on) = (vec![], std::collections::BTreeMap::new());
-    let locals = folder.map(|folder| folder.join(".codex/config.toml"));
-    for file in locals.into_iter().chain([home.join("config.toml")]) {
-        let Some(doc) = config(data, &file) else {
-            continue;
-        };
+pub(super) fn read(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<Value> {
+    let mut all = vec![];
+    for (doc, file) in docs(data, home, folder) {
         let servers = doc.get("mcp_servers").and_then(|t| t.as_table_like());
         for (name, item) in servers.into_iter().flat_map(|t| t.iter()) {
             let mut d = json_of(item);
@@ -26,7 +19,29 @@ pub(super) fn read(
             d["source"] = file.display().to_string().into();
             all.push(d);
         }
-        // Its plugins, `[plugins."<plugin>@<marketplace>"] enabled = …`, the folder's word first.
+    }
+    for (key, root) in plugins(data, home, folder) {
+        let manifest = ".codex-plugin/plugin.json";
+        all.extend(crate::adapters::files::plugin_servers(
+            &root, manifest, &key, None,
+        ));
+    }
+    all
+}
+
+/// The folder's config and its home's, each with its file, those that read.
+fn docs(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<(toml_edit::DocumentMut, PathBuf)> {
+    let locals = folder.map(|folder| folder.join(".codex/config.toml"));
+    (locals.into_iter().chain([home.join("config.toml")]))
+        .filter_map(|file| Some((config(data, &file)?, file)))
+        .collect()
+}
+
+/// Its plugins on, `[plugins."<plugin>@<marketplace>"] enabled = …`, the folder's word first, each
+/// with its cached copy's folder.
+fn plugins(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<(String, PathBuf)> {
+    let mut on = std::collections::BTreeMap::new();
+    for (doc, _) in docs(data, home, folder) {
         let plugins = doc.get("plugins").and_then(|t| t.as_table_like());
         for (key, item) in plugins.into_iter().flat_map(|t| t.iter()) {
             if let Some(enabled) = item.get("enabled").and_then(|e| e.as_bool()) {
@@ -34,8 +49,9 @@ pub(super) fn read(
             }
         }
     }
-    for (key, _) in on.iter().filter(|(_, on)| **on) {
-        let (plugin, market) = key.split_once('@').unwrap_or((key, ""));
+    let mut all = vec![];
+    for (key, _) in on.into_iter().filter(|(_, on)| *on) {
+        let (plugin, market) = key.split_once('@').unwrap_or((&key, ""));
         // shortcut: the last version folder by name; upgrade if Codex records the one in use.
         let dir = home.join("plugins/cache").join(market).join(plugin);
         let mut versions: Vec<_> = (std::fs::read_dir(dir).into_iter().flatten())
@@ -44,14 +60,35 @@ pub(super) fn read(
             .filter(|p| p.join(".codex-plugin/plugin.json").is_file())
             .collect();
         versions.sort();
-        if let Some(root) = versions.last() {
-            let manifest = ".codex-plugin/plugin.json";
-            all.extend(crate::adapters::files::plugin_servers(
-                root, manifest, key, None,
-            ));
+        if let Some(root) = versions.pop() {
+            all.push((key, root));
         }
     }
     all
+}
+
+/// Where it finds skills: the repo's, its home's and the user's `.agents` folders (ext/skills
+/// host_roots.rs), then each plugin's on as `<plugin>:<skill>` [D60]; computer use's left out, as
+/// its launches turn those plugins off [D943].
+pub(in crate::adapters::codex) fn skill_roots(
+    cwd: Option<&Path>,
+    run: Option<&crate::Spec>,
+) -> Vec<(PathBuf, String)> {
+    use crate::adapters::{cli_home, home_path};
+    let home = run.map_or_else(|| home_path(".codex"), |s| cli_home(s, ".codex", ""));
+    let data = run.map_or_else(crate::data_dir, crate::data_of);
+    let own = (cwd.map(|c| c.join(".agents/skills")).into_iter())
+        .chain([home.join("skills"), home_path(".agents/skills")])
+        .map(|r| (r, String::new()));
+    let plugins = (plugins(&data, &home, cwd).into_iter())
+        .filter(|(key, _)| !key.contains("computer-use"))
+        .map(|(key, root)| {
+            (
+                root.join("skills"),
+                format!("{}:", key.split('@').next().unwrap_or(&key)),
+            )
+        });
+    own.chain(plugins).collect()
 }
 
 /// A TOML item as JSON: tables, arrays, strings, numbers and booleans.

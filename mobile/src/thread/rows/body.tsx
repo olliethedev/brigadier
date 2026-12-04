@@ -8,11 +8,11 @@ import { FileChangeItem } from "./file-change";
 import { AssistantMessage, PeerBubble, ThinkingLine, ThoughtRow, UserBubble } from "./message";
 import { ForkedLine, ImageRow, MockupRow, OvernightRow, PeerRow, StartedLine } from "./moments";
 import { ChangeLine, Compaction, NoticeItem, SwitchRow } from "./notices";
-import { groupWords, ORDER, UNKNOWN_STEP } from "../../../../app/shared/words";
+import { groupWords, ORDER, toolFix, UNKNOWN_STEP } from "../../../../app/shared/words";
 import { Info, Lightbulb, Mcp } from "../../../../app/ui/src/icons";
 import { Box, Capped, Opening, s, StepIcon, Toggle, useKept, Words } from "./parts";
 import { SubagentRow, TeamRow } from "./team";
-import { ShellRow, ToolRow } from "./tool";
+import { ShellRow, ToolFixLine, ToolRow } from "./tool";
 
 /**
  * One item's row. `step` marks one of an opened group's steps, a command saying its line alone [D95]; `actions`
@@ -117,7 +117,9 @@ type Tool = Extract<Item, { kind: "tool" }>;
 
 /** A tool item's row, its skill's own steps under it. */
 export function ToolItem({ item, turn, bare }: { item: Tool; turn: Turn | undefined; bare: boolean }) {
-  return (
+  const command = item.command ?? item.input;
+  const fix = item.progress === "running" ? null : toolFix(command, item.output);
+  const row = (
     <ToolRow
       keep={item.id}
       kind={item.step}
@@ -134,6 +136,7 @@ export function ToolItem({ item, turn, bare }: { item: Tool; turn: Turn | undefi
       description={item.description}
     />
   );
+  return fix ? <View>{row}<ToolFixLine fix={fix} command={command} /></View> : row;
 }
 
 /** A skill's own steps under its row as one group: "Ran 16 commands", its running step in its place [D227]. */

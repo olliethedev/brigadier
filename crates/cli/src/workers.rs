@@ -14,6 +14,7 @@ mod pause;
 mod result;
 mod review;
 pub(crate) mod row;
+pub(crate) mod skill;
 pub use asks::{answer, asks_parent, for_user};
 pub(crate) use asks::{bring_back, built_goes, relay, tell_lead, told_held, unbuilt};
 pub(crate) use busy::at_work;
@@ -27,7 +28,7 @@ pub(crate) use result::{
 };
 pub(crate) use review::{at, last_of_turn, moves};
 pub use row::{holding, holds, row};
-pub use {make::start, pause::held};
+pub use {make::start, pause::held, skill::still};
 
 use crate::{arg, owner, queue, settings};
 use brigadier_core as core;
@@ -369,19 +370,6 @@ pub(crate) fn end_all(data: &Path, id: &str) -> io::Result<()> {
         ended(data, id, &mine, "user");
     }
     Ok(())
-}
-
-/// After the user's Stop on a session: its turn alone ended, so the thread says which of its
-/// workers still run, one click from stopping too [D3009, D3011].
-pub fn still(data: &Path, id: &str) {
-    let ids = working(data, id);
-    if !ids.is_empty() {
-        note(
-            data,
-            id,
-            json!({"event": "worker", "phase": "still", "ids": ids}),
-        );
-    }
 }
 
 /// What ended a worker's last task where it didn't finish: "infrastructure", "environment",

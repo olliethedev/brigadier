@@ -70,10 +70,11 @@ pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<
         routing::check_unchecked(data, &parent.cwd);
     }
     let held = models::held(data, parent.project.as_deref());
-    let project = parent
-        .project
-        .clone()
-        .filter(|p| projects::get(data, p).is_ok());
+    // A skill run's command and where it runs, Rust's own: agents can't pass --skill [D60].
+    let skill = flags("--skill").and_then(|s| serde_json::from_str::<Value>(&s).ok());
+    // It works in its caller's own folder: no worktree, branch or merge.
+    let project =
+        (parent.project.clone()).filter(|p| skill.is_none() && projects::get(data, p).is_ok());
     // A review of a worker starts at that worker's head.
     let at = review.as_ref().and_then(|r| r.base.clone());
     let base = project.as_ref().and_then(|_| {
@@ -94,6 +95,9 @@ pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<
     // A mockup worker's variant count, from its offer's Yes [D2067]; agents can't pass --mockup.
     if let Some(n) = flags("--mockup").and_then(|n| n.parse::<u64>().ok()) {
         asked["mockup"] = n.into();
+    }
+    if let Some(s) = skill {
+        asked["skill"] = s;
     }
     let reserved = (|| -> Result<Record, Value> {
         let _family = family_lock(data, &root).map_err(|e| refuse(&e.to_string()))?;
@@ -266,6 +270,7 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
     let dir = core::session_dir(data, &r.wid);
     let cwd = match &r.project {
         Some(_) => core::worktrees::path(data, &r.wid),
+        None if r.asked["skill"].is_object() => parent.cwd.clone().into(),
         None => dir.join("scratch"),
     };
     // Under the family's lock, so a lead's level change can't fall between its read and the write [D91].
@@ -303,12 +308,12 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
                 .into_iter()
                 // With no project, its agent may write where its edits go [C70].
                 .chain(
-                    r.project
-                        .is_none()
+                    (r.project.is_none() && r.asked["skill"].is_null())
                         .then(|| edits(data, &r.root))
                         .flatten()
                         .map(|(d, _)| ("writes".into(), d)),
                 )
+                .chain(super::skill::opts(r))
                 .collect(),
                 ..Default::default()
             },
@@ -407,7 +412,10 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
     if record(data, pid, &r.wid).is_some_and(|now| now.state == "stopped") {
         return Err(io::Error::other("It was stopped before it started."));
     }
-    let reply = say(data, &r.wid, &text, &r.cid)?;
+    let reply = match super::skill::first(r) {
+        Some(args) => crate::run(data, &args)?,
+        None => say(data, &r.wid, &text, &r.cid)?,
+    };
     match reply["result"].as_str() {
         Some("delivered" | "logged" | "sent") => Ok(()),
         _ => Err(io::Error::other(

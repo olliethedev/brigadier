@@ -34,7 +34,9 @@ pub(super) fn give(data: &Path, pid: &str) -> io::Result<()> {
     let spec = core::load(data, pid)?;
     // Under the parent's queue lock, as its own `wait` and its next message take results.
     let _lock = crate::queue::hold(&dir)?;
-    let ready = |r: &Res| r.state == "written" && fresh(data, r);
+    // A skill run's caller waiting on it takes it itself.
+    let ready =
+        |r: &Res| r.state == "written" && fresh(data, r) && !crate::workers::skill::waited(&r.wid);
     for (path, _) in all(data, pid).into_iter().filter(|(_, r)| ready(r)) {
         let f = core::fold(&dir, true)?.fold;
         let Some(mut r) = read_json::<Res>(&path).filter(|r| ready(r)) else {

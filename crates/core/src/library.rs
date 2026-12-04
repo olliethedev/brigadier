@@ -368,6 +368,17 @@ pub fn unreached(spec: &Spec) -> Vec<String> {
 }
 
 /// A link to a folder: a junction on Windows, which needs no Developer Mode.
+/// A skill run's skill (`opts["skill"]`, its SKILL.md) linked alone into `into` by its folder's
+/// name, for a naked child whose own folders may not hold it (a library one, a project's left out)
+/// [D60]; `into` once linked. Only its own link goes, never what it points at [D35].
+pub fn run_skill(spec: &Spec, into: &Path) -> Option<PathBuf> {
+    let skill = Path::new(spec.opts.get("skill")?).parent()?;
+    let _ = fs::remove_dir_all(into);
+    fs::create_dir_all(into).ok()?;
+    link_dir(skill, &into.join(skill.file_name()?)).ok()?;
+    Some(into.to_path_buf())
+}
+
 pub fn link_dir(target: &Path, link: &Path) -> io::Result<()> {
     #[cfg(unix)]
     return std::os::unix::fs::symlink(target, link);

@@ -26,7 +26,8 @@ import { RewindContext } from "./rewind";
 import { SubagentRow } from "../../workers/subagents";
 import { ToolRow } from "./tool";
 import { GroupRow, ThoughtRow } from "./work";
-import { NOTICE_WORDS, FAILED_CAUSE as CAUSE, TURN_FAILED as FAILED } from "../../../../shared/words";
+import { NOTICE_WORDS, FAILED_CAUSE as CAUSE, TURN_FAILED as FAILED, toolFix } from "../../../../shared/words";
+import { ToolFixLine } from "../../session/tool-fix";
 
 function UserRow({ id, cid, text, time, dated, files, draft, older }: { older?: boolean; id: string; cid: string | undefined; text: string; time: number | undefined; dated: boolean; files: readonly SentFile[]; draft?: Draft | null }) {
   const offer = useContext(RewindContext)?.offer(cid ?? "", text);
@@ -138,7 +139,9 @@ export function Body({ item, turn, step, dated = false, actions = true, older, f
       // A thought is a line of the work; while it streams, the live line [D752].
       return item.streaming ? <ThinkingLine heading={item.heading} /> : <ThoughtRow item={item} />;
     case "tool": {
-      return (
+      const command = item.command ?? item.input;
+      const fix = item.progress === "running" ? null : toolFix(command, item.output);
+      const row = (
         <ToolRow
           keep={item.id}
           kind={item.step}
@@ -154,6 +157,14 @@ export function Body({ item, turn, step, dated = false, actions = true, older, f
           steps={item.log?.length ? <SkillSteps id={item.id} log={item.log} counts={item.logSteps ?? []} turn={turn} /> : undefined}
           description={item.description}
         />
+      );
+      return fix ? (
+        <div className="flex flex-col gap-1">
+          {row}
+          <ToolFixLine fix={fix} command={command} />
+        </div>
+      ) : (
+        row
       );
     }
     case "fileChange":

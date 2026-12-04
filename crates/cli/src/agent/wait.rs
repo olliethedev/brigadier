@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 /// Waits for the first of `ids` to stop working or need its user; what waits of the user's
 /// terminals goes first, taken once [D316].
-pub(super) fn wait(
+pub(crate) fn wait(
     data: &Path,
     me: &str,
     ids: &[String],
@@ -21,6 +21,8 @@ pub(super) fn wait(
     if let Some(no) = ids.iter().find_map(|id| workers::outside(data, me, id)) {
         return no;
     }
+    // Its skill runs' results come to this wait, not into its turn meanwhile.
+    let _held = workers::skill::waiting(data, me, ids);
     let mut reply = until(data, me, ids, secs, rows, here);
     if reply["ok"] == true
         && let Some(notes) = workers::take_shell(data, me)
@@ -45,7 +47,10 @@ fn until(
     here: &dyn Fn() -> bool,
 ) -> Value {
     let started = Instant::now();
-    let mine = ids.iter().all(|w| workers::record(data, me, w).is_some());
+    // A skill run is waited on for real: its caller wants its result now [D60].
+    let mine = ids
+        .iter()
+        .all(|w| workers::record(data, me, w).is_some_and(|r| r.asked["skill"].is_null()));
     let mut state = String::new();
     loop {
         let rows = rows();

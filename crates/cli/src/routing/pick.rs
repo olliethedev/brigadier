@@ -215,6 +215,11 @@ pub(crate) fn resolve(
             // Its why line: "the first in Review of another company than Anthropic" [D385, D399].
             pick.ran["other_than"] = jobs::and(&by).into();
         }
+        // A skill run keeps its caller's account on the caller's agent, else that agent's default:
+        // never switched by quota, so a connector's identity stays the caller's [D60].
+        if flags("pinned").is_some() {
+            return Ok(pick);
+        }
         match place(data, adapter, id, &base, &parent.cwd, wid, "\0", true) {
             Ok((account, kept)) => {
                 // Decided by where it was placed, so a switch onto another account says nothing [C36].

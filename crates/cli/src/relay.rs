@@ -5,10 +5,11 @@
 pub mod instructions;
 pub(crate) mod mockup;
 mod show;
+pub(crate) mod skills;
 
-use brigadier_core::library::Hidden;
-use brigadier_core::{self as core, adapters};
+use brigadier_core as core;
 use serde_json::{Value, json};
+use skills::all as skills;
 use std::path::Path;
 
 pub(crate) type Spec = (
@@ -26,7 +27,16 @@ pub fn spec(cmd: &str) -> Option<Spec> {
             &[],
         ),
         "skill" => (
-            "brigadier skill [<name>] [--json]\n\nThe user's skills: Brigadier's library for this project first, then every agent's own folders, less those removed or off for it in Settings › Plugins. With a name, prints that skill's SKILL.md whole and its folder; read its other files there yourself.",
+            "brigadier skill [<name>] [--json]
+brigadier skill run <name> [--on claude|codex|opencode] [--timeout S] [<args>…]
+
+The user's skills and the agents' own commands: Brigadier's library for this project first, then each
+agent's, each marked with the agents it runs on, less those removed or off for it in Settings › Plugins.
+With a name, prints that skill's SKILL.md whole and its folder; read its other files there yourself.
+`run` runs one on the agent that has it (--on picks one), in your folder, and waits for its result,
+up to S seconds (600 by default and at most): give your shell call that long. It runs at your level,
+and its prompts and questions come to you: answer with `brigadier send <id> --allow`, `--deny
+\"<reason>\"` or `\"<answer>\"`, then `brigadier wait <id>`. Your stop stops it.",
             &[],
             &[],
         ),
@@ -51,7 +61,8 @@ the same on every agent: `list` names them, `tools <server>` lists its tools, wi
 its input schema, `call` runs one tool with the JSON object of its arguments (none: {}) and prints what it
 answered. One connection per server is kept for you while you use it, so what a call opens stays
 good for your next call. A library server uses Brigadier's one sign-in; one whose sign-in ended says
-so, and the user signs in again in Brigadier (Settings › Plugins).",
+so, and the user signs in again in Brigadier (Settings › Plugins). An account's connector (`list` says
+so) is called through a short child of its agent: slower, and what it prints is that child's reply.",
             &[],
             &[],
         ),
@@ -218,31 +229,6 @@ fn notes(data: &Path, me: &str, id: Option<&str>) -> Value {
     }
 }
 
-/// The library's skills on for the caller's project, then those each agent keeps for its folder,
-/// by name once: the library's, else the first agent's [D407]; and the user's left out there.
-fn skills(data: &Path, me: &str) -> (Vec<Value>, Hidden) {
-    let spec = core::load(data, me).ok();
-    let project = spec.as_ref().and_then(|s| s.project.clone());
-    let cwd = spec.map(|s| s.cwd).unwrap_or_default();
-    let hidden = core::library::hidden(data, project.as_deref());
-    let mut all: Vec<Value> = (core::library::on_for(data, project.as_deref()).into_iter())
-        .filter(|i| i["kind"] == "skill")
-        .map(|i| json!({"name": i["name"], "path": Path::new(i["path"].as_str().unwrap_or("")).join("SKILL.md")}))
-        .collect();
-    for a in adapters::all() {
-        for k in a.fixed_commands(Some(Path::new(&cwd)), None) {
-            if k["kind"] == "skill"
-                && k["path"].is_string()
-                && !hidden.has(&k)
-                && !all.iter().any(|x| x["name"] == k["name"])
-            {
-                all.push(k);
-            }
-        }
-    }
-    (all, hidden)
-}
-
 /// The `description:` of a SKILL.md's front matter, on one line; a `>` or `|` block's lines joined.
 pub(crate) fn described(text: &str) -> String {
     let front = text
@@ -277,7 +263,7 @@ fn head(mut text: String, rest: &str) -> String {
     text
 }
 
-const FOOT: &str = "`brigadier skill <name>` prints one.";
+const FOOT: &str = "`brigadier skill <name>` prints one; `brigadier skill run <name>` runs it on an agent in its [ ].";
 
 /// `skill`: the list, or one whole.
 fn skill(data: &Path, me: &str, name: Option<&str>) -> Value {
@@ -286,13 +272,23 @@ fn skill(data: &Path, me: &str, name: Option<&str>) -> Value {
         |k: &Value| std::fs::read_to_string(k["path"].as_str().unwrap_or("")).unwrap_or_default();
     let Some(name) = name else {
         let list: Vec<Value> = (all.iter())
-            .map(|k| json!({"name": k["name"], "description": described(&read(k)), "path": k["path"]}))
+            .map(|k| {
+                let said = (k["description"].as_str()).filter(|d| !d.is_empty());
+                let description = said.map_or_else(|| described(&read(k)), String::from);
+                json!({"name": k["name"], "description": description, "path": k["path"], "on": k["on"]})
+            })
             .collect();
         let name = |k: &Value| k["name"].as_str().unwrap_or("").to_string();
         let mut text: String = match list.is_empty() {
             true => "No skills.\n".into(),
             false => (list.iter())
-                .map(|k| format!("{}  {}\n", name(k), k["description"].as_str().unwrap_or("")))
+                .map(|k| {
+                    let on: Vec<&str> = (k["on"].as_array().into_iter().flatten())
+                        .filter_map(Value::as_str)
+                        .collect();
+                    let description = k["description"].as_str().unwrap_or("");
+                    format!("{}  [{}]  {description}\n", name(k), on.join(", "))
+                })
                 .collect(),
         };
         // The reply's cap cuts from the start, so past it the names alone: none goes unseen.
@@ -325,7 +321,12 @@ fn skill(data: &Path, me: &str, name: Option<&str>) -> Value {
         };
         return json!({"ok": false, "error": error});
     };
-    let path = k["path"].as_str().unwrap_or("");
+    let Some(path) = k["path"].as_str() else {
+        let text = format!(
+            "/{name} is an agent's own command, with no file to read: `brigadier skill run {name}` runs it."
+        );
+        return json!({"ok": true, "name": name, "text": text});
+    };
     let folder = Path::new(path)
         .parent()
         .map(|p| p.display().to_string())

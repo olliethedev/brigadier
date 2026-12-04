@@ -26,7 +26,7 @@ mod rules;
 pub(crate) use hold::{ask, due, real, refuses, set_ran, stopped, stops, unbriefed};
 pub(crate) use jobs::{picked, said};
 pub(crate) use pick::{next, resolve};
-pub(crate) use place::room;
+pub(crate) use place::{account_for, room};
 pub(crate) use receipt::{label as account_label, receipt};
 pub(crate) use retry::plan as retry;
 use rules::{FULL, NO_EFFORT, NO_LOGIN, TRIED_REVIEW, allowed, barred, cap, effort_of, unusable};
@@ -146,6 +146,25 @@ pub(crate) fn check_unchecked(data: &Path, cwd: &str) {
         let _ = crate::setup::run(data, &args);
     }
     place::recheck(data, cwd);
+}
+
+/// `agent`'s default model for `me`, else its first, that Settings and Routing's rules let work
+/// run on; None where it has none.
+pub(crate) fn default_model(data: &Path, me: &str, agent: &str) -> Option<String> {
+    let groups = groups(data, Some(me));
+    let rules = table(data, &groups)["rules"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let mut all: Vec<&Value> = (groups.iter().filter(|g| g["provider"] == agent))
+        .flat_map(|g| g["models"].as_array().into_iter().flatten())
+        .collect();
+    all.sort_by_key(|m| m["default"] != true);
+    let ok = |id: &&str| rules::allowed(data, &groups, &rules, agent, id).is_ok();
+    all.iter()
+        .filter_map(|m| m["id"].as_str())
+        .find(ok)
+        .map(String::from)
 }
 
 /// The agents and models the user lets work run on: on, installed, set up, none hidden [D2079,

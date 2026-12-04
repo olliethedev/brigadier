@@ -197,6 +197,16 @@ export const actionWords = (name: string) =>
     .toLowerCase()
     .trim();
 
+/** A `brigadier skill run` or `brigadier mcp` command that failed with its fix last ("… [Install]"): its plain line,
+ * the one button, and the agent `--on` named [D60]. */
+export type ToolFix = { line: string; fix: "Accounts" | "Install" | "Retry"; agent: string | null };
+export function toolFix(command: string, output: string): ToolFix | null {
+  if (!/\bbrigadier\s+(skill\s+run|mcp)\b/.test(command)) return null;
+  const found = /^(.*) \[(Accounts|Install|Retry)\]$/.exec(output.trimEnd().split("\n").pop() ?? "");
+  if (!found) return null;
+  return { line: found[1]!.trim(), fix: found[2] as ToolFix["fix"], agent: /--on\s+(\w+)/.exec(command)?.[1] ?? null };
+}
+
 /** How a command's Shell box says it ended; null while it runs. */
 export const shellEnding = (progress: Progress, exitCode: number | null) =>
   progress === "cancelled" ? "Stopped" : progress === "failed" && exitCode === null ? "Failed" : exitCode ? `Exit code ${exitCode}` : progress === "done" ? "Success" : null;

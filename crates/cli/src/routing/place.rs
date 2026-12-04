@@ -6,7 +6,7 @@ use super::*;
 
 /// The account work on `agent` takes by D2040: the parent's own on the parent's agent, else that
 /// agent's starting account; "" is the computer's login.
-pub(super) fn account_for(data: &Path, parent: &Spec, f: &Fold, agent: &str) -> String {
+pub(crate) fn account_for(data: &Path, parent: &Spec, f: &Fold, agent: &str) -> String {
     match agent == models::next_agent(parent, f) {
         true => f.accounts.get(agent).cloned(),
         false => {
