@@ -42,7 +42,9 @@ pub(super) fn launch(spec: &Spec, config: &mut Value, env: &mut Vec<(String, Str
             "enabled_providers",
             "disabled_providers",
         ] {
-            match (config[key].as_object_mut(), saved[key].as_object()) {
+            // `get_mut`, as indexing would leave a null the user never set, which OpenCode refuses.
+            let had = config.get_mut(key).and_then(Value::as_object_mut);
+            match (had, saved[key].as_object()) {
                 (Some(had), Some(more)) => had.extend(more.clone()),
                 _ if !saved[key].is_null() => config[key] = saved[key].clone(),
                 _ => {}
