@@ -1,0 +1,428 @@
+//! A device card's Edit, Device and View menus and its pill (simulator.md "Controls", D51): one op per
+//! control, on iOS through simctl or the helper's private calls, on Android through adb and the
+//! emulator's gRPC. A control a platform hasn't answers so (D53). Screenshots and recordings go to
+//! the Desktop, as Claude Code's do.
+
+use super::{android, emulator, helper, live, lock, records, simctl, verbs};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
+use std::time::Duration;
+
+/// Each device's recording under way (iOS: simctl's child; Android: the emulator's file) and the
+/// last file saved from it, for Show in Finder.
+static RECORDING: Mutex<Option<HashMap<String, (Option<Child>, PathBuf)>>> = Mutex::new(None);
+static SAVED: Mutex<Option<HashMap<String, PathBuf>>> = Mutex::new(None);
+/// Android's three animation scales before Slow animations, put back when it's turned off.
+static SCALES: Mutex<Option<HashMap<String, Vec<String>>>> = Mutex::new(None);
+const SCALE_KEYS: [&str; 3] = [
+    "window_animation_scale",
+    "transition_animation_scale",
+    "animator_duration_scale",
+];
+
+/// `{"op": "sim_control", "device", "control", "value"?, "path"?, "text"?}`.
+pub fn control(data: &Path, req: &Value) -> Value {
+    let id = req["device"].as_str().unwrap_or("");
+    let found = verbs::devices().map(|all| all.into_iter().find(|d| d.udid == id));
+    let d = match found {
+        Ok(Some(d)) => d,
+        Ok(None) => return json!({"ok": false, "error": format!("No device {id}.")}),
+        Err(e) => return json!({"ok": false, "error": e}),
+    };
+    let what = req["control"].as_str().unwrap_or("");
+    if what == "reveal" {
+        let path = lock(&SAVED).get_or_insert_default().get(&d.udid).cloned();
+        return match path.map(crate::reveal) {
+            Some(Ok(_)) => json!({"ok": true}),
+            Some(Err(e)) => json!({"ok": false, "error": e.to_string()}),
+            None => json!({"ok": false, "error": "Nothing saved from this device yet."}),
+        };
+    }
+    if !d.booted {
+        return json!({"ok": false, "error": format!("{} isn't running.", d.name)});
+    }
+    let done = match &d.serial {
+        Some(serial) if d.android() => droid(data, serial, &d, what, req),
+        _ => ios(data, &d, what, req),
+    };
+    match done {
+        Ok(mut v) => {
+            if let Some(p) = v["path"].as_str() {
+                lock(&SAVED)
+                    .get_or_insert_default()
+                    .insert(d.udid.clone(), p.into());
+            }
+            v["ok"] = true.into();
+            v
+        }
+        Err(e) => json!({"ok": false, "error": e}),
+    }
+}
+
+/// A new file on the Desktop: "<device> <date time>.<ext>".
+/// shortcut: home's Desktop folder, and the local time from `date` (seconds since 1970 where there's
+/// none, as on Windows); read the known-folder path if someone's Desktop lands elsewhere (OneDrive).
+fn desktop(name: &str, ext: &str) -> PathBuf {
+    let home = std::env::home_dir().unwrap_or_default();
+    let stamp = (Command::new("date")
+        .arg("+%Y-%m-%d at %H.%M.%S")
+        .output()
+        .ok())
+    .filter(|o| o.status.success())
+    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+    .unwrap_or_else(|| {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        now.map_or(0, |d| d.as_secs()).to_string()
+    });
+    let clean: String = (name.chars())
+        .map(|c| {
+            if c.is_alphanumeric() || c == ' ' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    home.join("Desktop").join(format!("{clean} {stamp}.{ext}"))
+}
+
+fn ios(data: &Path, d: &simctl::Device, what: &str, req: &Value) -> Result<Value, String> {
+    let udid = d.udid.as_str();
+    let ran = |args: &[&str]| simctl::run(args, 30).map(|_| json!({}));
+    let private = |op: &str| {
+        let call = json!({"op": op, "udid": udid, "value": req["value"]});
+        helper::call(data, &|| true, call, Duration::from_secs(10)).map(|_| json!({}))
+    };
+    match what {
+        "appearance" => {
+            let mode = match req["value"].as_str() {
+                Some("toggle") => match simctl::run(&["ui", udid, "appearance"], 30)?.trim() {
+                    "dark" => "light",
+                    _ => "dark",
+                },
+                Some(m @ ("light" | "dark")) => m,
+                _ => return Err("Light, dark or toggle.".into()),
+            };
+            ran(&["ui", udid, "appearance", mode])
+        }
+        "hardwareKeyboard" | "softwareKeyboard" | "slowAnimations" => private(what),
+        "addMedia" => ran(&["addmedia", udid, req["path"].as_str().unwrap_or("")]),
+        "statusBar" => match req["value"].as_str() {
+            Some("941") => ran(&["status_bar", udid, "override", "--time", "9:41"]),
+            Some("full") => ran(&[
+                "status_bar",
+                udid,
+                "override",
+                "--time",
+                "9:41",
+                "--dataNetwork",
+                "wifi",
+                "--wifiMode",
+                "active",
+                "--wifiBars",
+                "3",
+                "--cellularMode",
+                "active",
+                "--cellularBars",
+                "4",
+                "--batteryState",
+                "charged",
+                "--batteryLevel",
+                "100",
+            ]),
+            _ => ran(&["status_bar", udid, "clear"]),
+        },
+        "clipboard" => Ok(json!({"text": simctl::run(&["pbpaste", udid], 30)?})),
+        "setClipboard" => {
+            let mut c = Command::new("/usr/bin/xcrun");
+            c.args(["simctl", "pbcopy", udid]).stdin(Stdio::piped());
+            let mut child = c.spawn().map_err(|e| format!("Couldn't run simctl: {e}"))?;
+            use std::io::Write;
+            let text = req["text"].as_str().unwrap_or("");
+            let _ = child.stdin.take().map(|mut s| s.write_all(text.as_bytes()));
+            match child.wait() {
+                Ok(s) if s.success() => Ok(json!({})),
+                _ => Err("simctl pbcopy failed.".into()),
+            }
+        }
+        "screenshot" => {
+            let file = desktop(&d.name, "png");
+            ran(&["io", udid, "screenshot", &file.to_string_lossy()])?;
+            Ok(json!({"path": file}))
+        }
+        "record" if req["value"] == true => {
+            let file = desktop(&d.name, "mov");
+            let child = Command::new("/usr/bin/xcrun")
+                .args([
+                    "simctl",
+                    "io",
+                    udid,
+                    "recordVideo",
+                    "--codec=h264",
+                    "--force",
+                ])
+                .arg(&file)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|e| format!("Couldn't start recording: {e}"))?;
+            lock(&RECORDING)
+                .get_or_insert_default()
+                .insert(udid.into(), (Some(child), file));
+            Ok(json!({}))
+        }
+        "record" => {
+            let (child, file) = (lock(&RECORDING).get_or_insert_default().remove(udid))
+                .ok_or("Nothing is recording on this device.")?;
+            let mut child = child.ok_or("Nothing is recording on this device.")?;
+            // simctl finishes the file on an interrupt, as on ⌃C.
+            let _ = Command::new("kill")
+                .args(["-INT", &child.id().to_string()])
+                .status();
+            let _ = child.wait();
+            Ok(json!({"path": file}))
+        }
+        "shutdown" => simctl::shutdown(udid).map(|_| json!({})),
+        other => Err(format!("{other} isn't on iOS.")),
+    }
+}
+
+fn droid(
+    data: &Path,
+    serial: &str,
+    d: &simctl::Device,
+    what: &str,
+    req: &Value,
+) -> Result<Value, String> {
+    let avd = d.udid.as_str();
+    let sh = |args: &[&str]| android::shell(serial, args, 30).map(|_| json!({}));
+    let demo = |args: &[&str]| {
+        let mut all = vec!["am", "broadcast", "-a", "com.android.systemui.demo"];
+        all.extend_from_slice(args);
+        android::shell(serial, &all, 30).map(drop)
+    };
+    let grpc = |op: &str| {
+        let mut call = live::target(d)?;
+        call["op"] = op.into();
+        call["text"] = req["text"].clone();
+        helper::call(data, &|| true, call, Duration::from_secs(10))
+    };
+    match what {
+        "appearance" => {
+            let mode = match req["value"].as_str() {
+                Some("toggle") => match sh(&["cmd", "uimode", "night"]).is_ok()
+                    && android::shell(serial, &["cmd", "uimode", "night"], 30)?.contains("yes")
+                {
+                    true => "light",
+                    false => "dark",
+                },
+                Some(m) => m,
+                None => "dark",
+            };
+            android::appearance(serial, mode).map(|_| json!({}))
+        }
+        "showKeyboard" => {
+            let on = if req["value"] == true { "1" } else { "0" };
+            sh(&[
+                "settings",
+                "put",
+                "secure",
+                "show_ime_with_hard_keyboard",
+                on,
+            ])
+        }
+        "slowAnimations" => {
+            if req["value"] == true {
+                let was: Vec<String> = (SCALE_KEYS.iter())
+                    .map(|k| android::shell(serial, &["settings", "get", "global", k], 30))
+                    .map(|r| r.map(|v| v.trim().to_string()).unwrap_or_default())
+                    .collect();
+                lock(&SCALES)
+                    .get_or_insert_default()
+                    .entry(avd.into())
+                    .or_insert(was);
+                for k in SCALE_KEYS {
+                    sh(&["settings", "put", "global", k, "10"])?;
+                }
+            } else {
+                let was = lock(&SCALES).get_or_insert_default().remove(avd);
+                for (at, k) in SCALE_KEYS.iter().enumerate() {
+                    // "null" is never set: the system's own 1 then.
+                    let v = was
+                        .as_ref()
+                        .map(|w| w[at].as_str())
+                        .filter(|v| !v.is_empty() && *v != "null");
+                    sh(&["settings", "put", "global", k, v.unwrap_or("1")])?;
+                }
+            }
+            Ok(json!({}))
+        }
+        "addMedia" => {
+            let path = req["path"].as_str().unwrap_or("");
+            let name = Path::new(path)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or("No file given.")?;
+            let ext = Path::new(path)
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_lowercase();
+            let media = [
+                "jpg", "jpeg", "png", "gif", "heic", "webp", "mp4", "mov", "3gp", "webm", "mkv",
+            ]
+            .contains(&ext.as_str());
+            let to = format!("/sdcard/{}/{name}", if media { "DCIM" } else { "Download" });
+            android::adb(&["-s", serial, "push", path, &to], 120)?;
+            sh(&[
+                "am",
+                "broadcast",
+                "-a",
+                "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+                "-d",
+                &format!("file://{to}"),
+            ])
+        }
+        "statusBar" => {
+            sh(&["settings", "put", "global", "sysui_demo_allowed", "1"])?;
+            match req["value"].as_str() {
+                Some(v @ ("941" | "full")) => {
+                    demo(&["-e", "command", "enter"])?;
+                    demo(&["-e", "command", "clock", "-e", "hhmm", "0941"])?;
+                    if v == "full" {
+                        demo(&[
+                            "-e", "command", "network", "-e", "wifi", "show", "-e", "level", "4",
+                            "-e", "mobile", "show", "-e", "datatype", "none",
+                        ])?;
+                        demo(&[
+                            "-e", "command", "battery", "-e", "level", "100", "-e", "plugged",
+                            "false",
+                        ])?;
+                        demo(&["-e", "command", "notifications", "-e", "visible", "false"])?;
+                    }
+                }
+                _ => demo(&["-e", "command", "exit"])?,
+            }
+            Ok(json!({}))
+        }
+        "clipboard" => grpc("clipboard").map(|v| json!({"text": v["text"]})),
+        "setClipboard" => grpc("setClipboard").map(|_| json!({})),
+        "screenshot" => {
+            let file = desktop(&d.name, "png");
+            android::screenshot(serial, &file.to_string_lossy())?;
+            Ok(json!({"path": file}))
+        }
+        // The emulator's own recorder: one .webm on the host, up to 4 hours (emulator 37's console help).
+        "record" if req["value"] == true => {
+            let file = desktop(&d.name, "webm");
+            let path = file.to_string_lossy().into_owned();
+            android::adb(
+                &[
+                    "-s",
+                    serial,
+                    "emu",
+                    "screenrecord",
+                    "start",
+                    "--time-limit",
+                    "14400",
+                    &path,
+                ],
+                30,
+            )?;
+            lock(&RECORDING)
+                .get_or_insert_default()
+                .insert(avd.into(), (None, file));
+            Ok(json!({}))
+        }
+        "record" => {
+            let (_, file) = (lock(&RECORDING).get_or_insert_default().remove(avd))
+                .ok_or("Nothing is recording on this device.")?;
+            android::adb(&["-s", serial, "emu", "screenrecord", "stop"], 60)?;
+            Ok(json!({"path": file}))
+        }
+        "shutdown" => emulator::shutdown(serial).map(|_| json!({})),
+        other => Err(format!("{other} isn't on Android.")),
+    }
+}
+
+/// `{"op": "sim_create", "platform"}`: the picker's Add simulator… or Add emulator… (D58): a new
+/// iPhone of the newest type and runtime, the user's like any other; or a new phone AVD, Brigadier's,
+/// listed so Remove deletes it.
+pub fn create(data: &Path, req: &Value) -> Value {
+    let made = match req["platform"].as_str() {
+        Some("ios") => new_iphone(),
+        Some("android") => {
+            super::sdk::add_phone(data).inspect(|name| records::avd_added(data, name))
+        }
+        _ => Err("iOS or Android.".into()),
+    };
+    match made {
+        Ok(id) => json!({"ok": true, "device": id}),
+        Err(e) => json!({"ok": false, "error": e}),
+    }
+}
+
+/// `simctl create` with the newest iPhone type on the newest iOS runtime, named as Xcode names one.
+fn new_iphone() -> Result<String, String> {
+    let read = |args: &[&str]| -> Result<Value, String> {
+        serde_json::from_str(&simctl::run(args, 30)?)
+            .map_err(|e| format!("simctl's list didn't read: {e}"))
+    };
+    let runtimes = read(&["list", "runtimes", "available", "-j"])?;
+    let runtime = (runtimes["runtimes"].as_array().into_iter().flatten())
+        .rfind(|r| r["platform"] == "iOS")
+        .ok_or("No iOS runtime: install one in Xcode › Settings › Components.")?;
+    let types = runtime["supportedDeviceTypes"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let phone = (types.iter())
+        .rfind(|t| {
+            t["productFamily"] == "iPhone" && !t["name"].as_str().unwrap_or("").contains("SE")
+        })
+        .ok_or("This iOS runtime has no iPhone.")?;
+    let (name, kind, rt) = (
+        phone["name"].as_str().unwrap_or("iPhone"),
+        phone["identifier"].as_str().unwrap_or(""),
+        runtime["identifier"].as_str().unwrap_or(""),
+    );
+    // A second of a kind gets a number, as Xcode's own.
+    let taken: Vec<String> = simctl::devices()?.into_iter().map(|d| d.name).collect();
+    let free = (1..)
+        .map(|n| {
+            if n == 1 {
+                name.to_string()
+            } else {
+                format!("{name} ({n})")
+            }
+        })
+        .find(|n| !taken.contains(n))
+        .unwrap_or_default();
+    Ok(simctl::run(&["create", &free, kind, rt], 60)?
+        .trim()
+        .to_string())
+}
+
+/// Remove's part: every AVD Add emulator made, stopped if running, and its files deleted (D58).
+pub(super) fn remove_added(data: &Path) -> Result<(), String> {
+    let all = android::devices();
+    for name in records::avds_added(data) {
+        if let Some(serial) = all
+            .iter()
+            .find(|d| d.udid == name)
+            .and_then(|d| d.serial.clone())
+        {
+            emulator::shutdown(&serial)?;
+        }
+        if let Some(home) = android::avd_home() {
+            let _ = fs::remove_dir_all(home.join(format!("{name}.avd")));
+            let _ = fs::remove_file(home.join(format!("{name}.ini")));
+        }
+        records::avd_removed(data, &name);
+    }
+    Ok(())
+}

@@ -264,7 +264,8 @@ pub(super) fn serve(
                     });
                 }
             },
-            "sim_devices" | "sim_boot" | "sim_launch" => {
+            "sim_devices" | "sim_boot" | "sim_launch" | "sim_control" | "sim_create"
+            | "sim_shape" => {
                 let (out, data) = (out.clone(), PathBuf::from(data));
                 thread::spawn(move || {
                     let mut reply = match req["op"].as_str() {
@@ -272,11 +273,23 @@ pub(super) fn serve(
                             brigadier::sim::live::boot(&data, req["device"].as_str().unwrap_or(""))
                         }
                         Some("sim_launch") => brigadier::sim::live::launch(&data, conn, &req),
+                        Some("sim_control") => brigadier::sim::control::control(&data, &req),
+                        Some("sim_create") => brigadier::sim::control::create(&data, &req),
+                        Some("sim_shape") => brigadier::sim::shape::shape(
+                            &data,
+                            req["device"].as_str().unwrap_or(""),
+                        ),
                         _ => brigadier::sim::live::devices(),
                     };
                     reply["re"] = re;
                     let _ = out.send(reply.to_string());
                 });
+            }
+            // Where device views live, app-wide; each page hears the others' changes.
+            "sim_views" => {
+                let mut reply = brigadier::sim::views::views(data, conn, &req, &out);
+                reply["re"] = re;
+                let _ = out.send(reply.to_string());
             }
             // In order on this connection, so a drag's moves never pass its down.
             "sim_input" => {

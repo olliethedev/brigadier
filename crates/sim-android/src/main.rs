@@ -436,6 +436,15 @@ async fn handle(req: &Value) -> Result<Value, String> {
                 key(&e, &k, KeyEventType::Keypress, false).await?
             }
         },
+        // The Device menu's clipboard, through the emulator's own (simulator.md "Controls").
+        "clipboard" => {
+            let got = e.client.clone().get_clipboard(()).await.map_err(words)?;
+            return Ok(json!({"text": got.into_inner().text}));
+        }
+        "setClipboard" => {
+            let text = req["text"].as_str().unwrap_or("").to_string();
+            (e.client.clone().set_clipboard(pb::ClipData { text }).await).map_err(words)?;
+        }
         other => return Err(format!("No helper op `{other}`.")),
     }
     Ok(json!({}))

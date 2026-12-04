@@ -130,19 +130,19 @@ pub(super) fn install(
     let _ = fs::remove_dir_all(&stage);
     done?;
     progress("phone", 0, 0);
-    let name = phone(&image, abi)?;
+    // A Pixel 10 since D72; an install from before keeps its Medium Phone till Remove and Install again.
+    let name = phone("Brigadier_Pixel_10", "Pixel 10", &image, abi)?;
     fs::create_dir_all(data.join("sim-records")).map_err(|e| e.to_string())?;
     fs::write(data.join("sim-records/avd-name"), name).map_err(|e| e.to_string())?;
     Ok(())
 }
 
-/// Brigadier's one phone, written as avdmanager writes one, on the image just installed: `android
+/// A Brigadier phone, written as avdmanager writes one, on the image just installed: `android
 /// emulator create` takes an image of its own choosing and downloads it too. One already there is
 /// used as it is.
-fn phone(image: &str, abi: &str) -> Result<&'static str, String> {
-    const NAME: &str = "Brigadier_Medium_Phone";
+fn phone(name: &str, display: &str, image: &str, abi: &str) -> Result<String, String> {
     let avd = android::avd_home().ok_or("No folder for emulators.")?;
-    let dir = avd.join(format!("{NAME}.avd"));
+    let dir = avd.join(format!("{name}.avd"));
     let write = |p: PathBuf, text: String| fs::write(p, text).map_err(|e| e.to_string());
     if !dir.join("config.ini").is_file() {
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -151,23 +151,24 @@ fn phone(image: &str, abi: &str) -> Result<&'static str, String> {
         } else {
             "x86_64"
         };
-        // Android Studio's Medium Phone; without hw.keyboard key events silently do nothing.
+        // Android Studio's Pixel 10 (D72): by its device name the emulator turns on the Pixel 10's own rounded
+        // corners and punch-hole, which the view's frame then reads. Without hw.keyboard key events do nothing.
         write(
             dir.join("config.ini"),
             format!(
-                "avd.ini.encoding=UTF-8\nAvdId={NAME}\navd.ini.displayname=Medium Phone\n\
+                "avd.ini.encoding=UTF-8\nAvdId={name}\navd.ini.displayname={display}\n\
                  abi.type={abi}\nhw.cpu.arch={cpu}\nimage.sysdir.1={image}/\ntag.id=google_apis\n\
-                 tag.display=Google APIs\nPlayStore.enabled=false\nhw.device.name=medium_phone\n\
-                 hw.lcd.width=1080\nhw.lcd.height=2400\nhw.lcd.density=420\nhw.ramSize=2048\n\
+                 tag.display=Google APIs\nPlayStore.enabled=false\nhw.device.name=pixel_10\n\
+                 hw.lcd.width=1080\nhw.lcd.height=2424\nhw.lcd.density=420\nhw.ramSize=2048\n\
                  hw.cpu.ncore=4\n\
                  disk.dataPartition.size=6G\nhw.gpu.enabled=yes\nhw.keyboard=yes\n"
             ),
         )?;
     }
     let target = image.split('/').nth(1).unwrap_or_default();
-    let ini = avd.join(format!("{NAME}.ini"));
+    let ini = avd.join(format!("{name}.ini"));
     if ini.is_file() {
-        return Ok(NAME);
+        return Ok(name.into());
     }
     write(
         ini,
@@ -176,7 +177,28 @@ fn phone(image: &str, abi: &str) -> Result<&'static str, String> {
             dir.display()
         ),
     )?;
-    Ok(NAME)
+    Ok(name.into())
+}
+
+/// Add emulator… (D58): another phone like Install's, on the same image, under the next free name.
+pub(super) fn add_phone(data: &Path) -> Result<String, String> {
+    let home = android::avd_home().ok_or("No folder for emulators.")?;
+    let install = fs::read_to_string(data.join("sim-records/avd-name")).unwrap_or_default();
+    let install = install.trim();
+    let config = fs::read_to_string(home.join(format!("{install}.avd/config.ini")))
+        .map_err(|_| "Install Android in Settings › Simulators first.".to_string())?;
+    let image =
+        android::ini(&config, "image.sysdir.1").ok_or("Install's phone has no system image.")?;
+    let abi = android::ini(&config, "abi.type").unwrap_or("arm64-v8a".into());
+    let n = (2..)
+        .find(|n| !home.join(format!("Brigadier_Phone_{n}.ini")).exists())
+        .unwrap_or(2);
+    phone(
+        &format!("Brigadier_Phone_{n}"),
+        &format!("Phone {n}"),
+        image.trim_end_matches('/'),
+        &abi,
+    )
 }
 
 /// One package's zip for this computer, from Google's repository list at `list` (`path` as

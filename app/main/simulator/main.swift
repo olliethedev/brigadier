@@ -66,6 +66,28 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     // The HID link takes ~0.5 s to open: opened now, the owner's first touch isn't the slow one.
     DispatchQueue.global().async { _ = try? HID.connection(device) }
     return [:]
+  // The Device menu's private calls, proven on Xcode 27.2 (simulator.md "Controls"); feature-tested first.
+  case "hardwareKeyboard":
+    typealias F = @convention(c) (AnyObject, Selector, Bool, UInt8, UnsafeMutablePointer<NSError?>?) -> Bool
+    var error: NSError?
+    let on = req["value"] as? Bool ?? true
+    guard try Private.imp(device, "setHardwareKeyboardEnabled:keyboardType:error:", as: F.self)(device, NSSelectorFromString("setHardwareKeyboardEnabled:keyboardType:error:"), on, 0, &error)
+    else { throw Failure(words: "The keyboard didn't change: \(error?.localizedDescription ?? "no reason given").") }
+    return [:]
+  case "softwareKeyboard":
+    // The Eject key, as on an iPad's keyboard: shows or hides the on-screen keyboard while a hardware one is on.
+    try HID.connection(device).button("eject")
+    return [:]
+  case "slowAnimations":
+    typealias S = @convention(c) (AnyObject, Selector, UInt64, NSString, UnsafeMutablePointer<NSError?>?) -> Bool
+    typealias P = @convention(c) (AnyObject, Selector, NSString, UnsafeMutablePointer<NSError?>?) -> Bool
+    let name = "com.apple.UIKit.SimulatorSlowMotionAnimationState" as NSString
+    var error: NSError?
+    let set = try Private.imp(device, "darwinNotificationSetState:name:error:", as: S.self)(device, NSSelectorFromString("darwinNotificationSetState:name:error:"), req["value"] as? Bool == true ? 1 : 0, name, &error)
+    let post = try Private.imp(device, "postDarwinNotification:error:", as: P.self)
+    let posted = set && post(device, NSSelectorFromString("postDarwinNotification:error:"), name, &error)
+    guard posted else { throw Failure(words: "Slow animations didn't change: \(error?.localizedDescription ?? "no reason given").") }
+    return [:]
   case "press":
     try HID.connection(device).press(req["phase"] as? String ?? "", x: req["x"] as? Double ?? 0, y: req["y"] as? Double ?? 0)
     return [:]

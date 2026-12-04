@@ -69,3 +69,13 @@ enum Sim {
     return (Double(size.width), Double(size.height), scale)
   }
 }
+
+/// A SimDevice method this Xcode has, as a C function, or the words that it hasn't.
+enum Private {
+  static func imp<F>(_ device: NSObject, _ selector: String, as: F.Type) throws -> F {
+    guard let m = class_getInstanceMethod(type(of: device), NSSelectorFromString(selector)) else {
+      throw Failure(words: "This Xcode's simulator has no \(selector.split(separator: ":")[0]).")
+    }
+    return unsafeBitCast(method_getImplementation(m), to: F.self)
+  }
+}

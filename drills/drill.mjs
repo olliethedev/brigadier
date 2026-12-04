@@ -3508,12 +3508,13 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
 // Run it before each release and after each new Xcode or emulator (a manual rule); it names the versions it ran on.
 //   PLATFORMS=ios,android (Android only off macOS); DemoShop is built from drills/demoshop (see its build for what it
 //   needs), or IOS_APP=<DemoShop.app> ANDROID_APK=<DemoShop.apk> give builds.
-//   AGENTS=codex,opencode MODELS=opencode=ollama/qwen3:4b AGENT_PATHS=codex=<wrapper> ANDROID_AVD=Brigadier_Medium_Phone
+//   AGENTS=codex,opencode MODELS=opencode=ollama/qwen3:4b AGENT_PATHS=codex=<wrapper> ANDROID_AVD=Brigadier_Pixel_10
 //   ANDROID_HOME and ANDROID_AVD_HOME: the SDK's, since the drill's own home has none.
 // iOS runs on a simulator the drill creates and deletes; Android on the AVD, which must not be running already.
 const SDK = process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT ?? ''
-const AVD = process.env.ANDROID_AVD ?? 'Brigadier_Medium_Phone'
 const AVD_HOME = process.env.ANDROID_AVD_HOME ?? `${process.env.HOME}/.android/avd`
+// Install's phone: a Pixel 10 since D72, a Medium Phone on an install from before.
+const AVD = process.env.ANDROID_AVD ?? (fs.existsSync(`${AVD_HOME}/Brigadier_Pixel_10.ini`) ? 'Brigadier_Pixel_10' : 'Brigadier_Medium_Phone')
 const ADB = `${SDK}/platform-tools/adb${EXE}`
 const DEMO = 'sh.brigadier.demo'
 const SETTINGS = { ios: 'com.apple.Preferences', android: 'com.android.settings' }

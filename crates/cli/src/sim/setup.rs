@@ -339,7 +339,8 @@ fn install_ios(progress: &dyn Fn(u64, u64)) -> Result<(), String> {
 }
 
 /// Every device the feature booted stops, then Brigadier's own files go: the helper's download and
-/// the `android` CLI. The SDK, its images, the AVDs and Xcode's runtimes stay.
+/// the `android` CLI, and the phones Add emulator made. The SDK, its images, Install's and the user's AVDs and
+/// Xcode's runtimes stay.
 fn remove(data: &Path) -> Result<(), String> {
     if going("android") || going("ios") {
         return Err("An install is running: let it finish first.".into());
@@ -360,6 +361,9 @@ fn remove(data: &Path) -> Result<(), String> {
     if let Some(e) = failed {
         return Err(format!("A device didn't stop, so nothing was deleted: {e}"));
     }
+    // The phones Add emulator made are Brigadier's (D58); Install's and the user's own stay.
+    super::control::remove_added(data)
+        .map_err(|e| format!("A phone didn't stop, so nothing more was deleted: {e}"))?;
     helper::stop();
     for dir in ["simulator", "android"] {
         match fs::remove_dir_all(data.join(dir)) {

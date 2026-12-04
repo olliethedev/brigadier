@@ -155,7 +155,10 @@ pub fn watch(data: &Path, conn: u64, device: &str, re: Value, out: Sender<String
     let joined = {
         let mut all = lock(&WATCHES);
         let map = all.get_or_insert_default();
-        let joined = map.values().find(|w| w.udid == d.udid).map(|w| w.stream.clone());
+        let joined = map
+            .values()
+            .find(|w| w.udid == d.udid)
+            .map(|w| w.stream.clone());
         let w = Watch {
             conn,
             udid: d.udid.clone(),
@@ -182,7 +185,11 @@ pub fn watch(data: &Path, conn: u64, device: &str, re: Value, out: Sender<String
             return answer(json!({"ok": false, "error": e}));
         }
         // Every view went while the helper started it: it stops again.
-        if !lock(&WATCHES).get_or_insert_default().values().any(|w| w.stream == id) {
+        if !lock(&WATCHES)
+            .get_or_insert_default()
+            .values()
+            .any(|w| w.stream == id)
+        {
             stop(&id, target);
             return answer(json!({"ok": false, "error": "not_watching"}));
         }
@@ -222,6 +229,7 @@ pub fn leave(conn: u64) {
         .map(|(id, _)| id.clone())
         .collect();
     gone.iter().for_each(|id| unwatch(id));
+    super::views::leave(conn);
 }
 
 /// `{"op": "sim_input", "watch", "press" | "key" | "button" | "paused" | "keyframe"}`, from this connection's view.
@@ -362,7 +370,11 @@ pub(super) fn event(mut v: Value) {
     let ended = v["ev"] == "ended";
     match ended {
         true => drop(lock(&LAST).get_or_insert_default().remove(&stream)),
-        false if v["codec"] == "png" => drop(lock(&LAST).get_or_insert_default().insert(stream.clone(), v.clone())),
+        false if v["codec"] == "png" => drop(
+            lock(&LAST)
+                .get_or_insert_default()
+                .insert(stream.clone(), v.clone()),
+        ),
         false => {}
     }
     lock(&WATCHES)

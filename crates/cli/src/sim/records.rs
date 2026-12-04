@@ -127,3 +127,28 @@ pub(super) fn settle_owed(data: &Path, remove: &dyn Fn(&str, &str) -> bool) {
         false => fs::write(&owed, left),
     };
 }
+
+/// Add emulator made the AVD `name`: Brigadier's, deleted by Remove (D58).
+pub(super) fn avd_added(data: &Path, name: &str) {
+    add(&dir(data).join("avds"), name);
+}
+
+/// Every AVD Add emulator made and Remove hasn't deleted yet.
+pub(super) fn avds_added(data: &Path) -> Vec<String> {
+    let all = fs::read_to_string(dir(data).join("avds")).unwrap_or_default();
+    all.lines()
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+/// Remove deleted the AVD `name`.
+pub(super) fn avd_removed(data: &Path, name: &str) {
+    let _one = lock(&WRITE);
+    let file = dir(data).join("avds");
+    let left: String = (fs::read_to_string(&file).unwrap_or_default().lines())
+        .filter(|l| *l != name)
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let _ = fs::write(file, left);
+}

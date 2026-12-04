@@ -159,7 +159,7 @@ final class HID {
 
   func button(_ name: String) throws {
     // Consumer page usages: Menu is home, Power the side button.
-    let usages: [String: UInt64] = ["home": 0x40, "lock": 0x30, "side": 0x30, "siri": 0xCF, "volumeup": 0xE9, "volumedown": 0xEA]
+    let usages: [String: UInt64] = ["eject": 0xB8, "home": 0x40, "lock": 0x30, "side": 0x30, "siri": 0xCF, "volumeup": 0xE9, "volumedown": 0xEA]
     guard let code = usages[name.lowercased()] else {
       throw Failure(words: "No button `\(name)`: home, lock, siri, volumeup or volumedown.")
     }
