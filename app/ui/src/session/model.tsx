@@ -3,7 +3,6 @@ import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } fro
 import { ErrorLine } from "../components/error-line";
 import { effortLabel, type ModelChoice, type ModelGroup, ProviderMark } from "../components/composer/model-picker";
 import { asGroups, choiceOf, loadModels, type ModelRow, modelScope, modelState, pickLine, setArgs } from "../../../shared/session/model";
-import { maskEmails } from "../../../shared/accounts";
 import { afterTurn, MODEL_WORDS } from "../../../shared/session/composer";
 import { ModelPill } from "../components/composer/model-pill";
 import { SwitchDivider } from "../components/thread/cards";
@@ -205,7 +204,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     <div className="flex min-w-0 items-center justify-end gap-2">
       <ErrorLine error={error ?? listError} className="min-w-0 truncate" />
       {picked && row?.running ? <span className="truncate text-sm text-muted-foreground">{afterTurn(groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend)}</span> : null}
-      <ModelPill groups={groups ?? []} value={value} onChange={change} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} login={row?.backend && row.account_label ? { provider: row.backend, name: maskEmails(row.account_label) } : undefined} />
+      <ModelPill groups={groups ?? []} value={value} onChange={change} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} login={row?.backend && row.account_label ? { provider: row.backend, name: row.account_label } : undefined} />
       <SetUpAgentDialog
         name={setUp}
         onClose={() => {

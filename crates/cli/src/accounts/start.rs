@@ -3,24 +3,36 @@
 use super::{accounts_of, agent, check, load, on_account, usable};
 use crate::{switching, usage};
 use brigadier_core::Spec;
+use brigadier_core::account::external_home;
 use brigadier_core::adapters::{self, Adapter};
 use serde_json::{Value, json};
 use std::{io, path::Path};
 
-/// The active login's name in the session composer.
-pub(crate) fn session_label(v: &Value, a: &dyn Adapter, id: &str) -> Option<String> {
+/// The chat's login as its menu names it [D129]: the account its CLI reports (its email), and a
+/// linked profile's own name before it; a login whose CLI named no one by its given name, else none.
+pub(crate) fn session_label(
+    data: &Path,
+    (v, usage): &(Value, Value),
+    a: &dyn Adapter,
+    account: Option<&String>,
+) -> Option<String> {
     a.accounts()?;
+    let id = account.map_or("", String::as_str);
     let name = accounts_of(v, a.name())
         .into_iter()
         .find_map(|(key, name)| (key == id && !name.is_empty()).then_some(name));
-    Some(name.unwrap_or_else(|| {
-        if id.is_empty() {
-            "This computer’s login"
-        } else {
-            "Added account"
+    let email = usage::email(usage, a.name(), id).map(str::to_string);
+    match (name, email) {
+        (Some(n), Some(e)) if external_home(data, id).is_some() && !n.eq_ignore_ascii_case(&e) => {
+            Some(format!("{n} · {e}"))
         }
-        .into()
-    }))
+        (n, e) => e.or(n),
+    }
+}
+
+/// What `session_label` reads, loaded once for a pass over many sessions.
+pub(crate) fn label_facts(data: &Path) -> (Value, Value) {
+    (load(data), usage::load(data))
 }
 
 /// An explicit account never falls back to a different login.

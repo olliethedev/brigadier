@@ -10,7 +10,7 @@ import { ModelPicker, modelWords, type PickerProps } from "./model-picker";
  */
 export function ModelPill({ disabled, asked, ...picker }: PickerProps & { disabled?: boolean; asked?: number }) {
   const box = useRef<HTMLSpanElement>(null);
-  // The agent, never its login: that is in the menu, so the pill stays short [D127].
+  // Its mark shows the agent; the name is for a screen reader, and the login is in the menu [D127, D129].
   const context = picker.groups.find((each) => each.provider === picker.value.provider)?.label ?? picker.value.provider;
   const label = `${context}, ${picker.value.model ? modelWords(picker.groups, picker.value) : "Choose model"}`;
   useEffect(() => {
@@ -31,7 +31,6 @@ export function ModelPill({ disabled, asked, ...picker }: PickerProps & { disabl
         disabled={disabled}
         asked={asked}
         providerNames
-        labelContext={context}
         side="top"
         align="end"
         finalFocus={() => box.current?.closest("[data-slot=composer]")?.querySelector<HTMLElement>("[contenteditable=true]") ?? true}

@@ -21,15 +21,14 @@ export function ProviderMark({ mark, className }: { mark: string | null; classNa
 }
 
 /** What the pill and a select show: mark, model, ⚡ while on Fast, effort (muted) [D84, D89]. */
-export function ModelLabel({ groups, value, efforts = true, mark = "size-icon-md", context }: { groups: ModelGroup[]; value: ModelChoice; efforts?: boolean; mark?: string; context?: string }) {
+export function ModelLabel({ groups, value, efforts = true, mark = "size-icon-md" }: { groups: ModelGroup[]; value: ModelChoice; efforts?: boolean; mark?: string }) {
   const group = groups.find((entry) => entry.provider === value.provider);
   const model = group?.models.find((entry) => entry.id === value.model);
   const word = !efforts ? null : value.effort ? effortLabel(value.effort) : model && model.efforts.length > 0 ? MODEL_WORDS.defaultEffort : null;
   return (
     <span className="flex min-w-0 items-center gap-1">
       <ProviderMark mark={group?.mark ?? null} className={mark} />
-      {context && <span className="truncate text-muted-foreground">{context} ·</span>}
-      <span className="truncate text-foreground">{context && !value.model ? "Choose model" : named(groups, value.provider, value.model)}</span>
+      <span className="truncate text-foreground">{value.model ? named(groups, value.provider, value.model) : "Choose model"}</span>
       {value.fast === true && model?.fast && <Bolt aria-hidden className="size-icon-xs shrink-0 text-glyph-5" />}
       {word && <span className="shrink-0 text-muted-foreground">{word}</span>}
     </span>
@@ -54,9 +53,8 @@ export type PickerProps = {
   /** False for a setting that takes no effort level or speed: no effort column and no Fast. */
   efforts?: boolean;
   providerNames?: boolean;
-  labelContext?: string;
   accountPicker?: (group: ModelGroup, container: RefObject<HTMLDivElement | null>) => ReactNode;
-  /** A chat's login, named in the header over its agent's models, never on the pill [D127]. */
+  /** The account a chat runs on, as its CLI reports it, named in the header over its agent's models, never on the pill [D127, D129]. */
   login?: { provider: string; name: string };
 };
 
@@ -111,7 +109,7 @@ export function ModelPicker({
     >
       {trigger && (
         <PopoverTrigger disabled={disabled} render={trigger}>
-          <ModelLabel groups={groups} value={value} efforts={efforts} mark="size-icon-sm" context={columns.labelContext} />
+          <ModelLabel groups={groups} value={value} efforts={efforts} mark="size-icon-sm" />
         </PopoverTrigger>
       )}
       <PopoverContent

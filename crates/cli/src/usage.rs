@@ -37,9 +37,16 @@ fn key(agent: &str, account: &str) -> String {
     format!("{agent}/{account}")
 }
 
+/// The email an account's last check read, from `load`'s map.
+pub(crate) fn email<'a>(v: &'a Value, agent: &str, account: &str) -> Option<&'a str> {
+    v[key(agent, account)]["email"]
+        .as_str()
+        .filter(|e| !e.is_empty())
+}
+
 /// Each account's entry: `{signed_in, usable, email, windows}`, the first three as its last check
 /// said.
-fn load(data: &Path) -> Value {
+pub(crate) fn load(data: &Path) -> Value {
     fs::read(data.join("usage.json"))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())

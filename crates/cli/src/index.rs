@@ -179,7 +179,7 @@ impl Index {
         self.behind = false;
         let mut changed = vec![];
         let poked = crate::computer::poked(); // its place at the computer changed [D907]
-        let accounts = crate::accounts::load(&self.data);
+        let known = crate::accounts::start::label_facts(&self.data);
         for id in ids.iter().filter(|id| core::check_id(id).is_ok()) {
             let dir = core::session_dir(&self.data, id);
             let meta = fs::metadata(dir.join("log")).ok();
@@ -286,9 +286,8 @@ impl Index {
                 .accounts
                 .get(backend)
                 .filter(|a| !core::gone(&self.data, a));
-            let login = adapter.and_then(|a| {
-                crate::accounts::session_label(&accounts, a, account.map_or("", String::as_str))
-            });
+            let login = adapter
+                .and_then(|a| crate::accounts::session_label(&self.data, &known, a, account));
             // What the next turn runs at, by the same rule send uses [D129, D166, D225].
             let held = project
                 .as_deref()

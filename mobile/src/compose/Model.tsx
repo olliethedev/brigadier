@@ -4,7 +4,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { asGroups, choiceOf, effortOf, favorites, isOld as old, loadModels, type Model, type ModelChoice, type ModelGroup, type ModelRow, modelScope, setArgs, star } from "../../../app/shared/session/model";
-import { maskEmails } from "../../../app/shared/accounts";
 import { failure } from "../../../app/shared/session/run";
 import { Bolt, Check, ChevronDown, ChevronUp, MagnifyingGlassSmSearch, Star, StarFilled } from "../../../app/ui/src/icons";
 import * as Haptics from "expo-haptics";
@@ -98,8 +97,8 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
   const picked = row?.picked;
   const group = groups?.find((each) => each.provider === value.provider);
   const model = group?.models.find((each) => each.id === value.model);
-  // The chat's login is in the sheet, never on the pill [D127].
-  const login = row?.account_label ? maskEmails(row.account_label) : undefined;
+  // The chat's login, as its CLI reports it, is in the sheet, never on the pill [D127, D129].
+  const login = row?.account_label ?? undefined;
   const modelName = model?.name ?? value.model;
   const effort = value.effort ? effortLabel(value.effort) : model && model.efforts.length > 0 ? MODEL_WORDS.defaultEffort : null;
   const fast = value.fast === true && Boolean(model?.fast);
