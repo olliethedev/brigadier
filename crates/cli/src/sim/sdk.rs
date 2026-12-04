@@ -181,12 +181,20 @@ fn phone(name: &str, display: &str, image: &str, abi: &str) -> Result<String, St
 }
 
 /// Add emulator… (D58): another phone like Install's, on the same image, under the next free name.
+/// With no Install of Brigadier's, an emulator already there (Android Studio's) gives the image.
 pub(super) fn add_phone(data: &Path) -> Result<String, String> {
     let home = android::avd_home().ok_or("No folder for emulators.")?;
     let install = fs::read_to_string(data.join("sim-records/avd-name")).unwrap_or_default();
     let install = install.trim();
-    let config = fs::read_to_string(home.join(format!("{install}.avd/config.ini")))
-        .map_err(|_| "Install Android in Settings › Simulators first.".to_string())?;
+    let any = || {
+        (fs::read_dir(&home).ok()?.flatten())
+            .filter(|e| e.path().extension().is_some_and(|x| x == "avd"))
+            .filter_map(|e| fs::read_to_string(e.path().join("config.ini")).ok())
+            .find(|c| android::ini(c, "image.sysdir.1").is_some())
+    };
+    let config = (fs::read_to_string(home.join(format!("{install}.avd/config.ini"))).ok())
+        .or_else(any)
+        .ok_or("Install Android in Settings › Simulators first.")?;
     let image =
         android::ini(&config, "image.sysdir.1").ok_or("Install's phone has no system image.")?;
     let abi = android::ini(&config, "abi.type").unwrap_or("arm64-v8a".into());
