@@ -38,7 +38,7 @@ export const batchNames = (workers: readonly Named[]) => {
 
 const FINISHED_KINDS: ReadonlySet<WorkerStateKind> = new Set(["merged", "doneNotMerged", "done"]);
 
-/** A failed worker Brigadier cut off, not its work: Rust's row word for it (workers/row.rs, #929). */
+/** A failed worker Brigadier cut off, not its work: Rust's row word for it (workers/row.rs, issue 929). */
 const cutOff = (worker: Named) => worker.kind === "failed" && worker.word === "Cut off";
 
 /**
