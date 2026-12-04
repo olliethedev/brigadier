@@ -119,7 +119,8 @@ fn place(head: &str) -> Option<(String, u64)> {
 
 /// The commit that introduced `path:line` in the reviewed checkout, by `git blame` at its head: its
 /// short hash and subject, or "before this change" where it's the base's or older. A session's
-/// review has no range: its reviewer's own worktree `own`, at the head it reviewed [D125].
+/// review has no range: its reviewer's own worktree `own`, at the head it reviewed, where blame
+/// can't tell the change's lines from older ones, so it names the line's last commit [D125].
 fn commit(review: &Value, own: &Path, path: &str, line: u64) -> Option<String> {
     let spans = review["spans"].as_array().cloned().unwrap_or_default();
     let span = (spans.into_iter())
@@ -142,10 +143,12 @@ fn commit(review: &Value, own: &Path, path: &str, line: u64) -> Option<String> {
         ));
     }
     let subject = git(at, &["log", "-1", "--format=%s", &sha]).unwrap_or_default();
-    Some(format!(
-        "introduced in {} \"{subject}\"",
-        &sha[..sha.len().min(9)]
-    ))
+    let how = if base.is_empty() {
+        "last changed in"
+    } else {
+        "introduced in"
+    };
+    Some(format!("{how} {} \"{subject}\"", &sha[..sha.len().min(9)]))
 }
 
 /// The batch from the verifier's answer `said` for the job `key` of reviewer record `review`:
