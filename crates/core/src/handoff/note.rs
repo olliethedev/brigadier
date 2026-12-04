@@ -78,8 +78,8 @@ pub(super) fn words(spec: &Spec, p: &Past, v: &str, max: usize) -> String {
         let newest = newest(spec, p).map_or(last.to_string(), |n| n.0);
         return out
             + &format!(
-                "\n## The user's words, not copied here\nRead them before you go on: the newest, `brigadier read {id}#{newest} --around 0`; all {} of them whole, `brigadier read {id}#{first} --to {last} --user`.\n",
-                user.len()
+                "\n## The user's words, not copied here\nRead them before you go on: the newest, `brigadier read {id}#{newest} --around 0`; all of them, {}; oldest first in pages, `brigadier read {id}#{first} --to {last} --user`.\n",
+                every(id, user.len())
             );
     }
     // Newest first, each with what a short answer answered; a worker's brief is its first.
@@ -150,7 +150,7 @@ pub(super) fn workers(spec: &Spec, f: &Fold, p: &Past) -> (String, Vec<String>) 
         let branch = branch.map_or(String::new(), |b| format!("; branch {b}"));
         let said = match r.said.is_empty() {
             true => String::new(),
-            false => format!("; its result begins \"{}\"", short(&r.said, SAID)),
+            false => format!("; it reported \"{}\"", short(&r.said, SAID)),
         };
         let wid = &r.wid;
         format!(
@@ -191,12 +191,18 @@ pub(super) fn must(spec: &Spec, p: &Past, v: &str, fresh: &[String], cut: &str) 
     if !cut.is_empty() {
         out += &format!("- the last exchange, cut above: {cut}\n");
     }
-    if let (Some(a), Some(b), "b") = (user.first(), user.last(), v) {
-        out += &format!(
-            "- every message of the user's, whole: `brigadier read {id}#{a} --to {b} --user`\n"
-        );
+    if v == "b" && !user.is_empty() {
+        out += &format!("- every message of the user's: {}\n", every(id, user.len()));
     }
     out
+}
+
+/// The user's `n` messages in one reply, newest last, the oldest cut where they pass it, so a
+/// late correction is never on a page the reader didn't get to (NH-3.3's cycle run).
+fn every(id: &str, n: usize) -> String {
+    // `brigadier read`'s most for `--last`.
+    let n = n.min(1000);
+    format!("`brigadier read {id} --last {n} --user` (a newer one overrides an older one)")
 }
 
 /// `out` with the summary put in at `at.0` and the user's words at `at.1`, within the cap and the
