@@ -106,6 +106,7 @@ fn launch(data: &Path, here: &dyn Fn() -> bool, android: bool) -> Result<Link, S
         false => fetch::need(data, here)?,
     };
     let mut child = Command::new(&exe)
+        .env("BRIGADIER_SIM_DATA", data)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         // Its own news of what failed goes to the daemon's log.

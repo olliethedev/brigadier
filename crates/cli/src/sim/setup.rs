@@ -59,14 +59,36 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             start("android", data, sdk::install)
         }
         ("install", "android") => fail("Accept the Android SDK licence first.".into()),
+        #[cfg(target_os = "linux")]
+        ("install", "openh264") => start("openh264", data, super::openh264::install),
+        #[cfg(target_os = "linux")]
+        ("codec", "true" | "false") => {
+            crate::settings::run(data, &["settings".into(), "sim_openh264".into(), arg(2).into()])?;
+            super::live::codec_changed(data);
+            Ok(json!({"ok": true}))
+        }
+        #[cfg(target_os = "linux")]
+        ("remove", "openh264") => {
+            if going("openh264") {
+                return fail("An install is running: let it finish first.".into());
+            }
+            match super::openh264::remove(data) {
+                Ok(()) => { refresh(data); Ok(json!({"ok": true})) }
+                Err(e) => fail(e),
+            }
+        }
         ("install", "ios") if simctl::NO_IOS => fail(simctl::INTEL.into()),
         ("install", "ios") => start("ios", data, |_, p| install_ios(&|d, s| p("", d, s))),
+        #[cfg(not(target_os = "linux"))]
+        ("install" | "remove", "openh264") | ("codec", _) => {
+            fail("OpenH264 setup is available on Linux only.".into())
+        }
         ("remove", _) => match remove(data) {
             Ok(()) => Ok(json!({"ok": true})),
             Err(e) => fail(e),
         },
         _ => {
-            fail("brigadier sim status | download | install android|ios | licence | remove".into())
+            fail("brigadier sim status | download | install android|ios|openh264 | codec true|false | licence | remove [openh264]".into())
         }
     }
 }
@@ -141,6 +163,9 @@ fn status(data: &Path) -> Value {
         "runtime": row("ios", &rows["runtime"]),
         "android": row("android", &rows["android"]),
         "kept": rows["kept"],
+        "openh264": row("openh264", rows.get("openh264").unwrap_or(&CHECKING())),
+        "openh264_on": crate::settings::get(data, "sim_openh264") == "true",
+        "openh264_owned": data.join("openh264/libopenh264.so.8").is_file(),
     })
 }
 
@@ -190,7 +215,12 @@ fn rows(data: &Path) -> Value {
         }
         _ => ABSENT(),
     };
+    #[cfg(target_os = "linux")]
+    let codec = super::openh264::status(data);
+    #[cfg(not(target_os = "linux"))]
+    let codec = Value::Null;
     json!({
+        "openh264": codec,
         "xcode": xcode.map_or_else(ABSENT, |v| ready(v.lines().next().unwrap_or("Xcode").into())),
         "runtime": runtime.map_or_else(ABSENT, ready),
         "android": android,
@@ -342,7 +372,7 @@ fn install_ios(progress: &dyn Fn(u64, u64)) -> Result<(), String> {
 /// the `android` CLI, and the phones Add emulator made. The SDK, its images, Install's and the user's AVDs and
 /// Xcode's runtimes stay.
 fn remove(data: &Path) -> Result<(), String> {
-    if going("android") || going("ios") {
+    if going("android") || going("ios") || going("openh264") {
         return Err("An install is running: let it finish first.".into());
     }
     let all = verbs::devices().unwrap_or_default();
@@ -365,7 +395,7 @@ fn remove(data: &Path) -> Result<(), String> {
     super::control::remove_added(data)
         .map_err(|e| format!("A phone didn't stop, so nothing more was deleted: {e}"))?;
     helper::stop();
-    for dir in ["simulator", "android"] {
+    for dir in ["simulator", "android", "openh264"] {
         match fs::remove_dir_all(data.join(dir)) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => {
                 return Err(format!("Couldn't delete {}: {e}", data.join(dir).display()));

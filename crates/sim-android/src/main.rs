@@ -7,11 +7,14 @@
 // Each platform's H.264 encoder, one `Encoder` interface; PNG where none is built (D27, D40, D60).
 #[cfg(target_os = "macos")]
 mod h264;
+#[cfg(target_os = "linux")]
+#[path = "h264_linux.rs"]
+mod h264;
 #[cfg(windows)]
 #[path = "mf.rs"]
 mod h264;
 mod keys;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod yuv;
 #[allow(clippy::all)]
 mod pb {
@@ -144,14 +147,17 @@ async fn stream(e: &Emu, raw: bool) -> Result<tonic::Streaming<pb::Image>, Strin
 /// A view's frames, until unwatched or the stream ends. Raw frames encoded to H.264 as the iOS helper
 /// does where the platform has an encoder; PNG at half size where it has none or it refuses.
 async fn watch(id: String, e: Arc<Emu>) -> Result<(), String> {
-    #[cfg_attr(not(any(target_os = "macos", windows)), allow(unused_mut))]
-    let mut raw = cfg!(any(target_os = "macos", windows));
+    #[cfg_attr(
+        not(any(target_os = "macos", target_os = "linux", windows)),
+        allow(unused_mut)
+    )]
+    let mut raw = cfg!(any(target_os = "macos", target_os = "linux", windows));
     let mut frames = stream(&e, raw).await?;
     let key = Arc::new(tokio::sync::Notify::new());
     let (for_task, asked) = (id.clone(), key.clone());
     let task = tokio::spawn(async move {
         let id = for_task;
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         let mut enc: Option<h264::Encoder> = None;
         let mut last: Option<pb::Image> = None;
         let error = loop {
@@ -169,7 +175,7 @@ async fn watch(id: String, e: Arc<Emu>) -> Result<(), String> {
             };
             let f = img.format.clone().unwrap_or_default();
             let rot = f.rotation.map_or(0, |r| r.rotation);
-            #[cfg(any(target_os = "macos", windows))]
+            #[cfg(any(target_os = "macos", target_os = "linux", windows))]
             if raw {
                 if enc.as_ref().is_none_or(|x| x.size != (f.width, f.height)) {
                     enc = h264::Encoder::new(&id, f.width, f.height);

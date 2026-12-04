@@ -7,6 +7,8 @@ export type Settings = {
   notify_finished: "background" | "always" | "never";
   notify_needs_you: boolean;
   sound: boolean;
+  /** Linux Android streams use system OpenH264, or Cisco's separate download (D87). */
+  sim_openh264: boolean;
   /** Which sound: one of macOS's own, or the file the user chose (`file`) [D2020]. */
   notice_sound: (typeof NOTICE_SOUNDS)[number] | "file";
   /** What the last notice did: none sent yet, went through, or macOS refused it [D2024]. */

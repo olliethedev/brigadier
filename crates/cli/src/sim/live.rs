@@ -382,6 +382,40 @@ pub(super) fn event(mut v: Value) {
         .retain(|id, w| w.stream != stream || (push(w, id, v.clone()) && !ended));
 }
 
+/// A Linux codec setting or install changed: replace each Android stream without stopping its emulator.
+#[cfg(target_os = "linux")]
+pub(super) fn codec_changed(data: &Path) {
+    static CHANGING: Mutex<()> = Mutex::new(());
+    let _one = lock(&CHANGING);
+    let streams: HashMap<String, Value> = lock(&WATCHES)
+        .get_or_insert_default()
+        .values()
+        .filter(|w| w.target.get("grpc").is_some())
+        .map(|w| (w.stream.clone(), w.target.clone()))
+        .collect();
+    for (stream, mut req) in streams {
+        let target = req.clone();
+        lock(&LAST).get_or_insert_default().remove(&stream);
+        req["watch"] = stream.as_str().into();
+        req["op"] = "unwatch".into();
+        let result =
+            helper::call(data, &|| true, req.clone(), Duration::from_secs(20)).and_then(|_| {
+                req["op"] = "watch".into();
+                helper::call(data, &|| true, req, Duration::from_secs(20))
+            });
+        if let Err(error) = result {
+            event(json!({"ev": "ended", "watch": stream, "error": error}));
+        } else if !lock(&WATCHES)
+            .get_or_insert_default()
+            .values()
+            .any(|w| w.stream == stream)
+        {
+            // Its last view may have closed while the helper was restarting it.
+            stop(&stream, target);
+        }
+    }
+}
+
 /// A helper died: each of its views ends with words; the page's Retry watches again, which starts another.
 pub(super) fn helper_gone(android: bool) {
     let mut all = lock(&WATCHES);

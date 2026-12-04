@@ -129,6 +129,7 @@ if (helper) {
   const notices = fs.readFileSync(path.join(root, "THIRD_PARTY_NOTICES.md"), "utf8");
   lines.push(`\n${/^## Android Emulator gRPC proto[\s\S]*?(?=\n## |$(?![\s\S]))/m.exec(notices)[0].trim()}`);
   lines.push(`\n${/^## Android screen reader[\s\S]*?(?=\n## |$(?![\s\S]))/m.exec(notices)[0].trim()}`);
+  if (triple.includes("linux")) lines.push(`\n${/^## Cisco OpenH264[\s\S]*?(?=\n## |$(?![\s\S]))/m.exec(notices)[0].trim()}`);
 } else {
   const npm = JSON.parse(run("pnpm", ["licenses", "list", "--prod", "--json"], root));
   section("npm packages in the app: its interface, bundled, and its updater", Object.values(npm).flat().flatMap((p) => p.versions.map((version, i) =>

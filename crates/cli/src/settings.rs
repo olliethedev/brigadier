@@ -25,7 +25,7 @@ const SWITCH: &[&str] = &["true", "false"];
 const SWITCH_OFF: &[&str] = &["false", "true"];
 
 /// Each setting: its key, its choices and its default, the first.
-const KEYS: [(&str, &[&str]); 20] = [
+const KEYS: [(&str, &[&str]); 21] = [
     // The level a new session starts on where its project is trusted [D187].
     ("default_level", &["auto", "ask", "full"]),
     // When a finished session sends a notice [D200, D2022].
@@ -33,6 +33,7 @@ const KEYS: [(&str, &[&str]); 20] = [
     ("notify_needs_you", SWITCH),
     // A sound with each notice [D2012, D2020].
     ("sound", SWITCH),
+    ("sim_openh264", SWITCH),
     // Which: one of macOS's own alert sounds, Funk first (the owner's pick), or the file the user chose, kept in
     // ~/Library/Sounds as "Brigadier notice.caf" (app/main/notices.ts); none of them ships.
     (

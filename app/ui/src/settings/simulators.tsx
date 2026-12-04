@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
 import { ConfirmDialog } from "../components/confirm-dialog";
+import { Switch } from "../components/switch";
 import { Skeleton } from "../components/skeleton";
 import { ProgressLine } from "../components/progress-line";
 import { SettingsCard } from "../components/settings-card";
@@ -13,9 +14,9 @@ import { type Kept, percent, type Setup, SIMULATOR_WORDS as W } from "../../../s
 import { gb } from "../../../shared/storage";
 
 /** `brigadier sim status`, as Rust says it. `helper` is null in a build without the download. */
-type Status = { helper: Setup | null; size: number; removable: boolean; ios: boolean; xcode: Setup; runtime: Setup; android: Setup; kept: Kept[] };
+type Status = { helper: Setup | null; size: number; removable: boolean; ios: boolean; xcode: Setup; runtime: Setup; android: Setup; openh264: Setup | null; openh264_on: boolean; openh264_owned: boolean; kept: Kept[] };
 /** What the page's buttons do; the gallery draws it without them. */
-type Acts = { download: () => void; install: (which: "ios" | "android") => void; remove: () => Promise<unknown>; licence: () => Promise<string> };
+type Acts = { download: () => void; install: (which: "ios" | "android" | "openh264") => void; remove: () => Promise<unknown>; licence: () => Promise<string>; codec: (on: boolean) => Promise<unknown>; removeCodec: () => Promise<unknown> };
 
 // Read again this often when settled, and this often while something downloads or installs.
 const STATUS_MS = 2000;
@@ -24,7 +25,7 @@ const GOING_MS = 500;
 // The last status read, kept across launches: the page paints it at once and reads again quietly, as Computer Use's does [D322].
 const KEPT = "simulators.status";
 const ROWS = ["xcode", "runtime", "android"] as const;
-const CHECKING: Status = { helper: null, size: 0, removable: false, ios: true, xcode: { kind: "checking" }, runtime: { kind: "checking" }, android: { kind: "checking" }, kept: [] };
+const CHECKING: Status = { helper: null, size: 0, removable: false, ios: true, xcode: { kind: "checking" }, runtime: { kind: "checking" }, android: { kind: "checking" }, openh264: null, openh264_on: true, openh264_owned: false, kept: [] };
 const keptStatus = (): Status => {
   try {
     return { ...CHECKING, ...(JSON.parse(localStorage.getItem(KEPT) ?? "null") as Partial<Status> | null) };
@@ -44,7 +45,7 @@ export function SimulatorsPage() {
     run(["sim", "status"]).then(
       (reply) => {
         const next = reply as Status;
-        going.current = [next.helper, next.runtime, next.android].some((each) => each?.kind === "going");
+        going.current = [next.helper, next.runtime, next.android, next.openh264].some((each) => each?.kind === "going");
         setStatus((last) => {
           const shown = known(next, last);
           // A bar isn't kept: on the next launch the row reads again.
@@ -68,17 +69,22 @@ export function SimulatorsPage() {
       clearTimeout(timer);
     };
   }, []);
-  const show = (key: "helper" | "runtime" | "android") => setStatus((last) => ({ ...last, [key]: { kind: "going", done: 0, size: 1 } }));
+  const show = (key: "helper" | "runtime" | "android" | "openh264") => setStatus((last) => ({ ...last, [key]: { kind: "going", done: 0, size: 1 } }));
   const fail = (cause: unknown) => setError(errorText(cause));
   const acts: Acts = {
     download: () => (show("helper"), void run(["sim", "download"]).then(load, fail)),
-    install: (which) => (show(which === "ios" ? "runtime" : "android"), void run(["sim", "install", which, ...(which === "android" ? ["--accept-licence"] : [])]).then(load, fail)),
+    install: (which) => (show(which === "ios" ? "runtime" : which), void run(["sim", "install", which, ...(which === "android" ? ["--accept-licence"] : [])]).then(load, fail)),
     remove: () => run(["sim", "remove"]).then(load, fail),
     licence: () => run(["sim", "licence"]).then((reply) => (reply as { text: string }).text),
+    codec: (on) => {
+      setStatus((last) => ({ ...last, openh264_on: on }));
+      return run(["sim", "codec", String(on)]).then(load, (cause: unknown) => { fail(cause); void load(); });
+    },
+    removeCodec: () => run(["sim", "remove", "openh264"]).then(load, fail),
   };
   // With no download in this build, the row is there only for Remove of Brigadier's Android tool.
   const helper: Setup | null = status.helper?.kind === "ready" ? { kind: "ready", line: W.helperReady(status.size) } : (status.helper ?? (status.removable ? { kind: "ready", line: W.androidTools } : null));
-  return <SimulatorsView helper={helper} size={status.size} kept={W.kept(status.kept, gb)} xcode={status.xcode} runtime={status.runtime} android={status.android} removable={status.removable} ios={status.ios} error={error} acts={acts} />;
+  return <SimulatorsView helper={helper} size={status.size} kept={W.kept(status.kept, gb)} xcode={status.xcode} runtime={status.runtime} android={status.android} removable={status.removable} ios={status.ios} codec={window.brigadier?.platform === "linux" ? { setup: status.openh264 ?? { kind: "checking" }, on: status.openh264_on, owned: status.openh264_owned } : undefined} error={error} acts={acts} />;
 }
 
 /**
@@ -95,6 +101,7 @@ export function SimulatorsView({
   removable = false,
   ios = true,
   removing = false,
+  codec,
   error,
   acts,
 }: {
@@ -110,11 +117,13 @@ export function SimulatorsView({
   /** False on an Intel build: Xcode 27 doesn't run there. */
   ios?: boolean;
   removing?: boolean;
+  codec?: { setup: Setup; on: boolean; owned: boolean };
   error?: string | null;
   acts?: Acts;
 }) {
   const [asking, setAsking] = useState(removing);
   const [busy, setBusy] = useState(false);
+  const [codecBusy, setCodecBusy] = useState(false);
   // Android's Install: Google's licence, read when asked, then accepted or not.
   const [licence, setLicence] = useState<{ text?: string; error?: string } | null>(null);
   const readLicence = () => {
@@ -171,6 +180,20 @@ export function SimulatorsView({
       <SettingsSection title="Android">
         <SettingsCard>
           <SetupRow label={W.androidSdk} setup={android} absent={W.androidAbsent} action={W.androidInstall} onClick={readLicence} />
+          {codec && <>
+            <SetupRow label={W.openh264} setup={codec.setup} absent={W.openh264Absent} action={W.install} going={W.openh264Downloading} onClick={() => acts?.install("openh264")} keep={codec.owned}>
+              {codec.owned && <Button variant="soft-destructive" size="sm" disabled={codecBusy} onClick={() => {
+                setCodecBusy(true);
+                void (acts?.removeCodec() ?? Promise.resolve()).finally(() => setCodecBusy(false));
+              }}>{W.remove}</Button>}
+            </SetupRow>
+            <SettingsRow label={W.openh264On} description={<>{W.openh264Credit} <a className="underline" href={W.openh264Terms} target="_blank" rel="noreferrer">{W.openh264Licence}</a></>}>
+              <Switch aria-label={W.openh264On} checked={codec.on} disabled={codecBusy} onCheckedChange={(on) => {
+                setCodecBusy(true);
+                void (acts?.codec(on) ?? Promise.resolve()).finally(() => setCodecBusy(false));
+              }} />
+            </SettingsRow>
+          </>}
           <ConfirmDialog
             open={licence !== null}
             onOpenChange={(open) => !open && setLicence(null)}

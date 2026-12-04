@@ -173,7 +173,7 @@ fn sim_paths(mut args: Vec<String>) -> Vec<String> {
         Some("install")
             if words
                 .get(1)
-                .is_some_and(|&i| matches!(args[i].as_str(), "android" | "ios")) =>
+                .is_some_and(|&i| matches!(args[i].as_str(), "android" | "ios" | "openh264")) =>
         {
             return args;
         }
@@ -277,8 +277,11 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
     // Voice's download and loaded model too [D151], and Settings › Simulators' installs.
     let sim_setup = args.first().is_some_and(|a| a == "sim")
         && match args.get(1).map(String::as_str) {
-            Some("status" | "download" | "licence" | "remove") => true,
-            Some("install") => matches!(args.get(2).map(String::as_str), Some("android" | "ios")),
+            Some("status" | "download" | "licence" | "remove" | "codec") => true,
+            Some("install") => matches!(
+                args.get(2).map(String::as_str),
+                Some("android" | "ios" | "openh264")
+            ),
             _ => false,
         };
     let held = sim_setup

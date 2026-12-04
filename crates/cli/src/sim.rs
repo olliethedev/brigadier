@@ -16,6 +16,8 @@ mod helper;
 mod holder;
 mod layout;
 pub mod live;
+#[cfg(target_os = "linux")]
+mod openh264;
 mod reader;
 mod records;
 mod screen;
