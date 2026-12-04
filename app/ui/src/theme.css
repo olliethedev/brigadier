@@ -1299,6 +1299,35 @@
   width: attr(data-width px, 0px);
   height: attr(data-height px, 0px);
 }
+/* A device view's <video> (device/picture.ts, D130), under its touch canvas: fit in the screen, turned as the device
+   is; a quarter turn swaps its box. */
+.device-screen {
+  container-type: size;
+}
+.device-video {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 100cqw;
+  height: 100cqh;
+  translate: -50% -50%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.device-video[data-turn="1"],
+.device-video[data-turn="3"] {
+  width: 100cqh;
+  height: 100cqw;
+}
+.device-video[data-turn="1"] {
+  rotate: -90deg;
+}
+.device-video[data-turn="2"] {
+  rotate: 180deg;
+}
+.device-video[data-turn="3"] {
+  rotate: 90deg;
+}
 @utility device-corners {
   border-radius: attr(data-tl px, 0px) attr(data-tr px, 0px) attr(data-br px, 0px) attr(data-bl px, 0px);
 }

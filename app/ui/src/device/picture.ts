@@ -15,34 +15,28 @@ export const take = (id: string | undefined) => {
   was.picture.close();
   return undefined;
 };
+// Drawn by a <video> fed each decoded frame (D130): Chromium composites it as a video layer, with no canvas copy and
+// commit per frame; the canvas over it is the touch surface. Five devices measured: 23% less CPU, 44% less in the GPU process.
+declare const MediaStreamTrackGenerator: { new (init: { kind: "video" }): MediaStreamTrack & { writable: WritableStream<VideoFrame> } };
+
 export const sizeOf = (picture: Picture) => (picture instanceof VideoFrame ? { w: picture.displayWidth, h: picture.displayHeight } : { w: picture.width, h: picture.height });
 
-/** Paints a view's picture on its canvas, turned by `turn` quarter turns. */
+/** Shows a view's picture in its video, turned by `turn` quarter turns; its canvas takes the touches. */
 export function usePainter(shown: RefObject<{ picture?: Picture; rot: number; turn: number }>) {
   const canvas = useRef<HTMLCanvasElement | null>(null);
+  const video = useRef<HTMLVideoElement | null>(null);
+  const writer = useRef<WritableStreamDefaultWriter<VideoFrame> | undefined>(undefined);
   const paint = useCallback(() => {
     const [view, picture] = [canvas.current, shown.current.picture];
     if (!view || !picture) return;
-    const [width, height] = picture instanceof VideoFrame ? [picture.displayWidth, picture.displayHeight] : [picture.width, picture.height];
-    // A quarter turn left for each of `turn`, about the middle.
+    const { w: width, h: height } = sizeOf(picture);
     const turn = shown.current.turn;
     const [w, h] = turn % 2 ? [height, width] : [width, height];
-    // Drawn at the size it shows, never above the frame's: a PiP copies and composites a tenth of the pixels (D119).
-    const k = Math.min(1, (view.clientWidth * devicePixelRatio) / w || 1, (view.clientHeight * devicePixelRatio) / h || 1);
-    const [cw, ch] = [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))];
-    if (view.width !== cw || view.height !== ch) [view.width, view.height] = [cw, ch];
-    const g = view.getContext("2d");
-    if (!g) return;
-    g.setTransform(k, 0, 0, k, cw / 2, ch / 2);
-    g.rotate((-turn * Math.PI) / 2);
-    g.drawImage(picture, -width / 2, -height / 2);
-    g.setTransform(1, 0, 0, 1, 0, 0);
+    // Sized as the picture turned, so `placed` maps touches; with no context it holds no pixels.
+    if (view.width !== w || view.height !== h) [view.width, view.height] = [w, h];
+    // A quarter turn left for each of `turn` (theme.css device-video).
+    if (video.current) video.current.dataset.turn = String(turn % 4);
   }, []);
-  // At most one draw per screen refresh, of the newest frame, as ws-scrcpy does.
-  const drawing = useRef(0);
-  const draw = useCallback(() => {
-    drawing.current ||= requestAnimationFrame(() => ((drawing.current = 0), paint()));
-  }, [paint]);
   // The longest side it shows, in device pixels, which the stream is sent at (D127): rounded up and settled, so a
   // drag doesn't resize the stream at every step. The first is at once, so a view starting asks its size.
   const [side, setSide] = useState<number>();
@@ -54,7 +48,6 @@ export function usePainter(shown: RefObject<{ picture?: Picture; rot: number; tu
     clearTimeout(settle.current);
     settle.current = window.setTimeout(() => setSide(next), 300);
   }, []);
-  // A resize draws the last frame again at the new size, as a still screen sends none.
   const canvasRef = useCallback(
     (view: HTMLCanvasElement | null) => {
       canvas.current = view;
@@ -66,5 +59,43 @@ export function usePainter(shown: RefObject<{ picture?: Picture; rot: number; tu
     },
     [paint, measure],
   );
-  return { canvas, paint, draw, canvasRef, side };
+  // The video's frames come from a track it plays; it starts on the last frame, so a moved view shows it at once.
+  const videoRef = useCallback((view: HTMLVideoElement | null) => {
+    video.current = view;
+    if (!view) return;
+    const track = new MediaStreamTrackGenerator({ kind: "video" });
+    const out = (writer.current = track.writable.getWriter());
+    view.srcObject = new MediaStream([track]);
+    void view.play().catch(() => {});
+    // Its sink attaches a moment after: the last frame again till it has one, as a still screen sends none.
+    const replay = (n: number) => {
+      const last = shown.current.picture;
+      if (writer.current !== out || view.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA || !(last instanceof VideoFrame) || n > 20) return;
+      void out.write(last.clone()).catch(() => {});
+      setTimeout(() => replay(n + 1), 100);
+    };
+    replay(0);
+    paint();
+    return () => {
+      if (writer.current === out) writer.current = undefined;
+      void out.close().catch(() => {});
+      track.stop();
+      view.srcObject = null;
+    };
+  }, [paint]);
+  /** Shows a decoded picture, which this now owns. */
+  const put = useCallback(
+    (picture: Picture) => {
+      shown.current.picture?.close();
+      const frame = picture instanceof VideoFrame ? picture : new VideoFrame(picture, { timestamp: Math.round(performance.now() * 1000) });
+      if (frame !== picture) picture.close();
+      // A copy stays for a resize, a turn and the next view; the track takes the frame and closes it.
+      shown.current.picture = frame.clone();
+      if (writer.current) void writer.current.write(frame).catch(() => {});
+      else frame.close();
+      paint();
+    },
+    [paint],
+  );
+  return { canvas, canvasRef, side, videoRef, put };
 }

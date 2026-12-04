@@ -97,7 +97,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   const [shape, setShape] = useState<Shape>();
   const watch = useRef<string | null>(null);
   const shown = useRef<{ picture?: Picture; rot: number; turn: number }>(took ? { picture: took.picture, rot: took.rot, turn: took.turn } : { rot: 0, turn: 0 });
-  const { canvas, paint, draw, canvasRef, side } = usePainter(shown);
+  const { canvas, canvasRef, side, videoRef, put } = usePainter(shown);
   const sideNow = useRef(side);
   sideNow.current = side;
   // The screen's own size, as the helper said: the frames are sized to the views (D127), so physical size reads this.
@@ -200,13 +200,10 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     let skipping = false;
     let pngs = 0;
     const show = (picture: Picture) => {
-      shown.current.picture?.close();
-      shown.current.picture = picture;
-      const [pw, ph] = picture instanceof VideoFrame ? [picture.displayWidth, picture.displayHeight] : [picture.width, picture.height];
-      const wide = pw > ph;
+      const { w: pw, h: ph } = sizeOf(picture);
       setSize((was) => (was?.w === pw && was.h === ph ? was : { w: pw, h: ph }));
-      setLandscape(wide !== (shown.current.turn % 2 === 1));
-      draw();
+      setLandscape(pw > ph !== (shown.current.turn % 2 === 1));
+      put(picture);
     };
     const keyframe = () => {
       if (askedKey || !mine) return;
@@ -273,7 +270,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       mine = watch.current = null;
       if (decoder && decoder.state !== "closed") decoder.close();
     };
-  }, [watching, device?.id, attempt, draw]);
+  }, [watching, device?.id, attempt, put]);
 
   useEffect(() => {
     if (bootAt === undefined) return;
@@ -415,13 +412,14 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       flags={{ ...flags, recording: Boolean(device.recording) }}
       grip={grip}
       screen={
-        <div className="relative h-full w-full">
+        <div className="device-screen relative h-full w-full">
+          <video ref={videoRef} muted playsInline disablePictureInPicture aria-hidden className="device-video" />
           <canvas
             ref={canvasRef}
             tabIndex={0}
             data-own-keys
             aria-label={device.name}
-            className="h-full w-full touch-none object-contain outline-none"
+            className="relative h-full w-full touch-none object-contain outline-none"
             // While the screen has focus the app menu's keys are the device's: ⌘C copies there, ⌘S saves its screenshot.
             onFocus={() => window.brigadier?.ignoreMenuKeys(true)}
             onBlur={() => window.brigadier?.ignoreMenuKeys(false)}
