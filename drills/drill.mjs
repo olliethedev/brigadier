@@ -3194,6 +3194,9 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
   const seed = +seedArg
   const AT = process.env.AT ?? '100000'
   const FILES = +(process.env.FILES ?? (arm === 'cycle' ? 90 : 45))
+  // zsh keeps a LINES of its own, 0 in a script: empty files would score every count right and never fill a context.
+  const LINES = +(process.env.LINES ?? 600)
+  if (!(LINES > 0)) throw new Error(`LINES=${process.env.LINES}: each data file needs rows (in a zsh script, zsh's own LINES is 0)`)
   const WORKERS = +(process.env.WORKERS ?? 0)
   const [wAgent, wModel] = (process.env.WORKER ?? 'claude=haiku').split('=')
   if (WORKERS && arm === 'compact') throw new Error('workers need a Brigadier lead: a, b or own')
@@ -3216,7 +3219,7 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
   for (let n = 1; n <= 99; n++) {
     if (n > FILES && n !== 99) continue
     let hits = 0
-    const lines = Array.from({ length: +(process.env.LINES ?? 600) }, (_, r) => {
+    const lines = Array.from({ length: LINES }, (_, r) => {
       const ws = Array.from({ length: 10 }, () => WORDS[rnd(8)])
       if (ws.includes('omega')) hits++
       return `row ${r}: ${ws.join(' ')}`
@@ -3463,7 +3466,7 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
       stopped = drv.limited ? `limit: ${drv.limited}` : (u.tokens ?? 0) > limit.tokens ? 'tokens' : now() - t0 > limit.ms ? 'deadline' : null
     }
     const Q = questions(agent)
-    const result = { drill: 'continuity', arm, seed, backend, ran: drv.ran(), at: AT, files: FILES, workers: WORKERS, agent }
+    const result = { drill: 'continuity', arm, seed, backend, ran: drv.ran(), at: AT, files: FILES, lines: LINES, workers: WORKERS, agent }
     // Each end reply's start beside its score, so a miss can be told from a reply the drill couldn't read.
     const said = {}, end = async (k, text) => (said[k] = (await drv.send(text)) ?? '')
     if (!stopped) result.applied = (await end('applied', APPLY), applied(dir, agent))
