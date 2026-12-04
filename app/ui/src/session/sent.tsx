@@ -74,7 +74,7 @@ export function SentBubbles({ id, source = threadSource, run = daemonRun, hover 
           />
         );
       })}
-      {shown.at(-1)!.stuck === undefined && line && <div className="in-data-footer:-mt-5"><LiveLine line={line} /></div>}
+      {shown.at(-1)!.stuck === undefined && line && <div className="in-data-footer:-mt-5"><LiveLine line={line} turn={shown.at(-1)!.cid} /></div>}
     </div>
   );
 }

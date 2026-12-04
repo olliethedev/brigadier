@@ -31,7 +31,7 @@ export function Body({ item, turn, step, actions = true, batch }: { item: Item; 
       return <AssistantMessage item={item} final={actions && item.final === true} />;
     case "reasoning":
       // A thought is a line of the work; while it streams, the live line [D752].
-      return item.streaming ? <ThinkingLine heading={item.heading} /> : <ThoughtRow item={item} />;
+      return item.streaming ? <ThinkingLine heading={item.heading} turn={turn?.id} /> : <ThoughtRow item={item} />;
     case "tool":
       return <ToolItem item={item} turn={turn} bare={step} />;
     case "fileChange":
@@ -93,7 +93,7 @@ export function GroupLine({ item, turn, open, steps, live, members, onToggle }: 
   // Thinking only while Rust says the agent works, never under an open question [D170].
   const thinks = liveLine(useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((row) => row.id === thread.get()?.id)?.state)) === "thinking";
   const going = (turn?.status === "running" || turn?.held === true) && thinks;
-  const now = live?.kind === "reasoning" ? thinks && <ThinkingLine heading={live.heading} /> : live ? <Body item={live} turn={turn} step={false} /> : item.run && going ? <ThinkingLine /> : null;
+  const now = live?.kind === "reasoning" ? thinks && <ThinkingLine heading={live.heading} turn={turn?.id} /> : live ? <Body item={live} turn={turn} step={false} /> : item.run && going ? <ThinkingLine turn={turn?.id} /> : null;
   const ended = members.filter((member) => !running(member) && !(member.kind === "reasoning" && member.streaming));
   if (!now && !ended.length) return null;
   const words = groupWords(ended);

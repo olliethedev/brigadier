@@ -27,6 +27,9 @@ import { Markdown } from "../Markdown";
 import { AnswerRefs } from "../Refs";
 import { BranchAlt, Chat, ChevronRightAlt, EditPencil, FileDocument, FileImage, Lightbulb, Paperclip, StickyNote } from "../../../../app/ui/src/icons";
 import { Line, Live, Opening, RowIcon, s, StepIcon, useKept, Words } from "./parts";
+import { workingWord } from "../../../../app/shared/session/turn";
+import { BrigadierMark } from "../../../../app/ui/src/onboarding/mark";
+import { useStill } from "../../Loader";
 
 type Message = Extract<Item, { kind: "message" }>;
 
@@ -233,9 +236,17 @@ function SaveAsNote({ text: words }: { text: string }) {
   );
 }
 
-/** The live "Thinking" line: the thought's newest heading if there is one. */
-export function ThinkingLine({ heading }: { heading?: string | null }) {
-  return <View accessibilityLiveRegion="polite"><Live key={heading || "Thinking"}>{heading || "Thinking"}</Live></View>;
+/** The live line while the agent works: the thought's newest heading if there is one, else its turn's working word [D177]. */
+export function ThinkingLine({ heading, turn }: { heading?: string | null; turn: string | undefined }) {
+  const words = heading || workingWord(turn);
+  const still = useStill();
+  return (
+    <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      {/* Brigadier's logo turning as the desktop's does; it stays while the words change [D187]. */}
+      <BrigadierMark spinning={!still} width={15} height={15} color={color.liveText} />
+      <Live key={words} style={{ flexShrink: 1 }}>{words}</Live>
+    </View>
+  );
 }
 
 /** A thought's line: its heading or first words, opening to the whole thought [D752]. */

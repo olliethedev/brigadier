@@ -65,7 +65,7 @@ export function GroupLine({ item, turn, open, steps, live, members, onToggle }: 
   const going = turn?.status === "running" || turn?.held === true;
   // Thinking only while Rust says the agent works, never under an open question [D170].
   const line = liveLine(useRowState(useContext(SessionOfThread)?.id));
-  const now = live?.kind === "reasoning" ? line && <LiveLine line={line} heading={live.heading} /> : live ? <Body item={live} turn={turn} step={false} /> : item.run && going && line && <LiveLine line={line} />;
+  const now = live?.kind === "reasoning" ? line && <LiveLine line={line} heading={live.heading} turn={turn?.id} /> : live ? <Body item={live} turn={turn} step={false} /> : item.run && going && line && <LiveLine line={line} turn={turn?.id} />;
   const ended = members.filter((member) => !running(member) && !(member.kind === "reasoning" && member.streaming));
   if (!now && !ended.length) return null;
   return (
@@ -141,7 +141,7 @@ export function Body({ item, turn, step, dated = false, actions = true, older, f
       );
     case "reasoning":
       // A thought is a line of the work; while it streams, the live line [D752].
-      return item.streaming ? <ThinkingLine heading={item.heading} /> : <ThoughtRow item={item} />;
+      return item.streaming ? <ThinkingLine heading={item.heading} turn={turn?.id} /> : <ThoughtRow item={item} />;
     case "tool": {
       const command = item.command ?? item.input;
       const fix = item.progress === "running" ? null : toolFix(command, item.output);

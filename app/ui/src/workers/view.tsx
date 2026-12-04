@@ -233,7 +233,7 @@ export function WorkerThread({ worker, items, turns, setup, footer }: { worker: 
         )}
         {rows.slice(previous.length).map((line) => <Row key={line.id} line={line} onToggle={toggle} />)}
         {/* Never while it waits on its lead or stalls: Rust's state says it isn't thinking [D170]. */}
-        {working && thinking(rows) && <LiveLine line={liveLine(worker.state)} />}
+        {working && thinking(rows) && <LiveLine line={liveLine(worker.state)} turn={turns.at(-1)?.id} />}
         {/* What it waits for: the user, or a limit's reset. */}
         {(worker.kind === "needsYou" || worker.kind === "limit") && <p data-slot="worker-waits" className="text-sm text-quiet-foreground">{worker.word}</p>}
         {footer}

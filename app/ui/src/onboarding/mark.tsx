@@ -6,7 +6,8 @@ import { cx } from "../components/cx";
  * Brigadier's mark, the old app's striped disc (brand-glyph.tsx): a solid core with bars through it and
  * fifteen thin strokes around it, on a 256-unit grid, in the current colour. With `spinOnHover` it spins
  * under the pointer: the columns drift rightward through the disc like a turning globe, each taking the
- * height of the column ahead, then coast to rest.
+ * height of the column ahead, then coast to rest. With `spinning` it turns so for as long as that holds: the live line's
+ * mark while the agent works [D187].
  */
 
 const COLUMN_GAP = 14.4;
@@ -32,7 +33,8 @@ function useSpinOffset(spinning: boolean): number {
   useEffect(() => {
     spinningRef.current = spinning;
     if (!spinning || frame.current !== null) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // The phone has no matchMedia: its caller leaves `spinning` off under Reduce Motion.
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     let at = 0;
     let speed = 0;
     let last = performance.now();
@@ -101,17 +103,18 @@ function SmallCut({ size }: { size: number }) {
  */
 export function BrigadierMark({
   spinOnHover = false,
+  spinning = false,
   pixels,
   under2x,
   ...props
-}: SVGProps<SVGSVGElement> & { spinOnHover?: boolean; pixels?: number; under2x?: number }) {
+}: SVGProps<SVGSVGElement> & { spinOnHover?: boolean; spinning?: boolean; pixels?: number; under2x?: number }) {
   // shortcut: read at render, so a window dragged to a screen of another scale redraws it on its next render.
   const ratio = window.devicePixelRatio;
   const small = pixels ?? (ratio < 2 ? under2x : undefined);
   const grid = small && (ratio < 2 ? Math.max(2, Math.round((small * ratio) / 2) * 2) : small);
   const extent = grid && ratio < 2 ? grid / ratio : undefined;
   const [hovered, setHovered] = useState(false);
-  const offset = useSpinOffset(spinOnHover && hovered);
+  const offset = useSpinOffset(spinning || (spinOnHover && hovered));
   const t = offset / COLUMN_GAP;
   const x = (column: number) => FIRST_COLUMN_X + column * COLUMN_GAP + offset;
   const height = (heights: number[], column: number) => (heights[column] ?? 0) * (1 - t) + (heights[column + 1] ?? 0) * t;

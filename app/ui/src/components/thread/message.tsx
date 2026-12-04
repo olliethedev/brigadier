@@ -3,6 +3,7 @@ import { type ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState 
 import type { Item } from "../../thread/item";
 
 import { ArrowDown, ChevronRightAlt, EditPencil, Trash } from "../../icons";
+import { BrigadierMark } from "../../onboarding/mark";
 import type { RewindOffer } from "./rewind";
 import { useKept } from "../../thread/kept";
 import { Markdown } from "../../thread/markdown";
@@ -22,7 +23,7 @@ import { useSettings } from "../../settings/api";
 import { SaveAsNote } from "../../note/save";
 import { datedAfter, datedMessages, datedWords, sentAt } from "../../../../shared/words";
 import { failedWords } from "../../../../shared/session/composer";
-import { STILL_STARTING } from "../../../../shared/session/turn";
+import { STILL_STARTING, workingWord } from "../../../../shared/session/turn";
 export { datedAfter, datedMessages, sentAt };
 
 
@@ -271,18 +272,20 @@ export function AnswerMarks({ text, time, fork, older = false }: { text: string;
   );
 }
 
-/** The live "Thinking" line while the agent thinks: the thought's newest heading if there is one. */
-/** The running turn's live line by Rust's state: Thinking, a calm "Still starting" in its place, or none [D148, D170]. */
-export function LiveLine({ line, heading }: { line: "thinking" | "starting" | null; heading?: string | null }) {
+/** The running turn's live line by Rust's state: its working word, a calm "Still starting" in its place, or none [D148, D170]. */
+export function LiveLine({ line, heading, turn }: { line: "thinking" | "starting" | null; heading?: string | null; turn: string | undefined }) {
   if (line === "starting") return <p className="w-fit max-w-full truncate text-sm leading-5.25 text-quiet-foreground">{STILL_STARTING}</p>;
-  return line && <ThinkingLine heading={heading} />;
+  return line && <ThinkingLine heading={heading} turn={turn} />;
 }
 
-export function ThinkingLine({ heading }: { heading?: string | null }) {
-  const words = heading || "Thinking";
+/** The live line while the agent works: the thought's newest heading if there is one, else its turn's working word [D177]. */
+export function ThinkingLine({ heading, turn }: { heading?: string | null; turn: string | undefined }) {
+  const words = heading || workingWord(turn);
   return (
-    <p key={words} className="w-fit max-w-full truncate text-sm leading-5.25 shimmer">
-      {words}
+    <p data-slot="working" className="flex w-fit max-w-full items-center gap-1.5 text-sm leading-5.25">
+      {/* Brigadier's logo turning as it does under the pointer on a new chat; it stays while the words change [D187]. */}
+      <BrigadierMark spinning className="size-3.5 shrink-0 text-live-text" />
+      <span key={words} className="truncate shimmer">{words}</span>
     </p>
   );
 }

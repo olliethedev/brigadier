@@ -30,3 +30,24 @@ const QUIET = new Set(["waiting_answer", "sign_in", "asking", "stalled", "retryi
 
 /** Its words in Thinking's place, as the session's hover card says them [D148]. */
 export const STILL_STARTING = "Still starting";
+
+/**
+ * A playful word in Thinking's place while the agent works, as Claude Code's spinner verbs: one per turn so it holds
+ * still, the same on the desktop and the phone (a sent message's cid is its turn's id); with no turn, the first word.
+ * A thought's own heading still wins: it says what the agent does [D177, D183].
+ */
+export function workingWord(seed: string | undefined): string {
+  let hash = 0;
+  for (const char of seed ?? "") hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0;
+  return WORKING_WORDS[hash % WORKING_WORDS.length]!;
+}
+const WORKING_WORDS = [
+  "Mustering", "Marshalling", "Rallying the troops", "Drilling", "Reconnoitring", "Flanking", "Bivouacking",
+  "Polishing boots", "Forming ranks", "Scouting ahead", "Plotting the route", "Reading the map", "Checking the compass",
+  "Briefing the brigade", "Sounding the bugle", "Raising the colours", "Pitching tents", "Quick-marching", "Advancing",
+  "Fortifying", "Signalling", "Decoding dispatches", "Sending runners", "Surveying the terrain", "Inspecting the ranks",
+  "Shining buttons", "Polishing medals", "Waxing the moustache", "Consulting the manual", "Calling the roll",
+  "Taking the high ground", "Charting a course", "Rousing the regiment", "Requisitioning", "Manoeuvring", "Strategising",
+  "Saluting", "Tidying the barracks", "Spit-shining", "Putting the kettle on",
+  "Pondering", "Tinkering", "Noodling", "Puzzling", "Whittling", "Simmering", "Percolating", "Concocting", "Doodling", "Mulling",
+];

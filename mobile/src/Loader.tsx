@@ -14,7 +14,7 @@ export const loaderLook = store<"breathe" | "ring">("breathe");
 /** Home waits on its computer: the big loader covers the whole app, as the launch screen left it [D20]. */
 export const covering = store(false);
 
-function useStill() {
+export function useStill() {
   const [still, setStill] = useState(true);
   useEffect(() => {
     void AccessibilityInfo.isReduceMotionEnabled().then(setStill);
