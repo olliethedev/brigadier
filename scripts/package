@@ -25,7 +25,9 @@ export PATH="$HOME/.cargo/bin:$PATH"
 BUILD=$(git rev-list --count HEAD)
 pnpm build
 case "$(uname -s)" in
-  Darwin) OS=mac ARCHS=${ARCHS:-arm64} EXE= ;;
+  # macOS 12, under Electron's floor (13): Rust's x86_64 default, 10.12, links Swift's CoreMedia overlay by @rpath, as
+  # apps once shipped it, and brigadier-android then can't load on Intel.
+  Darwin) OS=mac ARCHS=${ARCHS:-arm64} EXE= && export MACOSX_DEPLOYMENT_TARGET=12.0 ;;
   Linux) OS=linux ARCHS=x64 EXE= ;;
   *) OS=win ARCHS=x64 EXE=.exe ;;
 esac
