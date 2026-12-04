@@ -38,11 +38,12 @@ pub fn ceiling(window: Option<u64>) -> u64 {
     window.map_or(c, |w| c.min(w / 10 * 9))
 }
 
-/// Compactions a conversation has before its rebirth, "3" to start with [D11, D31; D65 Q13];
-/// `BRIGADIER_COMPACTIONS` sets it for the drill.
-pub fn compactions() -> u64 {
+/// Compactions a conversation has before its rebirth, as its agent's adapter says [D11, D31,
+/// D132]; `BRIGADIER_COMPACTIONS` sets it for the drill.
+pub fn compactions(backend: &str) -> u64 {
     let set = std::env::var("BRIGADIER_COMPACTIONS").ok();
-    set.and_then(|v| v.parse().ok()).unwrap_or(3)
+    let own = || crate::adapters::get(backend).map_or(3, |a| a.compactions());
+    set.and_then(|v| v.parse().ok()).unwrap_or_else(own)
 }
 
 /// Below this a CLI may refuse to compact (Claude's `too_few_groups`): renewed instead (proposed).
@@ -55,21 +56,21 @@ const SLOW_MS: u64 = 120_000;
 /// of the line (proposed), or past the line with its compactions spent, or with one more than
 /// them; else "compact".
 pub fn step(spec: &Spec, f: &Fold) -> Option<&'static str> {
-    let c = &f.cycle;
+    let (c, most) = (&f.cycle, compactions(backend(spec, f)));
     if compacting(f) {
         return None;
     }
     let little = c.after.is_some_and(|a| a * 10 > line(spec, f) * 4);
     // One past the cycle's, its CLI's own (in a summary turn too), leaves it spent: below the line
     // or not, the rebirth goes on [D31].
-    if c.early.is_some() || c.asked.is_some() || little || c.done > compactions() {
+    if c.early.is_some() || c.asked.is_some() || little || c.done > most {
         return Some("rebirth");
     }
     if !full(spec, f) {
         return None;
     }
     let used = f.context.as_ref().and_then(|c| c["used"].as_u64());
-    match c.done < compactions() && used.is_some_and(|u| u >= FLOOR) {
+    match c.done < most && used.is_some_and(|u| u >= FLOOR) {
         true => Some("compact"),
         false => Some("rebirth"),
     }

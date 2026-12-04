@@ -214,25 +214,25 @@ impl Adapter for OpenCode {
         })
     }
 
+    /// None: its own keeps too little, so each crossing rebirths, it only nets one turn [D132].
+    fn compactions(&self) -> u64 {
+        0
+    }
     fn per_turn(&self) -> bool {
         false
     }
-
     /// Its own inbox is the strip (research/opencode §2) [D65 Q19].
     fn inbox(&self) -> bool {
         true
     }
-
     /// Its PTY daemon, started at the first shell command; the commands run under it.
     fn helpers(&self) -> &[&str] {
         &["opencode-pty"]
     }
-
     /// Each line to the helper is one request to its server, applied only once its reply names it.
     fn acks(&self) -> bool {
         true
     }
-
     fn helper(&self, args: &[String]) -> Result<(), String> {
         server::run(args)
     }
