@@ -7,6 +7,7 @@ import type { ApprovalAction, Item, SentFile, Turn } from "../../../../app/share
 import { color, fontWeight, mono, radius, space, text } from "../../theme";
 import { Chat, Commit, Cursor, Dock, Globe, Key, PencilSquare, QuestionMarkCircle, Sparkle, Tools } from "../../../../app/ui/src/icons";
 import { type IconType, Line, Opening, s, StepIcon, Words } from "./parts";
+import { lists, thread } from "../../mac/mac";
 
 /** A card's words with their backticked names as code; `exact` (a command, a tool's input) keeps the backticks as written. */
 export function CodeSpans({ text: words, exact = false }: { text: string; exact?: boolean }) {
@@ -122,8 +123,13 @@ const ACTIONS: Record<ApprovalAction, IconType> = {
   other: Tools,
 };
 
-// shortcut: the phone doesn't know a worker's parent's title here, so a request it answers names the desktop's default.
-const parentOf = (to: string | undefined) => (to === "parent" ? PARENT : undefined);
+// A worker's asks name the session that answers them, as the desktop's [D131].
+const parentOf = (to: string | undefined) => {
+  if (to !== "parent") return undefined;
+  const { rows } = lists.get();
+  const parent = rows.find((row) => row.id === thread.get()?.id)?.worker?.parent;
+  return rows.find((row) => row.id === parent)?.title || PARENT;
+};
 
 /** The opened row: what was asked, the exact thing, the line under it, as the desktop's row detail. */
 const Asked = ({ children }: { children: ReactNode }) => <View style={{ gap: space(1.5), paddingTop: space(2), paddingBottom: space(1) }}>{children}</View>;

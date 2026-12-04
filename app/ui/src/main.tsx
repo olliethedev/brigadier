@@ -8,6 +8,8 @@ import { SessionOfThread } from "./accounts/limit";
 import { SidebarProvider } from "./components/sidebar";
 import { WorkingLine } from "./components/thread/work";
 import { DrawBoundary } from "./components/thread/error-state";
+import { ParentName } from "./components/thread/cards";
+import { PARENT } from "../../shared/cards";
 import { hhmm } from "./thread/words";
 import { showToast, Toaster, toastManager } from "./components/toast";
 import { TooltipProvider } from "./components/tooltip";
@@ -334,6 +336,8 @@ function SessionThread({ id, rows, offline, docked }: { id: string; rows: Row[] 
                   <ArchivedPage row={row} />
                 ) : state?.status === "error" ? null : (starting || state?.id === id) && (
                 <SessionOfThread value={{ id, offline, reset: row?.reset }}>
+                  {/* A worker's asks name the session that answers them [D131]. */}
+                  <ParentName value={rows?.find((each) => each.id === row?.worker?.parent)?.title || PARENT}>
                   <RewindProvider key={id} id={id} row={row} offline={offline}>
                   <Thread
                     key={id}
@@ -356,6 +360,7 @@ function SessionThread({ id, rows, offline, docked }: { id: string; rows: Row[] 
                     }
                   />
                   </RewindProvider>
+                  </ParentName>
                 </SessionOfThread>
                 )}
               </ThreadDrop>

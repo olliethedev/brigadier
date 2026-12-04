@@ -349,7 +349,7 @@ pub fn answer(
     let text = match relay(data, me, wid, text, user) {
         Err(no) => return no,
         Ok(t) if user || t.trim().is_empty() => t,
-        Ok(t) => format!("(From your lead) {t}"),
+        Ok(t) => format!("{}{t}", core::thread::FROM_LEAD),
     };
     let text = text.as_str();
     let (question, plan) = (r["items"].is_array(), r["action"] == "plan");

@@ -267,12 +267,12 @@ impl Thread {
         } else {
             let answers = c["answers"].as_array().cloned().unwrap_or_default();
             let given: Vec<&str> = answers.iter().filter_map(Value::as_str).collect();
-            // A plain message that answered the round shows as its answer.
-            row["answer"] = c["reply"]
-                .as_str()
-                .map_or(given.join("\n"), String::from)
-                .into();
-            row["answers"] = answers.into();
+            // A plain message that answered the round shows as its answer, not as a skip; a lead's
+            // without the words that tell its worker who answered, which its row says [N6].
+            let reply = c["reply"].as_str();
+            let reply = reply.map(|r| r.strip_prefix(super::FROM_LEAD).unwrap_or(r));
+            row["answer"] = reply.map_or(given.join("\n"), String::from).into();
+            row["answers"] = reply.map_or(answers.into(), |_| Value::Null);
             row["files"] = c["files"].clone();
             row["withdrawn"] = false.into();
             if let Some(o) = self.open.as_mut().filter(|o| o.asked == Some(at)) {

@@ -28,6 +28,9 @@ mod turn;
 
 pub use saved::{Rows, Saved};
 
+/// What a lead's answer to its worker's question starts with, for the agent; its row says who answered [N6].
+pub const FROM_LEAD: &str = "(From your lead) ";
+
 /// The turn on screen: the status fold's first turn, from when it became first.
 #[derive(Clone, Serialize, Deserialize)]
 struct Open {
