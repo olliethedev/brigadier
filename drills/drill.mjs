@@ -1317,7 +1317,17 @@ async function rebirthDrill() {
     await settled('c2', 30000)
     little.push([compacted('c2'), rebirths('c2').length])
   }
-  r.cycle = { steps, dividers: dividers('c1'), shown: shown.length, little }
+  // One compaction past the cycle's, its CLI's own below the line (in a summary turn too), renews [D31].
+  startFake('c3')
+  const spent = []
+  for (let k = 0; k < 4; k++) {
+    cli(['send', 'c3', 'turn ctx:10 compact say:1'])
+    await settled('c3', 60000)
+    await sleep(2000)
+    await settled('c3', 30000)
+    spent.push([compacted('c3'), rebirths('c3').length])
+  }
+  r.cycle = { steps, dividers: dividers('c1'), shown: shown.length, little, spent }
   r.leftovers = cleanup()
   log({ drill: 'rebirth', ...r })
   const once = (x, n = 1) => x.dividers.length === 1 && x.dividers[0] === 'done' && x.handoffs === 1 && (x.rebirths ?? x.inputs) === n
@@ -1325,7 +1335,7 @@ async function rebirthDrill() {
     next_input: once(r.next_input),
     mid_turn: r.mid_turn.settled && r.mid_turn.cuts === 0 && r.mid_turn.before === 1 && r.mid_turn.last === 'done' && once(r.mid_turn),
     queued: r.queued.order.join() === 'work,rebirth' && r.queued.cuts === 0 && r.queued.sent_once,
-    cycle: JSON.stringify(r.cycle.steps) === '[[1,0],[2,0],[3,0],[3,1]]' && r.cycle.dividers.length === 4 && r.cycle.dividers.every((d) => d === 'done') && r.cycle.shown === 0 && JSON.stringify(r.cycle.little) === '[[1,0],[1,1]]',
+    cycle: JSON.stringify(r.cycle.steps) === '[[1,0],[2,0],[3,0],[3,1]]' && r.cycle.dividers.length === 4 && r.cycle.dividers.every((d) => d === 'done') && r.cycle.shown === 0 && JSON.stringify(r.cycle.little) === '[[1,0],[1,1]]' && JSON.stringify(r.cycle.spent) === '[[1,0],[2,0],[3,0],[4,1]]',
     no_leftovers: r.leftovers.length === 0,
   })
   for (const [, backend] of REAL) for (const todo of ['on', 'off']) log({ drill: 'rebirth-real', ...(await rebirthReal(backend, todo)) })

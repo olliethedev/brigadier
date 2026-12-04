@@ -52,14 +52,17 @@ const SLOW_MS: u64 = 120_000;
 
 /// The next step of the cycle for a conversation between turns [D11, D31]: none while a compaction
 /// is asked or runs, or below the line; "rebirth" once one failed, never started, or left over 40%
-/// of the line (proposed), or past the line with its compactions spent; else "compact".
+/// of the line (proposed), or past the line with its compactions spent, or with one more than
+/// them; else "compact".
 pub fn step(spec: &Spec, f: &Fold) -> Option<&'static str> {
     let c = &f.cycle;
     if compacting(f) {
         return None;
     }
     let little = c.after.is_some_and(|a| a * 10 > line(spec, f) * 4);
-    if c.early.is_some() || c.asked.is_some() || little {
+    // One past the cycle's, its CLI's own (in a summary turn too), leaves it spent: below the line
+    // or not, the rebirth goes on [D31].
+    if c.early.is_some() || c.asked.is_some() || little || c.done > compactions() {
         return Some("rebirth");
     }
     if !full(spec, f) {
