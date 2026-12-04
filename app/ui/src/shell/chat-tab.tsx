@@ -32,8 +32,12 @@ export const TITLE_CLOSABLE = "group-hover/tab:me-5 group-data-active/tab:me-5";
 // The same room at the button's end, for a face with something after its title, so that keeps clear of × too.
 export const BUTTON_CLOSABLE = "group-hover/tab:pe-6.75 group-data-active/tab:pe-6.75";
 // ×: a 20 square 7 from the end, its 14 glyph, its own hover square; on the front tab always, others on hover [D44].
-const CLOSE_AT_REST = "pointer-events-none absolute end-1.75 inset-y-0 my-auto flex size-5 cursor-pointer items-center justify-center rounded-sm opacity-0 hover:bg-fill hover:text-foreground focus-visible:focus-ring focus-visible:opacity-100";
-export const CLOSE = cx(CLOSE_AT_REST, "group-hover/tab:pointer-events-auto group-hover/tab:opacity-100 group-data-active/tab:pointer-events-auto group-data-active/tab:opacity-100");
+const CLOSE_LOOK = "pointer-events-none absolute inset-y-0 my-auto flex cursor-pointer items-center justify-center rounded-sm opacity-0 hover:bg-fill hover:text-foreground focus-visible:focus-ring focus-visible:opacity-100";
+const CLOSE_SHOWS = "group-hover/tab:pointer-events-auto group-hover/tab:opacity-100 group-data-active/tab:pointer-events-auto group-data-active/tab:opacity-100";
+const CLOSE_AT_REST = cx(CLOSE_LOOK, "end-1.75 size-5");
+export const CLOSE = cx(CLOSE_AT_REST, CLOSE_SHOWS);
+// The same × with no place or size, for another bar to set its own (the Devices panel's, D118).
+export const CLOSE_UNPLACED = cx(CLOSE_LOOK, CLOSE_SHOWS);
 // Working or unread, the chat's spinner or dot and its "…" share the ×'s slot: the "…" on hover, keyboard focus or while its menu is open, else the spinner [D287].
 const SWAP_IN = "group-hover/tab:pointer-events-auto group-hover/tab:opacity-100 group-has-focus-visible/tab:pointer-events-auto group-has-focus-visible/tab:opacity-100 data-popup-open:pointer-events-auto data-popup-open:opacity-100";
 const SWAP_OUT = "group-hover/tab:invisible group-has-data-popup-open/tab:invisible group-has-focus-visible/tab:invisible";

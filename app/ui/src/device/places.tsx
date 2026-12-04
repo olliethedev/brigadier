@@ -3,6 +3,7 @@ import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 import { cx } from "../components/cx";
+import { CLOSE_UNPLACED } from "../shell/chat-tab";
 import { EmptyState } from "../components/empty-state";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
@@ -174,8 +175,9 @@ function DeviceTab({ id, index, name, front }: { id: string; index: number; name
   const classes = {
     tab: cx("group/tab relative flex shrink-0 items-center rounded-control select-none", front ? "bg-fill font-medium" : "text-muted-foreground hover:bg-fill", isDragging && "opacity-60"),
     button: "flex max-w-40 cursor-pointer items-center gap-1 py-1.5 ps-2.5 pe-1.75 outline-none",
-    // Room for the main tabs' × (their CLOSE, as is: D116) kept always, so a tab never widens as it shows.
-    title: "me-5 truncate",
+    // Room for the × kept always, so a tab never widens as it shows; the main tabs' ×, a size smaller and nearer the end, clear of the title (D116, D118).
+    title: "me-4 truncate",
+    close: cx(CLOSE_UNPLACED, "end-1 size-4 [&_svg]:size-3"),
   };
   // No icon but the agent's cursor while one drives it, as before (D104).
   const icon = useHeld(id) ? <AgentCursor /> : null;
