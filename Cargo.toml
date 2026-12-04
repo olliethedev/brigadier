@@ -14,3 +14,7 @@ debug = false
 # debug build's cold index of the scale drill's 20 GB take 47 minutes [D52].
 [profile.dev.package."*"]
 opt-level = 3
+
+# Android's live helper too: unoptimized, its per-pixel RGB888 to BGRA took 28% of a core while scrolling, 7% optimized.
+[profile.dev.package.brigadier-sim-android]
+opt-level = 3
