@@ -185,6 +185,15 @@ pub(in crate::workers) fn write_as(
     let cwd = spec.as_ref().map_or(String::new(), |s| s.cwd.clone());
     let branch = core::worktrees::branch(&dir).ok().flatten();
     let base = core::worktrees::base(&dir);
+    let f = core::fold(&dir, true).map(|f| f.fold).unwrap_or_default();
+    // Its host died in it: the log says so, or left the turn open.
+    let logged = match of.end {
+        0 => f.end(turn),
+        at => (f.ends.get(turn).into_iter().flatten()).find(|e| e.at == at),
+    };
+    let unended = of.end == u64::MAX || (of.end == 0 && f.turns().any(|t| t.id == turn));
+    // Brigadier stopped it, overnight or the like: cut off, as by a host's end.
+    let cut = unended || logged.is_some_and(|e| e.how == "interrupted") || of.by.is_some();
     let word = match how {
         "finished" => "finished",
         "stopped" if l.last["by"] == "user" => "was ended by the user",
@@ -199,6 +208,8 @@ pub(in crate::workers) fn write_as(
         }
         "context" => "stopped: its context is full",
         "refused" => "was refused by its provider",
+        // Brigadier cut it, not its work: the card's first line says so, as its body does.
+        "failed" if cut && error.is_none() => "was cut off",
         _ => "failed",
     };
     let mut text = format!("Worker {} ({wid}) {word}.\n", l.title);
@@ -323,20 +334,11 @@ pub(in crate::workers) fn write_as(
     }
     text += &review::said(data, l, wid, turn);
     // That turn's own last message, not a later turn's the user started in the worker [D3006].
-    let f = core::fold(&dir, true).map(|f| f.fold).unwrap_or_default();
     let (said, until) = of.said.unwrap_or_else(|| {
         let end = f.end(turn);
         (end.map_or(turn, |e| &e.id).into(), u64::MAX)
     });
     let last = last_by(data, wid, &said, until).or_else(|| last_by(data, wid, turn, until));
-    // Its host died in it: the log says so, or left the turn open.
-    let logged = match of.end {
-        0 => f.end(turn),
-        at => (f.ends.get(turn).into_iter().flatten()).find(|e| e.at == at),
-    };
-    let unended = of.end == u64::MAX || (of.end == 0 && f.turns().any(|t| t.id == turn));
-    // Brigadier stopped it, overnight or the like: cut off, as by a host's end.
-    let cut = unended || logged.is_some_and(|e| e.how == "interrupted") || of.by.is_some();
     // Past a summary turn it wrote since, the turn that summary served [D92].
     let summary = (f.last.as_ref()).is_some_and(|l| l["origin"] == "summary");
     let ended = &(core::summary::served(&f).filter(|_| summary)).or(f.last.clone());
@@ -451,7 +453,8 @@ pub(in crate::workers) fn write_as(
     let link_path = dir.join("worker.json");
     if let Some(mut l) = read_json::<Link>(&link_path) {
         l.last = json!({"how": how, "at": res.at, "landed": landed, "merged": merged,
-            "commits": commits, "added": added, "removed": removed, "cause": cause});
+            "commits": commits, "added": added, "removed": removed, "cause": cause,
+            "cut": how == "failed" && cut && error.is_none()});
         crate::routing::real(&dir, &mut l.ran);
         write_json(&link_path, &l)?;
         // Its outcomes are its parent's asks; a turn the user started isn't one [D2038].

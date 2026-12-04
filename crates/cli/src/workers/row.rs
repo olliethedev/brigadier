@@ -42,6 +42,8 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
         // it's written. Till then, or with a message on its way to it, it works on.
         "idle" | "idle_jobs" if reports(dir, &l, f) => ("working", "Working".into()),
         _ => match last["how"].as_str() {
+            // Brigadier cut it, not its work: its card says so, as its result does (#929).
+            Some("failed") if last["cut"] == true => ("failed", "Cut off".into()),
             Some("failed") => ("failed", "Failed".into()),
             Some("context") => ("failed", "Context full".into()),
             Some("refused") => ("failed", "Refused by its provider".into()),
