@@ -349,7 +349,7 @@ pub(super) fn after(
     error: Option<&str>,
     of: Of,
 ) {
-    let next = {
+    let next = 'next: {
         let Ok(_one) = lock(data) else { return };
         let path = result::path_of(data, &l.parent, wid, turn);
         // Said already, unless it's a verifier whose batch is still owed.
@@ -372,6 +372,12 @@ pub(super) fn after(
             }
             l.review["held"] = turn.into();
             let _ = save(data, wid, &l);
+            // It found nothing: no candidate for a fresh verifier to check, so none starts [D43].
+            let said = last_of_turn(data, wid, turn);
+            if said.as_deref().and_then(|t| count(t, "findings:")) == Some(0) {
+                let key = l.review["key"].as_str().unwrap_or("").to_string();
+                break 'next deliver::checked(data, &l, wid, &key, said, how);
+            }
             match verifier(data, &l, wid) {
                 Ok(_) => return,
                 Err(why) => {

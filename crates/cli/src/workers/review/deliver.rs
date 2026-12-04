@@ -163,8 +163,23 @@ pub(super) fn to_author(
 /// this change's review, once each [D18, D38]; its discovery reviewer's result is written with it.
 /// The workers whose results go now.
 fn verified(data: &Path, l: &Link, wid: &str, turn: &str, how: &str) -> Vec<String> {
-    let find = l.review["found"].as_str().unwrap_or("");
-    let key = l.review["key"].as_str().unwrap_or("");
+    let said = (how == "finished")
+        .then(|| last_of_turn(data, wid, turn))
+        .flatten();
+    let (find, key) = (l.review["found"].as_str(), l.review["key"].as_str());
+    checked(data, l, find.unwrap_or(""), key.unwrap_or(""), said, how)
+}
+
+/// The batch from `said`, the answer of `l`: the verifier, or the discovery reviewer itself when
+/// it found nothing, which leaves a verifier nothing to check [D43].
+pub(super) fn checked(
+    data: &Path,
+    l: &Link,
+    find: &str,
+    key: &str,
+    said: Option<String>,
+    how: &str,
+) -> Vec<String> {
     let Some(mut f) = link(data, find) else {
         return vec![];
     };
@@ -173,10 +188,11 @@ fn verified(data: &Path, l: &Link, wid: &str, turn: &str, how: &str) -> Vec<Stri
         let n = x.ran["name"].as_str().or(x.ran["model"].as_str());
         n.unwrap_or("another model").to_string()
     };
-    let (found_by, checked_by) = (name(&f), name(l));
-    let said = (how == "finished")
-        .then(|| last_of_turn(data, wid, turn))
-        .flatten();
+    let checked_by = match l.review["stage"] == "verify" {
+        true => name(l),
+        false => "no verifier, as it found nothing to check".into(),
+    };
+    let found_by = name(&f);
     let candidates = last_of_turn(data, find, &held).unwrap_or_default();
     let (text, kept, seen, receipt, line_why) = match said {
         Some(said) => {
@@ -210,7 +226,7 @@ fn verified(data: &Path, l: &Link, wid: &str, turn: &str, how: &str) -> Vec<Stri
         format!(" of {range}")
     };
     // Its own CLI's review where it ran one, else Brigadier's brief [D47, D60].
-    let how = if f.review["cmd"].is_object() {
+    let own = if f.review["cmd"].is_object() {
         "'s own review"
     } else {
         ""
@@ -220,10 +236,13 @@ fn verified(data: &Path, l: &Link, wid: &str, turn: &str, how: &str) -> Vec<Stri
         false => "; each names the commit it came from",
     };
     let framed = format!(
-        "Above are the verified findings of the review{of}: found by {found_by}{how}, each checked by {checked_by}{named}."
+        "Above are the verified findings of the review{of}: found by {found_by}{own}, each checked by {checked_by}{named}."
     );
     let mut job = job::load(data, key).unwrap_or_else(|| json!({"key": key}));
     let batch = match (kept, &line_why) {
+        (Some(0), _) if l.review["stage"] != "verify" => {
+            format!("The review{of} by {found_by} found nothing to fix.\n")
+        }
         (Some(0), _) => format!(
             "The review{of} by {found_by}, checked by {checked_by}, found nothing to fix.\n{receipt}"
         ),
