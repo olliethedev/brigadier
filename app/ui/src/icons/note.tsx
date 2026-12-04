@@ -36,6 +36,17 @@ export function MinimizeRight(props: IconProps) {
   );
 }
 
+/** Drawn here: a window with its right panel, an arrow going in: back to the Devices panel (D103, D105). */
+export function DockPanel(props: IconProps) {
+  return (
+    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden {...props}>
+      <rect x="2.5" y="4" width="19" height="16" rx="3" />
+      <path d="M15 4v16M6 12h5.5M9 9l3 3-3 3" />
+      <path d="M15.6 5h2.9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-2.9z" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 /** Picture in picture: apps-sdk-ui's PictureInPicture (D85). */
 export function PictureInPicture(props: IconProps) {
   return (
