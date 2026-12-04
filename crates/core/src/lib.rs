@@ -45,6 +45,7 @@ pub mod switch;
 pub mod thread;
 pub mod title;
 pub mod trust;
+mod version;
 mod worktree_setup;
 pub mod worktrees;
 pub mod writer;
@@ -67,6 +68,7 @@ pub use kept::{fold, keep};
 pub use send::{
     Call, CallIn, Running, applied, level, reconnect, recover, relevel, send, with_back,
 };
+pub use version::cli_version;
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 pub struct Spec {
@@ -464,45 +466,4 @@ pub fn sweep(f: &Fold, dir: &Path) -> usize {
         .filter(|g| here.to_str() == Some(&brigadier_frames::plain(&g.2)))
         .map(|&&(g, s, _)| procs::kill_group(g, s))
         .sum()
-}
-
-/// The most an agent's `--version` may take: a send or switch asks it before a renewal.
-const VERSION_SECS: u64 = 10;
-
-/// The backend's CLI version, cached by executable path and modification time; empty, and not
-/// kept, when it didn't answer in its time.
-pub fn cli_version(spec: &Spec, a: &dyn adapters::Adapter) -> String {
-    let Some(exe) = a.exe() else {
-        return String::new();
-    };
-    let mtime = fs::metadata(&exe)
-        .and_then(|m| m.modified())
-        .map(|t| format!("{t:?}"))
-        .unwrap_or_default();
-    let cache = (spec.dir.parent().and_then(Path::parent)).map(|d| d.join("versions.json"));
-    let cache = cache.unwrap_or_default();
-    let mut map: BTreeMap<String, (String, String)> = fs::read(&cache)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
-    let key = exe.display().to_string();
-    if let Some((m, v)) = map.get(&key)
-        && *m == mtime
-    {
-        return v.clone();
-    }
-    let mut command = std::process::Command::new(&exe);
-    command
-        .arg("--version")
-        .env_clear()
-        .envs(adapters::setup::system_env())
-        .env("HOME", adapters::home_path(""));
-    let Ok(out) = adapters::setup::run(&mut command, VERSION_SECS) else {
-        return String::new();
-    };
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    let version = stdout.lines().next().unwrap_or("").trim().to_string();
-    map.insert(key, (mtime, version.clone()));
-    let _ = write_atomic(&cache, &serde_json::to_vec(&map).unwrap_or_default());
-    version
 }
