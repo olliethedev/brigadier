@@ -3669,7 +3669,9 @@ async function agentLeg(agent, p, dev, app, repo, check) {
   let end = await settle({ cli }, id, LEG_MS)
   // A turn still open but quiet (a slow model, the CLI's retry) hasn't ended.
   while (['stalled', 'retrying', 'checking', 'asking'].includes(end.state) && now() - t < LEG_MS) end = await settle({ cli }, id, LEG_MS - (now() - t))
-  const tools = cli(['read', id]).all.filter((i) => i.kind === 'tool').map((i) => `${JSON.stringify(i.input ?? '')} ${i.command ?? ''}`)
+  // A tool is read once per update: each counts once.
+  const all = cli(['read', id]).all.filter((i) => i.kind === 'tool')
+  const tools = all.filter((i, k) => i.id == null || all.findIndex((j) => j.id === i.id) === k).map((i) => `${JSON.stringify(i.input ?? '')} ${i.command ?? ''}`)
   const sims = tools.filter((x) => /brigadier\s+sim\s/.test(x))
   // Every tap's target, in runs too: the flow is by refs, not points.
   const taps = sims.flatMap((x) => [...x.matchAll(/\btap\s+["'\\]*([^\s"'\\]+)/g)].map((m) => m[1]))
@@ -3677,7 +3679,7 @@ async function agentLeg(agent, p, dev, app, repo, check) {
   cli(['stop', id])
   const logged = (await simStep(check, ['logs', '--app', DEMO, '--errors', '--last', `${Math.ceil((now() - t) / 60000) + 1}m`, '--device', dev])).text.includes(`card declined for ${name}`)
   const shown = /went wrong/.test((await simStep(check, ['snapshot', '--device', dev])).text)
-  const r = { agent, p, minutes: +((now() - t) / 60000).toFixed(1), sim_calls: sims.length, installed: sims.some((x) => /sim\s+install/.test(x)), by_refs: taps.length > 0 && taps.every((x) => /^e\d+$/.test(x)),
+  const r = { agent, p, minutes: +((now() - t) / 60000).toFixed(1), sim_calls: sims.length, installed: sims.some((x) => /\bsim\s+(--\S+\s+\S+\s+)*install\b/.test(x)), by_refs: taps.length > 0 && taps.every((x) => /^e\d+$/.test(x)),
     quoted: (end.last?.reply ?? '').includes(`card declined for ${name}`), logged, shown, state: end.state, reply: (end.last?.reply ?? '').slice(-300) }
   r.pass = r.installed && r.by_refs && r.quoted && r.logged && r.shown
   log({ leg: r })
