@@ -10,12 +10,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// Each device's recording under way (iOS: simctl's child; Android: the emulator's file) and the
-/// last file saved from it, for Show in Finder.
-static RECORDING: Mutex<Option<HashMap<String, (Option<Child>, PathBuf)>>> = Mutex::new(None);
-static SAVED: Mutex<Option<HashMap<String, PathBuf>>> = Mutex::new(None);
+/// Each device's recording under way (iOS: simctl's child; Android: the emulator's file) and when it
+/// started, so every view shows its running time and the stop says its length (D131).
+static RECORDING: Mutex<Option<HashMap<String, (Option<Child>, PathBuf, SystemTime)>>> = Mutex::new(None);
 /// Android's three animation scales before Slow animations, put back when it's turned off.
 static SCALES: Mutex<Option<HashMap<String, Vec<String>>>> = Mutex::new(None);
 const SCALE_KEYS: [&str; 3] = [
@@ -24,11 +23,16 @@ const SCALE_KEYS: [&str; 3] = [
     "animator_duration_scale",
 ];
 
-/// Whether a recording is under way on the device, whichever view started it.
-pub(super) fn recording(udid: &str) -> bool {
-    lock(&RECORDING)
-        .as_ref()
-        .is_some_and(|all| all.contains_key(udid))
+/// When the recording under way on the device started, in ms since 1970, whichever view started it.
+pub(super) fn recording(udid: &str) -> Option<u64> {
+    let all = lock(&RECORDING);
+    let (_, _, at) = all.as_ref()?.get(udid)?;
+    Some(at.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)
+}
+
+/// A stopped recording's reply: its file and its length in whole seconds.
+fn stopped(file: PathBuf, at: SystemTime) -> Value {
+    json!({"path": file, "seconds": at.elapsed().map(|d| d.as_secs()).unwrap_or(0)})
 }
 
 /// `{"op": "sim_control", "device", "control", "value"?, "path"?, "text"?}`.
@@ -41,16 +45,8 @@ pub fn control(data: &Path, req: &Value) -> Value {
         Err(e) => return json!({"ok": false, "error": e}),
     };
     let what = req["control"].as_str().unwrap_or("");
-    if what == "record" && req["value"] == true && recording(&d.udid) {
+    if what == "record" && req["value"] == true && recording(&d.udid).is_some() {
         return json!({"ok": false, "error": "This device is already recording."});
-    }
-    if what == "reveal" {
-        let path = lock(&SAVED).get_or_insert_default().get(&d.udid).cloned();
-        return match path.map(crate::reveal) {
-            Some(Ok(_)) => json!({"ok": true}),
-            Some(Err(e)) => json!({"ok": false, "error": e.to_string()}),
-            None => json!({"ok": false, "error": "Nothing saved from this device yet."}),
-        };
     }
     if !d.booted {
         return json!({"ok": false, "error": format!("{} isn't running.", d.name)});
@@ -61,11 +57,6 @@ pub fn control(data: &Path, req: &Value) -> Value {
     };
     match done {
         Ok(mut v) => {
-            if let Some(p) = v["path"].as_str() {
-                lock(&SAVED)
-                    .get_or_insert_default()
-                    .insert(d.udid.clone(), p.into());
-            }
             v["ok"] = true.into();
             v
         }
@@ -182,11 +173,11 @@ fn ios(data: &Path, d: &simctl::Device, what: &str, req: &Value) -> Result<Value
                 .map_err(|e| format!("Couldn't start recording: {e}"))?;
             lock(&RECORDING)
                 .get_or_insert_default()
-                .insert(udid.into(), (Some(child), file));
+                .insert(udid.into(), (Some(child), file, SystemTime::now()));
             Ok(json!({}))
         }
         "record" => {
-            let (child, file) = (lock(&RECORDING).get_or_insert_default().remove(udid))
+            let (child, file, at) = (lock(&RECORDING).get_or_insert_default().remove(udid))
                 .ok_or("Nothing is recording on this device.")?;
             let mut child = child.ok_or("Nothing is recording on this device.")?;
             // simctl finishes the file on an interrupt, as on ⌃C.
@@ -194,7 +185,7 @@ fn ios(data: &Path, d: &simctl::Device, what: &str, req: &Value) -> Result<Value
                 .args(["-INT", &child.id().to_string()])
                 .status();
             let _ = child.wait();
-            Ok(json!({"path": file}))
+            Ok(stopped(file, at))
         }
         "shutdown" => simctl::shutdown(udid).map(|_| json!({})),
         other => Err(format!("{other} isn't on iOS.")),
@@ -352,14 +343,14 @@ fn droid(
             }
             lock(&RECORDING)
                 .get_or_insert_default()
-                .insert(avd.into(), (None, file));
+                .insert(avd.into(), (None, file, SystemTime::now()));
             Ok(json!({}))
         }
         "record" => {
-            let (_, file) = (lock(&RECORDING).get_or_insert_default().remove(avd))
+            let (_, file, at) = (lock(&RECORDING).get_or_insert_default().remove(avd))
                 .ok_or("Nothing is recording on this device.")?;
             android::adb(&["-s", serial, "emu", "screenrecord", "stop"], 60)?;
-            Ok(json!({"path": file}))
+            Ok(stopped(file, at))
         }
         "shutdown" => emulator::shutdown(serial).map(|_| json!({})),
         other => Err(format!("{other} isn't on Android.")),

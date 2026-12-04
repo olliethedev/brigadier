@@ -57,6 +57,8 @@ declare global {
       /** False when the file would run a program, so it wasn't opened. */
       /** Asks where, then saves a copy; false when cancelled. */
       saveAttachment(at: string, name: string): Promise<boolean>;
+      /** A device's screenshot or recording, by `/capture/<name>`: dragged out, shown in the file manager, opened or trashed (D131). */
+      capture(what: "drag" | "reveal" | "open" | "trash", at: string): Promise<void>;
       /** A macOS notice; what macOS did with it: shown, blocked (notifications are off for Brigadier), or failed. */
       notify(notice: { title: string; body: string; silent: boolean; sound?: string; session?: string }): Promise<"shown" | "blocked" | "failed">;
       /** Plays one of the notice sounds once, macOS only. */

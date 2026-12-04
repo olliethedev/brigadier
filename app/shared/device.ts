@@ -54,7 +54,7 @@ export type SimInput =
 
 /**
  * S.6's controls (simulator.md "Controls", D51, D53): `{op: "sim_control", device, ...Control}`; a platform without one
- * answers that it hasn't. `clipboard` answers `{text}`; `screenshot` and `record: false` answer the file's `path`.
+ * answers that it hasn't. `clipboard` answers `{text}`; `screenshot` and `record: false` answer the file's `path`, a recording its `seconds` too.
  */
 export type Control =
   | { control: "appearance"; value: "light" | "dark" | "toggle" }
@@ -68,11 +68,9 @@ export type Control =
   | { control: "setClipboard"; text: string }
   | { control: "screenshot" }
   | { control: "record"; value: boolean }
-  | { control: "shutdown" }
-  /** Shows the last screenshot or recording saved from this device in the file manager. */
-  | { control: "reveal" };
+  | { control: "shutdown" };
 /** What `sim_devices` lists: S.4's device, booted or not, the session holding it. */
-export type Listed = Device & { booted: boolean; holder: string | null; recording?: boolean };
+export type Listed = Device & { booted: boolean; holder: string | null; /** When its recording under way started, in ms since 1970. */ recording?: number | null };
 
 /** An Android install's step: its tool, the download in bytes, unpacking it, the phone. */
 export type SetupStep = "tool" | "download" | "unpack" | "phone";
@@ -172,7 +170,12 @@ export const DEVICE_WORDS = {
   screenshot: "Save screenshot",
   record: "Record video",
   stopRecording: "Stop recording",
-  saved: (path: string) => `Saved to ${path}`,
+  // The capture thumbnail (capture.tsx, D131).
+  open: "Open",
+  saveAs: "Save As…",
+  dismiss: "Dismiss",
+  capture: (name: string) => `${name}: click to open, drag to move it, right-click for more`,
+  fileGone: "That file isn't on the Desktop any more.",
   added: "Added to the device",
   gotClipboard: "Copied the device's clipboard",
   sentClipboard: "Sent your clipboard to the device",

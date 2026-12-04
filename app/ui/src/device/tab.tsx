@@ -12,6 +12,7 @@ import { DragDots } from "../icons/note";
 import { Undo } from "../icons/thread";
 import { AgentCursor } from "../browser/tab-icon";
 import { Banner } from "../browser/toolbar-parts";
+import { Captures, Elapsed } from "./capture";
 import { DeviceFrame, PLAIN, type Shape } from "./frame";
 import { DeviceMenu, EditMenu, KEYS, type KeyName, MAC, OpenIn, Picker, SHOWN, ViewMenu } from "./menus";
 import type { Where } from "./views";
@@ -24,8 +25,8 @@ export type Place = "tab" | "panel" | "pip" | "window";
 export type Zoom = "fit" | number;
 export type Mod = "shift" | "ctrl" | "alt" | "meta";
 /** The menus' toggles as this view last set them. */
-export type Flags = { hardwareKeyboard: boolean; showKeyboard: boolean; slow: boolean; statusBar: "live" | "941" | "full"; macClipboard: boolean; recording: boolean };
-export const FLAGS: Flags = { hardwareKeyboard: true, showKeyboard: false, slow: false, statusBar: "live", macClipboard: true, recording: false };
+export type Flags = { hardwareKeyboard: boolean; showKeyboard: boolean; slow: boolean; statusBar: "live" | "941" | "full"; macClipboard: boolean; /** When the recording under way started, in ms since 1970. */ recording: number | null };
+export const FLAGS: Flags = { hardwareKeyboard: true, showKeyboard: false, slow: false, statusBar: "live", macClipboard: true, recording: null };
 
 /** What the card's controls do; the gallery passes none. `action` is the one button a state without a screen shows. */
 export type DeviceActions = {
@@ -174,6 +175,7 @@ export function DeviceTab({
         <DeviceFrame shape={shape} ios={ios} landscape={landscape} live={live} className="w-full">
           {notice ? <div className="m-auto w-full px-3">{notice}</div> : screen}
         </DeviceFrame>
+        <Captures device={device.id} />
       </div>
     );
   }
@@ -187,8 +189,10 @@ export function DeviceTab({
         <div className={cx("app-drag relative flex h-10 shrink-0 items-center gap-1 pe-1.5", MAC ? "ps-20" : "ps-3")}>
           <div className={cx("pointer-events-none absolute inset-y-0 flex min-w-0 items-center justify-center gap-1.5", MAC ? "inset-x-20" : "start-3 end-46")}>
             {driven && <AgentCursor />}
-            <span className="truncate text-label font-medium">{device.name}</span>
-            <span className="shrink-0 text-xs text-muted-foreground">{device.os}</span>
+            {/* Its title is the picker, as the panel's header is (D131). */}
+            <div className="app-no-drag pointer-events-auto flex min-w-0">
+              <Picker devices={devices} device={device} place={place} on={on} />
+            </div>
           </div>
           <div className="flex-1" />
           <OpenIn place={place} on={on} className="app-no-drag" />
@@ -288,7 +292,9 @@ export function DeviceTab({
                 {flags.recording ? <rect x="4" y="4" width="8" height="8" rx="1.5" className="fill-destructive" /> : <circle cx="8" cy="8" r="5" className="fill-destructive" />}
               </svg>
             </Icon>
+            {flags.recording && <Elapsed since={flags.recording} />}
           </div>
+          <Captures device={device.id} />
         </div>
         {/* The logs show beside the screen in the wide main-area tab only. */}
         {place === "tab" && (

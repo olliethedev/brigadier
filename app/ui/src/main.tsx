@@ -420,6 +420,8 @@ createRoot(document.getElementById("root")!).render(
       <>
         <DeviceWindowPage device={deviceWindow} />
         <Toaster className="top-2" />
+        {/* A capture thumbnail's Open (device/capture.tsx). */}
+        <ImageViewerHost />
       </>
     ) : (
       <>

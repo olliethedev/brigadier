@@ -41,17 +41,21 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h }: DeviceBounds, owner:
     },
   });
   deviceWindows.set(device, window);
+  // Its device now, which its title's picker can change (D131).
+  const own = () => [...deviceWindows].find(([, each]) => each === window)?.[0];
   window.webContents.setWindowOpenHandler(({ url }) => (kit.openLink(url), { action: "deny" }));
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   kit.wire(window);
   window.on("closed", () => {
-    if (deviceWindows.get(device) !== window) return;
+    const device = own();
+    if (device === undefined) return;
     deviceWindows.delete(device);
     if (!quitting && !owner.isDestroyed()) owner.send("device-window", "closed", device);
   });
   const tell = (): void => {
     const b = window.getBounds();
-    if (!owner.isDestroyed()) owner.send("device-window", "bounds", device, { x: b.x, y: b.y, w: b.width, h: b.height });
+    const device = own();
+    if (device !== undefined && !owner.isDestroyed()) owner.send("device-window", "bounds", device, { x: b.x, y: b.y, w: b.width, h: b.height });
   };
   window.on("moved", tell);
   window.on("resized", tell);
@@ -62,12 +66,22 @@ export function serveDeviceWindows(kit: Kit): void {
   app.on("before-quit", () => (quitting = true));
   // The layout's windows: those missing open, those gone close.
   ipcMain.on("device-windows", (event, list: DeviceBounds[]) => {
-    for (const [device, window] of deviceWindows) {
-      if (list.some((each) => each.device === device)) continue;
+    const gone = [...deviceWindows].filter(([device]) => !list.some((each) => each.device === device));
+    const coming = list.filter((each) => !deviceWindows.has(each.device));
+    // One device swapped for another, by the window's own picker: the same window shows the new one.
+    if (gone.length === 1 && coming.length === 1) {
+      const [[old, window]] = gone;
+      const [{ device }] = coming;
+      deviceWindows.delete(old);
+      deviceWindows.set(device, window);
+      void window.loadURL(`${kit.origin}/?device=${encodeURIComponent(device)}`);
+      return;
+    }
+    for (const [device, window] of gone) {
       deviceWindows.delete(device);
       window.destroy();
     }
-    for (const each of list) if (!deviceWindows.has(each.device)) openDeviceWindow(kit, each, event.sender);
+    for (const each of coming) openDeviceWindow(kit, each, event.sender);
   });
   // A device window's page asks to be shown, from the main page's Show in window.
   ipcMain.on("device-window-focus", (_event, device: string) => deviceWindows.get(device)?.focus());

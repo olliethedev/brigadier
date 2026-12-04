@@ -54,6 +54,8 @@ contextBridge.exposeInMainWorld("brigadier", {
   },
   focusDeviceWindow: (device: string) => ipcRenderer.send("device-window-focus", device),
   saveAttachment: (at: string, name: string): Promise<boolean> => ipcRenderer.invoke("save-attachment", at, name),
+  /** A device's screenshot or recording, by `/capture/<name>` (captures.ts): dragged out, shown in the file manager, opened or trashed. */
+  capture: (what: "drag" | "reveal" | "open" | "trash", at: string): Promise<void> => ipcRenderer.invoke("capture", what, at),
   pathForFile: (file: File) => webUtils.getPathForFile(file),
   notify: (notice: { title: string; body: string; silent: boolean; sound?: string; session?: string }) => ipcRenderer.invoke("notify", notice),
   /** Settings' Sound row: plays one once; picks a file of the user's for notices (notices.ts). */

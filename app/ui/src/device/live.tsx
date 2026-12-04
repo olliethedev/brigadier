@@ -7,10 +7,10 @@ import { showToast } from "../components/toast";
 import { ask, simHandlers, useDaemon } from "../daemon";
 import { Phone } from "../icons";
 import { run } from "../onboarding/api";
-import { fileManager } from "../../../shared/files";
 import { DEVICE_WORDS as W, type Control, type DeviceState, type Listed, type LogLine, type Platform, type SimInput, type SimPush } from "../../../shared/device";
 import { handed, sizeOf, take, usePainter, type Picture } from "./picture";
 import type { Shape } from "./frame";
+import { captured } from "./capture";
 import { cardKey, DeviceTab, FLAGS, type Flags, type Mod, type Place, type Zoom } from "./tab";
 import { around, closeTab, heard, setHolder, swap, toMain, toPanel, toPip, toWindow, useHeld, useViews, type Where } from "./views";
 
@@ -370,9 +370,8 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
 
   const control = (each: Control, then?: (reply: Record<string, any>) => void) =>
     ask({ op: "sim_control", device: device.id, ...each }, (reply) => (reply.ok ? then?.(reply) : failed(reply.error)));
-  // A screenshot or recording lands on the Desktop, as Claude's do; the toast shows where (proposed).
-  const saved = (reply: Record<string, any>) =>
-    showToast(W.saved(String(reply.path)), { tone: "success", actions: [{ label: `Show in ${fileManager(window.brigadier?.platform)}`, run: () => control({ control: "reveal" }) }] });
+  // A screenshot or recording lands on the Desktop, as Claude's do, and its thumbnail shows (D131).
+  const saved = (reply: Record<string, any>) => captured(device.id, String(reply.path), typeof reply.seconds === "number" ? reply.seconds : undefined);
   const clipboard = () => navigator.clipboard.readText().catch(() => "");
   const screen = full ?? size;
   const physical = screen ? (landscape ? Math.max(screen.w, screen.h) : Math.min(screen.w, screen.h)) / scaleOf(device.platform, screen.w, screen.h) : undefined;
@@ -409,7 +408,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       logs={logs}
       zoom={zoom}
       physical={physical}
-      flags={{ ...flags, recording: Boolean(device.recording) }}
+      flags={{ ...flags, recording: device.recording ?? null }}
       grip={grip}
       screen={
         <div className="device-screen relative h-full w-full">

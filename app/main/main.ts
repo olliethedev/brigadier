@@ -12,6 +12,7 @@ import { guardMockupFrames, serveMockupPages } from "./browser/mockupCheck";
 import { holdForIntro, introSeen } from "./intro";
 import { startDaemon } from "./daemon";
 import { connect } from "./connect";
+import { captureFile, serveCaptures } from "./captures";
 import { serveDeviceWindows } from "./device-windows";
 import { type LocationAddon, useLocationAddon } from "./browser/browserPermissionsOs";
 import { serveNotices } from "./notices";
@@ -199,6 +200,11 @@ function serveUi(): void {
       const fetched = await net.fetch(pathToFileURL(file).toString());
       return /\.svg$/i.test(file) ? locked(fetched) : fetched;
     }
+    if (url.host === APP_ID && url.pathname.startsWith("/capture/")) {
+      // A device's screenshot or recording on the Desktop; a video's player asks for parts of it.
+      const file = captureFile(url.pathname);
+      return file ? net.fetch(pathToFileURL(file).toString(), { headers: request.headers }) : new Response(null, { status: 404 });
+    }
     if (url.host === APP_ID && url.pathname.startsWith("/note-image/")) {
       const file = noteImage(url.pathname);
       return file ? net.fetch(pathToFileURL(file).toString()) : new Response(null, { status: 404 });
@@ -350,12 +356,12 @@ function openLink(url: string): void {
 ipcMain.on("open-link", (_event, url: string) => openLink(url));
 // Saves a copy of a sent file where the user picks, starting in Downloads, as the old image viewer's Download [D2098].
 ipcMain.handle("save-attachment", async (event, at: string, name: string) => {
-  const file = attachmentFile(at) ?? noteImage(at);
+  const file = attachmentFile(at) ?? noteImage(at) ?? captureFile(at);
   if (!file) throw new Error("This file is no longer here");
   const window = BrowserWindow.fromWebContents(event.sender);
   // A shown name ("Image #1", "photo.png (2)") keeps the file's own extension.
   const named = name.toLowerCase().endsWith(path.extname(file).toLowerCase()) ? name : `${name}${path.extname(file)}`;
-  const options = { title: "Download image", defaultPath: path.join(app.getPath("downloads"), path.basename(named)) };
+  const options = { title: captureFile(at) ? "Save As" : "Download image", defaultPath: path.join(app.getPath("downloads"), path.basename(named)) };
   const picked = await (window ? dialog.showSaveDialog(window, options) : dialog.showSaveDialog(options));
   if (picked.canceled || !picked.filePath) return false;
   await copyFile(file, picked.filePath);
@@ -472,6 +478,7 @@ void app.whenReady().then(() => {
   useLocationAddon(panel);
   serveTray();
   serveDeviceWindows({ origin: ORIGIN, title: APP_NAME, background: themeBackground, foreground: themeForeground, platform, wire: (window) => connect(window, socketPath), openLink });
+  serveCaptures();
   serveUpdates();
   startDaemon();
   serveUi();

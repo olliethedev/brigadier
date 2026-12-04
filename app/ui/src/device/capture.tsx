@@ -1,0 +1,178 @@
+import { useEffect, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+
+import { DEVICE_WORDS as W } from "../../../shared/device";
+import { fileManager } from "../../../shared/files";
+import { store } from "../../../shared/store";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "../components/context-menu";
+import { cx } from "../components/cx";
+import { viewImage } from "../components/image-viewer";
+import { copyImage } from "../components/image-save";
+import { DropdownMenuShortcut } from "../components/menu";
+import { showToast } from "../components/toast";
+import { ArrowUpRight, Copy, Download, FolderOpen, Play, X } from "../icons";
+import { Trash } from "../icons/thread";
+import { MAC } from "./menus";
+
+/*
+ * The capture thumbnail (D131), as Simulator's after ⌘S: a screenshot or recording just saved to the Desktop rests at
+ * the device view's lower right for 5 s, kept while the pointer is on it. Click opens it, drag takes the file out,
+ * right-click has Open, Copy, Save As…, Show in Finder and Delete (to the Trash). The file is saved before it shows.
+ */
+
+/** A capture saved from a device; `seconds` is a recording's length. */
+type Capture = { id: number; device: string; name: string; url: string; seconds?: number; leaving?: boolean };
+const captures = store<Capture[]>([]);
+let last = 0;
+const SHOWN_MS = 5000;
+const PEEK = ["", "-translate-y-2 scale-95", "-translate-y-4 scale-90"];
+const LEAVE_MS = 200;
+
+/** A screenshot or recording live.tsx just saved from the device, at `path`. */
+export function captured(device: string, path: string, seconds?: number): void {
+  const name = path.split(/[/\\]/).pop() ?? path;
+  captures.set([...captures.get(), { id: ++last, device, name, url: `/capture/${encodeURIComponent(name)}`, seconds }]);
+}
+
+const drop = (id: number) => captures.set(captures.get().filter((each) => each.id !== id));
+/** Slides it out, then it's gone; the file stays. */
+function leave(id: number): void {
+  captures.set(captures.get().map((each) => (each.id === id ? { ...each, leaving: true } : each)));
+  setTimeout(() => drop(id), LEAVE_MS);
+}
+
+/** The device's thumbnails over its view's lower right, newest in front. */
+export function Captures({ device }: { device: string }) {
+  const all = useSyncExternalStore(captures.subscribe, captures.get).filter((each) => each.device === device);
+  // The pointer on one, or its menu open, keeps them all.
+  const [held, setHeld] = useState(0);
+  const hold = (on: boolean) => setHeld((n) => Math.max(0, n + (on ? 1 : -1)));
+  const newest = all.at(-1)?.id;
+  // A thumbnail trashed under the pointer never hears it leave.
+  if (!all.length && held) setHeld(0);
+  useEffect(() => {
+    if (held || newest === undefined) return;
+    const timer = setTimeout(() => captures.get().forEach((each) => each.device === device && leave(each.id)), SHOWN_MS);
+    return () => clearTimeout(timer);
+  }, [held, newest, device]);
+  if (!all.length) return null;
+  const shown = all.slice(-3);
+  return (
+    <div className="absolute end-3 bottom-3 z-10 grid" onPointerEnter={() => hold(true)} onPointerLeave={() => hold(false)}>
+      {shown.map((each, at) => (
+        <Thumb key={each.id} capture={each} depth={shown.length - 1 - at} hold={hold} />
+      ))}
+    </div>
+  );
+}
+
+function Thumb({ capture, depth, hold }: { capture: Capture; depth: number; hold: (on: boolean) => void }) {
+  const video = capture.seconds !== undefined;
+  const ask = (what: "drag" | "reveal" | "open" | "trash") => window.brigadier?.capture(what, capture.url);
+  const act = (run: () => Promise<unknown> | undefined) => void Promise.resolve(run()).catch(() => showToast(W.fileGone, { tone: "error" }));
+  const reveal = () => act(() => ask("reveal"));
+  const open = () => (video ? act(() => ask("open")) : viewImage([{ name: capture.name, url: capture.url, reveal }], 0));
+  const copy = () => void copyImage(capture.url);
+  const save = () => act(() => window.brigadier?.saveAttachment(capture.url, capture.name));
+  const trash = () => act(() => ask("trash")?.then(() => drop(capture.id)));
+
+  function keys(event: KeyboardEvent) {
+    const mod = MAC ? event.metaKey : event.ctrlKey;
+    if (event.key === "Escape") leave(capture.id);
+    else if (event.key === "Enter" || event.key === " ") open();
+    else if (mod && event.key.toLowerCase() === "c" && !video) copy();
+    else if ((mod && event.key === "Backspace") || (!MAC && event.key === "Delete")) trash();
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  return (
+    <div
+      className={cx(
+        "group/capture relative col-start-1 row-start-1 self-end justify-self-end transition duration-300 ease-enter starting:translate-x-8 starting:opacity-0",
+        // Older ones peek out above the newest.
+        PEEK[depth],
+        capture.leaving && "translate-x-8 opacity-0",
+      )}
+    >
+      <ContextMenu onOpenChange={hold}>
+        <ContextMenuTrigger
+          render={
+            <button
+              type="button"
+              draggable
+              aria-label={W.capture(capture.name)}
+              onClick={open}
+              onKeyDown={keys}
+              onDragStart={(event) => {
+                // The file itself goes, through the system's drag (captures.ts).
+                event.preventDefault();
+                act(() => ask("drag"));
+              }}
+              className="relative block cursor-pointer overflow-hidden rounded-image-viewer bg-surface-under shadow-overlay outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          }
+        >
+          {video ? (
+            <>
+              <video src={`${capture.url}#t=0.1`} muted playsInline preload="metadata" className="block max-h-40 max-w-24" />
+              <Play className="absolute inset-0 m-auto size-7 text-white drop-shadow" />
+              <span className="absolute end-1 bottom-1 rounded-badge bg-image-viewer px-1 font-mono text-2xs font-semibold text-white">{length(capture.seconds ?? 0)}</span>
+            </>
+          ) : (
+            <img src={capture.url} alt="" draggable={false} className="block max-h-40 max-w-24" />
+          )}
+        </ContextMenuTrigger>
+        <ContextMenuContent className="min-w-44">
+          <ContextMenuItem onClick={open}>
+            {video ? <Play /> : <ArrowUpRight />}
+            {W.open}
+          </ContextMenuItem>
+          {!video && (
+            <ContextMenuItem onClick={copy}>
+              <Copy />
+              {W.copy}
+              <DropdownMenuShortcut>{MAC ? "⌘C" : "Ctrl+C"}</DropdownMenuShortcut>
+            </ContextMenuItem>
+          )}
+          <ContextMenuItem onClick={save}>
+            <Download />
+            {W.saveAs}
+          </ContextMenuItem>
+          <ContextMenuItem onClick={reveal}>
+            <FolderOpen />
+            Show in {fileManager(window.brigadier?.platform)}
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem variant="destructive" onClick={trash}>
+            <Trash />
+            {W.delete}
+            <DropdownMenuShortcut>{MAC ? "⌘⌫" : "Delete"}</DropdownMenuShortcut>
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
+      {/* Dismiss; the file stays on the Desktop. */}
+      <button
+        type="button"
+        aria-label={W.dismiss}
+        onClick={() => leave(capture.id)}
+        className="absolute -start-2 -top-2 flex size-5 cursor-pointer items-center justify-center rounded-capsule bg-popover text-foreground opacity-0 shadow-overlay transition-opacity group-hover/capture:opacity-100 focus-visible:opacity-100"
+      >
+        <X className="size-3" />
+      </button>
+    </div>
+  );
+}
+
+/** A recording's length, "0:24". */
+const length = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+/** A recording's running time beside the pill's stop, from when Rust started it, so every view shows the same. */
+export function Elapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return <span className="ps-0.5 pe-2 font-mono text-xs tabular-nums">{length(Math.max(0, Math.floor((now - since) / 1000)))}</span>;
+}
