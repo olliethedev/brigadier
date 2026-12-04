@@ -18,23 +18,29 @@ import { CodeLines } from "./code-lines";
 import { baseName, dirName } from "./tree";
 import type { FileRead } from "./types";
 import { fileManager } from "../../../shared/files";
-import { urlOf } from "../session/files";
 
-/** A PDF in Chromium's own viewer [D146]: by `url`, or a checkout's by a copy for this Mac's page, as an image click's (`attach peek`). */
-function PdfFrame({ url, owner, path }: { url?: string; owner?: string; path: string }) {
+/** A PDF in Chromium's own viewer [D146]: by `url` (an attachment's), or a checkout's read as its images are, again on each read. */
+function PdfFrame({ url, target, path, file }: { url?: string; target: Target | null; path: string; file: unknown }) {
   const [src, setSrc] = useState(url);
   const [error, setError] = useState<string | null>(null);
+  const from = target && JSON.stringify(target);
   useEffect(() => {
-    if (url || !owner) return;
+    if (url || !target) return;
     let live = true;
-    ask({ op: "run", args: ["attach", owner, "peek", path] }, (reply) => {
+    let made: string | undefined;
+    ask({ op: "run", args: sourceArgs(target, "image", path) }, (reply) => {
       if (!live) return;
-      // The same copy's address may hold a newer file: each read asks for it anew.
-      if (reply.ok) setSrc(`${urlOf(owner, reply.id)}?${Date.now()}`);
-      else setError(String(reply.error ?? "Couldn't show this PDF."));
+      if (!reply.ok) return setError(String(reply.error ?? "Couldn't show this PDF."));
+      // As a blob: the page's own, so the frame needs no `data:` and its address stays short.
+      const bytes = Uint8Array.from(atob(String(reply.url).slice(String(reply.url).indexOf(",") + 1)), (c) => c.charCodeAt(0));
+      setError(null);
+      setSrc((made = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }))));
     });
-    return () => void (live = false);
-  }, [url, owner, path]);
+    return () => {
+      live = false;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [url, from, path, file]);
   if (error) return <ErrorLine size="sm" error={error} className="p-4" />;
   return src ? <iframe src={src} title={baseName(path)} className="min-h-0 w-full flex-1 border-0" /> : <div aria-busy className="flex-1" />;
 }
@@ -98,7 +104,7 @@ export function FileViewer({
   active: boolean;
   /** Shows the file in Finder; left out where there's nothing to show. */
   onReveal?: () => void;
-  /** A PDF's own address (an attachment's); a checkout's PDF has a copy made to show. */
+  /** A PDF's own address (an attachment's); a checkout's PDF is read to show. */
   pdf?: string;
 }) {
   const file = read.state === "read" ? read.file : null;
@@ -155,8 +161,9 @@ export function FileViewer({
         <p className="m-auto p-4 text-sm text-muted-foreground">{read.carried ? "This file isn't in this session's copy" : "This file was deleted or moved"}</p>
       ) : read.state === "failed" ? (
         <ErrorLine size="sm" error={read.error} className="p-4" />
-      ) : file!.text === null && /\.pdf$/i.test(path) && (pdf || owner) ? (
-        <PdfFrame url={pdf} owner={owner} path={path} />
+      ) : /\.pdf$/i.test(path) && (pdf || target) ? (
+        // By its name, as a PDF needn't hold a NUL for the binary test.
+        <PdfFrame url={pdf} target={target} path={path} file={file} />
       ) : file!.text === null ? (
         <p className="p-4 text-sm text-muted-foreground">Binary file not shown</p>
       ) : (

@@ -1,9 +1,9 @@
 // A reply's refs, as the desktop's thread/refs.tsx draws them: a word remarkRefs marked is a PR the session's card
 // lists, a `/` command its composer lists, another session, or a file or folder Rust's `paths` finds, where the answer
 // names it; anything else stays the word [D251]. Phone-only: a command's chip opens nothing (its source is the Mac's); a
-// folder opens This computer's browser at it (no Finder here); a file opens read only, in the checkout's reader
-// (FileSheet) where the Mac says it reads that same file (`opens`), else, and an image anywhere, through the reply's copy
-// (ReplyImages): an image in its viewer, any other file in its sheet [D146].
+// folder opens in Files at it, one outside the checkout in This computer's browser (no Finder here); a file opens read
+// only, in the checkout's reader (FileSheet) where the Mac says it reads that same file (`opens`), else, and an image
+// anywhere, through the reply's copy (ReplyImages): an image in its viewer, any other file in its sheet [D146].
 import { useNavigation } from "@react-navigation/native";
 import { createContext, type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { Text } from "react-native";
@@ -106,8 +106,8 @@ export function RefWord({ word, label, plain }: { word: string; label?: ReactNod
   }
   const row = word !== owner ? rows.find((each) => each.id === word) : undefined;
   const hit = row ? undefined : found[word.replace(LINE, "")];
-  // A folder, in This computer's browser at it.
-  const browse = hit?.folder ? () => sheet.set({ kind: "files", id: owner, mac: hit.at ?? hit.path }) : undefined;
+  // A folder: the checkout's in Files at it (the phone gets its path in the checkout), any other in This computer's browser.
+  const browse = hit?.folder ? () => sheet.set(hit.outside ? { kind: "files", id: owner, mac: hit.at ?? hit.path } : { kind: "files", id: owner, at: hit.path.replace(/\/+$/, "") }) : undefined;
   if (hit?.folder && !hit.outside) {
     return (
       <Text style={{ color: color.link }} accessibilityRole="link" onPress={browse}>

@@ -138,7 +138,7 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
         />
       );
     case "files":
-      return <Files id={id} file={open.file} mac={open.mac} onClose={close} />;
+      return <Files id={id} file={open.file} at={open.at} mac={open.mac} onClose={close} />;
     // A flow's pages share one sheet: moving between them doesn't drop it [D86 D114].
     case "terminals":
       return (

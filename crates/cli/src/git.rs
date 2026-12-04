@@ -248,7 +248,8 @@ fn source_of(data: &Path, args: &[String]) -> io::Result<Value> {
             file["ignored"] = files::ignored(&checkout, word(1)?).into();
             json!({"ok": true, "file": file})
         }
-        // A markdown file's own image in the viewer, read inside the checkout as `file` is, as a `data:` URL.
+        // A markdown file's own image in the viewer, or a PDF the viewer shows [D146], read inside the checkout as
+        // `file` is, as a `data:` URL.
         "image" => {
             use std::io::Read;
             let path = git::inside(&checkout, word(1)?)?;
@@ -259,6 +260,7 @@ fn source_of(data: &Path, args: &[String]) -> io::Result<Value> {
                 Some("gif") => "image/gif",
                 Some("webp") => "image/webp",
                 Some("svg") => "image/svg+xml",
+                Some("pdf") => "application/pdf",
                 _ => return Err(io::Error::other("This isn't an image to show.")),
             };
             let mut bytes = vec![];

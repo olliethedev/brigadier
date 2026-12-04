@@ -10,7 +10,7 @@ export type Open =
   | { kind: "changes"; file?: File; scope?: Scope }
   | { kind: "file"; path: string; shut?: boolean }
   | { kind: "notes"; note?: string }
-  | { kind: "files"; file?: string; mac?: string }
+  | { kind: "files"; file?: string; at?: string; mac?: string }
   | { kind: "background" | "plan" | "tabs" }
   | { kind: "screen"; tab: string }
   | { kind: "shell"; cmd: string; command: string }

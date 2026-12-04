@@ -32,10 +32,10 @@ import { Line, MenuItem, MenuSheet, Sheet, st as sheet } from "./Sheet";
 const SEARCH_AFTER_MS = 120;
 const NO_MARKS = { files: {}, folders: {} };
 
-/** `file`, `mac`: a file or a Mac folder opened from the start (a sample screen). */
-export function Files({ id, file: first, mac: folder, onClose }: { id: string; file?: string; mac?: string; onClose: () => void }) {
+/** `file`, `at`, `mac`: a file, a checkout folder or a Mac folder opened from the start (a sample screen, a reply's ref). */
+export function Files({ id, file: first, at: start, mac: folder, onClose }: { id: string; file?: string; at?: string; mac?: string; onClose: () => void }) {
   const [file, setFile] = useState<string | null>(first ?? null);
-  const [at, setAt] = useState(first ? dirName(first) : "");
+  const [at, setAt] = useState(first ? dirName(first) : (start ?? ""));
   // The Mac folder shown (`~` to start), or none: the project's.
   const [mac, setMac] = useState<string | null>(folder ?? null);
   return (
