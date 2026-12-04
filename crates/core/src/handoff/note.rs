@@ -158,11 +158,15 @@ pub(super) fn must(spec: &Spec, p: &Past, fresh: &[String], cut: &str) -> String
     for (_, at, what) in others.iter().take(MUST) {
         out += &format!("- {what}, in since then: `brigadier read {id}#{at} --around 0`\n");
     }
-    if let (Some(newer), Some(oldest)) = (others.get(MUST), others.last()) {
+    // By reference, not place: an Overnight decision is logged after where it was made.
+    let rest = others.iter().skip(MUST).map(|o| o.1);
+    if let (Some(a), Some(b)) = (
+        rest.clone().min_by_key(|r| key(r)),
+        rest.max_by_key(|r| key(r)),
+    ) {
         let n = others.len() - MUST;
         out += &format!(
-            "- {n} more older ones from others, in since then: `brigadier read {id}#{} --to {}`\n",
-            oldest.1, newer.1
+            "- {n} more older ones from others, in since then: `brigadier read {id}#{a} --to {b}`\n"
         );
     }
     for wid in fresh.iter().take(MUST) {
