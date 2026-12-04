@@ -20,9 +20,13 @@ struct Watch {
     /// What the helper's ops take to reach the device: `udid`, or Android's `grpc` and `token`.
     target: Value,
     out: Sender<String>,
+    /// The helper's stream for the device, shared by all its views (simulator.md "Load").
+    stream: String,
 }
 
 static WATCHES: Mutex<Option<HashMap<String, Watch>>> = Mutex::new(None);
+/// Each PNG stream's last frame: a view joining a still screen paints it at once.
+static LAST: Mutex<Option<HashMap<String, Value>>> = Mutex::new(None);
 static NEXT: AtomicU64 = AtomicU64::new(1);
 /// Devices the owner took over, by UDID, and the agents' calls waiting on them.
 static PAUSED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
@@ -147,19 +151,41 @@ pub fn watch(data: &Path, conn: u64, device: &str, re: Value, out: Sender<String
         Err(e) => return answer(json!({"ok": false, "error": e})),
     };
     let id = format!("{conn}.{}", NEXT.fetch_add(1, Ordering::SeqCst));
-    let w = Watch {
-        conn,
-        udid: d.udid.clone(),
-        target: target.clone(),
-        out: out.clone(),
+    // One helper stream per device: another view of it joins, and its key frame ask paints it.
+    let joined = {
+        let mut all = lock(&WATCHES);
+        let map = all.get_or_insert_default();
+        let joined = map.values().find(|w| w.udid == d.udid).map(|w| w.stream.clone());
+        let w = Watch {
+            conn,
+            udid: d.udid.clone(),
+            target: target.clone(),
+            out: out.clone(),
+            stream: joined.clone().unwrap_or_else(|| id.clone()),
+        };
+        map.insert(id.clone(), w);
+        joined.is_some()
     };
-    lock(&WATCHES).get_or_insert_default().insert(id.clone(), w);
-    let mut req = target;
-    req["op"] = "watch".into();
-    req["watch"] = id.as_str().into();
-    if let Err(e) = helper::call(data, &|| true, req, Duration::from_secs(20)) {
-        lock(&WATCHES).get_or_insert_default().remove(&id);
-        return answer(json!({"ok": false, "error": e}));
+    if !joined {
+        let mut req = target.clone();
+        req["op"] = "watch".into();
+        req["watch"] = id.as_str().into();
+        if let Err(e) = helper::call(data, &|| true, req, Duration::from_secs(20)) {
+            // Views that joined meanwhile end with it.
+            let ended = json!({"ev": "ended", "error": e});
+            lock(&WATCHES).get_or_insert_default().retain(|o, w| {
+                if w.stream == id && *o != id {
+                    push(w, o, ended.clone());
+                }
+                w.stream != id
+            });
+            return answer(json!({"ok": false, "error": e}));
+        }
+        // Every view went while the helper started it: it stops again.
+        if !lock(&WATCHES).get_or_insert_default().values().any(|w| w.stream == id) {
+            stop(&id, target);
+            return answer(json!({"ok": false, "error": "not_watching"}));
+        }
     }
     let platform = if d.android() { "android" } else { "ios" };
     answer(json!({"ok": true, "watch": id, "platform": platform}));
@@ -169,16 +195,24 @@ pub fn watch(data: &Path, conn: u64, device: &str, re: Value, out: Sender<String
     super::tail::watching(data, &d);
 }
 
-/// `{"op": "sim_watch", "watch", "stop": true}`.
+/// `{"op": "sim_watch", "watch", "stop": true}`. The device's last view stops its helper stream.
 pub fn unwatch(id: &str) {
-    let gone = lock(&WATCHES).get_or_insert_default().remove(id);
-    // To the helper it went to: an Android watch's `grpc` routes it there.
-    if let Some(w) = gone {
-        let mut req = w.target;
-        req["op"] = "unwatch".into();
-        req["watch"] = id.into();
-        let _ = helper::post(req);
+    let mut all = lock(&WATCHES);
+    let map = all.get_or_insert_default();
+    let Some(w) = map.remove(id) else { return };
+    let last = !map.values().any(|o| o.stream == w.stream);
+    drop(all);
+    if last {
+        stop(&w.stream, w.target);
     }
+}
+
+/// To the helper the stream went to: an Android watch's `grpc` routes it there.
+fn stop(stream: &str, mut req: Value) {
+    lock(&LAST).get_or_insert_default().remove(stream);
+    req["op"] = "unwatch".into();
+    req["watch"] = stream.into();
+    let _ = helper::post(req);
 }
 
 /// The connection went: its views stop.
@@ -192,11 +226,9 @@ pub fn leave(conn: u64) {
 
 /// `{"op": "sim_input", "watch", "press" | "key" | "button" | "paused" | "keyframe"}`, from this connection's view.
 pub fn input(conn: u64, req: &Value) -> Value {
-    let (udid, target) = match lock(&WATCHES)
-        .get_or_insert_default()
-        .get(req["watch"].as_str().unwrap_or(""))
-    {
-        Some(w) if w.conn == conn => (w.udid.clone(), w.target.clone()),
+    let id = req["watch"].as_str().unwrap_or("");
+    let (udid, target, stream) = match lock(&WATCHES).get_or_insert_default().get(id) {
+        Some(w) if w.conn == conn => (w.udid.clone(), w.target.clone(), w.stream.clone()),
         _ => return json!({"ok": false, "error": "not_watching"}),
     };
     if req["paused"] == false {
@@ -224,8 +256,16 @@ pub fn input(conn: u64, req: &Value) -> Value {
         call["name"] = b.into();
     } else if req["keyframe"] == true {
         // A decoder that missed the stream's first key frame, or lost its place, asks for another.
+        // A PNG stream's last frame is whole: this view alone gets it again.
+        let last = lock(&LAST).get_or_insert_default().get(&stream).cloned();
+        if let Some(frame) = last {
+            if let Some(w) = lock(&WATCHES).get_or_insert_default().get(id) {
+                push(w, id, frame);
+            }
+            return json!({"ok": true});
+        }
         call["op"] = "keyframe".into();
-        call["watch"] = req["watch"].clone();
+        call["watch"] = stream.into();
     } else {
         return json!({"ok": false, "error": "no input"});
     }
@@ -313,27 +353,31 @@ pub(super) fn tapped(udid: &str, x: f64, y: f64) {
     tell(udid, json!({"ev": "tap", "x": x, "y": y}));
 }
 
-/// A helper line with an `ev`: a view's `frame`, or its stream's `ended`.
+/// A helper line with an `ev`: a stream's `frame` for each of its views, or its `ended`.
 pub(super) fn event(mut v: Value) {
-    let Some(id) = v["watch"].as_str().map(String::from) else {
+    let Some(stream) = v["watch"].as_str().map(String::from) else {
         return;
     };
-    let mut all = lock(&WATCHES);
-    let map = all.get_or_insert_default();
-    if let Some(w) = map.get(&id) {
-        v.as_object_mut().map(|o| o.remove("watch"));
-        if !push(w, &id, v.clone()) || v["ev"] == "ended" {
-            map.remove(&id);
-        }
+    v.as_object_mut().map(|o| o.remove("watch"));
+    let ended = v["ev"] == "ended";
+    match ended {
+        true => drop(lock(&LAST).get_or_insert_default().remove(&stream)),
+        false if v["codec"] == "png" => drop(lock(&LAST).get_or_insert_default().insert(stream.clone(), v.clone())),
+        false => {}
     }
+    lock(&WATCHES)
+        .get_or_insert_default()
+        .retain(|id, w| w.stream != stream || (push(w, id, v.clone()) && !ended));
 }
 
 /// A helper died: each of its views ends with words; the page's Retry watches again, which starts another.
 pub(super) fn helper_gone(android: bool) {
     let mut all = lock(&WATCHES);
+    let mut last = lock(&LAST);
     all.get_or_insert_default().retain(|id, w| {
         let its = w.target.get("grpc").is_some() == android;
         if its {
+            last.get_or_insert_default().remove(&w.stream);
             push(
                 w,
                 id,
