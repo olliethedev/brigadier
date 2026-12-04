@@ -314,17 +314,21 @@ fn verified(data: &Path, l: &Link, wid: &str, turn: &str, how: &str) -> Vec<Stri
                     f.review["batch"] = body.into();
                     let _ = save(data, find, &f);
                 } else {
-                    // Under a message's size; one not taken stays owed, never marked sent.
-                    let sent = crate::peers::send(
-                        data,
-                        find,
-                        &json!({"id": to}),
-                        &cut(body, 15 << 10),
-                        None,
-                        &|| true,
-                    );
-                    if sent["ok"] != true {
-                        continue;
+                    // Under a message's size; one not taken stays owed, never marked sent. One a
+                    // restart cut short after it was written goes on by itself, never again.
+                    let body = cut(body, 15 << 10);
+                    if !crate::peers::wrote(data, find, to, &body) {
+                        let sent = crate::peers::send(
+                            data,
+                            find,
+                            &json!({"id": to}),
+                            &body,
+                            None,
+                            &|| true,
+                        );
+                        if sent["ok"] != true {
+                            continue;
+                        }
                     }
                 }
             }

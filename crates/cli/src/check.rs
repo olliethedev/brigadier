@@ -120,13 +120,45 @@ pub fn run(args: &[String], ask: &mut dyn FnMut(Vec<String>) -> io::Result<Value
 
 /// The environment part of the key [D152], by a hash: the caller's values of the variables
 /// Brigadier starts every agent with (`setup::base_env`), but TMPDIR (one per session), its marks and
-/// a CLI's sign-in home; and, for PATH, the file each of the command's programs runs. What a CLI
-/// sets for itself in its shell (its markers, locale, pager) isn't there.
+/// a CLI's sign-in home; the build settings the caller exported; and, for PATH, the file each of the
+/// command's programs runs. What a CLI sets for itself in its shell (its markers, locale, pager)
+/// isn't there.
 fn seen(cmd: &str) -> String {
     use brigadier_core::adapters::{all, setup::system_env};
     let mut names: Vec<String> = ["HOME", "USER", "LANG"].map(String::from).into();
     names.extend(system_env().into_iter().map(|(k, _)| k));
     names.extend(all().iter().flat_map(|a| a.keys()));
+    // And the build and test settings the caller exported (`RUSTFLAGS=-Dwarnings`, `NODE_ENV`): a
+    // result under others isn't this check's. No CLI sets these in its shell, so sharing holds.
+    let build = |k: &str| {
+        let k = k.to_ascii_uppercase();
+        ["FLAGS", "_OPTIONS", "_OPTS", "_ENV"]
+            .iter()
+            .any(|s| k.ends_with(s))
+            || [
+                "CARGO_",
+                "RUST",
+                "NODE_",
+                "NPM_CONFIG_",
+                "PNPM_",
+                "YARN_",
+                "PYTHON",
+                "PIP_",
+                "GO",
+                "JAVA_",
+                "GRADLE_",
+                "MAVEN_",
+                "CC",
+                "CXX",
+                "CI",
+                "SDKROOT",
+                "DEVELOPER_DIR",
+                "MACOSX_DEPLOYMENT_TARGET",
+            ]
+            .iter()
+            .any(|p| k.starts_with(p))
+    };
+    names.extend(env::vars_os().filter_map(|(k, _)| k.into_string().ok().filter(|k| build(k))));
     names.sort();
     names.dedup();
     let vars = names.iter().map(|k| match env::var_os(k) {

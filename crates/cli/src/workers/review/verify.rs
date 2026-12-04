@@ -160,11 +160,12 @@ pub(super) struct Batch {
 
 pub(super) fn batch(key: &str, review: &Value, own: &Path, said: &str) -> Batch {
     let all = parse(said);
-    // Not in its form, or only partly (its own count isn't what was read): its words as they
-    // are, its count only where it said one and none was misread.
+    // Not in its form, or only partly (no closing count, as when it stopped midway, or one that
+    // isn't what was read): its words as they are, its count only where it said one and none was
+    // misread.
     let read = all.iter().filter(|s| s.keep).count() as u64;
     let said_n = count(said, "findings:");
-    if all.is_empty() || said_n.is_some_and(|n| n != read) {
+    if all.is_empty() || said_n != Some(read) {
         let kept = said_n.filter(|_| all.is_empty());
         let text = if kept == Some(0) {
             String::new()
