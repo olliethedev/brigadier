@@ -119,7 +119,7 @@ export class Follow {
     this.stick = true;
     this.setDistance(0);
     this.snap();
-    if (slides && !this.intent && this.el && this.phase !== "idle") slide(this.el.firstElementChild, this.el.scrollTop - from, this.el.clientHeight);
+    if (slides && !this.intent && this.el && this.phase !== "idle") slide(this.el.firstElementChild?.firstElementChild, this.el.scrollTop - from, this.el.clientHeight);
   }
   private ceiling() {
     const view = this.el?.clientHeight ?? 0;

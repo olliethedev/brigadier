@@ -90,6 +90,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   const session = id === undefined || got?.id === id ? got : null;
   const list = useRef<VirtualizerHandle>(null);
   const box = useRef<HTMLDivElement>(null);
+  const scrollEl = useRef<HTMLDivElement>(null);
   const [away, setAway] = useState(false);
   const [, redraw] = useReducer((count: number) => count + 1, 0);
   // Opened groups and work folds: view state only, gone with the view.
@@ -353,26 +354,31 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
           The footer and the space are in its own flow under Virtua's rows, so a change to the space counts at once and
           nothing the browser clamps reaches the screen [D45]. */}
       <div
+        ref={scrollEl}
         className="scroll-gutter-both thread-edge-mask end-snap block size-full overflow-y-auto overscroll-y-contain contain-strict"
         onScroll={() => {
           scrolled.current++;
           follow.scroll();
         }}
       >
-        <Virtualizer
-          ref={list}
-          data={data}
-          cache={cache}
-          shift={shift}
-          bufferSize={3200}
-          // A row not yet measured is guessed at the shortest a row is drawn (a one-line row with its gap), never at
-          // Virtua's average: a guess too tall shrinks once measured and pulls the screen with it [D45].
-          itemSize={54}
-          onScrollEnd={letGo}
-        >
-          {/* The newest row a message: its time and actions in view, as its bubble's on its way, which hide their kept room otherwise. */}
-          {(line: Line) => <LineRow key={line.id} {...line} dated={dated.has(line.id)} older={line.id !== latest && !(after === null && line.id === tail?.id && line.type === "item" && line.item.kind === "message" && line.item.role === "user")} onToggle={toggle} />}
-        </Virtualizer>
+        {/* Clipped below, so a slide of the rows (slide.ts) never adds to what scrolls [D130]. */}
+        <div className="overflow-y-clip">
+          <Virtualizer
+            ref={list}
+            scrollRef={scrollEl}
+            data={data}
+            cache={cache}
+            shift={shift}
+            bufferSize={3200}
+            // A row not yet measured is guessed at the shortest a row is drawn (a one-line row with its gap), never at
+            // Virtua's average: a guess too tall shrinks once measured and pulls the screen with it [D45].
+            itemSize={54}
+            onScrollEnd={letGo}
+          >
+            {/* The newest row a message: its time and actions in view, as its bubble's on its way, which hide their kept room otherwise. */}
+            {(line: Line) => <LineRow key={line.id} {...line} dated={dated.has(line.id)} older={line.id !== latest && !(after === null && line.id === tail?.id && line.type === "item" && line.item.kind === "message" && line.item.role === "user")} onToggle={toggle} />}
+          </Virtualizer>
+        </div>
         <div data-footer>
           <div className={`${COLUMN} pb-8`}>
             {after !== null && <Newer after={after} newer={source.newer} />}
