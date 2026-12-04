@@ -431,7 +431,7 @@ function Picker({ devices, device, place, on }: { devices: (Device & { booted?: 
 
 type MenuProps = { ios: boolean; flags: Flags; on: DeviceActions; run: (name: KeyName) => void };
 
-function EditMenu({ flags, on, run }: MenuProps) {
+function EditMenu({ ios, flags, on, run }: MenuProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className={MENU_TRIGGER}>{W.edit}</DropdownMenuTrigger>
@@ -448,7 +448,8 @@ function EditMenu({ flags, on, run }: MenuProps) {
         <DropdownMenuCheckboxItem checked={flags.macClipboard} onCheckedChange={(macClipboard) => on.flags?.({ macClipboard })}>
           {W.macClipboard}
         </DropdownMenuCheckboxItem>
-        {item(W.getClipboard, on.getClipboard)}
+        {/* Xcode 27.2 syncs the Mac's clipboard into a simulator itself, so iOS has no Get (D81). */}
+        {!ios && item(W.getClipboard, on.getClipboard)}
         {item(W.sendClipboard, on.sendClipboard)}
       </DropdownMenuContent>
     </DropdownMenu>

@@ -294,6 +294,8 @@ fn droid(
                     demo(&["-e", "command", "enter"])?;
                     demo(&["-e", "command", "clock", "-e", "hhmm", "0941"])?;
                     if v == "full" {
+                        // Known gap (D80): Android 37's status bar ignores demo mode's network, so the
+                        // signal stays live; the clock and battery take.
                         demo(&[
                             "-e", "command", "network", "-e", "wifi", "show", "-e", "level", "4",
                             "-e", "mobile", "show", "-e", "datatype", "none",
@@ -371,24 +373,32 @@ pub fn create(data: &Path, req: &Value) -> Value {
     }
 }
 
-/// `simctl create` with the newest iPhone type on the newest iOS runtime, named as Xcode names one.
+/// `simctl create` with the newest regular iPhone type on the newest iOS runtime that has one, named as Xcode names one.
 fn new_iphone() -> Result<String, String> {
     let read = |args: &[&str]| -> Result<Value, String> {
         serde_json::from_str(&simctl::run(args, 30)?)
             .map_err(|e| format!("simctl's list didn't read: {e}"))
     };
     let runtimes = read(&["list", "runtimes", "available", "-j"])?;
+    // A regular iPhone, newest first in simctl's list; the foldable stays pickable in the list (D79).
+    // shortcut: foldables told by name, as simctl marks none; upgrade when a device type says it folds.
+    let regular = |t: &Value| {
+        let name = t["name"].as_str().unwrap_or("");
+        t["productFamily"] == "iPhone" && !["SE", "Duo", "Fold"].iter().any(|w| name.contains(w))
+    };
+    let types = |r: &Value| {
+        r["supportedDeviceTypes"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+    };
+    // The newest runtime with a regular iPhone: one made for a single new model (Xcode 27.2's Duo's) has none.
     let runtime = (runtimes["runtimes"].as_array().into_iter().flatten())
-        .rfind(|r| r["platform"] == "iOS")
+        .rfind(|r| r["platform"] == "iOS" && types(r).iter().any(regular))
         .ok_or("No iOS runtime: install one in Xcode › Settings › Components.")?;
-    let types = runtime["supportedDeviceTypes"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
+    let types = types(runtime);
     let phone = (types.iter())
-        .rfind(|t| {
-            t["productFamily"] == "iPhone" && !t["name"].as_str().unwrap_or("").contains("SE")
-        })
+        .find(|t| regular(t))
         .ok_or("This iOS runtime has no iPhone.")?;
     let (name, kind, rt) = (
         phone["name"].as_str().unwrap_or("iPhone"),
