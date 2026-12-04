@@ -53,7 +53,11 @@ pub(super) fn put_down(me: &str, udid: &str) {
 pub(super) fn release(me: &str) {
     let gone: Vec<String> = match lock(&HELD).as_mut() {
         Some(held) => {
-            let gone = held.iter().filter(|(_, s)| *s == me).map(|(d, _)| d.clone()).collect();
+            let gone = held
+                .iter()
+                .filter(|(_, s)| *s == me)
+                .map(|(d, _)| d.clone())
+                .collect();
             held.retain(|_, s| s != me);
             gone
         }

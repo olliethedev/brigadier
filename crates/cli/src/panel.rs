@@ -37,7 +37,11 @@ fn write(data: &Path, panel: &mut Panel) -> io::Result<()> {
 }
 
 fn state(panel: &Panel) -> Value {
-    let view = if panel.view.is_empty() { "files" } else { &panel.view };
+    let view = if panel.view.is_empty() {
+        "files"
+    } else {
+        &panel.view
+    };
     json!({"ok": true, "rev": panel.rev, "open": panel.open, "width": panel.width, "view": view})
 }
 

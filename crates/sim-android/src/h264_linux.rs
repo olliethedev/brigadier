@@ -10,6 +10,8 @@ use openh264_sys2::{API, ISVCEncoder, SEncParamExt, SSourcePicture};
 use serde_json::json;
 use std::path::PathBuf;
 
+// One per stream, so the size gap costs nothing.
+#[allow(clippy::large_enum_variant)]
 enum Codec {
     V7(Abi7),
     V8(openh264::encoder::Encoder),
@@ -80,7 +82,7 @@ impl Encoder {
         let (u, v) = uv.split_at(ew * eh / 4);
         let yuv = YUVSlices::new((y, u, v), (ew, eh), (ew, ew / 2, ew / 2));
         // ABI 7's defaults are baseline, with no B-frames; request the same IDR interval as the Mac.
-        let key = key || self.count % 300 == 0;
+        let key = key || self.count.is_multiple_of(300);
         let ms = self.count * 1000 / 60;
         self.count += 1;
         let data = match &mut self.codec {

@@ -108,7 +108,9 @@ fn windows(all: Vec<Value>) -> Result<Read, String> {
     let keyboard = all.iter().any(|w| w["type"] == "INPUT_METHOD");
     let apps: Vec<&Value> = all.iter().filter(|w| w["type"] == "APPLICATION").collect();
     // With no app's, the active one: the notification shade or lock screen is the system's.
-    let active = all.iter().find(|w| w["active"] == true && w["type"] != "INPUT_METHOD");
+    let active = all
+        .iter()
+        .find(|w| w["active"] == true && w["type"] != "INPUT_METHOD");
     let w = (apps.iter().find(|w| w["active"] == true).copied())
         .or(apps.last().copied())
         .or(active)

@@ -331,16 +331,7 @@ fn on_device(
             let before = screen::read(data, here, me, d).ok();
             simctl::approve_url(u, url, w.get("--app"))?;
             simctl::run(&["openurl", u, url], 30)?;
-            act::after(
-                data,
-                here,
-                me,
-                d,
-                before,
-                w,
-                &format!("opened {url}"),
-                None,
-            )
+            act::after(data, here, me, d, before, w, &format!("opened {url}"), None)
         }
         "snapshot" => screen::snapshot(
             &d.name,
