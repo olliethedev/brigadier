@@ -101,7 +101,7 @@ export function DevicesPanel({ active }: { active: boolean }) {
       list();
     });
   return (
-    <div ref={panel} data-slot="devices-panel" className="flex min-h-0 flex-1 flex-col">
+    <div ref={panel} data-slot="devices-panel" data-resting={active ? undefined : ""} className="flex min-h-0 flex-1 flex-col">
       <DragDropProvider
         sensors={SENSORS}
         onDragEnd={({ operation, canceled }) => {

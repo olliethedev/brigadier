@@ -1024,6 +1024,10 @@
 [data-dnd-dragging] * {
   pointer-events: none !important;
 }
+/* A closed Devices panel stays mounted (D97); a spinner in it would redraw the page every frame unseen (D127). */
+[data-slot="devices-panel"][data-resting] * {
+  animation: none !important;
+}
 [data-dnd-dragging]:not([data-dnd-dropping]) {
   translate: var(--dnd-translate) !important;
 }
