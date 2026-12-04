@@ -225,8 +225,9 @@ pub(super) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool>
                 ("failed", _) if end.why.as_deref() == Some("blocked") => "refused",
                 _ => "failed",
             };
-            // A late wake's end reports at once, whatever else still runs.
-            if !cut && !late && newest && holds(&f, turn) {
+            // A late wake's end reports at once, whatever else still runs. A host gone (its lock
+            // free) with no exit in the log wakes nothing.
+            if !cut && !late && newest && holds(&f, turn) && !gone(data, wid) {
                 waits = true;
                 break;
             }
@@ -353,6 +354,11 @@ pub(super) fn holds(f: &fold::Fold, turn: &str) -> bool {
     let (since, done) = f.end(turn).map_or((0, true), |e| (e.at, e.how == "done"));
     let soon = log::now_ms().saturating_sub(since) < WAKE_MS;
     woken(f, turn) || (done && soon && wakes(f))
+}
+
+/// Whether `wid`'s host is gone: no host holds its lock, whatever its log last said.
+fn gone(data: &Path, wid: &str) -> bool {
+    crate::owner::state(data, wid) == core::fold::Owner::Dead
 }
 
 /// Whether background work its live CLI still runs will wake it.

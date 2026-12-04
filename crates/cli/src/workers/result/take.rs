@@ -127,8 +127,10 @@ pub fn went_with(data: &Path, pid: &str, taken: Vec<PathBuf>) {
 /// then `:open` while a later task of that worker is open, so this one doesn't end the wait on it,
 /// or `:wakes` while work it left running can wake it, which its parent waits on again.
 pub(super) fn said(data: &Path, pid: &str, r: &Res) -> String {
-    let wakes =
-        || core::fold(&core::session_dir(data, &r.wid), true).is_ok_and(|f| super::wakes(&f.fold));
+    let wakes = || {
+        core::fold(&core::session_dir(data, &r.wid), true).is_ok_and(|f| super::wakes(&f.fold))
+            && !super::gone(data, &r.wid)
+    };
     // One its host's death ended has nothing left to wait on.
     let more =
         r.how != "asks" && r.end != u64::MAX && link(data, &r.wid).is_some_and(|l| !l.paused);
