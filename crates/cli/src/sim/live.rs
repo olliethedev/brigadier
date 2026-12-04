@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 struct Watch {
     conn: u64,
@@ -94,9 +94,18 @@ fn state(udid: &str) -> Value {
     }
 }
 
+/// The last device list a view read, and when: `watch` starts from it (agents always read afresh).
+static SEEN: Mutex<Option<(Instant, Vec<super::simctl::Device>)>> = Mutex::new(None);
+
+fn listed() -> Result<Vec<super::simctl::Device>, String> {
+    let all = verbs::devices()?;
+    *lock(&SEEN) = Some((Instant::now(), all.clone()));
+    Ok(all)
+}
+
 /// `{"op": "sim_devices"}`: every device, as the tab's picker lists it, with the session holding it.
 pub fn devices() -> Value {
-    match verbs::devices() {
+    match listed() {
         Ok(all) => json!({"ok": true, "devices": all.iter().map(|d| json!({
             "id": d.udid, "name": d.name, "os": d.os, "booted": d.booted,
             "platform": if d.android() { "android" } else { "ios" },
@@ -137,12 +146,26 @@ pub fn watch(data: &Path, conn: u64, device: &str, re: Value, out: Sender<String
         v["re"] = re.clone();
         let _ = out.send(v.to_string());
     };
-    let all = match verbs::devices() {
-        Ok(all) => all,
-        Err(e) => return answer(json!({"ok": false, "error": e})),
+    // A view switched back to starts at once: the list the page or a start last read does, if it
+    // showed the device booted within 10 s (the page polls every 5). A device that stopped since
+    // fails at the helper's start.
+    let recent = match lock(&SEEN).as_ref() {
+        Some((at, all)) if at.elapsed() < Duration::from_secs(10) => {
+            all.iter().find(|d| d.udid == device && d.booted).cloned()
+        }
+        _ => None,
     };
-    let Some(d) = all.into_iter().find(|d| d.udid == device) else {
-        return answer(json!({"ok": false, "error": format!("No device {device}.")}));
+    let d = match recent {
+        Some(d) => d,
+        None => match listed() {
+            Ok(all) => match all.into_iter().find(|d| d.udid == device) {
+                Some(d) => d,
+                None => {
+                    return answer(json!({"ok": false, "error": format!("No device {device}.")}));
+                }
+            },
+            Err(e) => return answer(json!({"ok": false, "error": e})),
+        },
     };
     if !d.booted {
         return answer(json!({"ok": false, "error": "The device isn't booted."}));
