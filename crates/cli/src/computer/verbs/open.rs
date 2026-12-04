@@ -382,14 +382,11 @@ pub(super) fn press(
             return act(data, me, s, &line, cua.0, cua.1, here);
         }
         Ok(Err(why)) => return Err(refuse(&format!("{why} {read_again}"))),
+        // Its app couldn't give the window read the item from behind: in front, it can [D156].
         Ok(Ok(done)) if done["elsewhere"].is_object() => {
-            return Err(refuse(&super::paste::elsewhere(
-                data,
-                s,
-                &item,
-                &done["elsewhere"],
-                here,
-            )));
+            let why = super::paste::elsewhere(data, s, &item, &done["elsewhere"], here);
+            let mut again = |s: &mut Sess| press(data, me, s, what.clone(), cua.clone(), w, here);
+            return super::front::menu(data, me, s, refuse(&why), here, &mut again);
         }
         Ok(Ok(done)) => done["pressed"].as_str().unwrap_or("the item").to_string(),
     };

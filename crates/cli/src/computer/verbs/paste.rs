@@ -40,11 +40,12 @@ pub(super) fn paste(
     let mut again = |s: &mut Sess| once(data, me, s, &path, w, here);
     match again(s) {
         // Greyed while its app is behind (an app never in front greys Paste for good, measured:
-        // TextEdit): the user's clipboard is back already, and goes again only once it's in front.
+        // TextEdit), or bound for another of its windows [D156]: the user's clipboard is back
+        // already, and goes again only once it's in front.
         Err(no)
-            if no["error"]
-                .as_str()
-                .is_some_and(|e| e.contains("greyed out now.")) =>
+            if no["error"].as_str().is_some_and(|e| {
+                e.contains("greyed out now.") || e.contains("so nothing was pressed.")
+            }) =>
         {
             super::front::menu(data, me, s, no, here, &mut again)
         }
