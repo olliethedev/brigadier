@@ -101,6 +101,7 @@ pub fn devices() -> Value {
             "id": d.udid, "name": d.name, "os": d.os, "booted": d.booted,
             "platform": if d.android() { "android" } else { "ios" },
             "holder": holder::holder(&d.udid),
+            "recording": super::control::recording(&d.udid),
         })).collect::<Vec<_>>()}),
         Err(e) => json!({"ok": false, "error": e}),
     }

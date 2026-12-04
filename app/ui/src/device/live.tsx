@@ -397,7 +397,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       logs={logs}
       zoom={zoom}
       physical={physical}
-      flags={flags}
+      flags={{ ...flags, recording: Boolean(device.recording) }}
       grip={grip}
       screen={
         <div className="relative h-full w-full">
@@ -455,7 +455,8 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
         control: (each: Control) =>
           control(each, (reply) => {
             if (each.control === "screenshot" || (each.control === "record" && !each.value)) saved(reply);
-            if (each.control === "record") setFlags((was) => ({ ...was, recording: each.value }));
+            // Rust's word, so every view of the device shows it, however many come and go.
+            if (each.control === "record") list();
           }),
         flags: (next: Partial<Flags>) => setFlags((was) => ({ ...was, ...next })),
         addMedia: () =>

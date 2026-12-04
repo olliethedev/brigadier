@@ -68,7 +68,7 @@ export type Control =
   /** Shows the last screenshot or recording saved from this device in the file manager. */
   | { control: "reveal" };
 /** What `sim_devices` lists: S.4's device, booted or not, the session holding it. */
-export type Listed = Device & { booted: boolean; holder: string | null };
+export type Listed = Device & { booted: boolean; holder: string | null; recording?: boolean };
 
 /** An Android install's step: its tool, the download in bytes, unpacking it, the phone. */
 export type SetupStep = "tool" | "download" | "unpack" | "phone";

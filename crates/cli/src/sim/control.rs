@@ -24,6 +24,11 @@ const SCALE_KEYS: [&str; 3] = [
     "animator_duration_scale",
 ];
 
+/// Whether a recording is under way on the device, whichever view started it.
+pub(super) fn recording(udid: &str) -> bool {
+    lock(&RECORDING).as_ref().is_some_and(|all| all.contains_key(udid))
+}
+
 /// `{"op": "sim_control", "device", "control", "value"?, "path"?, "text"?}`.
 pub fn control(data: &Path, req: &Value) -> Value {
     let id = req["device"].as_str().unwrap_or("");
@@ -34,6 +39,9 @@ pub fn control(data: &Path, req: &Value) -> Value {
         Err(e) => return json!({"ok": false, "error": e}),
     };
     let what = req["control"].as_str().unwrap_or("");
+    if what == "record" && req["value"] == true && recording(&d.udid) {
+        return json!({"ok": false, "error": "This device is already recording."});
+    }
     if what == "reveal" {
         let path = lock(&SAVED).get_or_insert_default().get(&d.udid).cloned();
         return match path.map(crate::reveal) {
