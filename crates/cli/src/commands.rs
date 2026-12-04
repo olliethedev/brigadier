@@ -205,9 +205,14 @@ pub(crate) fn others_own(
         .or(Some(f.fold.backend.as_str()).filter(|b| !b.is_empty()))
         .unwrap_or(&spec.backend);
     let cwd = PathBuf::from(core::as_run(spec, &f.fold, me, None).cwd);
-    let (project, has) = (spec.project.as_deref(), |l: &[Value]| {
-        l.iter().any(|c| c["name"] == name)
-    });
+    // By its name or an alias (Claude's `/review` is its `/code-review`).
+    let named = |c: &Value| {
+        c["name"] == name
+            || c["aliases"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|a| a == name))
+    };
+    let (project, has) = (spec.project.as_deref(), |l: &[Value]| l.iter().any(named));
     let mine = (f
         .fold
         .commands
