@@ -275,6 +275,14 @@ pub fn ids(data: &Path) -> Vec<String> {
     ids
 }
 
+/// The ids with a session record: what's listed. A folder with none (one being made, or a removal
+/// cut short) isn't a session, though `ids` keeps it for deletes and sweeps (#928).
+pub fn sessions(data: &Path) -> Vec<String> {
+    let mut ids = ids(data);
+    ids.retain(|id| session_dir(data, id).join("session.json").exists());
+    ids
+}
+
 /// How the daemon keeps the Mac awake [D30, D36]: never, while a session works (the default, as in
 /// the old app), or always while it runs. Set by `brigadier awake`, kept in the data folder.
 pub const AWAKE_MODES: [&str; 3] = ["off", "work", "always"];

@@ -293,7 +293,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "status" => {
             let all = procs::all();
             let ids: Vec<String> = if has(args, "--all") {
-                core::ids(data)
+                core::sessions(data)
             } else {
                 args[1..].to_vec()
             };
