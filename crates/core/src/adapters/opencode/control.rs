@@ -110,7 +110,12 @@ pub fn model_info(m: &Value, local: &impl Fn(&str) -> bool, images: Option<bool>
         name: m["name"].as_str().unwrap_or(&id).into(),
         efforts: (variants.filter_map(|v| v["id"].as_str().map(String::from))).collect(),
         images: Some(input.is_none_or(|i| i.is_empty() || i.iter().any(|x| x == "image"))),
-        window: m["limit"]["context"].as_u64(),
+        // The window OpenCode's own compaction measures: its input limit where smaller (gpt-6-luna:
+        // 922k of 1.05M), so the buffer left above the line is left where it counts [D31].
+        window: ["input", "context"]
+            .iter()
+            .filter_map(|k| m["limit"][k].as_u64().filter(|&n| n > 0))
+            .min(),
         draws: super::image::draws(m, images),
         cost: (m["cost"][0]["input"]
             .as_f64()
