@@ -254,7 +254,6 @@ export class Follow {
     this.hold();
     this.clear();
   }
-
   /** The rows' end is in view, as last seen. */
   private atEnd() {
     return this.placing === null && this.pending === null && this.restore === null && this.last - this.space.get() <= AT_END;
@@ -270,12 +269,13 @@ export class Follow {
     const row = this.arriving !== null && el?.querySelector(`[data-item="${CSS.escape(this.arriving)}"]`);
     if (!el || !row) return;
     const by = Math.min(this.distance() - this.space.get(), row.getBoundingClientRect().top - el.getBoundingClientRect().top);
-    if (by <= 0) return;
-    el.scrollTop += by;
+    if (by <= 0 && (el.scrollTop <= this.top || this.intent)) return;
+    if (by > 0) el.scrollTop += by;
+    // A row from elsewhere (the phone, a CLI) slides into view from where it was drawn, the end snap's move too [D130].
+    slide(el.firstElementChild?.firstElementChild, el.scrollTop - this.top, el.clientHeight);
     this.last = this.distance();
     this.top = el.scrollTop;
   }
-
   /** The space's own: gone at once, or trimmed. */
   private clear() {
     this.reserve = 0;

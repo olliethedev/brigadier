@@ -335,8 +335,8 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
       const came = last < 0 ? undefined : data[last + 1];
       if (came) follow.arrive(came.id);
     }
-    // Rows a turn added under the rest fade in as they slide into place [D130].
-    const fresh = phase !== "idle" && after === null ? cameUnder(drawnData.current, data) : [];
+    // Rows added under the rest (a turn's, or a message from elsewhere) fade in as they slide into place [D130].
+    const fresh = after === null ? cameUnder(drawnData.current, data) : [];
     drawnData.current = data;
     follow.resized();
     if (fresh.length && follow.el) fadeIn(follow.el, fresh);
