@@ -9,7 +9,7 @@
  */
 
 import { inner, keyWay, touches, type Way } from "./inner";
-import { reduced, slide } from "./slide";
+import { reduced, slide, slid } from "./slide";
 
 /** Within this of the end counts as at the end. */
 export const AT_END = 24;
@@ -268,7 +268,7 @@ export class Follow {
     const el = this.el;
     const row = this.arriving !== null && el?.querySelector(`[data-item="${CSS.escape(this.arriving)}"]`);
     if (!el || !row) return;
-    const by = Math.min(this.distance() - this.space.get(), row.getBoundingClientRect().top - el.getBoundingClientRect().top);
+    const by = Math.min(this.distance() - this.space.get(), row.getBoundingClientRect().top - slid(el) - el.getBoundingClientRect().top);
     if (by <= 0 && (el.scrollTop <= this.top || this.intent)) return;
     if (by > 0) el.scrollTop += by;
     // A row from elsewhere (the phone, a CLI) slides into view from where it was drawn, the end snap's move too [D130].

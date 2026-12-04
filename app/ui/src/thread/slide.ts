@@ -20,6 +20,13 @@ export function slide(target: Element | null | undefined, by: number, most: numb
   target.animate([{ transform: `translateY(${by}px)` }, { transform: "translateY(0)" }], { duration: SLIDE_MS, easing: EASE, composite: "add" }).finished.then(done, done);
 }
 
+/** How far a slide under way draws `scroller`'s rows (its clip's first child) off their place. */
+export function slid(scroller: Element) {
+  const clip = scroller.firstElementChild;
+  const rows = clip?.firstElementChild;
+  return clip && rows ? rows.getBoundingClientRect().top - clip.getBoundingClientRect().top : 0;
+}
+
 /** The rows of these ids in `scroller`'s view fade in. */
 export function fadeIn(scroller: Element, ids: readonly string[]) {
   if (reduced()) return;
