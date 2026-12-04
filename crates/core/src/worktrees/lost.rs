@@ -3,11 +3,13 @@
 
 pub use super::inner::repo_inside;
 mod seed;
+mod snapshot;
 use super::{copy, git, inner, live, read};
 use crate::{Spec, load, session, share};
 pub(crate) use seed::seed;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+pub use snapshot::fingerprint;
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;
@@ -174,16 +176,7 @@ pub fn reuse_built(from: &Path, to: &Path, picks: &[String]) -> io::Result<usize
 /// Whether two checkouts hold one snapshot: one commit, no edit git sees or is told to skip, no
 /// untracked file, and every other ignored file (config such as `.env`) the same in both.
 fn exact(a: &Path, b: &Path) -> io::Result<bool> {
-    let head = |p: &Path| git(p, &["rev-parse", "HEAD"]);
-    let clean = |p: &Path| -> io::Result<bool> {
-        let edits = git(p, &["status", "--porcelain", "--untracked-files=all"])?;
-        Ok(edits.is_empty() && hidden(p)?.is_empty())
-    };
-    if head(a)? != head(b)? || !clean(a)? || !clean(b)? {
-        return Ok(false);
-    }
-    let config = configs(a)?;
-    Ok(config == configs(b)? && config.iter().all(|rel| same(a, b, rel)))
+    Ok(matches!((fingerprint(a)?, fingerprint(b)?), (Some(x), Some(y)) if x == y))
 }
 
 /// The ignored files but build output in a worktree, each by its path in it.
