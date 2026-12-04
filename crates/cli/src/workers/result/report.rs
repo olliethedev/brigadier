@@ -455,6 +455,8 @@ pub(in crate::workers) fn write_as(
     open(data, &l.parent);
     let link_path = dir.join("worker.json");
     if let Some(mut l) = read_json::<Link>(&link_path) {
+        // With no commits of its own, nothing of its own waits to land: "Done", not "not merged" [O18 N2].
+        let landed = landed || commits == 0;
         l.last = json!({"how": how, "at": res.at, "landed": landed, "merged": merged,
             "commits": commits, "added": added, "removed": removed, "cause": cause,
             "cut": how == "failed" && cut && error.is_none()});
