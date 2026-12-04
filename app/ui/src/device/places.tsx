@@ -15,7 +15,7 @@ import { SENSORS } from "../shell/tab-bar";
 import { SLIDE } from "../shell/tab-group";
 import { DEVICE_WORDS as W, type Listed, type Platform } from "../../../shared/device";
 import { bootOnShow, DeviceView } from "./live";
-import { MAC } from "./menus";
+import { MAC, Unbooted } from "./menus";
 import {
   around,
   closeTab,
@@ -96,6 +96,7 @@ export function DevicesPanel({ active }: { active: boolean }) {
   }, [unknown, views.tabs.length, list]);
   const front = views.active && views.tabs.includes(views.active) ? views.active : views.tabs[0];
   const unopened = devices.filter((each) => !views.tabs.includes(each.id) && !views.pips.some((pip) => pip.device === each.id));
+  const [booted, resting] = [unopened.filter((each) => each.booted), unopened.filter((each) => !each.booted)];
   // A new device opens here and boots as it shows, as the picker's Add does; with none yet, this is the only Add.
   const add = (platform: Platform) =>
     ask({ op: "sim_create", platform }, (reply) => {
@@ -120,25 +121,29 @@ export function DevicesPanel({ active }: { active: boolean }) {
           }
         }}
       >
-        <div className="@container flex h-10 shrink-0 items-center border-b border-divider px-1.5">
-          <div role="tablist" aria-label={W.devices} data-panel className="session-tab-list hide-scrollbar flex h-8 min-w-0 items-center overflow-x-auto">
-            {views.tabs.map((id, index) => (
-              <DeviceTab key={id} id={id} index={index} name={name(id)} front={id === front} />
-            ))}
-          </div>
+        <div role="tablist" aria-label={W.devices} className="flex h-10 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-divider px-1.5 text-xs">
+          {views.tabs.map((id, index) => (
+            <DeviceTab key={id} id={id} index={index} name={name(id)} front={id === front} />
+          ))}
           <DropdownMenu onOpenChange={(open) => open && list()}>
-            <DropdownMenuTrigger render={<TooltipIconButton look="bar" tooltip={W.addDevice} className="session-tab-new" />}>
+            <DropdownMenuTrigger render={<TooltipIconButton tooltip={W.addDevice} size="icon-md" />}>
               <Plus />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="min-w-60">
               {unopened.length === 0 && devices.length > 0 && <DropdownMenuLabel>{W.noMore}</DropdownMenuLabel>}
-              {unopened.map((each) => (
-                <DropdownMenuItem key={each.id} onClick={() => (each.booted || bootOnShow.add(each.id), toPanel(each.id))}>
-                  <span className="flex w-4 shrink-0 justify-center">{each.booted && <span className="size-1.5 rounded-full bg-success" />}</span>
+              {/* As the picker: booted ones listed, the rest a submenu per kind (D117). */}
+              {booted.length > 0 && <DropdownMenuLabel>{W.booted}</DropdownMenuLabel>}
+              {booted.map((each) => (
+                <DropdownMenuItem key={each.id} onClick={() => toPanel(each.id)}>
+                  <span className="flex w-4 shrink-0 justify-center">
+                    <span className="size-1.5 rounded-full bg-success" />
+                  </span>
                   <span className="min-w-0 flex-1 truncate">{each.name}</span>
                   <DropdownMenuShortcut>{each.os}</DropdownMenuShortcut>
                 </DropdownMenuItem>
               ))}
+              {resting.length > 0 && <DropdownMenuLabel>{W.available}</DropdownMenuLabel>}
+              <Unbooted devices={resting} pick={(id) => (bootOnShow.add(id), toPanel(id))} />
               {devices.length > 0 && <DropdownMenuSeparator />}
               {MAC && <DropdownMenuItem onClick={() => add("ios")}>{W.addSimulator}</DropdownMenuItem>}
               <DropdownMenuItem onClick={() => add("android")}>{W.addEmulator}</DropdownMenuItem>
@@ -163,12 +168,18 @@ export function DevicesPanel({ active }: { active: boolean }) {
   );
 }
 
-/** A device's tab, drawn as a main-area tab is (D98); dragged to reorder, or out to a PiP or a window of its own (D77). */
+/** A device's tab: the main tabs' face and behaviour (D98) in the panel's own look (D114); dragged to reorder, or out to a PiP or a window of its own (D77). */
 function DeviceTab({ id, index, name, front }: { id: string; index: number; name: string; front: boolean }) {
-  const { ref, handleRef } = useSortable({ id, index, transition: SLIDE });
-  // No icon but the agent's cursor while one drives it, as the panel's tabs were (D104): the room goes to the title (D109).
+  const { ref, handleRef, isDragging } = useSortable({ id, index, transition: SLIDE });
+  const classes = {
+    tab: cx("group/tab relative flex shrink-0 items-center rounded-control select-none", front ? "bg-fill font-medium" : "text-muted-foreground hover:bg-fill", isDragging && "opacity-60"),
+    button: "flex max-w-40 cursor-pointer items-center gap-1 py-1.5 ps-2.5 pe-1.75 outline-none",
+    // Room for the main tabs' × (their CLOSE, as is: D116) kept always, so a tab never widens as it shows.
+    title: "me-5 truncate",
+  };
+  // No icon but the agent's cursor while one drives it, as before (D104).
   const icon = useHeld(id) ? <AgentCursor /> : null;
-  return <TabFace id={id} name={name} icon={icon} selected={front} look separator={false} closing={false} fresh={false} onFresh={() => undefined} sortRef={ref} handleRef={handleRef} onSelect={() => showTab(id)} onClose={() => closeTab(id)} />;
+  return <TabFace id={id} name={name} icon={icon} selected={front} classes={classes} separator={false} closing={false} fresh={false} onFresh={() => undefined} sortRef={ref} handleRef={handleRef} onSelect={() => showTab(id)} onClose={() => closeTab(id)} />;
 }
 
 const PIP_MIN = 140;
