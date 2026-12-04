@@ -7,6 +7,7 @@ pub mod archived;
 mod attach;
 pub mod browser;
 pub mod cards;
+pub mod check;
 mod chips;
 mod command;
 mod commands;

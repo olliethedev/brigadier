@@ -120,7 +120,9 @@ fn main() {
                 }
                 None => print(&reply),
             }
-            process::exit(if reply["ok"] == true { 0 } else { 1 });
+            // `check` exits with its command's code.
+            let code = reply["exit"].as_i64().map(|c| c as i32);
+            process::exit(code.unwrap_or(if reply["ok"] == true { 0 } else { 1 }));
         }
     };
     if !out.is_null() {
@@ -263,6 +265,15 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
     }
     // A wait's own timeout ends it first; this only bounds a daemon that stopped answering.
     let _ = conn.set_timeout(Some(Duration::from_secs(660)));
+    // Runs here, at the caller's level; the daemon holds its snapshot and results [D45].
+    if args.first().is_some_and(|a| a == "check") {
+        let mut n = 1;
+        let mut ask = |args: Vec<String>| {
+            n += 1;
+            conn.call(&json!({"id": n, "op": "agent", "args": args}))
+        };
+        return Some(brigadier::check::run(args, &mut ask));
+    }
     let reply = conn.call(&json!({"id": 2, "op": "agent", "args": args}));
     Some(reply.unwrap_or_else(|e| match args.first().map(String::as_str) {
         // Its record may be written: the daemon delivers it once when it's back [D2034].

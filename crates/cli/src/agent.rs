@@ -80,6 +80,7 @@ the question as yours, --user as the user's, once they gave it to you after your
         ),
         "keep" => (keep::HELP, &["--replace", "--drop"], &[]),
         "preview" => (crate::preview::HELP, &[], &[]),
+        "check" => (crate::check::HELP, &[], &[]),
         "help" => (
             "brigadier help [command]\n\nLists your tools, or shows one command's help.",
             &[],
@@ -190,6 +191,8 @@ pub fn run(
         Some("overnight") => return crate::overnight::agent::run(data, me, args),
         Some("browser") if help => return json!({"ok": true, "text": crate::browser::HELP}),
         Some("browser") => return crate::browser::agent(data, me, args, here),
+        // Its snapshot and results; the command itself runs in the caller's shell [D45].
+        Some("check") if !help => return crate::check::daemon(me, args, rows, here),
         _ => {}
     }
     let call = match parse(args) {
@@ -211,6 +214,7 @@ pub fn run(
         let text: &str = match call.id {
             Some("commits" | "commit") => &commits,
             Some("reviews") => include_str!("agent/reviews.txt"),
+            Some("checks") => crate::check::HELP,
             Some("lead") => core::agent::LEAD,
             Some("repos") => repos.as_deref().unwrap_or(""),
             Some("browser") => crate::browser::HELP,

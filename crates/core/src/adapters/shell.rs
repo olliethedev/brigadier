@@ -344,8 +344,8 @@ fn pattern(args: &[String]) -> Option<&str> {
 }
 
 /// A command line's programs as written, each shell `-c` script's (behind `timeout 60` too) and
-/// `( … )` group's taken in turn: `rg 'a|cargo build'` is one, `sh -c 'cd x && cargo test'` two,
-/// `echo sh -c 'cargo test'` one.
+/// `( … )` group's and `brigadier check`'s taken in turn: `rg 'a|cargo build'` is one,
+/// `sh -c 'cd x && cargo test'` two, `echo sh -c 'cargo test'` one.
 pub fn programs(command: &str) -> Vec<String> {
     (parts(command).into_iter())
         .flat_map(|p| {
@@ -361,6 +361,7 @@ pub fn programs(command: &str) -> Vec<String> {
             });
             let inner = (program.and_then(|i| words.get(i..i + 3))).filter(|w| {
                 matches!(basename(&w[0]), "sh" | "bash" | "zsh") && matches!(&*w[1], "-c" | "-lc")
+                    || basename(&w[0]) == "brigadier" && w[1] == "check"
             });
             match (
                 text.strip_prefix('(').and_then(|t| t.strip_suffix(')')),
