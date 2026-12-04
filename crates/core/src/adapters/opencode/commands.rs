@@ -36,9 +36,11 @@ pub(super) fn list(server: &Server, dir: &str) {
             .unwrap_or_default();
         v["data"].as_array().cloned().unwrap_or_default()
     };
-    // Its API names no command's file; a skill's own is a path, a built-in one a `skill:` uri.
+    // Its API names no command's file, so a user's is found by it; a skill's own is a path, a
+    // built-in one a `skill:` uri.
     let commands = get("command").into_iter().map(|c| {
-        json!({"name": c["name"], "description": c["description"], "kind": "command", "path": null, "instant": false})
+        let path = file(dir, c["name"].as_str().unwrap_or(""));
+        json!({"name": c["name"], "description": c["description"], "kind": "command", "path": path, "instant": false})
     });
     let skills = get("skill").into_iter().map(|k| {
         let path = k["path"].as_str().filter(|p| p.starts_with('/'));
@@ -52,6 +54,19 @@ pub(super) fn list(server: &Server, dir: &str) {
         }
     }
     say(json!({"type": "brigadier.commands", "data": all}));
+}
+
+/// A user's command file, the project's (up to its repo's root) before the user's
+/// (opencode.ai/docs/commands); none for its built-ins, which stay in its own chats [D160].
+// shortcut: a command written in its config's `command` key has no file and stays here too; read the config if one must cross.
+fn file(dir: &str, name: &str) -> Option<std::path::PathBuf> {
+    let dir = std::path::Path::new(dir);
+    let up = (dir.ancestors().position(|d| d.join(".git").exists())).map_or(1, |above| above + 1);
+    let roots = (dir.ancestors().take(up)).map(|d| d.join(".opencode"));
+    let roots = roots.chain([home_path(".config/opencode")]);
+    let mut files =
+        roots.flat_map(|r| ["command", "commands"].map(|f| r.join(f).join(format!("{name}.md"))));
+    files.find(|f| !name.is_empty() && f.is_file())
 }
 
 /// Its compact, as `POST /api/session/{id}/compact` [D2011].

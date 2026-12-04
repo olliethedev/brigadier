@@ -1,6 +1,7 @@
 //! What `brigadier skill` lists [D60, D407]: the library's skills on for the caller's project, then
-//! each agent's own `/` list as Brigadier keeps it for the project (Claude's bundled commands and
-//! Codex's plugin skills among them), by name once, each with the agents it runs on (`on`).
+//! each agent's own `/` list as Brigadier keeps it for the project (Claude's bundled skills and
+//! Codex's plugin skills among them), by name once, each with the agents it runs on (`on`). Another
+//! agent's built-in commands are its own: a caller sees and runs only its own agent's [D160].
 
 use brigadier_core::library::Hidden;
 use brigadier_core::{self as core, adapters};
@@ -15,6 +16,16 @@ pub(crate) const NEVER: [&str; 4] = ["ultrareview", "logout", "config", "design-
 /// (`by`); `path`, the first file, for `brigadier skill <name>`.
 pub(crate) fn all(data: &Path, me: &str) -> (Vec<Value>, Hidden) {
     let spec = core::load(data, me).ok();
+    // The agent running the caller, a switch it waits for not yet; none for a terminal outside
+    // any session, which sees every agent's.
+    let mine = (spec.as_ref()).and_then(|s| {
+        let f = core::fold(&s.dir, true).ok()?.fold;
+        Some(if f.backend.is_empty() {
+            s.backend.clone()
+        } else {
+            f.backend
+        })
+    });
     let project = spec
         .as_ref()
         .and_then(|s| core::library::scope(s).map(String::from));
@@ -44,7 +55,11 @@ pub(crate) fn all(data: &Path, me: &str) -> (Vec<Value>, Hidden) {
             }
             None => json!(a.fixed_commands(Some(&cwd), None)),
         };
-        for mut k in listed.as_array().cloned().unwrap_or_default() {
+        let mut listed = listed.as_array().cloned().unwrap_or_default();
+        if mine.as_deref().is_some_and(|m| m != a.name()) {
+            listed = a.lent(listed);
+        }
+        for mut k in listed {
             let name = k["name"].as_str().unwrap_or("");
             // Another agent's row of the list runs there: it's that agent's own.
             if k["instant"] == true

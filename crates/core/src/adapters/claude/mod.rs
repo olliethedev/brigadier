@@ -279,7 +279,6 @@ impl Adapter for Claude {
     fn control(&self, spec: &Spec, msg: &Value) -> Result<Delivery, String> {
         control::control(spec, msg)
     }
-
     fn fixed_commands(&self, cwd: Option<&Path>, run: Option<&Spec>) -> Vec<Value> {
         commands::fixed(cwd, run)
     }
@@ -287,7 +286,10 @@ impl Adapter for Claude {
         true
     }
     fn relayed(&self) -> &'static [&'static str] {
-        &["code-review", "security-review"]
+        &["code-review"]
+    }
+    fn lent(&self, list: Vec<Value>) -> Vec<Value> {
+        commands::lent(list)
     }
     fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
         mcp::mcp_servers(folder)

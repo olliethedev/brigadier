@@ -71,6 +71,7 @@ pub fn commands(v: &Value) -> Option<Event> {
             .collect()
     };
     let (skills, terminal) = (names("skills"), names("terminal_slash_commands"));
+    keep_skills(&skills);
     let listed = names("slash_commands");
     let unlisted = skills
         .iter()
@@ -146,6 +147,53 @@ pub fn locate(run: &Spec, list: &mut [Value]) {
 /// Its own commands as its last check listed them, the same in every folder.
 fn kept() -> PathBuf {
     crate::data_dir().join("agents/claude.commands")
+}
+
+/// Its built-in skills, as its init line names them: `initialize` calls skills and commands alike
+/// built in, and only its init line tells them apart [D160].
+fn kept_skills() -> PathBuf {
+    crate::data_dir().join("agents/claude.skills")
+}
+
+/// Whether its `initialize` answer calls `name` built in.
+fn built_in(builtin: &[Value], name: &str) -> bool {
+    (builtin.iter()).any(|c| c["name"] == name && c["builtin"] != false)
+}
+
+/// Keeps which of its built-ins its init line names as skills; the project's own vary, so not those.
+fn keep_skills(skills: &[&str]) {
+    let builtin = described();
+    let mine: Vec<&str> = (skills.iter().copied())
+        .filter(|k| built_in(&builtin, k))
+        .collect();
+    let (path, text) = (kept_skills(), json!(mine).to_string());
+    if mine.is_empty() || std::fs::read_to_string(&path).ok().as_ref() == Some(&text) {
+        return;
+    }
+    let _ = std::fs::create_dir_all(path.parent().unwrap());
+    if let Err(e) = crate::write_atomic(&path, text.as_bytes()) {
+        eprintln!("Claude's skills weren't kept: {e}");
+    }
+}
+
+/// What of its list another agent's chat may show or run: all but its built-in commands, those
+/// `initialize` calls built in that its init line doesn't call skills. A built-in new to its
+/// version is one of them by itself, with no list here to grow [D160].
+pub fn lent(mut list: Vec<Value>) -> Vec<Value> {
+    let builtin = described();
+    // Never checked yet: which are built in isn't known, so only skills go.
+    if builtin.is_empty() {
+        list.retain(|row| row["kind"] == "skill");
+        return list;
+    }
+    let skills: Vec<String> = (std::fs::read(kept_skills()).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    list.retain(|row| {
+        let name = s(row, &["name"]);
+        !built_in(&builtin, name) || row["kind"] == "skill" || skills.iter().any(|k| k == name)
+    });
+    list
 }
 
 /// Keeps the commands its `initialize` answer lists, for a session's menu before its first init line.

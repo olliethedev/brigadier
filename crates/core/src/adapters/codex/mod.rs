@@ -248,7 +248,7 @@ impl Adapter for Codex {
         events::own().into_iter().chain(skills).collect()
     }
     fn relayed(&self) -> &'static [&'static str] {
-        &["review", "imagegen"]
+        &["imagegen"]
     }
 
     fn launch(&self, spec: &Spec, resume: Option<&str>, text: Option<&str>) -> Launch {

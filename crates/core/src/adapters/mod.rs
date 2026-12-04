@@ -282,6 +282,13 @@ pub trait Adapter: Sync {
     fn relayed(&self) -> &'static [&'static str] {
         &[]
     }
+    /// What of its list another agent's chat may show or run: its skills, plugins and the user's
+    /// commands, never its own built-in commands, which stay in its own chats [D160]. A command
+    /// with no file of the user's is its own.
+    fn lent(&self, mut list: Vec<Value>) -> Vec<Value> {
+        list.retain(|row| row["kind"] != "command" || row["path"].is_string());
+        list
+    }
     /// The user's own MCP servers its config holds for `folder`, read only, for the relay: each
     /// `{name, command, args, env, cwd}` or `{name, url, headers}` [D100].
     fn mcp_servers(&self, _folder: &Path) -> Vec<Value> {

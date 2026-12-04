@@ -150,8 +150,9 @@ const OWN: [&str; 11] = [
     "permissions",
 ];
 
-/// Each other installed agent's report-style commands (`relayed`) its own list has, as rows that
-/// run there through `brigadier skill run`, a name the chat's agent lists showing once [D54, D60].
+/// Each other installed agent's report-style skills (`relayed`) its own list shares, as rows that
+/// run there through `brigadier skill run`, a name the chat's agent lists showing once; its
+/// built-in commands never [D54, D60, D160].
 fn elsewhere(data: &Path, me: &str, project: Option<&str>, cwd: Option<&Path>, l: &mut Vec<Value>) {
     // shortcut: the test agent is no agent to run a skill on, as `relay/skills.rs`.
     let others = adapters::all()
@@ -163,7 +164,7 @@ fn elsewhere(data: &Path, me: &str, project: Option<&str>, cwd: Option<&Path>, l
             .unwrap_or_else(|| a.fixed_commands(cwd, None));
         for name in a.relayed() {
             // A list kept before it had the command (Codex's mapped ones) reads its fixed one.
-            let found = |l: Vec<Value>| l.into_iter().find(|c| c["name"] == *name);
+            let found = |l: Vec<Value>| a.lent(l).into_iter().find(|c| c["name"] == *name);
             let Some(c) = found(theirs.clone()).or_else(|| found(a.fixed_commands(cwd, None)))
             else {
                 continue;
