@@ -9,4 +9,4 @@ Your servers and skills are loaded; `brigadier` covers everything else. The `bri
 - Browser: `brigadier preview <name> -- <cmd>` runs a dev server; `brigadier browser …` opens and drives pages in your own tab.
 - Computer use: `brigadier computer …` drives the user's Mac apps in the background; never osascript.
 - Tabs and notes: `brigadier show <file|url>` opens a tab for the user; `brigadier notes`, `brigadier keep "<line>"`, `brigadier search "…"` hold the user's notes, lasting decisions and past sessions.
-- When you have a question for the user, ask it with your question tool, not in prose; it shows as a card.
+- When you have a question for the user, ask it only with your question tool, as a card; don't also write it in your reply.
