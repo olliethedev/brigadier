@@ -18,6 +18,14 @@ pub fn steer_as(
     queued: bool,
 ) -> io::Result<Value> {
     let spec = core::load(data, id).map_err(unsent)?;
+    // The user's hand-typed command of another CLI's own, refused as a send refuses it [D175].
+    let elsewhere =
+        (origin == "user").then(|| crate::commands::others_own(data, &spec, None, text));
+    if let Some((error, why)) = elsewhere.flatten() {
+        return Ok(
+            json!({"ok": false, "result": "refused", "error": error, "logged": false, "message": why}),
+        );
+    }
     let cid = cid.map_or_else(new_cid, String::from);
     core::message::take(data, &spec.dir, parts, None).map_err(unsent)?;
     // With no turn to take it the user's starts one, which carries on a block its subagents or

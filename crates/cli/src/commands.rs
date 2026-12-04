@@ -216,7 +216,13 @@ pub(crate) fn others_own(
         .filter(|l| !l.is_empty())
         .cloned())
     .or_else(|| adapters::get(me).map(|a| listed(data, a, project, Some(&cwd))));
-    if mine.is_none_or(|l| has(&l)) {
+    // The library's skills on for the project are the chat's own too, listed by its CLI or not yet.
+    let library = core::library::on_for(data, project);
+    if mine.is_none_or(|l| has(&l))
+        || library
+            .iter()
+            .any(|i| i["kind"] == "skill" && i["name"] == name)
+    {
         return None;
     }
     let others = adapters::all()
