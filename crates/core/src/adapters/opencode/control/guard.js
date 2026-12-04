@@ -16,7 +16,9 @@ export default {
       if (typeof e.input?.command === "string" && drives(e.input.command)) throw new Error(DRIVE)
     })
     await ctx.shell.hook("create.before", (e) => {
-      if (drives(e.command)) e.command = `echo '${DRIVE.replaceAll("'", "'\\''")}' >&2; exit 2`
+      // Encoded, so the level's own deny rules, which see this command next, don't refuse the
+      // refusal and lose its words.
+      if (drives(e.command)) e.command = `echo ${Buffer.from(DRIVE + "\n").toString("base64")} | base64 -d >&2; exit 2`
     })
   },
 }
