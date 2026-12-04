@@ -32,9 +32,10 @@ pub(super) fn plan_of(data: &Path, me: &str, mark: Value) -> Result<Plan, Value>
         }),
     };
     let brief = format!(
-        "Review of {}'s plan, before it's built; your worktree is at its current head.\n\n{asked}\n\nThe plan:\n{}\n\n{PLAN_BRIEF}",
+        "Review of {}'s plan, before it's built; your worktree is at its current head.\n\n{asked}\n\nThe plan:\n{}\n\n{} {PLAN_BRIEF}",
         core::share::title(&spec),
-        plan.trim_end()
+        plan.trim_end(),
+        core::adapters::review::ADVERSE
     );
     Ok(Plan {
         brief,

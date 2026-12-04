@@ -106,6 +106,45 @@ pub(super) fn key_of(parts: &[&str]) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// The change's job, once [D18]: a live one with this key is joined by `me` (the worker itself
+/// for the switch's), its reply in the refusal's place; else the plan, keyed, to be reserved.
+/// `again`, the user's own ask for another review: a job of its own, which later triggers of the
+/// change don't join [D168].
+pub(super) fn reserve(
+    data: &Path,
+    me: &str,
+    mut p: Plan,
+    mut key: String,
+    how: &str,
+    wants: Vec<Value>,
+    again: bool,
+) -> Result<Plan, Value> {
+    let to = match how {
+        "switch" => p.mark["of"].as_str().unwrap_or(me).to_string(),
+        _ => me.to_string(),
+    };
+    if again {
+        let at = brigadier_frames::log::now_ms().to_string();
+        key = key_of(&[&key, "again", &at]);
+        p.mark["again"] = true.into();
+    } else if let Some(mut job) = load(data, &key).filter(|j| live(data, j)) {
+        consume(data, &mut job, &to, how);
+        for w in wants.iter().filter_map(Value::as_str) {
+            consume(data, &mut job, w, "agent");
+        }
+        return Err(joined(data, &mut job, &to));
+    }
+    (p.mark["key"], p.mark["authors"]) = (key.into(), p.authors.clone().into());
+    p.mark["at"] = p.base.clone().into();
+    let mut consumers = vec![json!({"to": to, "how": how, "sent": false})];
+    consumers.extend(
+        (wants.iter().filter(|w| *w != to.as_str()))
+            .map(|w| json!({"to": w, "how": "agent", "sent": false})),
+    );
+    p.mark["consumers"] = consumers.into();
+    Ok(p)
+}
+
 /// A job that still stands: its discovery reviewer reserved and not stopped or failed for good, or
 /// finished with its batch. One that didn't run is no job: a new trigger starts it again.
 pub(super) fn live(data: &Path, job: &Value) -> bool {
@@ -123,10 +162,11 @@ pub(super) fn live(data: &Path, job: &Value) -> bool {
             let how = l.last["how"].as_str().unwrap_or("");
             job["batch"].is_string() || l.last.is_null() || how == "finished"
         }
-        // Reserved, its session still being made: its start's record stands for it.
-        None => job["parent"]
-            .as_str()
-            .is_some_and(|p| super::super::record(data, p, find).is_some()),
+        // Reserved, its session still being made: its start's record stands for it, never one
+        // that failed or was stopped before its session was, which no batch will come from.
+        None => (job["parent"].as_str())
+            .and_then(|p| super::super::record(data, p, find))
+            .is_some_and(|r| !matches!(r.state.as_str(), "failed" | "stopped")),
     }
 }
 
@@ -226,7 +266,7 @@ pub(crate) fn reserved(data: &Path, me: &str, mark: &Value, rid: &str) {
         c["sent"] = false.into();
     }
     (job["of"], job["find"], job["verify"]) = (mark["of"].clone(), rid.into(), Value::Null);
-    job["parent"] = me.into();
+    (job["parent"], job["again"]) = (me.into(), mark["again"].clone());
     (job["batch"], job["line"]) = (Value::Null, Value::Null);
     job::store(data, &job);
     for c in mark["consumers"].as_array().into_iter().flatten() {

@@ -1,7 +1,7 @@
 brigadier start --job "<job>" --title "<two to four words>" "<brief>" [--agent A] [--effort E] [--json]
 brigadier start --model M --title "<two to four words>" "<brief>" [--agent A] [--effort E] [--json]
 brigadier start --retry <id> "<what failed>" [--title T] [--json]
-brigadier start --reviewing <id>|session ["<brief>"] [--title T] [--json]
+brigadier start --reviewing <id>|session ["<brief>"] [--again] [--title T] [--json]
 
 Starts a worker in its own worktree off your branch, with just its brief. Call it a worker. If the
 user asks for a new session, use `brigadier new`. Start returns at once. When the worker finishes,
@@ -22,7 +22,8 @@ a passing failure or a cut, --retry runs on the same pick again.
 --reviewing starts a review on the user's Review job, on another agent and company than the author's: one
 discovery pass, then a fresh verifier; you get one batch of verified findings. It commits nothing. <id> reviews
 your worker's commits against its brief; session your own plan or merged work, given in the brief. A change
-under review or reviewed already isn't reviewed twice: you get that review. `brigadier help reviews` says when.
+under review or reviewed already isn't reviewed twice: you get that review. Only when the user asks for it to be
+reviewed again, add --again: a fresh reviewer and verifier. `brigadier help reviews` says when.
 
 --title, required, names the worker in the user's team list and in its result: what this one does that its siblings don't ("Send invoice to Telegram"), never the tool it uses.
 Write the brief as a task for someone new: Target, Change, Do not touch, Files it owns, Acceptance.

@@ -279,6 +279,8 @@ pub(crate) fn plan(
         return verify::plan(data, &find);
     }
     let switch = flags(SWITCH).is_some();
+    // The user asked for it reviewed again: a fresh job, never joined [D168].
+    let again = flags("--again").is_some() && !switch;
     let mut mark = json!({"of": of, "switch": switch, "stage": "find"});
     if let Some(id) = flags(plan::PLAN) {
         mark["plan"] = id.clone().into();
@@ -290,7 +292,7 @@ pub(crate) fn plan(
             p.brief
         )
         .into();
-        return reserve(data, me, p, key, "plan", vec![]);
+        return job::reserve(data, me, p, key, "plan", vec![], false);
     }
     let given = match given.trim() {
         "" => String::new(),
@@ -321,7 +323,11 @@ pub(crate) fn plan(
             "It is of {}'s plan or merged work; your worktree is at its current head.{task}{given}",
             core::share::title(&spec)
         );
-        let brief = format!("Review {}\n\n{BRIEF}", facts.trim_start_matches("It is "));
+        let brief = format!(
+            "Review {}\n\n{} {BRIEF}",
+            facts.trim_start_matches("It is "),
+            core::adapters::review::ADVERSE
+        );
         let title = "Adversarial review".into();
         let heads = at(data, me);
         let key = job::key_of(&["session", me, given.trim(), &heads.to_string()]);
@@ -334,7 +340,7 @@ pub(crate) fn plan(
             authors,
             mark,
         };
-        return reserve(data, me, p, key, "agent", vec![]);
+        return job::reserve(data, me, p, key, "agent", vec![], again);
     }
     let Some(l) = link(data, of).filter(|l| l.parent == me && moves(l)) else {
         return Err(refuse(
@@ -344,7 +350,7 @@ pub(crate) fn plan(
     // A review of it under way: this ask joins it, never a second reviewer [D18, #925].
     let state = l.review["state"].as_str().unwrap_or("");
     // Its turn ended and its result is held for the review, so it has no `last` yet.
-    if !switch && state == "running" {
+    if !switch && !again && state == "running" {
         let find = l.review["by"].as_str().and_then(|b| link(data, b));
         if let Some(mut job) = find.and_then(|f| job::of(data, &f)) {
             job::consume(data, &mut job, me, "agent");
@@ -424,8 +430,9 @@ pub(crate) fn plan(
         crate::relay::mockup::brief_line(data, of)
     );
     let brief = format!(
-        "Review the work {}\n\n{BRIEF}",
-        facts.trim_start_matches("It is ")
+        "Review the work {}\n\n{} {BRIEF}",
+        facts.trim_start_matches("It is "),
+        core::adapters::review::ADVERSE
     );
     let authors = match core::load(data, of) {
         Ok(spec) => authors(&spec),
@@ -455,37 +462,5 @@ pub(crate) fn plan(
     };
     let how = if switch { "switch" } else { "agent" };
     let wants = l.review["wants"].as_array().cloned().unwrap_or_default();
-    reserve(data, me, p, key, how, wants)
-}
-
-/// The change's job, once [D18]: a live one with this key is joined by `me` (the worker itself
-/// for the switch's), its reply in the refusal's place; else the plan, keyed, to be reserved.
-fn reserve(
-    data: &Path,
-    me: &str,
-    mut p: Plan,
-    key: String,
-    how: &str,
-    wants: Vec<Value>,
-) -> Result<Plan, Value> {
-    let to = match how {
-        "switch" => p.mark["of"].as_str().unwrap_or(me).to_string(),
-        _ => me.to_string(),
-    };
-    if let Some(mut job) = job::load(data, &key).filter(|j| job::live(data, j)) {
-        job::consume(data, &mut job, &to, how);
-        for w in wants.iter().filter_map(Value::as_str) {
-            job::consume(data, &mut job, w, "agent");
-        }
-        return Err(job::joined(data, &mut job, &to));
-    }
-    (p.mark["key"], p.mark["authors"]) = (key.into(), p.authors.clone().into());
-    p.mark["at"] = p.base.clone().into();
-    let mut consumers = vec![json!({"to": to, "how": how, "sent": false})];
-    consumers.extend(
-        (wants.iter().filter(|w| *w != to.as_str()))
-            .map(|w| json!({"to": w, "how": "agent", "sent": false})),
-    );
-    p.mark["consumers"] = consumers.into();
-    Ok(p)
+    job::reserve(data, me, p, key, how, wants, again)
 }

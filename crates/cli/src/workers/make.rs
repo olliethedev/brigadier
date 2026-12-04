@@ -39,6 +39,9 @@ pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<
         Ok(l) => l,
         Err(e) => return refuse(&e.to_string()),
     };
+    if flags("--again").is_some() && flags("--reviewing").is_none() {
+        return refuse("--again goes with --reviewing, when the user asks for a review again.");
+    }
     // A review's brief is Rust's: the reviewed task, its commits, then the fixed one [D3026].
     let review = match flags("--reviewing") {
         Some(of) => match super::review::plan(data, me, &of, brief, flags) {
