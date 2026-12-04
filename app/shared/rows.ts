@@ -218,7 +218,7 @@ const STATE_WORDS: Record<string, string | null> = {
   unresumable: "Can't resume on this account",
   stalled: "Stalled · no output for a while",
   unresponsive: "Not responding",
-  no_turn_started: "Not started yet",
+  no_turn_started: "Still starting",
   error: "Couldn't read this session",
   stopped: "Stopped",
   idle: null,

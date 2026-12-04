@@ -148,8 +148,9 @@ pub fn mark(
         "idle" | "idle_jobs" if !fold.mockups.cards.is_empty() || !fold.kept.is_empty() => {
             Some("needs")
         }
-        "logged" | "starting" | "working" | "silent" | "retrying" | "checking" | "asking"
-        | "reconnecting" => Some("working"),
+        // A start past its clock still has its agent alive: calm, never amber [D148].
+        "logged" | "starting" | "no_turn_started" | "working" | "silent" | "retrying"
+        | "checking" | "asking" | "reconnecting" => Some("working"),
         // Its answer is in, but the block stays open on its subagents or workers: still working [D118, D151].
         "idle" | "idle_jobs" if holding => Some("working"),
         // The agent is done; what it left running is only a calm mark [D68, D105].
@@ -161,7 +162,7 @@ pub fn mark(
             Some("working")
         }
         "failed" | "interrupted" | "undelivered" | "uncertain" | "unresumable" | "limited"
-        | "out_of_credits" | "stalled" | "unresponsive" | "no_turn_started" => Some("amber"),
+        | "out_of_credits" | "stalled" | "unresponsive" => Some("amber"),
         // The user's own stop: nothing to tell them, as in the old app.
         "stopped" => None,
         _ if fold.finished > seen => Some("unread"),
@@ -201,7 +202,14 @@ pub fn quiet(fold: &Fold, state: &str) -> bool {
     fold.turn.as_ref().is_some_and(|t| t.quiet)
         && matches!(
             state,
-            "logged" | "starting" | "working" | "silent" | "retrying" | "checking" | "asking"
+            "logged"
+                | "starting"
+                | "no_turn_started"
+                | "working"
+                | "silent"
+                | "retrying"
+                | "checking"
+                | "asking"
         )
 }
 

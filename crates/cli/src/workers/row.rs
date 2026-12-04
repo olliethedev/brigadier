@@ -39,7 +39,7 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
         // Its agent ended without saying it took its message: Resume checks its own record [D66].
         "uncertain" => ("failed", "Couldn't confirm it got the message".into()),
         "unresponsive" => ("working", "Not responding".into()),
-        "no_turn_started" => ("working", "Not started yet".into()),
+        "no_turn_started" => ("working", "Still starting".into()),
         // A turn that ended with background jobs left has ended: its result says how [D324], once
         // it's written. Till then, or with a message on its way to it, it works on.
         "idle" | "idle_jobs" if reports(dir, &l, f) => ("working", "Working".into()),
