@@ -251,6 +251,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       }
       else if (push.ev === "tap") ring(push.x, push.y);
       else if (push.ev === "ended") setState({ kind: "helperFailed", reason: push.error });
+      else if (push.ev === "full" && push.full.w) setFull(push.full);
     };
     simHandlers.add(handler);
     const asked = sideNow.current;

@@ -31,6 +31,8 @@ static WATCHES: Mutex<Option<HashMap<String, Watch>>> = Mutex::new(None);
 /// Each PNG stream's last frame: a view joining a still screen paints it at once.
 static LAST: Mutex<Option<HashMap<String, Value>>> = Mutex::new(None);
 static NEXT: AtomicU64 = AtomicU64::new(1);
+/// Held from a change of a stream's views to its size posted, so the helper hears sizes in order.
+static SIZING: Mutex<()> = Mutex::new(());
 /// Devices the owner took over, by UDID, and the agents' calls waiting on them.
 static PAUSED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 static RESUMED: Condvar = Condvar::new();
@@ -44,8 +46,7 @@ fn side(map: &HashMap<String, Watch>, stream: &str) -> u32 {
         .unwrap_or(0)
 }
 
-/// The helper's ask for `stream`'s new size, if its views changed it from `was`; posted once the
-/// views' lock is let go.
+/// The helper's ask for `stream`'s new size, if its views changed it from `was`.
 fn resized(map: &HashMap<String, Watch>, stream: &str, was: u32) -> Option<Value> {
     let now = side(map, stream);
     let w = map.values().find(|w| w.stream == stream)?;
@@ -87,7 +88,6 @@ fn state(udid: &str) -> Value {
 
 /// The last device list a view read, and when: `watch` starts from it (agents always read afresh).
 static SEEN: Mutex<Option<(Instant, Vec<super::simctl::Device>)>> = Mutex::new(None);
-
 fn listed() -> Result<Vec<super::simctl::Device>, String> {
     let all = verbs::devices()?;
     *lock(&SEEN) = Some((Instant::now(), all.clone()));
@@ -122,9 +122,8 @@ pub fn watch(
         v["re"] = re.clone();
         let _ = out.send(v.to_string());
     };
-    // A view switched back to starts at once: the list the page or a start last read does, if it
-    // showed the device booted within 10 s (the page polls every 5). A device that stopped since
-    // fails at the helper's start.
+    // A view switched back to starts at once from a list read in the last 10 s (the page polls every
+    // 5) that showed the device booted; one that stopped since fails at the helper's start.
     let recent = match lock(&SEEN).as_ref() {
         Some((at, all)) if at.elapsed() < Duration::from_secs(10) => {
             all.iter().find(|d| d.udid == device && d.booted).cloned()
@@ -152,6 +151,7 @@ pub fn watch(
     };
     let id = format!("{conn}.{}", NEXT.fetch_add(1, Ordering::SeqCst));
     // One helper stream per device: another view of it joins, and its key frame ask paints it.
+    let sizing = lock(&SIZING);
     let (joined, post) = {
         let mut all = lock(&WATCHES);
         let map = all.get_or_insert_default();
@@ -179,6 +179,7 @@ pub fn watch(
     if let Some(req) = post {
         let _ = helper::post(req);
     }
+    drop(sizing);
     if !joined {
         let mut req = target.clone();
         req["op"] = "watch".into();
@@ -187,10 +188,18 @@ pub fn watch(
         let started = helper::call(data, &|| true, req, Duration::from_secs(20));
         if let Ok(reply) = &started {
             let full = json!({"w": reply["w"], "h": reply["h"]});
+            let _sizing = lock(&SIZING);
             let post = {
                 let mut all = lock(&WATCHES);
                 let map = all.get_or_insert_default();
-                (map.values_mut().filter(|w| w.stream == id)).for_each(|w| w.full = full.clone());
+                // Views that joined while it started were answered without it.
+                let told = json!({"ev": "full", "full": full});
+                for (o, w) in map.iter_mut().filter(|(_, w)| w.stream == id) {
+                    w.full = full.clone();
+                    if *o != id {
+                        push(w, o, told.clone());
+                    }
+                }
                 // Views that joined while it started may show it larger.
                 resized(map, &id, shown.unwrap_or(0))
             };
@@ -230,11 +239,10 @@ pub fn watch(
 
 /// `{"op": "sim_watch", "watch", "stop": true}`. The device's last view stops its helper stream.
 pub fn unwatch(id: &str) {
+    let _sizing = lock(&SIZING);
     let mut all = lock(&WATCHES);
     let map = all.get_or_insert_default();
-    let Some(was) = map.get(id).map(|w| side(map, &w.stream)) else {
-        return;
-    };
+    let was = map.get(id).map_or(0, |w| side(map, &w.stream));
     let Some(w) = map.remove(id) else { return };
     let last = !map.values().any(|o| o.stream == w.stream);
     let post = resized(map, &w.stream, was);
@@ -277,6 +285,7 @@ pub fn input(conn: u64, req: &Value) -> Value {
     }
     // The view shows another size: its stream's is the largest any of its views shows.
     if let Some(s) = req.get("side") {
+        let _sizing = lock(&SIZING);
         let post = {
             let mut all = lock(&WATCHES);
             let map = all.get_or_insert_default();

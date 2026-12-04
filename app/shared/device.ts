@@ -38,6 +38,8 @@ export type SimPush = { sim: string } & (
   | { ev: "tap"; x: number; y: number }
   /** The stream stopped: the helper died or the device went. Retry watches again. */
   | { ev: "ended"; error: string }
+  /** The screen's own size, to a view that joined its device's stream while it started (D127). */
+  | { ev: "full"; full: { w: number; h: number } }
 );
 /** Touches are 0–1 of the screen; a key is `KeyboardEvent.key` and its held modifiers. `paused: false` is Continue. */
 export type SimInput =

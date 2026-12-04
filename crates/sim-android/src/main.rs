@@ -177,9 +177,10 @@ async fn watch(id: String, e: Arc<Emu>, shown: u32) -> Result<(), String> {
                     Some(img) => (img, true),
                     None => continue,
                 },
-                // Another size: the stream again at it; its new encoder starts with a key frame.
+                // Another size: the stream again at it, and a new encoder, which starts with a key frame
+                // even when the size is capped to the same.
                 Ok(()) = resized.changed() => {
-                    last = None;
+                    (last, enc) = (None, None);
                     let side = *resized.borrow_and_update();
                     match stream(&e, raw, side).await {
                         Ok(s) => frames = s,
