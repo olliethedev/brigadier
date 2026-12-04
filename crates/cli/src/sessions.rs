@@ -34,7 +34,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         spec => spec?,
     };
     match args[0].as_str() {
-        // The hand-off a renewal would send now, from the same records (`BRIGADIER_NOTE` picks it).
+        // The hand-off a renewal would send now, from the same records.
         "audit" if has(args, "--handoff") => {
             let f = core::fold(&spec.dir, true)?.fold;
             let last = f.last.clone().unwrap_or_default();

@@ -1,7 +1,6 @@
 //! The summary turn [repo-merge D85, D92, D93; design rev 3 §2.2]: before a renewal, the old
 //! conversation writes what the fresh one should know, as one more turn of Brigadier's own origin
-//! `"summary"`, with no tools. On with the capped note (`BRIGADIER_NOTE`) [D32] or
-//! `BRIGADIER_SUMMARY=1`; the continuity drill gates both (NH-3.3).
+//! `"summary"`, with no tools, for every agent that can be held to none [D32].
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -9,12 +8,6 @@ use std::time::Duration;
 
 /// A summary turn's most: past it, it's stopped and counts as failed (§4).
 pub const LIMIT: Duration = Duration::from_secs(180);
-
-/// Whether renewals write a summary first.
-pub fn on() -> bool {
-    crate::handoff::note().is_some()
-        || std::env::var_os("BRIGADIER_SUMMARY").is_some_and(|v| v == "1")
-}
 
 /// The flag a summary turn holds while it runs: every tool call is refused under it.
 pub fn flag(dir: &Path) -> PathBuf {
@@ -78,13 +71,13 @@ pub fn mark(run: &mut crate::Spec, origin: &str) {
 pub fn applies(spec: &crate::Spec, f: &crate::fold::Fold) -> bool {
     let live = f.child.as_ref().is_some_and(|c| !c.exited);
     let given = f.given.as_ref().is_some_and(|g| g["veto"] == true);
-    on() && vetoes(spec, crate::rebirth::backend(spec, f)) && (!live || given)
+    vetoes(spec, crate::rebirth::backend(spec, f)) && (!live || given)
 }
 
 /// Marks a launch's setup as carrying the veto, launch-only: a child without it is started again
 /// for a turn that has it, so the setup it's known by never claims a hook it lacks.
 pub fn stamp(run: &crate::Spec, backend: &str, setup: &mut serde_json::Value) {
-    if on() && vetoes(run, backend) {
+    if vetoes(run, backend) {
         setup["veto"] = true.into();
     }
 }
@@ -277,7 +270,7 @@ fn walk(
     Ok(w)
 }
 
-/// With summaries on, an agent that can't be held to no tools renews without one: the session
+/// An agent that can't be held to no tools renews without one: the session
 /// says so once, as the design wants the owner told [D92]. The log's new length when written.
 fn told(
     spec: &crate::Spec,
@@ -286,7 +279,7 @@ fn told(
     len: Option<u64>,
 ) -> io::Result<Option<u64>> {
     let b = crate::rebirth::backend(spec, f);
-    if !on() || vetoes(spec, b) {
+    if vetoes(spec, b) {
         return Ok(None);
     }
     let mut said = false;

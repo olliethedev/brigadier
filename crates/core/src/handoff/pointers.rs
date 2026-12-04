@@ -5,9 +5,6 @@ use super::Past;
 use super::records::key;
 use super::text::{clock, span};
 
-/// The conversations the growing hand-off lists one by one.
-pub(super) const CONVERSATIONS: usize = 20;
-
 /// Every record, the answers too, oldest first: `past()` keeps them apart from the entries.
 fn all(p: &Past) -> Vec<&str> {
     let mut all: Vec<&str> = (p.entries.iter().map(|e| e.at.as_str()))

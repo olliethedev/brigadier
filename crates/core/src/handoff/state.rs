@@ -5,7 +5,7 @@
 use super::open::{self, Standing};
 use super::records::{key, when};
 use super::text::{clock, fill, git, head};
-use super::{OPEN, Past, WORK, pointers};
+use super::{Past, WORK, pointers};
 use crate::{Spec, fold::Fold};
 use serde_json::Value;
 
@@ -256,44 +256,16 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
     (rows, reviews)
 }
 
-/// `listed`: the workers go here one by one, as the growing hand-off has them; the capped note
-/// lists them in a section of their own.
-pub(super) fn section(spec: &Spec, f: &Fold, p: &Past, listed: bool) -> String {
+pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
     let mut out = format!(
         "\n## State now (from Brigadier's record, {})\n",
         when(p.end)
     );
-    let newest = newest(spec, p);
-    if let Some((_, _, words, message, _)) = &newest {
+    if let Some((_, _, words, message, _)) = &newest(spec, p) {
         let message = message
             .as_ref()
             .map_or(String::new(), |m| format!(". Newest message: {m}"));
         out += &format!("- Newest from the user: {words}{message}\n");
-    }
-
-    let (rows, reviews) = rows(spec, f, p);
-    let before = rows.iter().filter(|r| r.before).count();
-    let lines = (rows.iter().filter(|r| !r.before))
-        .map(|r| format!("  - {} ({}): {}\n", r.wid, short(&r.title, 30), r.words));
-    if listed && rows.is_empty() && reviews == 0 {
-        out += "- Your workers: none\n";
-    } else if listed {
-        out += "- Your workers:\n";
-        out += &fill(lines, OPEN, "`brigadier sessions` lists them");
-        let to = newest
-            .as_ref()
-            .map_or(String::new(), |n| format!(" before #{}", n.0));
-        let delivered = format!("{before} more finished, delivered to you{to}");
-        let reported = format!("{reviews} reviews reported to their workers");
-        let counts = [(before, delivered), (reviews, reported)];
-        let counts: Vec<String> = counts
-            .into_iter()
-            .filter(|c| c.0 > 0)
-            .map(|c| c.1)
-            .collect();
-        if !counts.is_empty() {
-            out += &format!("  - {}\n", counts.join("; "));
-        }
     }
 
     let jobs = open::jobs(spec, f);

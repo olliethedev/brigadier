@@ -10,9 +10,9 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
-/// Adds the hook to `open`'s settings while summaries are on, on a version that vetoes.
+/// Adds the hook to `open`'s settings on a version that vetoes.
 pub(super) fn add(spec: &Spec, open: &mut Value, me: &Path) {
-    if !crate::summary::on() || !crate::summary::vetoes(spec, "codex") {
+    if !crate::summary::vetoes(spec, "codex") {
         return;
     }
     let me = me.display().to_string().replace('\'', r"'\''");

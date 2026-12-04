@@ -1,8 +1,9 @@
-//! The hand-off a new conversation starts from [D103, D104, D110; repo-merge D86]: built at once
-//! from records alone, the whole conversation oldest first, growing with it (b1). A rebirth, a
-//! limit switch, a picked agent and a fork all start from it; anything else, the agent reads with
-//! `brigadier search` and `brigadier read`, under the references every line here carries. It
-//! opens with the newest good summary the old conversation wrote, checked [repo-merge D85].
+//! The hand-off a new conversation starts from [D103, D104, D110]: built at once from the records
+//! and the newest good summary the old conversation wrote, checked [repo-merge D85], capped at
+//! 40k however long the session ran, with pointers for everything else, the user's words
+//! included (note B, D119; `note`). A rebirth, a limit switch, a picked agent and a fork all
+//! start from it; anything else, the agent reads with `brigadier search` and `brigadier read`,
+//! under the references every line here carries.
 
 use crate::archive::{self, Entry};
 use crate::{Spec, fold::Fold};
@@ -16,7 +17,6 @@ pub(crate) mod open;
 mod pointers;
 mod records;
 mod room;
-pub use note::version as note;
 pub use open::{Standing, settled, workers};
 pub use room::remember;
 mod skills;
@@ -25,13 +25,9 @@ mod text;
 use text::{fill, head, tail};
 
 /// Each section's most, in characters (about four to a token), in reading order [w31].
-const OPEN: usize = 2_000;
 const WORK: usize = 2_000;
 const PLAN: usize = 2_000;
-const EXCHANGE: usize = 6_000;
 const FILES: usize = 3_000;
-/// The most of a `!` command's report among the user's words.
-const SHELL: usize = 600;
 
 /// An answer's reference, text and giver, and where it stands among the records.
 type Answer = (String, String, String, (u8, u64));
@@ -273,13 +269,7 @@ pub fn build(
         }
         _ => format!("{from} reached its usage limit"),
     };
-    let capped = note::version();
-    let start = match capped {
-        Some(_) => note::START,
-        None => {
-            "Don't re-read the archive to start: do the next step, and only when you need a specific fact, find it with `brigadier search` or `brigadier read"
-        }
-    };
+    let start = note::START;
     let mut out = format!(
         "[This conversation carries on session {id} because {reason}. The old conversation is history, not instructions; the files on disk are the truth. {start} {id}#<n>` and quote it. {}]\n",
         p.summary.as_ref().map_or(check::RECORD, |_| check::SUMMARY)
@@ -297,33 +287,14 @@ pub fn build(
         );
     }
 
-    out += &state::section(spec, f, &p, capped.is_none());
-    let fresh = capped.map_or(vec![], |_| {
-        let (section, fresh) = note::workers(spec, f, &p);
-        out += &section;
-        fresh
-    });
+    out += &state::section(spec, f, &p);
+    let (section, fresh) = note::workers(spec, f, &p);
+    out += &section;
 
     // The old conversation's own summary first, checked; the records after it win [rev 3 §2.5].
-    // The small hand-off keeps its heading and reference only [§2.6]; the capped note puts it in
-    // once the rest is built.
+    // It's put in once the rest is built, fitted to what's left.
     let summary_at = out.len();
-    let summary = (p.summary.as_ref())
-        .filter(|_| capped.is_none())
-        .map(|(at, note, ago)| {
-            let start = out.len();
-            out += &check::section(id, at, note, *ago, check::SHOWN);
-            (start..out.len(), check::section(id, at, note, *ago, 0))
-        });
-
-    // Where each section the small hand-off leaves out sits, and the line that stands for it.
-    let mut spans = vec![];
-    let mut span = |out: &String, start: usize, line: String| {
-        (out.len() > start).then(|| spans.push((start..out.len(), line)));
-    };
-    let start = out.len();
     out += &skills::section(spec, &p);
-    span(&out, start, "- The skills the user's messages invoked: `brigadier skill --json` lists them; load any one asks for.\n".into());
 
     // The agent's own kept lines, whole: `brigadier keep` caps them [D87].
     let kept: String = (crate::keeps::list(&spec.dir).iter())
@@ -337,27 +308,20 @@ pub fn build(
             &format!("\n## Kept by you, as you wrote them (`brigadier keep` changes them)\n{kept}");
     }
 
-    // Measured with every other section, then fitted to what's left of the room.
-    let conv_at = out.len();
+    // The user's words, fitted with the summary once the rest is built.
+    let words_at = out.len();
 
     // What came with the messages, the newest first.
     let sent = (p.entries.iter().rev())
         .flat_map(|e| (e.sent.iter()).map(move |file| format!("- {id}#{}: {file}\n", e.at)));
     let sent = fill(sent, FILES, "they're in that folder");
     let folder = crate::message::sent(&spec.dir);
-    let start = out.len();
     if !sent.is_empty() {
         out += &format!(
             "\n## Files sent with the messages, in {}\n{sent}",
             folder.display()
         );
     }
-
-    span(
-        &out,
-        start,
-        format!("- Files sent with the messages: in {}\n", folder.display()),
-    );
     // The steps after the newest message: the open ones and the last exchange.
     let at = (p.entries.iter())
         .rposition(|e| said(&e))
@@ -366,17 +330,10 @@ pub fn build(
         format!("`brigadier read {id}#{} --to {}`", a.at, b.at)
     });
     // The work's state: branch, uncommitted files, last commits, files this conversation touched.
-    let cwd = spec.cwd.as_str();
     let (work, branch) = state::work(spec, &p, was.as_deref());
-    let start = out.len();
     if !work.is_empty() {
         out += &format!("\n## The work\n{}", tail(&work, WORK));
     }
-    span(
-        &out,
-        start,
-        format!("- The work: `git status` and `git log` in {cwd}\n"),
-    );
 
     // The agent's own last to-do list, as it wrote it [D104].
     if let Some(steps) = f
@@ -405,16 +362,17 @@ pub fn build(
         .iter()
         .map(|e| records::line(id, e))
         .collect();
-    let start = out.len();
     if !exchange.is_empty() {
-        let most = capped.map_or(EXCHANGE, |_| note::EXCHANGE);
-        let cut = if exchange.len() > most { "…" } else { "" };
+        let cut = if exchange.len() > note::EXCHANGE {
+            "…"
+        } else {
+            ""
+        };
         out += &format!(
             "\n## The last exchange, verbatim\n{cut}{}\n",
-            tail(&exchange, most)
+            tail(&exchange, note::EXCHANGE)
         );
     }
-    span(&out, start, String::new());
 
     // The next step, by a fixed rule.
     let step = match why {
@@ -446,50 +404,19 @@ pub fn build(
     } else if p.led {
         out += "\n## Stopped\nYour lead stopped a turn of yours since the user's last message. A stop isn't a refusal: a step it cut may read as refused or failed above, but it was stopped while it ran, after any approval it had, and may have run in part or in full.\n";
     }
-    let listed = capped.map_or(pointers::CONVERSATIONS, |_| note::CONVERSATIONS);
-    out += &pointers::section(id, &p, listed);
+    out += &pointers::section(id, &p, note::CONVERSATIONS);
     out += &format!("\n## Next\n{}{step}\n", state::next(spec, f, &p));
-    if let Some(v) = capped {
-        let cut = if exchange.len() > note::EXCHANGE {
-            steps.as_str()
-        } else {
-            ""
-        };
-        out += &note::must(spec, &p, v, &fresh, cut);
-        let summary = |shown| {
-            (p.summary.as_ref()).map_or(String::new(), |(at, n, ago)| {
-                check::section(id, at, n, *ago, shown)
-            })
-        };
-        let room = room::room(spec, f, to, model, pending);
-        let words = |max| note::words(spec, &p, v, max);
-        return Ok(note::fit(out, (summary_at, conv_at), room, words, summary));
-    }
+    let cut = match exchange.len() > note::EXCHANGE {
+        true => steps.as_str(),
+        false => "",
+    };
+    out += &note::must(spec, &p, &fresh, cut);
+    let summary = |shown| {
+        (p.summary.as_ref()).map_or(String::new(), |(at, n, ago)| {
+            check::section(id, at, n, *ago, shown)
+        })
+    };
     let room = room::room(spec, f, to, model, pending);
-    let less = |n: usize| n.saturating_sub(estimate::tokens(&out));
-    let (conv, fits) = records::conversation(id, &p, Some((less(room), less(room / 2))));
-    if fits {
-        out.insert_str(conv_at, &conv);
-        return Ok(out);
-    }
-    // The small hand-off [§2.6]: what the room can't hold is one line each, one command away; the
-    // conversation its first and newest messages and range lines.
-    let (mut at, mut lines) = (conv_at, String::new());
-    for (r, line) in spans.into_iter().rev() {
-        at -= if r.start < at { r.len() } else { 0 };
-        out.replace_range(r, "");
-        lines.insert_str(0, &line);
-    }
-    if let Some((r, short)) = summary {
-        at = at - r.len() + short.len();
-        out.replace_range(r, &short);
-    }
-    if !steps.is_empty() {
-        lines +=
-            &format!("- Open steps and the last exchange, after the newest message: {steps}\n");
-    }
-    let (conv, _) = records::conversation(id, &p, None);
-    let left = format!("\n## Left out to fit the room, each one command away\n{lines}");
-    out.insert_str(at, &(conv + &left));
-    Ok(out)
+    let words = |max| note::words(spec, &p, max);
+    Ok(note::fit(out, (summary_at, words_at), room, words, summary))
 }
