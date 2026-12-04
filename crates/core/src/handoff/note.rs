@@ -138,20 +138,32 @@ pub(super) fn must(spec: &Spec, p: &Past, fresh: &[String], cut: &str) -> String
     if let Some(read) = read_newest(spec, p) {
         out += &format!("- the user's newest words: {read}\n");
     }
-    // Another session's messages since, a lead's to its worker among them: the newest first.
-    let peers: Vec<_> = (p.entries.iter().rev())
-        .filter(|e| e.from == "peer" && last.is_none_or(|l| key(&e.at) > l))
-        .collect();
-    for e in peers.iter().take(MUST) {
-        let (who, at) = (&e.who, &e.at);
-        out += &format!(
-            "- session {who}'s message, in since then: `brigadier read {id}#{at} --around 0`\n"
-        );
+    // Words since from anyone else, newest first: another session's messages, a lead's to its
+    // worker among them, and answers to the agent's questions not the user's.
+    let since = |k: &(u8, u64)| last.is_none_or(|l| *k > l);
+    let peers = (p.entries.iter())
+        .filter(|e| e.from == "peer" && since(&key(&e.at)))
+        .map(|e| (key(&e.at), &e.at, format!("session {}'s message", e.who)));
+    let answers = (p.answers.iter())
+        .filter(|a| !a.2.is_empty() && since(&a.3))
+        .map(|a| {
+            (
+                a.3,
+                &a.0,
+                format!("an answer to your question, by {}", by(&a.2)),
+            )
+        });
+    let mut others: Vec<_> = peers.chain(answers).collect();
+    others.sort_by_key(|o| std::cmp::Reverse(o.0));
+    for (_, at, what) in others.iter().take(MUST) {
+        out += &format!("- {what}, in since then: `brigadier read {id}#{at} --around 0`\n");
     }
-    if peers.len() > MUST {
-        let n = peers.len() - MUST;
-        out +=
-            &format!("- {n} more messages from other sessions: `brigadier read {id} --last 50`\n");
+    if let (Some(newer), Some(oldest)) = (others.get(MUST), others.last()) {
+        let n = others.len() - MUST;
+        out += &format!(
+            "- {n} more older ones from others, in since then: `brigadier read {id}#{} --to {}`\n",
+            oldest.1, newer.1
+        );
     }
     for wid in fresh.iter().take(MUST) {
         out += &format!("- worker {wid}'s result, in since then: `brigadier read {wid}`\n");
@@ -167,6 +179,17 @@ pub(super) fn must(spec: &Spec, p: &Past, fresh: &[String], cut: &str) -> String
         out += &format!("- every message of the user's: {}\n", every(id, user.len()));
     }
     out
+}
+
+/// Who answered for the user [O50].
+fn by(by: &str) -> &str {
+    match by {
+        "parent" => "your lead",
+        "overnight" | "decided" => "Overnight",
+        "review" => "the reviewer",
+        "brigadier" => "Brigadier",
+        other => other,
+    }
 }
 
 /// The user's `n` messages in one reply, newest last, the oldest cut where they pass it, so a
