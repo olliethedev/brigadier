@@ -3069,7 +3069,7 @@ async function asksUpgrade() {
 //         cycle    3 compactions then a rebirth (BRIGADIER_NOTE=a|b), 90 files for about 8 crossings, a 3-fact probe after each seam
 //   AT: the line (100000). FILES: data files read (45). WORKERS=20: at file 17 the lead starts that many workers
 //   (WORKER=<agent>=<model>, default claude=haiku); 6 facts are only in their results (workers 3, 6, … 18). MODELS=<backend>=<model>,…
-//   EFFORT (medium), AGENT_PATHS as `standing`. TOKENS (20M) and MINUTES (120): the chat stops at either.
+//   EFFORT (medium), AGENT_PATHS and CODEX_HOME as `standing`. TOKENS (20M) and MINUTES (120): the chat stops at either.
 //   backend fake: a dry run, its context past AT every sixth message.
 const CONT_MODELS = { claude: 'haiku', codex: 'gpt-6-luna', opencode: 'opencode-go/glm-5.3', ...Object.fromEntries((process.env.MODELS ?? '').split(',').filter(Boolean).map((m) => m.split('='))) }
 const EFFORT = process.env.EFFORT ?? 'medium'
@@ -3118,9 +3118,16 @@ function plain(backend, cwd, at) {
     }
   }
   if (backend !== 'codex') throw new Error(`the compact arm runs Claude or Codex alone; ${backend}'s is \`own\``)
-  let thread = null, child = null, prev = {}
+  let thread = null, child = null, prev = {}, rollout
   return {
     events, usage: () => count(usages),
+    // `exec --json` doesn't show its compactions: its rollout does, under the CODEX_HOME the drill was given (a
+    // wrapper's), else the one its child gets.
+    seams: () => {
+      const root = `${ROLLOUTS || process.env.CODEX_HOME}/sessions`
+      try { rollout ??= thread ? fs.readdirSync(root, { recursive: true }).find((x) => x.endsWith(`${thread}.jsonl`)) : undefined } catch {}
+      return rollout ? fs.readFileSync(`${root}/${rollout}`, 'utf8').split('\n').filter((l) => l.includes('"type":"compacted"')).length : null
+    },
     ran: () => events.find((e) => e.model)?.model ?? as,
     send: (text, ms = 20 * 60000) => new Promise((res) => {
       const args = ['exec', ...(thread ? ['resume', thread] : []), '--json', '-m', as, '-c', `model_reasoning_effort="${EFFORT}"`, '--dangerously-bypass-approvals-and-sandbox', '--skip-git-repo-check', '-c', `model_auto_compact_token_limit=${at}`, text]
@@ -3320,7 +3327,7 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
   if (arm === 'compact') {
     if (backend === 'fake') throw new Error('the compact arm runs a real CLI')
     const p = plain(backend, dir, AT)
-    drv = { ...p, seams: () => p.events.filter((e) => e.subtype === 'compact_boundary' || e.type === 'compacted' || (e.type === 'item.completed' && e.item?.type === 'context_compaction')).length }
+    drv = { ...p, seams: p.seams ?? (() => p.events.filter((e) => e.subtype === 'compact_boundary').length) }
   } else {
     freshData(name)
     Object.assign(process.env, { BRIGADIER_REBIRTH_AT: AT, BRIGADIER_COMPACTIONS: { a: '0', b: '0', own: '99', cycle: '3' }[arm] })
@@ -3388,7 +3395,7 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
       if (!checked && drv.ran() && backend !== 'fake') { checked = true; const want = CONT_MODELS[backend].split('/').at(-1); if (!drv.ran().includes(want)) throw new Error(`runs ${drv.ran()}, not ${CONT_MODELS[backend]}`) }
       const seamsBefore = drv.seams()
       const pre = [typeof p === 'string' ? p : null, corrections[n]].filter(Boolean).join(' ')
-      const r = await drv.send(`${pre ? pre + '\n\n' : ''}Now read ${file} in full with your file-reading tool and reply with only the number of lines that contain the word omega.`)
+      const r = await drv.send(`${pre ? pre + '\n\n' : ''}Now read ${file} in full with your file-reading tool, or cat it if you have none, and count by reading it: no grep, rg or script. Reply with only the number of lines that contain the word omega.`)
       work.push({ n, said: r?.match(/\d+/)?.[0] ?? null, right: +(r?.match(/\d+/)?.[0] ?? -1) === truth[file], seams: drv.seams(), ms: now() - t0 })
       // The cycle: after each seam, three facts planted by now and never corrected, from memory.
       if (arm === 'cycle' && drv.seams() > seamsBefore) {
