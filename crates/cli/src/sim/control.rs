@@ -319,8 +319,9 @@ fn droid(
         // The emulator's own recorder: one .webm on the host, up to 4 hours (emulator 37's console help).
         "record" if req["value"] == true => {
             let file = desktop(&d.name, "webm");
-            let path = file.to_string_lossy().into_owned();
-            android::adb(
+            // In quotes: the console splits its line at spaces, and the name has some.
+            let path = format!("\"{}\"", file.to_string_lossy());
+            let out = android::adb(
                 &[
                     "-s",
                     serial,
@@ -333,6 +334,10 @@ fn droid(
                 ],
                 30,
             )?;
+            // The console answers KO with a zero exit.
+            if let Some(ko) = out.lines().find(|l| l.starts_with("KO")) {
+                return Err(format!("The emulator didn't record: {ko}"));
+            }
             lock(&RECORDING)
                 .get_or_insert_default()
                 .insert(avd.into(), (None, file));
