@@ -29,7 +29,11 @@ final class Frames {
   /// The screen in pixels: of the display's surfaces, the one this size is the device's own.
   let native: (Int, Int)
   var session: VTCompressionSession?
+  /// What the encoder makes: the screen fit to `side`.
   var size = (0, 0)
+  /// The longest side its views show, in pixels; 0 is the screen's own. The encoder scales to it, so a PiP
+  /// encodes, sends and decodes a fraction of the pixels (D127). Set on the queue.
+  var side = 0
   var seed: (IOSurfaceID, UInt32)?
   var key = true
   var count: Int64 = 0
@@ -39,8 +43,9 @@ final class Frames {
   /// serve-sim's idle floor: the surface can appear after registering, and a callback can be missed.
   let idle: DispatchSourceTimer
 
-  init(id: String, device: NSObject) throws {
+  init(id: String, device: NSObject, side: Int) throws {
     self.id = id
+    self.side = side
     udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
     queue = DispatchQueue(label: "frames.\(id)", qos: .userInteractive)
     idle = DispatchSource.makeTimerSource(queue: queue)
@@ -127,9 +132,12 @@ final class Frames {
     seed = stamp
     let w = IOSurfaceGetWidth(surface), h = IOSurfaceGetHeight(surface)
     guard w > 0, h > 0 else { return true }
-    if session == nil || size != (w, h) {
-      FileHandle.standardError.write(Data("frames \(id): \(w)x\(h), the device's \(native.0)x\(native.1)\n".utf8))
-      size = (w, h)
+    // Never above the screen's own size; even sides, as H.264's colour planes are halves.
+    let k = side > 0 ? min(1, Double(side) / Double(max(w, h))) : 1
+    let fit = k < 1 ? (Int(Double(w) * k) & ~1, Int(Double(h) * k) & ~1) : (w, h)
+    if session == nil || size != fit {
+      FileHandle.standardError.write(Data("frames \(id): \(w)x\(h) as \(fit.0)x\(fit.1), the device's \(native.0)x\(native.1)\n".utf8))
+      size = fit
       rebuild()
     }
     var buffer: Unmanaged<CVPixelBuffer>?
@@ -141,10 +149,11 @@ final class Frames {
       CVPixelBufferCreateWithIOSurface(kCFAllocatorDefault, surface, nil, &buffer) == kCVReturnSuccess,
       let pixels = buffer?.takeRetainedValue()
     else { return true }
+    // A session smaller than the surface scales it itself (kVTCompressionPropertyKey_PixelTransferProperties).
     let props = key ? [kVTEncodeFrameOptionKey_ForceKeyFrame: kCFBooleanTrue!] as CFDictionary : nil
     key = false
     count += 1
-    let (w32, h32) = (w, h)
+    let (w32, h32) = size
     // The framebuffer stays in the panel's frame when the device turns: the page turns the picture, as
     // Simulator.app turns its window.
     Frames.lock.lock()

@@ -46,12 +46,16 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     let version = try Sim.coreSimulatorVersion()
     return ["coreSimulator": version, "checked": checked.contains(version)]
   }
-  if op == "unwatch" || op == "keyframe" {
+  if op == "unwatch" || op == "keyframe" || op == "size" {
     let id = req["watch"] as? String ?? ""
     Frames.lock.lock()
     let frames = op == "unwatch" ? Frames.all.removeValue(forKey: id) : Frames.all[id]
     Frames.lock.unlock()
-    if op == "unwatch" { frames?.stop() } else { frames?.queue.async { frames?.key = true; frames?.capture() } }
+    let side = req["side"] as? Int
+    if op == "unwatch" { frames?.stop() } else {
+      // Another size rebuilds the encoder at the next frame, which is a key frame.
+      frames?.queue.async { if let side { frames?.side = side }; frames?.key = true; frames?.capture() }
+    }
     return [:]
   }
   guard let udid = req["udid"] as? String else { throw Failure(words: "No device given.") }
@@ -59,13 +63,14 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
   switch op {
   case "watch":
     guard let id = req["watch"] as? String else { throw Failure(words: "No watch id.") }
-    let frames = try Frames(id: id, device: device)
+    let frames = try Frames(id: id, device: device, side: req["side"] as? Int ?? 0)
     Frames.lock.lock()
     Frames.all[id] = frames
     Frames.lock.unlock()
     // The HID link takes ~0.5 s to open: opened now, the owner's first touch isn't the slow one.
     DispatchQueue.global().async { _ = try? HID.connection(device) }
-    return [:]
+    // The screen's own size: the page's physical zoom reads it, as the frames may be smaller.
+    return ["w": frames.native.0, "h": frames.native.1]
   // The Device menu's private calls, proven on Xcode 27.2 (simulator.md "Controls"); feature-tested first.
   case "hardwareKeyboard":
     typealias F = @convention(c) (AnyObject, Selector, Bool, UInt8, UnsafeMutablePointer<NSError?>?) -> Bool

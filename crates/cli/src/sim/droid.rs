@@ -4,9 +4,10 @@
 use super::screen::{self, Screen};
 use super::simctl::Device;
 use super::verbs::Words;
-use super::{act, android, emulator, helper, live, records};
-use serde_json::Value;
-use std::path::Path;
+use super::{act, android, emulator, helper, records};
+use serde_json::{Value, json};
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub(super) fn verb(
@@ -122,7 +123,7 @@ pub(super) fn input(
     mut req: Value,
     wait: Duration,
 ) -> Result<(), String> {
-    if let Ok(t) = live::target(d) {
+    if let Ok(t) = target(d) {
         req["grpc"] = t["grpc"].clone();
         req["token"] = t["token"].clone();
         match helper::call(data, here, req.clone(), wait) {
@@ -134,4 +135,36 @@ pub(super) fn input(
         }
     }
     android::input(serial, &req)
+}
+
+/// What the helper's ops take to reach `d`: its `udid`, or an emulator's `grpc` and `token`.
+pub(super) fn target(d: &super::simctl::Device) -> Result<Value, String> {
+    if !d.android() {
+        return Ok(json!({"udid": d.udid}));
+    }
+    let serial = d.serial.as_deref().ok_or("The emulator isn't running.")?;
+    let (port, token) = grpc(serial).ok_or("The emulator's gRPC port isn't open yet.")?;
+    Ok(json!({"grpc": format!("127.0.0.1:{port}"), "token": token}))
+}
+
+/// A running emulator's gRPC port and token, from its discovery ini (`-grpc-use-token`).
+fn grpc(serial: &str) -> Option<(u16, String)> {
+    let console = serial.strip_prefix("emulator-")?;
+    let dir = match std::env::consts::OS {
+        "macos" => PathBuf::from(std::env::var_os("HOME")?).join("Library/Caches/TemporaryItems"),
+        "linux" => std::env::var_os("XDG_RUNTIME_DIR").map_or(std::env::temp_dir(), PathBuf::from),
+        _ => std::env::temp_dir(),
+    };
+    let ini = android::ini;
+    fs::read_dir(dir.join("avd/running"))
+        .ok()?
+        .filter_map(Result::ok)
+        .find_map(|e| {
+            let text = fs::read_to_string(e.path()).ok()?;
+            (ini(&text, "port.serial")? == console).then_some(())?;
+            Some((
+                ini(&text, "grpc.port")?.parse().ok()?,
+                ini(&text, "grpc.token")?,
+            ))
+        })
 }

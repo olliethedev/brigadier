@@ -46,7 +46,9 @@ export type SimInput =
   | { button: "home" | "back" | "rotate" }
   | { paused: false }
   /** The decoder missed a key frame or lost its place: the next frame is one. */
-  | { keyframe: true };
+  | { keyframe: true }
+  /** The longest side the view shows, in device pixels: its device's stream is sent at the largest any view asks (D127). */
+  | { side: number };
 
 /**
  * S.6's controls (simulator.md "Controls", D51, D53): `{op: "sim_control", device, ...Control}`; a platform without one

@@ -97,7 +97,11 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   const [shape, setShape] = useState<Shape>();
   const watch = useRef<string | null>(null);
   const shown = useRef<{ picture?: Picture; rot: number; turn: number }>(took ? { picture: took.picture, rot: took.rot, turn: took.turn } : { rot: 0, turn: 0 });
-  const { canvas, paint, draw, canvasRef } = usePainter(shown);
+  const { canvas, paint, draw, canvasRef, side } = usePainter(shown);
+  const sideNow = useRef(side);
+  sideNow.current = side;
+  // The screen's own size, as the helper said: the frames are sized to the views (D127), so physical size reads this.
+  const [full, setFull] = useState<{ w: number; h: number }>();
 
   const list = useCallback(
     () =>
@@ -175,6 +179,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   useEffect(
     () => () => {
       setState({ kind: "starting" });
+      setFull(undefined);
       shown.current.picture?.close();
       shown.current = { rot: 0, turn: 0 };
     },
@@ -248,11 +253,15 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       else if (push.ev === "ended") setState({ kind: "helperFailed", reason: push.error });
     };
     simHandlers.add(handler);
-    ask({ op: "sim_watch", device: device.id }, (reply) => {
+    const asked = sideNow.current;
+    ask({ op: "sim_watch", device: device.id, side: asked }, (reply) => {
       // An answer that lands after the view went stops its stream.
       if (gone) return reply.ok && ask({ op: "sim_watch", watch: reply.watch, stop: true });
       if (!reply.ok) return setState({ kind: "helperFailed", reason: String(reply.error) });
       mine = watch.current = reply.watch;
+      if (reply.full?.w) setFull(reply.full);
+      // Resized while it started.
+      if (sideNow.current !== asked && sideNow.current) ask({ op: "sim_input", watch: mine, side: sideNow.current });
       // Frames that came before this answer were dropped, the first key frame among them.
       keyframe();
     });
@@ -272,6 +281,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   }, [bootAt]);
 
   const send = (input: SimInput) => watch.current && ask({ op: "sim_input", watch: watch.current, ...input });
+  useEffect(() => void (side && send({ side })), [side]);
 
   /** An agent's tap: the browser's press ring, at its point on the screen (overlay.ts pressAt). */
   function ring(x: number, y: number) {
@@ -366,7 +376,8 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   const saved = (reply: Record<string, any>) =>
     showToast(W.saved(String(reply.path)), { tone: "success", actions: [{ label: `Show in ${fileManager(window.brigadier?.platform)}`, run: () => control({ control: "reveal" }) }] });
   const clipboard = () => navigator.clipboard.readText().catch(() => "");
-  const physical = size ? (landscape ? Math.max(size.w, size.h) : Math.min(size.w, size.h)) / scaleOf(device.platform, size.w, size.h) : undefined;
+  const screen = full ?? size;
+  const physical = screen ? (landscape ? Math.max(screen.w, screen.h) : Math.min(screen.w, screen.h)) / scaleOf(device.platform, screen.w, screen.h) : undefined;
   const zoomTo = (to: Zoom | "in" | "out") => {
     if (to !== "in" && to !== "out") return setZoom(to);
     // From fit, the steps start at the size the frame shows now.

@@ -1,5 +1,5 @@
 /** A device view's picture: how it's drawn, and the last one handed between its views in a window. */
-import { useCallback, useRef, type RefObject } from "react";
+import { useCallback, useRef, useState, type RefObject } from "react";
 
 export type Picture = VideoFrame | ImageBitmap;
 
@@ -43,17 +43,28 @@ export function usePainter(shown: RefObject<{ picture?: Picture; rot: number; tu
   const draw = useCallback(() => {
     drawing.current ||= requestAnimationFrame(() => ((drawing.current = 0), paint()));
   }, [paint]);
+  // The longest side it shows, in device pixels, which the stream is sent at (D127): rounded up and settled, so a
+  // drag doesn't resize the stream at every step. The first is at once, so a view starting asks its size.
+  const [side, setSide] = useState<number>();
+  const settle = useRef(0);
+  const measure = useCallback((view: HTMLCanvasElement) => {
+    const next = Math.ceil((Math.max(view.clientWidth, view.clientHeight) * devicePixelRatio) / 160) * 160;
+    if (!next) return;
+    setSide((was) => was ?? next);
+    clearTimeout(settle.current);
+    settle.current = window.setTimeout(() => setSide(next), 300);
+  }, []);
   // A resize draws the last frame again at the new size, as a still screen sends none.
   const canvasRef = useCallback(
     (view: HTMLCanvasElement | null) => {
       canvas.current = view;
       if (!view) return;
       paint();
-      const heard = new ResizeObserver(paint);
+      const heard = new ResizeObserver(() => (paint(), measure(view)));
       heard.observe(view);
-      return () => ((canvas.current = null), heard.disconnect());
+      return () => ((canvas.current = null), heard.disconnect(), clearTimeout(settle.current));
     },
-    [paint],
+    [paint, measure],
   );
-  return { canvas, paint, draw, canvasRef };
+  return { canvas, paint, draw, canvasRef, side };
 }

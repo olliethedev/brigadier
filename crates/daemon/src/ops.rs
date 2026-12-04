@@ -258,9 +258,10 @@ pub(super) fn serve(
                 }
                 false => {
                     let device = req["device"].as_str().unwrap_or("").to_string();
+                    let side = req["side"].as_u64().map(|n| n as u32);
                     let (out, data) = (out.clone(), PathBuf::from(data));
                     thread::spawn(move || {
-                        brigadier::sim::live::watch(&data, conn, &device, re, out)
+                        brigadier::sim::live::watch(&data, conn, &device, side, re, out)
                     });
                 }
             },
@@ -269,9 +270,10 @@ pub(super) fn serve(
                 let (out, data) = (out.clone(), PathBuf::from(data));
                 thread::spawn(move || {
                     let mut reply = match req["op"].as_str() {
-                        Some("sim_boot") => {
-                            brigadier::sim::live::boot(&data, req["device"].as_str().unwrap_or(""))
-                        }
+                        Some("sim_boot") => brigadier::sim::control::boot(
+                            &data,
+                            req["device"].as_str().unwrap_or(""),
+                        ),
                         Some("sim_launch") => brigadier::sim::live::launch(&data, conn, &req),
                         Some("sim_control") => brigadier::sim::control::control(&data, &req),
                         Some("sim_create") => brigadier::sim::control::create(&data, &req),

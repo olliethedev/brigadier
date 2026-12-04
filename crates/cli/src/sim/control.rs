@@ -3,7 +3,7 @@
 //! emulator's gRPC. A control a platform hasn't answers so (D53). Screenshots and recordings go to
 //! the Desktop, as Claude Code's do.
 
-use super::{android, emulator, helper, live, lock, records, simctl, verbs};
+use super::{android, droid, emulator, helper, lock, records, simctl, verbs};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs;
@@ -216,7 +216,7 @@ fn droid(
         android::shell(serial, &all, 30).map(drop)
     };
     let grpc = |op: &str| {
-        let mut call = live::target(d)?;
+        let mut call = droid::target(d)?;
         call["op"] = op.into();
         call["text"] = req["text"].clone();
         helper::call(data, &|| true, call, Duration::from_secs(10))
@@ -450,4 +450,26 @@ pub(super) fn remove_added(data: &Path) -> Result<(), String> {
         records::avd_removed(data, &name);
     }
     Ok(())
+}
+
+/// `{"op": "sim_boot", "device"}`: the owner's Boot, answered once it's up. Recorded, so Remove stops it.
+pub fn boot(data: &Path, device: &str) -> Value {
+    let found = verbs::devices().map(|all| all.into_iter().find(|d| d.udid == device));
+    let d = match found {
+        Ok(Some(d)) => d,
+        Ok(None) => return json!({"ok": false, "error": format!("No device {device}.")}),
+        Err(e) => return json!({"ok": false, "error": e}),
+    };
+    if !d.booted {
+        super::records::booted(data, &d.udid);
+    }
+    let done = match d.android() {
+        true if !d.booted => emulator::boot(data, &d.udid).map(drop),
+        true => Ok(()),
+        false => super::simctl::boot(&d.udid),
+    };
+    match done {
+        Ok(()) => json!({"ok": true}),
+        Err(e) => json!({"ok": false, "error": e}),
+    }
 }

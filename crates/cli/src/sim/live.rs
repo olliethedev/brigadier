@@ -4,11 +4,10 @@
 //! buttons, in order. The owner's first touch while an agent holds the device pauses that agent
 //! until Continue, as the browser's takeover does.
 
-use super::{android, emulator, helper, holder, lock, verbs};
+use super::{android, helper, holder, lock, verbs};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Condvar, Mutex};
@@ -22,6 +21,10 @@ struct Watch {
     out: Sender<String>,
     /// The helper's stream for the device, shared by all its views (simulator.md "Load").
     stream: String,
+    /// The longest side this view shows, in pixels; None shows the stream whole (D127).
+    side: Option<u32>,
+    /// The screen's own size, as the helper said: frames sized to the views are smaller.
+    full: Value,
 }
 
 static WATCHES: Mutex<Option<HashMap<String, Watch>>> = Mutex::new(None);
@@ -33,6 +36,25 @@ static PAUSED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 static RESUMED: Condvar = Condvar::new();
 /// How long an agent's action waits for Continue before it answers that the owner has the device.
 const PAUSE_WAIT: Duration = Duration::from_secs(50);
+
+/// The longest side any view of `stream` shows; 0, the stream's own size, if one shows it whole.
+fn side(map: &HashMap<String, Watch>, stream: &str) -> u32 {
+    (map.values().filter(|w| w.stream == stream))
+        .try_fold(0, |most, w| w.side.map(|s| most.max(s)))
+        .unwrap_or(0)
+}
+
+/// The helper's ask for `stream`'s new size, if its views changed it from `was`; posted once the
+/// views' lock is let go.
+fn resized(map: &HashMap<String, Watch>, stream: &str, was: u32) -> Option<Value> {
+    let now = side(map, stream);
+    let w = map.values().find(|w| w.stream == stream)?;
+    let mut req = w.target.clone();
+    req["op"] = "size".into();
+    req["watch"] = stream.into();
+    req["side"] = now.into();
+    (now != was).then_some(req)
+}
 
 fn push(w: &Watch, id: &str, mut frame: Value) -> bool {
     frame["sim"] = id.into();
@@ -51,37 +73,6 @@ pub(super) fn tell(udid: &str, frame: Value) {
     let mut all = lock(&WATCHES);
     let Some(map) = all.as_mut() else { return };
     map.retain(|id, w| w.udid != udid || push(w, id, frame.clone()));
-}
-
-pub(super) fn target(d: &super::simctl::Device) -> Result<Value, String> {
-    if !d.android() {
-        return Ok(json!({"udid": d.udid}));
-    }
-    let serial = d.serial.as_deref().ok_or("The emulator isn't running.")?;
-    let (port, token) = grpc(serial).ok_or("The emulator's gRPC port isn't open yet.")?;
-    Ok(json!({"grpc": format!("127.0.0.1:{port}"), "token": token}))
-}
-
-/// A running emulator's gRPC port and token, from its discovery ini (`-grpc-use-token`).
-fn grpc(serial: &str) -> Option<(u16, String)> {
-    let console = serial.strip_prefix("emulator-")?;
-    let dir = match std::env::consts::OS {
-        "macos" => PathBuf::from(std::env::var_os("HOME")?).join("Library/Caches/TemporaryItems"),
-        "linux" => std::env::var_os("XDG_RUNTIME_DIR").map_or(std::env::temp_dir(), PathBuf::from),
-        _ => std::env::temp_dir(),
-    };
-    let ini = android::ini;
-    fs::read_dir(dir.join("avd/running"))
-        .ok()?
-        .filter_map(Result::ok)
-        .find_map(|e| {
-            let text = fs::read_to_string(e.path()).ok()?;
-            (ini(&text, "port.serial")? == console).then_some(())?;
-            Some((
-                ini(&text, "grpc.port")?.parse().ok()?,
-                ini(&text, "grpc.token")?,
-            ))
-        })
 }
 
 fn state(udid: &str) -> Value {
@@ -116,31 +107,16 @@ pub fn devices() -> Value {
     }
 }
 
-/// `{"op": "sim_boot", "device"}`: the owner's Boot, answered once it's up. Recorded, so Remove stops it.
-pub fn boot(data: &Path, device: &str) -> Value {
-    let found = verbs::devices().map(|all| all.into_iter().find(|d| d.udid == device));
-    let d = match found {
-        Ok(Some(d)) => d,
-        Ok(None) => return json!({"ok": false, "error": format!("No device {device}.")}),
-        Err(e) => return json!({"ok": false, "error": e}),
-    };
-    if !d.booted {
-        super::records::booted(data, &d.udid);
-    }
-    let done = match d.android() {
-        true if !d.booted => emulator::boot(data, &d.udid).map(drop),
-        true => Ok(()),
-        false => super::simctl::boot(&d.udid),
-    };
-    match done {
-        Ok(()) => json!({"ok": true}),
-        Err(e) => json!({"ok": false, "error": e}),
-    }
-}
-
-/// `{"op": "sim_watch", "device"}`: answers `{"re", "ok", "watch", "platform"}`, then
-/// pushes until `unwatch` or the connection goes.
-pub fn watch(data: &Path, conn: u64, device: &str, re: Value, out: Sender<String>) {
+/// `{"op": "sim_watch", "device", "side"?}`: answers `{"re", "ok", "watch", "platform", "full"}`,
+/// then pushes until `unwatch` or the connection goes.
+pub fn watch(
+    data: &Path,
+    conn: u64,
+    device: &str,
+    shown: Option<u32>,
+    re: Value,
+    out: Sender<String>,
+) {
     let answer = |v: Value| {
         let mut v = v;
         v["re"] = re.clone();
@@ -170,34 +146,59 @@ pub fn watch(data: &Path, conn: u64, device: &str, re: Value, out: Sender<String
     if !d.booted {
         return answer(json!({"ok": false, "error": "The device isn't booted."}));
     }
-    let target = match target(&d) {
+    let target = match super::droid::target(&d) {
         Ok(t) => t,
         Err(e) => return answer(json!({"ok": false, "error": e})),
     };
     let id = format!("{conn}.{}", NEXT.fetch_add(1, Ordering::SeqCst));
     // One helper stream per device: another view of it joins, and its key frame ask paints it.
-    let joined = {
+    let (joined, post) = {
         let mut all = lock(&WATCHES);
         let map = all.get_or_insert_default();
         let joined = map
             .values()
             .find(|w| w.udid == d.udid)
-            .map(|w| w.stream.clone());
+            .map(|w| (w.stream.clone(), w.full.clone()));
+        let stream = joined.as_ref().map_or(id.clone(), |j| j.0.clone());
+        let was = side(map, &stream);
         let w = Watch {
             conn,
             udid: d.udid.clone(),
             target: target.clone(),
             out: out.clone(),
-            stream: joined.clone().unwrap_or_else(|| id.clone()),
+            stream: stream.clone(),
+            side: shown,
+            full: joined.as_ref().map_or(Value::Null, |j| j.1.clone()),
         };
         map.insert(id.clone(), w);
-        joined.is_some()
+        (
+            joined.is_some(),
+            resized(map, &stream, was).filter(|_| joined.is_some()),
+        )
     };
+    if let Some(req) = post {
+        let _ = helper::post(req);
+    }
     if !joined {
         let mut req = target.clone();
         req["op"] = "watch".into();
         req["watch"] = id.as_str().into();
-        if let Err(e) = helper::call(data, &|| true, req, Duration::from_secs(20)) {
+        req["side"] = shown.unwrap_or(0).into();
+        let started = helper::call(data, &|| true, req, Duration::from_secs(20));
+        if let Ok(reply) = &started {
+            let full = json!({"w": reply["w"], "h": reply["h"]});
+            let post = {
+                let mut all = lock(&WATCHES);
+                let map = all.get_or_insert_default();
+                (map.values_mut().filter(|w| w.stream == id)).for_each(|w| w.full = full.clone());
+                // Views that joined while it started may show it larger.
+                resized(map, &id, shown.unwrap_or(0))
+            };
+            if let Some(req) = post {
+                let _ = helper::post(req);
+            }
+        }
+        if let Err(e) = started {
             // Views that joined meanwhile end with it.
             let ended = json!({"ev": "ended", "error": e});
             lock(&WATCHES).get_or_insert_default().retain(|o, w| {
@@ -219,7 +220,8 @@ pub fn watch(data: &Path, conn: u64, device: &str, re: Value, out: Sender<String
         }
     }
     let platform = if d.android() { "android" } else { "ios" };
-    answer(json!({"ok": true, "watch": id, "platform": platform}));
+    let full = (lock(&WATCHES).get_or_insert_default().get(&id)).map(|w| w.full.clone());
+    answer(json!({"ok": true, "watch": id, "platform": platform, "full": full}));
     if let Some(w) = lock(&WATCHES).get_or_insert_default().get(&id) {
         push(w, &id, json!({"ev": "state", "state": state(&d.udid)}));
     }
@@ -230,11 +232,17 @@ pub fn watch(data: &Path, conn: u64, device: &str, re: Value, out: Sender<String
 pub fn unwatch(id: &str) {
     let mut all = lock(&WATCHES);
     let map = all.get_or_insert_default();
+    let Some(was) = map.get(id).map(|w| side(map, &w.stream)) else {
+        return;
+    };
     let Some(w) = map.remove(id) else { return };
     let last = !map.values().any(|o| o.stream == w.stream);
+    let post = resized(map, &w.stream, was);
     drop(all);
     if last {
         stop(&w.stream, w.target);
+    } else if let Some(req) = post {
+        let _ = helper::post(req);
     }
 }
 
@@ -266,6 +274,22 @@ pub fn input(conn: u64, req: &Value) -> Value {
     if req["paused"] == false {
         resume(&udid);
         return json!({"ok": true});
+    }
+    // The view shows another size: its stream's is the largest any of its views shows.
+    if let Some(s) = req.get("side") {
+        let post = {
+            let mut all = lock(&WATCHES);
+            let map = all.get_or_insert_default();
+            let was = side(map, &stream);
+            if let Some(w) = map.get_mut(id) {
+                w.side = s.as_u64().map(|n| n as u32);
+            }
+            resized(map, &stream, was)
+        };
+        return match post.map(helper::post) {
+            Some(Err(e)) => json!({"ok": false, "error": e}),
+            _ => json!({"ok": true}),
+        };
     }
     // The owner's first touch, key or button while an agent holds the device is the take-over.
     let owners =
@@ -412,12 +436,18 @@ pub(super) fn event(mut v: Value) {
 pub(super) fn codec_changed(data: &Path) {
     static CHANGING: Mutex<()> = Mutex::new(());
     let _one = lock(&CHANGING);
-    let streams: HashMap<String, Value> = lock(&WATCHES)
-        .get_or_insert_default()
-        .values()
-        .filter(|w| w.target.get("grpc").is_some())
-        .map(|w| (w.stream.clone(), w.target.clone()))
-        .collect();
+    let streams: HashMap<String, Value> = {
+        let mut all = lock(&WATCHES);
+        let map = all.get_or_insert_default();
+        (map.values())
+            .filter(|w| w.target.get("grpc").is_some())
+            .map(|w| {
+                let mut target = w.target.clone();
+                target["side"] = side(map, &w.stream).into();
+                (w.stream.clone(), target)
+            })
+            .collect()
+    };
     for (stream, mut req) in streams {
         let target = req.clone();
         lock(&LAST).get_or_insert_default().remove(&stream);
