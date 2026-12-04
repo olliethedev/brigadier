@@ -4,11 +4,12 @@
 use super::{Server, Shared, State, command};
 use serde_json::{Value, json};
 
-/// Before a line: a message after a summary turn puts the level's rules back first; a level
-/// picked while one runs is kept for then, the veto staying on top of it. Whether that took
-/// the line.
+/// Before a line: the next turn's message after a summary turn puts the level's rules back
+/// first, never a steer into a running one (a job's stop notice); a level picked while one runs
+/// is kept for then, the veto staying on top of it, and answered. Whether that took the line.
 pub(super) fn before(server: &Server, state: &Shared, c: &Value) -> Result<bool, String> {
     let message = (c["prompt"].is_object() || c["command"].is_object()) && c["summary"].is_null();
+    let message = message && c["prompt"]["delivery"].is_null();
     let back = message
         .then(|| state.lock().unwrap().vetoed.take())
         .flatten();
@@ -21,11 +22,8 @@ pub(super) fn before(server: &Server, state: &Shared, c: &Value) -> Result<bool,
     }
     state.lock().unwrap().vetoed = Some(c["permissions"].clone());
     let rules = super::super::control::denied(&c["permissions"]);
-    command(
-        server,
-        state,
-        &json!({"permissions": rules, "veto": true, "must": c["must"]}),
-    )?;
+    let line = json!({"permissions": rules, "veto": true, "must": c["must"], "id": c["id"]});
+    command(server, state, &line)?;
     Ok(true)
 }
 
