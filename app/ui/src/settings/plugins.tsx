@@ -170,7 +170,9 @@ function PluginsPage({
     void change(shown, async () => {
       const back = await actions.refresh();
       const found = back.items.filter((item) => !before.has(item.key));
-      setSaid(found.length ? `Found on this machine and installed: ${found.map((item) => item.name).join(", ")}.` : "Nothing changed. There are no new skills or MCP servers on this machine.");
+      const connections = (page: Plugins) => page.items.map((item) => item.connections);
+      const changed = JSON.stringify(connections(shown)) !== JSON.stringify(connections(back));
+      setSaid(found.length ? `Found on this machine and installed: ${found.map((item) => item.name).join(", ")}.` : changed ? "Updated plugin connections." : "Nothing changed. There are no new skills or MCP servers on this machine.");
       return back;
     }).finally(() => setChecking(false));
   };

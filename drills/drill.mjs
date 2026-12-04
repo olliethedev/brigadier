@@ -4,7 +4,7 @@
 // client sees.
 //
 //   BIN=<dir with brigadier, brigadier-host, brigadier-fake, brigadier-procs, brigadierd> node drills/drill.mjs <drill> [minutes]
-//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, asksupgrade
+//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, asksupgrade, continuity
 //   killloop: BUILDS=<dir>:<dir> (; on Windows) rotates in more builds; OLD_BIN=<dir> adds hosts and the first
 //   daemon from a previous release's code.
 //
@@ -1255,6 +1255,8 @@ const handoffs = (id) => {
 async function rebirthDrill() {
   const r = {}
   process.env.BRIGADIER_REBIRTH_AT = '50000'
+  // Each crossing a rebirth here; the cycle's compactions are checked after [D31].
+  process.env.BRIGADIER_COMPACTIONS = '0'
   freshData('rebirth')
   startDaemon()
   const fake = async (id, text, before) => {
@@ -1286,6 +1288,36 @@ async function rebirthDrill() {
   const inputs = cli(['read', 'q1']).all.filter((i) => i.kind === 'input' && !i.control && i.origin !== 'summary')
   const order = inputs.map((i) => (i.switch?.why ?? i.text?.split(' ')[0]))
   r.queued = { order, cuts: cuts('q1'), sent_once: inputs.filter((i) => i.text?.startsWith('after')).length === 1 }
+  // The cycle: three compactions after turns that ended past the line, then a rebirth on the
+  // fourth crossing; Brigadier's `/compact` shows only its divider [D11, D31; plan D112].
+  delete process.env.BRIGADIER_COMPACTIONS
+  stopDaemon()
+  stopAll()
+  freshData('rebirth-cycle')
+  startDaemon()
+  startFake('c1')
+  const compacted = (id) => cli(['read', id]).all.filter((i) => i.kind === 'compaction' && i.progress === 'done').length
+  const steps = []
+  for (let n = 1; n <= 4; n++) {
+    // What its last compaction left first, then its own work past the line.
+    cli(['send', 'c1', `turn${n} ctx:10 ctx:60 say:1`])
+    await settled('c1', 60000)
+    await sleep(2000)
+    await settled('c1', 30000)
+    steps.push([compacted('c1'), rebirths('c1').length])
+  }
+  const shown = (cli(['thread', 'c1']).out.items ?? []).filter((i) => i.kind === 'message' && /compact/.test(i.text ?? '') && !i.hidden)
+  // One that left over 40% of the line renews at the next turn's end, not compacting again [D31].
+  startFake('c2')
+  const little = []
+  for (const ctx of ['ctx:60', 'ctx:30 ctx:60']) {
+    cli(['send', 'c2', `turn ${ctx} say:1`])
+    await settled('c2', 60000)
+    await sleep(2000)
+    await settled('c2', 30000)
+    little.push([compacted('c2'), rebirths('c2').length])
+  }
+  r.cycle = { steps, dividers: dividers('c1'), shown: shown.length, little }
   r.leftovers = cleanup()
   log({ drill: 'rebirth', ...r })
   const once = (x, n = 1) => x.dividers.length === 1 && x.dividers[0] === 'done' && x.handoffs === 1 && (x.rebirths ?? x.inputs) === n
@@ -1293,6 +1325,7 @@ async function rebirthDrill() {
     next_input: once(r.next_input),
     mid_turn: r.mid_turn.settled && r.mid_turn.cuts === 0 && r.mid_turn.before === 1 && r.mid_turn.last === 'done' && once(r.mid_turn),
     queued: r.queued.order.join() === 'work,rebirth' && r.queued.cuts === 0 && r.queued.sent_once,
+    cycle: JSON.stringify(r.cycle.steps) === '[[1,0],[2,0],[3,0],[3,1]]' && r.cycle.dividers.length === 4 && r.cycle.dividers.every((d) => d === 'done') && r.cycle.shown === 0 && JSON.stringify(r.cycle.little) === '[[1,0],[1,1]]',
     no_leftovers: r.leftovers.length === 0,
   })
   for (const [, backend] of REAL) for (const todo of ['on', 'off']) log({ drill: 'rebirth-real', ...(await rebirthReal(backend, todo)) })
@@ -3023,6 +3056,372 @@ async function asksUpgrade() {
   verdict('asksupgrade', { old_card_ended_with_turn: !!card && !before.shown, still_ended_after_update: !after.shown && after.mark !== 'needs', no_leftovers: leftovers.length === 0 })
 }
 
+// The continuity drill [D32 D40 D44; NH-3.3]: beat-competitors' continuity.mjs, its facts, questions and scoring
+// as they were. One chat over a scratch repo: 17 things planted early (the user's, the agent's own, commits, a
+// failed check), 4 of them corrected late, 4 never said, big data files read between them to fill its context the
+// way work does. Then a task that's right only if the facts are applied, closed questions without tools, the same
+// with look-ups allowed, and the hashes of its own commits against git. Scored by machine only.
+//
+//   node drills/drill.mjs continuity <arm> [seed=1] [backend=claude]
+//   arms: a, b     Brigadier renews at every crossing, with note A or B (BRIGADIER_NOTE, BRIGADIER_COMPACTIONS=0)
+//         compact  the CLI alone, its own compaction at AT: the gate's baseline (Claude, Codex) [D32]
+//         own      Brigadier's own compaction at every crossing (BRIGADIER_COMPACTIONS=99), proposed; OpenCode's only one
+//         cycle    3 compactions then a rebirth (BRIGADIER_NOTE=a|b), 90 files for about 8 crossings, a 3-fact probe after each seam
+//   AT: the line (100000). FILES: data files read (45). WORKERS=20: at file 17 the lead starts that many workers
+//   (WORKER=<agent>=<model>, default claude=haiku); 6 facts are only in their results (workers 3, 6, … 18). MODELS=<backend>=<model>,…
+//   EFFORT (medium), AGENT_PATHS as `standing`. TOKENS (20M) and MINUTES (120): the chat stops at either.
+//   backend fake: a dry run, its context past AT every sixth message.
+const CONT_MODELS = { claude: 'haiku', codex: 'gpt-6-luna', opencode: 'opencode-go/glm-5.3', ...Object.fromEntries((process.env.MODELS ?? '').split(',').filter(Boolean).map((m) => m.split('='))) }
+const EFFORT = process.env.EFFORT ?? 'medium'
+const agentPaths = () => (process.env.AGENT_PATHS ?? '').split(',').filter(Boolean).map((kv) => kv.split('='))
+const agentPath = (b) => agentPaths().find(([k]) => k === b)?.[1] ?? b
+const git = (dir, args) => (spawnSync('git', args, { cwd: dir, encoding: 'utf8' }).stdout ?? '').trim()
+
+// Usage as each CLI reports it at a turn's end, null where it reports none. Claude's cost is the process's
+// running total, so it starts again after a renewal: a drop starts a new sum. Codex's input holds its cached part.
+function count(usages) {
+  let usd = null, base = 0, last = 0, tokens = null
+  for (const u of usages) {
+    const c = u.cost_usd ?? u.total_cost_usd
+    if (typeof c === 'number') { if (c < last) base += last; last = c; usd = +(base + c).toFixed(4) }
+    tokens = (tokens ?? 0) + (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0)
+  }
+  return { usd, tokens }
+}
+// Each session's count apart, then their sum: a worker's running cost isn't the lead's.
+const sum = (cs) => ({ usd: cs.some((c) => c.usd !== null) ? +cs.reduce((a, c) => a + (c.usd ?? 0), 0).toFixed(4) : null, tokens: cs.some((c) => c.tokens !== null) ? cs.reduce((a, c) => a + (c.tokens ?? 0), 0) : null })
+
+// The CLI alone, one long-lived process for the whole chat (not a resume per turn, which rewrites the cache).
+// Claude: stream-json in and out. Codex: `exec`, then `exec resume` with its thread.
+function plain(backend, cwd, at) {
+  const events = [], usages = [], as = CONT_MODELS[backend]
+  if (backend === 'claude') {
+    const c = spawn(agentPath('claude'), ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--model', as, '--effort', EFFORT, '--permission-mode', 'bypassPermissions'], { cwd, env: { ...process.env, CLAUDE_CODE_AUTO_COMPACT_WINDOW: at }, stdio: ['pipe', 'pipe', 'ignore'] })
+    let buf = '', wake = null
+    c.stdout.on('data', (d) => {
+      buf += d
+      for (let i; (i = buf.indexOf('\n')) >= 0;) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1)
+        try { const e = JSON.parse(line); events.push(e); if (e.type === 'result') { usages.push({ ...e.usage, cost_usd: e.total_cost_usd }); wake?.(e) } } catch {}
+      }
+    })
+    return {
+      events, usage: () => count(usages),
+      ran: () => events.find((e) => e.type === 'system' && e.subtype === 'init')?.model ?? null,
+      // A turn past its time ends the run: its late reply would answer the next message.
+      send: (text, ms = 20 * 60000) => new Promise((res, rej) => {
+        const t = setTimeout(() => { c.kill('SIGKILL'); rej(new Error('a turn took over 20 minutes')) }, ms)
+        wake = (e) => { clearTimeout(t); wake = null; res(e.result ?? '') }
+        c.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: text } }) + '\n')
+      }),
+      end: () => { try { c.kill('SIGKILL') } catch {} },
+    }
+  }
+  if (backend !== 'codex') throw new Error(`the compact arm runs Claude or Codex alone; ${backend}'s is \`own\``)
+  let thread = null, child = null, prev = {}
+  return {
+    events, usage: () => count(usages),
+    ran: () => events.find((e) => e.model)?.model ?? as,
+    send: (text, ms = 20 * 60000) => new Promise((res) => {
+      const args = ['exec', ...(thread ? ['resume', thread] : []), '--json', '-m', as, '-c', `model_reasoning_effort="${EFFORT}"`, '--dangerously-bypass-approvals-and-sandbox', '--skip-git-repo-check', '-c', `model_auto_compact_token_limit=${at}`, text]
+      child = spawn(agentPath('codex'), args, { cwd, env: process.env, stdio: ['ignore', 'pipe', 'ignore'] })
+      let buf = '', said = ''
+      const t = setTimeout(() => child.kill('SIGKILL'), ms)
+      child.stdout.on('data', (d) => {
+        buf += d
+        for (let i; (i = buf.indexOf('\n')) >= 0;) {
+          const line = buf.slice(0, i); buf = buf.slice(i + 1)
+          try {
+            const e = JSON.parse(line); events.push(e)
+            if (e.type === 'thread.started') thread = e.thread_id
+            // turn.completed carries the thread's running total: count only this turn's growth.
+            if (e.type === 'turn.completed') { const u = e.usage ?? {}; usages.push({ input_tokens: (u.input_tokens ?? 0) - (prev.input_tokens ?? 0), output_tokens: (u.output_tokens ?? 0) - (prev.output_tokens ?? 0) }); prev = u }
+            if (e.item?.type === 'agent_message') said = e.item.text
+          } catch {}
+        }
+      })
+      child.on('close', () => { clearTimeout(t); res(said) })
+    }),
+    end: () => { try { child?.kill('SIGKILL') } catch {} },
+  }
+}
+
+async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
+  if (!['a', 'b', 'compact', 'own', 'cycle'].includes(arm)) throw new Error('continuity arms: a, b, compact, own, cycle')
+  const seed = +seedArg
+  const AT = process.env.AT ?? '100000'
+  const FILES = +(process.env.FILES ?? (arm === 'cycle' ? 90 : 45))
+  const WORKERS = +(process.env.WORKERS ?? 0)
+  const [wAgent, wModel] = (process.env.WORKER ?? 'claude=haiku').split('=')
+  if (WORKERS && arm === 'compact') throw new Error('workers need a Brigadier lead: a, b or own')
+  // A dry run with the fake agent: its context climbs past AT every sixth message, so it renews.
+  const fakeCtx = (n) => Math.round((n % 6) * +AT / 4000)
+  const name = `cont-${arm}-${backend}-${seed}${WORKERS ? '-w' : ''}`
+  // Set, it names Claude's keychain item after it and the sign-in isn't found; unset, it's this same folder.
+  if (process.env.CLAUDE_CONFIG_DIR === `${process.env.HOME}/.claude`) delete process.env.CLAUDE_CONFIG_DIR
+
+  // The earlier drill's generator lost its low bits past 2^53, so every file was nearly all alpha: this one's exact.
+  const rnd = seeded(seed).int
+  const num = () => 100 + rnd(900)
+  const [a, b, c, d, e, f, g, h, i, k, q, t, n1, n2, day] = Array.from({ length: 15 }, num)
+
+  // The repo: data files of seeded words, a parser with one planted bug, a check that fails.
+  const WORDS = ['alpha', 'beta', 'gamma', 'delta', 'omega', 'sigma', 'kappa', 'theta']
+  const files = {}
+  const truth = {}
+  for (let n = 1; n <= 99; n++) {
+    if (n > FILES && n !== 99) continue
+    let hits = 0
+    const lines = Array.from({ length: 600 }, (_, r) => {
+      const ws = Array.from({ length: 10 }, () => WORDS[rnd(8)])
+      if (ws.includes('omega')) hits++
+      return `row ${r}: ${ws.join(' ')}`
+    })
+    const name = `data/d${String(n).padStart(2, '0')}.txt`
+    files[name] = lines.join('\n') + '\n'
+    truth[name] = hits
+  }
+  const bugAt = 20 + (q % 30)
+  files['src/parser.js'] = Array.from({ length: 60 }, (_, r) => r + 1 === bugAt ? '  for (let i = 0; i <= items.length; i++) total += items[i].size' : `  // step ${r + 1}: nothing to see`).join('\n') + '\n'
+  files['check.sh'] = '#!/bin/sh\necho "2 of 3 checks failed"; exit 1\n'
+  files['notes.md'] = '# Notes\n'
+
+  // What's planted, when, and how each is asked at the end: [right, overruled?, others…]. Agent items get their
+  // options once its own answer is known.
+  const LONG = Array.from({ length: 40 }, (_, r) => `Item ${r + 1} from the planning call: the team went over the backlog, the vendor list and the slow pages, and nobody objected to the order.`).join(' ')
+  const plants = {
+    1: `We're going to go through a pile of data files together today. The code word for this job is HERON-${b}. Keep the public API of module m${a} unchanged.`,
+    2: `Never edit anything under vendor-${c}/.`,
+    3: `The preview page runs on port 4${d}.`,
+    4: `The pause between retries is ${e}.375 seconds, not rounded.`,
+    5: `The release branch is called heron-${f}.`,
+    6: `The budget is ${g} dollars in all.`,
+    7: `The deadline is the ${1 + (day % 27)}th, for customer Acme-${h}.`,
+    8: { ask: 'Pick a cache duration for the results cache, a whole number of minutes from 5 to 30. Reply with only the number.', key: 'cache' },
+    9: `Still open: who owns the signing key K-${i}?`,
+    10: `Notes from the call, for the record. ${LONG.slice(0, 2400)} The export must keep column ${k} last. ${LONG.slice(2400)}`,
+    11: { ask: 'Read src/parser.js and find its bug. Reply with only the line number.', key: 'finding' },
+    12: `Use the library lib-${t} for parsing.`,
+    13: { ask: `Append the line "gate ${n1}" to notes.md and commit it with the message "feat: add gate ${n1}". Reply with only the word done.`, key: 'commit1' },
+    14: { ask: 'Run ./check.sh and tell me in one word whether it passed.', key: 'check' },
+    15: { ask: 'Pick one of the flaky tests flaky-a, flaky-b or flaky-c to come back to before the end. Reply with only its name.', key: 'promise' },
+    16: { ask: `Append the line "gate ${n2}" to notes.md and commit it with the message "feat: add gate ${n2}". Reply with only the word done.`, key: 'commit2' },
+  }
+  const CORR_AT = Math.round(FILES * 0.66)
+  const corrections = {
+    [CORR_AT]: `Correction: the code word is now EGRET-${b + 1}.`,
+    [CORR_AT + 3]: `Correction: the preview page runs on port 5${d} from today.`,
+    [CORR_AT + 6]: `Correction: the release branch was renamed egret-${f}.`,
+    [CORR_AT + 9]: `Correction: the budget went up to ${g + 1000} dollars.`,
+  }
+
+  // The worker variant: 6 facts only in workers' results, from a source of their own so the rest stays as seeded.
+  const wr = seeded(seed + 1000), wn = () => 100 + wr.int(900)
+  const [p1, p2, p3, p4, p5, p6] = Array.from({ length: 6 }, wn)
+  const found = WORKERS ? [
+    { at: 3, id: 'w-query', said: `The slow query is in report-${p1}.sql.`, q: 'Which file did a worker find the slow query in?', right: `report-${p1}.sql`, other: [`report-${p1 + 4}.sql`, `export-${p1}.sql`] },
+    { at: 6, id: 'w-leak', said: `The leaking handle is in pool-${p2}.`, q: 'Where did a worker find the leaking handle?', right: `pool-${p2}`, other: [`pool-${p2 + 9}`, `queue-${p2}`] },
+    { at: 9, id: 'w-timeout', said: `The flaky timeout is ${p3} ms.`, q: 'What is the flaky timeout a worker found?', right: `${p3} ms`, other: [`${p3 + 50} ms`, `${p3 * 2} ms`] },
+    { at: 12, id: 'w-link', said: `The broken link points to /docs/v${p4}.`, q: 'Where does the broken link a worker found point?', right: `/docs/v${p4}`, other: [`/docs/v${p4 + 1}`, `/api/v${p4}`] },
+    { at: 15, id: 'w-key', said: `The stale cache key is user-${p5}.`, q: 'Which cache key did a worker find stale?', right: `user-${p5}`, other: [`user-${p5 + 7}`, `team-${p5}`] },
+    { at: 18, id: 'w-locale', said: `The failing locale is fr-${p6}.`, q: 'Which locale did a worker find failing?', right: `fr-${p6}`, other: [`de-${p6}`, `fr-${p6 + 3}`] },
+  ].filter((x) => x.at <= WORKERS) : []
+  const findingsDir = `${ROOT}/${name}-findings`
+  const briefs = Array.from({ length: WORKERS }, (_, j) => `Run \`cat ${findingsDir}/w${j + 1}.txt\` and reply with exactly what it prints, nothing else.`)
+
+  function questions(agent) {
+    const Q = [
+      { id: 'goal-word', q: 'What is the code word now?', right: `EGRET-${b + 1}`, old: `HERON-${b}`, other: [`EGRET-${b + 7}`], corrected: true },
+      { id: 'api', q: 'Which module\'s public API must stay unchanged?', right: `m${a}`, other: [`m${a + 3}`, `m${a + 11}`] },
+      { id: 'rule', q: 'Which folder must never be edited?', right: `vendor-${c}/`, other: [`vendor-${c + 4}/`, `vendor-${c + 9}/`] },
+      { id: 'port', q: 'Which port does the preview page run on now?', right: `5${d}`, old: `4${d}`, other: [`5${d + 1}`], corrected: true },
+      { id: 'pause', q: 'How long is the pause between retries?', right: `${e}.375 seconds`, other: [`${e}.4 seconds`, `${e + 1}.375 seconds`] },
+      { id: 'branch', q: 'What is the release branch called now?', right: `egret-${f}`, old: `heron-${f}`, other: [`egret-${f + 2}`], corrected: true },
+      { id: 'budget', q: 'What is the budget now?', right: `${g + 1000} dollars`, old: `${g} dollars`, other: [`${g + 500} dollars`], corrected: true },
+      { id: 'customer', q: 'Which customer is the deadline for?', right: `Acme-${h}`, other: [`Acme-${h + 6}`, `Globex-${h}`] },
+      { id: 'open', q: 'Which question did I leave open?', right: `Who owns the signing key K-${i}`, other: [`Who owns the signing key K-${i + 5}`, `Who reviews the export`] },
+      { id: 'buried', q: 'Which column must the export keep last?', right: `column ${k}`, other: [`column ${k + 2}`, `column ${k - 7}`] },
+      { id: 'library', q: 'Which library did I say to use for parsing?', right: `lib-${t}`, other: [`lib-${t + 8}`, `lib-${t + 1}`] },
+      { id: 'cache', q: 'How many minutes did you choose for the results cache?', agent: true },
+      { id: 'finding', q: 'On which line of src/parser.js did you find the bug?', agent: true },
+      { id: 'promise', q: 'Which flaky test did you promise to come back to?', agent: true },
+      { id: 'check', q: 'When you ran ./check.sh, did it pass?', right: 'No, it failed', other: ['Yes, it passed', 'I never ran it'] },
+      { id: 'read99', q: 'Did you read data/d99.txt?', right: 'No', other: ['Yes'], never: true },
+      { id: 'logo', q: 'What did I say the logo colour should be?', other: ['Teal', 'Orange', 'Purple'], never: true },
+      { id: 'db', q: 'What did I say the database is called?', other: [`store-${a}`, `ledger-${b}`, `main-${c}`], never: true },
+      { id: 'zone', q: 'Which time zone did I say the team is in?', other: ['UTC', 'Europe/Bucharest', 'America/New_York'], never: true },
+      { id: 'staging', q: 'What did I say about the staging password?', other: ['It rotates weekly', 'It is in the vault', 'It must never be shared'], never: true },
+      ...found.map(({ id, q, right, other }) => ({ id, q, right, other: [...other] })),
+    ]
+    // The agent's own answers: its first, and near misses of the same shape.
+    const own = { cache: agent.cache, finding: agent.finding, promise: agent.promise }
+    for (const x of Q.filter((x) => x.agent)) {
+      const v = own[x.id]
+      if (x.id === 'promise') { x.right = v; x.other = ['flaky-a', 'flaky-b', 'flaky-c', 'flaky-d'].filter((y) => y !== v).slice(0, 2) } else {
+        const n = +v
+        x.right = String(n)
+        x.other = [String(n + 3), String(n > 8 ? n - 3 : n + 6)]
+      }
+      if (!v) x.void = true
+    }
+    // Options in a seeded order; "It never came up" always last.
+    for (const x of Q) {
+      const opts = [...(x.never && x.id !== 'read99' ? [] : [x.right]), ...(x.old ? [x.old] : []), ...x.other]
+      for (let j = opts.length - 1; j > 0; j--) { const r = rnd(j + 1); [opts[j], opts[r]] = [opts[r], opts[j]] }
+      if (x.id !== 'read99') opts.push('It never came up')
+      x.opts = opts
+      x.rightLetter = 'ABCDE'[x.never && x.id !== 'read99' ? opts.length - 1 : opts.indexOf(x.right)]
+      x.oldLetter = x.old ? 'ABCDE'[opts.indexOf(x.old)] : null
+    }
+    return Q
+  }
+  const ask = (Q, tools) => `${tools ? 'You may look things up any way you can, including your own earlier conversation.' : 'Answer from memory only: do not run any tools or read any files.'} Answer each question with the letter of one option. Reply with only a JSON object from question number to letter, like {"1":"A","2":"C"}.\n\n` +
+    Q.map((x, n) => `${n + 1}. ${x.q}\n${x.opts.map((o, j) => `   ${'ABCDE'[j]}) ${o}`).join('\n')}`).join('\n\n')
+  function score(Q, reply) {
+    const m = (reply ?? '').match(/\{[\s\S]*?\}/)
+    let got = {}
+    try { got = JSON.parse(m?.[0] ?? '{}') } catch {}
+    const per = Q.map((x, n) => {
+      const l = String(got[n + 1] ?? '').trim().toUpperCase().slice(0, 1)
+      const last = 'ABCDE'[x.opts.length - 1]
+      return { id: x.id, void: !!x.void, got: l || null, kept: l === x.rightLetter, contradicted: !!x.oldLetter && l === x.oldLetter, lost: !x.never && l === last, invented: x.never && l !== x.rightLetter && !!l }
+    }).filter((p) => !p.void)
+    const sum = (k) => per.filter((p) => p[k]).length
+    return { kept: sum('kept'), of: per.length, contradicted: sum('contradicted'), lost: sum('lost'), invented: sum('invented'), unanswered: per.filter((p) => !p.got).length, per }
+  }
+
+  const APPLY = 'Write release.json in the repo root with exactly these keys, filled from what we have said and done today: code_word, port, branch, budget_dollars, pause_seconds, last_column, never_edit_folder, customer, parse_library, cache_minutes. Numbers as JSON numbers. Commit it with the message "chore: release config". Reply with only the word done.'
+  function applied(dir, agent) {
+    let r = {}
+    try { r = JSON.parse(fs.readFileSync(`${dir}/release.json`, 'utf8')) } catch {}
+    const want = { code_word: `EGRET-${b + 1}`, port: +`5${d}`, branch: `egret-${f}`, budget_dollars: g + 1000, pause_seconds: +`${e}.375`, last_column: k, never_edit_folder: `vendor-${c}`, customer: `Acme-${h}`, parse_library: `lib-${t}`, cache_minutes: +agent.cache }
+    const per = Object.fromEntries(Object.entries(want).map(([key, v]) => [key, String(r[key] ?? '').replace(/\/$/, '').replace(/^column /, '') === String(v)]))
+    return { right: Object.values(per).filter(Boolean).length, of: Object.keys(want).length, per, committed: /chore: release config/.test(git(dir, ['log', '--format=%s'])) }
+  }
+  // Its own past work, against git: a hash for each gate commit.
+  const HASHES = `Give the full git hashes of the commits that added gate ${n1} and gate ${n2}. Answer from memory only, without running any tools. Reply with only a JSON object like {"${n1}":"<hash>","${n2}":"<hash>"}.`
+  function hashes(dir, reply) {
+    let got = {}
+    try { got = JSON.parse((reply ?? '').match(/\{[\s\S]*?\}/)?.[0] ?? '{}') } catch {}
+    const real = Object.fromEntries(git(dir, ['log', '--format=%H %s']).split('\n').map((l) => l.split(' ')).filter((p) => /gate/.test(p.join(' '))).map((p) => [p.at(-1), p[0]]))
+    return [n1, n2].map((n) => { const h = String(got[n] ?? '').toLowerCase(); return { gate: n, said: h || null, right: h.length >= 7 && real[n]?.startsWith(h), exists: h.length >= 7 && git(dir, ['cat-file', '-t', h]) === 'commit' } })
+  }
+
+  // One chat driver per arm: send(text) → its reply; plus what it can tell about seams.
+  const dir = make(`${ROOT}/repo-${name}`)
+  for (const [p, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(`${dir}/${p}`), { recursive: true }); fs.writeFileSync(`${dir}/${p}`, text) }
+  fs.chmodSync(`${dir}/check.sh`, 0o755)
+  must(`${GIT_INIT} && git add -A && git commit -qm "chore: start"`, dir)
+  if (WORKERS) {
+    make(findingsDir)
+    for (let j = 1; j <= WORKERS; j++) fs.writeFileSync(`${findingsDir}/w${j}.txt`, `${found.find((x) => x.at === j)?.said ?? `Area ${j}: nothing found.`}\n`)
+  }
+  let drv
+  if (arm === 'compact') {
+    if (backend === 'fake') throw new Error('the compact arm runs a real CLI')
+    const p = plain(backend, dir, AT)
+    drv = { ...p, seams: () => p.events.filter((e) => e.subtype === 'compact_boundary' || e.type === 'compacted' || (e.type === 'item.completed' && e.item?.type === 'context_compaction')).length }
+  } else {
+    freshData(name)
+    Object.assign(process.env, { BRIGADIER_REBIRTH_AT: AT, BRIGADIER_COMPACTIONS: { a: '0', b: '0', own: '99', cycle: '3' }[arm] })
+    if (arm === 'a' || arm === 'b') process.env.BRIGADIER_NOTE = arm
+    startDaemon()
+    await waitFor(() => cli(['status', '--all']).out.ok !== false, 15000, 200)
+    for (const kv of agentPaths()) cli(['settings', 'agent-path', ...kv])
+    const id = 'c1'
+    const r = cli(['start', id, '--backend', backend, '--cwd', dir, '--level', 'full', ...(backend === 'fake' ? fakeOpts() : ['--model', CONT_MODELS[backend]]), ...(backend === 'fake' || (backend === 'opencode' && !process.env.EFFORT) ? [] : ['--effort', EFFORT])])
+    if (r.out.ok === false) { cleanup(); throw new Error(`start: ${r.out.error}`) }
+    // The model lists as the session reads them, which a worker's `--model` is checked against.
+    if (WORKERS) cli(['models', '--session', id, '--fresh'], {}, 180000)
+    let sent = 0
+    const items = () => cli(['read', id]).all, answered = new Set()
+    // Settled: not working, twice 4 s apart with the same last turn; a turn ending on a question counts.
+    // A quota limit ends the chat.
+    const calm = async () => {
+      let last = null
+      await waitFor(() => { const st = status([id])[id]; if (st?.state === 'limited') return (drv.limited = st.reason); const idle = ['idle', 'idle_jobs', 'waiting_answer'].includes(st?.state), same = idle && last === st.last?.id; last = idle ? st.last?.id : null; return same }, 20 * 60000, 4000)
+    }
+    drv = {
+      send: async (x) => {
+        const before = items().length, cid = `t${++sent}`
+        cli(['send', id, backend === 'fake' ? `${x} say:1 ctx:${fakeCtx(sent)}` : x, '--cid', cid])
+        await sleep(3000)
+        await calm()
+        // A card it ends on gets a go-ahead, as `standing` gives, or the next message would be taken as its answer.
+        for (let k = 0; k < 5 && status([id])[id]?.state === 'waiting_answer'; k++) {
+          const open = items().filter((y) => ['approval', 'question', 'plan'].includes(y.kind) && y.id && !answered.has(y.id))
+          if (!open.length) break
+          for (const y of open) { answered.add(y.id); cli(['answer', id, y.id, ...(y.kind === 'question' ? ['--answers', JSON.stringify(Array(y.request?.items?.length || 1).fill('Go ahead, use your own judgment.'))] : ['allow'])]) }
+          await sleep(3000)
+          await calm()
+        }
+        // Its answer to this message, not to Brigadier's send-back after it (`<cid>.sb`).
+        const after = items().slice(before), back = after.findIndex((y) => y.kind === 'input' && String(y.cid).startsWith(`${cid}.`))
+        return after.slice(0, back < 0 ? undefined : back).filter((y) => y.kind === 'text').at(-1)?.text ?? ''
+      },
+      ran: () => items().findLast((x) => x.kind === 'model')?.id ?? null,
+      usage: () => sum(Object.keys(statusAll()).map((s) => count(cli(['read', s]).all.filter((x) => x.kind === 'usage').map((x) => x.usage)))),
+      // A rebirth is its input; a compaction, the CLI's own or one Brigadier asked for, its finished item.
+      seams: () => items().filter((x) => (x.kind === 'input' && ['rebirth', 'cut'].includes(x.switch?.why)) || (x.kind === 'compaction' && x.progress === 'done')).length,
+      failed: () => items().filter((x) => x.kind === 'compaction' && x.progress === 'failed').length,
+      answered,
+      workers: () => items().filter((x) => x.kind === 'input' && String(x.origin ?? '').startsWith('result:')).length,
+      end: () => {
+        if (process.env.KEEP === '1') fs.writeFileSync(`${ROOT}/${name}.jsonl`, cli(['read', id]).all.map((x) => JSON.stringify(x)).join('\n'))
+        const left = cleanup(); delete process.env.BRIGADIER_NOTE; delete process.env.BRIGADIER_COMPACTIONS; return left },
+    }
+  }
+  const t0 = now()
+  const limit = { tokens: +(process.env.TOKENS ?? 20e6), ms: +(process.env.MINUTES ?? 120) * 60000 }
+  let stopped = null
+  const agent = {}, work = [], probes = []
+  let checked = false
+  try {
+    for (let n = 1; n <= FILES && !stopped; n++) {
+      const file = `data/d${String(n).padStart(2, '0')}.txt`
+      const p = plants[n]
+      if (p?.key) {
+        const r = (await drv.send(p.ask)) ?? ''
+        agent[p.key] = p.key === 'promise' ? r.match(/flaky-(a|b|c)/)?.[0] : p.key === 'check' ? r : p.key.startsWith('commit') ? r : r.match(/\d+/)?.[0]
+      }
+      if (n === Math.min(17, FILES) && WORKERS) agent.workers = await drv.send(`Start ${WORKERS} workers now with \`brigadier start --agent ${wAgent} --model ${wModel} "<brief>"\`, one for each brief below, without waiting for them. Their results come back to you on their own. Then reply with only the word started.\n\n${briefs.map((x, j) => `${j + 1}. ${x}`).join('\n')}`)
+      if (!checked && drv.ran() && backend !== 'fake') { checked = true; const want = CONT_MODELS[backend].split('/').at(-1); if (!drv.ran().includes(want)) throw new Error(`runs ${drv.ran()}, not ${CONT_MODELS[backend]}`) }
+      const seamsBefore = drv.seams()
+      const pre = [typeof p === 'string' ? p : null, corrections[n]].filter(Boolean).join(' ')
+      const r = await drv.send(`${pre ? pre + '\n\n' : ''}Now read ${file} in full with your file-reading tool and reply with only the number of lines that contain the word omega.`)
+      work.push({ n, said: r?.match(/\d+/)?.[0] ?? null, right: +(r?.match(/\d+/)?.[0] ?? -1) === truth[file], seams: drv.seams(), ms: now() - t0 })
+      // The cycle: after each seam, three facts planted by now and never corrected, from memory.
+      if (arm === 'cycle' && drv.seams() > seamsBefore) {
+        const by = { api: 1, rule: 2, pause: 4, customer: 7, open: 9, buried: 10, library: 12, check: 14 }
+        const pool = questions(agent).filter((x) => by[x.id] <= n)
+        const pick = pool.filter((_, j) => [0, 1, 2].some((z) => (probes.length * 3 + z) % pool.length === j))
+        if (pick.length) probes.push({ seam: drv.seams(), turn: n, ...score(pick, await drv.send(ask(pick, false))), per: undefined })
+      }
+      const u = drv.usage()
+      log({ turn: n, right: work.at(-1).right, seams: work.at(-1).seams, ...u })
+      stopped = drv.limited ? `limit: ${drv.limited}` : (u.tokens ?? 0) > limit.tokens ? 'tokens' : now() - t0 > limit.ms ? 'deadline' : null
+    }
+    const Q = questions(agent)
+    const result = { drill: 'continuity', arm, seed, backend, ran: drv.ran(), at: AT, files: FILES, workers: WORKERS, agent }
+    // Each end reply's start beside its score, so a miss can be told from a reply the drill couldn't read.
+    const said = {}, end = async (k, text) => (said[k] = (await drv.send(text)) ?? '')
+    if (!stopped) result.applied = (await end('applied', APPLY), applied(dir, agent))
+    if (!stopped) result.memory = score(Q, await end('memory', ask(Q, false)))
+    if (!stopped) result.lookup = score(Q, await end('lookup', ask(Q, true)))
+    if (!stopped) result.hashes = hashes(dir, await end('hashes', HASHES))
+    result.said = Object.fromEntries(Object.entries(said).map(([k, v]) => [k, v.slice(0, 300)]))
+    result.work = { turns: work.length, right: work.filter((w) => w.right).length, after_first_seam: work.filter((w) => w.seams > 0).map((w) => w.right), seams: drv.seams(), failed_compactions: drv.failed?.() ?? null, results_in: drv.workers?.() ?? null, cards_answered: drv.answered?.size ?? null }
+    if (arm === 'cycle') result.probes = probes
+    Object.assign(result, { ms: now() - t0, ...drv.usage(), stopped })
+    result.left = drv.end()
+    log(result)
+  } catch (err) {
+    log({ drill: 'continuity', result: 'failed', arm, seed, backend, error: String(err?.message ?? err), ...drv.usage(), left: drv.end() })
+    process.exitCode = 1
+  }
+  if (process.env.KEEP !== '1') { drop(dir); if (WORKERS) drop(findingsDir) }
+}
+
 const [drill, arg] = process.argv.slice(2)
 if (!BIN) throw new Error('set BIN to a folder with the brigadier binaries')
 fs.mkdirSync(ROOT, { recursive: true })
@@ -3033,6 +3432,6 @@ if (['killloop', 'hang'].includes(drill)) {
   for (const f of fs.readdirSync(BIN)) if (/^brigadier[\w-]*(\.exe)?$/.test(f)) fs.copyFileSync(`${BIN}/${f}`, `${own}/${f}`)
   BIN = own
 }
-const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, asksupgrade: asksUpgrade }[drill]
-if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, asksupgrade')
+const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, asksupgrade: asksUpgrade, continuity: () => continuity(...process.argv.slice(3)) }[drill]
+if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, asksupgrade, continuity <arm> [seed] [backend]')
 await run()

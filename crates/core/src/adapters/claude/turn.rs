@@ -81,6 +81,10 @@ pub fn result(v: &Value) -> Vec<Event> {
     if !failed && v["result"] == "" {
         events.push(Event::Unanswered);
     }
+    // Its compaction no longer frees room, said as a success: the cycle renews instead [D31].
+    if s(v, &["result"]).starts_with("Autocompact is thrashing") {
+        events.push(Event::Compaction("failed"));
+    }
     events.push(Event::TurnEnd(!failed));
     events
 }
@@ -124,4 +128,17 @@ pub fn user_line(text: &str, images: &[PathBuf], cid: Option<&str>) -> Value {
         line["uuid"] = uuid_of(cid).into();
     }
     line
+}
+
+/// A status: its level, and its compaction started or refused [D31].
+pub fn status(v: &Value) -> Vec<Event> {
+    let compacting = match (v["status"].as_str(), v["compact_result"].as_str()) {
+        (Some("compacting"), _) => Some(Event::Compaction("running")),
+        (_, Some("failed")) => Some(Event::Compaction("failed")),
+        _ => None,
+    };
+    super::control::level(v)
+        .into_iter()
+        .chain(compacting)
+        .collect()
 }

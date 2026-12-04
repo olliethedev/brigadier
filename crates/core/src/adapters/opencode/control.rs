@@ -5,17 +5,27 @@ use super::super::{ModelInfo, s};
 use crate::Spec;
 use serde_json::{Value, json};
 
-/// Its inline config: the instructions file, and its compaction at 90% of whatever window it runs
-/// on, so Brigadier's rebirth comes first and its own catches one turn that keeps growing; a
-/// percentage, as a model picked mid-turn keeps one, and in the turn, as one counted path
-/// (proposed) [D31, D64]; for a worker also no MCP servers, skills or plugins, its `.claude`
-/// folders unread [D89].
+/// Its inline config: the instructions file, and its compaction past the ceiling only, so
+/// Brigadier's cycle comes first and its own catches one turn that keeps growing: the room its
+/// model's window leaves above 1.2 × its line, never under 10% [D31; D65 Q13], else 10%; in the
+/// turn, as one counted path (proposed) [D31, D64]; for a worker also no MCP servers, skills or
+/// plugins, its `.claude` folders unread [D89].
 pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, String)>) -> Value {
     let mut config =
         json!({"instructions": [style.display().to_string()], "compaction": {"auto": false}});
     // A percentage buffer is 2.2.5's: an older one keeps no compaction of its own [D88].
     if super::super::setup::newer(&crate::cli_version(spec, &super::OpenCode), "2.2.4") {
-        config["compaction"] = json!({"auto": true, "buffer": "10%", "background": false});
+        // shortcut: a model picked live keeps the buffer its launch's window gave (OpenCode's
+        // config is read at start); one with a smaller window ignores a buffer it can't leave
+        // and keeps OpenCode's own 15%. Upgrade once OpenCode takes config changes live.
+        let window = spec
+            .model
+            .as_deref()
+            .and_then(|m| crate::rebirth::window(spec, "opencode", m));
+        let buffer = window.map_or(json!("10%"), |w| {
+            json!(w - crate::rebirth::ceiling(Some(w)))
+        });
+        config["compaction"] = json!({"auto": true, "buffer": buffer, "background": false});
     }
     // Its to-do tool, an experimental flag (packages/schema/src/config/flag.ts) [D104, D116].
     config["experimental"] = json!({"todo": crate::rebirth::todo()});
@@ -136,6 +146,26 @@ const RISKY: &str = concat!(
     "pip3 install *|uv add *|cargo install *|brew install *|gem install *",
 );
 
+/// A summary turn's rules [D92]: the level's, then every tool denied, so OpenCode offers it none
+/// and refuses any call before it runs; the helper puts the level's back before the next message.
+pub fn veto(spec: &Spec) -> Option<Value> {
+    spec.opts.contains_key("summary").then_some(())?;
+    Some(json!({"permissions": denied(&rules(spec)), "veto": true, "must": true}))
+}
+
+/// `rules` with every tool denied after them.
+pub fn denied(rules: &Value) -> Value {
+    let mut all = rules.as_array().cloned().unwrap_or_default();
+    all.push(json!({"action": "*", "resource": "*", "effect": "deny"}));
+    all.into()
+}
+
+/// The level's rules at a launch, and a summary turn's veto after them.
+pub fn permissions(spec: &Spec) -> Vec<Value> {
+    let rules = json!({"permissions": rules(spec), "must": true});
+    std::iter::once(rules).chain(veto(spec)).collect()
+}
+
 /// The Auto rules that ask for a command naming an absolute, home or `..` path [D130].
 pub(super) const PATHS: [&str; 3] = ["* /*", "* ~*", "*..*"];
 
@@ -243,6 +273,15 @@ pub fn answers(r: &Value, msg: &Value) -> Value {
 /// A message as the helper's line: one whose chip names its own command goes as that command, the
 /// rest of the message its text; any other as a prompt [D164].
 pub fn message(spec: &Spec, text: &str) -> Value {
+    let mut line = said(spec, text);
+    // The summary turn's own prompt, which runs under its veto [D92].
+    if spec.opts.contains_key("summary") {
+        line["summary"] = true.into();
+    }
+    line
+}
+
+fn said(spec: &Spec, text: &str) -> Value {
     let picked = (spec.commands.iter()).find(|c| c["kind"] == "command" && c["instant"] != true);
     let Some(name) = picked.and_then(|c| c["name"].as_str()) else {
         return json!({"prompt": prompt(spec, text), "id": spec.cid});
@@ -304,10 +343,12 @@ pub(super) fn before_2(version: &str) -> bool {
 
 /// The servers the session's proxy couldn't connect OpenCode to, to connect again ahead of the
 /// message: it never dials a failed one again itself.
+/// A summary turn's veto goes first too [D92].
 pub fn redial(spec: &Spec) -> String {
     let names = crate::library::unreached(spec);
+    let veto = veto(spec).map_or(String::new(), |v| format!("{v}\n"));
     match names.is_empty() {
-        true => String::new(),
-        false => format!("{}\n", json!({"redial": names})),
+        true => veto,
+        false => format!("{}\n{veto}", json!({"redial": names})),
     }
 }

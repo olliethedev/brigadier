@@ -7,6 +7,7 @@ import { SettingsCard } from "../components/settings-card";
 import { Switch } from "../components/switch";
 import { ChevronDown, Mcp, ToolsSkills } from "../icons";
 import { SettingsSection } from "./parts";
+import { maskEmails } from "../../../shared/accounts";
 import { chipOf, type Item, type Kind, PLUGINS_ROWS, type Plugins, STATUS, type Status } from "./plugins";
 import { Pick, PickGrid } from "./plugins-browse";
 import { PluginMark } from "./plugins-marks";
@@ -38,11 +39,38 @@ function titleOf(name: string, status: Status | null) {
 
 /** One item, as a row of Browse's [D734]: its mark, name (with its problem's badge [D737]) and line, its switch where Browse has +; it opens its page. */
 function PluginRow({ item, chip, onOpen, onSwitch }: { item: Item; chip: string | null; onOpen: () => void; onSwitch: (on: boolean) => void }) {
-  const text = item.description || <span className="font-mono">{item.detail}</span>;
+  const [open, setOpen] = useState(false);
+  const connections = item.connections ?? [];
+  const text = connections.length
+    ? `${connections.length} ${connections.length === 1 ? "connection" : "connections"}`
+    : item.description || <span className="font-mono">{item.detail}</span>;
   const status = item.on ? item.status : null;
   return (
-    <div data-slot="plugin-row" data-key={item.key} data-off={!item.on || undefined} >
-      <Pick dim={!item.on} mark={<PluginMark item={{ ...item, logo: item.catalog }} />} name={titleOf(item.name, status)} line={lineOf(chip, text)} onOpen={onOpen} end={<Switch aria-label={item.name} checked={item.on} onCheckedChange={onSwitch} />} />
+    <div data-slot="plugin-row" data-key={item.key} data-off={!item.on || undefined}>
+      <Pick dim={!item.on} mark={<PluginMark item={{ ...item, logo: item.catalog }} />} name={titleOf(item.name, status)}
+        line={lineOf(chip, text)} onOpen={onOpen}
+        end={<span className="flex items-center gap-2">
+          {connections.length > 0 && (
+            <Button variant="ghost" size="icon-xs" aria-label={`${open ? "Hide" : "Show"} ${item.name} connections`}
+              aria-expanded={open} onClick={() => setOpen(!open)}>
+              <ChevronDown aria-hidden className={cx(open && "rotate-180")} />
+            </Button>
+          )}
+          <Switch aria-label={item.name} checked={item.on} onCheckedChange={onSwitch} />
+        </span>}
+      />
+      {open && (
+        <ul className="ms-14 mb-2 flex flex-col gap-2 border-t border-divider pt-2">
+          {connections.map((connection) => (
+            <li key={JSON.stringify([connection.provider, connection.account, connection.name, connection.source, connection.place])}
+              className="flex flex-col gap-0.5 py-1">
+              <span className="text-label font-medium">{connection.agent} · {maskEmails(connection.profile)}</span>
+              {(connection.host || connection.source) && <span className="break-all text-xs text-quiet-foreground">{[connection.host, connection.source].filter(Boolean).join(" · ")}</span>}
+              <span className="text-xs text-quiet-foreground">{connection.status === "unknown" ? "Sign-in status unknown" : STATUS[connection.status].label}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

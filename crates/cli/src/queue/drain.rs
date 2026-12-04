@@ -62,6 +62,8 @@ pub fn drain(data: &Path, rows: &BTreeMap<String, Value>) {
             // A rebirth due goes first: what's queued lands in its fresh conversation [D88]. One
             // after a turn's end waits for it instead: it starts that conversation itself [D10].
             || !row["rebirth"].is_null() && row["rebirth"] != "renew"
+            // A compaction under way: it goes in after its boundary [D31].
+            || row["compacting"] == true
         {
             continue;
         }

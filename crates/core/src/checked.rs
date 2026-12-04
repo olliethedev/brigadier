@@ -26,6 +26,12 @@ pub fn key(cwd: &Path) -> String {
     }
 }
 
+/// The file name an agent's checks are kept under: one account's own, where one is chosen ("" the
+/// computer's login).
+pub fn name(agent: &str, account: Option<&str>) -> String {
+    account.map_or_else(|| agent.to_string(), |id| format!("{agent}.account-{id}"))
+}
+
 /// The check saved for exactly this folder: under its key, else under the path as given (checks
 /// kept before keys were canonical).
 pub fn saved(data: &Path, agent: &str, cwd: &Path) -> Option<Value> {

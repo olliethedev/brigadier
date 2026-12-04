@@ -16,6 +16,7 @@ use std::{mem, thread};
 
 mod catch_up;
 mod inbox;
+mod veto;
 use catch_up::catch_up;
 
 /// What the helper keeps while it runs: never written anywhere [D193].
@@ -37,6 +38,8 @@ pub(super) struct State {
     busy: bool,
     /// The session's permission rules as its server last took them.
     pub(super) rules: Value,
+    /// The level's rules, while a summary turn's veto holds instead: put back before the next message.
+    vetoed: Option<Value>,
     /// Its folder, where its commands and skills are listed.
     dir: String,
     /// The folders it may write beyond its own [C73].
@@ -116,6 +119,9 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
         }
         return Ok(());
     }
+    if veto::before(server, state, c)? {
+        return Ok(());
+    }
     // A steer that goes with an answer joins the session that asked, a subagent's its own.
     let own = || state.lock().unwrap().session.clone();
     let session = c["session"].as_str().map_or_else(own, String::from);
@@ -143,7 +149,8 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
     } else if c["synthetic"].is_object() {
         ("POST", at("/synthetic"), c["synthetic"].clone())
     } else if c["compact"] == true {
-        ("POST", at("/compact"), json!({}))
+        // After the work in hand, never into a step: the one rule all three CLIs keep [D65 Q20].
+        ("POST", at("/compact"), json!({"delivery": "queue"}))
     } else if c["interrupt"] == true {
         ("POST", at("/interrupt"), Value::Null)
     } else if p.is_object() {
@@ -250,7 +257,9 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
         grant(server, state, c["grant"].clone());
     }
     if c["permissions"].is_array() {
-        state.lock().unwrap().rules = c["permissions"].clone();
+        let mut st = state.lock().unwrap();
+        veto::took(&mut st, c);
+        st.rules = c["permissions"].clone();
     }
     Ok(())
 }

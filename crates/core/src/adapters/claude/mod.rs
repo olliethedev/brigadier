@@ -287,6 +287,9 @@ impl Adapter for Claude {
     fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
         mcp::mcp_servers(folder)
     }
+    fn mcp_profile(&self, spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
+        mcp::profile(spec, folder)
+    }
     fn locate(&self, run: &Spec, list: &mut [Value]) {
         commands::locate(run, list)
     }
@@ -328,7 +331,8 @@ impl Adapter for Claude {
             .into_iter()
             .flatten()
             .collect(),
-            ("system", "status") => control::level(&v).into_iter().collect(),
+            // Its compaction, Brigadier's `/compact` or its own [D31].
+            ("system", "status") => turn::status(&v),
             ("system", "compact_boundary") => vec![Event::Compaction("done")],
             // A background subagent still listed with work of its own [D67].
             ("system", "background_tasks_changed") => {

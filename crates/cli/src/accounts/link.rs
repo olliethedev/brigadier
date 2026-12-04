@@ -10,10 +10,12 @@ use brigadier_core::{
 use serde_json::{Value, json};
 use std::{fs, io, path::Path};
 
-pub(super) fn unavailable(data: &Path, id: &str) -> Option<Value> {
-    external_home(data, id).filter(|home| !home.is_dir()).map(
-        |_| json!({"installed": true, "profile_unavailable": true, "error": PROFILE_UNAVAILABLE}),
-    )
+/// A linked profile whose folder is gone: its check, kept unusable so worker placement doesn't
+/// pick it from an older one.
+pub(super) fn unavailable(data: &Path, agent: &str, id: &str) -> Option<Value> {
+    external_home(data, id).filter(|home| !home.is_dir())?;
+    crate::usage::checked(data, agent, id, &core::adapters::Check::default());
+    Some(json!({"installed": true, "profile_unavailable": true, "error": PROFILE_UNAVAILABLE}))
 }
 
 pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {

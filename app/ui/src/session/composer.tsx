@@ -20,6 +20,7 @@ import type { Source } from "../thread/thread";
 import { answeringSource, SessionApprovals, SessionQuestions, useApprovalWaiting } from "./decisions";
 import { SessionLevel } from "./level";
 import { takesImages, useSessionModel } from "./model";
+import { modelScope } from "../../../shared/session/model";
 import { SessionNotices } from "./notices";
 import { draftOf, givenError, keepDraft, loadDraft, onGiven, revOf, takeBack } from "./draft";
 import { useComposerCommands } from "./commands";
@@ -67,7 +68,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const [shell, setShell] = useState(() => !worker && isShell(initial?.parts ?? []));
   // What the field last reported, for drawing: reading the field mid-draw flushes its update into the draw (React error 520).
   const typed = useRef(initial?.parts ?? []);
-  const files = useComposerFiles({ owner: id, run, field, backend: row?.backend, project: null, images: takesImages(row?.backend, row?.model), onTiles: (tiles) => keepDraft(run, id, { parts: field.current?.parts() ?? [], attachmentIds: tiles }) });
+  const files = useComposerFiles({ owner: id, run, field, backend: row?.backend, project: null, images: takesImages(row?.backend, row?.model, modelScope(id, row)), onTiles: (tiles) => keepDraft(run, id, { parts: field.current?.parts() ?? [], attachmentIds: tiles }) });
   const [ops, setOps] = useState<Op[]>([]);
   const [error, setError] = useState<string | null>(() => givenError(id));
   const [stopError, setStopError] = useState<string | null>(null);
@@ -392,7 +393,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
             onToSession={(qid) => queue(text(qid), qid, undefined, JSON.stringify(row?.queue?.items.find((each) => each.id === qid)?.parts))}
             onMove={move}
           />
-          <SessionQuestions id={id} run={run} source={source} backend={row?.backend} images={takesImages(row?.backend, row?.model)} night={night?.state === "asking" ? (round) => <StartNight id={id} label={NIGHT_WORDS.startNow} {...round} /> : undefined} />
+          <SessionQuestions id={id} run={run} source={source} backend={row?.backend} images={takesImages(row?.backend, row?.model, modelScope(id, row))} night={night?.state === "asking" ? (round) => <StartNight id={id} label={NIGHT_WORDS.startNow} {...round} /> : undefined} />
         </>
       }
       above={<SessionApprovals id={id} run={run} source={source} />}

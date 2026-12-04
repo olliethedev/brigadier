@@ -46,6 +46,15 @@ impl Thread {
     /// The renewal's divider, from its cut or its summary turn's start, running till the fresh
     /// conversation starts: one, for a cut its summary turn follows [D112, D203; rev 3 §2.2].
     pub(super) fn divider(&mut self) {
+        // A compaction that failed just before is this seam's one divider, renewed [D31; plan D112].
+        let failed = self.items.len().checked_sub(1).filter(|&at| {
+            self.items[at]["kind"] == "compaction" && self.items[at]["progress"] == "failed"
+        });
+        if let Some(at) = failed.filter(|_| self.cutting.is_none()) {
+            self.items[at]["progress"] = "running".into();
+            self.changed_items.insert(at);
+            self.cutting = Some(at);
+        }
         if self.cutting.is_none() {
             self.break_group();
             let row = json!({"kind": "compaction", "summary": null, "progress": "running"});

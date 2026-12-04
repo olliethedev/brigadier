@@ -1,7 +1,7 @@
 //! The summary turn [repo-merge D85, D92, D93; design rev 3 §2.2]: before a renewal, the old
 //! conversation writes what the fresh one should know, as one more turn of Brigadier's own origin
-//! `"summary"`, with no tools. Off unless `BRIGADIER_SUMMARY=1`, until the bench shows it adds no
-//! made-up facts and loses no recall (D93).
+//! `"summary"`, with no tools. On with the capped note (`BRIGADIER_NOTE`) [D32] or
+//! `BRIGADIER_SUMMARY=1`; the continuity drill gates both (NH-3.3).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -12,7 +12,8 @@ pub const LIMIT: Duration = Duration::from_secs(180);
 
 /// Whether renewals write a summary first.
 pub fn on() -> bool {
-    std::env::var_os("BRIGADIER_SUMMARY").is_some_and(|v| v == "1")
+    crate::handoff::note().is_some()
+        || std::env::var_os("BRIGADIER_SUMMARY").is_some_and(|v| v == "1")
 }
 
 /// The flag a summary turn holds while it runs: every tool call is refused under it.
@@ -45,15 +46,30 @@ pub fn headings() -> impl Iterator<Item = &'static str> {
 }
 
 /// Whether `backend`'s CLI is proved to refuse every tool call before it runs, under the flag
-/// [D92]: Claude from the version its proof held on, and the fake. Codex and OpenCode failed the
-/// proof, so they renew without a summary. shortcut: a match while one real agent passes; an
-/// adapter method once a second does.
+/// [D92, D65 Q11]: each from the version its live proof held on, and the fake. Claude and Codex by
+/// a PreToolUse hook on every tool, OpenCode by a deny-all rule for the summary turn alone.
 pub fn vetoes(spec: &crate::Spec, backend: &str) -> bool {
     match backend {
         // The drills' stand-in for an agent that failed the proof.
         "fake" => std::env::var_os("BRIGADIER_FAKE_NO_VETO").is_none(),
         "claude" => crate::adapters::claude::veto::vetoes(spec),
+        "codex" => proved(spec, backend, "0.173.0"),
+        "opencode" => proved(spec, backend, "2.4.4"),
         _ => false,
+    }
+}
+
+/// Whether `backend`'s CLI is version `first` or later, never one whose version can't be read.
+fn proved(spec: &crate::Spec, backend: &str, first: &str) -> bool {
+    let v = crate::adapters::get(backend).map_or(String::new(), |a| crate::cli_version(spec, a));
+    let newer = crate::adapters::setup::newer;
+    newer(&v, "0") && !newer(first, &v)
+}
+
+/// Marks a summary turn's run, for an agent whose veto goes with the turn: OpenCode's [D92].
+pub fn mark(run: &mut crate::Spec, origin: &str) {
+    if origin == "summary" {
+        run.opts.insert("summary".into(), "1".into());
     }
 }
 

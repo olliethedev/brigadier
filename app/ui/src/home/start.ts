@@ -44,6 +44,10 @@ export type HomeDraft = {
   spot?: { project: string; base?: string; worktree?: string };
   /** A model picked here; null: the project's last one. */
   model: ModelChoice | null;
+  /** An explicit pick applies to this draft, before the project's default. */
+  modelPicked?: boolean;
+  /** Account overrides by provider, kept until this draft starts its chat. */
+  accounts?: Record<string, string>;
   /** The permission level picked here (1t's LevelPicker); unset: Rust's default for the project. */
   level?: PermissionLevel;
   /** Overnight picked here, for the next session only. */
@@ -300,13 +304,14 @@ const placeArgs = ({ workIn, base, worktree }: Place): string[] =>
         : [];
 
 /** Starts a session from the draft and opens it at once; the draft's text goes. With no project it's a chat in a folder of its own [D388]. */
-export function start(project: string | null, place: Place, model: ModelChoice, text: string, level?: string, parts?: string, overnight?: boolean): void {
+export function start(project: string | null, place: Place, model: ModelChoice, text: string, level?: string, parts?: string, overnight?: boolean, account?: string): void {
   const id = sessionId();
   const cid = newId();
   const key = draftKey();
   const link = place.review && `\n\n${prUrl(place.review)}`;
   const args = ["start", id, "--backend", model.provider, ...(project ? ["--project", project, ...placeArgs(place)] : ["--scratch"]), "--model", model.model, "--text", text + (link || ""), "--cid", cid, "--home", key, ...(place.review ? [] : ["--carry-tabs"])];
   if (model.effort) args.push("--effort", model.effort);
+  if (account !== undefined) args.push("--account", account);
   if (model.fast) args.push("--fast");
   if (level) args.push("--level", level);
   if (overnight) args.push("--overnight");
@@ -319,7 +324,7 @@ export function start(project: string | null, place: Place, model: ModelChoice, 
   keep(key, { cid, kind: "start", op: args, draft: words, rev: revOf(key), at: entry.sent } satisfies Going);
   placeOnOpen(id, cid);
   // The next new session starts on the project's default level again, as the old app's did.
-  setHomeDraft({ level: undefined, overnight: undefined, once: undefined, model });
+  setHomeDraft({ level: undefined, overnight: undefined, once: undefined, accounts: undefined, modelPicked: undefined, model });
   // Emptied, Rust drops the saved draft only; its files wait for the start to take them.
   keepDraft(daemonRun, key, EMPTY_DRAFT);
   window.location.hash = place.review ? prPageHash(place.review) : `#thread/${encodeURIComponent(id)}`;

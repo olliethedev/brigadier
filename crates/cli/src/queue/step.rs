@@ -62,32 +62,38 @@ pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
     for item in &rows {
         let cid = item.cid();
         let (text, parts) = (&item.text, &item.parts);
-        let reply = match core::message::take(data, dir, parts, None) {
-            Ok(_) => crate::control::steer_turn(data, &spec, text, parts, &cid, "user", priority),
-            Err(e) => Ok(json!({"ok": false, "error": e.to_string()})),
-        };
-        match reply {
-            Ok(r) if r["ok"] == true => {
-                sent.push(uuid_of(&cid));
-                // In its inbox now, its id known there: the user's to change till it's taken in.
-                // Till then it's only handed, so an Edit or Delete can't miss it.
-                if priority == "queue" {
-                    change(dir, |q| {
-                        let row = q.items.iter_mut().find(|i| i.id == item.id);
-                        if let Some(i) = row.filter(|i| i.handed.is_some()) {
-                            i.inbox = true;
-                        }
-                        Ok(())
-                    })?;
-                }
+        // Each under the queue's lock, as a Stop pauses it: one claimed before a Stop and not yet
+        // sent waits again, unsent, never handed in after the Stop [D75 T2].
+        change(dir, |q| {
+            let row = q.items.iter_mut().find(|i| i.id == item.id);
+            let Some(i) = row.filter(|i| i.handed.is_some()) else {
+                return Ok(());
+            };
+            if q.paused || q.stopping {
+                i.handed = None;
+                return Ok(());
             }
-            Ok(_) => change(dir, |q| {
-                back(q, &item.id);
-                Ok(())
-            })?,
-            // No answer: it may be logged. The log's receipts settle it (`settle`), never a resend.
-            Err(_) => {}
-        }
+            let reply = match core::message::take(data, dir, parts, None) {
+                Ok(_) => {
+                    crate::control::steer_turn(data, &spec, text, parts, &cid, "user", priority)
+                }
+                Err(e) => Ok(json!({"ok": false, "error": e.to_string()})),
+            };
+            match reply {
+                Ok(r) if r["ok"] == true => {
+                    sent.push(uuid_of(&cid));
+                    // In its inbox now, its id known there: the user's to change till it's taken
+                    // in. Till then it's only handed, so an Edit or Delete can't miss it.
+                    if let Some(i) = q.items.iter_mut().find(|i| i.id == item.id) {
+                        i.inbox |= priority == "queue";
+                    }
+                }
+                Ok(_) => back(q, &item.id),
+                // No answer: it may be logged. The log's receipts settle it (`settle`), never a resend.
+                Err(_) => {}
+            }
+            Ok(())
+        })?;
     }
     if priority == "next" {
         held(&path, from, &sent);

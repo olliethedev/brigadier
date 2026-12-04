@@ -133,7 +133,7 @@ export function UserBubble({
         {/* A message of only files (a paste, an image) has no bubble under them. */}
         {(text.trim() !== "" || chips || !files) && (
         <div className={cx("flex max-w-full min-w-0 flex-col rounded-thread bg-bubble px-4 py-2.5 text-chat text-chat-foreground", stacked && "self-stretch", dimmed && "opacity-row-disabled")}>
-          <div ref={box} data-bubble className={cx(!more && "user-message-cut")}>
+          <div ref={box} data-bubble data-clipped={(clipped && !more) || undefined} className={cx(!more && "user-message-cut")}>
             {chips ? (
               <AttachmentsContext value={chips.files}>
                 <ChipNumbers value={chips.numbers}>

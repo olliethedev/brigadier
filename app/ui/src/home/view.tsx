@@ -4,7 +4,7 @@ import { Button } from "../components/button";
 import { SharedComposer } from "../components/composer/composer";
 import { type Draft, isEmpty, plainText } from "../components/composer/draft";
 import { ComposerField, type ComposerFieldHandle } from "../components/composer/field";
-import type { ModelChoice, ModelGroup } from "../components/composer/model-picker";
+import type { ModelChoice, ModelGroup, PickerProps } from "../components/composer/model-picker";
 import { ModelPill } from "../components/composer/model-pill";
 import { ChipContext, ComposerChip } from "../components/composer/chip";
 import { NoticeRow, RailItem } from "../components/composer/rail";
@@ -75,6 +75,11 @@ export type HomeProps = {
   onSetUp?: (provider: string) => void;
   /** Why the models can't be listed. */
   modelError?: string | null;
+  accountPicker?: PickerProps["accountPicker"];
+  accountName?: string;
+  pickerProvider?: string;
+  accountBlocked?: string;
+  accountWarning?: string;
   /** The permission level pill, 1t's LevelPicker, mounted by the caller. */
   level?: ReactNode;
   /** Overnight picked for the session it starts. */
@@ -109,9 +114,12 @@ export function HomeView(props: HomeProps) {
   const noModel = props.groups !== null && !props.model;
   const noWorktree = project && props.workIn === "existing" && !props.worktree;
   const holder = project ? props.localHolder : undefined;
-  const blocked = offline ? COMPOSER_WORDS.reconnecting : !projects ? "Loading your projects…" : !props.model ? HOME_WORDS.pickModel : noWorktree ? "Pick a worktree first" : holder ? "Start in a new worktree" : undefined;
+  const blocked = offline ? COMPOSER_WORDS.reconnecting : !projects ? "Loading your projects…" : props.accountBlocked ?? (!props.model ? HOME_WORDS.pickModel : noWorktree ? "Pick a worktree first" : holder ? "Start in a new worktree" : undefined);
   const field = useRef<ComposerFieldHandle>(null);
   const modelDisabled = offline || props.groups === null;
+  const [chooseAsked, setChooseAsked] = useState(0);
+  const pickerProvider = props.pickerProvider ?? props.groups?.[0]?.provider;
+  const pickerModel = props.model ?? (pickerProvider ? { provider: pickerProvider, model: "", effort: null } : null);
   // What the field last reported, for drawing: reading the field mid-draw flushes its update into the draw (React error 520).
   const typed = useRef(props.initial?.parts ?? []);
   const model = props.groups?.find((group) => group.provider === props.model?.provider)?.models.find((each) => each.id === props.model?.model);
@@ -187,14 +195,18 @@ export function HomeView(props: HomeProps) {
               </ul>
             </RailItem>
           )}
-          {props.modelError && (
+          {(props.modelError || props.accountWarning) && (
             <RailItem label="Notices">
               <ul aria-live="polite">
-                <NoticeRow level="error">{props.modelError}</NoticeRow>
+                <NoticeRow level={props.modelError ? "error" : "warning"} action={props.accountWarning && !modelDisabled && pickerModel && (
+                  <Button variant="link-blue" size={null} onClick={() => setChooseAsked((n) => n + 1)}>Choose agent</Button>
+                )}>
+                  {props.modelError ?? props.accountWarning ?? ""}
+                </NoticeRow>
               </ul>
             </RailItem>
           )}
-          {!props.modelError && noModel && (
+          {!props.modelError && !props.accountWarning && noModel && (
             <RailItem label="Notices">
               <ul aria-live="polite">
                 <NoticeRow
@@ -255,7 +267,7 @@ export function HomeView(props: HomeProps) {
       tiles={files.tilesRow}
       plus={extras.plus}
       level={props.level}
-      model={props.model && <ModelPill groups={props.groups ?? []} value={props.model} onChange={props.onModel} onSetUp={props.onSetUp} asksSwitch={false} disabled={modelDisabled} />}
+      model={pickerModel && <ModelPill groups={props.groups ?? []} value={pickerModel} onChange={props.onModel} onSetUp={props.onSetUp} asksSwitch={false} disabled={modelDisabled} asked={chooseAsked} accountPicker={props.accountPicker} accountName={props.accountName} />}
       voice={<VoiceInput empty={empty && files.tileIds.length === 0} onText={(text) => field.current?.type(text)} onSend={(blocked ?? files.hold(typed.current)) === undefined ? () => send(field.current?.parts() ?? []) : undefined} />}
       send={<SendButton empty={empty && files.tileIds.length === 0} running={false} canStop={false} blocked={blocked ?? files.hold(typed.current)} onSend={() => send(field.current?.parts() ?? [])} onStop={() => {}} />}
     >

@@ -171,7 +171,7 @@ fn written(data: &Path, prompt: &str) -> Result<String, String> {
             backend: a.name().into(),
             ..base.clone()
         };
-        let Ok(spec) = accounts::writing(data, run).map_err(|e| why = e) else {
+        let Ok(spec) = accounts::start::writing(data, run).map_err(|e| why = e) else {
             continue;
         };
         let mut f = Fold::default();

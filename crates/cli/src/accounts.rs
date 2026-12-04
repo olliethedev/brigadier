@@ -12,8 +12,10 @@ use std::{fs, io, path::Path, sync::Mutex, thread};
 
 mod link;
 pub(crate) mod reset;
-mod start;
-pub(crate) use start::{check_as, fell_back, login_ok, picked, starting, tell, told, writing};
+pub(crate) mod start;
+pub(crate) use start::{
+    check_as, fell_back, for_account, login_ok, picked, session_label, starting, tell, told,
+};
 
 pub(crate) static STORE: Mutex<()> = Mutex::new(());
 
@@ -106,9 +108,7 @@ pub(crate) fn check(a: &dyn Adapter, data: &Path, id: &str, cwd: &str) -> Value 
     let Some(exe) = a.exe() else {
         return json!({"installed": false});
     };
-    if let Some(unavailable) = link::unavailable(data, id) {
-        // Kept unusable, so worker placement doesn't pick it from an older check.
-        usage::checked(data, a.name(), id, &adapters::Check::default());
+    if let Some(unavailable) = link::unavailable(data, a.name(), id) {
         return unavailable;
     }
     let spec = on_account(a, data, id, cwd);
@@ -207,7 +207,7 @@ fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> Value {
                                     s.spawn(move || match (fresh(a), a.exe()) {
                                         (_, None) => (id, name, json!({"installed": false})),
                                         (true, _) => (id.clone(), name, check(a, data, &id, home)),
-                                        (false, _) => (id.clone(), name, link::unavailable(data, &id).unwrap_or_else(|| usage::last_check(data, a.name(), &id))),
+                                        (false, _) => (id.clone(), name, link::unavailable(data, a.name(), &id).unwrap_or_else(|| usage::last_check(data, a.name(), &id))),
                                     })
                                 })
                                 .collect();

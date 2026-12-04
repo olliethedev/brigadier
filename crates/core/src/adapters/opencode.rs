@@ -260,7 +260,7 @@ impl Adapter for OpenCode {
         let mut lines = vec![json!({"open": open, "grants": grants, "writes": w, "must": true})];
         // With none picked, OpenCode's own default.
         lines.extend(model_ref(spec).map(|m| json!({"model": m, "must": true})));
-        lines.push(json!({"permissions": rules(spec), "must": true}));
+        lines.extend(control::permissions(spec));
         lines.extend(text.map(|t| message(spec, t)));
         Launch {
             argv,

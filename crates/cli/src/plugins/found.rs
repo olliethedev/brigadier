@@ -3,7 +3,7 @@
 //! added, a changed one updated, one no agent has any more removed; its switch stays the user's.
 //! Never a sign-in: no env, header or token is copied [D424].
 
-use super::{folders_of, str};
+use super::{folders_of, profiles, str};
 use brigadier_core::library;
 use brigadier_core::{adapters, projects};
 use serde_json::{Map, Value, json};
@@ -21,7 +21,7 @@ pub(super) fn sync(data: &Path) -> io::Result<()> {
     let removed = library::removed(data);
     let mut want: Vec<Value> = vec![];
     let mut authors: Vec<String> = vec![];
-    for o in own(&mine, &all)
+    for o in own(data, &mine, &all)
         .into_iter()
         .filter(|o| o["in_library"] != true)
     {
@@ -236,8 +236,9 @@ pub(super) fn is(k: &Value, name: &str) -> bool {
 /// Each skill (its folder) and server (its URL or command) in the agents' own settings, once
 /// however many agents have it [D424]: those at home first, then each trusted project's own that
 /// aren't at home too, `project` its name, once under each project [D430]. `in_library` where the
-/// library holds one of its name, URL or command.
-fn own(lib: &[Value], projects: &[projects::Project]) -> Vec<Value> {
+/// library holds one of its name, URL or command. A server of an added account's profile is
+/// found too, so one only that profile has joins the one list [D62, D110].
+fn own(data: &Path, lib: &[Value], projects: &[projects::Project]) -> Vec<Value> {
     let home = adapters::home_path("");
     let agents: Vec<_> = crate::setup::available().into_iter().collect();
     let skills = |a: &dyn adapters::Adapter, folder: Option<&Path>| -> Vec<Value> {
@@ -252,10 +253,20 @@ fn own(lib: &[Value], projects: &[projects::Project]) -> Vec<Value> {
             .collect()
     };
     let servers = |a: &dyn adapters::Adapter, folder: Option<&Path>| -> Vec<Value> {
-        let at_home = a.mcp_servers(&home);
-        let here = folder.map_or_else(|| at_home.clone(), |f| a.mcp_servers(f));
-        (here.into_iter())
-            .filter(|s| folder.is_none() || !at_home.contains(s))
+        let mut all = vec![];
+        for (id, _, spec) in profiles::of(data, a) {
+            let read = |f: Option<&Path>| match id.is_empty() {
+                true => a.mcp_servers(f.unwrap_or(&home)),
+                false => a.mcp_profile(&spec, f),
+            };
+            let at_home = read(None);
+            let here = folder.map_or_else(|| at_home.clone(), |f| read(Some(f)));
+            all.extend(
+                here.into_iter()
+                    .filter(|s| folder.is_none() || !at_home.contains(s)),
+            );
+        }
+        (all.into_iter())
             .map(|mut s| {
                 s["kind"] = "server".into();
                 s["detail"] = library::detail(&s).into();

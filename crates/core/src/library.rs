@@ -162,6 +162,50 @@ pub fn detail(s: &Value) -> String {
     })
 }
 
+/// What Plugins shows of a server: a URL's scheme and host only, as its user, path or query can
+/// hold a token [D112]; else its command line.
+pub fn shown(s: &Value) -> String {
+    let Some(url) = s["url"].as_str() else {
+        return detail(s);
+    };
+    let scheme = url.split_once("://").map_or("", |(scheme, _)| scheme);
+    host(url).map_or_else(String::new, |host| format!("{scheme}://{host}"))
+}
+
+/// An http(s) URL's host, without its user info, port, path or query; none for anything else.
+pub fn host(url: &str) -> Option<&str> {
+    let (scheme, rest) = url.split_once("://")?;
+    if !matches!(scheme, "http" | "https") {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#', '\\']).next()?;
+    let host = authority.rsplit('@').next()?;
+    let port = |suffix: &str| {
+        suffix.is_empty()
+            || suffix
+                .strip_prefix(':')
+                .is_some_and(|p| p.parse::<u16>().is_ok())
+    };
+    let name = match host.strip_prefix('[') {
+        Some(address) => {
+            let (ip, suffix) = address.split_once(']')?;
+            if ip.parse::<std::net::Ipv6Addr>().is_err() || !port(suffix) {
+                return None;
+            }
+            &host[..ip.len() + 2]
+        }
+        None => {
+            let (name, suffix) = host.split_at(host.find(':').unwrap_or(host.len()));
+            let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_');
+            if !port(suffix) || !name.chars().all(plain) {
+                return None;
+            }
+            name
+        }
+    };
+    (!name.is_empty()).then_some(name)
+}
+
 /// Whether an agent's own server is this library one: by name, or by URL or command [D407].
 pub fn same(own: &Value, item: &Value) -> bool {
     own["name"] == item["name"] || (!detail(own).is_empty() && detail(own) == detail(item))

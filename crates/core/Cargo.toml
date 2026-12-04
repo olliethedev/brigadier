@@ -14,6 +14,7 @@ libc.workspace = true
 notify = "=9.0.0"
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json.workspace = true
+sha2 = "=0.11.1"
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
 toml_edit = "=0.25.21"
 

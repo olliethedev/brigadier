@@ -13,6 +13,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { type Draft, EMPTY_DRAFT, isEmpty, plainText } from "../../../app/shared/draft";
 import { inThread, liveOps, pushes, queueShown } from "../../../app/shared/session/queued";
 import { turnState } from "../../../app/shared/session/turn";
+import { modelScope } from "../../../app/shared/session/model";
 import { sends } from "../../../app/shared/session/sent";
 import { COMPACTION } from "../../../app/shared/words";
 import { COMPOSER_WORDS as W, messageTo, nightPlaceholder, sendTo, stuckWords } from "../../../app/shared/session/composer";
@@ -217,7 +218,8 @@ export function Composer({ id }: { id: string }) {
     if (tiles.some((each) => each.state === "uploading")) return W.uploading;
     // Kept in the draft, not read from Rust's folder yet.
     if (tiles.length < now.tiles.length) return "Files loading…";
-    if (tiles.some((each) => each.state === "ready" && each.mime.startsWith("image/")) && !mac.models.takesImages(((toRow as typeof row) ?? row)?.backend, ((toRow as typeof row) ?? row)?.model)) return W.noImages;
+    const target = (toRow as typeof row) ?? row;
+    if (tiles.some((each) => each.state === "ready" && each.mime.startsWith("image/")) && !mac.models.takesImages(target?.backend, target?.model, modelScope(toRow?.id ?? id, target))) return W.noImages;
     return undefined;
   };
   const { act, steerQueued, edit, show, submit, toAgain, toEdit, toDiscard, stop, resume, move, letGo } = sendActions({ id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, sign, setToSending, setTo, setStopping });

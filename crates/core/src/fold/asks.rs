@@ -33,6 +33,8 @@ pub fn outlives(request: &Value) -> bool {
 impl Fold {
     /// A lost host ends delivered turns; unproven inputs stay available for explicit recovery.
     pub(crate) fn interrupt(&mut self, reason: Value, ts: u64) {
+        // Its agent is gone though its exit isn't logged yet: what its inbox held goes as at the exit.
+        self.inbox_gone();
         while self.turn.as_ref().is_some_and(|t| t.delivered.is_some()) {
             self.close("interrupted", reason.clone(), ts);
         }
@@ -41,12 +43,26 @@ impl Fold {
     /// A new host: what it was delivering is lost, and session grants live as long as the host
     /// that holds them [D193, D238].
     pub(super) fn owner_started(&mut self, ts: u64) {
+        self.unsettled();
         self.interrupt(serde_json::json!({"owner_restarted": true}), ts);
         self.turns_mut()
             .filter(|t| t.delivered.is_none())
             .for_each(|t| t.orphaned = true);
         self.grants.clear();
         self.granting.clear();
+    }
+
+    /// The strip's rows still in its agent's inbox never ran: with its agent gone they wait in the
+    /// strip again, never a turn of their own here, so no close makes one the open turn [D65 Q19, D75 T2].
+    fn inbox_gone(&mut self) {
+        for t in self.waiting.extract_if(.., |t| t.inbox) {
+            let cid = t.cid.unwrap_or_default();
+            if self.acking.remove(&cid).is_some() {
+                let gone =
+                    serde_json::json!({"id": cid, "error": "Its agent ended before it read it."});
+                self.replies.insert(cid, gone);
+            }
+        }
     }
 
     /// Its child ended: what its turns come to, by what it had confirmed.
@@ -57,19 +73,11 @@ impl Fold {
         };
         child.exited = true;
         (self.agents, self.pending) = Default::default();
-        // The strip's rows still in its inbox never ran: they wait in the strip again, never a
-        // turn of their own here [D65 Q19, D75 T2].
         // shortcut: one OpenCode took in while its event stream was down, the helper gone before it
         // came back, goes twice; reconcile with its inbox at the next open if that ever shows.
-        for t in self.waiting.extract_if(.., |t| t.inbox) {
-            let cid = t.cid.unwrap_or_default();
-            if self.acking.remove(&cid).is_some() {
-                let gone =
-                    serde_json::json!({"id": cid, "error": "Its agent ended before it read it."});
-                self.replies.insert(cid, gone);
-            }
-        }
         let per_turn = adapters::get(&child.backend).is_some_and(|a| a.per_turn());
+        self.inbox_gone();
+        self.unsettled();
         let clean = item["code"].as_i64() == Some(0);
         let delivered = self.turn.as_ref().is_some_and(|t| t.delivered.is_some());
         let first = self.turn.as_ref().and_then(|t| t.cid.clone());
@@ -345,10 +353,22 @@ impl Fold {
     /// the agent's reason, closing its request or failing its turn. No reply keeps it uncertain.
     pub(super) fn acked(&mut self, item: &Value, ts: u64) {
         let cid = item["id"].as_str().unwrap_or("");
-        if self.acking.remove(cid).is_none() {
+        let Some(input) = self.acking.remove(cid) else {
             return;
-        }
+        };
         let Some(error) = item["error"].as_str() else {
+            // A worker's result taken into the running turn ends the wait on its worker, as one
+            // that woke a turn does at its end, but not on one this turn messaged [D48, D151].
+            let said = input["origin"]
+                .as_str()
+                .and_then(|o| o.strip_prefix("result:"));
+            let messaged = |w: &str| self.turn.as_ref().is_some_and(|t| t.messaged.contains(w));
+            if let Some(w) = said
+                .and_then(super::turns::result_of)
+                .filter(|w| !messaged(w))
+            {
+                self.workers.remove(w);
+            }
             self.join(cid);
             return self.delivered(cid, ts);
         };

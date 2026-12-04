@@ -457,6 +457,7 @@ pub(crate) fn send(
     let held = crate::workers::with_next(data, &spec.id, Some(&cid), &mut msg);
     let go = || -> io::Result<Value> {
         let f = core::fold(&spec.dir, true)?;
+        crate::models::check_first_login(data, spec, &f.fold, backend)?;
         let running = child(data, &spec.id);
         // A launch tells a session's agent the user's jobs as they are now [D387].
         let spec = &crate::routing::told(data, spec);

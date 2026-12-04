@@ -5,8 +5,8 @@ use super::Past;
 use super::records::key;
 use super::text::{clock, span};
 
-/// The conversations listed one by one; older ones share a range line.
-const CONVERSATIONS: usize = 20;
+/// The conversations the growing hand-off lists one by one.
+pub(super) const CONVERSATIONS: usize = 20;
 
 /// Every record, the answers too, oldest first: `past()` keeps them apart from the entries.
 fn all(p: &Past) -> Vec<&str> {
@@ -41,7 +41,18 @@ pub(super) fn written(p: &Past) -> String {
     })
 }
 
-pub(super) fn section(id: &str, p: &Past) -> String {
+/// The user's own words, their answers too, as `--user` reads them, oldest first.
+pub(super) fn user(p: &Past) -> Vec<&str> {
+    let mut user: Vec<&str> = (p.entries.iter().filter(|e| e.from == "user"))
+        .map(|e| e.at.as_str())
+        .chain((p.answers.iter().filter(|a| a.2.is_empty())).map(|a| a.0.as_str()))
+        .collect();
+    user.sort_by_key(|at| key(at));
+    user
+}
+
+/// `listed`: the conversations named one by one; older ones share a range line.
+pub(super) fn section(id: &str, p: &Past, listed: usize) -> String {
     let all = all(p);
     let (Some(&first), Some(&end)) = (all.first(), all.last()) else {
         return String::new();
@@ -67,19 +78,14 @@ pub(super) fn section(id: &str, p: &Past) -> String {
             format!("- conversation {}{just}, {how}: {}\n", k + 1, read(at, &to))
         })
         .collect();
-    let older = lines.len().saturating_sub(CONVERSATIONS);
+    let older = lines.len().saturating_sub(listed);
     let mut out = String::from("\n## Where everything else is\n");
     if older > 0 {
         let to = last_before(first, starts.get(older));
         out += &format!("- conversations 1–{older}: {}\n", read(first, &to));
     }
     out += &lines[older..].concat();
-    // The user's answers to questions are theirs too, as `--user` reads them.
-    let mut user: Vec<&str> = (p.entries.iter().filter(|e| e.from == "user"))
-        .map(|e| e.at.as_str())
-        .chain((p.answers.iter().filter(|a| a.2.is_empty())).map(|a| a.0.as_str()))
-        .collect();
-    user.sort_by_key(|at| key(at));
+    let user = user(p);
     if let (Some(a), Some(b)) = (user.first(), user.last()) {
         out += &format!(
             "- every message of the user's, whole: `brigadier read {id}#{a} --to {b} --user`\n"

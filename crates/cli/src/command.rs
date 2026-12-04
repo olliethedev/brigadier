@@ -42,7 +42,7 @@ pub fn now(data: &Path, id: &str, name: &str) -> io::Result<Value> {
 }
 
 /// One of its agent's own instant commands, as its `/` list says.
-fn listed(f: &brigadier_core::fold::Fold, name: &str) -> bool {
+pub(crate) fn listed(f: &brigadier_core::fold::Fold, name: &str) -> bool {
     (f.commands
         .get(&f.backend)
         .and_then(Value::as_array)

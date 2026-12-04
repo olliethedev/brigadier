@@ -82,7 +82,7 @@ fn sent(
     let reborn = !picking
         && origin != "summary"
         && (redo.is_some()
-            || (backend.is_none() && f.turn.is_none() && (cut || crate::rebirth::full(spec, f))));
+            || (backend.is_none() && f.turn.is_none() && (cut || crate::rebirth::renews(spec, f))));
     let mut replace = None;
     let picked_fold;
     let f = if picking || reborn {
@@ -113,8 +113,11 @@ fn sent(
     let Some(a) = adapters::get(&b) else {
         return json!({"ok": false, "error": format!("unknown backend {b}")});
     };
+    let Some(mut run) = crate::account::first_run(spec, f, &b, retry_of) else {
+        return crate::account::unavailable_login();
+    };
     // Its CLI holds the project's trust answer before the turn, "untrusted" included [D182].
-    if let Err(e) = crate::trust::ensure(&as_run(spec, f, &b, None), a) {
+    if let Err(e) = crate::trust::ensure(&run, a) {
         return json!({"ok": false, "result": "refused", "error": e});
     }
     // Each turn runs with the level its spec says now, re-checked here [D129, D170], and the model
@@ -131,7 +134,9 @@ fn sent(
         commands: msg.commands.clone(),
         ..spec.clone()
     };
-    let mut run = as_run(spec, f, &b, None);
+    run.level.clone_from(&spec.level);
+    run.images.clone_from(&spec.images);
+    run.commands.clone_from(&spec.commands);
     let handoff = picked.is_none() && crate::fork::handoff(spec, f, &b);
     // A summary turn's reply, checked, is noted before the hand-off that carries it; a renewal
     // never waits on it [rev 3 §4].
@@ -274,10 +279,16 @@ fn sent(
         if replace.is_none() {
             let mut req = base.clone();
             req["op"] = "input".into();
-            let run = Spec {
+            // A slash command goes bare, or it's no command: the jobs wait for the next message.
+            let given = (f.given.as_ref()).filter(|g| g["jobs"] != req["setup"]["jobs"]);
+            if let Some(g) = given.filter(|_| text.starts_with('/')) {
+                req["setup"]["jobs"] = g["jobs"].clone();
+            }
+            let mut run = Spec {
                 cid: Some(cid.into()),
                 ..run.clone()
             };
+            crate::summary::mark(&mut run, origin);
             bytes += &a.encode(&run, &crate::agent::retold(spec, f, &req["setup"], text));
             req["bytes"] = bytes.into();
             if let Some(spawn) = child.filter(|spawn| *spawn > 0) {
@@ -319,6 +330,7 @@ fn sent(
         }
     };
     (run.effort, run.ruled) = (ruled.effort.clone().or(run.effort), ruled);
+    crate::summary::mark(&mut run, origin);
     let launch = a.launch(&run, resume, Some(&sent));
     let env: serde_json::Map<String, Value> =
         launch.env.into_iter().map(|(k, v)| (k, v.into())).collect();

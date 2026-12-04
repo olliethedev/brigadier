@@ -1,7 +1,7 @@
 //! What's kept so a screen shows it at once: each agent's last check, per folder [D30]; the
 //! Projects step's two lists, in the daemon's memory [D627].
 
-use brigadier_core::adapters::{self, Adapter};
+use brigadier_core::adapters;
 use brigadier_core::host::{self, accounts};
 use brigadier_core::{self as core, projects, repos};
 use serde_json::{Value, json};
@@ -11,18 +11,18 @@ use std::sync::Mutex;
 use std::{fs, io, thread};
 
 /// `agents/<name>.json`, `{cwd: check}`.
-fn checks_path(data: &Path, a: &dyn Adapter) -> PathBuf {
-    data.join("agents").join(format!("{}.json", a.name()))
+fn checks_path(data: &Path, name: &str) -> PathBuf {
+    data.join("agents").join(format!("{name}.json"))
 }
 
 /// This folder's own check: under its canonical key, else as it was kept before keys were [C27].
-pub(super) fn last_check(data: &Path, a: &dyn Adapter, cwd: &Path) -> Option<Value> {
-    core::checked::saved(data, a.name(), cwd)
+pub(super) fn last_check(data: &Path, name: &str, cwd: &Path) -> Option<Value> {
+    core::checked::saved(data, name, cwd)
 }
 
 /// Keeps the check before releasing the lock, so a waiting caller gets the same result.
-pub(super) fn keep_check(data: &Path, a: &dyn Adapter, cwd: &Path, out: &Value) -> io::Result<()> {
-    let path = checks_path(data, a);
+pub(super) fn keep_check(data: &Path, name: &str, cwd: &Path, out: &Value) -> io::Result<()> {
+    let path = checks_path(data, name);
     let mut all: Value = fs::read(&path)
         .ok()
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())

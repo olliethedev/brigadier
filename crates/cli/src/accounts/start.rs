@@ -5,7 +5,42 @@ use crate::{switching, usage};
 use brigadier_core::Spec;
 use brigadier_core::adapters::{self, Adapter};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::{io, path::Path};
+
+/// The active login's name in the session composer.
+pub(crate) fn session_label(v: &Value, a: &dyn Adapter, id: &str) -> Option<String> {
+    a.accounts()?;
+    let name = accounts_of(v, a.name())
+        .into_iter()
+        .find_map(|(key, name)| (key == id && !name.is_empty()).then_some(name));
+    Some(name.unwrap_or_else(|| {
+        if id.is_empty() {
+            "This computer’s login"
+        } else {
+            "Added account"
+        }
+        .into()
+    }))
+}
+
+/// An explicit account never falls back to a different login.
+pub(crate) fn for_account(data: &Path, a: &dyn Adapter, id: &str, cwd: &Path) -> io::Result<Spec> {
+    if !id.is_empty() {
+        brigadier_core::check_id(id)?;
+    }
+    if a.accounts().is_none()
+        || !accounts_of(&load(data), a.name())
+            .iter()
+            .any(|(known, _)| known == id)
+        || brigadier_core::gone(data, id)
+    {
+        return Err(io::Error::other(format!(
+            "The selected {} account is unavailable. Choose another account.",
+            a.label()
+        )));
+    }
+    Ok(on_account(a, data, id, &cwd.display().to_string()))
+}
 
 /// A new session's spec with the account it starts on [D2082]: the one picked with Use while it is
 /// still added and usable, else the computer's login. A session already made never moves.
