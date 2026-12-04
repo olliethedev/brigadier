@@ -1,0 +1,224 @@
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "../components/menu";
+import { TooltipIconButton } from "../components/icon-button";
+import { Check, ChevronDown, ExternalLink } from "../icons";
+import { MinimizeRight, OpenIn as OpenInIcon, PictureInPicture, TabPlace } from "../icons/note";
+import { pressOf } from "../shortcuts";
+import { DEVICE_WORDS as W, type Control, type Device } from "../../../shared/device";
+import type { DeviceActions, Flags, Place } from "./tab";
+import type { Where } from "./views";
+
+/* A device card's keys and menus (simulator.md "Controls"): Open in, the picker, Edit, Device and View. */
+export const MAC = window.brigadier ? window.brigadier.platform === "darwin" : /Mac/.test(navigator.platform);
+/** The card's keys (simulator.md "Controls", D51), while it has focus; ⌘ is Ctrl off macOS. */
+export const KEYS = {
+  home: "CmdOrCtrl+Shift+H",
+  rotate: "CmdOrCtrl+Right",
+  screenshot: "CmdOrCtrl+S",
+  record: "CmdOrCtrl+R",
+  zoomIn: "CmdOrCtrl+=",
+  zoomOut: "CmdOrCtrl+-",
+  fit: "CmdOrCtrl+0",
+  physical: "CmdOrCtrl+1",
+  softwareKeyboard: "CmdOrCtrl+K",
+  pip: "CmdOrCtrl+Alt+P",
+  window: "CmdOrCtrl+Alt+N",
+  back: "CmdOrCtrl+Alt+B",
+  undo: "CmdOrCtrl+Z",
+  redo: "CmdOrCtrl+Shift+Z",
+  cut: "CmdOrCtrl+X",
+  copy: "CmdOrCtrl+C",
+  paste: "CmdOrCtrl+V",
+  selectAll: "CmdOrCtrl+A",
+} as const;
+export type KeyName = keyof typeof KEYS;
+export const SHOWN = Object.fromEntries(Object.entries(KEYS).map(([name, accelerator]) => [name, pressOf(accelerator)])) as Record<KeyName, string>;
+
+// Where a device can go from where it is (D77), each with its icon; × anywhere but the panel sends it home too.
+const PLACES: { to: Where; title: string; icon: typeof TabPlace; keys?: KeyName }[] = [
+  { to: "panel", title: W.inPanel, icon: MinimizeRight },
+  { to: "tab", title: W.inTab, icon: TabPlace },
+  { to: "pip", title: W.pip, icon: PictureInPicture, keys: "pip" },
+  { to: "window", title: W.inWindow, icon: ExternalLink, keys: "window" },
+];
+const places = (place: Place, on: DeviceActions) =>
+  PLACES.filter((each) => each.to !== place).map(({ to, title, icon: Glyph, keys }) => (
+    <DropdownMenuItem key={to} onClick={() => on.move?.(to)}>
+      <Glyph />
+      {title}
+      {keys && (to !== "pip" || place === "panel") && <DropdownMenuShortcut>{SHOWN[keys]}</DropdownMenuShortcut>}
+    </DropdownMenuItem>
+  ));
+
+/** Open in: the device's other places (D77). */
+export function OpenIn({ place, on, className }: { place: Place; on: DeviceActions; className?: string }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<TooltipIconButton tooltip={W.openIn} size="icon-md" className={className} />}>
+        <OpenInIcon />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-52">
+        {places(place, on)}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+const MENU_TRIGGER = "rounded-control px-2 py-1 outline-none hover:bg-fill data-popup-open:bg-fill";
+const item = (title: string, onClick?: () => void, keys?: string) => (
+  <DropdownMenuItem onClick={onClick}>
+    {title}
+    {keys && <DropdownMenuShortcut>{keys}</DropdownMenuShortcut>}
+  </DropdownMenuItem>
+);
+
+/** The device picker (D66): Booted, then Available (will boot), Add, Open in new window, Shut down. */
+export function Picker({ devices, device, place, on }: { devices: (Device & { booted?: boolean })[]; device: Device & { booted?: boolean }; place: Place; on: DeviceActions }) {
+  const booted = devices.filter((each) => each.booted);
+  const rest = devices.filter((each) => !each.booted);
+  const row = (each: Device & { booted?: boolean }) => (
+    <DropdownMenuItem key={each.id} onClick={() => on.device?.(each.id)}>
+      <span className="flex w-4 shrink-0 justify-center">{each.id === device.id ? <Check className="size-icon-sm" /> : each.booted ? <span className="size-1.5 rounded-full bg-success" /> : null}</span>
+      <span className="min-w-0 flex-1 truncate">{each.name}</span>
+      <DropdownMenuShortcut>{each.os}</DropdownMenuShortcut>
+    </DropdownMenuItem>
+  );
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger className="flex min-w-0 items-center gap-1 rounded-control px-1.5 py-1 text-label outline-none hover:bg-fill data-popup-open:bg-fill">
+        <span className="truncate font-medium">{device.name}</span>
+        <span className="shrink-0 text-muted-foreground">{device.os}</span>
+        <ChevronDown className="size-icon-sm shrink-0 text-muted-foreground" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-64">
+        {booted.length > 0 && <DropdownMenuLabel>{W.booted}</DropdownMenuLabel>}
+        {booted.map(row)}
+        {rest.length > 0 && <DropdownMenuLabel>{W.available}</DropdownMenuLabel>}
+        {rest.map(row)}
+        <DropdownMenuSeparator />
+        {MAC && item(W.addSimulator, () => on.add?.("ios"))}
+        {item(W.addEmulator, () => on.add?.("android"))}
+        <DropdownMenuSeparator />
+        {place !== "window" && item(W.newWindow, () => on.move?.("window"), SHOWN.window)}
+        {device.booted && <DropdownMenuItem variant="destructive" onClick={on.shutDown}>{W.shutDown(device.name)}</DropdownMenuItem>}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+type MenuProps = { ios: boolean; flags: Flags; on: DeviceActions; run: (name: KeyName) => void };
+
+export function EditMenu({ ios, flags, on, run }: MenuProps) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger className={MENU_TRIGGER}>{W.edit}</DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-60">
+        {item(W.undo, () => run("undo"), SHOWN.undo)}
+        {item(W.redo, () => run("redo"), SHOWN.redo)}
+        <DropdownMenuSeparator />
+        {item(W.cut, () => run("cut"), SHOWN.cut)}
+        {item(W.copy, () => run("copy"), SHOWN.copy)}
+        {item(W.paste, () => run("paste"), SHOWN.paste)}
+        {item(W.delete, () => on.chord?.("Backspace", []))}
+        {item(W.selectAll, () => run("selectAll"), SHOWN.selectAll)}
+        <DropdownMenuSeparator />
+        <DropdownMenuCheckboxItem checked={flags.macClipboard} onCheckedChange={(macClipboard) => on.flags?.({ macClipboard })}>
+          {W.macClipboard}
+        </DropdownMenuCheckboxItem>
+        {/* Xcode 27.2 syncs the Mac's clipboard into a simulator itself, so iOS has no Get (D81). */}
+        {!ios && item(W.getClipboard, on.getClipboard)}
+        {item(W.sendClipboard, on.sendClipboard)}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+export function DeviceMenu({ ios, flags, apps, app, on, run }: MenuProps & { apps: { id: string; name: string }[]; app?: string }) {
+  const control = (each: Control) => on.control?.(each);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger className={MENU_TRIGGER}>{W.deviceMenu}</DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-60">
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>{W.appearance}</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            {item(W.light, () => control({ control: "appearance", value: "light" }))}
+            {item(W.dark, () => control({ control: "appearance", value: "dark" }))}
+            {item(W.toggle, () => control({ control: "appearance", value: "toggle" }))}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>{W.keyboard}</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="min-w-64">
+            {ios ? (
+              <>
+                <DropdownMenuCheckboxItem
+                  checked={flags.hardwareKeyboard}
+                  onCheckedChange={(value) => (on.flags?.({ hardwareKeyboard: value }), control({ control: "hardwareKeyboard", value }))}
+                >
+                  {W.hardwareKeyboard}
+                </DropdownMenuCheckboxItem>
+                {item(W.softwareKeyboard, () => run("softwareKeyboard"), SHOWN.softwareKeyboard)}
+              </>
+            ) : (
+              <DropdownMenuCheckboxItem checked={flags.showKeyboard} onCheckedChange={(value) => (on.flags?.({ showKeyboard: value }), control({ control: "showKeyboard", value }))}>
+                {W.showKeyboard}
+              </DropdownMenuCheckboxItem>
+            )}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        {item(W.addMedia, on.addMedia)}
+        <DropdownMenuCheckboxItem checked={flags.slow} onCheckedChange={(value) => (on.flags?.({ slow: value }), control({ control: "slowAnimations", value }))}>
+          {W.slowAnimations}
+        </DropdownMenuCheckboxItem>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>{W.statusBar}</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="min-w-64">
+            <DropdownMenuRadioGroup
+              value={flags.statusBar}
+              onValueChange={(value: Flags["statusBar"]) => (on.flags?.({ statusBar: value }), control({ control: "statusBar", value }))}
+            >
+              <DropdownMenuRadioItem value="live">{W.statusLive}</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="941">{W.status941}</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="full">{W.statusFull}</DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        {apps.length > 0 && (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>{W.openApp}</DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              <DropdownMenuRadioGroup value={app ?? ""} onValueChange={(id: string) => on.app?.(id)}>
+                {apps.map((each) => (
+                  <DropdownMenuRadioItem key={each.id} value={each.id}>
+                    {each.name}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+export function ViewMenu({ place, on, run }: Omit<MenuProps, "ios" | "flags"> & { place: Place }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger className={MENU_TRIGGER}>{W.view}</DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-60">
+        {item(W.zoomIn, () => run("zoomIn"), SHOWN.zoomIn)}
+        {item(W.zoomOut, () => run("zoomOut"), SHOWN.zoomOut)}
+        {item(W.zoomFit, () => run("fit"), SHOWN.fit)}
+        {item(W.physical, () => run("physical"), SHOWN.physical)}
+        <DropdownMenuSeparator />
+        {place === "panel" && item(W.expand, on.expand)}
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>{W.openIn}</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>{places(place, on)}</DropdownMenuSubContent>
+        </DropdownMenuSub>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+

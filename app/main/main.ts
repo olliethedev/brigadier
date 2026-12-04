@@ -11,13 +11,15 @@ import { installBrowserHost } from "./browser/browserHost";
 import { guardMockupFrames, serveMockupPages } from "./browser/mockupCheck";
 import { holdForIntro, introSeen } from "./intro";
 import { startDaemon } from "./daemon";
+import { connect } from "./connect";
+import { serveDeviceWindows } from "./device-windows";
 import { type LocationAddon, useLocationAddon } from "./browser/browserPermissionsOs";
 import { serveNotices } from "./notices";
 import { type ScrollAddon, useScrollAddon, watchScrolls } from "./scrolls";
 import { keepOnClose, serveTray } from "./tray";
 import { serveUpdates } from "./update";
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, MessageChannelMain, net, protocol, screen, shell, utilityProcess, type UtilityProcess, type WebContents } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell } from "electron";
 
 const APP_NAME = "Brigadier";
 const APP_ID = "sh.brigadier.app";
@@ -223,35 +225,6 @@ function serveUi(): void {
   });
 }
 
-/** Wires `window`'s page to the daemon: its own socket in a utility process, wired again on each load; gone with the window. */
-function connect(window: BrowserWindow): void {
-  let utility: UtilityProcess;
-  const wire = (): void => {
-    const { port1, port2 } = new MessageChannelMain();
-    // A crashed or swapping page throws "Render frame was disposed"; its next load wires again.
-    try {
-      window.webContents.postMessage("daemon-port", null, [port2]);
-    } catch (error) {
-      console.warn("Page not ready for the daemon port:", error);
-      return;
-    }
-    utility.postMessage(null, [port1]);
-  };
-  const fork = (): void => {
-    utility = utilityProcess.fork(path.join(__dirname, "socket.js"), [socketPath]);
-    utility.on("message", (message) => message === "down" && startDaemon());
-    // A dead utility process must not leave the page showing a stale "connected".
-    utility.once("exit", () => {
-      if (window.isDestroyed()) return;
-      fork();
-      wire();
-    });
-  };
-  fork();
-  window.webContents.on("did-finish-load", wire);
-  window.on("closed", () => utility.kill());
-}
-
 function openWindow(): void {
   // On macOS a first launch holds the window clear for the intro, which needs it transparent from birth.
   // Not behind: the intro's stage comes to the front above every window, so a test copy's intro shows unstaged.
@@ -294,7 +267,7 @@ function openWindow(): void {
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   guardMockupFrames(window.webContents);
 
-  connect(window);
+  connect(window, socketPath);
   window.webContents.once("did-finish-load", () => {
     page = window.webContents;
     if (opened.length > 0) page.send("menu", "open-folders", opened.splice(0));
@@ -341,72 +314,6 @@ function openWindow(): void {
   void window.loadURL(`${ORIGIN}/`);
 }
 
-/*
- * Device windows (simulator.md "Several device views at once", D57): one device each, its page at `?device=`, wired as
- * the main window is, so it has its own socket and watch. The main page keeps them to the layout Rust holds (device/views.ts):
- * it sends the list, and hears a window closed, moved or resized.
- */
-type DeviceBounds = { device: string; x: number; y: number; w: number; h: number };
-const deviceWindows = new Map<string, BrowserWindow>();
-// Quitting closes them too, and they stay in the layout, so a relaunch opens them again.
-let quitting = false;
-app.on("before-quit", () => (quitting = true));
-
-function openDeviceWindow({ device, x, y, w, h }: DeviceBounds, owner: WebContents): void {
-  // Centred where it was asked, clamped to that display; Wayland puts it where it likes.
-  const area = screen.getDisplayNearestPoint({ x: Math.round(x + w / 2), y: Math.round(y) }).workArea;
-  const [width, height] = [Math.min(w, area.width), Math.min(h, area.height)];
-  const clamp = (n: number, low: number, high: number) => Math.round(Math.min(Math.max(n, low), high));
-  const window = new BrowserWindow({
-    x: clamp(x, area.x, area.x + area.width - width),
-    y: clamp(y, area.y, area.y + area.height - height),
-    width,
-    height,
-    minWidth: 260,
-    minHeight: 420,
-    title: APP_NAME,
-    backgroundColor: themeBackground,
-    titleBarStyle: "hidden",
-    // The lights sit in the page's own header (device/window.tsx), on its middle line.
-    ...(process.platform === "darwin" ? { trafficLightPosition: { x: 14, y: 14 }, acceptFirstMouse: true } : {}),
-    ...(process.platform === "win32" || process.platform === "linux" ? { titleBarOverlay: { height: 39, color: themeBackground, symbolColor: themeForeground } } : {}),
-    webPreferences: {
-      additionalArguments: [`--brigadier-platform=${platform}`],
-      preload: path.join(__dirname, "preload.js"),
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false,
-    },
-  });
-  deviceWindows.set(device, window);
-  window.webContents.setWindowOpenHandler(({ url }) => (openLink(url), { action: "deny" }));
-  window.webContents.on("will-navigate", (event) => event.preventDefault());
-  connect(window);
-  window.on("closed", () => {
-    if (deviceWindows.get(device) !== window) return;
-    deviceWindows.delete(device);
-    if (!quitting && !owner.isDestroyed()) owner.send("device-window", "closed", device);
-  });
-  const tell = (): void => {
-    const b = window.getBounds();
-    if (!owner.isDestroyed()) owner.send("device-window", "bounds", device, { x: b.x, y: b.y, w: b.width, h: b.height });
-  };
-  window.on("moved", tell);
-  window.on("resized", tell);
-  void window.loadURL(`${ORIGIN}/?device=${encodeURIComponent(device)}`);
-}
-
-// The layout's windows: those missing open, those gone close.
-ipcMain.on("device-windows", (event, list: DeviceBounds[]) => {
-  for (const [device, window] of deviceWindows) {
-    if (list.some((each) => each.device === device)) continue;
-    deviceWindows.delete(device);
-    window.destroy();
-  }
-  for (const each of list) if (!deviceWindows.has(each.device)) openDeviceWindow(each, event.sender);
-});
-// A device window's page asks to be shown, from the main page's Show in window.
-ipcMain.on("device-window-focus", (_event, device: string) => deviceWindows.get(device)?.focus());
 
 app.on("window-all-closed", () => app.quit());
 // A folder the user picks, or null; what it is for is checked in Rust.
@@ -564,6 +471,7 @@ void app.whenReady().then(() => {
   serveNotices(panel);
   useLocationAddon(panel);
   serveTray();
+  serveDeviceWindows({ origin: ORIGIN, title: APP_NAME, background: themeBackground, foreground: themeForeground, platform, wire: (window) => connect(window, socketPath), openLink });
   serveUpdates();
   startDaemon();
   serveUi();
