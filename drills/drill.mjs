@@ -1555,7 +1555,7 @@ async function handoffDrill() {
 }
 
 // The summary turn [repo-merge D85, D92, D95; rev 3 §2.2–§2.4, §4], summaries on, on the fake agent: a
-// planted summary's false lines each marked, its true ones not; the stop and tool hooks run as commands
+// planted summary's false lines each marked, its true ones not; the tool hook runs as a command
 // while it runs; never sent back for a question in prose; a tool past the veto stopped at once; the
 // user's Stop ending its renewal; a worker's result rejoining its own block; and a 128k window's fresh
 // conversation starting below its line.
@@ -1608,7 +1608,7 @@ async function summaryDrill() {
     tool_words: line('force push').includes("(not the user's words"), blob: line(blob.slice(0, 12)).includes('(no such commit)'), bad: line('deadbee1').includes('(no such commit)'),
     path: line('src/missing').includes('(not on disk now)'), commit: !!line(commit.slice(0, 12)) && !line(commit.slice(0, 12)).includes('(no such commit)'), true_line: !!line('release notes shipped') && !line('release notes shipped').includes('(not'),
     lines: [line(commit.slice(0, 12)), line('release notes shipped')] }
-  // A question in prose in it: the hooks skip it while it runs, and nothing sends it back.
+  // A question in prose in it: the tool hook refuses while it runs, and nothing sends it back.
   start('q1')
   send('q1', 'm0 ctx:10')
   await settled('q1', 30000)
@@ -1617,12 +1617,11 @@ async function summaryDrill() {
   send('q1', 'm1 ctx:40')
   await waitFor(() => summarizing('q1'), 30000)
   const hook = (what, input = '{}') => spawnSync(`${BIN}/brigadier`, ['hook', what, 'claude'], { input, encoding: 'utf8', env: { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/q1` } })
-  const ask = JSON.stringify({ last_assistant_message: 'Please confirm the release target?' })
-  r.prose = { during: { stop: hook('stop', ask).stdout.trim(), tool: hook('tool').status } }
+  r.prose = { during: { tool: hook('tool').status } }
   await settled('q1', 60000)
   send('q1', 'm2 hi')
   await settled('q1', 60000)
-  r.prose.after = { stop: hook('stop', ask).stdout.trim(), tool: hook('tool').status }
+  r.prose.after = { tool: hook('tool').status }
   const q = cli(['read', 'q1']).all.filter((i) => i.kind === 'input' && !i.control)
   r.prose.sent_back = q.filter((i) => i.origin === 'system' && !i.switch).length
   r.prose.renewed = rebirths('q1').length
@@ -1675,7 +1674,7 @@ async function summaryDrill() {
     window_starts_below_its_line: r.window.renewed && r.window.start !== null && r.window.start < 96000,
     planted_noted_and_shown: p.noted && p.shown, invented_quote_marked: p.invented, tool_words_not_the_users: p.tool_words,
     blob_is_no_commit: p.blob, bad_hash_is_no_commit: p.bad, missing_path_marked: p.path, real_commit_unmarked: p.commit, true_line_unmarked: p.true_line,
-    hooks_skip_the_summary_turn: r.prose.during.stop === '' && r.prose.during.tool === 2, hooks_judge_after: r.prose.after.stop.includes('block') && r.prose.after.tool === 0,
+    hook_refuses_in_the_summary_turn: r.prose.during.tool === 2, hook_lets_go_after: r.prose.after.tool === 0,
     never_sent_back: r.prose.sent_back === 0 && r.prose.renewed === 1,
     tool_stopped_at_once: r.tool.ms < 15000 && r.tool.failed === 'tool' && r.tool.state === 'idle' && r.tool.renewed === 1,
     stop_ends_its_renewal: r.stop.renewed === 0 && r.stop.state === 'stopped' && r.stop.next === 1,

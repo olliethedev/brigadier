@@ -230,15 +230,14 @@ pub(crate) fn current(data: &Path) -> Value {
     table(data, &groups(data, None))
 }
 
-/// What a session's agent is told of the jobs at launch, after its lead rule [D387]; a worker,
-/// naked, is told none. Every launch carries the rules' check [D376].
+/// A lead's look-up model from the jobs at launch; `brigadier models` tells an agent the jobs
+/// themselves [D58]. Every launch carries the rules' check [D376].
 pub(crate) fn told(data: &Path, spec: &Spec) -> Spec {
     let mut spec = spec.clone();
     spec.rules = Some(launch);
     if !spec.naked {
         let t = current(data);
         let all: &[Value] = t["jobs"].as_array().map_or(&[], Vec::as_slice);
-        spec.jobs = Some(jobs::lead(all));
         spec.lookups = lookups(data, all);
     }
     // A reviewer's own plans aren't reviewed: one review, never a chain [§6].

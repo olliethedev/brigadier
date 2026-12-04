@@ -149,8 +149,8 @@ pub fn server(v: &Value) -> Option<Vec<Event>> {
             if s(d, &["name"]) == super::image::TOOL {
                 return Some(super::image::call(kind, d));
             }
-            // Its MCP tools run from code (`execute`): Brigadier's own `show_draft` calls are their
-            // cards once it ended, the call itself no step [D529].
+            // Old threads only (show_draft is gone since NH-4.9): its `execute` calls of
+            // `brigadier.show_draft` are their cards once it ended, the call itself no step [D529].
             // shortcut: code calling other tools beside it loses its row; split it if agents do that.
             if s(d, &["name"]) == "execute" && s(d, &["input", "code"]).contains("tools.brigadier.")
             {

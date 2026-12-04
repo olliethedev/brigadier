@@ -103,10 +103,6 @@ pub fn plugin_on(key: &str, folders: Option<&[PathBuf]>) -> io::Result<()> {
 /// The servers of each plugin on in this folder, the last of the user's, the project's and its
 /// local `enabledPlugins` winning, named as Claude names them, `plugin:<plugin>:<server>`
 /// (code.claude.com/docs/en/plugins-reference) [D565].
-fn plugin_servers(folder: &Path) -> Vec<Value> {
-    read_plugins(Some(folder), &home_path(".claude"))
-}
-
 fn read_plugins(folder: Option<&Path>, home: &Path) -> Vec<Value> {
     let local = folder.into_iter().flat_map(|folder| {
         [
@@ -135,22 +131,6 @@ fn read_plugins(folder: Option<&Path>, home: &Path) -> Vec<Value> {
         }
     }
     all
-}
-
-/// The servers of Claude Code's Slack plugin when it's on in the worker's project, under the
-/// plugin's own names, so Claude uses the sign-in it keeps for them: the one exception to naked
-/// workers, as `--strict-mcp-config` connects no plugin servers [D586].
-fn slack(cwd: &Path) -> Map<String, Value> {
-    let root = crate::projects::root(cwd).unwrap_or_else(|| cwd.into());
-    (plugin_servers(&root).into_iter())
-        .filter(|s| s["source"] == "plugin slack@claude-plugins-official")
-        .filter_map(|mut s| {
-            let o = s.as_object_mut()?;
-            o.remove("source");
-            let name = o.remove("name")?.as_str()?.to_string();
-            Some((name, s))
-        })
-        .collect()
 }
 
 /// Keep a worker's native settings under the session's private directory, for Claude to read
@@ -184,69 +164,39 @@ fn worker_config(dir: &Path, servers: Map<String, Value>) -> String {
     }
 }
 
-/// Every launch gets the library [D62]: a naked one only it, a lead's beside the user's own.
+/// Every launch is naked and gets the library [D58, D62], its servers and skills alone of the
+/// user's.
 pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String)>) {
     let cwd = Path::new(&spec.cwd);
-    if spec.naked {
-        // A connector call's child keeps the account's claude.ai connectors, that one alone [D60].
-        if let Some(name) = spec.opts.get("connector") {
-            return super::connector::launch(spec, cwd, name, argv, env);
-        }
-        let (servers, _) = library(spec, cwd, argv, env);
-        super::control::naked(argv, &worker_config(&spec.dir, servers));
-        // A skill run's skill, in a folder Claude reads skills from [D60].
-        let run = spec.dir.join("skill-run");
-        if library::run_skill(spec, &run.join(".claude/skills")).is_some() {
-            argv.extend(["--add-dir".into(), run.display().to_string()]);
-        }
-        // How it signs in stays, though the user's settings don't: their helper commands, never a value.
-        let user = read(&cli_home(spec, ".claude", "settings.json"));
-        let at = argv.iter().rposition(|a| a == "--settings");
-        if let Some(at) = at {
-            let mut settings: Value = serde_json::from_str(&argv[at + 1]).unwrap_or_default();
-            for k in [
-                "apiKeyHelper",
-                "awsAuthRefresh",
-                "awsCredentialExport",
-                "gcpAuthRefresh",
-            ] {
-                if user[k].is_string() {
-                    settings[k] = user[k].clone();
-                }
-            }
-            // Its commands and skills are back [D60]: those the library holds off stay off.
-            // Beside the computer-use skill held off at every launch [D28].
-            for (name, off) in skills_held(spec, cwd) {
-                settings["skillOverrides"][name] = off;
-            }
-            argv[at + 1] = settings.to_string();
-        }
-        return;
+    // A connector call's child keeps the account's claude.ai connectors, that one alone [D60].
+    if let Some(name) = spec.opts.get("connector") {
+        return super::connector::launch(spec, cwd, name, argv, env);
     }
-    let (servers, mut off) = library(spec, cwd, argv, env);
-    let file = spec.dir.join("plugins/mcp.json");
-    let body = json!({ "mcpServers": servers }).to_string();
-    match !servers.is_empty() && std::fs::write(&file, body).is_ok() {
-        true => argv.extend(["--mcp-config".into(), file.display().to_string()]),
-        // None given in their place: the user's own copies stay on.
-        false => off.clear(),
+    let servers = library(spec, cwd, argv, env);
+    super::control::naked(argv, &worker_config(&spec.dir, servers));
+    // A skill run's skill, in a folder Claude reads skills from [D60].
+    let run = spec.dir.join("skill-run");
+    if library::run_skill(spec, &run.join(".claude/skills")).is_some() {
+        argv.extend(["--add-dir".into(), run.display().to_string()]);
     }
-    let (data, project) = (crate::data_of(spec), spec.project.as_deref());
-    off.extend(library::own_off(&data, project, &profile(spec, Some(cwd))));
-    let skills = skills_held(spec, cwd);
-    // Claude Code drops its Slack plugin's server for a claude.ai Slack connector at the same
-    // address, even one not signed in; the plugin is the Slack Brigadier uses [D586, D768].
-    if !slack(cwd).is_empty() {
-        off.push("claude.ai Slack".into());
-    }
-    let denied: Vec<Value> = (off.iter()).map(|n| json!({ "serverName": n })).collect();
+    // How it signs in stays, though the user's settings don't: their helper commands, never a value.
+    let user = read(&cli_home(spec, ".claude", "settings.json"));
     let at = argv.iter().rposition(|a| a == "--settings");
-    if let (false, Some(at)) = (denied.is_empty() && skills.is_empty(), at) {
+    if let Some(at) = at {
         let mut settings: Value = serde_json::from_str(&argv[at + 1]).unwrap_or_default();
-        if !denied.is_empty() {
-            settings["deniedMcpServers"] = denied.into();
+        for k in [
+            "apiKeyHelper",
+            "awsAuthRefresh",
+            "awsCredentialExport",
+            "gcpAuthRefresh",
+        ] {
+            if user[k].is_string() {
+                settings[k] = user[k].clone();
+            }
         }
-        for (name, off) in skills {
+        // Its commands and skills are back [D60]: those the library holds off stay off.
+        // Beside the computer-use skill held off at every launch [D28].
+        for (name, off) in skills_held(spec, cwd) {
             settings["skillOverrides"][name] = off;
         }
         argv[at + 1] = settings.to_string();
@@ -263,37 +213,35 @@ fn skills_held(spec: &Spec, cwd: &Path) -> Map<String, Value> {
         .collect()
 }
 
-/// The library at launch, its skills' folder added: its servers by name, and the names of the
-/// user's own servers it turns off. A naked launch has no servers of its own, so one it keeps as
-/// Claude has it goes in under its own name, Claude's sign-in with it [D62, D586].
+/// The library at launch, its skills' folder added: its servers by name. A naked launch has no
+/// servers of its own, so one it keeps as Claude has it goes in under its own name, Claude's
+/// sign-in with it [D62, D586].
 fn library(
     spec: &Spec,
     cwd: &Path,
     argv: &mut Vec<String>,
     env: &mut Vec<(String, String)>,
-) -> (Map<String, Value>, Vec<String>) {
+) -> Map<String, Value> {
     // Its own skill of a library skill's name wins, and no flag turns only that one off: the
     // library's isn't linked [D415]. A naked one loads only the project's own.
     let project = cwd.join(".claude");
     let own: Vec<String> = (super::commands::fixed(Some(cwd), Some(spec)).into_iter())
         .filter(|k| k["kind"] == "skill")
         .filter(|k| {
-            !spec.naked
-                || k["path"]
-                    .as_str()
-                    .is_some_and(|p| Path::new(p).starts_with(&project))
+            k["path"]
+                .as_str()
+                .is_some_and(|p| Path::new(p).starts_with(&project))
         })
         .filter_map(|k| k["name"].as_str().map(String::from))
         .collect();
     let Some(kit) = library::kit(spec, &own) else {
-        return (Map::new(), vec![]);
+        return Map::new();
     };
     argv.extend(["--add-dir".into(), kit.dir.display().to_string()]);
-    // Its own copy of each goes off for this session by name, the user's others untouched [D407].
-    // A worker's in its worktree: the project's local scope is under the project's own folder.
-    let root = crate::projects::root(cwd).filter(|_| spec.naked);
+    // In a worktree, the project's local scope is under the project's own folder.
+    let root = crate::projects::root(cwd);
     let mine = profile(spec, Some(root.as_deref().unwrap_or(cwd)));
-    let (given, off) = library::split(&kit.servers, &mine);
+    let (given, _) = library::split(&kit.servers, &mine);
     // Each secret reaches its server through a variable of Claude's own env, never the file.
     let mut servers = Map::new();
     for (i, s) in given.iter().enumerate() {
@@ -323,7 +271,7 @@ fn library(
             .iter()
             .any(|s| library::keeps(s) && library::same(o, s))
     };
-    for mut o in mine.iter().filter(|_| spec.naked).filter(kept).cloned() {
+    for mut o in mine.iter().filter(kept).cloned() {
         let name = o["name"].as_str().unwrap_or("").to_string();
         if let Some(o) = o.as_object_mut() {
             o.remove("source");
@@ -332,5 +280,5 @@ fn library(
         // The first of a name, the local one, as Claude takes it.
         servers.entry(name).or_insert(o);
     }
-    (servers, off)
+    servers
 }

@@ -29,7 +29,7 @@ pub mod wake;
 pub use cut::{goes_on, off as cut_off, recover};
 pub use drain::{drain, takes, will_go};
 pub(crate) use peer::own;
-pub use peer::{UNSURE, add_peer, pending, send_back, waits_for};
+pub use peer::{UNSURE, add_peer, pending, waits_for};
 use push::{gone, passing};
 pub use step::{later, settle, step};
 pub use stop::stop;

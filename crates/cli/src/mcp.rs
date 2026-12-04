@@ -10,7 +10,6 @@ mod list;
 mod reach;
 use list::list;
 use reach::reach;
-pub mod serve;
 
 use brigadier_core::{self as core, adapters, projects};
 use serde_json::{Value, json};

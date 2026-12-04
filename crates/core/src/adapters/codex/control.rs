@@ -24,7 +24,8 @@ fn level(spec: &Spec) -> (&'static str, &'static str, &'static str, &'static str
     }
 }
 
-/// Codex's own Default mode says to assume rather than ask, so its question tool is named [D484].
+/// Codex's own Default mode says to assume rather than ask, so its question tool is named, with its
+/// flag on [D16, D36].
 const ASK: &str = include_str!("../../standing/codex-ask.txt");
 
 /// `thread/start` or `thread/resume`'s settings.
@@ -72,12 +73,8 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
             }
         }
     }
-    // Brigadier's own `show_draft`, never asked about: it only shows the user a message [D529, D530].
     if tools {
         veto::add(spec, &mut open, &me);
-        open["config"]["mcp_servers.brigadier.command"] = me.display().to_string().into();
-        open["config"]["mcp_servers.brigadier.args"] = json!(["mcp-server"]);
-        open["config"]["mcp_servers.brigadier.tools.show_draft.approval_mode"] = "approve".into();
     }
     // Its memory as the switch says; `generate_memories` off keeps the thread out of its later
     // extraction too (codex-rs `thread_persistence_metadata`) [D2049].
@@ -130,9 +127,10 @@ const SEALED: &[&str] = &[
     "plugins",
 ];
 
-/// A worker's overrides: its plugins (computer use among them) and apps off [D89, D28], and its own
-/// servers but those the library gives it as Codex has them [D62]; its plugins' go with
-/// `features.plugins`. Its skills listed to it as to a lead, Codex's bundled ones among them [D63].
+/// Every launch's naked overrides, a lead's too [D58]: its plugins (computer use among them) and
+/// apps off [D89, D28], and its own servers but those the library gives it as Codex has them
+/// [D62]; its plugins' go with `features.plugins`. Its skills listed to it, Codex's bundled ones
+/// among them [D63].
 fn naked(config: &mut Value, own: &[Value], kit: &[Value]) {
     (config["features.plugins"], config["features.apps"]) = (false.into(), false.into());
     let kept = |o: &&Value| {
@@ -147,7 +145,7 @@ fn naked(config: &mut Value, own: &[Value], kit: &[Value]) {
     }
 }
 
-/// The library for a session's thread, a worker's too [D2043, D62]: its skills' folder as an extra
+/// The library for every thread [D2043, D62]: its skills' folder as an extra
 /// root, which the helper sets, its local servers by their Brigadier names, and the user's own copy
 /// of each, a server by name and a skill by its file, off for this thread [D407].
 fn library(spec: &Spec, open: &mut Value) -> Value {
@@ -176,13 +174,11 @@ fn library(spec: &Spec, open: &mut Value) -> Value {
     let kit = crate::library::kit(spec, &[]);
     let names = kit.as_ref().map_or(vec![], |k| k.names.clone());
     skills_off(spec, open, &names, &home, cwd);
-    // A worker's plugins are off, so the library gives it its own copy of a plugin's server.
+    // Its plugins are off, so the library gives it its own copy of a plugin's server.
     let own: Vec<Value> = (own.into_iter())
-        .filter(|s| !spec.naked || !s["name"].as_str().is_some_and(|n| n.starts_with("plugin:")))
+        .filter(|s| !s["name"].as_str().is_some_and(|n| n.starts_with("plugin:")))
         .collect();
-    if spec.naked {
-        naked(&mut config, &own, kit.as_ref().map_or(&[], |k| &k.servers));
-    }
+    naked(&mut config, &own, kit.as_ref().map_or(&[], |k| &k.servers));
     let Some(kit) = kit else {
         return config;
     };

@@ -10,8 +10,8 @@ mod naked;
 /// Its inline config: the instructions file, and its compaction past the ceiling only, so
 /// Brigadier's cycle comes first and its own catches one turn that keeps growing: the room its
 /// model's window leaves above 1.2 × its line, never under 10% [D31; D65 Q13], else 10%; in the
-/// turn, as one counted path (proposed) [D31, D64]; a naked one in its own config folder
-/// (`naked`), and every one with Brigadier's guard last [D28].
+/// turn, as one counted path (proposed) [D31, D64]; in its own config folder (`naked`), with
+/// Brigadier's guard last [D28].
 pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, String)>) -> Value {
     let mut config =
         json!({"instructions": [style.display().to_string()], "compaction": {"auto": false}});
@@ -44,29 +44,11 @@ pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, Strin
         }
         config["agent"] = json!({"general": agent, "explore": agent});
     }
-    // A naked one reads none of the user's own servers: the library alone, the CLI's own
-    // built-in skills and commands kept [D60, D62].
-    let own = match spec.naked {
-        true => {
-            naked::launch(spec, &mut config, env);
-            vec![]
-        }
-        false => super::commands::mcp_servers(std::path::Path::new(&spec.cwd)),
-    };
+    // Every launch is naked, a lead's too [D58]: none of the user's own servers, the library
+    // alone, the CLI's own built-in skills and commands kept [D60, D62].
+    naked::launch(spec, &mut config, env);
     if let Some(kit) = crate::library::kit(spec, &[]) {
-        library(&mut config, &kit, &own);
-    }
-    // Its own servers the library holds off here, as stubs that never connect.
-    let data = crate::data_of(spec);
-    for name in crate::library::own_off(&data, spec.project.as_deref(), &own) {
-        config["mcp"]["servers"][name] =
-            json!({"type": "local", "command": ["true"], "disabled": true});
-    }
-    // Brigadier's own `show_draft`, never asked about: it only shows the user a message [D529, D530].
-    if !spec.naked {
-        let me = brigadier_frames::beside("brigadier");
-        let command = json!([me.display().to_string(), "mcp-server"]);
-        config["mcp"]["servers"]["brigadier"] = json!({"type": "local", "command": command});
+        library(&mut config, &kit, &[]);
     }
     naked::guard(spec, &mut config);
     config
@@ -222,15 +204,7 @@ pub fn rules(spec: &Spec) -> Value {
             .chain(folder)
             .collect();
     }
-    // Brigadier's `show_draft` asks nothing: it only shows the user a message [D529].
-    let free = [
-        "read",
-        "glob",
-        "grep",
-        "question",
-        "todowrite",
-        "brigadier_show_draft",
-    ];
+    let free = ["read", "glob", "grep", "question", "todowrite"];
     let free = free.map(|a| rule(a, "*", "allow"));
     let secrets = [
         rule("read", "*.env", "ask"),

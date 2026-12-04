@@ -109,7 +109,7 @@ pub fn setup(spec: &Spec) -> Value {
     if let Some(models) = &spec.ruled.models {
         setup["allowed"] = models.clone().into();
     }
-    crate::agent::with_jobs(spec, setup)
+    setup
 }
 
 /// An inbox agent's answer to a change of a row it took in first: that row is sent [D65 Q19].

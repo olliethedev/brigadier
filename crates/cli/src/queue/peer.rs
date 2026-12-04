@@ -1,5 +1,5 @@
 //! Another session's messages in the queue [D2034], kept apart from the user's own, and
-//! Brigadier's own send-back, which never waits there [D529].
+//! Brigadier's own words after a turn, which never wait there [D329].
 
 use super::{Item, change, cut, read};
 use crate::{owner, workers};
@@ -147,13 +147,6 @@ pub fn waits_for(data: &Path, from: &str, id: &str, mid: &str, held: bool) -> St
         },
     };
     format!("It's queued: {why}.")
-}
-
-/// Brigadier's send-back of turn `turn`'s reply, as its own words [D529].
-pub fn send_back(data: &Path, id: &str, turn: &str, text: &str) -> io::Result<bool> {
-    let dir = core::session_dir(data, id);
-    let waits = || read(&dir).is_ok_and(|q| !q.items.is_empty());
-    own(data, id, turn, &format!("{turn}.sb"), text, false, &waits)
 }
 
 /// Brigadier's own words after turn `turn`: sent at once under the queue's lock, only while that

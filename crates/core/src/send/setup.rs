@@ -15,7 +15,6 @@ pub(super) fn retuned(
     spec: &Spec,
     call: Call,
     mut base: Value,
-    f: &Fold,
     child: Running,
     bytes: String,
     ids: &[String],
@@ -24,9 +23,7 @@ pub(super) fn retuned(
     if let Ok(Some(level)) = &took {
         base["setup"]["level"] = level.as_str().into();
     }
-    // The jobs it was last told: confirming a model tells it none.
-    let mut now = base["setup"].clone();
-    now["jobs"] = (f.given.as_ref()).map_or(Value::Null, |g| g["jobs"].clone());
+    let now = base["setup"].clone();
     let now = took.as_ref().map_or(json!({"unknown": true}), |_| now);
     let noted = call(json!({"op": "note", "data": {"event": "retuned", "setup": now}}));
     took?;

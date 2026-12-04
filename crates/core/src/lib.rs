@@ -107,8 +107,10 @@ pub struct Spec {
     /// A chosen initial login is checked again before the first delivery, with "" for the computer's login.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_account: Option<String>,
-    /// A worker's: the worker prompt, the one list of servers and skills loaded natively [D59, D62],
-    /// compacting only past the ceiling [D31]; `brigadier` covers everything else.
+    /// Not a lead: a worker, or a run of Brigadier's own. Its text is the worker prompt, not the
+    /// lead's, with no memory and its asks to its parent [D59, D2049, D131]. Every launch is naked,
+    /// a lead's too: the one list of servers and skills loaded natively, `brigadier` covering
+    /// everything else [D58, D62].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub naked: bool,
     #[serde(skip)]
@@ -138,10 +140,7 @@ pub struct Spec {
     /// agent's CLI makes the fork [D1089].
     #[serde(skip)]
     pub branch: bool,
-    /// The user's jobs in words, set at launch for a session's lead text, never kept [D387].
-    #[serde(skip)]
-    pub jobs: Option<String>,
-    /// By agent, the model a lead's own look-up subagents run on, set with `jobs`, never kept.
+    /// By agent, the model a lead's own look-up subagents run on, set at launch, never kept.
     #[serde(skip)]
     pub lookups: BTreeMap<String, String>,
     /// Settings › Routing's one check, set by the CLI, which every launch runs on what it starts [D376].

@@ -266,7 +266,7 @@ fn sent(
                 Retune::InMessage => {}
                 Retune::Send(Delivery::Stdin(pre)) => bytes = pre,
                 Retune::Confirm(Delivery::Stdin(pre), ids) => {
-                    match retuned(spec, call, base, f, child, pre, &ids) {
+                    match retuned(spec, call, base, child, pre, &ids) {
                         Ok(now) => base = now,
                         Err(reply) => return reply,
                     }
@@ -284,17 +284,12 @@ fn sent(
         if replace.is_none() {
             let mut req = base.clone();
             req["op"] = "input".into();
-            // A slash command goes bare, or it's no command: the jobs wait for the next message.
-            let given = (f.given.as_ref()).filter(|g| g["jobs"] != req["setup"]["jobs"]);
-            if let Some(g) = given.filter(|_| text.starts_with('/')) {
-                req["setup"]["jobs"] = g["jobs"].clone();
-            }
             let mut run = Spec {
                 cid: Some(cid.into()),
                 ..run.clone()
             };
             crate::summary::mark(&mut run, origin);
-            bytes += &a.encode(&run, &crate::agent::retold(spec, f, &req["setup"], text));
+            bytes += &a.encode(&run, text);
             req["bytes"] = bytes.into();
             if let Some(spawn) = child.filter(|spawn| *spawn > 0) {
                 req["spawn"] = spawn.into();

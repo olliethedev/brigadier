@@ -75,21 +75,18 @@ agents_bytes="$(cat AGENTS.md ARCHITECTURE.md $([ -f "$RULES" ] && echo "$RULES"
 line_bytes="$(wc -c <"$AGENT_LINE")"
 [ "$line_bytes" -gt "$AGENT_LINE_MAX_BYTES" ] && fail "$AGENT_LINE is $line_bytes bytes, the limit is $AGENT_LINE_MAX_BYTES"
 
-# The standing text each agent gets, as agent::standing joins its parts, the user's jobs left out [D527, D529];
-# 40 B more for the mockup trigger [D583], 100 B for rules kept whole (owner, 2026-11-25), 60 B for the keep
-# list's sentence [repo-merge D87], 40 B for the preview rule (owner, 2026-11-29), 188 B for
-# the look-up subagent rule (owner, 2026-12-01), 356 B for answering first and asking their opinion
-# (owner, 2026-12-03), 56 B for the diagram sentence (owner, D53, D92, 2026-12-03).
+# The standing text each agent gets, as agent::standing joins its parts [D527, D529]: a lead's is
+# the commit style, the line and the lead prompt, held at its measured size (D58, D36, D143, D33).
 S="crates/core/src/standing"
 size() { cat "$@" | wc -c; }
-base=$(($(size "$S"/commits.txt "$S"/lead.txt "$S"/ask.txt "$S"/voice.txt) + $(tr -d '\n' <"$AGENT_LINE" | wc -c) + 7))
+base=$(($(size "$S"/commits.txt "$S"/lead.txt) + $(tr -d '\n' <"$AGENT_LINE" | wc -c) + 3))
 # Codex's command-path sentence is 36 B; its runtime path is data, like the folder map.
-# A worker's is its own text instead of the lead's, asking and voice; `brigadier help` gives the
+# A worker's is its own text instead of the lead's; `brigadier help` gives the
 # command list when it needs it, not the prompt (D59; owner, D139).
 worker=$(($(size "$S"/commits.txt "$S"/worker.txt) + $(tr -d '\n' <"$AGENT_LINE" | wc -c) + 4))
-for budget in "base $base 2840" "worker $worker 2162" \
-  "Claude $((base + 2 + $(size "$S"/claude-todo.txt))) 2947" \
-  "Codex $((base + 2 + 36 + $(size "$S"/codex-ask.txt))) 3192" "OpenCode $base 2840"; do
+for budget in "base $base 2468" "worker $worker 2162" \
+  "Claude $((base + 2 + $(size "$S"/claude-todo.txt))) 2575" \
+  "Codex $((base + 2 + 36 + $(size "$S"/codex-ask.txt))) 2711" "OpenCode $base 2468"; do
   set -- $budget
   [ "$2" -gt "$3" ] && fail "the standing text for $1 is $2 bytes, the limit is $3: shorten what you add; never another rule, ask the owner"
   # A folder chat's adds its repos rule, up to 300 B more; its map isn't counted [D494, D544].

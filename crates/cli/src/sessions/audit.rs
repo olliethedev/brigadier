@@ -30,7 +30,7 @@ struct Conv {
     from: u64,
     to: u64,
     build: Option<u64>,
-    voice: Option<bool>,
+    standing: Option<bool>,
     turns: u32,
     cost: f64,
     last_cost: f64,
@@ -83,9 +83,9 @@ pub fn run(spec: &Spec, args: &[String]) -> io::Result<Value> {
 }
 
 fn audit(spec: &Spec) -> io::Result<Sections> {
-    // This build's voice text opens the standing text's last paragraph.
+    // This build's standing text, by its last paragraph's opening.
     let standing = core::agent::standing(spec);
-    let voice = standing
+    let marker = standing
         .rsplit("\n\n")
         .next()
         .and_then(|v| v.split('.').next())
@@ -123,9 +123,9 @@ fn audit(spec: &Spec) -> io::Result<Sections> {
                 let c = &mut convs[cur];
                 // The host's build spawned it: its notes stay in a rows-only copy [D220].
                 c.build = c.build.or(host);
-                if c.voice.is_none() && spawn.is_object() {
+                if c.standing.is_none() && spawn.is_object() {
                     let argv = spawn["argv"].as_array().into_iter().flatten();
-                    c.voice = Some(argv.filter_map(Value::as_str).any(|a| a.contains(voice)));
+                    c.standing = Some(argv.filter_map(Value::as_str).any(|a| a.contains(marker)));
                 }
             }
             "context" => {
@@ -290,9 +290,9 @@ fn audit(spec: &Spec) -> io::Result<Sections> {
     })?;
     let mut conv_lines: Vec<String> = convs.iter().map(|c| {
         let cost = if c.cost > 0.0 { format!("${:.2}", c.cost) } else { "no cost reported".into() };
-        let voice = c.voice.map_or("?", |v| if v { "yes" } else { "no" });
+        let standing = c.standing.map_or("?", |v| if v { "yes" } else { "no" });
         let peak = c.ctx.iter().max().copied().unwrap_or(0);
-        format!("{}  {}-{}  build {}  voice text {voice}  {} turns  {cost}  context {} → peak {}\n  tokens: {}",
+        format!("{}  {}-{}  build {}  standing text {standing}  {} turns  {cost}  context {} → peak {}\n  tokens: {}",
             c.name, clock(c.from), clock(c.to), c.build.map_or("?".into(), |b| b.to_string()), c.turns,
             k(c.ctx.first().copied().unwrap_or(0)), k(peak), tokens(&json!(c.tokens)))
     }).collect();

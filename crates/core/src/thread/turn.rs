@@ -220,7 +220,7 @@ impl Thread {
             self.changed_items.insert(at);
         }
         let resume = resume || reconnect;
-        // Brigadier's send-back of a turn's reply goes on in its block [D529, D20-D22].
+        // An older Brigadier's send-back of a turn's reply goes on in its block [D529, D20-D22].
         let back = t.origin == "system" && crate::rules::sent_back(&t.text);
         // A message the last turn showed but its CLI took in only as its next turn (a steer after
         // its last step, Claude's ⌘Enter split) goes on in that block, its bubble already there [D75, D73].

@@ -49,7 +49,7 @@ pub struct Norm {
 }
 
 /// How a `show_draft` call reads in its reply: the message card's fence, its JSON on one line
-/// [D525, D529]. Its info names the tool, so the turn-end counters tell it from a fence draft.
+/// [D525, D529]. Only older sessions made the call; D36 dropped the tool.
 pub const DRAFT: &str = "```brigadier-message show_draft\n";
 
 impl Norm {

@@ -459,7 +459,7 @@ pub(crate) fn send(
         let f = core::fold(&spec.dir, true)?;
         crate::models::check_first_login(data, spec, &f.fold, backend)?;
         let running = child(data, &spec.id);
-        // A launch tells a session's agent the user's jobs as they are now [D387].
+        // A launch carries the rules' check and a lead's look-up model as they are now [D376].
         let spec = &crate::routing::told(data, spec);
         Ok(core::send(
             spec, &f.fold, running, &call, &cid, &origin, &msg, backend, retry_of,

@@ -185,7 +185,7 @@ fn asked(data: &Path, id: &str, spec: &core::Spec, f: &core::fold::Fold) -> io::
         owner::call(data, id, req)
     };
     let msg = Message::plain("/compact");
-    // With the jobs and rules every launch carries, so its setup reads as unchanged [D387].
+    // With the rules every launch carries, so its setup reads as unchanged [D376].
     let told = crate::routing::told(data, spec);
     Ok(core::send(
         &told, f, child, &call, &cid, "compact", &msg, None, None,

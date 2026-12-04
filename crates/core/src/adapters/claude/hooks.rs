@@ -1,5 +1,5 @@
-//! The computer-use guards on every Claude launch [D28], and on a naked one the user's own hooks,
-//! their plugins' and their plugin options, after Brigadier's own [D55, D56, D61].
+//! The computer-use guards on every Claude launch [D28], and, as every launch is naked [D58], the
+//! user's own hooks, their plugins' and their plugin options, after Brigadier's own [D55, D56, D61].
 
 use crate::Spec;
 use crate::adapters::cli_home;
@@ -23,7 +23,7 @@ pub fn drives(command: &str) -> bool {
     c.contains("cliclick") || (c.contains("osascript") && app.iter().any(|w| c.contains(w)))
 }
 
-/// Adds the shell guard to `settings`, and on a naked launch the user's hooks after Brigadier's.
+/// Adds the shell guard to `settings`, and the user's hooks after Brigadier's.
 pub(super) fn add(spec: &Spec, settings: &mut Value, me: &Path) {
     // Every command Claude runs passes `hook shell` as it runs, so a hook's rewrite of it, from any
     // settings, is checked too: hooks run side by side on the call as it was [D28, D65 Q10].
@@ -34,10 +34,6 @@ pub(super) fn add(spec: &Spec, settings: &mut Value, me: &Path) {
     // The vendor computer-use skill held off too, so Claude refuses a hook's rewrite into it, from
     // any settings, as its Skill hook sees only the call as it was [D28, D922].
     settings["skillOverrides"]["computer-use"] = "off".into();
-    // A lead loads the user's settings itself.
-    if !spec.naked {
-        return;
-    }
     let home = cli_home(spec, ".claude", "");
     let user = read(&home.join("settings.json"));
     // Claude reads plugin options only from the user's settings or these, so a plugin the project

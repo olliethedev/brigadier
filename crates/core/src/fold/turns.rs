@@ -99,7 +99,7 @@ pub struct Turn {
     /// The agent's own output for it: a reply, a step, a thought or an ask.
     #[serde(default)]
     pub said: bool,
-    /// The text since its last step: the reply it ends on, for the turn-end check [D529].
+    /// The text since its last step: the reply it ends on.
     #[serde(default)]
     pub reply: String,
     /// Its parent's turn woken by a worker's ask, till the user's own words join it: the user never

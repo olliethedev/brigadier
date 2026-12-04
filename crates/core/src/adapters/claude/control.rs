@@ -84,9 +84,9 @@ pub fn retune(last: &Spec, next: &Spec) -> Retune {
 /// the `brigadier` line [D2025]. Its own messages between sessions off, so every one goes through
 /// Brigadier and shows in the thread [D2035]: none come in, and it can't list or message the
 /// others. A subagent's final result comes back without `SendMessage` [D311].
-/// A worker's launch: no MCP servers or user settings, only the project's [D89], Claude's own
-/// commands and skills kept [D60], and
-/// `servers`, Slack's when its project has it on [D586]. `standing` turns its Workflow tool off [D29].
+/// Every launch is naked, a lead's too [D58]: no MCP servers or user settings, only the project's
+/// [D89], Claude's own commands and skills kept [D60], and `servers`, Slack's when its project has
+/// it on [D586]. `standing` turns its Workflow tool off [D29].
 pub fn naked(argv: &mut Vec<String>, config: &str) {
     let flags = ["--strict-mcp-config", "--mcp-config", config];
     let more = ["--setting-sources", "project,local"];
@@ -140,41 +140,31 @@ pub fn own(spec: &Spec, env: &mut Vec<(String, String)>) {
 pub fn standing(spec: &Spec) -> Vec<String> {
     let load = concat!("\n\n", include_str!("../../standing/claude-todo.txt"));
     let fresh = crate::adapters::setup::newer(&crate::cli_version(spec, &super::Claude), "2.1.321");
-    // Its `PostToolUse` hook hands what waits in the strip over at each step's end [D49]. Its
-    // `Stop` hook sends a reply that asks in prose back once, inside the turn [D529], and
-    // `show_draft` shows a message for someone as a card [D529, D530].
+    // Its `PostToolUse` hook hands what waits in the strip over at each step's end [D49].
     let me = brigadier_frames::beside("brigadier");
-    let stop = format!(
-        "'{}' hook stop claude",
-        me.display().to_string().replace('\'', r"'\''")
-    );
-    // Brigadier's own tools, always loaded and never asked about: they only show the user things.
-    let tools = json!({"mcpServers": {"brigadier": {"command": me, "args": ["mcp-server"], "alwaysLoad": true}}});
+    let hook = |what: &str| {
+        format!(
+            "'{}' hook {what}",
+            me.display().to_string().replace('\'', r"'\''")
+        )
+    };
     // Its thinking as summaries, so thoughts are lines of the work [D752]; no idle compaction (proposed).
     // The computer-use guards, one place for them and the shell's check [D922, D929].
-    let (skill, drive) = (
-        super::hooks::SKILL,
-        stop.replace("hook stop claude", "hook drive"),
-    );
+    let (skill, drive) = (super::hooks::SKILL, hook("drive"));
     // Its own commands are safe [D2026], so Auto's classifier never judges one: it refused a send.
-    let mut allow = vec!["mcp__brigadier__show_draft".to_string()];
-    allow.extend(agent_rules().map(|r| format!("Bash({r})")));
+    let allow: Vec<String> = agent_rules().map(|r| format!("Bash({r})")).collect();
     let mut settings = json!({"attribution": if crate::writer::omit_coauthors() { json!({"commit": "", "pr": ""}) } else { json!({}) }, "crossSessionInbound": "refuse", "showThinkingSummaries": true, "idleCompaction": false, "hooks": {
         "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "cat"}]},
             {"matcher": "Bash", "hooks": [{"type": "command", "command": drive}]},
             {"matcher": "Skill", "hooks": [{"type": "command", "command": skill}]}]},
         "permissions": {"allow": allow}});
     super::veto::add(spec, &mut settings, &me);
-    let step = stop.replace("hook stop", "hook step");
-    settings["hooks"]["PostToolUse"] = json!([{"hooks": [{"type": "command", "command": step}]}]);
-    // A worker's last words go to its lead as its result, a question included.
-    if !spec.naked {
-        settings["hooks"]["Stop"] = json!([{"hooks": [{"type": "command", "command": stop}]}]);
-    }
+    settings["hooks"]["PostToolUse"] =
+        json!([{"hooks": [{"type": "command", "command": hook("step claude")}]}]);
     // A folder chat reads the repos where they are, and its edit hook keeps it out of them [D494].
     let home = crate::folder::of(spec).map(|p| p.folder);
     if home.is_some() {
-        let edit = stop.replace("hook stop", "hook edit");
+        let edit = hook("edit claude");
         // Every tool but the ones known to only read, so an editor it adds is kept out too; the hook
         // passes one that names no file.
         let guard = json!({"matcher": "^(?!(Read|Grep|Glob|LS|LSP|NotebookRead|Bash|WebFetch|WebSearch)$).*", "hooks": [{"type": "command", "command": edit}]});
@@ -190,12 +180,8 @@ pub fn standing(spec: &Spec) -> Vec<String> {
         "--settings".into(),
         settings.to_string(),
         "--disallowedTools".into(),
-        ["ListAgents,SendMessage", ",Workflow"][..1 + spec.naked as usize].concat(),
+        "ListAgents,SendMessage,Workflow".into(),
     ];
-    // A run with no tools gets none of Brigadier's either: `--tools ""` leaves MCP's [D771].
-    if !spec.opts.contains_key("no_tools") {
-        args.extend(["--mcp-config".into(), tools.to_string()]);
-    }
     if fresh {
         args.extend(["--system-prompt-snapshot".into(), "off".into()]);
     }
