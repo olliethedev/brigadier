@@ -16,6 +16,9 @@ fn free(port: u16) -> bool {
     TcpListener::bind(("127.0.0.1", port)).is_ok()
 }
 
+/// Its virtual machine crashed while starting, nothing wrong with the device: a second start
+/// usually boots.
+const CRASHED: &str = "The emulator crashed while starting (its virtual machine stopped), not because of this phone. Boot it again: it usually starts the second time.";
 const NO_GPU: &str = "The host GPU couldn't start the emulator's renderer.";
 
 /// Starts `avd` headless and waits until Android has booted; its serial. On the host GPU, else in
@@ -99,13 +102,26 @@ fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, String> {
     let serial = format!("emulator-{port}");
     let until = Instant::now() + Duration::from_secs(300);
     loop {
-        if let Ok(Some(_)) = child.try_wait() {
+        if let Ok(Some(status)) = child.try_wait() {
             let text = fs::read_to_string(&log_path).unwrap_or_default();
             if text.contains("Could not start renderer") {
                 return Err(NO_GPU.into());
             }
-            let why = (text.lines().rev())
-                .find(|l| l.contains("ERROR") || l.contains("FATAL"))
+            let said = (text.lines().rev()).find(|l| l.contains("ERROR") || l.contains("FATAL"));
+            // Killed with nothing said: its virtual machine crashed, as emulator 37.3.10's first
+            // boot on an Intel Mac did once (abort in hvf_vcpu_exec); its log's last line is noise.
+            // shortcut: Unix's signals only; upgrade if a Windows crash shows the same way.
+            #[cfg(unix)]
+            let crashed = std::os::unix::process::ExitStatusExt::signal(&status).is_some();
+            #[cfg(not(unix))]
+            let crashed = {
+                let _ = status;
+                false
+            };
+            if crashed && said.is_none() {
+                return Err(CRASHED.into());
+            }
+            let why = said
                 .or(text.lines().rev().find(|l| !l.trim().is_empty()))
                 .unwrap_or("no reason given");
             // Its own advice for the one that needs the user: hardware acceleration's.
