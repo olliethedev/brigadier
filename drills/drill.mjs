@@ -20,6 +20,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { isolate } from './home.mjs'
 import { drop, made, make } from './made.mjs'
 
@@ -3505,7 +3506,8 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
 // (D40: H.264 on a Mac, PNG elsewhere), and DemoShop is installed, typed into, tapped through by refs and its logged
 // error read: first by the fake agent (a smoke run), then by each real agent in AGENTS as a worker would [D3 D23].
 // Run it before each release and after each new Xcode or emulator (a manual rule); it names the versions it ran on.
-//   IOS_APP=<DemoShop.app> ANDROID_APK=<DemoShop.apk> PLATFORMS=ios,android (Android only off macOS)
+//   PLATFORMS=ios,android (Android only off macOS); DemoShop is built from drills/demoshop (see its build for what it
+//   needs), or IOS_APP=<DemoShop.app> ANDROID_APK=<DemoShop.apk> give builds.
 //   AGENTS=codex,opencode MODELS=opencode=ollama/qwen3:4b AGENT_PATHS=codex=<wrapper> ANDROID_AVD=Brigadier_Medium_Phone
 //   ANDROID_HOME and ANDROID_AVD_HOME: the SDK's, since the drill's own home has none.
 // iOS runs on a simulator the drill creates and deletes; Android on the AVD, which must not be running already.
@@ -3603,6 +3605,8 @@ async function smoke(p, dev, app, checks, m, own) {
   const w = watcher(dev)
   own.watches.push(w)
   checks[`${p}_watch_opens`] = (await w.ready).ok === true
+  // Each build is signed with its own key: an older DemoShop on the shared AVD would refuse the update.
+  if (p === 'android') spawnSync(ADB, ['-s', serialOf(), 'uninstall', DEMO], { timeout: 30000 })
   checks[`${p}_installs`] = /^Done/.test((await step(['install', app])).text)
   const launch = await step(['launch', DEMO])
   m.first_read_ms = launch.ms
@@ -3711,8 +3715,13 @@ async function deviceDrill() {
     await sleep(2000)
     for (const kv of (process.env.AGENT_PATHS ?? '').split(',').filter(Boolean)) cli(['settings', 'agent-path', ...kv.split('=')])
     const repo = gitRepo('device')
+    const need = plats.filter((p) => !process.env[p === 'ios' ? 'IOS_APP' : 'ANDROID_APK'])
+    if (need.length) {
+      const b = spawnSync('bash', [fileURLToPath(new URL('demoshop/build', import.meta.url)), `${DATA}/demoshop`, need.length === 1 ? need[0] : ''], { encoding: 'utf8', timeout: 300000 })
+      if (b.status !== 0) throw new Error(`DemoShop's build failed (drills/demoshop/build): ${(b.stderr || b.error?.message || '').trim().slice(-400)}`)
+    }
     for (const p of plats) {
-      const app = p === 'ios' ? process.env.IOS_APP : process.env.ANDROID_APK
+      const app = (p === 'ios' ? process.env.IOS_APP : process.env.ANDROID_APK) ?? `${DATA}/demoshop/DemoShop.${p === 'ios' ? 'app' : 'apk'}`
       if (!app || /[\s+]/.test(app)) throw new Error(`set ${p === 'ios' ? 'IOS_APP' : 'ANDROID_APK'} to DemoShop's build, at a path with no spaces or +`)
       let dev = AVD
       if (p === 'ios') { const d = iosDevice(); own.udid = dev = d.udid; Object.assign(versions, { runtime: d.runtime, iphone: d.type }) }

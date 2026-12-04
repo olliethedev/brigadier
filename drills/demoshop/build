@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Builds DemoShop, the device drill's test app, into $1: DemoShop.app (an iOS simulator build, on a Mac) and
+# DemoShop.apk. `ios` or `android` as $2 builds one. iOS needs Xcode. Android needs what the screen reader's
+# build does (app/main/simulator/android-reader/build): a JDK 17+ (JAVA_HOME or javac on PATH) and, in
+# ANDROID_HOME, platforms;android-36 and build-tools;36.0.0; the APK is signed with a key made for this build.
+set -eu
+out=$1
+only=${2:-}
+here=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "$out"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+if [ "$only" != android ]; then
+  app=$out/DemoShop.app
+  rm -rf "$app"
+  mkdir -p "$app"
+  xcrun -sdk iphonesimulator swiftc -parse-as-library -O -target "$(uname -m)-apple-ios18.0-simulator" "$here/App.swift" -o "$app/DemoShop"
+  cat >"$app/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleDisplayName</key><string>Demo Shop</string>
+<key>CFBundleExecutable</key><string>DemoShop</string>
+<key>CFBundleIdentifier</key><string>sh.brigadier.demo</string>
+<key>CFBundleName</key><string>Demo Shop</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>MinimumOSVersion</key><string>18.0</string>
+<key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
+<key>UIDeviceFamily</key><array><integer>1</integer></array>
+<key>UILaunchScreen</key><dict/>
+</dict></plist>
+PLIST
+  codesign -s - -f "$app" 2>/dev/null
+fi
+
+if [ "$only" != ios ]; then
+  sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+  bin=${JAVA_HOME:+$JAVA_HOME/bin/}
+  jar=$sdk/platforms/android-36/android.jar
+  tool() { for f in "$1" "$1.exe" "$1.bat"; do [ -f "$f" ] && { echo "$f"; return; }; done; echo "$1"; }
+  tools=$sdk/build-tools/${ANDROID_BUILD_TOOLS:-36.0.0}
+  "$(tool "$tools/aapt2")" link --manifest "$here/AndroidManifest.xml" -I "$jar" --min-sdk-version 26 --target-sdk-version 36 -o "$tmp/base.apk"
+  "${bin}javac" --release 17 -cp "$jar" -d "$tmp/classes" "$here/Main.java"
+  "$(tool "$tools/d8")" --release --min-api 26 --lib "$jar" --output "$tmp" "$tmp"/classes/sh/brigadier/demo/*.class
+  "${bin}jar" --update --no-manifest --file "$tmp/base.apk" -C "$tmp" classes.dex
+  "$(tool "$tools/zipalign")" -f 4 "$tmp/base.apk" "$tmp/aligned.apk"
+  "${bin}keytool" -genkeypair -keystore "$tmp/k.jks" -storepass android -keypass android -alias d -keyalg RSA -keysize 2048 -validity 2 -dname CN=drill -noprompt 2>/dev/null
+  "$(tool "$tools/apksigner")" sign --v4-signing-enabled false --ks "$tmp/k.jks" --ks-pass pass:android --out "$out/DemoShop.apk" "$tmp/aligned.apk"
+fi
