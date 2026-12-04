@@ -177,7 +177,8 @@ const PIP_MAX = 520;
 const GAP = 12;
 
 /** The pictures in picture over the chat (D51): dragged by the hover header, snapped to the nearest corner on release, resized from their side edges. */
-export function Pips() {
+/** `active` false (the panel expanded over them) stops their streams; they keep their last frame (D74). */
+export function Pips({ active = true }: { active?: boolean }) {
   const { views } = useViews();
   const area = useRef<HTMLDivElement>(null);
   return (
@@ -185,13 +186,13 @@ export function Pips() {
     <div ref={area} style={{ containerType: "size" }} className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
       {views.pips.map((pip) => {
         const before = views.pips.filter((each) => each.corner === pip.corner && views.pips.indexOf(each) < views.pips.indexOf(pip));
-        return <FloatingDevice key={pip.device} device={pip.device} corner={pip.corner} width={pip.width} offset={before.reduce((sum, each) => sum + (each.width * 19) / 9 + GAP, 0)} area={area} />;
+        return <FloatingDevice key={pip.device} active={active} device={pip.device} corner={pip.corner} width={pip.width} offset={before.reduce((sum, each) => sum + (each.width * 19) / 9 + GAP, 0)} area={area} />;
       })}
     </div>
   );
 }
 
-function FloatingDevice({ device, corner, width, offset, area }: { device: string; corner: Corner; width: number; offset: number; area: React.RefObject<HTMLDivElement | null> }) {
+function FloatingDevice({ active, device, corner, width, offset, area }: { active: boolean; device: string; corner: Corner; width: number; offset: number; area: React.RefObject<HTMLDivElement | null> }) {
   // While dragged or resized: where it is, in the area's pixels, and which edge lights.
   const [moving, setMoving] = useState<{ x: number; y: number; w: number; edge?: "left" | "right" } | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -243,7 +244,7 @@ function FloatingDevice({ device, corner, width, offset, area }: { device: strin
       style={{ ...style, maxWidth: `calc((100cqh - ${2 * GAP}px) * 9 / 19)` }}
       className={cx("pointer-events-auto absolute flex flex-col", moving && !moving.edge && "cursor-grabbing")}
     >
-      <DeviceView id={device} place="pip" grip={{ onPointerDown: (event) => start(event) }} />
+      <DeviceView id={device} place="pip" active={active} grip={{ onPointerDown: (event) => start(event) }} />
       {(["left", "right"] as const).map((edge) => (
         <div
           key={edge}

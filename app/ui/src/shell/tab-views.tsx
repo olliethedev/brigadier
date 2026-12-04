@@ -177,7 +177,7 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
   return (
     <main className="flex min-h-0 flex-1 overflow-clip bg-background">
       <div className={cx("relative flex min-h-0 min-w-0 flex-1", expanded && "hidden")}>
-        <Pips />
+        <Pips active={!expanded} />
         <div inert={active !== CHAT} className="flex min-h-0 min-w-0 flex-1 flex-col">
           <SummarySlot owner={owner}>{children}</SummarySlot>
         </div>
@@ -216,7 +216,7 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
               ) : tab.kind === "workers" || tab.kind === "subagents" ? (
                 <TeamTab owner={owner} kind={tab.kind} target={tab.target} />
               ) : tab.kind === "device" ? (
-                <DeviceView owner={owner} id={tab.target} active={tab.id === active} />
+                <DeviceView owner={owner} id={tab.target} active={tab.id === active && !expanded} />
               ) : tab.kind === "mockup" ? (
                 <MockupTab key={tab.target} owner={owner} tab={tab} active={tab.id === active} />
               ) : (
