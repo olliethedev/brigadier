@@ -188,7 +188,7 @@ export function SimulatorsView({
                 void (acts?.removeCodec() ?? Promise.resolve()).finally(() => setCodecBusy(false));
               }}>{W.remove}</Button>}
             </SetupRow>}
-            <SettingsRow label={W.openh264On} description={codec.setup ? <>{W.openh264Credit} <a className="underline" href={W.openh264Terms} target="_blank" rel="noreferrer">{W.openh264Licence}</a></> : W.h264Cost}>
+            <SettingsRow label={W.openh264On} description={codec.setup ? <>{W.openh264Credit} <a className="underline" href={W.openh264Terms} target="_blank" rel="noreferrer">{W.openh264Licence}</a></> : W.h264Note}>
               <Switch aria-label={W.openh264On} checked={codec.on} disabled={codecBusy} onCheckedChange={(on) => {
                 setCodecBusy(true);
                 void (acts?.codec(on) ?? Promise.resolve()).finally(() => setCodecBusy(false));

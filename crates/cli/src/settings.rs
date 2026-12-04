@@ -34,8 +34,8 @@ const KEYS: [(&str, &[&str]); 22] = [
     // A sound with each notice [D2012, D2020].
     ("sound", SWITCH),
     ("sim_openh264", SWITCH),
-    // Windows' H.264 costs more of the processor than PNG there, so it waits to be asked for (D91).
-    ("sim_h264", SWITCH_OFF),
+    // Windows' H.264: a tenth of PNG's data and less processor in all, with an off switch (D91, D93).
+    ("sim_h264", SWITCH),
     // Which: one of macOS's own alert sounds, Funk first (the owner's pick), or the file the user chose, kept in
     // ~/Library/Sounds as "Brigadier notice.caf" (app/main/notices.ts); none of them ships.
     (

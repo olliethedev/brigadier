@@ -1,6 +1,6 @@
 //! Windows: the emulator's raw RGB888 frames encoded to H.264 by Media Foundation with the iOS helper's
 //! settings (High profile, low latency, no B-frames, a key frame every 300 and on each new watch),
-//! written as the Mac's `ev: frame` lines (D60); off by default (`wanted`). The graphics card's encoder
+//! written as the Mac's `ev: frame` lines (D60), unless turned off (`wanted`). The graphics card's encoder
 //! first, driven by its events; Windows' own software encoder when there is none (D91). Neither (Windows
 //! N without the Media Feature Pack) means None, and the view goes to PNG.
 
@@ -55,10 +55,11 @@ fn uint(n: u32) -> VARIANT {
     v
 }
 
-/// Off unless turned on in Settings › Simulators: measured on an RTX 3060 Ti and a Ryzen's graphics, the
-/// encoder took 9–27% of a core while scrolling, PNG 0–6%, at the same frame rate (D91).
+/// On unless turned off in Settings › Simulators. Measured scrolling at ~50 fps on an RTX 3060 Ti and a
+/// Ryzen's graphics: helper and emulator ~140–155% of a core in all against PNG's ~185%, a tenth of the data
+/// (D91, D93).
 pub fn wanted() -> bool {
-    crate::yuv::setting("sim_h264") == "true"
+    crate::yuv::setting("sim_h264") != "false"
 }
 
 impl Encoder {

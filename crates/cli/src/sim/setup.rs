@@ -41,7 +41,7 @@ fn going(which: &str) -> bool {
     matches!(job(which), Some(Job::Going(..)))
 }
 
-/// The H.264 switch's setting: Linux's OpenH264, on by default; Windows' Media Foundation, off (D87, D91).
+/// The H.264 switch's setting, on by default: Linux's OpenH264, Windows' Media Foundation (D87, D93).
 const CODEC: &str = if cfg!(windows) {
     "sim_h264"
 } else {

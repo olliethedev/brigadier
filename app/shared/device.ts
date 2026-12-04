@@ -212,7 +212,7 @@ export const SIMULATOR_WORDS = {
   openh264Absent: "Use your system's OpenH264, or download Cisco's codec (about 620 KB). Without it, live views use PNG.",
   openh264On: "Use H.264 for Android live views",
   openh264Credit: "OpenH264 Video Codec provided by Cisco Systems, Inc.",
-  h264Cost: "Sends a tenth of the data, but takes more of the processor than PNG at the same frame rate.",
+  h264Note: "A tenth of PNG's data, and less of the processor in all. Off, live views use PNG.",
   openh264Downloading: "Downloading Cisco OpenH264…",
   openh264Licence: "License",
   openh264Terms: "https://www.openh264.org/BINARY_LICENSE.txt",
