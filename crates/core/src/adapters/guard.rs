@@ -41,7 +41,8 @@ const BEFORE: [(&str, &[&str]); 16] = [
 /// The agent CLI `command` starts as a program of its own, by an adapter's name, its program's name
 /// or the file the user chose for it in Settings, if any. Each part between `;`, `&&`, `|`, `(`, a
 /// backtick or a new line outside quotes, and each `$(…)` in double quotes, is read, past `NAME=value`s
-/// and wrappers; `sh -c`'s and `eval`'s script too; a heredoc's body isn't.
+/// and wrappers (`command` too, but not its `-v` look-up); `sh -c`'s and `eval`'s script too; a
+/// comment or a heredoc's body isn't.
 // shortcut: a program an interpreter starts (python's subprocess, node's spawn) isn't read, nor a `$(…)` in an
 // unquoted heredoc's body; a PATH shim would catch them.
 pub fn starts_agent(command: &str) -> Option<String> {
@@ -63,7 +64,7 @@ pub fn starts_agent(command: &str) -> Option<String> {
 }
 
 fn started(command: &str, names: &[String], depth: u8) -> Option<String> {
-    parts(&bodiless(command)).into_iter().find_map(|words| {
+    parts(command).into_iter().find_map(|words| {
         let (mut words, mut takes): (_, &[&str]) = (words.into_iter(), &[]);
         while let Some(word) = words.next() {
             let file = word.rsplit('/').next().unwrap_or(&word).to_string();
@@ -86,11 +87,15 @@ fn started(command: &str, names: &[String], depth: u8) -> Option<String> {
                     .then(|| started(&script, names, depth + 1))
                     .flatten();
             }
+            // `command -v claude` only looks it up; `command claude` runs it.
+            if file == "command" && words.clone().next().is_some_and(|w| w == "-v" || w == "-V") {
+                return None;
+            }
             if let Some((_, options)) = BEFORE.iter().find(|(w, _)| *w == file) {
                 takes = options;
                 continue;
             }
-            if assigns || word.starts_with('-') || length {
+            if assigns || word.starts_with('-') || length || file == "command" {
                 continue;
             }
             return names.contains(&file).then_some(file);
@@ -99,44 +104,16 @@ fn started(command: &str, names: &[String], depth: u8) -> Option<String> {
     })
 }
 
-/// `command` without its heredocs' bodies, which are text, not commands.
-fn bodiless(command: &str) -> String {
-    let (mut out, mut ends) = (String::new(), std::collections::VecDeque::new());
-    for line in command.lines() {
-        if let Some(end) = ends.front() {
-            if line.trim() == end {
-                ends.pop_front();
-            }
-            continue;
-        }
-        out.push_str(line);
-        out.push('\n');
-        let mut rest = line;
-        while let Some(at) = rest.find("<<") {
-            rest = &rest[at + 2..];
-            if rest.starts_with('<') {
-                rest = &rest[1..]; // a here-string's word is on its line
-                continue;
-            }
-            let word = rest.trim_start_matches('-').trim_start();
-            let end: String = (word.chars())
-                .take_while(|c| !c.is_whitespace() && !";|&<>()".contains(*c))
-                .filter(|c| !"'\"\\".contains(*c))
-                .collect();
-            if !end.is_empty() {
-                ends.push_back(end);
-            }
-        }
-    }
-    out
-}
-
-/// Its parts, each its words, quotes taken off; a separator inside quotes is a word's, but a `$(…)`
-/// or backtick inside double quotes is a part of its own.
+/// Its parts, each its words, read as the shell reads them: quotes and backslashes taken off, a
+/// separator inside quotes a word's, but a `$(…)` or backtick inside double quotes a part of its
+/// own; comments and heredoc bodies dropped.
 fn parts(command: &str) -> Vec<Vec<String>> {
+    let c: Vec<char> = command.chars().chain([';']).collect();
     let (mut all, mut words, mut word, mut quote) = (vec![], vec![], String::new(), None);
     // Each substitution opened inside double quotes: the quote to go back to, and its closer.
     let mut inside: Vec<(Option<char>, char)> = vec![];
+    // Heredocs opened on this line, by their end words: their bodies start on the next.
+    let mut ends: Vec<String> = vec![];
     let cut = |words: &mut Vec<String>, word: &mut String, all: &mut Vec<Vec<String>>| {
         if !word.is_empty() {
             words.push(std::mem::take(word));
@@ -145,11 +122,25 @@ fn parts(command: &str) -> Vec<Vec<String>> {
             all.push(std::mem::take(words));
         }
     };
-    let mut chars = command.chars().chain([';']).peekable();
-    while let Some(c) = chars.next() {
-        match (quote, c) {
-            (Some('"'), '$') if chars.peek() == Some(&'(') => {
-                chars.next();
+    let mut i = 0;
+    while let Some(&ch) = c.get(i) {
+        i += 1;
+        match (quote, ch) {
+            (Some('\''), '\'') => quote = None,
+            (Some('\''), ch) => word.push(ch),
+            (Some('"') | None, '\\') => {
+                // A newline after it joins the lines; in double quotes only `$`, a backtick, `"`
+                // and `\` are escaped.
+                match c.get(i) {
+                    Some('\n') => {}
+                    Some(&n) if quote.is_some() && !"$`\"\\".contains(n) => word.extend(['\\', n]),
+                    Some(&n) => word.push(n),
+                    None => {}
+                }
+                i += 1;
+            }
+            (Some('"'), '$') if c.get(i) == Some(&'(') => {
+                i += 1;
                 inside.push((quote.take(), ')'));
                 cut(&mut words, &mut word, &mut all);
             }
@@ -157,23 +148,66 @@ fn parts(command: &str) -> Vec<Vec<String>> {
                 inside.push((quote.take(), '`'));
                 cut(&mut words, &mut word, &mut all);
             }
-            (None, c) if inside.last().is_some_and(|(_, end)| *end == c) => {
+            (None, ch) if inside.last().is_some_and(|(_, end)| *end == ch) => {
                 quote = inside.pop().and_then(|(q, _)| q);
                 cut(&mut words, &mut word, &mut all);
             }
-            (Some(q), c) if c == q => quote = None,
-            (Some(_), c) => word.push(c),
-            (None, '\'' | '"') => quote = Some(c),
+            (Some(q), ch) if ch == q => quote = None,
+            (Some(_), ch) => word.push(ch),
+            (None, '\'' | '"') => quote = Some(ch),
+            (None, '#') if word.is_empty() => {
+                while c.get(i).is_some_and(|n| *n != '\n') {
+                    i += 1;
+                }
+            }
+            (None, '<') if c.get(i) == Some(&'<') => {
+                if c.get(i + 1) == Some(&'<') {
+                    i += 2; // a here-string: its word is on its line
+                    continue;
+                }
+                i += 1;
+                i += usize::from(c.get(i) == Some(&'-'));
+                while c.get(i).is_some_and(|n| *n == ' ' || *n == '\t') {
+                    i += 1;
+                }
+                let mut end = String::new();
+                while let Some(&n) = c
+                    .get(i)
+                    .filter(|n| !n.is_whitespace() && !";|&<>()".contains(**n))
+                {
+                    if !"'\"\\".contains(n) {
+                        end.push(n);
+                    }
+                    i += 1;
+                }
+                ends.extend((!end.is_empty()).then_some(end));
+            }
+            (None, '\n') if !ends.is_empty() => {
+                cut(&mut words, &mut word, &mut all);
+                for end in std::mem::take(&mut ends) {
+                    while i < c.len() {
+                        let from = i;
+                        while c.get(i).is_some_and(|n| *n != '\n') {
+                            i += 1;
+                        }
+                        i += 1;
+                        if c[from..i.min(c.len())].iter().collect::<String>().trim() == end {
+                            break;
+                        }
+                    }
+                }
+            }
             (None, ' ' | '\t') => {
                 if !word.is_empty() {
                     words.push(std::mem::take(&mut word));
                 }
             }
-            (None, c) if c.is_whitespace() || ";|&()`{}".contains(c) => {
+            (None, ch) if ch.is_whitespace() || ";|&()`{}".contains(ch) => {
                 cut(&mut words, &mut word, &mut all)
             }
-            (None, c) => word.push(c),
+            (None, ch) => word.push(ch),
         }
     }
+    cut(&mut words, &mut word, &mut all);
     all
 }
