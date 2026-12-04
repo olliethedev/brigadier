@@ -36,3 +36,14 @@ pub fn nal_types(data: &[u8]) -> impl Iterator<Item = u8> + '_ {
         .filter(|s| s[..3] == [0, 0, 1])
         .map(|s| s[3] & 0x1f)
 }
+
+#[cfg(windows)]
+/// The same frame as NV12, U and V interleaved after Y, as graphics cards' encoders take it.
+pub fn nv12(rgb: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
+    let (mut out, ew, eh) = i420(rgb, w, h);
+    let n = ew * eh;
+    let (u, v) = out[n..].split_at(n / 4);
+    let uv: Vec<u8> = u.iter().zip(v).flat_map(|(&a, &b)| [a, b]).collect();
+    out[n..].copy_from_slice(&uv);
+    (out, ew, eh)
+}
