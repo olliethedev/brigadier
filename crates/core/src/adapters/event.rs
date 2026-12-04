@@ -28,6 +28,9 @@ pub enum Event {
     /// A command or watch its CLI runs in the background, by the id it gave it, and what the agent
     /// said it does, else its command: its Background row's words [D187].
     Background(String, String),
+    /// A command its CLI runs in the foreground, by the id it gave it: its call's own result ends
+    /// it, so the task's own end is a copy, unless the command went to the background first.
+    Foreground(String),
     Resume(String),
     /// A usage limit: the CLI's message, and when it resets (ms) if the CLI says; never guessed [D74].
     Limited(String, Option<u64>),

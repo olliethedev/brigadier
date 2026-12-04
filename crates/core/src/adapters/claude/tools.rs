@@ -233,7 +233,15 @@ pub fn tool_end(b: &Value, result: &Value, parent: Option<String>) -> Vec<Event>
                 _ => answer,
             }
         }
-        None => text(&b["content"]),
+        // Its note that the agent's `cd` was undone is the CLI's, not the command's output.
+        None => {
+            let out = text(&b["content"]);
+            let (head, last) = out.rsplit_once('\n').unwrap_or(("", &out));
+            match last.starts_with("Shell cwd was reset to ") {
+                true => head.into(),
+                false => out,
+            }
+        }
     };
     // A command sent to the background or interrupted hasn't ended here. One that ended and
     // failed names its code on its first line, as the old app read it [D74]. One that passed

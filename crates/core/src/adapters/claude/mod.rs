@@ -357,6 +357,9 @@ impl Adapter for Claude {
                 s(&v, &["task_id"]).into(),
                 s(&v, &["description"]).into(),
             )],
+            ("system", "task_started") if v["task_type"] == "local_bash" => {
+                vec![Event::Foreground(s(&v, &["task_id"]).into())]
+            }
             // A subagent's or a background command's end, also past its call's result [D78].
             ("system", "task_notification") if !s(&v, &["tool_use_id"]).is_empty() => {
                 vec![Event::ToolEnd(tools::notified(&v))]

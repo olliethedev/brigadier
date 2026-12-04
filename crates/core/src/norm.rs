@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 /// Bumped whenever the items, or the fold over them, would change for the same frames; old
 /// checkpoints and `index.db` are then rebuilt.
-pub const VERSION: u32 = 47;
+pub const VERSION: u32 = 48;
 const MAX_LINE: usize = 8 << 20;
 
 #[derive(Default, Serialize, Deserialize, Clone)]
@@ -43,6 +43,9 @@ pub struct Norm {
     /// The last of those echoed, for the frames that echo them again.
     #[serde(default)]
     echoed: Vec<(String, String)>,
+    /// The commands its CLI runs in the foreground that haven't ended yet, by task id.
+    #[serde(default)]
+    foreground: Vec<String>,
 }
 
 /// How a `show_draft` call reads in its reply: the message card's fence, its JSON on one line
@@ -257,6 +260,23 @@ impl Norm {
                 Event::Background(task, label) => {
                     json!({"kind": "background", "task": task, "label": label})
                 }
+                Event::Foreground(task) => {
+                    self.foreground.push(task);
+                    continue;
+                }
+                // A foreground command's task end copies its call's own result, which ends it; one
+                // sent to the background (cut) ends with its task, so that end stays [D78].
+                Event::ToolEnd(d)
+                    if d.child
+                        .as_ref()
+                        .is_some_and(|c| self.foreground.contains(c)) =>
+                {
+                    self.foreground.retain(|t| Some(t) != d.child.as_ref());
+                    if !d.cut {
+                        continue;
+                    }
+                    self.tool_done(d)
+                }
                 Event::Awaiting(all, ids) => {
                     self.awaiting = ids;
                     json!({"kind": "pending", "ids": all})
@@ -267,13 +287,7 @@ impl Norm {
                 {
                     continue;
                 }
-                Event::ToolEnd(d) => {
-                    if d.parent.is_none() && !d.changes.is_empty() {
-                        self.edits.push((d.id.clone(), d.changes.clone()));
-                    }
-                    json!({"kind": "tool_done", "id": d.id, "output": d.output, "ok": d.ok,
-                    "exit": d.exit, "cut": d.cut, "changes": d.changes, "child": d.child, "parent": d.parent, "at": d.at})
-                }
+                Event::ToolEnd(d) => self.tool_done(d),
                 Event::Resume(id) => {
                     if id.is_empty() || self.announced.get(&self.backend) == Some(&id) {
                         continue;
@@ -374,6 +388,14 @@ impl Norm {
             items.push(item);
         }
         items
+    }
+
+    fn tool_done(&mut self, d: adapters::Done) -> Value {
+        if d.parent.is_none() && !d.changes.is_empty() {
+            self.edits.push((d.id.clone(), d.changes.clone()));
+        }
+        json!({"kind": "tool_done", "id": d.id, "output": d.output, "ok": d.ok,
+        "exit": d.exit, "cut": d.cut, "changes": d.changes, "child": d.child, "parent": d.parent, "at": d.at})
     }
 
     /// This turn's edits again, each file with its diff from the backend's own record, only when

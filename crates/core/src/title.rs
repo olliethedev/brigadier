@@ -142,8 +142,8 @@ fn short(text: &str) -> String {
         }
         break;
     }
-    // Its first sentence or clause.
-    let sentence = [". ", "? ", "! ", ": ", "; "]
+    // Its first sentence or clause, before an aside in brackets.
+    let sentence = [". ", "? ", "! ", ": ", "; ", " ("]
         .iter()
         .filter_map(|stop| rest.find(stop))
         .min()
