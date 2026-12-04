@@ -159,9 +159,7 @@ fn elsewhere(data: &Path, me: &str, project: Option<&str>, cwd: Option<&Path>, l
         .into_iter()
         .filter(|a| a.name() != me && a.name() != "fake");
     for a in others.filter(|a| !a.relayed().is_empty() && a.exe().is_some()) {
-        let kept = kept(data, a.name(), project).and_then(|at| fs::read(at).ok());
-        let theirs: Vec<Value> = (kept.and_then(|b| serde_json::from_slice(&b).ok()))
-            .unwrap_or_else(|| a.fixed_commands(cwd, None));
+        let theirs = listed(data, a, project, cwd);
         for name in a.relayed() {
             // A list kept before it had the command (Codex's mapped ones) reads its fixed one.
             let found = |l: Vec<Value>| a.lent(l).into_iter().find(|c| c["name"] == *name);
@@ -175,6 +173,65 @@ fn elsewhere(data: &Path, me: &str, project: Option<&str>, cwd: Option<&Path>, l
             }
         }
     }
+}
+
+/// An agent's list as last kept for the project, else its fixed one.
+fn listed(
+    data: &Path,
+    a: &dyn adapters::Adapter,
+    project: Option<&str>,
+    cwd: Option<&Path>,
+) -> Vec<Value> {
+    let kept = kept(data, a.name(), project).and_then(|at| fs::read(at).ok());
+    (kept.and_then(|b| serde_json::from_slice(&b).ok()))
+        .unwrap_or_else(|| a.fixed_commands(cwd, None))
+}
+
+/// `text` as another installed agent's own built-in command the chat's agent (`on`, else the one
+/// it runs now) doesn't have: why it isn't sent there, as a refusal's `error` and message [D160, D175]. A command
+/// no list names (Claude's terminal-only ones) isn't known here; the shell guard stops its CLI.
+pub(crate) fn others_own(
+    data: &Path,
+    spec: &core::Spec,
+    on: Option<&str>,
+    text: &str,
+) -> Option<(&'static str, String)> {
+    let name = text.strip_prefix('/')?.split_whitespace().next()?;
+    if OWN.contains(&name) {
+        return None;
+    }
+    let f = core::fold(&spec.dir, true).ok()?;
+    let me = on
+        .or(Some(f.fold.backend.as_str()).filter(|b| !b.is_empty()))
+        .unwrap_or(&spec.backend);
+    let cwd = PathBuf::from(core::as_run(spec, &f.fold, me, None).cwd);
+    let (project, has) = (spec.project.as_deref(), |l: &[Value]| {
+        l.iter().any(|c| c["name"] == name)
+    });
+    let mine = (f
+        .fold
+        .commands
+        .get(me)
+        .and_then(Value::as_array)
+        .filter(|l| !l.is_empty())
+        .cloned())
+    .or_else(|| adapters::get(me).map(|a| listed(data, a, project, Some(&cwd))));
+    if mine.is_none_or(|l| has(&l)) {
+        return None;
+    }
+    let others = adapters::all()
+        .into_iter()
+        .filter(|a| a.name() != me && a.name() != "fake");
+    others.filter(|a| a.exe().is_some()).find_map(|a| {
+        let theirs = listed(data, a, project, Some(&cwd));
+        let label = a.label();
+        (has(&theirs) && !has(&a.lent(theirs.clone()))).then(|| {
+            (
+                "elsewhere",
+                format!("/{name} is {label}'s own command: it runs only in {label} chats."),
+            )
+        })
+    })
 }
 
 /// A file in the checkout opens in Files' viewer by its path there; one outside it keeps its whole path [D146].

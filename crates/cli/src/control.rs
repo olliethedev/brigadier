@@ -435,10 +435,11 @@ pub(crate) fn send(
     retry_of: Option<&str>,
     queued: bool,
 ) -> io::Result<Value> {
-    if let Some(why) = crate::routing::refuses(data, spec, cid) {
+    let refused = (crate::routing::refuses(data, spec, cid).map(|why| ("held", why)))
+        .or_else(|| crate::commands::others_own(data, spec, backend, text));
+    if let Some((error, why)) = refused {
         return Ok(
-            json!({"ok": false, "result": "refused", "error": "held", "logged": false,
-            "message": why}),
+            json!({"ok": false, "result": "refused", "error": error, "logged": false, "message": why}),
         );
     }
     // Under the queue's lock, as a delivery sends: what's held for this message goes with it [D329].
