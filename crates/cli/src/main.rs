@@ -92,7 +92,7 @@ fn main() {
         return brigadier::mcp::serve::run();
     }
     let args = typed(args);
-    let out = match agent_call(&data, &args) {
+    let mut out = match agent_call(&data, &args) {
         None => {
             brigadier::ALONE.store(true, std::sync::atomic::Ordering::Relaxed);
             brigadier::run(&data, &args)
@@ -100,6 +100,8 @@ fn main() {
         }
         Some(mut reply) => {
             reply.as_object_mut().map(|o| o.remove("re"));
+            // An agent's thread never shows a full address [D135].
+            brigadier::mask_json(&data, &mut reply);
             match reply["text"].as_str() {
                 Some(text) => print(text.trim_end()),
                 None if reply["ok"] == false => {
@@ -111,6 +113,7 @@ fn main() {
         }
     };
     if !out.is_null() {
+        brigadier::mask_json(&data, &mut out);
         print(&out);
     }
     process::exit(if out["ok"] == false { 1 } else { 0 });

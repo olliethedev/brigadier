@@ -62,3 +62,81 @@ pub(crate) fn read(data: &Path, id: &str, args: &[String]) -> io::Result<Value> 
         thread::sleep(Duration::from_millis(100));
     }
 }
+
+/// Every email in `text` half hidden, "gol•••••@•••••.com": the app's `maskEmails` rule
+/// (app/shared/accounts.ts), so an agent's thread never shows a full address [D135].
+fn mask_emails(text: &str) -> String {
+    const DOTS: &str = "•••••";
+    let part = |c: char| !c.is_whitespace() && !"@;,()<>\"'".contains(c);
+    let (mut out, mut rest) = (String::new(), text);
+    while let Some(at) = rest.find('@') {
+        let before = &rest[..at];
+        let start = before.len()
+            - before
+                .chars()
+                .rev()
+                .take_while(|&c| part(c))
+                .map(char::len_utf8)
+                .sum::<usize>();
+        let after = &rest[at + 1..];
+        let run = &after[..after.find(|c| !part(c)).unwrap_or(after.len())];
+        // The last dot with two letters or more after it ends the domain, as the regex's greedy match.
+        let letters = |i: usize| {
+            run[i + 1..]
+                .bytes()
+                .take_while(u8::is_ascii_alphabetic)
+                .count()
+        };
+        match run
+            .rmatch_indices('.')
+            .map(|(i, _)| i)
+            .find(|&i| i > 0 && letters(i) >= 2)
+        {
+            Some(dot) if start < at => {
+                let end = dot + 1 + letters(dot);
+                let local: String = before[start..].chars().take(3).collect();
+                out += &format!("{}{local}{DOTS}@{DOTS}{}", &before[..start], &run[dot..end]);
+                rest = &after[end..];
+            }
+            _ => {
+                out += &rest[..=at];
+                rest = after;
+            }
+        }
+    }
+    out + rest
+}
+
+/// An answer as a shell gets it [D135]: every account email Brigadier knows, and any `email`
+/// field, half hidden by `mask_emails`. Only those: a file such as `icon@2x.png` or a remote such
+/// as `git@host:repo` stays usable.
+pub fn mask_json(data: &Path, v: &mut Value) {
+    let usage = crate::usage::load(data);
+    let mut known: Vec<String> = (usage.as_object().into_iter().flatten())
+        .filter_map(|(_, e)| e["email"].as_str().filter(|e| e.contains('@')))
+        .map(str::to_ascii_lowercase)
+        .collect();
+    // A longer one first, so one that ends another isn't found inside it.
+    known.sort_by_key(|e| std::cmp::Reverse(e.len()));
+    masked(v, false, &known);
+}
+
+fn masked(v: &mut Value, email: bool, known: &[String]) {
+    match v {
+        Value::String(s) if email => *s = mask_emails(s),
+        Value::String(s) => {
+            for e in known {
+                let mut from = 0;
+                while let Some(i) = s[from..].to_ascii_lowercase().find(e.as_str()) {
+                    let at = from + i..from + i + e.len();
+                    let hidden = mask_emails(&s[at.clone()]);
+                    from = at.start + hidden.len();
+                    s.replace_range(at, &hidden);
+                }
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(|x| masked(x, false, known)),
+        Value::Object(o) => (o.iter_mut()).for_each(|(k, x)| masked(x, k == "email", known)),
+        _ => {}
+    }
+}
