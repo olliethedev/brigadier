@@ -73,6 +73,11 @@ const item = (title: string, onClick?: () => void, keys?: string) => (
 );
 
 /** The device picker (D66): Booted, then Available (will boot), Add, Open in new window, Shut down. */
+// The picker's submenus for devices not booted, by kind (D108, D113).
+const KINDS = ["iPhone", "iPad", "Android"] as const;
+const kindOf = (each: Device) => (each.platform === "android" ? "Android" : each.name.startsWith("iPad") ? "iPad" : "iPhone");
+const newestFirst = (a: string, b: string) => b.localeCompare(a, undefined, { numeric: true });
+
 export function Picker({ devices, device, place, on }: { devices: (Device & { booted?: boolean })[]; device: Device & { booted?: boolean }; place: Place; on: DeviceActions }) {
   const booted = devices.filter((each) => each.booted);
   const rest = devices.filter((each) => !each.booted);
@@ -83,6 +88,16 @@ export function Picker({ devices, device, place, on }: { devices: (Device & { bo
       <DropdownMenuShortcut>{each.os}</DropdownMenuShortcut>
     </DropdownMenuItem>
   );
+  const plain = (each: Device) => (
+    <DropdownMenuItem key={each.id} onClick={() => on.device?.(each.id)}>
+      {each.name}
+    </DropdownMenuItem>
+  );
+  // Each kind's newest runtime listed straight in its submenu, older ones a submenu deeper.
+  const kinds = KINDS.map((kind) => {
+    const all = rest.filter((each) => kindOf(each) === kind);
+    return { kind, all, runtimes: [...new Set(all.map((each) => each.os))].sort(newestFirst) };
+  }).filter((each) => each.all.length > 0);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className="flex min-w-0 items-center gap-1 rounded-control px-1.5 py-1 text-label outline-none hover:bg-fill data-popup-open:bg-fill">
@@ -94,7 +109,22 @@ export function Picker({ devices, device, place, on }: { devices: (Device & { bo
         {booted.length > 0 && <DropdownMenuLabel>{W.booted}</DropdownMenuLabel>}
         {booted.map(row)}
         {rest.length > 0 && <DropdownMenuLabel>{W.available}</DropdownMenuLabel>}
-        {rest.map(row)}
+        {kinds.map(({ kind, all, runtimes: [newest, ...older] }) => (
+          <DropdownMenuSub key={kind}>
+            <DropdownMenuSubTrigger>{kind}</DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              <DropdownMenuLabel>{newest}</DropdownMenuLabel>
+              {all.filter((each) => each.os === newest).map(plain)}
+              {older.length > 0 && <DropdownMenuSeparator />}
+              {older.map((os) => (
+                <DropdownMenuSub key={os}>
+                  <DropdownMenuSubTrigger>{os}</DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>{all.filter((each) => each.os === os).map(plain)}</DropdownMenuSubContent>
+                </DropdownMenuSub>
+              ))}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        ))}
         <DropdownMenuSeparator />
         {MAC && item(W.addSimulator, () => on.add?.("ios"))}
         {item(W.addEmulator, () => on.add?.("android"))}
