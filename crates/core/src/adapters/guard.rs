@@ -20,7 +20,7 @@ const SHELL_VALUES: [&str; 6] = ["-o", "+o", "-O", "+O", "--rcfile", "--init-fil
 const SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "fish"];
 
 /// Words that run the next word as the program, each with its options that take a value.
-const BEFORE: [(&str, &[&str]); 16] = [
+const BEFORE: [(&str, &[&str]); 19] = [
     ("env", &["-u", "-C", "-P", "-S"]),
     ("exec", &["-a"]),
     ("nohup", &[]),
@@ -38,6 +38,9 @@ const BEFORE: [(&str, &[&str]); 16] = [
     ("gtimeout", &["-s", "-k"]),
     ("stdbuf", &["-i", "-o", "-e"]),
     ("if", &[]),
+    ("elif", &[]),
+    ("while", &[]),
+    ("until", &[]),
     ("then", &[]),
     ("else", &[]),
     ("do", &[]),
@@ -200,15 +203,35 @@ fn parts(command: &str) -> Vec<Vec<String>> {
             (Some(q), ch) if ch == q => quote = None,
             (Some(_), ch) => word.push(ch),
             (None, '\'' | '"') => quote = Some(ch),
-            // `${HOME}`: a parameter, inside its word, not a group's braces.
+            // `${HOME}`: a parameter, inside its word, not a group's braces; a `$(…)` or backtick
+            // in it (`${X:-$(…)}`) read as parts of their own.
             (None, '$') if c.get(i) == Some(&'{') => {
-                while let Some(&n) = c.get(i - 1).filter(|_| i <= c.len()) {
-                    word.push(n);
+                let from = i - 1;
+                while let Some(&n) = c.get(i - 1) {
                     i += 1;
                     if n == '}' {
                         break;
                     }
                 }
+                let expansion: String = c[from..(i - 1).min(c.len())].iter().collect();
+                if let Some(at) = expansion
+                    .find("$(")
+                    .map(|at| at + 2)
+                    .or_else(|| expansion.find('`').map(|at| at + 1))
+                {
+                    all.extend(parts(&expansion[at..]));
+                }
+                word.push_str(&expansion);
+            }
+            // `claude>out`, `claude</dev/null`: the redirection starts a word of its own.
+            (None, '<' | '>')
+                if !word.is_empty()
+                    && !word.ends_with(['<', '>'])
+                    && !word.chars().all(|c| c.is_ascii_digit())
+                    && !(ch == '<' && c.get(i) == Some(&'<')) =>
+            {
+                words.push(std::mem::take(&mut word));
+                word.push(ch);
             }
             // `>&2`, `2<&0`: a redirection's, not a separator.
             (None, '&') if word.ends_with(['<', '>']) => word.push(ch),
