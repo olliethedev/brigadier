@@ -28,14 +28,15 @@ function lineOf(chip: string | null, text: ReactNode) {
 }
 
 /** The item's name, with its problem (Needs sign-in, Can't reach, ...) as a badge right after it [D737], and "via brigadier" when only the relay reaches it [D144]. */
+// A badge is 20px against the name's 18px line: -my-px keeps the row from moving when one appears [D153].
 function titleOf(name: string, status: Status | null, relay = false) {
   const problem = status && PROBLEM[status];
   if (!problem && !relay) return name;
   return (
     <span className="flex min-w-0 items-center gap-1.5">
       <span className="truncate">{name}</span>
-      {problem && <Badge variant={STATUS[status].variant}>{STATUS[status].label}</Badge>}
-      {relay && <Badge variant="secondary" className="font-normal">via brigadier</Badge>}
+      {problem && <Badge variant={STATUS[status].variant} className="-my-px">{STATUS[status].label}</Badge>}
+      {relay && <Badge variant="secondary" className="-my-px font-normal">via brigadier</Badge>}
     </span>
   );
 }
