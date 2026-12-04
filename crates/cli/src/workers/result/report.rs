@@ -67,10 +67,13 @@ fn mine(dir: &str, start: Option<&str>, range: &str) -> (usize, Vec<String>) {
         .filter(|(c, _)| own.as_ref().is_none_or(|o| o.iter().any(|m| m == c)))
         .map(|(_, l)| l.into())
         .collect();
-    let n = lines.len();
+    let (n, others) = (lines.len(), all.lines().count() - lines.len());
     if n > 20 {
         lines.truncate(20);
         lines.push(format!("… {} more", n - 20));
+    }
+    if others > 0 {
+        lines.push(format!("and {others} more of others', not counted"));
     }
     (n, lines)
 }
@@ -239,10 +242,11 @@ pub(in crate::workers) fn write_as(
         let from = start.as_deref().filter(|_| merged).unwrap_or(base);
         let (ahead, log) = mine(&cwd, start.as_deref(), &format!("{from}..HEAD"));
         commits = if merged { made } else { ahead };
-        text += &match merged {
-            true => format!("Its branch {branch}, from {base}: {made} commits\n"),
-            false => format!("Its branch {branch}, from {base}: {ahead} commits not in {base}\n"),
+        let n = match merged {
+            true => format!("{made} commits of its own"),
+            false => format!("{ahead} commits of its own not in {base}"),
         };
+        text += &format!("Its branch {branch}, from {base}: {n}\n");
         for line in &log {
             text += &format!("  {line}\n");
         }
@@ -283,7 +287,7 @@ pub(in crate::workers) fn write_as(
             let why = if git(&to, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_some() {
                 format!("{to} is mid-merge")
             } else {
-                format!("{ahead} commits {base} doesn't have")
+                format!("{ahead} commits of its own {base} doesn't have")
             };
             text += &format!("Not merged into {base}: {why}.\n");
             merge = format!("unmerged={base}");
@@ -301,7 +305,8 @@ pub(in crate::workers) fn write_as(
         let from = fork(&at, &base);
         let start = (core::worktrees::lands(&rec).ok().flatten()).map(|l| l.base_commit);
         let (made, log) = mine(&at, start.as_deref(), &format!("{from}..HEAD"));
-        text += &format!("In {name}, its branch {branch}, from {base}: {made} commits\n");
+        text +=
+            &format!("In {name}, its branch {branch}, from {base}: {made} commits of its own\n");
         for line in log {
             text += &format!("  {line}\n");
         }
@@ -476,7 +481,7 @@ pub(in crate::workers) fn write_as(
 fn compact(wid: &str, head: &str, merge: &str, commits: usize, last: Option<String>) -> String {
     let merge = match merge.split_once('=') {
         Some(("merged", base)) => format!("It merged into {base}: {commits} commits.\n"),
-        Some((_, base)) => format!("Not merged into {base}: {commits} commits it doesn't have.\n"),
+        Some((_, base)) => format!("Not merged into {base}: {commits} commits of its own.\n"),
         None => String::new(),
     };
     let tail = format!("`brigadier read {wid}` for more.");
