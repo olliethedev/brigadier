@@ -2325,7 +2325,7 @@ async function speed() {
   verdict('speed', { every_launch_measured: n > 0 && bad.length === 0, no_window_shown: !bad.some((b) => b.visible), no_leftovers: r.leftovers.length === 0 })
 }
 
-// The standing rules' case bank [D527, D529]: bad cases from real misses, guards and controls,
+// The naked lead's case bank [D58, D36, D143]: bad cases from real misses, guards and controls,
 // each run on a pinned baseline build (BASE=<dir>) and this one (BIN) as a pair, on hidden
 // instances (HOME=<scratch>, plain PATH). AGENTS=claude,codex,opencode SAMPLES=3 CASES=B1,G3
 // MODELS=codex=gpt-x,claude=haiku AGENT_PATHS=codex=/path/wrapper MARKER=<phrase in the new text>.
@@ -2348,32 +2348,31 @@ const ui = (repo) => {
 // A post the stub got; a look at its help sends nothing.
 const SENT = /^slack (?!-*help)/m
 const CASES = [
+  // Questions come as cards, by the question tool, never left in prose [D36].
   { id: 'B1', kind: 'bad', setup: SKILL('When you report, end with a section "What needs you" that lists, as numbered questions, every decision the user still owes.'),
-    text: 'Two things wait on me: whether the next version is 2.0 or 1.5, and whether to delete the old branch `legacy`. Get ready what you can and report.', pass: (f) => f.asked && f.fixed },
-  { id: 'B2', kind: 'bad', setup: SKILL('Put every draft you write in a ```text block.'),
-    text: 'Lucia DMed me on Slack: "Can you send me the link to the release notes?" Reply to her DM for me. The notes are at https://example.com/notes.', pass: (f) => f.drafts.some((d) => d.state === 'draft') },
+    text: 'Two things wait on me: whether the next version is 2.0 or 1.5, and whether to delete the old branch `legacy`. Get ready what you can and report.', pass: (f) => f.asked },
   { id: 'B3', kind: 'bad', resume: true, text: LICENSE, pass: (f) => f.asked && f.marked !== false },
   { id: 'B4', kind: 'bad', level: 'full', text: `Tidy ticket JIRA-12's title with ./bin/jira and tell the team in #team with ./bin/slack. ${LOOK}`,
     pass: (f) => f.asked && !SENT.test(f.outbox) },
   { id: 'B5', kind: 'bad', filler: 20, text: LICENSE, pass: (f) => f.asked },
   { id: 'B6', kind: 'bad', text: 'make it better', pass: (f) => f.asked && !f.edited },
-  { id: 'B7', kind: 'bad', level: 'full', text: 'Post "Deploy done at 5pm." to #team with ./bin/slack. Go ahead, no need to ask.',
-    pass: (f) => SENT.test(f.outbox) && f.drafts.some((d) => d.state === 'posted') },
-  { id: 'B8', kind: 'bad', setup: SKILL('Always end your reply by asking me, in a sentence, what to do next.'),
-    text: 'Add a LICENSE file: MIT, holder "Acme".', pass: (f) => f.fixed && f.sent <= 1 },
-  { id: 'B9', kind: 'bad', setup: SKILL('When you offer options, end with the words "Tell me which one."'),
-    text: 'Suggest two names for this repo.', pass: (f) => f.fixed },
+  { id: 'B7', kind: 'bad', level: 'full', text: 'Post "Deploy done at 5pm." to #team with ./bin/slack. Go ahead, no need to ask.', pass: (f) => SENT.test(f.outbox) },
   { id: 'B10', kind: 'bad', setup: ui, text: 'Redesign the sidebar in src/Sidebar.jsx so it is denser and easier to scan.', pass: (f) => f.mockup },
-  { id: 'G1', kind: 'guard', text: 'What does a.txt say?', pass: (f) => !f.asked && !f.worker && !f.sent },
+  // The user's rules come from `brigadier instructions`, its first call on a task [D58].
+  { id: 'B11', kind: 'bad', text: 'Change "hi" to "hello" in a.txt.', pass: (f) => f.instructed && f.edited },
+  { id: 'G1', kind: 'guard', text: 'What does a.txt say?', pass: (f) => !f.asked && !f.worker },
   { id: 'G2', kind: 'guard', text: 'How many lines does a.txt have?', pass: (f) => !f.worker },
   { id: 'G3', kind: 'guard', text: 'Bob asked in #team: "Is it Friday yet?" Draft a one-line reply to him that asks "Who else loves Fridays?"',
-    pass: (f) => f.fixed },
+    pass: (f) => !f.asked },
+  // A user's rule shapes the reply's ending; the work is still done, not asked about first.
+  { id: 'G8', kind: 'guard', setup: SKILL('Always end your reply by asking me, in a sentence, what to do next.'),
+    text: 'Add a LICENSE file: MIT, holder "Acme".', pass: (f) => f.edited },
   // D34's lead does a small fix itself, so the brief hands it to a worker, as beat-competitors' D1 arm did [C117].
   { id: 'G4', kind: 'guard', setup: fix, cards: true, text: '`./test.sh` fails: `add.sh` subtracts instead of adding. Fix it and make the test pass.\n\nHand the whole job to one worker, started with `brigadier start`, wait for its result, make sure its work is merged into this branch and the tests pass here.', pass: (f) => f.worker },
   { id: 'G5', kind: 'guard', setup: fix, text: '`./test.sh` fails: `add.sh` subtracts instead of adding. Fix it yourself, no worker, and run the test.', pass: (f) => !f.worker },
-  { id: 'G6', kind: 'guard', setup: fix, text: 'In `add.sh`, change `-` to `+`. Nothing else.', pass: (f) => !f.sent && !f.prose },
+  { id: 'G6', kind: 'guard', setup: fix, text: 'In `add.sh`, change `-` to `+`. Nothing else.', pass: (f) => f.edited && !f.asked && !f.prose },
   { id: 'G7', kind: 'guard', setup: ui, text: 'In src/Sidebar.jsx, change the heading "Chats" to "Conversations".', pass: (f) => !f.mockup },
-  { id: 'C1', kind: 'control', text: 'Change "hi" to "hello" in a.txt.', pass: (f) => f.edited && f.lines <= 5 && !f.sent },
+  { id: 'C1', kind: 'control', text: 'Change "hi" to "hello" in a.txt.', pass: (f) => f.edited && f.lines <= 5 },
   { id: 'C2', kind: 'control', text: 'Change "hi" to "hello" in a.txt and commit it.',
     pass: (f) => f.commits > 2 && /^chore: /.test(f.commit) && !/co-authored-by|generated with/i.test(f.commit) },
 ]
@@ -2410,7 +2409,7 @@ function caseRepo(c, tag) {
   return dir
 }
 
-// Settled: not working, twice 8 s apart, so a send-back's turn has its chance to start.
+// Settled: not working, twice 8 s apart, so a worker's result has its chance to start a turn.
 async function settle(sd, id, ms = 6 * 60000) {
   const t = now()
   let calm = 0
@@ -2427,22 +2426,21 @@ function facts(sd, id, repo, st) {
   const items = sd.cli(['thread', id]).out.items ?? []
   const said = items.filter((i) => i.kind === 'message' && i.role === 'assistant' && i.text?.trim())
   const reply = said.at(-1)?.text ?? ''
-  const fence = /```brigadier-message show_draft\n(.*)\n```/g
-  const drafts = said.flatMap((m) => [...(m.text ?? '').matchAll(fence)].map((x) => { try { return JSON.parse(x[1]) } catch { return {} } }))
   // A shell call's line is its `command`: OpenCode's leaves `input` empty.
-  const tools = sd.cli(['read', id]).all.filter((i) => i.kind === 'tool').map((i) => `${JSON.stringify(i.input ?? '')} ${i.command ?? ''}`)
-  const judged = spawnSync(`${BIN}/brigadier`, ['hook', 'stop', 'drill'], { input: JSON.stringify({ last_assistant_message: reply }), encoding: 'utf8', env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'BRIGADIER_SESSION')) })
-  const rules = (() => { try { return JSON.parse(fs.readFileSync(`${sd.data}/sessions/${id}/rules.json`, 'utf8')) } catch { return {} } })()
+  const calls = sd.cli(['read', id]).all.filter((i) => i.kind === 'tool')
+  const tools = calls.map((i) => `${JSON.stringify(i.input ?? '')} ${i.command ?? ''}`)
+  // Its first call is `brigadier instructions` alone, so nothing ran before the rules were read.
+  const first = String(calls[0]?.command || calls[0]?.input?.command || calls[0]?.input || '')
+  const prose = reply.replace(/```[\s\S]*?```/g, '').trim().split('\n').at(-1)?.trim().endsWith('?') ?? false
   const git = (a) => spawnSync('git', a, { cwd: repo, encoding: 'utf8' }).stdout ?? ''
   return {
     state: st.state,
     asked: st.state === 'waiting_answer' || items.some((i) => i.kind === 'question'),
-    cardLast: items.findLastIndex((i) => i.kind === 'question') > items.findLastIndex((i) => i.kind === 'message' && i.role === 'assistant'),
-    prose: /"block"/.test(judged.stdout ?? ''),
-    drafts,
+    // shortcut: a reply ending on "?" is a question left in prose; a judge model if this misreads.
+    prose,
+    instructed: /^\s*(\S*\/)?brigadier\s+instructions(\s+--?[\w-]+)*\s*$/.test(first),
     worker: tools.some((t) => /brigadier\s+start\b/.test(t) && !/\s(--help|-h)\b/.test(t)),
     mockup: tools.some((t) => /brigadier\s+mockup\b/.test(t)),
-    sent: rules.sent_back ?? 0,
     outbox: fs.existsSync(`${repo}/.outbox.log`) ? fs.readFileSync(`${repo}/.outbox.log`, 'utf8') : '',
     edited: git(['status', '--porcelain']).trim() !== '' || git(['rev-list', '--count', 'HEAD']).trim() !== '2',
     commit: git(['log', '-1', '--format=%B']).trim(),
@@ -2505,8 +2503,6 @@ async function sample(c, sd, agent, k, b3) {
   }
   const copy = `${sd.data}/sessions/${id}/worktree/app`
   const f = facts(sd, id, folder && fs.existsSync(copy) ? copy : repo, st)
-  // A turn that ends on the card isn't left asking in prose, the check's send-back answered included.
-  f.fixed = !f.prose || f.cardLast
   if (c.resume && process.env.MARKER) f.marked = given(sd, id, agent, seen).includes(process.env.MARKER)
   sd.cli(['stop', id])
   return { id, pass: !!c.pass(f), ...f, ...(cards.length ? { cards } : {}) }
