@@ -330,7 +330,7 @@ export function start(project: string | null, place: Place, model: ModelChoice, 
   keepDraft(daemonRun, key, EMPTY_DRAFT);
   window.location.hash = place.review ? prPageHash(place.review) : `#thread/${encodeURIComponent(id)}`;
   carryHome(id, () => runStart(entry));
-  if (!place.review) carryMains(HOME, id);
+  if (!place.review) carryMains(key, id);
 }
 
 export const reviewTitle = (ref: string) => `Reviewing ${prName(ref)}`;

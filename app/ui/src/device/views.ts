@@ -3,7 +3,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { showToast } from "../components/toast";
 import { ask, simHandlers, useDaemon } from "../daemon";
 import { setPanelOpen, setPanelView } from "../panel/memory";
-import { closeTab as closeMainTab, openTab, useTabs, useTabsRead } from "../shell/tab-store";
+import { closeTab as closeMainTab, openTab, own, useTabs, useTabsRead } from "../shell/tab-store";
 
 /*
  * Where device views live, app-wide (simulator.md "Several device views at once", D55): the Devices panel's tabs and
@@ -124,15 +124,17 @@ export function useMainDevices(owner: string) {
   const read = useTabsRead(owner);
   useEffect(() => {
     if (!loaded || !read) return;
+    // Home's tabs are its current draft's, so its devices are kept under that draft's key.
+    const key = own(owner);
     const shown = tabs.filter((tab) => tab.kind === "device" && tab.target);
     const asked = now.mains.filter((each) => each.owner === "");
     if (asked.length) {
-      change((was) => ({ ...was, mains: was.mains.map((each) => (each.owner === "" ? { ...each, owner } : each)) }));
+      change((was) => ({ ...was, mains: was.mains.map((each) => (each.owner === "" ? { ...each, owner: key } : each)) }));
       for (const each of asked) openTab(owner, "device", each.device);
       return;
     }
-    for (const each of now.mains) if (each.owner === owner && !shown.some((tab) => tab.target === each.device)) toPanel(each.device);
-    for (const tab of shown) if (!now.mains.some((each) => each.owner === owner && each.device === tab.target)) closeMainTab(owner, tab.id);
+    for (const each of now.mains) if (each.owner === key && !shown.some((tab) => tab.target === each.device)) toPanel(each.device);
+    for (const tab of shown) if (!now.mains.some((each) => each.owner === key && each.device === tab.target)) closeMainTab(owner, tab.id);
   }, [loaded, read, tabs, now.mains, owner]);
 }
 

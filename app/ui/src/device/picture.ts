@@ -55,7 +55,13 @@ export function usePainter(shown: RefObject<{ picture?: Picture; rot: number; tu
       paint();
       const heard = new ResizeObserver(() => (paint(), measure(view)));
       heard.observe(view);
-      return () => ((canvas.current = null), heard.disconnect(), clearTimeout(settle.current));
+      return () => {
+        // Removing a focused canvas fires no blur, so its hold on the app menu's keys (live.tsx onFocus) ends here.
+        if (document.activeElement === view) window.brigadier?.ignoreMenuKeys(false);
+        canvas.current = null;
+        heard.disconnect();
+        clearTimeout(settle.current);
+      };
     },
     [paint, measure],
   );
