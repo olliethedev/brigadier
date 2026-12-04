@@ -62,6 +62,11 @@ export function DevicesPanel({ active }: { active: boolean }) {
   const [devices, list] = useDevices();
   const panel = useRef<HTMLDivElement>(null);
   const name = (id: string) => devices.find((each) => each.id === id)?.name ?? id;
+  // A device added since the list was read (Add simulator, Add emulator) is read again for its name.
+  const unknown = views.tabs.some((id) => !devices.some((each) => each.id === id));
+  useEffect(() => {
+    if (unknown) list();
+  }, [unknown, views.tabs.length, list]);
   const front = views.active && views.tabs.includes(views.active) ? views.active : views.tabs[0];
   const unopened = devices.filter((each) => !views.tabs.includes(each.id) && !views.pips.some((pip) => pip.device === each.id));
   return (
