@@ -3074,8 +3074,8 @@ async function asksUpgrade() {
 //   (WORKER=<agent>=<model>, default claude=haiku); 6 facts are only in their results (workers 3, 6, … 18). MODELS=<backend>=<model>,…
 //   EFFORT (medium), AGENT_PATHS and CODEX_HOME as `standing`. TOKENS (20M) and MINUTES (120): the chat stops at either.
 //   backend fake: a dry run, its context past AT every sixth message.
-//   D117 runs AT=60000 LINES=300: at 100000 Claude's own compaction (its window 1.2 × AT, at least 100k, less
-//   ~18k) sits at the line and takes every crossing before Brigadier can; at 60000 it's ~22k above, more than a read adds.
+//   D118 runs AT=60000 LINES=150: Claude's and Codex's own compaction sits at the ceiling, 1.2 × AT (Claude's fires
+//   ~2k under it), so a read must stay well under 0.2 × AT or the CLI compacts before Brigadier: 150 lines is ~5k.
 const CONT_MODELS = { claude: 'haiku', codex: 'gpt-6-luna', opencode: 'opencode-go/glm-5.3', ...Object.fromEntries((process.env.MODELS ?? '').split(',').filter(Boolean).map((m) => m.split('='))) }
 const EFFORT = process.env.EFFORT ?? 'medium'
 const agentPaths = () => (process.env.AGENT_PATHS ?? '').split(',').filter(Boolean).map((kv) => kv.split('='))
