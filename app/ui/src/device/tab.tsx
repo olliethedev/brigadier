@@ -150,10 +150,11 @@ export function DeviceTab({
   if (place === "pip") {
     return (
       <div data-pane="device" data-place="pip" tabIndex={-1} onKeyDown={keys} className="group/pip relative flex min-h-0 flex-1 flex-col outline-none">
+        {/* A glass pill over the island's place, the clock and icons either side left clear; it drags the PiP (D100). */}
         <div
           {...grip}
           data-grip
-          className="absolute inset-x-0 top-0 z-10 flex h-8 cursor-grab items-center gap-0.5 border-b border-divider bg-menu px-1.5 opacity-0 transition-opacity group-hover/pip:opacity-100 group-focus-within/pip:opacity-100"
+          className="absolute inset-x-3 top-2 z-10 mx-auto flex h-8 w-fit min-w-0 cursor-grab items-center gap-0.5 rounded-full bg-menu ps-3 pe-0.5 text-foreground shadow-overlay backdrop-blur-popover opacity-0 transition-opacity group-hover/pip:opacity-100 group-focus-within/pip:opacity-100"
         >
           {driven && <AgentCursor />}
           <span className="min-w-0 flex-1 truncate text-xs font-medium">{device.name}</span>
