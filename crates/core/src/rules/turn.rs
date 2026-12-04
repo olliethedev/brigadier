@@ -41,12 +41,12 @@ fn said(i: &Value) -> bool {
         && i["text"].as_str().is_some_and(|t| !t.trim().is_empty())
 }
 
-/// Words that ask for an answer without opening anything.
+/// Words that forbid opening anything for the answer, not those that only limit what to open.
 const UNLOOKED: [&str; 10] = [
-    "from memory",
+    "from memory only",
+    "only from memory",
     "without running any tools",
     "without any tools",
-    "without reading",
     "do not run any tools",
     "don't run any tools",
     "do not read any files",
