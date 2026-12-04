@@ -216,11 +216,14 @@ export function DeviceTab({
   return (
     <div data-pane="device" data-place={place} onKeyDown={keys} className="@container flex min-h-0 flex-1 flex-col">
       {place === "window" ? (
-        // Its own header holds the traffic lights, as the main window's does (D67); it drags the window.
-        <div className={cx("app-drag flex h-10 shrink-0 items-center gap-1.5 border-b border-divider bg-chrome pe-1.5", MAC ? "ps-20" : "ps-3")}>
-          {driven && <AgentCursor />}
-          <span className="min-w-0 truncate text-label font-medium">{device.name}</span>
-          <span className="shrink-0 text-xs text-muted-foreground">{device.os}</span>
+        // Its own header holds the traffic lights, as the main window's does (D67); it drags the window. The window's own
+        // ground with no rule under it, its title centred as a Mac window's, so header and card are one surface (D76).
+        <div className={cx("app-drag relative flex h-10 shrink-0 items-center gap-1 pe-1.5", MAC ? "ps-20" : "ps-3")}>
+          <div className={cx("pointer-events-none absolute inset-y-0 flex min-w-0 items-center justify-center gap-1.5", MAC ? "inset-x-20" : "start-3 end-46")}>
+            {driven && <AgentCursor />}
+            <span className="truncate text-label font-medium">{device.name}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">{device.os}</span>
+          </div>
           <div className="flex-1" />
           <OpenIn place={place} on={on} className="app-no-drag" />
           <Icon tip={W.backToBrigadier} keys={SHOWN.back} className="app-no-drag" onClick={() => on.move?.("panel")}>
