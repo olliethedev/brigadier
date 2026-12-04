@@ -127,14 +127,23 @@ pub(super) fn workers(spec: &Spec, f: &Fold, p: &Past) -> (String, Vec<String>) 
     (out, fresh)
 }
 
-/// The note's end: the pointers to open before going on [D32]: the user's newest words, each
-/// worker result that came in since, the last exchange when it was cut, and every one of the
+/// The note's end: the pointers to open before going on [D32]: the user's newest and first words,
+/// each worker result that came in since, the last exchange when it was cut, and every one of the
 /// user's words.
 pub(super) fn must(spec: &Spec, p: &Past, fresh: &[String], cut: &str) -> String {
     let id = spec.id.as_str();
     let user = pointers::user(p);
-    let mut out = String::from("\n## Must read before you go on\nRun each command below now, before you reply.\n");
+    let mut out = String::from(
+        "\n## Must read before you go on\nRun each command below now, one at a time, before you reply.\n",
+    );
     let last = newest(spec, p).map(|n| key(&n.0));
+    // The goal first, so a long newest message read with it can't push it out; the newest-first
+    // read below drops it once later messages fill it [D131].
+    if let Some(first) = user.first().filter(|f| last.is_none_or(|l| key(f) != l)) {
+        out += &format!(
+            "- the user's first message, the goal: `brigadier read {id}#{first} --around 0`\n"
+        );
+    }
     if let Some(read) = read_newest(spec, p) {
         out += &format!("- the user's newest words: {read}\n");
     }
