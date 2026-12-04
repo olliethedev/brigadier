@@ -69,7 +69,8 @@ fn state(views: &Views) -> Value {
 }
 
 /// `{"op": "sim_views"}` answers the layout and tells this page every later change;
-/// `{"op": "sim_views", "set": {tabs, active, expanded, pips, windows, mains}}` replaces it.
+/// `{"op": "sim_views", "set": {tabs, active, expanded, pips, windows, mains}, "base": rev}` replaces it
+/// if `base` is still the rev; else it answers `stale` with the layout now, for the page to redo its change on.
 pub fn views(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
     let _one = lock(&FILE);
     let mut views = read(data);
@@ -80,6 +81,12 @@ pub fn views(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value
         }
         return state(&views);
     };
+    if req["base"].as_u64() != Some(views.rev) {
+        let mut now = state(&views);
+        now["ok"] = false.into();
+        now["stale"] = true.into();
+        return now;
+    }
     let mut next: Views = match serde_json::from_value(set.clone()) {
         Ok(v) => v,
         Err(e) => return json!({"ok": false, "error": format!("Not a layout: {e}")}),

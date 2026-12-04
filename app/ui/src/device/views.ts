@@ -28,8 +28,9 @@ let views: Views = { tabs: [], active: null, expanded: false, pips: [], windows:
 let loaded = false;
 const listeners = new Set<() => void>();
 
-function land(reply: Record<string, any>, opensPanel = false) {
-  if (!reply.ok || reply.rev <= rev) return;
+/** Rust's layout, if newer; `again` takes it at this page's rev too, over a change of this page's Rust didn't keep. */
+function land(reply: Record<string, any>, opensPanel = false, again = false) {
+  if (typeof reply.rev !== "number" || reply.rev < rev || (reply.rev === rev && !again)) return;
   rev = reply.rev;
   // Back to Brigadier from a device's window: the main window shows it in its panel (the window's own call can't).
   const back = opensPanel && reply.active && views.windows.some((each) => each.device === reply.active) && !(reply.windows ?? []).some((each: DeviceWindow) => each.device === reply.active);
@@ -56,14 +57,21 @@ export function useViewsFromRust(opensPanel = false): void {
     return () => void simHandlers.delete(heard);
   }, [opensPanel]);
   useEffect(() => {
-    if (daemon) ask({ op: "sim_views" }, land);
+    if (daemon) ask({ op: "sim_views" }, (reply) => land(reply, false, true));
   }, [daemon]);
 }
 
 function change(next: (now: Views) => Views) {
   views = next(views);
   for (const listener of listeners) listener();
-  ask({ op: "sim_views", set: views }, (reply) => (reply.ok ? land(reply) : showToast(String(reply.error), { tone: "error" })));
+  ask({ op: "sim_views", set: views, base: rev }, (reply) => {
+    if (reply.ok) return land(reply);
+    // Another window's change came first: done again on Rust's layout. Refused: Rust's layout shows again.
+    land(reply, false, true);
+    if (reply.stale) return change(next);
+    showToast(String(reply.error), { tone: "error" });
+    ask({ op: "sim_views" }, (now) => land(now, false, true));
+  });
 }
 
 /** The layout with `device` nowhere. */
