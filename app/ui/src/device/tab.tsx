@@ -8,6 +8,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { ProgressLine } from "../components/progress-line";
 import { ArrowLeft, ArrowRotateCw, ArrowUpRight, Download, ExternalLink, House, Minus, Phone, Plus, Spinner, X } from "../icons";
 import { Camera } from "../icons/browser";
+import { DragDots } from "../icons/note";
 import { Undo } from "../icons/thread";
 import { AgentCursor } from "../browser/tab-icon";
 import { Banner } from "../browser/toolbar-parts";
@@ -154,10 +155,12 @@ export function DeviceTab({
         <div
           {...grip}
           data-grip
-          className="absolute inset-x-3 top-2 z-10 mx-auto flex h-8 w-fit min-w-0 cursor-grab items-center gap-0.5 rounded-full bg-menu ps-3 pe-0.5 text-foreground shadow-overlay backdrop-blur-popover opacity-0 transition-opacity group-hover/pip:opacity-100 group-focus-within/pip:opacity-100"
+          className="absolute inset-x-3 top-2 z-10 mx-auto flex h-8 w-fit min-w-0 cursor-grab items-center gap-0.5 rounded-full bg-menu ps-2 pe-0.5 text-foreground shadow-overlay backdrop-blur-popover opacity-0 transition-opacity group-hover/pip:opacity-100 group-focus-within/pip:opacity-100"
         >
+          {/* Its handle, so the pill reads as what moves it (D121). */}
+          <DragDots className="h-3.5 w-2.5 shrink-0 text-muted-foreground" />
           {driven && <AgentCursor />}
-          <span className="min-w-0 flex-1 truncate text-xs font-medium">{device.name}</span>
+          <span className="min-w-0 flex-1 truncate ps-1 text-xs font-medium">{device.name}</span>
           <OpenIn place={place} on={on} />
           <Icon tip={W.backToPanel} onClick={on.close}>
             <Undo />

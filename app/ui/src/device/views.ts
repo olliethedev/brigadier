@@ -14,7 +14,8 @@ import { closeTab as closeMainTab, openTab, useTabs, useTabsRead } from "../shel
  */
 
 export type Corner = "tl" | "tr" | "bl" | "br";
-export type Pip = { device: string; corner: Corner; width: number };
+// `x`, `y`: where it was dropped, its top-left in the main window's pixels (D121); none while at its corner.
+export type Pip = { device: string; corner: Corner; width: number; x?: number; y?: number };
 export type Bounds = { x: number; y: number; w: number; h: number };
 export type DeviceWindow = Bounds & { device: string };
 /** A device in a session's main-area tab; `owner` "" until the main window's shown session takes it. */
@@ -149,8 +150,8 @@ export function toPip(device: string, corner: Corner = "tr") {
   leavePanel(device);
   change((now) => ({ ...without(now, device), pips: [...now.pips.filter((each) => each.device !== device), { device, corner, width: PIP_WIDTH }] }));
 }
-export const placePip = (device: string, corner: Corner, width: number) =>
-  change((now) => ({ ...now, pips: now.pips.map((each) => (each.device === device ? { device, corner, width: Math.round(width) } : each)) }));
+export const placePip = (device: string, corner: Corner, width: number, at: { x: number; y: number }) =>
+  change((now) => ({ ...now, pips: now.pips.map((each) => (each.device === device ? { device, corner, width: Math.round(width), x: Math.round(at.x), y: Math.round(at.y) } : each)) }));
 
 /** In a window of its own at `bounds` (D57). */
 export function toWindow(device: string, bounds: Bounds) {

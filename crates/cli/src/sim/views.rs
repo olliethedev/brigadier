@@ -39,6 +39,11 @@ struct Pip {
     /// `tl`, `tr`, `bl` or `br`.
     corner: String,
     width: u32,
+    /// Where it was dropped (D121): its top-left in the main window's pixels; none while at its corner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    x: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    y: Option<i32>,
 }
 
 #[derive(Serialize, Deserialize)]
