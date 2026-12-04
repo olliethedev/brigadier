@@ -68,6 +68,14 @@ fn first(dir: &Path, q: &Queue) -> Option<usize> {
     q.items.iter().position(parents)
 }
 
+/// Whether what the drain sends next, once the queue goes on, is a message of the user's own.
+fn user_next(data: &Path, id: &str, dir: &Path) -> io::Result<bool> {
+    let (q, f) = (read(dir)?, now(data, id)?.0);
+    let held = workers::holding(data, id).then_some(f.dealt);
+    let next = (0..q.items.len()).find(|at| q.goes(*at, held)).map(|at| &q.items[at]);
+    Ok(next.is_some_and(|i| i.own() && i.error.is_none() && i.shell.is_none() && i.command.is_none()))
+}
+
 /// Whether a Stop has a worker's cut-off run to log it on.
 pub(super) fn stoppable(data: &Path, id: &str) -> bool {
     link(&core::session_dir(data, id)).is_some() && off(data, id).unwrap_or(false)
@@ -130,7 +138,7 @@ pub fn recover(data: &Path, id: &str, queued: bool) -> io::Result<Value> {
         }
     }
     // The queue's own Resume, which then goes on: a message of the user's waiting carries the stopped turn on alone [D196].
-    let waiting = queued && read(&spec.dir).is_ok_and(|q| first(&spec.dir, &q).is_some_and(|at| q.items[at].shell.is_none()));
+    let waiting = queued && user_next(data, id, &spec.dir)?;
     let _fence = core::session::fence(data, &spec)?;
     let f = core::fold(&spec.dir, true)?;
     let live = fold::live(&f.fold, Owner::Alive, &spec.dir, &procs::all());
