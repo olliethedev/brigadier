@@ -26,7 +26,9 @@ const SCALE_KEYS: [&str; 3] = [
 
 /// Whether a recording is under way on the device, whichever view started it.
 pub(super) fn recording(udid: &str) -> bool {
-    lock(&RECORDING).as_ref().is_some_and(|all| all.contains_key(udid))
+    lock(&RECORDING)
+        .as_ref()
+        .is_some_and(|all| all.contains_key(udid))
 }
 
 /// `{"op": "sim_control", "device", "control", "value"?, "path"?, "text"?}`.
