@@ -5,12 +5,14 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { TooltipIconButton } from "../components/icon-button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
+import { showToast } from "../components/toast";
 import { ask, useDaemon } from "../daemon";
 import { AgentCursor } from "../browser/tab-icon";
 import { Phone, Plus, X } from "../icons";
-import { DEVICE_WORDS as W, type Listed } from "../../../shared/device";
+import { DEVICE_WORDS as W, type Listed, type Platform } from "../../../shared/device";
 import { bootOnShow, DeviceView } from "./live";
+import { MAC } from "./menus";
 import {
   around,
   closeTab,
@@ -91,6 +93,14 @@ export function DevicesPanel({ active }: { active: boolean }) {
   }, [unknown, views.tabs.length, list]);
   const front = views.active && views.tabs.includes(views.active) ? views.active : views.tabs[0];
   const unopened = devices.filter((each) => !views.tabs.includes(each.id) && !views.pips.some((pip) => pip.device === each.id));
+  // A new device opens here and boots as it shows, as the picker's Add does; with none yet, this is the only Add.
+  const add = (platform: Platform) =>
+    ask({ op: "sim_create", platform }, (reply) => {
+      if (!reply.ok) return showToast(String(reply.error), { tone: "error" });
+      bootOnShow.add(reply.device);
+      toPanel(reply.device);
+      list();
+    });
   return (
     <div ref={panel} data-slot="devices-panel" className="flex min-h-0 flex-1 flex-col">
       <DragDropProvider
@@ -115,7 +125,7 @@ export function DevicesPanel({ active }: { active: boolean }) {
               <Plus />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="min-w-60">
-              {unopened.length === 0 && <DropdownMenuLabel>{W.noMore}</DropdownMenuLabel>}
+              {unopened.length === 0 && devices.length > 0 && <DropdownMenuLabel>{W.noMore}</DropdownMenuLabel>}
               {unopened.map((each) => (
                 <DropdownMenuItem key={each.id} onClick={() => (each.booted || bootOnShow.add(each.id), toPanel(each.id))}>
                   <span className="flex w-4 shrink-0 justify-center">{each.booted && <span className="size-1.5 rounded-full bg-success" />}</span>
@@ -123,6 +133,9 @@ export function DevicesPanel({ active }: { active: boolean }) {
                   <DropdownMenuShortcut>{each.os}</DropdownMenuShortcut>
                 </DropdownMenuItem>
               ))}
+              {devices.length > 0 && <DropdownMenuSeparator />}
+              {MAC && <DropdownMenuItem onClick={() => add("ios")}>{W.addSimulator}</DropdownMenuItem>}
+              <DropdownMenuItem onClick={() => add("android")}>{W.addEmulator}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
