@@ -8,7 +8,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { ProgressLine } from "../components/progress-line";
 import { ArrowLeft, ArrowRotateCw, ArrowUpRight, Download, ExternalLink, House, Minus, Phone, Plus, Spinner, X } from "../icons";
 import { Camera } from "../icons/browser";
-import { DockPanel } from "../icons/note";
+import { Undo } from "../icons/thread";
 import { AgentCursor } from "../browser/tab-icon";
 import { Banner } from "../browser/toolbar-parts";
 import { DeviceFrame, PLAIN, type Shape } from "./frame";
@@ -160,7 +160,7 @@ export function DeviceTab({
           <span className="min-w-0 flex-1 truncate text-xs font-medium">{device.name}</span>
           <OpenIn place={place} on={on} />
           <Icon tip={W.backToPanel} onClick={on.close}>
-            <DockPanel />
+            <Undo />
           </Icon>
         </div>
         {driven && (
@@ -190,7 +190,7 @@ export function DeviceTab({
           <div className="flex-1" />
           <OpenIn place={place} on={on} className="app-no-drag" />
           <Icon tip={W.backToBrigadier} keys={SHOWN.back} className="app-no-drag" onClick={() => on.move?.("panel")}>
-            <DockPanel />
+            <Undo />
           </Icon>
           {/* Windows and Linux draw their own buttons over the header's end. */}
           {!MAC && <div className="w-34 shrink-0" />}

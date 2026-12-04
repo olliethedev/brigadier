@@ -1,7 +1,8 @@
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "../components/menu";
 import { TooltipIconButton } from "../components/icon-button";
 import { Check, ChevronDown, ExternalLink } from "../icons";
-import { DockPanel, PictureInPicture, TabPlace } from "../icons/note";
+import { PictureInPicture, TabPlace } from "../icons/note";
+import { Undo } from "../icons/thread";
 import { pressOf } from "../shortcuts";
 import { DEVICE_WORDS as W, type Control, type Device } from "../../../shared/device";
 import type { DeviceActions, Flags, Place } from "./tab";
@@ -35,7 +36,7 @@ export const SHOWN = Object.fromEntries(Object.entries(KEYS).map(([name, acceler
 
 // Where a device can go from where it is (D77), each with its icon; × anywhere but the panel sends it home too.
 const PLACES: { to: Where; title: string; icon: typeof TabPlace; keys?: KeyName }[] = [
-  { to: "panel", title: W.inPanel, icon: DockPanel },
+  { to: "panel", title: W.inPanel, icon: Undo },
   { to: "tab", title: W.inTab, icon: TabPlace },
   { to: "pip", title: W.pip, icon: PictureInPicture, keys: "pip" },
   { to: "window", title: W.inWindow, icon: ExternalLink, keys: "window" },
