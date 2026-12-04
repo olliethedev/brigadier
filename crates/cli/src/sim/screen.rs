@@ -380,29 +380,29 @@ pub(super) fn settled(
     };
     let mut quiet_since = Instant::now();
     let mut broad = before.is_some_and(|b| replaced(b, &last));
+    // The deadline ends the waiting, not a read: under load one read can take seconds, and the
+    // screen it reads back still counts, so a slow first read still gets one to compare with.
     loop {
-        if !here() || Instant::now() >= until {
+        thread::sleep(Duration::from_millis(250));
+        if !here() {
             return Ok(last);
         }
-        thread::sleep(
-            Duration::from_millis(250).min(until.saturating_duration_since(Instant::now())),
-        );
-        if !here() || Instant::now() >= until {
-            return Ok(last);
+        match read(data, here, me, d) {
+            Err(_) => quiet_since = Instant::now(),
+            Ok(mut now) => {
+                broad |= replaced(&last, &now);
+                if now.app != last.app || now.keyboard != last.keyboard || now.key() != last.key() {
+                    quiet_since = Instant::now();
+                }
+                now.settled = quiet_enough(&now, quiet_since.elapsed(), broad)
+                    && want.is_none_or(|w| w(&now));
+                last = now;
+                if last.settled {
+                    return Ok(last);
+                }
+            }
         }
-        let Ok(mut now) = read(data, here, me, d) else {
-            quiet_since = Instant::now();
-            continue;
-        };
-        broad |= replaced(&last, &now);
-        if now.app != last.app || now.keyboard != last.keyboard || now.key() != last.key() {
-            quiet_since = Instant::now();
-        }
-        now.settled = quiet_enough(&now, quiet_since.elapsed(), broad)
-            && want.is_none_or(|w| w(&now))
-            && Instant::now() <= until;
-        last = now;
-        if last.settled {
+        if Instant::now() >= until {
             return Ok(last);
         }
     }
