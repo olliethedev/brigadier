@@ -353,6 +353,7 @@ pub(super) fn press(
         item
     };
     let read_again = format!("`brigadier computer read {}` shows its menus.", s.app);
+    super::front::untouched(&s.app)?;
     super::sent();
     let chose = match crate::computer::own(data, "menu", what.clone(), &|| !here()) {
         Err(Fail::Unknown) if s.batch => {

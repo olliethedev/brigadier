@@ -3,7 +3,9 @@
 //! A yes sends it with the driver's own foreground delivery while the user's keyboard and mouse are
 //! still, then gives back the app the user had unless they chose another meanwhile; a no holds for
 //! that chat and app. Full access doesn't skip the card; a night does only for Brigadier's test
-//! copies. Never a drag: it would move the user's pointer. Kept in memory only.
+//! copies. Never a drag: it would move the user's pointer. Kept in memory only. Keys, clicks or
+//! scrolls of the user's while the app is in front would land in it, so the user's app is given
+//! back at once, and the step isn't sent if it hadn't gone yet [D28].
 
 use super::act::{ANY, act, idle};
 #[cfg(not(windows))]
@@ -21,6 +23,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+pub(super) use watch::{posting, untouched};
+
+mod watch;
 
 /// A card up in `session`'s thread for the chat's `app`, and how many calls wait on it.
 struct Card {
@@ -212,9 +217,13 @@ fn lane(
     }
     let since = Instant::now();
     IN_FRONT.set(true);
-    let done = send(s);
+    let (done, early) = watch::sent(data, s, user, window.as_ref(), send);
     IN_FRONT.set(false);
-    let back = user.map_or(String::new(), |p| give_back(data, s, p, window, since));
+    let back = match user {
+        _ if !early.is_empty() => early,
+        Some(p) => give_back(data, s, p, window, since),
+        None => String::new(),
+    };
     let with = |text: String| match text.split_once('\n') {
         _ if back.is_empty() => text,
         Some((first, rest)) => format!("{first} {back}\n{rest}"),
@@ -289,14 +298,18 @@ fn give_back(data: &Path, s: &Sess, pid: i64, window: Option<Value>, since: Inst
         }
         (false, false) => {}
     }
-    let back = window.is_some_and(|w| {
-        let args = json!({"pid": pid, "window": w});
-        own(data, "restore", args, &always).is_ok_and(|b| b["restored"] == true)
-    });
-    match back {
+    match restore(data, pid, window.as_ref()) {
         true => format!("({came}, and the user's app is back in front.)"),
         false => format!("({came}, and the user's app couldn't be put back: tell the user.)"),
     }
+}
+
+/// The user's app `user` with its `window` back in front.
+fn restore(data: &Path, user: i64, window: Option<&Value>) -> bool {
+    window.is_some_and(|w| {
+        let args = json!({"pid": user, "window": w});
+        own(data, "restore", args, &|| true).is_ok_and(|b| b["restored"] == true)
+    })
 }
 
 fn said(data: &Path, chat: &str, app: &Path) -> Option<bool> {

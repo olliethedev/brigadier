@@ -40,12 +40,10 @@ pub(super) fn act(
     }
     // Alive now: only then can the app's going be this click's doing.
     let alive = name == "click" && !quit(s.pid, false);
-    // In front, the user's input anywhere counts, up to the moment it's sent.
-    if super::front::in_front() {
-        wait_for_user(data, s, here)?;
-    }
+    // In front, the user's input anywhere counts, up to the moment it's sent [D28].
+    super::front::untouched(&s.app)?;
     super::sent();
-    let done = tool(data, name, args, &|| !here());
+    let done = super::front::posting(|| tool(data, name, args, &|| !here()));
     // Once sent, whatever came back (an answer, none in time, an error), the numbers are void,
     // kept past any error below; only a call never sent, or one Cua refused, keeps them.
     let refused = matches!(&done, Ok(Ok(d)) if d["effect"] == "refused");
@@ -264,10 +262,15 @@ pub fn idle(_: u32) -> f64 {
 /// itself once they stop, and after 50 s nothing is done [D910].
 #[cfg(not(windows))]
 pub(super) fn wait_for_user(data: &Path, s: &Sess, here: &dyn Fn() -> bool) -> Result<(), Value> {
+    // In front, a wait would keep the user's keys going to the app: the lane checked they were
+    // still, so only their input since then counts [D28].
+    if super::front::in_front() {
+        return super::front::untouched(&s.app);
+    }
     let start = Instant::now();
     use super::{BUSY, PAUSE_WAIT, open::front};
     while idle(ANY) < BUSY {
-        if front(data, here) != Some(s.pid) && !super::front::in_front() {
+        if front(data, here) != Some(s.pid) {
             return Ok(());
         }
         if start.elapsed() >= PAUSE_WAIT || !here() {
