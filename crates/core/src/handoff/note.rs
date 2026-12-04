@@ -133,7 +133,7 @@ pub(super) fn workers(spec: &Spec, f: &Fold, p: &Past) -> (String, Vec<String>) 
 pub(super) fn must(spec: &Spec, p: &Past, fresh: &[String], cut: &str) -> String {
     let id = spec.id.as_str();
     let user = pointers::user(p);
-    let mut out = String::from("\n## Must read before you go on\n");
+    let mut out = String::from("\n## Must read before you go on\nRun each command below now, before you reply.\n");
     let last = newest(spec, p).map(|n| key(&n.0));
     if let Some(read) = read_newest(spec, p) {
         out += &format!("- the user's newest words: {read}\n");
