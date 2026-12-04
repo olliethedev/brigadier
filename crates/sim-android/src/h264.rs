@@ -51,6 +51,11 @@ fn dict(pairs: &[(&CFString, &CFType)]) -> CFRetained<CFDictionary> {
     unsafe { CFRetained::cast_unchecked(CFDictionary::<CFString, CFType>::from_slices(&k, &v)) }
 }
 
+/// Always on the Mac.
+pub fn wanted() -> bool {
+    true
+}
+
 impl Encoder {
     pub fn new(watch: &str, w: u32, h: u32) -> Option<Self> {
         let num = |n: i64| CFNumber::new_i64(n);

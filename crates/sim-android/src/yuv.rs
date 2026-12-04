@@ -1,4 +1,4 @@
-//! Windows and Linux: an emulator's RGB888 frame as I420 (BT.709, studio range, what Chromium assumes of
+//! Windows and Linux: what their H.264 encoders share. An emulator's RGB888 frame as I420 (BT.709, studio range, what Chromium assumes of
 //! a stream that doesn't say, as these encoders' don't) for their H.264 encoders, cropped to even sides as
 //! 4:2:0 needs.
 
@@ -46,4 +46,14 @@ pub fn nv12(rgb: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
     let uv: Vec<u8> = u.iter().zip(v).flat_map(|(&a, &b)| [a, b]).collect();
     out[n..].copy_from_slice(&uv);
     (out, ew, eh)
+}
+
+/// A setting from the daemon's data folder (crates/cli/src/settings.rs), "" when unset or unreadable.
+pub fn setting(key: &str) -> String {
+    let data = std::env::var_os("BRIGADIER_SIM_DATA").unwrap_or_default();
+    std::fs::read(std::path::Path::new(&data).join("settings.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|v| v[key].as_str().map(String::from))
+        .unwrap_or_default()
 }

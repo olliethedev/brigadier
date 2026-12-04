@@ -9,6 +9,8 @@ export type Settings = {
   sound: boolean;
   /** Linux Android streams use system OpenH264, or Cisco's separate download (D87). */
   sim_openh264: boolean;
+  /** Windows Android streams use Media Foundation's H.264; off by default, as it costs more CPU there (D91). */
+  sim_h264: boolean;
   /** Which sound: one of macOS's own, or the file the user chose (`file`) [D2020]. */
   notice_sound: (typeof NOTICE_SOUNDS)[number] | "file";
   /** What the last notice did: none sent yet, went through, or macOS refused it [D2024]. */

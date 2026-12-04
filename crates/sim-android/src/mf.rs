@@ -1,8 +1,8 @@
 //! Windows: the emulator's raw RGB888 frames encoded to H.264 by Media Foundation with the iOS helper's
 //! settings (High profile, low latency, no B-frames, a key frame every 300 and on each new watch),
-//! written as the Mac's `ev: frame` lines (D60). The graphics card's encoder first, driven by its events;
-//! Windows' own software encoder when there is none (D91). Neither (Windows N without the Media Feature
-//! Pack) means None, and the view goes to PNG.
+//! written as the Mac's `ev: frame` lines (D60); off by default (`wanted`). The graphics card's encoder
+//! first, driven by its events; Windows' own software encoder when there is none (D91). Neither (Windows
+//! N without the Media Feature Pack) means None, and the view goes to PNG.
 
 use crate::yuv;
 use base64::Engine;
@@ -53,6 +53,12 @@ fn uint(n: u32) -> VARIANT {
         (*v.Anonymous.Anonymous).Anonymous.ulVal = n;
     }
     v
+}
+
+/// Off unless turned on in Settings › Simulators: measured on an RTX 3060 Ti and a Ryzen's graphics, the
+/// encoder took 9–27% of a core while scrolling, PNG 0–6%, at the same frame rate (D91).
+pub fn wanted() -> bool {
+    crate::yuv::setting("sim_h264") == "true"
 }
 
 impl Encoder {

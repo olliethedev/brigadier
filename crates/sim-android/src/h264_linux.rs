@@ -7,7 +7,7 @@ use openh264::encoder::{
 };
 use openh264::formats::{YUVSlices, YUVSource};
 use openh264_sys2::{API, ISVCEncoder, SEncParamExt, SSourcePicture};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::path::PathBuf;
 
 enum Codec {
@@ -22,19 +22,17 @@ pub struct Encoder {
     count: u64,
 }
 
+/// On unless turned off in Settings › Simulators (D87).
+pub fn wanted() -> bool {
+    crate::yuv::setting("sim_openh264") != "false"
+}
+
 impl Encoder {
     pub fn new(watch: &str, w: u32, h: u32) -> Option<Self> {
         if w < 2 || h < 2 || w.max(h) > 3840 || w.min(h) > 2160 {
             return None;
         }
         let data = PathBuf::from(std::env::var_os("BRIGADIER_SIM_DATA")?);
-        let settings: Value = std::fs::read(data.join("settings.json"))
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-        if settings["sim_openh264"] == "false" {
-            return None;
-        }
         let rate = (u64::from(w) * u64::from(h) * 6).clamp(6_000_000, 30_000_000) as u32;
         let config = EncoderConfig::new()
             .usage_type(UsageType::ScreenContentRealTime)

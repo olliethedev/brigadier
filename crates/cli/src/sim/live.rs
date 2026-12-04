@@ -383,8 +383,9 @@ pub(super) fn event(mut v: Value) {
         .retain(|id, w| w.stream != stream || (push(w, id, v.clone()) && !ended));
 }
 
-/// A Linux codec setting or install changed: replace each Android stream without stopping its emulator.
-#[cfg(target_os = "linux")]
+/// The H.264 switch or Linux's codec install changed: replace each Android stream without stopping its
+/// emulator.
+#[cfg(any(target_os = "linux", windows))]
 pub(super) fn codec_changed(data: &Path) {
     static CHANGING: Mutex<()> = Mutex::new(());
     let _one = lock(&CHANGING);

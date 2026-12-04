@@ -14,7 +14,7 @@ import { type Kept, percent, type Setup, SIMULATOR_WORDS as W } from "../../../s
 import { gb } from "../../../shared/storage";
 
 /** `brigadier sim status`, as Rust says it. `helper` is null in a build without the download. */
-type Status = { helper: Setup | null; size: number; removable: boolean; ios: boolean; xcode: Setup; runtime: Setup; android: Setup; openh264: Setup | null; openh264_on: boolean; openh264_owned: boolean; kept: Kept[] };
+type Status = { helper: Setup | null; size: number; removable: boolean; ios: boolean; xcode: Setup; runtime: Setup; android: Setup; openh264: Setup | null; codec_on: boolean; openh264_owned: boolean; kept: Kept[] };
 /** What the page's buttons do; the gallery draws it without them. */
 type Acts = { download: () => void; install: (which: "ios" | "android" | "openh264") => void; remove: () => Promise<unknown>; licence: () => Promise<string>; codec: (on: boolean) => Promise<unknown>; removeCodec: () => Promise<unknown> };
 
@@ -25,7 +25,7 @@ const GOING_MS = 500;
 // The last status read, kept across launches: the page paints it at once and reads again quietly, as Computer Use's does [D322].
 const KEPT = "simulators.status";
 const ROWS = ["xcode", "runtime", "android"] as const;
-const CHECKING: Status = { helper: null, size: 0, removable: false, ios: true, xcode: { kind: "checking" }, runtime: { kind: "checking" }, android: { kind: "checking" }, openh264: null, openh264_on: true, openh264_owned: false, kept: [] };
+const CHECKING: Status = { helper: null, size: 0, removable: false, ios: true, xcode: { kind: "checking" }, runtime: { kind: "checking" }, android: { kind: "checking" }, openh264: null, codec_on: true, openh264_owned: false, kept: [] };
 const keptStatus = (): Status => {
   try {
     return { ...CHECKING, ...(JSON.parse(localStorage.getItem(KEPT) ?? "null") as Partial<Status> | null) };
@@ -77,14 +77,14 @@ export function SimulatorsPage() {
     remove: () => run(["sim", "remove"]).then(load, fail),
     licence: () => run(["sim", "licence"]).then((reply) => (reply as { text: string }).text),
     codec: (on) => {
-      setStatus((last) => ({ ...last, openh264_on: on }));
+      setStatus((last) => ({ ...last, codec_on: on }));
       return run(["sim", "codec", String(on)]).then(load, (cause: unknown) => { fail(cause); void load(); });
     },
     removeCodec: () => run(["sim", "remove", "openh264"]).then(load, fail),
   };
   // With no download in this build, the row is there only for Remove of Brigadier's Android tool.
   const helper: Setup | null = status.helper?.kind === "ready" ? { kind: "ready", line: W.helperReady(status.size) } : (status.helper ?? (status.removable ? { kind: "ready", line: W.androidTools } : null));
-  return <SimulatorsView helper={helper} size={status.size} kept={W.kept(status.kept, gb)} xcode={status.xcode} runtime={status.runtime} android={status.android} removable={status.removable} ios={status.ios} codec={window.brigadier?.platform === "linux" ? { setup: status.openh264 ?? { kind: "checking" }, on: status.openh264_on, owned: status.openh264_owned } : undefined} error={error} acts={acts} />;
+  return <SimulatorsView helper={helper} size={status.size} kept={W.kept(status.kept, gb)} xcode={status.xcode} runtime={status.runtime} android={status.android} removable={status.removable} ios={status.ios} codec={window.brigadier?.platform === "linux" ? { setup: status.openh264 ?? { kind: "checking" }, on: status.codec_on, owned: status.openh264_owned } : window.brigadier?.platform === "win32" ? { on: status.codec_on, owned: false } : undefined} error={error} acts={acts} />;
 }
 
 /**
@@ -117,7 +117,8 @@ export function SimulatorsView({
   /** False on an Intel build: Xcode 27 doesn't run there. */
   ios?: boolean;
   removing?: boolean;
-  codec?: { setup: Setup; on: boolean; owned: boolean };
+  /** Linux's OpenH264 row and switch; Windows' switch alone (D87, D91). */
+  codec?: { setup?: Setup; on: boolean; owned: boolean };
   error?: string | null;
   acts?: Acts;
 }) {
@@ -181,13 +182,13 @@ export function SimulatorsView({
         <SettingsCard>
           <SetupRow label={W.androidSdk} setup={android} absent={W.androidAbsent} action={W.androidInstall} onClick={readLicence} />
           {codec && <>
-            <SetupRow label={W.openh264} setup={codec.setup} absent={W.openh264Absent} action={W.install} going={W.openh264Downloading} onClick={() => acts?.install("openh264")} keep={codec.owned}>
+            {codec.setup && <SetupRow label={W.openh264} setup={codec.setup} absent={W.openh264Absent} action={W.install} going={W.openh264Downloading} onClick={() => acts?.install("openh264")} keep={codec.owned}>
               {codec.owned && <Button variant="soft-destructive" size="sm" disabled={codecBusy} onClick={() => {
                 setCodecBusy(true);
                 void (acts?.removeCodec() ?? Promise.resolve()).finally(() => setCodecBusy(false));
               }}>{W.remove}</Button>}
-            </SetupRow>
-            <SettingsRow label={W.openh264On} description={<>{W.openh264Credit} <a className="underline" href={W.openh264Terms} target="_blank" rel="noreferrer">{W.openh264Licence}</a></>}>
+            </SetupRow>}
+            <SettingsRow label={W.openh264On} description={codec.setup ? <>{W.openh264Credit} <a className="underline" href={W.openh264Terms} target="_blank" rel="noreferrer">{W.openh264Licence}</a></> : W.h264Cost}>
               <Switch aria-label={W.openh264On} checked={codec.on} disabled={codecBusy} onCheckedChange={(on) => {
                 setCodecBusy(true);
                 void (acts?.codec(on) ?? Promise.resolve()).finally(() => setCodecBusy(false));

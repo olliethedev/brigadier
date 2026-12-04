@@ -41,6 +41,13 @@ fn going(which: &str) -> bool {
     matches!(job(which), Some(Job::Going(..)))
 }
 
+/// The H.264 switch's setting: Linux's OpenH264, on by default; Windows' Media Foundation, off (D87, D91).
+const CODEC: &str = if cfg!(windows) {
+    "sim_h264"
+} else {
+    "sim_openh264"
+};
+
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let arg = |i: usize| args.get(i).map_or("", String::as_str);
     let fail = |e: String| Ok(json!({"ok": false, "error": e}));
@@ -61,9 +68,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         ("install", "android") => fail("Accept the Android SDK licence first.".into()),
         #[cfg(target_os = "linux")]
         ("install", "openh264") => start("openh264", data, super::openh264::install),
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         ("codec", "true" | "false") => {
-            crate::settings::run(data, &["settings".into(), "sim_openh264".into(), arg(2).into()])?;
+            crate::settings::run(data, &["settings".into(), CODEC.into(), arg(2).into()])?;
             super::live::codec_changed(data);
             Ok(json!({"ok": true}))
         }
@@ -80,9 +87,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         ("install", "ios") if simctl::NO_IOS => fail(simctl::INTEL.into()),
         ("install", "ios") => start("ios", data, |_, p| install_ios(&|d, s| p("", d, s))),
         #[cfg(not(target_os = "linux"))]
-        ("install" | "remove", "openh264") | ("codec", _) => {
-            fail("OpenH264 setup is available on Linux only.".into())
-        }
+        ("install" | "remove", "openh264") => fail("OpenH264 setup is available on Linux only.".into()),
+        #[cfg(target_os = "macos")]
+        ("codec", _) => fail("The Mac always streams H.264.".into()),
         ("remove", _) => match remove(data) {
             Ok(()) => Ok(json!({"ok": true})),
             Err(e) => fail(e),
@@ -164,7 +171,7 @@ fn status(data: &Path) -> Value {
         "android": row("android", &rows["android"]),
         "kept": rows["kept"],
         "openh264": row("openh264", rows.get("openh264").unwrap_or(&CHECKING())),
-        "openh264_on": crate::settings::get(data, "sim_openh264") == "true",
+        "codec_on": crate::settings::get(data, CODEC) == "true",
         "openh264_owned": data.join("openh264/libopenh264.so.8").is_file(),
     })
 }
