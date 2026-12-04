@@ -46,7 +46,8 @@ pub fn vetoes(spec: &crate::Spec, backend: &str) -> bool {
         // The drills' stand-in for an agent that failed the proof.
         "fake" => std::env::var_os("BRIGADIER_FAKE_NO_VETO").is_none(),
         "claude" => crate::adapters::claude::veto::vetoes(spec),
-        "codex" => proved(spec, backend, "0.173.0"),
+        // Its hook's trust key is the session-flags layer's path as macOS and Linux write it.
+        "codex" => !cfg!(windows) && proved(spec, backend, "0.173.0"),
         "opencode" => proved(spec, backend, "2.4.4"),
         _ => false,
     }

@@ -22,7 +22,8 @@ pub(super) fn add(spec: &Spec, open: &mut Value, me: &Path) {
     let hash: String = (Sha256::digest(hashed.to_string()).iter())
         .map(|b| format!("{b:02x}"))
         .collect();
-    // shortcut: the session-flags layer's key as on macOS and Linux; Windows' starts `C:\`.
+    // The session-flags layer's key on macOS and Linux; Windows' starts `C:\`, so there
+    // `summary::vetoes` is false and no summary turn runs.
     let key = "/<session-flags>/config.toml:pre_tool_use:0:0";
     open["config"]["hooks"] = json!({"PreToolUse": [{"matcher": "*", "hooks": hashed["hooks"]}],
         "state": {key: {"trusted_hash": format!("sha256:{hash}")}}});
