@@ -1,4 +1,4 @@
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
 
@@ -60,59 +60,49 @@ export function DeviceFrame({ shape, ios, landscape, live, width, className, chi
   const px = (n: number) => n * k;
   const thick = Math.max(2, px(4 * shape.unit));
   const screen = { left: px(body.side), top: px(body.top), width: px(shape.w), height: px(shape.h) };
+  // Each part's place and size in pixels, as theme.css's device-at, device-size and device-corners read them.
+  const at = (left: number, top: number, width: number, height: number) => ({ "data-left": left, "data-top": top, "data-width": width, "data-height": height });
+  const corners = (radii: number[]) => ({ "data-tl": px(radii[0]!), "data-tr": px(radii[1]!), "data-br": px(radii[2]!), "data-bl": px(radii[3]!) });
+  // Across the middle of a part `w` wide.
+  const middle = (w: number) => (px(bw) - w) / 2;
+  const [ear, earTop] = shape.kind === "tablet" ? [[px(10), px(10)], px(body.top / 2 - 5)] : [[px(60), px(6)], px(body.top / 2 - 3)];
+  const home = px(60 * shape.unit);
   return (
     <div
       ref={box}
-      className={cx("relative shrink-0", className)}
-      style={{ aspectRatio: landscape ? `${bh} / ${bw}` : `${bw} / ${bh}`, width: width ? (width * (landscape ? bh : bw)) / (landscape ? shape.h : shape.w) : undefined }}
+      className={cx("device-box relative shrink-0", Boolean(width) && "device-wide", className)}
+      data-ratio={landscape ? bh / bw : bw / bh}
+      data-width={width ? (width * (landscape ? bh : bw)) / (landscape ? shape.h : shape.w) : undefined}
     >
       {k > 0 && (
-        <div
-          className="absolute top-1/2 left-1/2"
-          style={{ width: px(bw), height: px(bh), transform: `translate(-50%, -50%)${landscape ? " rotate(-90deg)" : ""}` }}
-        >
+        <div className={cx("device-size absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2", landscape && "-rotate-90")} data-width={px(bw)} data-height={px(bh)}>
           {buttonsOf(shape, ios).map((each, i) => (
-            <span
-              key={i}
-              aria-hidden
-              className="absolute rounded-full bg-[#6b6b70]"
-              style={{ top: each.at * px(bh), height: each.len * px(bh), width: thick, [each.right ? "right" : "left"]: -thick + 0.5 }}
-            />
+            <span key={i} aria-hidden className="device-at device-size absolute rounded-full bg-device-button" {...at(each.right ? px(bw) - 0.5 : 0.5 - thick, each.at * px(bh), thick, each.len * px(bh))} />
           ))}
-          <div className="absolute inset-0 bg-[#0b0b0c] shadow-overlay ring-1 ring-[#48484a]" style={{ borderRadius: body.radii.map((r) => `${px(r)}px`).join(" ") }}>
+          <div className="device-corners absolute inset-0 bg-device-bezel shadow-overlay ring-1 ring-device-rim" {...corners(body.radii)}>
             {shape.home && (
               <>
                 {/* An iPhone's earpiece; an iPad's camera. */}
+                <span aria-hidden className="device-at device-size absolute rounded-full bg-device-earpiece" {...at(middle(ear[0]!), earTop, ear[0]!, ear[1]!)} />
                 <span
                   aria-hidden
-                  className="absolute left-1/2 -translate-x-1/2 rounded-full bg-[#2c2c2e]"
-                  style={shape.kind === "tablet" ? { top: px(body.top / 2 - 5), width: px(10), height: px(10) } : { top: px(body.top / 2 - 3), width: px(60), height: px(6) }}
-                />
-                <span
-                  aria-hidden
-                  className="absolute left-1/2 -translate-x-1/2 rounded-full ring-[#3a3a3c]"
-                  style={{ top: px(body.top + shape.h + body.bottom / 2) - px(30 * shape.unit), width: px(60 * shape.unit), height: px(60 * shape.unit), boxShadow: `inset 0 0 0 ${Math.max(1, px(3 * shape.unit))}px #3a3a3c` }}
+                  className="device-at device-size device-home absolute rounded-full"
+                  {...at(middle(home), px(body.top + shape.h + body.bottom / 2) - home / 2, home, home)}
+                  data-ring={Math.max(1, px(3 * shape.unit))}
                 />
               </>
             )}
-            <div
-              className="absolute overflow-hidden bg-surface-under"
-              style={{
-                ...screen,
-                borderRadius: shape.radii.map((r) => `${px(r)}px`).join(" "),
-                maskImage: shape.mask ? `url(${shape.mask})` : undefined,
-                maskSize: "100% 100%",
-              }}
-            >
+            <div className="device-at device-size device-corners absolute overflow-hidden bg-surface-under" {...at(screen.left, screen.top, screen.width, screen.height)} {...corners(shape.radii)}>
               {landscape ? (
-                <div className="absolute top-1/2 left-1/2 flex" style={{ width: screen.height, height: screen.width, transform: "translate(-50%, -50%) rotate(90deg)" }}>
+                <div className="device-size absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 rotate-90" data-width={screen.height} data-height={screen.width}>
                   {children}
                 </div>
               ) : (
                 <div className="flex size-full">{children}</div>
               )}
+              {shape.mask && <Mask url={shape.mask} shape={shape} />}
               {shape.island && !live && (
-                <span aria-hidden className="absolute left-1/2 -translate-x-1/2 rounded-full bg-[#000]" style={{ top: px(11), width: px(126), height: px(37) }} />
+                <span aria-hidden className="device-at device-size absolute rounded-full bg-device-cutout" {...at((screen.width - px(126)) / 2, px(11), px(126), px(37))} />
               )}
               {shape.cutout && <Cutout spec={shape.cutout} shape={shape} />}
             </div>
@@ -120,6 +110,23 @@ export function DeviceFrame({ shape, ios, landscape, live, width, className, chi
         </div>
       )}
     </div>
+  );
+}
+
+/** Xcode's framebuffer mask, its outside drawn as bezel over the screen: what hides there, as a notch's. */
+function Mask({ url, shape }: { url: string; shape: Shape }) {
+  const id = `mask${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
+  return (
+    <svg aria-hidden className="pointer-events-none absolute inset-0 size-full" viewBox={`0 0 ${shape.w} ${shape.h}`} preserveAspectRatio="none">
+      {/* White where the mask is clear, clear where it shows the screen: the mask turned inside out. */}
+      <filter id={`${id}out`}>
+        <feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 -1 1" />
+      </filter>
+      <mask id={id}>
+        <image href={url} width={shape.w} height={shape.h} preserveAspectRatio="none" filter={`url(#${id}out)`} />
+      </mask>
+      <rect width={shape.w} height={shape.h} mask={`url(#${id})`} className="fill-device-bezel" />
+    </svg>
   );
 }
 
@@ -137,7 +144,7 @@ function Cutout({ spec, shape }: { spec: string; shape: Shape }) {
     return <path d={path} transform={`translate(${x} ${onBottom ? shape.h : 0}) scale(${scale})`} />;
   };
   return (
-    <svg aria-hidden className="pointer-events-none absolute inset-0 size-full" viewBox={`0 0 ${shape.w} ${shape.h}`} preserveAspectRatio="none" fill="#000">
+    <svg aria-hidden className="pointer-events-none absolute inset-0 size-full fill-device-cutout" viewBox={`0 0 ${shape.w} ${shape.h}`} preserveAspectRatio="none">
       {piece(top, false)}
       {piece(bottom, true)}
     </svg>

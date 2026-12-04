@@ -183,7 +183,7 @@ export function Pips({ active = true }: { active?: boolean }) {
   const area = useRef<HTMLDivElement>(null);
   return (
     // A size container, so a PiP's width can follow the chat's height.
-    <div ref={area} style={{ containerType: "size" }} className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+    <div ref={area} className="device-pips pointer-events-none absolute inset-0 z-20 overflow-hidden">
       {views.pips.map((pip) => {
         const before = views.pips.filter((each) => each.corner === pip.corner && views.pips.indexOf(each) < views.pips.indexOf(pip));
         return <FloatingDevice key={pip.device} active={active} device={pip.device} corner={pip.corner} width={pip.width} offset={before.reduce((sum, each) => sum + (each.width * 19) / 9 + GAP, 0)} area={area} />;
@@ -235,14 +235,14 @@ function FloatingDevice({ active, device, corner, width, offset, area }: { activ
   }
 
   // The height is the frame's own, from the device's shape.
-  const style = moving ? { left: moving.x, top: moving.y, width: moving.w } : { [left ? "left" : "right"]: GAP, [top ? "top" : "bottom"]: GAP + offset, width };
+  // Placed by theme.css's device-pip, which also keeps it no taller than the chat, GAP clear of its edges.
+  const place = moving ? { "data-left": moving.x, "data-top": moving.y, "data-width": moving.w } : { [`data-${left ? "left" : "right"}`]: GAP, [`data-${top ? "top" : "bottom"}`]: GAP + offset, "data-width": width };
   return (
     <div
       ref={box}
       data-slot="device-pip"
-      // Never taller than the chat, so a short window can't lose its bottom; a small default keeps the messages (D75).
-      style={{ ...style, maxWidth: `calc((100cqh - ${2 * GAP}px) * 9 / 19)` }}
-      className={cx("pointer-events-auto absolute flex flex-col", moving && !moving.edge && "cursor-grabbing")}
+      {...place}
+      className={cx("device-pip pointer-events-auto absolute flex flex-col", moving && !moving.edge && "cursor-grabbing")}
     >
       <DeviceView id={device} place="pip" active={active} grip={{ onPointerDown: (event) => start(event) }} />
       {(["left", "right"] as const).map((edge) => (

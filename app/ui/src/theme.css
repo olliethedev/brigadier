@@ -279,6 +279,14 @@
   --color-mockup-stage: color-mix(in oklab, var(--color-foreground) 3%, var(--color-background));
   /* A variant's screenshot, on the white a page with no background of its own shows. */
   --color-mockup-shot: var(--color-web-page);
+  /* A device view's hardware (device/frame.tsx, run 20261203-1558-simulator D71): bezel, rim, side buttons, an
+     iPhone's earpiece and home button, and the black of an island or a camera's cut-out. */
+  --color-device-bezel: #0b0b0c;
+  --color-device-rim: #48484a;
+  --color-device-button: #6b6b70;
+  --color-device-earpiece: #2c2c2e;
+  --color-device-home: #3a3a3c;
+  --color-device-cutout: #000;
 
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1rem;
@@ -1270,6 +1278,41 @@
   top: attr(data-top px, 0px);
   width: attr(data-width px, 0px);
   height: attr(data-height px, 0px);
+}
+/* A device's frame (device/frame.tsx): its box's shape and asked width, each part's place, size and corners in the
+   pixels it measured, and the home button's ring. */
+@utility device-box {
+  aspect-ratio: attr(data-ratio type(<number>), auto);
+}
+@utility device-wide {
+  width: attr(data-width px, auto);
+}
+@utility device-at {
+  left: attr(data-left px, 0px);
+  top: attr(data-top px, 0px);
+}
+@utility device-size {
+  width: attr(data-width px, 0px);
+  height: attr(data-height px, 0px);
+}
+@utility device-corners {
+  border-radius: attr(data-tl px, 0px) attr(data-tr px, 0px) attr(data-br px, 0px) attr(data-bl px, 0px);
+}
+@utility device-home {
+  box-shadow: inset 0 0 0 attr(data-ring px, 1px) var(--color-device-home);
+}
+/* Pictures in picture (device/places.tsx): their area a size container, each at its corner, as wide as asked, never
+   taller than the chat less a 12px gap each end, so a short window can't lose its bottom (D75). */
+@utility device-pips {
+  container-type: size;
+}
+@utility device-pip {
+  left: attr(data-left px, auto);
+  right: attr(data-right px, auto);
+  top: attr(data-top px, auto);
+  bottom: attr(data-bottom px, auto);
+  width: attr(data-width px, auto);
+  max-width: calc((100cqh - 24px) * 9 / 19);
 }
 /* A mockup tab's floating bar, moved by its handle (mockup/bar.tsx). */
 @utility mockup-moved {
