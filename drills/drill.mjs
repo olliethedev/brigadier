@@ -3405,9 +3405,9 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
           await sleep(3000)
           await calm()
         }
-        // Its answer to this message: not to Brigadier's send-back after it (`<cid>.sb`), nor the summary turn,
-        // compaction or rebirth that follows it, whose text would be the note or a fresh conversation's reply.
-        const ours = (y) => String(y.cid).startsWith(`${cid}.`) || ['summary', 'compact'].includes(y.origin) || !!y.switch?.why
+        // Its answer to this message: not to Brigadier's send-back after it (`<cid>.sb`, or another message's, as a
+        // hand-off's that names a file), nor the summary turn, compaction or rebirth whose text would be the note.
+        const ours = (y) => String(y.cid).startsWith(`${cid}.`) || ['system', 'summary', 'compact'].includes(y.origin) || !!y.switch?.why
         // From this message's own input, which may itself start the fresh conversation.
         const all = items().slice(before), after = all.slice(Math.max(0, all.findIndex((y) => y.kind === 'input' && y.cid === cid)) + 1)
         const back = after.findIndex((y) => y.kind === 'input' && ours(y))
