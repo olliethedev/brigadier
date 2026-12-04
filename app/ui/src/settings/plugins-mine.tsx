@@ -3,9 +3,10 @@ import { Fragment, type ReactNode, useState } from "react";
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
 import { SettingsCard } from "../components/settings-card";
 import { Switch } from "../components/switch";
-import { ChevronDown, Mcp, ToolsSkills } from "../icons";
+import { ChevronDown, DotsHorizontal, Mcp, ToolsSkills } from "../icons";
 import { SettingsSection } from "./parts";
 import { maskEmails } from "../../../shared/accounts";
 import { chipOf, type Item, type Kind, PLUGINS_ROWS, type Plugins, STATUS, type Status } from "./plugins";
@@ -26,18 +27,20 @@ function lineOf(chip: string | null, text: ReactNode) {
   ));
 }
 
-/** The item's name, with its problem (Needs sign-in, Can't reach, ...) as a badge right after it [D737]. */
-function titleOf(name: string, status: Status | null) {
-  if (!status || !PROBLEM[status]) return name;
+/** The item's name, with its problem (Needs sign-in, Can't reach, ...) as a badge right after it [D737], and "via brigadier" when only the relay reaches it [D144]. */
+function titleOf(name: string, status: Status | null, relay = false) {
+  const problem = status && PROBLEM[status];
+  if (!problem && !relay) return name;
   return (
     <span className="flex min-w-0 items-center gap-1.5">
       <span className="truncate">{name}</span>
-      <Badge variant={STATUS[status].variant}>{STATUS[status].label}</Badge>
+      {problem && <Badge variant={STATUS[status].variant}>{STATUS[status].label}</Badge>}
+      {relay && <Badge variant="secondary" className="font-normal">via brigadier</Badge>}
     </span>
   );
 }
 
-/** One item, as a row of Browse's [D734]: its mark, name (with its problem's badge [D737]) and line, its switch where Browse has +; it opens its page. A server's second switch keeps it to `brigadier mcp` [D62]. */
+/** One item, as a row of Browse's [D734]: its mark, name (with its problem's badge [D737]) and line, its switch where Browse has +; it opens its page. A server's ⋯ keeps it to `brigadier mcp` [D62, D144]. */
 function PluginRow({ item, chip, onOpen, onSwitch, onRelay }: { item: Item; chip: string | null; onOpen: () => void; onSwitch: (on: boolean) => void; onRelay: (relay: boolean) => void }) {
   const [open, setOpen] = useState(false);
   const connections = item.connections ?? [];
@@ -47,7 +50,7 @@ function PluginRow({ item, chip, onOpen, onSwitch, onRelay }: { item: Item; chip
   const status = item.on ? item.status : null;
   return (
     <div data-slot="plugin-row" data-key={item.key} data-off={!item.on || undefined}>
-      <Pick dim={!item.on} mark={<PluginMark item={{ ...item, logo: item.catalog }} />} name={titleOf(item.name, status)}
+      <Pick dim={!item.on} mark={<PluginMark item={{ ...item, logo: item.catalog }} />} name={titleOf(item.name, status, item.kind === "server" && item.relay)}
         line={lineOf(chip, text)} onOpen={onOpen}
         end={<span className="flex items-center gap-2">
           {connections.length > 0 && (
@@ -57,10 +60,14 @@ function PluginRow({ item, chip, onOpen, onSwitch, onRelay }: { item: Item; chip
             </Button>
           )}
           {item.kind === "server" && (
-            <label className="flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap text-xs text-quiet-foreground">
-              Only through brigadier
-              <Switch checked={item.relay ?? false} onCheckedChange={onRelay} />
-            </label>
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" aria-label={`${item.name} options`} className="text-muted-foreground data-popup-open:bg-fill" />}>
+                <DotsHorizontal aria-hidden />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" data-slot="plugin-row-menu">
+                <DropdownMenuCheckboxItem checked={item.relay ?? false} onCheckedChange={onRelay}>Only through brigadier</DropdownMenuCheckboxItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
           <Switch aria-label={item.name} checked={item.on} onCheckedChange={onSwitch} />
         </span>}
