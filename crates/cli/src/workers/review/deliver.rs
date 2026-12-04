@@ -215,8 +215,12 @@ fn verified(data: &Path, l: &Link, wid: &str, turn: &str, how: &str) -> Vec<Stri
     } else {
         ""
     };
+    let named = match f.review["plan"].is_string() {
+        true => "",
+        false => "; each names the commit it came from",
+    };
     let framed = format!(
-        "Above are the verified findings of the review{of}: found by {found_by}{how}, each checked by {checked_by}; each names the commit it came from."
+        "Above are the verified findings of the review{of}: found by {found_by}{how}, each checked by {checked_by}{named}."
     );
     let mut job = job::load(data, key).unwrap_or_else(|| json!({"key": key}));
     let batch = match (kept, &line_why) {

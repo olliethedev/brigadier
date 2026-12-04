@@ -185,12 +185,18 @@ pub(super) fn batch(key: &str, review: &Value, own: &Path, said: &str) -> Batch 
     let mut text = String::new();
     for (i, s) in all.iter().filter(|s| s.keep).enumerate() {
         let id = format!("{short}-{}", i + 1);
-        let at = place(&s.head);
-        let named = at
-            .as_ref()
-            .and_then(|(p, l)| commit(review, own, p, *l))
-            .unwrap_or_else(|| "its commit couldn't be named".into());
-        text += &format!("### {id} · {} · {named}\n{}\n", s.head, s.body.trim());
+        // A plan has no commits yet: its findings name none, never the line's older commit.
+        let named = match review["plan"].is_string() {
+            true => String::new(),
+            false => {
+                let at = place(&s.head);
+                let named = (at.as_ref())
+                    .and_then(|(p, l)| commit(review, own, p, *l))
+                    .unwrap_or_else(|| "its commit couldn't be named".into());
+                format!(" · {named}")
+            }
+        };
+        text += &format!("### {id} · {}{named}\n{}\n", s.head, s.body.trim());
     }
     let dropped: Vec<String> = (all.iter().filter(|s| !s.keep))
         .map(|s| format!("- candidate {}: {}", s.n, s.head))
