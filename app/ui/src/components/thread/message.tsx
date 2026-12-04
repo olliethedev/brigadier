@@ -181,7 +181,7 @@ export function UserBubble({
         )}
         {/* Hover-only, its space kept so nothing shifts; a failed or unconfirmed message's stay in view. 26 squares 2 apart,
             4 under the bubble and 4 over the next row's gap, so the next row sits 46 under it [D84]; with a message right
-            under it, beside the bubble, so that one sits 4 under it [D193]. */}
+            under it, beside the bubble, so that one sits 12 under it [D193, D194]. */}
         <div
           className={cx(
             "flex items-center gap-0.5 text-muted-foreground",
