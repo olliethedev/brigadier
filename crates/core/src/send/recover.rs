@@ -170,7 +170,16 @@ pub fn recover(
             // Another agent picked since takes it on, from the hand-off [D90].
             let picked = f.picked.is_some();
             // A message waiting goes next, as the turn's own input, once the queue goes on: nothing else is sent [D196].
-            if waiting && !resend && !carried && !picked && more.agent.is_empty() && !more.took {
+            // Steers the stopped child never confirmed go the usual way, settled with this Resume's own input [D66].
+            let unsettled = f.acking.values().any(|i| gone(f, child, i));
+            if waiting
+                && !resend
+                && !carried
+                && !picked
+                && !unsettled
+                && more.agent.is_empty()
+                && !more.took
+            {
                 return json!({"ok": true, "result": "waiting", "recovered": "waiting"});
             }
             // With no agent alive and no conversation to resume, the line would start a new one without the request.

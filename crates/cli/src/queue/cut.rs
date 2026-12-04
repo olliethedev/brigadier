@@ -72,8 +72,11 @@ fn first(dir: &Path, q: &Queue) -> Option<usize> {
 fn user_next(data: &Path, id: &str, dir: &Path) -> io::Result<bool> {
     let (q, f) = (read(dir)?, now(data, id)?.0);
     let held = workers::holding(data, id).then_some(f.dealt);
-    let next = (0..q.items.len()).find(|at| q.goes(*at, held)).map(|at| &q.items[at]);
-    Ok(next.is_some_and(|i| i.own() && i.error.is_none() && i.shell.is_none() && i.command.is_none()))
+    let next = (0..q.items.len())
+        .find(|at| q.goes(*at, held))
+        .map(|at| &q.items[at]);
+    Ok(next
+        .is_some_and(|i| i.own() && i.error.is_none() && i.shell.is_none() && i.command.is_none()))
 }
 
 /// Whether a Stop has a worker's cut-off run to log it on.
@@ -151,7 +154,15 @@ pub fn recover(data: &Path, id: &str, queued: bool) -> io::Result<Value> {
     };
     let spec = crate::routing::told(data, &spec);
     let reply = crate::peers::held::recovery(data, id, || {
-        core::recover(&spec, &f.fold, &live, crate::child(data, id), &call, &more, waiting)
+        core::recover(
+            &spec,
+            &f.fold,
+            &live,
+            crate::child(data, id),
+            &call,
+            &more,
+            waiting,
+        )
     })?;
     if matches!(
         reply["result"].as_str(),
