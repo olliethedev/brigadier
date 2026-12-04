@@ -13,6 +13,9 @@ pub fn refusal(cli: &str) -> String {
 /// A heredoc body's mark, as the first character of its word.
 const BODY: char = '\0';
 
+/// A shell's options that take a value.
+const SHELL_VALUES: [&str; 6] = ["-o", "+o", "-O", "+O", "--rcfile", "--init-file"];
+
 /// Shells, whose `-c` script is read too.
 const SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "fish"];
 
@@ -109,7 +112,19 @@ fn started(command: &str, names: &[String], depth: u8) -> Option<String> {
                         .filter(|w| !w.starts_with(BODY))
                         .collect::<Vec<_>>()
                         .join(" "),
-                    _ => words.find(|w| !w.starts_with('-'))?.replacen(BODY, "", 1),
+                    _ => {
+                        // Past its options, and the values `-o pipefail`'s kind take.
+                        let mut script = None;
+                        while let Some(w) = words.next() {
+                            if SHELL_VALUES.contains(&w.as_str()) {
+                                words.next();
+                            } else if !w.starts_with(['-', '+']) {
+                                script = Some(w);
+                                break;
+                            }
+                        }
+                        script?.replacen(BODY, "", 1)
+                    }
                 };
                 return (depth < 4)
                     .then(|| started(&script, names, depth + 1))
@@ -185,6 +200,16 @@ fn parts(command: &str) -> Vec<Vec<String>> {
             (Some(q), ch) if ch == q => quote = None,
             (Some(_), ch) => word.push(ch),
             (None, '\'' | '"') => quote = Some(ch),
+            // `${HOME}`: a parameter, inside its word, not a group's braces.
+            (None, '$') if c.get(i) == Some(&'{') => {
+                while let Some(&n) = c.get(i - 1).filter(|_| i <= c.len()) {
+                    word.push(n);
+                    i += 1;
+                    if n == '}' {
+                        break;
+                    }
+                }
+            }
             // `>&2`, `2<&0`: a redirection's, not a separator.
             (None, '&') if word.ends_with(['<', '>']) => word.push(ch),
             (None, '#') if word.is_empty() => {
