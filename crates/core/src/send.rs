@@ -202,6 +202,10 @@ fn sent(
     let ruled = run.ruled.clone();
     let mut setup = adapters::setup(&run);
     crate::summary::stamp(&run, &b, &mut setup);
+    // A summary turn runs without the cycle's compaction net, so it isn't written from a compaction.
+    if origin == "summary" {
+        setup["summary"] = true.into();
+    }
     let mut base = json!({"cid": cid, "origin": origin, "text": msg.text, "backend": b, "retry_of": retry_of, "setup": setup, "direct": (retry_of.is_none() && crate::message::direct(&spec.dir, cid, origin)).then_some(true)});
     if !msg.parts.is_null() {
         base["parts"] = msg.parts.clone();
@@ -251,9 +255,10 @@ fn sent(
                 },
                 ..run.clone()
             };
-            // Not known what it runs with, or not launched with the summary's veto it needs now:
-            // started again, never taken as the default.
-            let change = match g["unknown"] == true || g["veto"] != setup["veto"] {
+            // Not known what it runs with, or not launched with the summary's veto, or the net a
+            // summary turn goes without, as it needs now: started again, never taken as the default.
+            let net = g["summary"] != setup["summary"];
+            let change = match g["unknown"] == true || g["veto"] != setup["veto"] || net {
                 true => Retune::Restart,
                 false => a.retune(&last, &run),
             };

@@ -25,7 +25,11 @@ pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, Strin
         let buffer = window.map_or(json!("10%"), |w| {
             json!(w - crate::rebirth::ceiling(Some(w)))
         });
-        config["compaction"] = json!({"auto": true, "buffer": buffer, "background": false});
+        config["compaction"] = json!({"auto": true, "background": false});
+        // A summary turn has none: OpenCode's own buffer.
+        if !spec.opts.contains_key("summary") {
+            config["compaction"]["buffer"] = buffer;
+        }
     }
     // Its to-do tool, an experimental flag (packages/schema/src/config/flag.ts) [D104, D116].
     config["experimental"] = json!({"todo": crate::rebirth::todo()});
