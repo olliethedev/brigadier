@@ -8,7 +8,7 @@ mod left;
 mod quiet;
 pub(crate) use left::{bring_back, ready as built_goes, unbuilt};
 
-use super::result::{Res, dir_of, open, path_of};
+use super::result::{Res, open, path_of};
 use super::write_json;
 use super::{family_lock, link, place, record, save};
 use crate::agent::refuse;
@@ -16,7 +16,6 @@ use crate::{control, owner};
 use brigadier_core::{self as core};
 use brigadier_frames::log;
 use serde_json::{Value, json};
-use std::fs;
 use std::io;
 use std::path::Path;
 
@@ -211,7 +210,7 @@ fn write(
         refused: String::new(),
         end: 0,
     };
-    fs::create_dir_all(dir_of(data, &l.parent))?;
+    core::mkdir_in(data, &l.parent, "results")?;
     write_json(&path, &res)?;
     open(data, &l.parent);
     Ok(())

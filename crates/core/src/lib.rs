@@ -244,6 +244,21 @@ pub fn session_dir(data: &Path, id: &str) -> PathBuf {
     }
 }
 
+/// `sub` in session `id`'s folder, made only while its record is there: a late write for one
+/// deleted never brings back a folder with no session in it, listed blank (#928).
+pub fn mkdir_in(data: &Path, id: &str, sub: impl AsRef<Path>) -> io::Result<PathBuf> {
+    let dir = session_dir(data, id);
+    if !dir.join("session.json").exists() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("no session {id:?}"),
+        ));
+    }
+    let sub = dir.join(sub);
+    fs::create_dir_all(&sub)?;
+    Ok(sub)
+}
+
 pub fn ids(data: &Path) -> Vec<String> {
     let mut ids: Vec<String> = fs::read_dir(data.join("sessions"))
         .into_iter()

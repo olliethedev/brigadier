@@ -265,7 +265,7 @@ pub(in crate::workers) fn paused(data: &Path, l: &Link, wid: &str) -> std::io::R
             at,
             ..Default::default()
         };
-        fs::create_dir_all(dir_of(data, &l.parent))?;
+        core::mkdir_in(data, &l.parent, "results")?;
         write_json(&path, &res)?;
     }
     Ok(())

@@ -2,7 +2,7 @@
 //! uncommitted files, the receipt and the `read` pointer [D3029].
 
 use super::review::{self, last_by};
-use super::{Res, dir_of, open, path_of, take};
+use super::{Res, open, path_of, take};
 use crate::owner;
 use crate::workers::{Link, git, read_json, write_json};
 use brigadier_core::{self as core};
@@ -421,7 +421,7 @@ pub(in crate::workers) fn write_as(
         refused: String::new(),
         end: of.end,
     };
-    fs::create_dir_all(dir_of(data, &l.parent))?;
+    core::mkdir_in(data, &l.parent, "results")?;
     let key = match of.late {
         true => format!("{turn}.{}", of.end),
         false => turn.into(),

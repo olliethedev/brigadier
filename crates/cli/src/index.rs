@@ -153,6 +153,8 @@ impl Index {
     pub fn sync(&mut self, full: bool) -> io::Result<(Vec<Value>, Vec<String>)> {
         let all = procs::all();
         let mut ids = core::ids(&self.data);
+        // A folder with no record isn't a session to list: one being made, or a removal cut short.
+        ids.retain(|id| (core::session_dir(&self.data, id).join("session.json")).exists());
         let projects = projects::list(&self.data).unwrap_or_default();
         let full = full || projects != self.projects;
         self.looked.clear();

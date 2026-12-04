@@ -80,7 +80,7 @@ fn path(data: &Path, id: &str, way: &str, mid: &str) -> PathBuf {
 
 fn save<T: Serialize>(data: &Path, id: &str, way: &str, mid: &str, v: &T) -> io::Result<()> {
     let p = path(data, id, way, mid);
-    fs::create_dir_all(p.parent().unwrap())?;
+    core::mkdir_in(data, id, Path::new("peers").join(way))?;
     workers::write_json(&p, v)
 }
 
