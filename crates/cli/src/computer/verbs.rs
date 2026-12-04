@@ -23,7 +23,9 @@ pub(crate) use actions_windows::HELP;
 #[cfg(not(windows))]
 pub(crate) use help::HELP;
 mod open;
+mod over;
 mod page;
+mod paste;
 mod run;
 mod save;
 pub(super) mod shot;
@@ -153,10 +155,11 @@ pub fn agent(
 }
 
 /// What `brigadier computer` does, as its calls log names them.
-pub(crate) const VERBS: [&str; 11] = [
+pub(crate) const VERBS: [&str; 12] = [
     "run",
     "apps",
     "open",
+    "paste",
     "read",
     "click",
     "type",
@@ -249,6 +252,8 @@ fn leased(
     let acts = match w.verb {
         "key" => !(w.rest.first()).is_some_and(|k| k.contains("cmd+") || k.contains("ctrl+")),
         "click" | "type" | "scroll" | "drag" => n(0).is_ok_and(inside),
+        // A browser pastes into its page or its address bar.
+        "paste" => true,
         _ => false,
     };
     if let Some(no) = (acts && s.pid != 0)
@@ -290,7 +295,8 @@ fn leased(
             } else if s.pid == 0 {
                 return Err(refuse("Name the app: brigadier computer read Mail."));
             }
-            read(data, me, &mut s, w, here)?
+            let text = read(data, me, &mut s, w, here)?;
+            text + &over::note(data, &s, here)
         }
         "screenshot" => screenshot(data, me, &mut s, w.values.get("--region").copied(), here)?,
         _ if s.pid == 0 => {
@@ -338,6 +344,7 @@ fn leased(
                 s.app, s.app
             )));
         }
+        "paste" => paste::paste(data, me, &mut s, w, here)?,
         // A point of the last screenshot (proposed): pixel clicks crash Chromium's pages (Cua #7292).
         "click" if w.values.contains_key("--at") => {
             let at: Vec<f64> = (w.values["--at"].split(','))

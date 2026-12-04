@@ -7,14 +7,18 @@
 use core_foundation::array::CFArray;
 use core_foundation::base::{CFType, CFTypeRef, TCFType};
 use core_foundation::boolean::CFBoolean;
-use core_foundation::bundle::{CFBundle, CFBundleRef};
 use core_foundation::number::CFNumber;
 use core_foundation::string::{CFString, CFStringRef};
-use core_foundation::url::CFURL;
 use serde_json::{Value, json};
 use std::ffi::{CStr, c_void};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::OnceLock;
 use std::thread;
+use std::time::Duration;
+
+mod automation;
+pub mod clip;
+mod over;
+use automation::automation;
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
@@ -26,7 +30,6 @@ unsafe extern "C" {
     fn AXUIElementCopyElementAtPosition(app: CFTypeRef, x: f32, y: f32, out: *mut CFTypeRef)
     -> i32;
     fn AXValueGetValue(value: CFTypeRef, kind: u32, out: *mut c_void) -> bool;
-    fn CFBundleGetIdentifier(bundle: CFBundleRef) -> CFStringRef;
 }
 
 /// One `brigadier/…` call: its result, or why not.
@@ -36,6 +39,8 @@ pub fn handle(method: &str, p: &Value) -> Result<Value, String> {
         "brigadier/menus" => Ok(json!({"menus": menus(&app(pid)?)})),
         "brigadier/menu" => press(&app(pid)?, p),
         "brigadier/automation" => Ok(automation(&app(pid)?, pid, p)),
+        "brigadier/clip" => clip::handle(p),
+        "brigadier/over" => Ok(json!({"over": over::over(&app(pid)?, p)})),
         "brigadier/enable" => {
             let app = app(pid)?;
             let on = CFBoolean::true_value();
@@ -69,12 +74,7 @@ pub fn handle(method: &str, p: &Value) -> Result<Value, String> {
 /// What the app has at a point of the screen, and its ancestors up to the window: a press that
 /// does nothing may be under another element [D2032].
 fn hit(app: &CFType, x: f32, y: f32) -> Vec<Value> {
-    let mut out: CFTypeRef = std::ptr::null();
-    let err = unsafe { AXUIElementCopyElementAtPosition(app.as_CFTypeRef(), x, y, &mut out) };
-    if err != 0 || out.is_null() {
-        return vec![];
-    }
-    let mut at = Some(unsafe { CFType::wrap_under_create_rule(out) });
+    let mut at = at(app, x, y);
     let mut chain = vec![];
     while let Some(e) = at.take() {
         let role = text(&e, "AXRole");
@@ -89,6 +89,13 @@ fn hit(app: &CFType, x: f32, y: f32) -> Vec<Value> {
         at = attr(&e, "AXParent");
     }
     chain
+}
+
+/// The app's element at a point of the screen, the topmost there.
+fn at(app: &CFType, x: f32, y: f32) -> Option<CFType> {
+    let mut out: CFTypeRef = std::ptr::null();
+    let err = unsafe { AXUIElementCopyElementAtPosition(app.as_CFTypeRef(), x, y, &mut out) };
+    (err == 0 && !out.is_null()).then(|| unsafe { CFType::wrap_under_create_rule(out) })
 }
 
 /// An element's place on screen, as x, y, width, height.
@@ -138,8 +145,11 @@ fn number(e: &CFType, name: &str) -> Option<i64> {
 }
 
 fn children(e: &CFType) -> Vec<CFType> {
-    let Some(list) = attr(e, "AXChildren").and_then(|v| v.downcast::<CFArray<*const c_void>>())
-    else {
+    list(e, "AXChildren")
+}
+
+fn list(e: &CFType, name: &str) -> Vec<CFType> {
+    let Some(list) = attr(e, name).and_then(|v| v.downcast::<CFArray<*const c_void>>()) else {
         return vec![];
     };
     list.iter()
@@ -202,18 +212,27 @@ fn same(a: &str, b: &str) -> bool {
     norm(a) == norm(b)
 }
 
-/// Presses a menu item by its path, with no window needed: menus belong to the app. With
-/// `window` (the window read), an item goes only when that window would get it [C79].
+/// Presses a menu item by its path, or by its key equivalent (`keys`), with no window needed:
+/// menus belong to the app. With `window` (the window read), an item goes only when that window
+/// would get it [C79]: an app behind the user's is made to give it that window first [D145].
 fn press(app: &CFType, p: &Value) -> Result<Value, String> {
     let bar = attr(app, "AXMenuBar").ok_or("This app has no menu bar.")?;
     let path_of = p["path"].as_array().filter(|p| p.len() > 1);
     let want = p["window"].as_u64().unwrap_or(0) as u32;
+    let pid = p["pid"].as_i64().unwrap_or(0) as i32;
     // Before the item is looked up, so the daemon's fallback to Cua's menu never runs either.
-    if let Some(path) = path_of.filter(|_| want != 0)
+    if (path_of.is_some() || p["keys"].is_array())
+        && want != 0
         && let Some((id, title)) = elsewhere(app, want)
+        && !made_main(app, pid, want)
     {
-        let key = walk(&bar, path).map(|i| shortcut(&i)).unwrap_or_default();
-        return Ok(json!({"elsewhere": {"window": id, "title": title, "key": key}}));
+        let key = (path_of.and_then(|path| walk(&bar, path).ok()))
+            .map(|i| shortcut(&i))
+            .unwrap_or_default();
+        let front = front() == Some(pid);
+        return Ok(
+            json!({"elsewhere": {"window": id, "title": title, "key": key, "front": front}}),
+        );
     }
     let (item, path) = match (path_of, p["path"][0].as_str()) {
         // One name: an item of the menu open now (a context menu, a popup). Chromium hangs it
@@ -227,7 +246,7 @@ fn press(app: &CFType, p: &Value) -> Result<Value, String> {
             (
                 found.ok_or_else(|| {
                     format!(
-                        "No open menu has \"{name}\": open it first (click --right on a control)."
+                        "No open menu or popover has \"{name}\": open it first (click --right on a control, or the button that opens it)."
                     )
                 })?,
                 name.to_string(),
@@ -240,6 +259,7 @@ fn press(app: &CFType, p: &Value) -> Result<Value, String> {
                 .collect::<Vec<_>>()
                 .join(" > "),
         ),
+        (None, None) if p["keys"].is_array() => by_key(&bar, p)?,
         (None, None) => return Err("No menu path.".into()),
     };
     // D903: no paste into a window with a password field, the item found by its ⌘V in any language.
@@ -279,97 +299,6 @@ fn by_key(bar: &CFType, p: &Value) -> Result<(CFType, String), String> {
         .ok_or_else(|| format!("No menu item has {}.", keys.join("+")))
 }
 
-/// Whether Cua may carry out `keys` by Apple Events, as it does a plain ⌘S item the app greys in
-/// the background, and macOS's Automation answer for that app, read without asking [C106]. Where
-/// macOS hasn't asked yet, it asks now, once at a time, charged to this app. Cua first tries
-/// making the window key, which can enable the item: so this may say yes where Cua then presses.
-/// `scripts` is a caller that knows Cua scripts the app, as it renames a file in Finder [D129].
-fn automation(app: &CFType, pid: i32, p: &Value) -> Value {
-    // As Cua's item_is_save: plain ⌘S, greyed, the app behind; in front, keys go as keys.
-    let save = |item: &CFType| {
-        text(item, "AXMenuItemCmdChar").eq_ignore_ascii_case("s")
-            && number(item, "AXMenuItemCmdModifiers").unwrap_or(0) == 0
-            && !enabled(item)
-    };
-    let scripted = p["scripts"] == true
-        || front() != Some(pid)
-            && (attr(app, "AXMenuBar").and_then(|bar| by_key(&bar, p).ok()))
-                .is_some_and(|(item, _)| save(&item));
-    let Some(id) = scripted.then(|| bundle_id(pid)).flatten() else {
-        let status = if scripted { "none" } else { "" };
-        return json!({"scripted": scripted, "status": status});
-    };
-    static ASKING: Mutex<Vec<String>> = Mutex::new(Vec::new());
-    let mut asking = ASKING.lock().unwrap_or_else(PoisonError::into_inner);
-    // errAEEventNotPermitted, errAEEventWouldRequireUserConsent; else it may ask. While our prompt
-    // for it is up, macOS's answer waits for the user, past the CLI's wait [C130].
-    let status = match asking.contains(&id) {
-        true => "ask",
-        false => match apple_events(&id, false) {
-            0 => "granted",
-            -1743 => "denied",
-            _ => "ask",
-        },
-    };
-    if status == "ask" && !asking.contains(&id) {
-        asking.push(id.clone());
-        thread::spawn(move || {
-            apple_events(&id, true);
-            (ASKING.lock().unwrap_or_else(PoisonError::into_inner)).retain(|a| *a != id);
-        });
-    }
-    json!({"scripted": true, "status": status})
-}
-
-/// The id of the app bundle `pid` runs from, as the kernel names its file; none for a bare
-/// executable or a bundle without one.
-fn bundle_id(pid: i32) -> Option<String> {
-    let exe = brigadier_frames::procs::exe(pid)?;
-    let app = exe
-        .ancestors()
-        .find(|a| a.extension().is_some_and(|e| e.eq_ignore_ascii_case("app")))?;
-    let bundle = CFBundle::new(CFURL::from_path(app, true)?)?;
-    let id = unsafe { CFBundleGetIdentifier(bundle.as_concrete_TypeRef()) };
-    (!id.is_null()).then(|| unsafe { CFString::wrap_under_get_rule(id) }.to_string())
-}
-
-/// macOS's Automation answer for this app sending Apple Events to bundle `id`; with `ask`, its
-/// prompt where it hasn't asked yet, which waits for the user.
-fn apple_events(id: &str, ask: bool) -> i32 {
-    #[repr(C)]
-    struct AEDesc {
-        kind: u32,
-        data: *mut c_void,
-    }
-    #[link(name = "CoreServices", kind = "framework")]
-    unsafe extern "C" {
-        fn AECreateDesc(kind: u32, data: *const c_void, size: isize, out: *mut AEDesc) -> i16;
-        fn AEDisposeDesc(desc: *mut AEDesc) -> i16;
-        fn AEDeterminePermissionToAutomateTarget(
-            target: *const AEDesc,
-            class: u32,
-            id: u32,
-            ask: u8,
-        ) -> i32;
-    }
-    // typeApplicationBundleID, typeWildCard.
-    const BUND: u32 = 0x62756e64;
-    const ANY: u32 = 0x2a2a2a2a;
-    let mut desc = AEDesc {
-        kind: 0,
-        data: std::ptr::null_mut(),
-    };
-    unsafe {
-        let made = AECreateDesc(BUND, id.as_ptr().cast(), id.len() as isize, &mut desc);
-        if made != 0 {
-            return i32::from(made);
-        }
-        let status = AEDeterminePermissionToAutomateTarget(&desc, ANY, ANY, u8::from(ask));
-        AEDisposeDesc(&mut desc);
-        status
-    }
-}
-
 /// The item at `path` in the menu bar.
 fn walk(bar: &CFType, path: &[Value]) -> Result<CFType, String> {
     let mut at = bar.clone();
@@ -387,20 +316,54 @@ fn walk(bar: &CFType, path: &[Value]) -> Result<CFType, String> {
 /// window's responders, then the main window's, so both must be `want`. Id 0: one of them can't
 /// be read, so where it goes isn't known.
 fn elsewhere(app: &CFType, want: u32) -> Option<(u32, String)> {
-    type WindowOf = unsafe extern "C" fn(CFTypeRef, *mut u32) -> i32;
-    let id_of = |w: &CFType| {
-        let get: WindowOf = sym(c"_AXUIElementGetWindow")?;
-        let mut id = 0;
-        (unsafe { get(w.as_CFTypeRef(), &mut id) } == 0 && id != 0).then_some(id)
-    };
     for name in ["AXFocusedWindow", "AXMainWindow"] {
-        match attr(app, name).map(|w| (id_of(&w), text(&w, "AXTitle"))) {
+        match attr(app, name).map(|w| (window_id(&w), text(&w, "AXTitle"))) {
             Some((Some(id), _)) if id == want => {}
             Some((Some(id), title)) => return Some((id, title)),
             _ => return Some((0, String::new())),
         }
     }
     None
+}
+
+/// The window an element is in, by WindowServer's id.
+fn window_id(e: &CFType) -> Option<u32> {
+    type WindowOf = unsafe extern "C" fn(CFTypeRef, *mut u32) -> i32;
+    let get: WindowOf = sym(c"_AXUIElementGetWindow")?;
+    let mut id = 0;
+    (unsafe { get(e.as_CFTypeRef(), &mut id) } == 0 && id != 0).then_some(id)
+}
+
+/// Makes window `want` the app's main and key window, as a click in it would, without bringing
+/// the app forward (measured: TextEdit kept the user's app in front and its other windows' place
+/// among the user's). Only while the app is behind, so the user's own window is never moved [D28].
+fn made_main(app: &CFType, pid: i32, want: u32) -> bool {
+    if front().is_none_or(|f| f == pid) {
+        return false;
+    }
+    let Some(w) = list(app, "AXWindows")
+        .into_iter()
+        .find(|w| window_id(w) == Some(want))
+    else {
+        return false;
+    };
+    let on = CFBoolean::true_value();
+    let key = CFString::new("AXMain");
+    let set = unsafe {
+        AXUIElementSetAttributeValue(
+            w.as_CFTypeRef(),
+            key.as_concrete_TypeRef(),
+            on.as_CFTypeRef(),
+        )
+    };
+    (set == 0)
+        && (0..10).any(|_| {
+            let given = elsewhere(app, want).is_none();
+            if !given {
+                thread::sleep(Duration::from_millis(50));
+            }
+            given
+        })
 }
 
 /// The item under `e` whose key equivalent is `key` with modifiers `mods`, and its path.
@@ -422,16 +385,35 @@ fn find_key(e: &CFType, path: &str, key: &str, mods: i64, depth: u8) -> Option<(
     None
 }
 
-/// An item named `name` in a menu open under `e`; web content and the menu bar hold none.
+/// What a popover's controls are, to be pressed by name as a menu's items are.
+const PRESSABLE: [&str; 7] = [
+    "AXMenuItem",
+    "AXButton",
+    "AXRadioButton",
+    "AXCheckBox",
+    "AXPopUpButton",
+    "AXMenuButton",
+    "AXLink",
+];
+
+/// A control's name: its title, else its description, as a button with only an icon has.
+fn name_of(e: &CFType) -> String {
+    Some(text(e, "AXTitle"))
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| text(e, "AXDescription"))
+}
+
+/// An item named `name` in a menu or popover open under `e`, which accessibility hangs under
+/// the control that opened it; web content and the menu bar hold none.
 fn open_item(e: &CFType, name: &str, in_menu: bool, depth: u8) -> Option<CFType> {
     let role = text(e, "AXRole");
-    if in_menu && role == "AXMenuItem" && same(&text(e, "AXTitle"), name) {
+    if in_menu && PRESSABLE.contains(&role.as_str()) && same(&name_of(e), name) {
         return Some(e.clone());
     }
     if depth > 20 || ["AXWebArea", "AXMenuBar"].contains(&role.as_str()) {
         return None;
     }
-    let in_menu = in_menu || role == "AXMenu";
+    let in_menu = in_menu || role == "AXMenu" || role == "AXPopover";
     children(e)
         .iter()
         .find_map(|c| open_item(c, name, in_menu, depth + 1))

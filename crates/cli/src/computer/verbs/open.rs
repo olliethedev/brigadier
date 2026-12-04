@@ -300,29 +300,6 @@ pub(super) fn windows(data: &Path, pid: i64, here: &dyn Fn() -> bool) -> Result<
     Ok(all)
 }
 
-/// Why a menu item wasn't pressed: the app would send it to another window than the one read
-/// [C79]. The words are proposed.
-fn elsewhere(data: &Path, s: &Sess, item: &str, to: &Value, here: &dyn Fn() -> bool) -> String {
-    let (app, id) = (&s.app, to["window"].as_u64().unwrap_or(0));
-    if id == 0 {
-        return format!(
-            "{item}: I can't tell which of {app}'s windows would get it, so nothing was pressed. Read the window again, or ask the user."
-        );
-    }
-    let key = to["key"].as_str().unwrap_or("");
-    // Keys go to the window read, except in Chromium and Electron, where none are sent [D909].
-    let keys = match key.is_empty() || super::window::chromium(data, s.pid, here) {
-        true => String::new(),
-        false => format!(
-            " Or press its key, {key}, in the window you read (`brigadier computer key`), then read to check it took."
-        ),
-    };
-    format!(
-        "{item} would go to {app}'s front window \"{}\" (--window {id}), not the one you read, so nothing was pressed. Read that window first if you mean it (`brigadier computer read {app} --window {id}`); an item for the whole app does the same from there.{keys}",
-        to["title"].as_str().unwrap_or("")
-    )
-}
-
 /// Presses a menu item by its path or its key equivalent, by pid; where the app has no such item
 /// and has a window, `cua` (the driver's own route) runs instead. A window it opens or closes is
 /// read; else what changed.
@@ -369,6 +346,12 @@ pub(super) fn press(
         .filter_map(Value::as_str)
         .collect::<Vec<_>>()
         .join(" > ");
+    // By its key equivalent: only paste's ⌘V.
+    let item = if what["keys"].is_array() {
+        "Paste".into()
+    } else {
+        item
+    };
     let read_again = format!("`brigadier computer read {}` shows its menus.", s.app);
     super::sent();
     let chose = match crate::computer::own(data, "menu", what.clone(), &|| !here()) {
@@ -386,7 +369,7 @@ pub(super) fn press(
         // Greyed is greyed for the driver too.
         Ok(Err(why)) if why.ends_with("greyed out now.") => {
             let no = refuse(&format!(
-                "{why} An app greys some items while it's behind the user's window or nothing is selected: use the same control in the window (`brigadier computer read {}`), or ask the user.",
+                "{why} An app's menus can read as they were when it last showed them, in front or not (measured: Finder's Edit menu still named the folder selected then; TextEdit, never shown, greyed Format's items), and grey some items when nothing is selected: use the same control in the window (`brigadier computer read {}`), or ask the user.",
                 s.app
             ));
             let mut again = |s: &mut Sess| press(data, me, s, what.clone(), cua.clone(), w, here);
@@ -400,7 +383,13 @@ pub(super) fn press(
         }
         Ok(Err(why)) => return Err(refuse(&format!("{why} {read_again}"))),
         Ok(Ok(done)) if done["elsewhere"].is_object() => {
-            return Err(refuse(&elsewhere(data, s, &item, &done["elsewhere"], here)));
+            return Err(refuse(&super::paste::elsewhere(
+                data,
+                s,
+                &item,
+                &done["elsewhere"],
+                here,
+            )));
         }
         Ok(Ok(done)) => done["pressed"].as_str().unwrap_or("the item").to_string(),
     };

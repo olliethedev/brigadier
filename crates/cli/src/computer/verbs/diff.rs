@@ -45,6 +45,8 @@ pub(super) fn live(data: &Path, s: &Sess, here: &dyn Fn() -> bool) -> Result<Vec
     {
         all.sort_by_key(|w| (w["minimized"] == true, w["z_index"].as_i64().unwrap_or(0)));
     }
+    // A panel or popup over the window read, which the probe below keeps only where Cua reads it.
+    all.extend(super::over::candidates(data, s, &all, here));
     #[cfg(not(windows))]
     if all.len() > 1 {
         // Titled ones too, as a "Loading" window can be empty. The probe has no session, so the

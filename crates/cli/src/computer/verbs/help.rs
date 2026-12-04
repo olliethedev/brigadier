@@ -4,17 +4,21 @@ worker: a chat's lead starts one on the job whose line covers computer use (`bri
 Use it when files, the shell or an app's own CLI can't do the job. A web page goes to `brigadier browser`: while
 Settings › Computer use › Web pages in Brigadier's browser is on, as it is unless the user turns it off, actions in a
 browser app are refused unless the user named that browser in the chat; reading it stays open. Never drive apps with osascript, System Events, `open -a` or cliclick: they raise
-macOS prompts in Brigadier's name. If this can't do it, say so. In a browser, its history and bookmarks are in its
+macOS prompts in Brigadier's name. Never write the user's clipboard yourself: `paste` puts it back. If this can't do it, say so. In a browser, its history and bookmarks are in its
 menus; another profile's tabs show after `menu \"Window > <this window's profile> > <name>\"` (switch back after):
 `read Dia --query jira` then finds a page you have no address for; `open Dia <url>` opens one.
 
   apps                          the running apps; (front) is the one in front; apps of one name show their pid, start and path:
                                 name such a twin by its pid (read 4242), and check the pid on a read's first line
-  open <app> [<url>|<path>]     starts an app in the background, or hands it a url or path, and reads its window
+  open <app> [<url>|<path>]     starts an app in the background, or hands it a url or path, and reads its window; a
+                                path only for an app that opens that file type, else the app puts an alert in front of the user
+  paste <path>                  hands a file to the window you read through its Edit › Paste, as Finder's Copy would: click
+                                the field it goes to first (a chat's message field); the user's clipboard is put back after
   read [<app>] [--window ID] [--query WORDS] [--menus] [--full]
                                 one window as text, each control as [n] role \"name\" = \"value\"; about 300 rows, --full for more;
                                 the window you last read or acted in, or --window ID from a read's first line;
-                                --query searches the window, --menus adds the menu bar's items
+                                --query searches the window, --menus adds the menu bar's items; a popover, menu or panel
+                                of the app over the window is named after its rows, with how to reach it
   click <n> [--double|--right]  clicks control [n] of your last read; click --at X,Y clicks a point of your last screenshot
   type <n> [--submit]           types the text on stdin into control [n]: echo \"…\" | brigadier computer type 4; --submit presses Return
   key <keys>                    presses keys in the app: return, escape, tab, cmd+s, cmd+shift+t
@@ -22,13 +26,14 @@ menus; another profile's tabs show after `menu \"Window > <this window's profile
   drag <n> <m>                  drags control [n] onto control [m]; to move a file in Finder, menu \"Edit > Copy “<file>”\",
                                 then, in the folder, menu \"Edit > Move Item Here\"
   menu \"File > Save As…\"        picks an item in the app's menu bar, with or without a window;
-                                one name (menu Close) picks it from the menu open now, after a click --right
+                                one name (menu Close) picks it from the menu or popover open now, after a click --right
+                                or a click on the button that opens it
   run '<step>' '<step>' …        up to 32 actions in one call, each step a command above, pick or wait:
                                 run 'click \"Settings\"' 'type \"Message input\" \"hi\" --submit' 'wait \"hi\"'; a type step
                                 takes its text in quotes, else stdin; stops at the first that isn't done, then one diff
                                 run names no app: like each action, it acts in the window of your last read (read 4242 first)
   screenshot [--region X,Y,W,H] a picture of the window, 1280 px at most, or a part of it, saved in your session's
-                                folder; only its path comes back
+                                folder, and one of each popover or panel of the app over it; only their paths come back
 
 Electron apps started with --remote-debugging-port=0 (a test copy is): a read gives the page itself, and click, type,
 type --submit, key return, scroll and run act on it in the background. A control goes by its number in your last read,

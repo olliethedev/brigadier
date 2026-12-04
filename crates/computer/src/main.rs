@@ -57,6 +57,8 @@ fn main() {
         win::watch_input();
     }
 
+    #[cfg(target_os = "macos")]
+    ax::clip::on_signals();
     let sock = Path::new(data).join("daemon.sock");
     let mut conn = wire::connect_daemon(&sock, Duration::from_secs(5)).unwrap_or_else(|e| fail(&e));
     // Anyone can launch this app on a socket of their own: only Brigadier's daemon may drive it.
@@ -100,6 +102,8 @@ fn main() {
     let pid = child.id() as i32;
     let start = brigadier_frames::procs::info(pid).map_or(0, |p| p.start_us);
     let end = move || -> ! {
+        #[cfg(target_os = "macos")]
+        ax::clip::give_back();
         brigadier_frames::procs::kill_checked(pid, start);
         process::exit(0)
     };

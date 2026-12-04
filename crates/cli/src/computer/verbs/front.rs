@@ -43,6 +43,8 @@ static FRONT: LazyLock<Mutex<Front>> = LazyLock::new(Mutex::default);
 thread_local! {
     /// A step is being sent in front now: a refusal of it goes back as it is.
     static IN_FRONT: Cell<bool> = const { Cell::new(false) };
+    /// A paste is under way: no card, whose wait would keep the user's clipboard replaced.
+    static NO_LANE: Cell<bool> = const { Cell::new(false) };
 }
 
 const TEST_COPY: &str = "sh.brigadier.dev";
@@ -152,7 +154,7 @@ fn lane(
     here: &dyn Fn() -> bool,
     send: &mut dyn FnMut(&mut Sess) -> Result<String, Value>,
 ) -> Result<String, Value> {
-    if cfg!(windows) || IN_FRONT.get() || s.window == 0 {
+    if cfg!(windows) || IN_FRONT.get() || NO_LANE.get() || s.window == 0 {
         return Err(no);
     }
     let app = app_of(s.pid)?;
@@ -392,6 +394,14 @@ fn ask(
     };
     holder::pick_up(data, me, &Vec::new, here)?;
     Ok(yes)
+}
+
+/// `f` with the front lane shut: what the background refuses comes back as it is.
+pub(super) fn no_lane<T>(f: impl FnOnce() -> T) -> T {
+    NO_LANE.set(true);
+    let done = f();
+    NO_LANE.set(false);
+    done
 }
 
 /// This thread is sending a step with its app in front.

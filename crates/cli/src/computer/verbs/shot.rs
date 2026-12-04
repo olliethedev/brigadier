@@ -164,6 +164,9 @@ pub(super) fn screenshot(
             })();
         }
         let fresh = fresh(data, s, &file, here);
+        // A popover or panel over it is a window of its own, and in a picture of its own.
+        #[cfg(not(windows))]
+        let fresh = fresh + &super::over::shots(data, s, &file, here);
         return Ok(format!(
             "Saved: {}{size}. `click --at X,Y` clicks a point of it.{fresh}",
             file.display()
