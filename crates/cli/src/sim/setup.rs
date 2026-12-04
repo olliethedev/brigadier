@@ -59,6 +59,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             start("android", data, sdk::install)
         }
         ("install", "android") => fail("Accept the Android SDK licence first.".into()),
+        ("install", "ios") if simctl::NO_IOS => fail(simctl::INTEL.into()),
         ("install", "ios") => start("ios", data, |_, p| install_ios(&|d, s| p("", d, s))),
         ("remove", _) => match remove(data) {
             Ok(()) => Ok(json!({"ok": true})),
@@ -135,6 +136,7 @@ fn status(data: &Path) -> Value {
         "helper": helper,
         "size": size,
         "removable": removable,
+        "ios": !simctl::NO_IOS,
         "xcode": rows["xcode"],
         "runtime": row("ios", &rows["runtime"]),
         "android": row("android", &rows["android"]),

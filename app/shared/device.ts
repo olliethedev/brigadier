@@ -128,6 +128,7 @@ export const SIMULATOR_WORDS = {
   kept: (items: Kept[], gb: (size: number) => string) =>
     items.length ? items.map((each) => `${each.what === "sdk" ? "the Android SDK" : `the ${each.name} emulator`}, ${gb(each.size)} in ${each.path}`).join("; ") : "where they are",
   xcodeAbsent: "Xcode can't be installed for you. Get it from the App Store.",
+  appleSilicon: "iOS Simulators need an Apple Silicon Mac with Xcode 27.2.",
   runtimeAbsent: "Installs with Xcode's own download from Apple.",
   tryAgain: "Try again",
 };

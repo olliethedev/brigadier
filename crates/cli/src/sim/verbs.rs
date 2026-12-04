@@ -114,6 +114,9 @@ pub(super) fn run(
 /// The device a verb is for: `--device`'s name or UDID, else the one `me` holds, else the one
 /// booted device no other session holds.
 fn device(me: &str, w: &Words, all: &[Device]) -> Result<Device, String> {
+    if simctl::NO_IOS && w.verb == "boot" && w.rest.first() == Some(&"ios") {
+        return Err(simctl::INTEL.into());
+    }
     if let Some(d) = w.get("--device") {
         let found = (all.iter())
             .find(|x| x.udid.eq_ignore_ascii_case(d))

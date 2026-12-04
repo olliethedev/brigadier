@@ -13,7 +13,7 @@ import { type Kept, percent, type Setup, SIMULATOR_WORDS as W } from "../../../s
 import { gb } from "../../../shared/storage";
 
 /** `brigadier sim status`, as Rust says it. `helper` is null in a build without the download. */
-type Status = { helper: Setup | null; size: number; removable: boolean; xcode: Setup; runtime: Setup; android: Setup; kept: Kept[] };
+type Status = { helper: Setup | null; size: number; removable: boolean; ios: boolean; xcode: Setup; runtime: Setup; android: Setup; kept: Kept[] };
 /** What the page's buttons do; the gallery draws it without them. */
 type Acts = { download: () => void; install: (which: "ios" | "android") => void; remove: () => Promise<unknown>; licence: () => Promise<string> };
 
@@ -24,7 +24,7 @@ const GOING_MS = 500;
 // The last status read, kept across launches: the page paints it at once and reads again quietly, as Computer Use's does [D322].
 const KEPT = "simulators.status";
 const ROWS = ["xcode", "runtime", "android"] as const;
-const CHECKING: Status = { helper: null, size: 0, removable: false, xcode: { kind: "checking" }, runtime: { kind: "checking" }, android: { kind: "checking" }, kept: [] };
+const CHECKING: Status = { helper: null, size: 0, removable: false, ios: true, xcode: { kind: "checking" }, runtime: { kind: "checking" }, android: { kind: "checking" }, kept: [] };
 const keptStatus = (): Status => {
   try {
     return { ...CHECKING, ...(JSON.parse(localStorage.getItem(KEPT) ?? "null") as Partial<Status> | null) };
@@ -78,7 +78,7 @@ export function SimulatorsPage() {
   };
   // With no download in this build, the row is there only for Remove of Brigadier's Android tool.
   const helper: Setup | null = status.helper?.kind === "ready" ? { kind: "ready", line: W.helperReady(status.size) } : (status.helper ?? (status.removable ? { kind: "ready", line: W.androidTools } : null));
-  return <SimulatorsView helper={helper} size={status.size} kept={W.kept(status.kept, gb)} xcode={status.xcode} runtime={status.runtime} android={status.android} removable={status.removable} error={error} acts={acts} />;
+  return <SimulatorsView helper={helper} size={status.size} kept={W.kept(status.kept, gb)} xcode={status.xcode} runtime={status.runtime} android={status.android} removable={status.removable} ios={status.ios} error={error} acts={acts} />;
 }
 
 /**
@@ -93,6 +93,7 @@ export function SimulatorsView({
   runtime,
   android,
   removable = false,
+  ios = true,
   removing = false,
   error,
   acts,
@@ -106,6 +107,8 @@ export function SimulatorsView({
   android: Setup;
   /** Brigadier's Android tool is there to remove, whatever the helper's row says. */
   removable?: boolean;
+  /** False on an Intel build: Xcode 27 doesn't run there. */
+  ios?: boolean;
   removing?: boolean;
   error?: string | null;
   acts?: Acts;
@@ -143,19 +146,25 @@ export function SimulatorsView({
       {window.brigadier?.platform !== "linux" && window.brigadier?.platform !== "win32" && (
         <SettingsSection title="iOS">
           <SettingsCard>
-            <SetupRow
-              label={W.xcode}
-              setup={xcode}
-              absent={W.xcodeAbsent}
-              action={
-                <>
-                  {W.installXcode}
-                  <ArrowUpRight aria-hidden />
-                </>
-              }
-              href={W.appStore}
-            />
-            <SetupRow label={W.runtime} setup={xcode.kind === "ready" || xcode.kind === "checking" ? runtime : { kind: "absent" }} absent={W.runtimeAbsent} action={W.install} off={xcode.kind !== "ready"} onClick={() => acts?.install("ios")} />
+            {ios ? (
+              <>
+                <SetupRow
+                  label={W.xcode}
+                  setup={xcode}
+                  absent={W.xcodeAbsent}
+                  action={
+                    <>
+                      {W.installXcode}
+                      <ArrowUpRight aria-hidden />
+                    </>
+                  }
+                  href={W.appStore}
+                />
+                <SetupRow label={W.runtime} setup={xcode.kind === "ready" || xcode.kind === "checking" ? runtime : { kind: "absent" }} absent={W.runtimeAbsent} action={W.install} off={xcode.kind !== "ready"} onClick={() => acts?.install("ios")} />
+              </>
+            ) : (
+              <SettingsRow label={W.xcode} description={W.appleSilicon} />
+            )}
           </SettingsCard>
         </SettingsSection>
       )}

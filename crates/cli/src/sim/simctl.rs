@@ -28,8 +28,15 @@ impl Device {
     }
 }
 
+/// Xcode 27 is arm64 only, and an Intel Mac build's helper couldn't load its frameworks anyway.
+pub(super) const NO_IOS: bool = cfg!(all(target_os = "macos", target_arch = "x86_64"));
+pub(super) const INTEL: &str = "iOS Simulators need an Apple Silicon Mac with Xcode 27.2.";
+
 /// `simctl <args>`'s output, or its words on a failure.
 pub(super) fn run(args: &[&str], secs: u64) -> Result<String, String> {
+    if NO_IOS {
+        return Err(INTEL.into());
+    }
     let mut c = Command::new("/usr/bin/xcrun");
     c.arg("simctl").args(args);
     let o = setup::run(&mut c, secs).map_err(|e| match e.as_str() {
