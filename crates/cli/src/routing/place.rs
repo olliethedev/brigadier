@@ -79,13 +79,16 @@ pub(crate) fn recheck(data: &Path, cwd: &str) {
     else {
         return;
     };
-    for a in agents {
-        for (id, _) in accounts_of(&v, a.name()) {
-            if stale(a, &id) {
-                accounts::check(a, data, &id, cwd);
+    // All at once: a start waits for the slowest probe, not for the sum of them [D3000].
+    std::thread::scope(|s| {
+        for a in agents {
+            for (id, _) in accounts_of(&v, a.name()) {
+                if stale(a, &id) {
+                    s.spawn(move || accounts::check(a, data, &id, cwd));
+                }
             }
         }
-    }
+    });
 }
 
 /// Reservations go when their worker ends, a newer sample of their account arrives, or after
