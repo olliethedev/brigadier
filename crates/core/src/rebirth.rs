@@ -30,11 +30,65 @@ pub fn threshold(window: Option<u64>) -> u64 {
 }
 
 /// The ceiling each CLI's own compaction waits for, the safety net for one turn that keeps growing
-/// past the line: 1.2 × it [D31; D65 Q13]. One number for every model, as each CLI holds it under
-/// its window itself (Claude caps it at the window, Codex at 90% of it), so a model picked
-/// mid-turn, with another window, keeps it right [D17].
-pub fn ceiling() -> u64 {
-    threshold(None) / 5 * 6
+/// past the line: 1.2 × it, never above 90% of the window [D31; D65 Q13]. With no window, the
+/// 250k line's: Claude and Codex each hold it under the window of whatever model runs, so a model
+/// picked mid-turn keeps it right [D17].
+pub fn ceiling(window: Option<u64>) -> u64 {
+    let c = threshold(window) / 5 * 6;
+    window.map_or(c, |w| c.min(w / 10 * 9))
+}
+
+/// Compactions a conversation has before its rebirth, "3" to start with [D11, D31; D65 Q13];
+/// `BRIGADIER_COMPACTIONS` sets it for the drill.
+pub fn compactions() -> u64 {
+    let set = std::env::var("BRIGADIER_COMPACTIONS").ok();
+    set.and_then(|v| v.parse().ok()).unwrap_or(3)
+}
+
+/// Below this a CLI may refuse to compact (Claude's `too_few_groups`): renewed instead (proposed).
+const FLOOR: u64 = 50_000;
+/// An ask whose compaction never started by then renews instead (proposed) [D31].
+const SLOW_MS: u64 = 120_000;
+
+/// The next step of the cycle for a conversation between turns [D11, D31]: none while a compaction
+/// is asked or runs, or below the line; "rebirth" once one failed, never started, or left over 40%
+/// of the line (proposed), or past the line with its compactions spent; else "compact".
+pub fn step(spec: &Spec, f: &Fold) -> Option<&'static str> {
+    let c = &f.cycle;
+    if compacting(f) {
+        return None;
+    }
+    let little = c.after.is_some_and(|a| a * 10 > line(spec, f) * 4);
+    if c.early.is_some() || c.asked.is_some() || little {
+        return Some("rebirth");
+    }
+    if !full(spec, f) {
+        return None;
+    }
+    let used = f.context.as_ref().and_then(|c| c["used"].as_u64());
+    match c.done < compactions() && used.is_some_and(|u| u >= FLOOR) {
+        true => Some("compact"),
+        false => Some("rebirth"),
+    }
+}
+
+/// Whether its CLI compacts: one started, or asked for under 2 minutes ago; what's queued waits.
+pub fn compacting(f: &Fold) -> bool {
+    let asked = (f.cycle.asked).map(|t| brigadier_frames::log::now_ms().saturating_sub(t));
+    f.cycle.running || asked.is_some_and(|ms| ms < SLOW_MS)
+}
+
+/// Whether the conversation goes on in a fresh one now, past its line or early [D31].
+pub fn renews(spec: &Spec, f: &Fold) -> bool {
+    step(spec, f) == Some("rebirth")
+}
+
+/// The window `model` has in `b`'s list, as Brigadier last checked this folder's.
+pub fn window(spec: &Spec, b: &str, model: &str) -> Option<u64> {
+    // The check this folder reads, as the pickers do (checked.rs) [C27].
+    let check = crate::checked::kept(&crate::data_of(spec), b, std::path::Path::new(&spec.cwd))?;
+    let models = check["models"].as_array()?;
+    models.iter().find(|m| m["id"] == model)?["window"].as_u64()
 }
 
 /// The backend the session runs on now.
@@ -49,10 +103,7 @@ pub fn backend<'a>(spec: &'a Spec, f: &'a Fold) -> &'a str {
 /// Brigadier kept for this folder. `model`, else the one `b` runs.
 fn listed(spec: &Spec, f: &Fold, b: &str, model: Option<&str>) -> Option<u64> {
     let model = model.map(String::from).or(as_run(spec, f, b, None).model)?;
-    // The check this folder reads, as the pickers do (checked.rs) [C27].
-    let check = crate::checked::kept(&crate::data_of(spec), b, std::path::Path::new(&spec.cwd))?;
-    let models = check["models"].as_array()?;
-    models.iter().find(|m| m["id"] == model.as_str())?["window"].as_u64()
+    window(spec, b, &model)
 }
 
 /// A context reading, `{used, window, start}`: the window kept from an earlier one where its CLI
@@ -107,8 +158,9 @@ pub fn full(spec: &Spec, f: &Fold) -> bool {
 }
 
 /// Why the session needs a rebirth on its own, now: "cut" for a last turn the window refused;
-/// "renew" for one ended done past its threshold, or with another agent picked while it ran, right
-/// after it [D10, D98]; "switch" for a running turn a stricter level stops, or the turn cut for that
+/// "compact" for one ended done past its threshold with compactions left in its cycle [D11, D31];
+/// "renew" for one ended done past its threshold, its cycle's compactions spent or one failed, or
+/// with another agent picked while it ran, right after it [D10, D31, D98]; "switch" for a running turn a stricter level stops, or the turn cut for that
 /// [D17]; none otherwise, a running turn past its threshold or with another agent picked included:
 /// it finishes, and rebirths after [D7, D10, D98]. A stopped or paused session is left as the user left it.
 pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
@@ -151,7 +203,7 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
         let after =
             f.picked.as_ref().is_some_and(|p| p.now) && served["outcome"] == "done" && !left;
         // Not a summary written for an agent picked for the next message: that one waits [D90].
-        let due = after || f.picked.is_none() && full(spec, f);
+        let due = after || f.picked.is_none() && renews(spec, f);
         let renew = (r["why"] == "rebirth" && due && !busy(f)).then_some("renew");
         return why.or(renew);
     }
@@ -160,13 +212,27 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     if stopped && f.switched {
         return Some("switch");
     }
+    // Past its line with compactions left in the cycle, its CLI compacts instead, while the user
+    // reads; its child stays, so what it still runs goes on [D11, D31].
+    if last["outcome"] == "done"
+        && f.picked.is_none()
+        && last["origin"] != "summary"
+        && crate::summary::runs(f, last)
+        && step(spec, f) == Some("compact")
+    {
+        return Some("compact");
+    }
     // A turn ended done past its line, or another agent picked, writes its summary at once while
     // the user reads; not one a summary turn was, nor one whose renewal the user stopped [D92].
+    // A turn its compaction failed in renews all the same, Brigadier's `/compact` or the CLI's
+    // own (Codex's is an agent turn) [D31].
+    let compact = last["origin"] == "compact" || f.cycle.early.is_some();
+    let done = last["outcome"] == "done" || compact && last["outcome"] == "failed";
     let other = f
         .picked
         .as_ref()
         .is_some_and(|p| p.backend != backend(spec, f));
-    if (other || last["outcome"] == "done" && full(spec, f) && !busy(f))
+    if (other || done && renews(spec, f) && !busy(f))
         && last["origin"] != "summary"
         && crate::summary::runs(f, last)
         && crate::summary::applies(spec, f)
@@ -174,8 +240,8 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
         return Some("summary");
     }
     // With no summary, it renews from the hand-off at once all the same, while the user reads [D10, D76].
-    if last["outcome"] == "done"
-        && (after || f.picked.is_none() && full(spec, f))
+    if done
+        && (after || f.picked.is_none() && renews(spec, f))
         && !busy(f)
         && last["origin"] != "summary"
         && crate::summary::runs(f, last)

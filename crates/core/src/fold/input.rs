@@ -79,6 +79,7 @@ impl Fold {
     }
 
     pub(super) fn input(&mut self, item: &Value, ts: u64) {
+        self.cycle_input(item, ts);
         // The user's message, or their own answer to a card, or theirs a lead passed on: another's
         // answer names its `by`.
         let control = &item["control"];
@@ -153,7 +154,10 @@ impl Fold {
             return;
         }
         // Brigadier's own inputs, a summary's too, leave what ran for the loop guard [D144].
-        if !matches!(item["origin"].as_str(), Some("system" | "summary")) {
+        if !matches!(
+            item["origin"].as_str(),
+            Some("system" | "summary" | "compact")
+        ) {
             self.runs.ran.clear();
         }
         // A message ends what a held turn's subagent asked, as any new turn ends what waits.
@@ -245,10 +249,10 @@ impl Fold {
             switch: item["switch"].clone(),
             ts,
             spawning: item["starts_child"] == true,
-            // A worker's ask its parent answers, a summary turn or a renewal's reply to its hand-off:
-            // no news of its own [D119, D92, D76].
+            // A worker's ask its parent answers, a summary turn, Brigadier's `/compact` or a
+            // renewal's reply to its hand-off: no news of its own [D119, D92, D31, D76].
             quiet: str_of("origin").starts_with("result:asks:")
-                || item["origin"] == "summary"
+                || matches!(item["origin"].as_str(), Some("summary" | "compact"))
                 || item["switch"]["quiet"] == true,
             direct,
             took: item["took"] == true,

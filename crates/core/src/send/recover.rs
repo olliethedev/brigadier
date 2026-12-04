@@ -194,7 +194,7 @@ pub fn recover(
                 origin,
                 &msg,
                 // Past its threshold, the Resume is the next input that goes on in a fresh conversation [D108].
-                backend.filter(|_| !picked && !crate::rebirth::full(spec, f)),
+                backend.filter(|_| !picked && !crate::rebirth::renews(spec, f)),
                 resend.then_some(old),
             );
             reply["recovered"] = said.into();

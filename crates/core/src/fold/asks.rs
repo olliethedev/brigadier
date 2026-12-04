@@ -43,6 +43,7 @@ impl Fold {
     /// A new host: what it was delivering is lost, and session grants live as long as the host
     /// that holds them [D193, D238].
     pub(super) fn owner_started(&mut self, ts: u64) {
+        self.unsettled();
         self.interrupt(serde_json::json!({"owner_restarted": true}), ts);
         self.turns_mut()
             .filter(|t| t.delivered.is_none())
@@ -76,6 +77,7 @@ impl Fold {
         // came back, goes twice; reconcile with its inbox at the next open if that ever shows.
         let per_turn = adapters::get(&child.backend).is_some_and(|a| a.per_turn());
         self.inbox_gone();
+        self.unsettled();
         let clean = item["code"].as_i64() == Some(0);
         let delivered = self.turn.as_ref().is_some_and(|t| t.delivered.is_some());
         let first = self.turn.as_ref().and_then(|t| t.cid.clone());

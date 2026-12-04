@@ -112,12 +112,17 @@ pub fn env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
     env
 }
 
-/// Every launch's own env: its compaction past the ceiling only (100k at least), as the rebirth
-/// comes first [D7, D31]; its to-do tool on every model, as TodoWrite's whole list (tools-reference)
-/// [D104, D116]; its auto memory as the switch says, `0` even over `autoMemoryEnabled: false` [D2049].
+/// Every launch's own env: its compaction past the ceiling only, as Brigadier's cycle comes first
+/// [D7, D31]: Claude Code compacts (or clears old tool results) at its window less its output
+/// reserve (20k at most) and 13k, so the window is the ceiling plus those (100k at least, its own
+/// floor), held under its model's own: any model gets 1.2 × its line or about 90% of its window
+/// [D65 Q13]. No `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`: it only lowers that. Its to-do tool on every
+/// model, as TodoWrite's whole list (tools-reference) [D104, D116]; its auto memory as the switch
+/// says, `0` even over `autoMemoryEnabled: false` [D2049].
+/// shortcut: the 20k and 13k are Claude Code 2.1.336's (`rVr`, `wKe`); recheck if it fires off C.
 pub fn own(spec: &Spec, env: &mut Vec<(String, String)>) {
-    let ceiling = crate::rebirth::ceiling().max(100_000).to_string();
-    env.push(("CLAUDE_CODE_AUTO_COMPACT_WINDOW".into(), ceiling));
+    let window = (crate::rebirth::ceiling(None) + 33_000).max(100_000);
+    env.push(("CLAUDE_CODE_AUTO_COMPACT_WINDOW".into(), window.to_string()));
     let memory = if super::super::memory(spec) { "0" } else { "1" };
     env.push(("CLAUDE_CODE_DISABLE_AUTO_MEMORY".into(), memory.into()));
     if crate::rebirth::todo() {

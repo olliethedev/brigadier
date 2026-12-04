@@ -1255,6 +1255,8 @@ const handoffs = (id) => {
 async function rebirthDrill() {
   const r = {}
   process.env.BRIGADIER_REBIRTH_AT = '50000'
+  // Each crossing a rebirth here; the cycle's compactions are checked after [D31].
+  process.env.BRIGADIER_COMPACTIONS = '0'
   freshData('rebirth')
   startDaemon()
   const fake = async (id, text, before) => {
@@ -1286,6 +1288,36 @@ async function rebirthDrill() {
   const inputs = cli(['read', 'q1']).all.filter((i) => i.kind === 'input' && !i.control && i.origin !== 'summary')
   const order = inputs.map((i) => (i.switch?.why ?? i.text?.split(' ')[0]))
   r.queued = { order, cuts: cuts('q1'), sent_once: inputs.filter((i) => i.text?.startsWith('after')).length === 1 }
+  // The cycle: three compactions after turns that ended past the line, then a rebirth on the
+  // fourth crossing; Brigadier's `/compact` shows only its divider [D11, D31; plan D112].
+  delete process.env.BRIGADIER_COMPACTIONS
+  stopDaemon()
+  stopAll()
+  freshData('rebirth-cycle')
+  startDaemon()
+  startFake('c1')
+  const compacted = (id) => cli(['read', id]).all.filter((i) => i.kind === 'compaction' && i.progress === 'done').length
+  const steps = []
+  for (let n = 1; n <= 4; n++) {
+    // What its last compaction left first, then its own work past the line.
+    cli(['send', 'c1', `turn${n} ctx:10 ctx:60 say:1`])
+    await settled('c1', 60000)
+    await sleep(2000)
+    await settled('c1', 30000)
+    steps.push([compacted('c1'), rebirths('c1').length])
+  }
+  const shown = (cli(['thread', 'c1']).out.items ?? []).filter((i) => i.kind === 'message' && /compact/.test(i.text ?? '') && !i.hidden)
+  // One that left over 40% of the line renews at the next turn's end, not compacting again [D31].
+  startFake('c2')
+  const little = []
+  for (const ctx of ['ctx:60', 'ctx:30 ctx:60']) {
+    cli(['send', 'c2', `turn ${ctx} say:1`])
+    await settled('c2', 60000)
+    await sleep(2000)
+    await settled('c2', 30000)
+    little.push([compacted('c2'), rebirths('c2').length])
+  }
+  r.cycle = { steps, dividers: dividers('c1'), shown: shown.length, little }
   r.leftovers = cleanup()
   log({ drill: 'rebirth', ...r })
   const once = (x, n = 1) => x.dividers.length === 1 && x.dividers[0] === 'done' && x.handoffs === 1 && (x.rebirths ?? x.inputs) === n
@@ -1293,6 +1325,7 @@ async function rebirthDrill() {
     next_input: once(r.next_input),
     mid_turn: r.mid_turn.settled && r.mid_turn.cuts === 0 && r.mid_turn.before === 1 && r.mid_turn.last === 'done' && once(r.mid_turn),
     queued: r.queued.order.join() === 'work,rebirth' && r.queued.cuts === 0 && r.queued.sent_once,
+    cycle: JSON.stringify(r.cycle.steps) === '[[1,0],[2,0],[3,0],[3,1]]' && r.cycle.dividers.length === 4 && r.cycle.dividers.every((d) => d === 'done') && r.cycle.shown === 0 && JSON.stringify(r.cycle.little) === '[[1,0],[1,1]]',
     no_leftovers: r.leftovers.length === 0,
   })
   for (const [, backend] of REAL) for (const todo of ['on', 'off']) log({ drill: 'rebirth-real', ...(await rebirthReal(backend, todo)) })

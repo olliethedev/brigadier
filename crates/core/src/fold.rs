@@ -3,6 +3,7 @@
 //! live child that isn't stopped, and either fresh output or a tool whose processes still run.
 
 mod asks;
+mod cycle;
 mod input;
 mod live;
 pub mod plan;
@@ -13,6 +14,7 @@ pub mod todo;
 mod turns;
 mod waiting;
 pub use asks::outlives;
+pub use cycle::Cycle;
 pub use input::Picked;
 pub use live::own::beside;
 pub use live::{
@@ -216,6 +218,9 @@ pub struct Fold {
     /// a new conversation began [D88].
     #[serde(default)]
     pub context: Option<Value>,
+    /// Its compaction cycle, since this conversation began [D11, D31].
+    #[serde(default)]
+    pub cycle: Cycle,
     /// The agent's to-do list, and what it finished [D104].
     #[serde(default)]
     pub plan: todo::Todo,
@@ -445,7 +450,7 @@ impl Fold {
                 }
                 self.resume.insert(backend, id);
             }
-            "context" => self.context = Some(crate::rebirth::reading(self.context.as_ref(), item)),
+            "context" => self.reading(item),
             "plan" => self.planned(&item["steps"]),
             "limits" => self.usage(item, ts),
             "limited" | "sign_in" | "unresumable" => self.limited(kind, item, ts),
@@ -461,7 +466,7 @@ impl Fold {
                 self.halt();
                 self.close_all("stopped", item["by"].clone(), ts)
             }
-            "compaction" if item["progress"] != "running" => self.compactions += 1,
+            "compaction" => self.compaction(item["progress"].as_str().unwrap_or("done")),
             "unknown" | "unknown_frame" => self.unknown += 1,
             "note" => match item["event"].as_str() {
                 Some("interrupted") => self.close_all("interrupted", item["reason"].clone(), ts),
@@ -469,6 +474,7 @@ impl Fold {
                     (self.cut, self.switched) = (Some(str_of("turn")), item["switch"] == true)
                 }
                 Some("go_on") => self.go_on = Some(str_of("turn")),
+                Some("compact_failed") => self.compaction_failed(),
                 Some("level") => self.took("level", &item["level"]), // the running child confirmed it mid-turn [D166]
                 Some("setup") => self.setup(item),
                 Some("retuned") => self.retuned(item),

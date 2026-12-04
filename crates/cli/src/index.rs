@@ -389,11 +389,14 @@ impl Index {
             // The user's Continue, till its fresh conversation starts.
             let last = f.fold.last.as_ref().filter(|_| f.fold.turn.is_none());
             let going = last.is_some_and(|l| f.fold.go_on.as_deref() == l["id"].as_str());
+            // Its CLI compacting, asked or on its own: what's queued waits for it [D31].
+            row["compacting"] = json!(core::rebirth::compacting(&f.fold));
             row["optimizing"] = json!(
                 going
                     || f.fold.turn.as_ref().is_some_and(|t| cut == Some(&t.id)
                         || (!t.began
                             && matches!(t.switch["why"].as_str(), Some("rebirth" | "cut"))))
+                    || row["compacting"] == true
             );
             if self.rows.get(id) != Some(&row) {
                 self.rows.insert(id.clone(), row.clone());

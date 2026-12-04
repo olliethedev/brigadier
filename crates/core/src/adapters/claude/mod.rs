@@ -331,7 +331,8 @@ impl Adapter for Claude {
             .into_iter()
             .flatten()
             .collect(),
-            ("system", "status") => control::level(&v).into_iter().collect(),
+            // Its compaction, Brigadier's `/compact` or its own [D31].
+            ("system", "status") => turn::status(&v),
             ("system", "compact_boundary") => vec![Event::Compaction("done")],
             // A background subagent still listed with work of its own [D67].
             ("system", "background_tasks_changed") => {

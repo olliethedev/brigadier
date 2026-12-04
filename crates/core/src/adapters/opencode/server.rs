@@ -149,7 +149,8 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
     } else if c["synthetic"].is_object() {
         ("POST", at("/synthetic"), c["synthetic"].clone())
     } else if c["compact"] == true {
-        ("POST", at("/compact"), json!({}))
+        // After the work in hand, never into a step: the one rule all three CLIs keep [D65 Q20].
+        ("POST", at("/compact"), json!({"delivery": "queue"}))
     } else if c["interrupt"] == true {
         ("POST", at("/interrupt"), Value::Null)
     } else if p.is_object() {

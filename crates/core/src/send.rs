@@ -82,7 +82,7 @@ fn sent(
     let reborn = !picking
         && origin != "summary"
         && (redo.is_some()
-            || (backend.is_none() && f.turn.is_none() && (cut || crate::rebirth::full(spec, f))));
+            || (backend.is_none() && f.turn.is_none() && (cut || crate::rebirth::renews(spec, f))));
     let mut replace = None;
     let picked_fold;
     let f = if picking || reborn {
@@ -279,6 +279,11 @@ fn sent(
         if replace.is_none() {
             let mut req = base.clone();
             req["op"] = "input".into();
+            // A slash command goes bare, or it's no command: the jobs wait for the next message.
+            let given = (f.given.as_ref()).filter(|g| g["jobs"] != req["setup"]["jobs"]);
+            if let Some(g) = given.filter(|_| text.starts_with('/')) {
+                req["setup"]["jobs"] = g["jobs"].clone();
+            }
             let mut run = Spec {
                 cid: Some(cid.into()),
                 ..run.clone()

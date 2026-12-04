@@ -45,6 +45,12 @@ impl Fold {
         };
         let by = stopped.map(|t| t.stop_by.clone()).unwrap_or_default();
         self.calls.clear();
+        // A compaction its CLI never ended by the turn's end didn't take: its CLI is idle now. So
+        // with Brigadier's `/compact` turn that ended with none.
+        self.unsettled();
+        if self.turn.as_ref().is_some_and(|t| t.origin == "compact") && self.cycle.asked.is_some() {
+            self.compaction_failed();
+        }
         self.close(outcome, by, ts);
     }
 
