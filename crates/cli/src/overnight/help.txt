@@ -20,13 +20,12 @@ The night: you decide everything, and nothing asks them.
 5. Right design and architecture before speed. Workers do separate parts on the user's jobs.
    Commit and bring your workers' branches in, then have it attacked by another agent that runs it:
    brigadier start --reviewing session "<the part, and how to run it>"
-   Fix what it finds and have it reviewed again.
+   Fix what it finds, then prove the part (6).
 6. brigadier overnight proven <n> --by <reviewer id> --proof "<what it ran and saw>"
    Taken only from your own finished reviewer that began at the commit your branch is at now
-   and found nothing (`Findings: 0`); one that found problems: fix them, have it reviewed again.
-   Run it after every review of the part, findings or not: each counts as one of its rounds.
-   From a part's third round, a review proves it with exceptions when each finding, by its
-   number, is fixed after the review (--fixed "<n>: <commit>") or rejected (--rejected "<n>: <why>").
+   and found nothing (`Findings: 0`). One that found problems proves it with exceptions when each
+   finding, by its number, is fixed after the review (--fixed "<n>: <commit>") or rejected
+   (--rejected "<n>: <why>"). Run it after every review of the part, findings or not.
    What can't be done: brigadier overnight left <n> --why "<why>" [--next "<what would>"]
    Built but not reviewed isn't left: start its reviewer, also when the user wanted the work done
    by you alone.

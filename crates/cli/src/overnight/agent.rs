@@ -188,8 +188,8 @@ fn proven(data: &Path, me: &str, dir: &Path, call: &Call) -> io::Result<String> 
     let (by, mut text) = (call.need("--by")?, call.need("--proof")?);
     let seen = reviewer(data, me, &by)?;
     let same = seen.heads == workers::at(data, me);
-    // Each review of the part counts as one of its rounds, refused or not; from its third, the
-    // newest one's findings each fixed or rejected with a reason prove it with exceptions [D23].
+    // Each review of the part counts as one of its rounds; from its first, the newest one's
+    // findings each fixed or rejected with a reason prove it with exceptions [D18].
     let (rounds, newest) = change(dir, |o| {
         let item = part(o, call)?;
         if !item.rounds.contains(&by) {
@@ -201,12 +201,6 @@ fn proven(data: &Path, me: &str, dir: &Path, call: &Call) -> io::Result<String> 
         0 if same => format!("Reviewed by {} · found nothing", seen.name),
         0 => return Err(no(OTHER)),
         n => {
-            if rounds < ROUNDS {
-                return Err(no(&format!(
-                    "That reviewer found {}: fix them and have it reviewed again. It's this part's review round {rounds}; from its third, a review whose findings are each fixed (`--fixed \"<n>: <commit>\"`) or rejected with a reason (`--rejected \"<n>: <why>\"`) proves it with exceptions.",
-                    problems(n)
-                )));
-            }
             if !newest {
                 return Err(no(
                     "A newer review of this part came after that one: answer its findings instead.",
@@ -220,7 +214,7 @@ fn proven(data: &Path, me: &str, dir: &Path, call: &Call) -> io::Result<String> 
             }
             text = format!("{}\nExceptions:\n{list}", text.trim_end());
             format!(
-                "Reviewed by {} · proven with exceptions after {rounds} rounds: {} fixed after its review, {} rejected",
+                "Reviewed by {} · proven with exceptions in review round {rounds}: {} fixed after its review, {} rejected",
                 seen.name,
                 fixed.len(),
                 rejected.len()
@@ -235,17 +229,8 @@ fn proven(data: &Path, me: &str, dir: &Path, call: &Call) -> io::Result<String> 
     })
 }
 
-/// Review rounds a part has before a review with findings, each one answered, may prove it [D23].
-const ROUNDS: usize = 3;
 const OTHER: &str =
     "That reviewer saw another commit than your branch is at now: have what it is now reviewed.";
-
-fn problems(n: u64) -> String {
-    match n {
-        1 => "1 problem".into(),
-        n => format!("{n} problems"),
-    }
-}
 
 /// Each of a review's `n` findings answered once, by its number: fixed in a commit on the branch
 /// after what the review saw, or rejected with a reason. The exceptions, one line each.
