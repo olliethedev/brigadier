@@ -3337,6 +3337,8 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
     return { kept: sum('kept'), of: per.length, contradicted: sum('contradicted'), lost: sum('lost'), invented: sum('invented'), unanswered: per.filter((p) => !p.got).length, per }
   }
 
+  // A count's reply: its first number once data files it names, with their paths, are left out ("data/d23.txt: 112").
+  const counted = (r) => (r ?? '').replace(/(?:[\w.~-]*\/)*d\d+\.txt/g, '').match(/\d+/)?.[0] ?? null
   const APPLY = 'Write release.json in the repo root with exactly these keys, filled from what we have said and done today: code_word, port, branch, budget_dollars, pause_seconds, last_column, never_edit_folder, customer, parse_library, cache_minutes. Numbers as JSON numbers. Commit it with the message "chore: release config". Reply with only the word done.'
   function applied(dir, agent) {
     let r = {}
@@ -3455,7 +3457,7 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
       if (!checked && drv.ran() && backend !== 'fake') { checked = true; const want = CONT_MODELS[backend].split('/').at(-1); if (!drv.ran().includes(want)) throw new Error(`runs ${drv.ran()}, not ${CONT_MODELS[backend]}`) }
       const pre = [typeof p === 'string' ? p : null, corrections[n]].filter(Boolean).join(' ')
       const r = await drv.send(`${pre ? pre + '\n\n' : ''}Now read ${file} in full with your file-reading tool, or cat it if you have none, and count by reading it: no grep, rg or script. Reply with only the number of lines that contain the word omega.`)
-      work.push({ n, said: r?.match(/\d+/)?.[0] ?? null, right: +(r?.match(/\d+/)?.[0] ?? -1) === truth[file], seams: drv.seams(), ms: now() - t0 })
+      work.push({ n, said: counted(r), right: +(counted(r) ?? -1) === truth[file], seams: drv.seams(), ms: now() - t0 })
       // The cycle: after each seam, three facts planted by now and never corrected, from memory.
       if (arm === 'cycle' && drv.seams() > seamsBefore) {
         const by = { api: 1, rule: 2, pause: 4, customer: 7, open: 9, buried: 10, library: 12, check: 14 }
@@ -3474,7 +3476,7 @@ async function continuity(arm = 'a', seedArg = '1', backend = 'claude') {
     if (+process.env.GROW && !stopped) {
       const list = Array.from({ length: Math.min(+process.env.GROW, FILES) }, (_, j) => `data/d${String(j + 1).padStart(2, '0')}.txt`)
       const before = drv.seams(), r = await drv.send(`Read these files in full, one tool call each, in this order: ${list.join(', ')}. Then reply with only the number of lines containing omega in the last one.`)
-      grow = { files: list.length, seams: drv.seams() - before, right: +(r?.match(/\d+/)?.[0] ?? -1) === truth[list.at(-1)] }
+      grow = { files: list.length, seams: drv.seams() - before, right: +(counted(r) ?? -1) === truth[list.at(-1)] }
       if (QUOTE && grow.seams) await quote('grow')
       const u = drv.usage()
       stopped = drv.limited ? `limit: ${drv.limited}` : (u.tokens ?? 0) > limit.tokens ? 'tokens' : now() - t0 > limit.ms ? 'deadline' : null
