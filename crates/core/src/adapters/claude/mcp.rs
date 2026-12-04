@@ -153,40 +153,6 @@ fn slack(cwd: &Path) -> Map<String, Value> {
         .collect()
 }
 
-/// A worker's servers that only Claude signs in to: its own, a plugin's or its settings', that the
-/// library holds as signed in by each agent and on for the worker's project, under their own
-/// names so Claude uses the sign-in it keeps. The relay can't reach these, so a worker has them
-/// from its CLI: Slack's rule [D586], for every such server (owner, 2026-11-25).
-fn held(spec: &Spec, cwd: &Path) -> Map<String, Value> {
-    let root = crate::projects::root(cwd).unwrap_or_else(|| cwd.into());
-    let items = library::on_for(&crate::data_of(spec), spec.project.as_deref());
-    let items: Vec<&Value> = items.iter().filter(|i| i["sign_in"] == "cli").collect();
-    let own = profile(spec, Some(&root));
-    let mut all = Map::new();
-    for mut s in own
-        .iter()
-        .filter(|s| items.iter().any(|i| library::same(s, i)))
-        .cloned()
-    {
-        let name = s["name"].as_str().unwrap_or("").to_string();
-        if let Some(o) = s.as_object_mut() {
-            o.remove("source");
-            o.remove("name");
-        }
-        // The first of a name, the local one, as Claude takes it.
-        all.entry(name).or_insert(s);
-    }
-    // One only the library has, as its lead has it.
-    for i in items
-        .iter()
-        .filter(|i| !own.iter().any(|s| library::same(s, i)))
-    {
-        let name = library::named(i["name"].as_str().unwrap_or(""));
-        all.insert(name, json!({"type": "http", "url": i["url"]}));
-    }
-    all
-}
-
 /// Keep a worker's native settings under the session's private directory, for Claude to read
 /// at launch. The command line holds a path, and each new launch replaces the previous config.
 fn worker_config(dir: &Path, servers: Map<String, Value>) -> String {
@@ -218,14 +184,11 @@ fn worker_config(dir: &Path, servers: Map<String, Value>) -> String {
     }
 }
 
-/// A worker's launch is naked [D89]; any other gets the library.
+/// Every launch gets the library [D62]: a naked one only it, a lead's beside the user's own.
 pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String)>) {
     let cwd = Path::new(&spec.cwd);
     if spec.naked {
-        // A worker's, not the message writer's (its own folder) or the queue's judge's (no tools).
-        let worker = spec.dir == crate::session_dir(&crate::data_of(spec), &spec.id)
-            && !spec.opts.contains_key("no_tools");
-        let servers = if worker { held(spec, cwd) } else { Map::new() };
+        let (servers, _) = library(spec, cwd, argv, env);
         super::control::naked(argv, &worker_config(&spec.dir, servers));
         // How it signs in stays, though the user's settings don't: their helper commands, never a value.
         let user = read(&cli_home(spec, ".claude", "settings.json"));
@@ -251,7 +214,14 @@ pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String
         }
         return;
     }
-    let mut off = library(spec, cwd, argv, env);
+    let (servers, mut off) = library(spec, cwd, argv, env);
+    let file = spec.dir.join("plugins/mcp.json");
+    let body = json!({ "mcpServers": servers }).to_string();
+    match !servers.is_empty() && std::fs::write(&file, body).is_ok() {
+        true => argv.extend(["--mcp-config".into(), file.display().to_string()]),
+        // None given in their place: the user's own copies stay on.
+        false => off.clear(),
+    }
     let (data, project) = (crate::data_of(spec), spec.project.as_deref());
     off.extend(library::own_off(&data, project, &profile(spec, Some(cwd))));
     let skills = skills_held(spec, cwd);
@@ -284,25 +254,37 @@ fn skills_held(spec: &Spec, cwd: &Path) -> Map<String, Value> {
         .collect()
 }
 
-/// The library at launch; the names of the user's own servers it turns off.
+/// The library at launch, its skills' folder added: its servers by name, and the names of the
+/// user's own servers it turns off. A naked launch has no servers of its own, so one it keeps as
+/// Claude has it goes in under its own name, Claude's sign-in with it [D62, D586].
 fn library(
     spec: &Spec,
     cwd: &Path,
     argv: &mut Vec<String>,
     env: &mut Vec<(String, String)>,
-) -> Vec<String> {
+) -> (Map<String, Value>, Vec<String>) {
     // Its own skill of a library skill's name wins, and no flag turns only that one off: the
-    // library's isn't linked [D415].
+    // library's isn't linked [D415]. A naked one loads only the project's own.
+    let project = cwd.join(".claude");
     let own: Vec<String> = (super::commands::fixed(Some(cwd), Some(spec)).into_iter())
         .filter(|k| k["kind"] == "skill")
+        .filter(|k| {
+            !spec.naked
+                || k["path"]
+                    .as_str()
+                    .is_some_and(|p| Path::new(p).starts_with(&project))
+        })
         .filter_map(|k| k["name"].as_str().map(String::from))
         .collect();
     let Some(kit) = library::kit(spec, &own) else {
-        return vec![];
+        return (Map::new(), vec![]);
     };
     argv.extend(["--add-dir".into(), kit.dir.display().to_string()]);
     // Its own copy of each goes off for this session by name, the user's others untouched [D407].
-    let (given, off) = library::split(&kit.servers, &profile(spec, Some(cwd)));
+    // A worker's in its worktree: the project's local scope is under the project's own folder.
+    let root = crate::projects::root(cwd).filter(|_| spec.naked);
+    let mine = profile(spec, Some(root.as_deref().unwrap_or(cwd)));
+    let (given, off) = library::split(&kit.servers, &mine);
     // Each secret reaches its server through a variable of Claude's own env, never the file.
     let mut servers = Map::new();
     for (i, s) in given.iter().enumerate() {
@@ -327,11 +309,19 @@ fn library(
             json!({"command": s["command"], "args": s["args"], "env": vars}),
         );
     }
-    let file = kit.dir.join("mcp.json");
-    let wrote = std::fs::write(&file, json!({ "mcpServers": servers }).to_string());
-    if servers.is_empty() || wrote.is_err() {
-        return vec![];
+    let kept = |o: &&Value| {
+        kit.servers
+            .iter()
+            .any(|s| library::keeps(s) && library::same(o, s))
+    };
+    for mut o in mine.iter().filter(|_| spec.naked).filter(kept).cloned() {
+        let name = o["name"].as_str().unwrap_or("").to_string();
+        if let Some(o) = o.as_object_mut() {
+            o.remove("source");
+            o.remove("name");
+        }
+        // The first of a name, the local one, as Claude takes it.
+        servers.entry(name).or_insert(o);
     }
-    argv.extend(["--mcp-config".into(), file.display().to_string()]);
-    off
+    (servers, off)
 }

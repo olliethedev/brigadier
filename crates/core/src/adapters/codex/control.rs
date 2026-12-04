@@ -52,15 +52,7 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
     if let Some(id) = resume {
         open["threadId"] = id.into();
     }
-    open["config"] = match spec.naked {
-        true => {
-            // Its skills are back [D63]: those the library holds off stay off.
-            let home = super::super::cli_home(spec, ".codex", "");
-            skills_off(spec, &mut open, &[], &home, std::path::Path::new(&spec.cwd));
-            naked(spec)
-        }
-        false => library(spec, &mut open),
-    };
+    open["config"] = library(spec, &mut open);
     // The ChatGPT app's computer-use plugins (`<plugin>@<marketplace>` in its plugin cache) go
     // around `brigadier computer` and its worker hand-off: off for this thread only [D943].
     let cache = super::super::cli_home(spec, ".codex", "plugins/cache");
@@ -134,25 +126,26 @@ const SEALED: &[&str] = &[
     "plugins",
 ];
 
-/// A worker's overrides: no plugins, apps or MCP servers of its own [D89]; its skills, Codex's
-/// bundled ones among them, listed to it as to a lead; its plugins (computer use among them) and
-/// apps off [D62, D63, D28].
-fn naked(spec: &Spec) -> Value {
-    let mut config = json!({"features.plugins": false, "features.apps": false});
-    // Its servers can only be turned off by name: the user's and the project's; its plugins' go
-    // with `features.plugins`.
-    for server in servers(spec) {
-        let name = server["name"].as_str().unwrap_or("");
-        if !name.starts_with("plugin:") {
-            config[format!("mcp_servers.{name}.enabled")] = false.into();
-        }
+/// A worker's overrides: its plugins (computer use among them) and apps off [D89, D28], and its own
+/// servers but those the library gives it as Codex has them [D62]; its plugins' go with
+/// `features.plugins`. Its skills listed to it as to a lead, Codex's bundled ones among them [D63].
+fn naked(config: &mut Value, own: &[Value], kit: &[Value]) {
+    (config["features.plugins"], config["features.apps"]) = (false.into(), false.into());
+    let kept = |o: &&Value| {
+        kit.iter()
+            .any(|s| crate::library::keeps(s) && crate::library::same(o, s))
+    };
+    for server in own.iter().filter(|s| !kept(s)) {
+        config[format!(
+            "mcp_servers.{}.enabled",
+            server["name"].as_str().unwrap_or("")
+        )] = false.into();
     }
-    config
 }
 
-/// The library for a session's thread [D2043]: its skills' folder as an extra root, which the
-/// helper sets, its local servers by their Brigadier names, and the user's own copy of each, a
-/// server by name and a skill by its file, off for this thread [D407].
+/// The library for a session's thread, a worker's too [D2043, D62]: its skills' folder as an extra
+/// root, which the helper sets, its local servers by their Brigadier names, and the user's own copy
+/// of each, a server by name and a skill by its file, off for this thread [D407].
 fn library(spec: &Spec, open: &mut Value) -> Value {
     let mut config = json!({});
     let (home, cwd) = (
@@ -179,6 +172,13 @@ fn library(spec: &Spec, open: &mut Value) -> Value {
     let kit = crate::library::kit(spec, &[]);
     let names = kit.as_ref().map_or(vec![], |k| k.names.clone());
     skills_off(spec, open, &names, &home, cwd);
+    // A worker's plugins are off, so the library gives it its own copy of a plugin's server.
+    let own: Vec<Value> = (own.into_iter())
+        .filter(|s| !spec.naked || !s["name"].as_str().is_some_and(|n| n.starts_with("plugin:")))
+        .collect();
+    if spec.naked {
+        naked(&mut config, &own, kit.as_ref().map_or(&[], |k| &k.servers));
+    }
     let Some(kit) = kit else {
         return config;
     };

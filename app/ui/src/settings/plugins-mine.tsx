@@ -37,8 +37,8 @@ function titleOf(name: string, status: Status | null) {
   );
 }
 
-/** One item, as a row of Browse's [D734]: its mark, name (with its problem's badge [D737]) and line, its switch where Browse has +; it opens its page. */
-function PluginRow({ item, chip, onOpen, onSwitch }: { item: Item; chip: string | null; onOpen: () => void; onSwitch: (on: boolean) => void }) {
+/** One item, as a row of Browse's [D734]: its mark, name (with its problem's badge [D737]) and line, its switch where Browse has +; it opens its page. A server's second switch keeps it to `brigadier mcp` [D62]. */
+function PluginRow({ item, chip, onOpen, onSwitch, onRelay }: { item: Item; chip: string | null; onOpen: () => void; onSwitch: (on: boolean) => void; onRelay: (relay: boolean) => void }) {
   const [open, setOpen] = useState(false);
   const connections = item.connections ?? [];
   const text = connections.length
@@ -55,6 +55,12 @@ function PluginRow({ item, chip, onOpen, onSwitch }: { item: Item; chip: string 
               aria-expanded={open} onClick={() => setOpen(!open)}>
               <ChevronDown aria-hidden className={cx(open && "rotate-180")} />
             </Button>
+          )}
+          {item.kind === "server" && (
+            <label className="flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap text-xs text-quiet-foreground">
+              Only through brigadier
+              <Switch checked={item.relay ?? false} onCheckedChange={onRelay} />
+            </label>
           )}
           <Switch aria-label={item.name} checked={item.on} onCheckedChange={onSwitch} />
         </span>}
@@ -119,6 +125,7 @@ export function MyTab({
   kind,
   onOpen,
   onSwitch,
+  onRelay,
   onBrowse,
   onAdd,
 }: {
@@ -126,6 +133,7 @@ export function MyTab({
   kind: Kind;
   onOpen: (key: string) => void;
   onSwitch: (key: string, on: boolean) => void;
+  onRelay: (key: string, relay: boolean) => void;
   onBrowse: () => void;
   onAdd: () => void;
 }) {
@@ -145,7 +153,7 @@ export function MyTab({
         {items
           .filter((each) => !(each.with ?? each.set))
           .map((each) => (
-            <PluginRow key={each.key} item={each} chip={chipOf(value, each)} onOpen={() => onOpen(each.key)} onSwitch={(on) => onSwitch(each.key, on)} />
+            <PluginRow key={each.key} item={each} chip={chipOf(value, each)} onOpen={() => onOpen(each.key)} onSwitch={(on) => onSwitch(each.key, on)} onRelay={(relay) => onRelay(each.key, relay)} />
           ))}
       </PickGrid>
     </SettingsSection>

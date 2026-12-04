@@ -228,8 +228,8 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
           }}
           onNewChat={newChat}
           rail={rail}
-          // Plugins is the sidebar's own row, not a Settings page: the sessions stay.
-          nav={settings !== undefined && settings.split("/")[0] !== "plugins" ? <SettingsNav current={settings} /> : notes !== undefined ? <NotesNav open={notes} /> : undefined}
+          // Plugins is a Settings page too, its sidebar row a way there [D138].
+          nav={settings !== undefined ? <SettingsNav current={settings} /> : notes !== undefined ? <NotesNav open={notes} /> : undefined}
           pulls={pulls}
         />
         {/* Settings' page is the main area too. */}

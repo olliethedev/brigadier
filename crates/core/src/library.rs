@@ -1,6 +1,7 @@
 //! The library [D2043, D2046]: `library/items.json`, each item with its switch and scope and no
 //! secret, and `library/skills/<name>/` in the Agent Skills format; secrets in the one Keychain
-//! item. A launch that isn't naked gets the items on for its project under `sessions/<id>/plugins/`.
+//! item. Every agent's launch, a naked one's too, gets the items on for its project under
+//! `sessions/<id>/plugins/` [D62].
 
 pub mod secrets;
 
@@ -143,10 +144,21 @@ impl Hidden {
 }
 
 /// The names of an agent's own servers the library found and holds off for `project`: off, or
-/// not on there, as Settings › Plugins says (owner, 2026-11-25).
+/// not on there, as Settings › Plugins says (owner, 2026-11-25); and, at a launch, one only
+/// through `brigadier` [D62], so the agent's own copy of it goes off too.
 pub fn own_off(data: &Path, project: Option<&str>, own: &[Value]) -> Vec<String> {
+    off(data, project, own, true)
+}
+
+/// As `own_off`, for the relay: it reaches a server only through `brigadier` as the agent has it.
+pub fn own_held(data: &Path, project: Option<&str>, own: &[Value]) -> Vec<String> {
+    off(data, project, own, false)
+}
+
+fn off(data: &Path, project: Option<&str>, own: &[Value], launch: bool) -> Vec<String> {
     let held: Vec<Value> = (items(data).into_iter())
-        .filter(|i| i["kind"] == "server" && i["found"].is_array() && !on(i, project))
+        .filter(|i| i["kind"] == "server")
+        .filter(|i| i["found"].is_array() && !on(i, project) || launch && i["relay"] == true)
         .collect();
     (own.iter().filter(|o| held.iter().any(|i| same(o, i))))
         .filter_map(|o| o["name"].as_str().map(String::from))
@@ -261,6 +273,12 @@ pub struct Kit {
     pub servers: Vec<Value>,
 }
 
+/// Whether an agent that has its own copy of this library server keeps it, env and sign-in: one
+/// found on this machine [D721], or one only each agent signs in to [wave4 D2045].
+pub fn keeps(server: &Value) -> bool {
+    server["sign_in"] == "cli" || server["found"].is_array()
+}
+
 /// The library servers an agent is given, and the names of its own servers that go off for them
 /// [D407]; a server only each agent signs in to yields to the agent's own copy [wave4 D2045].
 pub fn split(servers: &[Value], own: &[Value]) -> (Vec<Value>, Vec<String>) {
@@ -270,8 +288,7 @@ pub fn split(servers: &[Value], own: &[Value]) -> (Vec<Value>, Vec<String>) {
         let names: Vec<String> = mine
             .filter_map(|o| o["name"].as_str().map(String::from))
             .collect();
-        // One found on this machine too: the agent that has it keeps its own, env and sign-in [D721].
-        if (s["sign_in"] == "cli" || s["found"].is_array()) && !names.is_empty() {
+        if keeps(s) && !names.is_empty() {
             continue;
         }
         off.extend(names);
@@ -280,18 +297,20 @@ pub fn split(servers: &[Value], own: &[Value]) -> (Vec<Value>, Vec<String>) {
     (given, off)
 }
 
-/// The library for a launch of `spec`, its skills linked by their plain names but those in
-/// `skip` (the agent's own copy wins there, D415); None for a worker's or a reviewer's (naked,
-/// D89, D307), the message writer's (not in the session's own folder), or nothing on.
+/// The library for a launch of `spec`, a naked one's too [D62], its skills linked by their plain
+/// names but those in `skip` (the agent's own copy wins there, D415), and no server only through
+/// `brigadier` [D62]; None for the message writer's (not in the session's own folder), a run with
+/// no tools (the queue's judge), or nothing on.
 pub fn kit(spec: &Spec, skip: &[String]) -> Option<Kit> {
     let data = crate::data_of(spec);
-    if spec.naked || spec.dir != crate::session_dir(&data, &spec.id) {
+    if spec.dir != crate::session_dir(&data, &spec.id) || spec.opts.contains_key("no_tools") {
         return None;
     }
     let dir = spec.dir.join("plugins");
     // Only its own files: the links go, never what they point at [D35].
     let _ = fs::remove_dir_all(dir.join(".claude"));
     let mut all = on_for(&data, spec.project.as_deref());
+    all.retain(|i| i["relay"] != true);
     if all.is_empty() {
         return None;
     }

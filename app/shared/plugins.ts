@@ -28,6 +28,8 @@ export type Item = {
   /** A server's address or command, a skill's folder. */
   detail: string;
   on: boolean;
+  /** A server only through `brigadier mcp`: no agent loads it itself, nor its own copy [D62]. */
+  relay?: boolean;
   scope: Scope;
   status: Status | null;
   sign_in: "brigadier" | "cli" | null;

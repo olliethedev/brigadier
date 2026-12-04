@@ -22,8 +22,8 @@ import { STORAGE_ROWS, StoragePage } from "./storage";
 /** A row search finds; `section` is the part of the page it sits in. */
 export type SettingsRowCopy = { readonly label: string; readonly description?: string; readonly section?: string };
 
-/** A group of the nav; "end" is the last, untitled; "hidden" pages open from elsewhere (Plugins, the sidebar's own row). */
-type SettingsGroup = "Personal" | "Agents" | "Browser" | "end" | "hidden";
+/** A group of the nav; "end" is the last, untitled. */
+type SettingsGroup = "Personal" | "Agents" | "Browser" | "end";
 
 export type SettingsPageId = "general" | "configuration" | "shortcuts" | "providers" | "plugins" | "routing" | "computerUse" | "connections" | "browser" | "browserImport" | "storage" | "archived";
 
@@ -49,6 +49,8 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
   { id: "shortcuts", label: "Keyboard shortcuts", icon: KeyboardShortcut, group: "Personal", component: ShortcutsPage, rows: SHORTCUTS_ROWS },
   { id: "routing", label: "Routing", formerly: ["Who does what"], icon: Shuffle, group: "Agents", component: RoutingSettings, rows: Object.values(ROUTING_ROWS) },
   { id: "providers", label: "Providers", formerly: ["Accounts", "Usage", "Switching"], icon: RobotHead, group: "Agents", component: ProvidersPage, rows: Object.values(PROVIDERS_ROWS) },
+  // The one list of servers and skills every agent loads [D62, D138].
+  { id: "plugins", label: "Plugins", icon: Plugin, group: "Agents", component: PluginsSettings, rows: Object.values(PLUGINS_ROWS) },
   // The helper drives macOS apps through Accessibility and Windows apps through UI Automation.
   ...(window.brigadier?.platform === "darwin" || window.brigadier?.platform === "win32"
     ? [{ id: "computerUse", label: "Computer Use", icon: Cursor, group: "Agents", component: ComputerUsePage, rows: Object.values(computerUseRows) } as const]
@@ -58,7 +60,6 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
   { id: "browserImport", label: "Import Browser Data", icon: Download, group: "Browser", component: BrowserImportPage, rows: Object.values(BROWSER_IMPORT_ROWS) },
   { id: "storage", label: "Storage", icon: Storage, group: "end", component: StoragePage, rows: Object.values(STORAGE_ROWS) },
   { id: "archived", label: "Archived", icon: Archive, group: "end", component: ArchivedPage, rows: Object.values(ARCHIVED_ROWS) },
-  { id: "plugins", label: "Plugins", icon: Plugin, group: "hidden", component: PluginsSettings, rows: Object.values(PLUGINS_ROWS) },
 ];
 
 /** The page a route names (`providers/<agent>` is Providers). */

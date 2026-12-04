@@ -17,6 +17,7 @@ fn post(
     session: &mut Option<String>,
     msg: &Value,
     wait: Duration,
+    stateless: Option<&Value>,
 ) -> Result<Vec<Value>, String> {
     let mut c = brigadier_frames::spawn::windowless(brigadier_frames::curl());
     c.args([
@@ -41,6 +42,27 @@ fn post(
     }
     if let Some(s) = session.as_ref() {
         c.args(["-H".into(), format!("Mcp-Session-Id: {s}")]);
+    }
+    // The revision's headers: its version, the method, the tool a call names, and each argument
+    // its schema marks with `x-mcp-header` (2026-07-28 Streamable HTTP).
+    if let Some(schema) = stateless {
+        let method = msg["method"].as_str().unwrap_or("");
+        c.args([
+            "-H".into(),
+            format!("MCP-Protocol-Version: {}", super::STATELESS),
+        ]);
+        c.args(["-H".into(), format!("Mcp-Method: {method}")]);
+        if let Some(name) = msg["params"]["name"]
+            .as_str()
+            .filter(|_| method == "tools/call")
+        {
+            c.args(["-H".into(), format!("Mcp-Name: {}", field(name))]);
+            let mut mirrored = vec![];
+            mirror(schema, &msg["params"]["arguments"], &mut mirrored);
+            for h in mirrored {
+                c.args(["-H".into(), h]);
+            }
+        }
     }
     let mut child = (c
         .arg(url)
@@ -100,6 +122,35 @@ fn post(
     Ok(found)
 }
 
+/// A header value as the revision takes it: plain ASCII as it is, else its UTF-8 in base64.
+fn field(v: &str) -> String {
+    let plain = v.bytes().all(|b| b == b' ' || b.is_ascii_graphic());
+    match plain && v.trim() == v && !v.starts_with("=?base64?") {
+        true => v.to_string(),
+        false => format!("=?base64?{}?=", brigadier_frames::base64(v.as_bytes())),
+    }
+}
+
+/// `Mcp-Param-<name>` for each argument whose schema property, through `properties` only, names
+/// a header; an absent or null one has none.
+// shortcut: a tool whose annotations break the rules isn't dropped from its list; upgrade if one appears.
+fn mirror(schema: &Value, args: &Value, out: &mut Vec<String>) {
+    for (k, p) in schema["properties"].as_object().into_iter().flatten() {
+        let v = &args[k];
+        let text = match v {
+            Value::String(s) => Some(s.clone()),
+            Value::Bool(_) | Value::Number(_) => Some(v.to_string()),
+            _ => None,
+        };
+        if let (Some(name), Some(text)) = (p["x-mcp-header"].as_str(), text) {
+            out.push(format!("Mcp-Param-{name}: {}", field(&text)));
+        }
+        if v.is_object() {
+            mirror(p, v, out);
+        }
+    }
+}
+
 /// One POST; a library server's (`signed`: its data folder, key and the Authorization last sent)
 /// with its current key or token each time, so a sign-out or sign-in holds at once, and on a
 /// refusal one refresh by the daemon and one retry [D417].
@@ -110,6 +161,7 @@ pub(super) fn send(
     signed: &mut Option<(PathBuf, String, Option<String>)>,
     msg: &Value,
     wait: Duration,
+    stateless: Option<&Value>,
 ) -> Result<Vec<Value>, String> {
     // A server re-added at another address: its credentials never go to the old one.
     let reach = |data: &PathBuf, key: &str, stale: Option<&str>| {
@@ -122,14 +174,14 @@ pub(super) fn send(
     if let Some((data, key, used)) = signed.as_mut() {
         renew(headers, used, &reach(data, key, None)?.0)?;
     }
-    let r = post(url, headers.as_deref(), session, msg, wait);
+    let r = post(url, headers.as_deref(), session, msg, wait, stateless);
     let refused = r.as_ref().is_err_and(|e| e == REFUSED);
     let Some((data, key, used)) = signed.as_mut().filter(|_| refused) else {
         return r;
     };
     let (h, title) = reach(data, key, used.as_deref())?;
     renew(headers, used, &h)?;
-    post(url, headers.as_deref(), session, msg, wait).map_err(|e| match e == REFUSED {
+    post(url, headers.as_deref(), session, msg, wait, stateless).map_err(|e| match e == REFUSED {
         true => format!("{title} needs sign-in in Brigadier (Settings › Plugins)."),
         false => e,
     })
