@@ -270,7 +270,8 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       mine = watch.current = null;
       if (decoder && decoder.state !== "closed") decoder.close();
     };
-  }, [watching, device?.id, attempt, put]);
+    // A new connection (a socket process that died is forked again with no disconnect between) watches again.
+  }, [watching, daemon, device?.id, attempt, put]);
 
   useEffect(() => {
     if (bootAt === undefined) return;
