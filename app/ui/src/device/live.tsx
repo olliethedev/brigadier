@@ -9,7 +9,7 @@ import { Phone } from "../icons";
 import { run } from "../onboarding/api";
 import { fileManager } from "../../../shared/files";
 import { DEVICE_WORDS as W, type Control, type DeviceState, type Listed, type LogLine, type Platform, type SimInput, type SimPush } from "../../../shared/device";
-import { handed, sizeOf, take, type Picture } from "./handed";
+import { handed, sizeOf, take, usePainter, type Picture } from "./picture";
 import type { Shape } from "./frame";
 import { cardKey, DeviceTab, FLAGS, type Flags, type Mod, type Place, type Zoom } from "./tab";
 import { around, closeTab, heard, setHolder, swap, toMain, toPanel, toPip, toWindow, useHeld, useViews, type Where } from "./views";
@@ -95,9 +95,9 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   const [now, setNow] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [shape, setShape] = useState<Shape>();
-  const canvas = useRef<HTMLCanvasElement | null>(null);
   const watch = useRef<string | null>(null);
   const shown = useRef<{ picture?: Picture; rot: number; turn: number }>(took ? { picture: took.picture, rot: took.rot, turn: took.turn } : { rot: 0, turn: 0 });
+  const { canvas, paint, draw, canvasRef } = usePainter(shown);
 
   const list = useCallback(
     () =>
@@ -151,26 +151,12 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   const unwatched = Boolean(device && !watching);
   useEffect(() => {
     if (!daemon || !active || !(held || unwatched)) return;
+    // At once too, so a panel opened after a boot or shut down elsewhere never shows the old state for a while.
+    list();
     const again = setInterval(list, held ? 3000 : 5000);
     return () => clearInterval(again);
   }, [held, active, unwatched, daemon, list]);
   const title = (id: string) => rows?.find((row) => row.id === id)?.title || W.agent;
-
-  const paint = useCallback(() => {
-    const [view, picture] = [canvas.current, shown.current.picture];
-    if (!view || !picture) return;
-    const [width, height] = picture instanceof VideoFrame ? [picture.displayWidth, picture.displayHeight] : [picture.width, picture.height];
-    // A quarter turn left for each of `turn`, about the middle.
-    const turn = shown.current.turn;
-    const [w, h] = turn % 2 ? [height, width] : [width, height];
-    if (view.width !== w || view.height !== h) [view.width, view.height] = [w, h];
-    const g = view.getContext("2d");
-    if (!g) return;
-    g.setTransform(1, 0, 0, 1, w / 2, h / 2);
-    g.rotate((-turn * Math.PI) / 2);
-    g.drawImage(picture, -width / 2, -height / 2);
-    g.setTransform(1, 0, 0, 1, 0, 0);
-  }, []);
 
   // Gone from this place: its last frame goes to its next view (above). Before the reset below, which then finds none.
   useEffect(
@@ -215,7 +201,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       const wide = pw > ph;
       setSize((was) => (was?.w === pw && was.h === ph ? was : { w: pw, h: ph }));
       setLandscape(wide !== (shown.current.turn % 2 === 1));
-      paint();
+      draw();
     };
     const keyframe = () => {
       if (askedKey || !mine) return;
@@ -277,7 +263,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       mine = watch.current = null;
       if (decoder && decoder.state !== "closed") decoder.close();
     };
-  }, [watching, device?.id, attempt, paint]);
+  }, [watching, device?.id, attempt, draw]);
 
   useEffect(() => {
     if (bootAt === undefined) return;
@@ -419,10 +405,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       screen={
         <div className="relative h-full w-full">
           <canvas
-            ref={(view) => {
-              canvas.current = view;
-              paint();
-            }}
+            ref={canvasRef}
             tabIndex={0}
             data-own-keys
             aria-label={device.name}
