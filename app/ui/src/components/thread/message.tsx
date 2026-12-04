@@ -151,13 +151,20 @@ export function UserBubble({
             )}
           </div>
           {collapsed && <ScrollFade surface="bubble" className="rounded-b-thread" />}
+          {/* Show more's width, kept in the flow at no height, so a narrow bubble still holds it. */}
+          {collapsed && (
+            <span aria-hidden className="invisible flex h-0 items-center gap-0.5 overflow-hidden text-xs whitespace-nowrap">
+              Show more
+              <ChevronRightAlt className="size-icon-xs" />
+            </span>
+          )}
           {(clipped || more) && (
             <button
               type="button"
               aria-expanded={more}
               data-kept={`${keep}:more`}
               onClick={() => setMore(!more)}
-              className={cx("flex cursor-pointer items-center gap-0.5 self-start rounded-control text-xs text-muted-foreground hover:text-foreground focus-visible:focus-ring", collapsed ? "absolute bottom-2.5 left-4 z-10" : "pt-1")}
+              className={cx("flex cursor-pointer items-center gap-0.5 self-start rounded-control text-xs whitespace-nowrap text-muted-foreground hover:text-foreground focus-visible:focus-ring", collapsed ? "absolute bottom-2.5 left-4 z-10" : "pt-1")}
             >
               {more ? "Show less" : "Show more"}
               <ChevronRightAlt className={cx("size-icon-xs transition-transform", more ? "-rotate-90" : "rotate-90")} />
