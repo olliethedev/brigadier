@@ -6,6 +6,7 @@ mod codex;
 mod event;
 mod fake;
 mod files;
+pub mod guard;
 mod model;
 mod opencode;
 pub mod overhead;

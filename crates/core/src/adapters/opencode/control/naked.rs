@@ -94,7 +94,8 @@ fn entries(saved: &Value, dir: &Path) -> Vec<Value> {
 /// Brigadier's guard as the last plugin of every launch, so it sees each rewrite before it [D28].
 pub(super) fn guard(spec: &Spec, config: &mut Value) {
     let dir = spec.dir.join("oc-guard");
-    let js = include_str!("guard.js");
+    let me = json!(brigadier_frames::beside("brigadier").display().to_string());
+    let js = include_str!("guard.js").replace("__BRIGADIER__", &me.to_string());
     let written =
         std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join("index.js"), js));
     if written.is_ok() {

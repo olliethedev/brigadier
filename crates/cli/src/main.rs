@@ -65,14 +65,28 @@ fn main() {
         }
         return;
     }
-    // The computer-use guards: Claude's Bash hook, and its shell prefix, which sees each command as
-    // it runs, a hook's rewrite included [D28, D929].
+    // The computer-use guards: every agent's shell hook, and Claude's shell prefix, which sees each
+    // command as it runs, a hook's rewrite included [D28, D929]; the hook also refuses an agent CLI.
     if hook.is_some_and(|h| h == "drive") {
         let input: serde_json::Value =
             serde_json::from_reader(std::io::stdin()).unwrap_or_default();
-        let command = input["tool_input"]["command"].as_str().unwrap_or_default();
-        if brigadier_core::adapters::claude::hooks::drives(command) {
+        // Claude's and OpenCode's command is a line; Codex's shell call an argv, its exec a `cmd`.
+        let given = &input["tool_input"];
+        let command = match (&given["command"], &given["cmd"]) {
+            // Each word quoted, so `bash -lc <script>` keeps its script whole.
+            (serde_json::Value::Array(argv), _) => (argv.iter().filter_map(|a| a.as_str()))
+                .map(|a| format!("'{}'", a.replace('\'', r"'\''")))
+                .collect::<Vec<_>>()
+                .join(" "),
+            (c, cmd) => c.as_str().or(cmd.as_str()).unwrap_or_default().to_string(),
+        };
+        if brigadier_core::adapters::claude::hooks::drives(&command) {
             eprintln!("{}", brigadier_core::adapters::claude::hooks::DRIVE);
+            process::exit(2);
+        }
+        // Another agent's CLI, started by the agent itself [D175].
+        if let Some(cli) = brigadier_core::adapters::guard::starts_agent(&command) {
+            eprintln!("{}", brigadier_core::adapters::guard::refusal(&cli));
             process::exit(2);
         }
         return;
@@ -319,12 +333,20 @@ fn shell(command: &str) -> ! {
         eprintln!("{}", brigadier_core::adapters::claude::hooks::DRIVE);
         process::exit(1);
     }
+    let hook = env::var_os("CLAUDE_PROJECT_DIR").is_some();
+    // The Bash tool's command as it runs, a user hook's rewrite included; a hook's own command is the user's [D175].
+    if let Some(cli) = (!hook)
+        .then(|| brigadier_core::adapters::guard::starts_agent(command))
+        .flatten()
+    {
+        eprintln!("{}", brigadier_core::adapters::guard::refusal(&cli));
+        process::exit(1);
+    }
     let named = |v: &str| {
         let s = env::var(v).ok()?;
         let name = Path::new(&s).file_name()?.to_str()?;
         (name == "bash" || name == "zsh").then_some(s)
     };
-    let hook = env::var_os("CLAUDE_PROJECT_DIR").is_some();
     let shells = match hook {
         true => vec!["/bin/sh".to_string()],
         false => named("CLAUDE_CODE_SHELL")
