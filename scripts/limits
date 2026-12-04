@@ -84,7 +84,10 @@ S="crates/core/src/standing"
 size() { cat "$@" | wc -c; }
 base=$(($(size "$S"/commits.txt "$S"/lead.txt "$S"/ask.txt "$S"/voice.txt) + $(tr -d '\n' <"$AGENT_LINE" | wc -c) + 7))
 # Codex's command-path sentence is 36 B; its runtime path is data, like the folder map.
-for budget in "base $base 2840" "worker $((base - $(size "$S"/lead.txt) - 2)) 2162" \
+# A worker's is its own text instead of the lead's, asking and voice; `brigadier help` gives the
+# command list when it needs it, not the prompt (D59; owner, D139).
+worker=$(($(size "$S"/commits.txt "$S"/worker.txt) + $(tr -d '\n' <"$AGENT_LINE" | wc -c) + 4))
+for budget in "base $base 2840" "worker $worker 2162" \
   "Claude $((base + 2 + $(size "$S"/claude-todo.txt))) 2947" \
   "Codex $((base + 2 + 36 + $(size "$S"/codex-ask.txt))) 3192" "OpenCode $base 2840"; do
   set -- $budget

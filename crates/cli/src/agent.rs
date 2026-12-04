@@ -23,7 +23,7 @@ const WAIT_MAX: u64 = 600;
 pub(crate) const LAST_MOST: u64 = 1000;
 const LIMIT_MOST: u64 = 100;
 
-const HELP: &str = include_str!("agent/help.txt");
+use core::agent::HELP;
 
 /// Each command's help, its value flags and its plain flags.
 fn spec(cmd: &str) -> Option<crate::relay::Spec> {
@@ -221,8 +221,7 @@ pub fn run(
         let flag = |name: &str| {
             (call.value(name).map(String::from)).or_else(|| call.has(name).then(String::new))
         };
-        let running = |id: &str| rows().iter().any(|r| r["id"] == id && r["running"] == true);
-        let reply = workers::start(data, me, call.id.unwrap_or(""), &flag, &running);
+        let reply = workers::start(data, me, call.id.unwrap_or(""), &flag);
         return finish(&call, reply);
     }
     let value = |name: &str| call.value(name).map(String::from);

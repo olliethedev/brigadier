@@ -43,12 +43,13 @@ pub(super) fn sh(s: &str) -> String {
     }
 }
 
-/// Proposed: the line every worker gets after its brief [D3000, D3023]; `land`, how its work
+/// Proposed: the line every worker gets after its brief, its lead and how its work lands; the rest
+/// is its standing text [D3000, D3023, D59]; `land`, how its work
 /// lands (`land_line`). `root`: the family's first session, where the user's own words are,
 /// however deep it is.
 pub(super) fn fixed_line(parent: &str, pid: &str, root: &str, land: &str) -> String {
     format!(
-        "You're a worker for {parent} ({pid}). When you end your turn, your last message goes back to it by itself, so end with what you did and found. To ask it something, use your question tool: it waits for its answer. Don't end your turn on a question. {land} `brigadier read {root} --user` has the user's own words. What you leave running ends when you finish. Your CLI loads no skills of its own, and no MCP servers but any only it can sign in to: `brigadier skill`, `brigadier mcp` and `brigadier search` (past sessions) bring what you need."
+        "You're a worker for {parent} ({pid}). {land} `brigadier read {root} --user` has the user's own words. What you leave running ends when you finish."
     )
 }
 

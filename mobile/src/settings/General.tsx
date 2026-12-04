@@ -1,12 +1,12 @@
 // Settings › General and Configuration, as the desktop's settings/general.tsx and configuration.tsx draw them, cut to
 // what means something away from the Mac (and Git's message writer, Computer use, and where Browser's links open): the notifications Brigadier sends, Keep awake and the
-// lid; chat layout, the default level, workers at once and the agents' own memory. Not here: macOS's
+// lid; chat layout, the default level, worker depth and the agents' own memory. Not here: macOS's
 // own notification settings, the tour, and the version.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { FULL_ACCESS_WORDS, LEVEL_WORDS } from "../../../app/shared/session/composer";
 import { asGroups, type ModelGroup } from "../../../app/shared/session/model";
 import { refusal } from "../powers/powers";
-import { CHAT_LAYOUTS, BROWSER_ROWS, COMPUTER_USE_ROWS, CONFIGURATION_LINE, CONFIGURATION_WORDS, GENERAL_WORDS, GIT_ROWS, LINK_TARGETS, KEEP_AWAKE, type LidState, lidHint, NOTIFY_FINISHED, NOTICE_SOUNDS, type Settings, WORKER_COUNTS } from "../../../app/shared/settings";
+import { CHAT_LAYOUTS, BROWSER_ROWS, COMPUTER_USE_ROWS, CONFIGURATION_LINE, CONFIGURATION_WORDS, GENERAL_WORDS, GIT_ROWS, LINK_TARGETS, KEEP_AWAKE, type LidState, lidHint, NOTIFY_FINISHED, NOTICE_SOUNDS, type Settings, WORKER_DEPTHS } from "../../../app/shared/settings";
 import { DialogButton } from "../Button";
 import { Skeleton } from "../Loader";
 import { SettingsSlider } from "../../../app/ui/src/icons/sidebar";
@@ -123,9 +123,9 @@ export function Configuration() {
           <Choice label={W.permission.label} value={now.default_level} options={levels} onChange={(v) => (v === "full" ? ask("default_level", { ...change(W.permission.label, labelOf(levels, v), ["settings", "default_level", v], FULL_ACCESS_WORDS.body), ...FULL_ACCESS, shown: "", note: "New chats start at Full access. Change it back here any time." }, keepSettings(macNow(), true)) : set("default_level", W.permission.label, v, labelOf(levels, v)))} />
         </Row>
       </Section>
-      <Section title={W.workers.section}>
-        <Row label={W.workers.label} line={W.workers.description} error={failed.workers}>
-          <Choice label={W.workers.label} value={now.workers} options={WORKER_COUNTS} onChange={(v) => set("workers", W.workers.label, v, v)} />
+      <Section title={W.depth.section}>
+        <Row label={W.depth.label} line={W.depth.description} error={failed.depth}>
+          <Choice label={W.depth.label} value={now.depth} options={WORKER_DEPTHS} onChange={(v) => set("depth", W.depth.label, v, v)} />
         </Row>
       </Section>
       <Section title={W.memory.section}>

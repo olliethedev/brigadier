@@ -4,7 +4,7 @@
 
 use super::brief::{edits, fixed_line, land_line, sh};
 use super::{
-    Link, Record, below, closing, family_lock, git, place, record, refuse, result, save, setting,
+    Link, Record, closing, family_lock, git, place, record, refuse, result, save, setting,
     write_json,
 };
 use crate::{control, models, owner, routing, settings, title};
@@ -22,20 +22,14 @@ use std::thread;
 static MAKING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
 /// How deep workers may start workers of their own; a worker at this depth can't [D2026, D3038].
-const DEEPEST: u64 = 4;
 
 /// `brigadier start --job J "<brief>" [--agent A] [--model M] [--effort E] [--title T]`, for session `me`'s
 /// agent: reserves the worker under its family's lock and answers at once [D3000]; the worker is
-/// made and launched off this call. `running`: whether a session's turn runs now.
-pub fn start(
-    data: &Path,
-    me: &str,
-    brief: &str,
-    flags: &dyn Fn(&str) -> Option<String>,
-    running: &dyn Fn(&str) -> bool,
-) -> Value {
+/// made and launched off this call.
+pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<String>) -> Value {
     let (root, depth) = place(data, me);
-    if depth >= DEEPEST {
+    // No cap on how many: only the owner's depth guard against runaway recursion [D42, D65 Q17].
+    if depth >= setting(data, "depth", 4) {
         return refuse(&format!(
             "You're a worker at depth {depth}, the deepest allowed, so you can't start workers. Do it yourself, or use your own subagents."
         ));
@@ -107,11 +101,6 @@ pub fn start(
             return Err(refuse(
                 "This session is being deleted, so it starts no workers.",
             ));
-        }
-        if !review.as_ref().is_some_and(own)
-            && let Some(no) = full(data, &root, running)
-        {
-            return Err(no);
         }
         if let Some(no) = retry.as_ref().and_then(|r| r.taken(data, me)) {
             return Err(no);
@@ -223,26 +212,6 @@ pub fn start(
     json!({"ok": true, "id": r.wid, "title": r.title, "agent": backend, "model": model, "effort": effort,
         "account": r.account, "receipt": receipt, "asked": r.asked, "ran": ran, "why": why, "retry": r.retry,
         "held": r.hold["why"], "base": base, "uncommitted": dirty, "text": text})
-}
-
-/// Start's refusal when `root`'s family runs its most workers at once, under its lock [D3001];
-/// a held one let go counts the same way.
-pub(crate) fn full(data: &Path, root: &str, running: &dyn Fn(&str) -> bool) -> Option<Value> {
-    let limit = setting(data, "workers", 6);
-    // Ended, waiting on its review: its reviewer has its slot.
-    let reviewed = |id: &str| super::link(data, id).is_some_and(|l| l.review["state"] == "running");
-    let busy = (below(data, root).iter())
-        // Its own log, not only the row, which lags just after a launch.
-        .filter(|r| {
-            r.state == "starting"
-                || (r.state == "started"
-                    && (running(&r.wid) || (!reviewed(&r.wid) && super::busy(data, &r.wid))))
-        })
-        .count() as u64;
-    (busy >= limit).then(|| refuse(&format!(
-        "{} running in this family, the most allowed. Wait for one to finish (its result comes to you), then start this one.",
-        if busy == 1 { "1 worker is".into() } else { format!("{busy} workers are") }
-    )))
 }
 
 /// Makes a reserved worker off the caller's thread, once at a time in this daemon.

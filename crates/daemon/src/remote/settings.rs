@@ -22,7 +22,7 @@ const KEYS: [&str; 16] = [
     "commit_style",
     "pr_style",
     "omit_ai_coauthors",
-    "workers",
+    "depth",
     "memory",
     "awake_lid",
     "carry_on",

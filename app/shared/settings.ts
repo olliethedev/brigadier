@@ -16,8 +16,8 @@ export type Settings = {
   awake_lid: boolean;
   /** A chat at its usage limit carries on by itself at the reset, outside a night; on unless turned off [C34, C54]. */
   carry_on: boolean;
-  /** How many workers a family runs at once: a number, as Rust keeps it [D3001, D3007]. */
-  workers: string;
+  /** How deep workers may start workers, a guard against runaway recursion: a number, as Rust keeps it [D42, D65 Q17]. */
+  depth: string;
   /** Each agent's own memory in sessions, off unless turned on; workers never [D2049]. */
   memory: boolean;
   /** The user's own hooks and their plugins' run in agents; on unless turned off [D61]. */
@@ -79,7 +79,7 @@ export const NOTIFY_FINISHED: readonly { value: Settings["notify_finished"]; lab
 /** Configuration's rows both apps show; its levels' are `LEVEL_WORDS`'. The workers' description is proposed [D3029]. */
 export const CONFIGURATION_WORDS = {
   permission: { label: "Default permission level", description: "Choose how much new sessions may do without asking" },
-  workers: { label: "Workers at once", description: "How many workers a session and its workers may run at the same time", section: "Workers" },
+  depth: { label: "Worker depth", description: "How many levels of workers may start workers of their own", section: "Workers" },
   // Proposed words [D2049, D466].
   memory: {
     label: "Agents’ own memory",
@@ -98,7 +98,7 @@ export const CONFIGURATION_WORDS = {
 export const CONFIGURATION_LINE = "Choose how Brigadier works on your tasks. A project marked untrusted still starts on Ask.";
 
 /** The numbers Workers at once offers; Rust refuses any other [D3001]. */
-export const WORKER_COUNTS = Array.from({ length: 12 }, (_, at) => ({ value: String(at + 1), label: String(at + 1) }));
+export const WORKER_DEPTHS = Array.from({ length: 8 }, (_, at) => ({ value: String(at + 1), label: String(at + 1) }));
 
 /** How the lid stands, as Rust reads it: no rule yet, battery too low, sleep off now (Brigadier's or another app's), ready [D333], or no hold on this system. */
 export type LidState = "setup" | "low" | "on" | "ready" | "unsupported";

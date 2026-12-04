@@ -9,7 +9,7 @@ use brigadier_core::mockup::{
     self as record, Card, CardKind, Doing, Mockup, Reuse, Role, Shown, Status,
 };
 use brigadier_core::{self as core};
-use brigadier_frames::{lock_held, procs};
+use brigadier_frames::lock_held;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs;

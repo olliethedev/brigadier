@@ -255,15 +255,12 @@ pub(super) fn start(data: &Path, m: &mut Mockup) -> io::Result<String> {
         "--mockup" => Some(count.to_string()),
         _ => None,
     };
-    let all = procs::all();
-    let running = |id: &str| crate::sessions::working(data, id, &all);
     let serves = serve::how(data, &m.lead);
     let r = workers::start(
         data,
         &m.lead,
         &brief(&m.what, count, serves.is_some()),
         &flags,
-        &running,
     );
     let Some(wid) = r["id"].as_str().filter(|_| r["ok"] == true) else {
         let why = r["error"]

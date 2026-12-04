@@ -29,7 +29,6 @@ use brigadier_core::{
     fold::{End, Fold},
     git::needs::Need,
 };
-use brigadier_frames::procs;
 pub(super) use line::last_by;
 pub(crate) use line::last_of_turn;
 use line::{count, cut, reviewed, word};
@@ -270,8 +269,6 @@ fn next(data: &Path, a: &Link, wid: &str) -> Result<String, String> {
     if let Some(x) = made {
         return Ok(x.wid);
     }
-    let all = procs::all();
-    let running = |id: &str| crate::sessions::working(data, id, &all);
     let past = tried
         .iter()
         .map(|t| json!({"agent": t["agent"], "model": t["model"]}));
@@ -282,7 +279,7 @@ fn next(data: &Path, a: &Link, wid: &str) -> Result<String, String> {
         TRIED => Some(past.clone()),
         _ => None,
     };
-    let reply = super::make::start(data, &a.parent, "", &flags, &running);
+    let reply = super::make::start(data, &a.parent, "", &flags);
     if let Some(id) = reply["id"].as_str().filter(|_| reply["ok"] == true) {
         return Ok(id.to_string());
     }

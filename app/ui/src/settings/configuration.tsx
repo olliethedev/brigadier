@@ -2,7 +2,7 @@ import { LEVELS, PermissionPicker } from "../components/composer/pickers";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { Select } from "../components/select";
-import { CONFIGURATION_LINE, CONFIGURATION_WORDS, GIT_ROWS, WORKER_COUNTS } from "../../../shared/settings";
+import { CONFIGURATION_LINE, CONFIGURATION_WORDS, GIT_ROWS, WORKER_DEPTHS } from "../../../shared/settings";
 import { type Settings, setSetting, useSettings } from "./api";
 import { SwitchRow, useSave } from "./general";
 import { GitSections } from "./git";
@@ -12,7 +12,7 @@ import { SettingsPage, SettingsSection } from "./parts";
 export const CONFIGURATION_ROWS = {
   permission: CONFIGURATION_WORDS.permission,
   ...Object.fromEntries(LEVELS.map(({ level, label, detail }) => [level, { label, description: detail, section: "Default permission level" }])),
-  workers: CONFIGURATION_WORDS.workers,
+  depth: CONFIGURATION_WORDS.depth,
   memory: CONFIGURATION_WORDS.memory,
   user_hooks: CONFIGURATION_WORDS.user_hooks,
   ...GIT_ROWS,
@@ -39,12 +39,12 @@ export function ConfigurationPage() {
       {settings && (
         <SettingsSection title="Workers">
           <SettingsCard>
-            <SettingsRow label={CONFIGURATION_ROWS.workers.label} description={CONFIGURATION_ROWS.workers.description}>
+            <SettingsRow label={CONFIGURATION_ROWS.depth.label} description={CONFIGURATION_ROWS.depth.description}>
               <Select
-                label={CONFIGURATION_ROWS.workers.label}
-                value={settings.workers}
-                options={WORKER_COUNTS}
-                onChange={(count) => save.run(() => setSetting("workers", count))}
+                label={CONFIGURATION_ROWS.depth.label}
+                value={settings.depth}
+                options={WORKER_DEPTHS}
+                onChange={(depth) => save.run(() => setSetting("depth", depth))}
               />
             </SettingsRow>
           </SettingsCard>

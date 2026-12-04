@@ -4,7 +4,6 @@
 use super::place::{account_for, fell_back, place};
 use super::receipt::label;
 use super::*;
-use brigadier_frames::procs;
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
@@ -470,11 +469,6 @@ pub(crate) fn unhold(
         // Under the lock, so a Stop or another answer meanwhile wins.
         let mut r =
             (workers::record(data, pid, wid).filter(|r| r.state == "held")).ok_or_else(not)?;
-        let all = procs::all();
-        if let Some(no) = workers::full(data, &root, &|id| crate::sessions::working(data, id, &all))
-        {
-            return Ok(no);
-        }
         let mut spec = core::load(data, wid)?;
         (spec.backend, spec.model, spec.effort, spec.starts_on) = (
             backend.into(),

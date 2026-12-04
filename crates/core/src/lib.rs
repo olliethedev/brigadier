@@ -40,6 +40,7 @@ pub mod rules;
 mod send;
 pub mod session;
 pub mod share;
+pub mod standing;
 pub mod summary;
 pub mod switch;
 pub mod thread;
@@ -106,8 +107,8 @@ pub struct Spec {
     /// A chosen initial login is checked again before the first delivery, with "" for the computer's login.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_account: Option<String>,
-    /// A worker's: its CLI loads no skills, MCP servers or memory of its own, and compacts only past
-    /// the ceiling [D31]; it reaches them through `brigadier` [D89, D98].
+    /// A worker's: the worker prompt, the one list of servers and skills loaded natively [D59, D62],
+    /// compacting only past the ceiling [D31]; `brigadier` covers everything else.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub naked: bool,
     #[serde(skip)]

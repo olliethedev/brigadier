@@ -45,35 +45,7 @@ pub const PEER_HEAD: &str = "[From session ";
 /// The line every session loads, its byte cap checked by `scripts/limits` [D2025].
 pub const LINE: &str = include_str!("agent-line.txt");
 
-/// The standing text's parts, each one where its rule can't live in a tool, a check or the
-/// renderer, their bytes held by `scripts/limits` [D527, D529]: the commit style [D1029], a
-/// session's lead rule, which a worker doesn't get [D181, D387], asking [D484, D526] and the voice.
-pub const COMMITS: &str = include_str!("standing/commits.txt");
-pub const LEAD: &str = include_str!("standing/lead.txt");
-const ASK: &str = include_str!("standing/ask.txt");
-const VOICE: &str = include_str!("standing/voice.txt");
-
-/// The standing text an adapter passes at launch: the commit style (as Settings › Git has it), the line, a session's lead
-/// rule and the user's jobs [D387], a folder chat's repos [D494], then the ask rule [D484] and
-/// the voice.
-pub fn standing(spec: &Spec) -> String {
-    // A run with no tools (the message writer, the queue's judge) gets the commit style alone: the
-    // rest is about tools it hasn't, and would only end it (proposed) [D771].
-    if spec.opts.contains_key("no_tools") {
-        return crate::writer::style(COMMITS);
-    }
-    let repos = crate::folder::standing(spec).map_or(String::new(), |r| format!("{r}\n\n"));
-    let lead = match (spec.naked, &spec.jobs) {
-        (true, _) => String::new(),
-        (false, Some(jobs)) => format!("{LEAD}\n\n{jobs}\n\n"),
-        (false, None) => format!("{LEAD}\n\n"),
-    };
-    format!(
-        "{} {}\n\n{lead}{repos}{ASK}\n\n{VOICE}",
-        crate::writer::style(COMMITS),
-        LINE.trim()
-    )
-}
+pub use crate::standing::{COMMITS, HELP, LEAD, standing};
 
 /// A turn's setup with the lead's job list as told, by its fingerprint: a running lead's launch
 /// text keeps the list it started with [D932].

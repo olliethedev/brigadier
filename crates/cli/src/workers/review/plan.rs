@@ -83,14 +83,12 @@ pub(crate) fn plan_held(data: &Path, id: &str, request: &str) {
     let by = match made {
         Some(x) => Ok(x),
         None => {
-            let all = procs::all();
-            let running = |s: &str| crate::sessions::working(data, s, &all);
             let flags = |k: &str| match k {
                 "--reviewing" => Some("session".to_string()),
                 PLAN => Some(request.to_string()),
                 _ => None,
             };
-            let reply = crate::workers::make::start(data, id, "", &flags, &running);
+            let reply = crate::workers::make::start(data, id, "", &flags);
             let made = (reply["id"].as_str().filter(|_| reply["ok"] == true))
                 .and_then(|rid| records(data, id).into_iter().find(|x| x.wid == rid));
             made.ok_or_else(|| {
