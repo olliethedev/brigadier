@@ -8,7 +8,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { ProgressLine } from "../components/progress-line";
 import { ArrowLeft, ArrowRotateCw, ArrowUpRight, Download, ExternalLink, House, Minus, Phone, Plus, Spinner, X } from "../icons";
 import { Camera } from "../icons/browser";
-import { DragDots, MinimizeRight } from "../icons/note";
+import { MinimizeRight } from "../icons/note";
 import { AgentCursor } from "../browser/tab-icon";
 import { Banner } from "../browser/toolbar-parts";
 import { DeviceFrame, PLAIN, type Shape } from "./frame";
@@ -196,11 +196,6 @@ export function DeviceTab({
         </div>
       ) : (
         <div data-slot="device-toolbar" className="flex h-9 shrink-0 items-center gap-1 border-b border-divider px-1.5">
-          {place === "panel" && (
-            <span {...grip} data-grip className="cursor-grab px-0.5 text-muted-foreground svg:size-icon-sm">
-              <DragDots />
-            </span>
-          )}
           {driven && <AgentCursor />}
           <Picker devices={devices} device={device} place={place} on={on} />
           <div className="flex-1" />
