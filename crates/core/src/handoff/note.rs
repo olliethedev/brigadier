@@ -4,6 +4,7 @@
 //! (note B, D119). The budgets are proposed (NH-3.2).
 
 use super::estimate::tokens;
+use super::records::key;
 use super::state::{newest, rows, short};
 use super::{Past, pointers};
 use crate::Spec;
@@ -61,11 +62,28 @@ pub(super) fn words(spec: &Spec, p: &Past, max: usize) -> String {
     let (Some(first), Some(last)) = (user.first(), user.last()) else {
         return out;
     };
-    let newest = newest(spec, p).map_or(last.to_string(), |n| n.0);
+    let newest = read_newest(spec, p).unwrap_or(format!("`brigadier read {id}#{last} --around 0`"));
     out + &format!(
-        "\n## The user's words, not copied here\nRead them before you go on: the newest, `brigadier read {id}#{newest} --around 0`; all of them, {}; oldest first in pages, `brigadier read {id}#{first} --to {last} --user`.\n",
+        "\n## The user's words, not copied here\nRead them before you go on: the newest, {newest}; all of them, {}; oldest first in pages, `brigadier read {id}#{first} --to {last} --user`.\n",
         every(id, user.len())
     )
+}
+
+/// The read for the user's newest words; a short reply's starts at the agent's message it
+/// answers, so "option 2" reads with its options [bugfix-1112 D221].
+fn read_newest(spec: &Spec, p: &Past) -> Option<String> {
+    let id = spec.id.as_str();
+    let (at, ..) = newest(spec, p)?;
+    let i = p
+        .entries
+        .iter()
+        .position(|e| e.at == at && e.from == "user");
+    let short = i.filter(|&i| p.entries[i].text.split_whitespace().count() <= 5);
+    let asked = short.and_then(|i| p.entries[..i].iter().rev().find(|q| q.from == "agent"));
+    Some(match asked {
+        Some(q) => format!("`brigadier read {id}#{} --to {at}`", q.at),
+        None => format!("`brigadier read {id}#{at} --around 0`"),
+    })
 }
 
 /// Each of the session's workers on one line, running ones first, then the newest finished,
@@ -116,8 +134,24 @@ pub(super) fn must(spec: &Spec, p: &Past, fresh: &[String], cut: &str) -> String
     let id = spec.id.as_str();
     let user = pointers::user(p);
     let mut out = String::from("\n## Must read before you go on\n");
-    if let Some((last, ..)) = newest(spec, p) {
-        out += &format!("- the user's newest words: `brigadier read {id}#{last} --around 0`\n");
+    let last = newest(spec, p).map(|n| key(&n.0));
+    if let Some(read) = read_newest(spec, p) {
+        out += &format!("- the user's newest words: {read}\n");
+    }
+    // Another session's messages since, a lead's to its worker among them: the newest first.
+    let peers: Vec<_> = (p.entries.iter().rev())
+        .filter(|e| e.from == "peer" && last.is_none_or(|l| key(&e.at) > l))
+        .collect();
+    for e in peers.iter().take(MUST) {
+        let (who, at) = (&e.who, &e.at);
+        out += &format!(
+            "- session {who}'s message, in since then: `brigadier read {id}#{at} --around 0`\n"
+        );
+    }
+    if peers.len() > MUST {
+        let n = peers.len() - MUST;
+        out +=
+            &format!("- {n} more messages from other sessions: `brigadier read {id} --last 50`\n");
     }
     for wid in fresh.iter().take(MUST) {
         out += &format!("- worker {wid}'s result, in since then: `brigadier read {wid}`\n");
