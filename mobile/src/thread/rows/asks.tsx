@@ -1,6 +1,6 @@
 // Approvals and questions in the thread, after the desktop's components/thread/cards.tsx, and what an approval asks,
 // after composer/approval.tsx's describe and decision-parts.tsx's ToolBox, ActionFileList and CodeSpans.
-import { Fragment, type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { answersLine, answerWords, approvalSubject, approvalWords, ASKED, type AskWords, askWords, PARENT, type PendingApproval, type PendingQuestion, questionWords } from "../../../../app/shared/cards";
 import type { ApprovalAction, Item, SentFile, Turn } from "../../../../app/shared/thread";
@@ -123,12 +123,16 @@ const ACTIONS: Record<ApprovalAction, IconType> = {
   other: Tools,
 };
 
-// A worker's asks name the session that answers them, as the desktop's [D131].
-const parentOf = (to: string | undefined) => {
-  if (to !== "parent") return undefined;
+// A worker's asks name the session that answers them, as the desktop's [D131]; a rename shows at once.
+const parentName = () => {
   const { rows } = lists.get();
   const parent = rows.find((row) => row.id === thread.get()?.id)?.worker?.parent;
   return rows.find((row) => row.id === parent)?.title || PARENT;
+};
+const useParentOf = (to: string | undefined) => {
+  const name = useSyncExternalStore(lists.subscribe, parentName);
+  useSyncExternalStore(thread.subscribe, parentName);
+  return to === "parent" ? name : undefined;
 };
 
 /** The opened row: what was asked, the exact thing, the line under it, as the desktop's row detail. */
@@ -142,7 +146,8 @@ export function ApprovalRow({ item, turn }: { item: Extract<Item, { kind: "appro
   const { request, decision } = item;
   const subject = approvalSubject(request);
   const waiting = turn?.status === "running" || turn?.held === true || (request.outlives === true && decision === null);
-  const verb = approvalWords(decision, request.action, waiting, parentOf(item.to), item.by === "review");
+  const parent = useParentOf(item.to);
+  const verb = approvalWords(decision, request.action, waiting, parent, item.by === "review");
   const icon = <StepIcon icon={ACTIONS[request.action] ?? ACTIONS.other} />;
   if (decision === null || decision === "withdrawn") return <Line>{icon}<Words verb={verb} object={subject} live={waiting && decision === null} /></Line>;
   const shown = describe(request);
@@ -172,7 +177,8 @@ export function QuestionRow({ item, turn }: { item: Extract<Item, { kind: "quest
   const waiting = !item.withdrawn && (turn?.status === "running" || turn?.held === true || (item.held === true && item.answer === null));
   const round: PendingQuestion | undefined = item.request;
   const items = round?.items ?? [];
-  const verb = questionWords(item.answer !== null, waiting, Math.max(items.length, 1), round?.title, parentOf(item.to));
+  const parent = useParentOf(item.to);
+  const verb = questionWords(item.answer !== null, waiting, Math.max(items.length, 1), round?.title, parent);
   const icon = <StepIcon icon={QuestionMarkCircle} />;
   if (item.answer === null) return <Line>{icon}<Words verb={verb} live={waiting} /></Line>;
   const answers = item.answers;
