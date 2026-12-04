@@ -22,7 +22,8 @@ pub struct Encoder {
     count: u64,
 }
 
-/// On unless turned off in Settings › Simulators (D87).
+/// On unless turned off in Settings › Simulators. Measured scrolling in WSL on a software GPU: helper and
+/// emulator 807% of a core at 43 fps against PNG's 836% at 39, a twentieth of the data (D87, D93).
 pub fn wanted() -> bool {
     crate::yuv::setting("sim_openh264") != "false"
 }
