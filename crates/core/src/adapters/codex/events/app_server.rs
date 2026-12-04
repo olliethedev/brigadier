@@ -15,6 +15,11 @@ pub fn events(v: &Value) -> Vec<Event> {
             level: None,
         }],
         "" if s(v, &["type"]) == "brigadier.skills" => vec![Event::Commands(commands(d))],
+        // The commands a done turn left running, as the helper keeps them: their end wakes it [D124].
+        "" if s(v, &["type"]) == "brigadier.pending" => {
+            let ids = d.as_array().into_iter().flatten().filter_map(Value::as_str);
+            vec![Event::Awaiting(ids.map(String::from).collect(), vec![])]
+        }
         "" if s(v, &["type"]) == "brigadier.limits" => {
             vec![Event::Limits(super::super::models::usage(d))]
         }

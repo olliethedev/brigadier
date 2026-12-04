@@ -33,13 +33,55 @@ pub(super) fn activity(st: &mut State, item: &mut Value) {
             item["output"] = st.said.remove(&id).unwrap_or_default().into();
             st.running.remove(&id);
             if st.running.is_empty() && st.turn.is_empty() && !st.stopped {
-                let text = "Your subagents have finished. Carry on with their results.";
-                let params = json!({"threadId": st.thread, "input": input(&text.into())});
-                ask(st, "turn/start", params, Pending::Wait(channel().0));
+                wake(
+                    st,
+                    "Your subagents have finished. Carry on with their results.",
+                );
             }
         }
         _ => {}
     }
+}
+
+/// Its turn ended done: the commands it left running, which Codex finishes after it but never wakes
+/// it for, are listed while it's still open, so its result waits for the wake [D124, D118].
+pub(super) fn left(st: &mut State) {
+    if !st.commands.is_empty() {
+        st.left.clone_from(&st.commands);
+        say(json!({"type": "brigadier.pending", "data": st.left}));
+    }
+}
+
+/// A command started or ended. The last one a done turn left running wakes the idle thread, as a
+/// subagent's end does; one that never ends, such as a dev server, never wakes it [D124].
+pub(super) fn command(st: &mut State, method: &str, item: &Value) {
+    let id = item["id"].as_str().unwrap_or("").to_string();
+    if method == "item/started" {
+        st.commands.insert(id);
+        return;
+    }
+    st.commands.remove(&id);
+    if method != "item/completed" || !st.left.remove(&id) {
+        return;
+    }
+    let out = item["aggregatedOutput"].as_str().unwrap_or("").trim_end();
+    let tail = &out[out.floor_char_boundary(out.len().saturating_sub(2000))..];
+    st.finished.push(format!(
+        "`{}` exited with code {}. Its output ends:\n```\n{tail}\n```",
+        item["command"].as_str().unwrap_or(""),
+        item["exitCode"]
+    ));
+    say(json!({"type": "brigadier.pending", "data": st.left}));
+    if st.left.is_empty() && st.turn.is_empty() && st.running.is_empty() && !st.stopped {
+        wake(st, "Your background command finished. Carry on.");
+    }
+}
+
+/// One turn on the idle thread, carrying what each command that ended since the last wake said.
+fn wake(st: &mut State, text: &str) {
+    let text = [vec![text.to_string()], std::mem::take(&mut st.finished)].concat();
+    let params = json!({"threadId": st.thread, "input": input(&text.join("\n\n").into())});
+    ask(st, "turn/start", params, Pending::Wait(channel().0));
 }
 
 /// A steer's input as the adapter built it, or a plain text's.

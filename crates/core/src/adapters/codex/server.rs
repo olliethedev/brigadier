@@ -63,6 +63,11 @@ struct State {
     said: HashMap<String, String>,
     /// The user stopped the thread: its subagents' ends don't wake it [D95].
     stopped: bool,
+    /// Its commands still running, by item; those a turn that ended done left running, the last
+    /// one's end waking it, and what each one that ended said (child.rs) [D124].
+    commands: HashSet<String>,
+    left: HashSet<String>,
+    finished: Vec<String>,
     /// The reply being written, which Codex drops from its history if the turn is stopped.
     writing: String,
     /// Steers sent and not yet in the conversation, and those their turn ended without (steer.rs).
@@ -108,6 +113,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
         running: HashSet::new(),
         said: HashMap::new(),
         stopped: false,
+        commands: HashSet::new(),
+        left: HashSet::new(),
+        finished: vec![],
         writing: String::new(),
         steers: vec![],
         missed: vec![],
@@ -320,6 +328,9 @@ fn notification(state: &Shared, v: &mut Value) {
         "turn/started" => st.turn = p["turn"]["id"].as_str().unwrap_or("").into(),
         "turn/completed" => {
             st.turn.clear();
+            if p["turn"]["status"] == "completed" {
+                child::left(st);
+            }
             // A stopped turn's words so far go back into its history, so the next turn carries
             // on from them, as on other agents [D124].
             let writing = std::mem::take(&mut st.writing);
@@ -376,6 +387,9 @@ fn notification(state: &Shared, v: &mut Value) {
     }
     if subagent {
         activity(st, &mut v["params"]["item"]);
+    }
+    if v["params"]["item"]["type"] == "commandExecution" {
+        child::command(st, &method, &v["params"]["item"]);
     }
     if method == "item/completed" && v["params"]["item"]["type"] == "imageGeneration" {
         image::kept(&st.thread, &mut v["params"]["item"]);
