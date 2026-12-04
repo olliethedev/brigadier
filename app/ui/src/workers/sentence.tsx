@@ -74,11 +74,22 @@ export { batchWords };
 
 /**
  * Workers or subagents started together, one row per batch [D103]: their glyphs and "A and B started working",
- * "… finished" once all are. Opened, a row each with how it went, which opens that one in its tab [D81, D175].
+ * "… finished" once all are. Opened, a row each with how it went, which opens that one in its tab [D81, D175]. One
+ * worker is that one row, opening it: nothing to sum up.
  */
 export const BatchRow: FC<{ keep: string; workers: readonly Worker[]; endRows?: boolean }> = ({ keep, workers, endRows = false }) => {
   const [open, setOpen] = useKept(keep);
   const { open: show } = useContext(WorkersPanel);
+  const [only] = workers;
+  if (workers.length === 1)
+    return (
+      <button type="button" data-slot="task-row" title={`Open ${only!.name}`} onClick={() => show(only!.id)} className={cx(ROW, TOGGLE)}>
+        <Glyphs workers={workers} />
+        <span className="min-w-0 truncate">
+          {said(workers)} {batchWords(workers, endRows)}
+        </span>
+      </button>
+    );
   return (
     <div data-slot="task-row" className="flex min-w-0 flex-col">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cx(ROW, TOGGLE)}>

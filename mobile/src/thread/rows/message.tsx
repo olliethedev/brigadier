@@ -26,7 +26,7 @@ import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
 import { AnswerRefs } from "../Refs";
 import { BranchAlt, Chat, ChevronRightAlt, EditPencil, FileDocument, FileImage, Lightbulb, Paperclip, StickyNote } from "../../../../app/ui/src/icons";
-import { Live, Opening, RowIcon, s, StepIcon, useKept, Words } from "./parts";
+import { Line, Live, Opening, RowIcon, s, StepIcon, useKept, Words } from "./parts";
 
 type Message = Extract<Item, { kind: "message" }>;
 
@@ -234,6 +234,14 @@ export function ThinkingLine({ heading }: { heading?: string | null }) {
 /** A thought's line: its heading or first words, opening to the whole thought [D752]. */
 export function ThoughtRow({ item }: { item: Extract<Item, { kind: "reasoning" }> }) {
   const words = item.heading || item.text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim() || "Thought";
+  // A thought the CLI sent without its words (Claude's) has nothing to open.
+  if (!item.text.trim())
+    return (
+      <Line>
+        <StepIcon icon={Lightbulb} />
+        <Words verb={words} />
+      </Line>
+    );
   return (
     <Opening keep={item.id} label={words} detail={<View style={{ paddingLeft: space(6) }}><Markdown text={item.text} keep={item.id} style={{ fontSize: 15, lineHeight: 20, color: color.mutedForeground }} /></View>}>
       <StepIcon icon={Lightbulb} />

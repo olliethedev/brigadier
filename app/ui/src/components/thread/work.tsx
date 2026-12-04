@@ -69,6 +69,14 @@ export function GroupRow({ item, members, open, onToggle }: { item: Group; membe
 /** A thought's line: its heading or first words, opening to the whole thought [D752]. */
 export function ThoughtRow({ item }: { item: Extract<Item, { kind: "reasoning" }> }) {
   const words = item.heading || item.text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim() || "Thought";
+  // A thought the CLI sent without its words (Claude's) has nothing to open.
+  if (!item.text.trim())
+    return (
+      <div className={ROW}>
+        <StepIcon icon={Lightbulb} />
+        <Words verb={words} />
+      </div>
+    );
   return (
     <OpeningRow keep={item.id} detail={<div className="ps-6"><Markdown text={item.text} keep={item.id} /></div>}>
       <StepIcon icon={Lightbulb} />

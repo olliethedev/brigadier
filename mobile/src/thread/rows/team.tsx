@@ -34,11 +34,21 @@ const Glyphs = ({ workers }: { workers: readonly Worker[] }) => (
 
 /**
  * Workers or subagents started together, one row per batch [D103]: their glyphs and "A and B started working",
- * "… finished" once all are. Opened, a row each with how it went, each opening it as the desktop's tab does.
+ * "… finished" once all are. Opened, a row each with how it went, each opening it as the desktop's tab does. One
+ * worker is that one row, opening it.
  */
 function BatchRow({ keep, workers, endRows = false, onOpen }: { keep: string; workers: readonly Worker[]; endRows?: boolean; onOpen: (worker: Worker) => void }) {
   const [open, setOpen] = useKept(keep);
   const words = `${batchNames(workers)} ${batchWords(workers, endRows)}`;
+  if (workers.length === 1)
+    return (
+      <Pressable accessibilityRole="button" accessibilityLabel={words} accessibilityHint="Opens it" onPress={() => onOpen(workers[0]!)}>
+        <Line>
+          <Glyphs workers={workers} />
+          <Text style={[s.row, s.shrink]} numberOfLines={1}>{words}</Text>
+        </Line>
+      </Pressable>
+    );
   return (
     <View>
       <Toggle open={open} label={words} onPress={() => setOpen(!open)}>
