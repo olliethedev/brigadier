@@ -2034,9 +2034,14 @@
   /* data-count has Chat in it. */
   --session-tab-count: max(attr(data-count type(<number>), 1) - 1, 1);
   --session-tab-width: clamp(var(--spacing-session-tab-min), var(--session-tab-room) / var(--session-tab-count), var(--spacing-session-tab-max));
-  /* The Devices panel's tabs (data-panel) share the whole row less "+": it has no Chat tab (D98). */
+  /* The Devices panel's tabs (data-panel) share the whole row less "+" and their gaps: it has no Chat tab (D98). Each
+     wears the front tab's fill, 4 apart, with no rules between them (D104). */
   &[data-panel] {
-    --session-tab-room: calc(100cqw - var(--spacing) * 10);
+    --session-tab-room: calc(100cqw - var(--spacing) * (10 + attr(data-count type(<number>), 1)));
+    gap: var(--spacing);
+    & > .session-tab::after {
+      opacity: 1;
+    }
   }
   /* Chat's rule sits beside the strip's first tab, which isn't its sibling [D437]. */
   &:has(> * > .session-tab:first-child:hover) > .session-tab::before {
