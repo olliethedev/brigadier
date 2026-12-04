@@ -1,6 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { ErrorLine } from "../components/error-line";
 import { effortLabel, type ModelChoice, type ModelGroup, ProviderMark } from "../components/composer/model-picker";
 import { asGroups, choiceOf, loadModels, type ModelRow, modelScope, modelState, pickLine, setArgs } from "../../../shared/session/model";
 import { afterTurn, MODEL_WORDS } from "../../../shared/session/composer";
@@ -13,6 +12,7 @@ import { useStart } from "../home/start";
 import { errorText, run, store } from "../onboarding/api";
 import { readRouting } from "../settings/routing";
 import { SetUpAgentDialog } from "./set-up";
+import { useRefusal } from "./notices";
 import { newId } from "./store";
 
 const modelLists = modelState();
@@ -199,11 +199,11 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     });
   };
 
+  useRefusal(id, "model", error ?? listError, () => (setError(null), setListError(null)));
   const disabled = offline || starting || ownGroups === null || locked;
   if (!value) return null;
   return (
     <div className="flex min-w-0 items-center justify-end gap-2">
-      <ErrorLine error={error ?? listError} className="min-w-0 truncate" />
       {picked && row?.running ? <span className="truncate text-sm text-muted-foreground">{afterTurn(groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend)}</span> : null}
       <ModelPill groups={groups ?? []} value={value} onChange={change} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} login={row?.backend && row.account_label ? { provider: row.backend, name: maskEmails(row.account_label) } : undefined} />
       <SetUpAgentDialog

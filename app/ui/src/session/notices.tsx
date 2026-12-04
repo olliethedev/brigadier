@@ -1,4 +1,4 @@
-import { type Key, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { type Key, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { Button } from "../components/button";
 import type { Draft } from "../components/composer/draft";
@@ -19,6 +19,7 @@ import { sendMessage } from "./sent";
 import { newId } from "./store";
 import { putBack } from "./side";
 import { useGitNotice } from "../panel/notice";
+import { DISK_FULL } from "../../../shared/session/run";
 
 type Failed = Extract<Item, { reason: "failed" }>;
 
@@ -180,6 +181,27 @@ function rewindRetry(run: Runner, id: string, entry: Retrying) {
   }, () => keepRetry(id, { ...entry, asking: false, unknown: true }));
 }
 
+/** The composer's own refusals (a send, a Stop, a model or permission pick) by `‹session› ‹what›`: said on the strip, never
+ * inside the composer, where they broke its row [D83]. ✕ clears its control's error, so the next refusal shows again. */
+type Refusal = { text: string; clear: () => void };
+const refusals = store<ReadonlyMap<string, Refusal>>(new Map());
+function refuse(key: string, refusal: Refusal | null) {
+  if (!refusals.get().has(key) && refusal === null) return false;
+  const next = new Map(refusals.get());
+  if (refusal) next.set(key, refusal);
+  else next.delete(key);
+  refusals.set(next);
+  return true;
+}
+export function useRefusal(id: string, what: string, text: string | null, clear: () => void) {
+  const latest = useRef(clear);
+  latest.current = clear;
+  useEffect(() => {
+    refuse(`${id} ${what}`, text ? { text, clear: () => latest.current() } : null);
+    return () => void refuse(`${id} ${what}`, null);
+  }, [id, what, text]);
+}
+
 const STEP: Record<SetupStep["kind"], string> = { worktree: "the worktree", build: "the build output", setupScript: "the setup script", background: "the background script", cli: "the agent's install" };
 
 /**
@@ -218,7 +240,12 @@ export function SessionNotices({ id, offline, source, run }: { id: string; offli
   // A start from Home, as a card on the rail too (D487); "not confirmed" only while it truly isn't known [D300].
   const start = useStart(id);
   if (start?.unknown) notices.push({ id: "start", level: "info", text: "Not confirmed yet, so don’t send it again. It’s checked once Brigadier reconnects." });
-  else if (start?.error && !start.asking) {
+  // One notice per refusal said; a full disk explains a failed start too, so it stands in for the start's [D83].
+  const mine = [...refusals.use()].filter(([key]) => key.startsWith(`${id} `));
+  const said = new Set<string>();
+  for (const [key, { text }] of mine) if (!said.has(text)) said.add(text), notices.push({ id: key, level: "error", text });
+  const full = [...said].some((text) => text.startsWith(DISK_FULL));
+  if (start?.error && !start.asking && !start.unknown && !full) {
     const again = (
       <Button variant="link-blue" size="xs" className="-my-0.5" onClick={() => retry(id)}>
         Try again
@@ -234,7 +261,7 @@ export function SessionNotices({ id, offline, source, run }: { id: string; offli
   if (offline) notices.push({ id: "offline", level: stuck ? "warning" : "info", text: stuck ? "Daemon not reachable · reconnecting…" : "Reconnecting to Brigadier…" });
   return (
     <>
-      <Notices notices={notices.filter((notice) => !gone.has(notice.id))} onDismiss={(key) => git.dismiss(key) || setGone(new Set(gone).add(key))} />
+      <Notices notices={notices.filter((notice) => !gone.has(notice.id))} onDismiss={(key) => git.dismiss(key) || (refusals.get().get(String(key))?.clear(), refuse(String(key), null)) || setGone(new Set(gone).add(key))} />
       {git.dialog}
     </>
   );

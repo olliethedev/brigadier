@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 
 import { type PermissionLevel, PermissionPicker } from "../components/composer/pickers";
-import { ErrorLine } from "../components/error-line";
 import { errorText, run } from "../onboarding/api";
 import { levelsOf, listOf } from "./model";
 import { modelScope } from "../../../shared/session/model";
 import { newId } from "./store";
+import { useRefusal } from "./notices";
 import type { LevelRow } from "../../../shared/session/composer";
 
 /**
@@ -52,6 +52,7 @@ export function SessionLevel({ id, row }: { id: string; row: LevelRow | undefine
   const latest = useRef("");
 
   if (pending && row?.level_op === pending.op) setPending(null);
+  useRefusal(id, "level", error ?? row?.level_refused ?? null, () => setError(null));
 
   const pick = (level: PermissionLevel) => {
     const op = newId();
@@ -65,10 +66,5 @@ export function SessionLevel({ id, row }: { id: string; row: LevelRow | undefine
     });
   };
 
-  return (
-    <>
-      <LevelPicker levels={levelsOf(row?.levels ?? [], row?.backend, row?.model, listOf(modelScope(id, row)))} level={pending?.level ?? row?.level ?? null} held={row?.held === true} onChange={pick} asked={asked} />
-      <ErrorLine error={error ?? row?.level_refused ?? null} className="min-w-0 truncate" />
-    </>
-  );
+  return <LevelPicker levels={levelsOf(row?.levels ?? [], row?.backend, row?.model, listOf(modelScope(id, row)))} level={pending?.level ?? row?.level ?? null} held={row?.held === true} onChange={pick} asked={asked} />;
 }

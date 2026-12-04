@@ -10,7 +10,6 @@ import { PausedSendDialog } from "../components/composer/rail";
 import { openWorker, SessionMockupStrip, SessionWorkersStrip, useWorkers } from "../workers/live";
 import { ToWorkerChip } from "../workers/to-chip";
 import { SendButton } from "../components/composer/send-button";
-import { ErrorLine } from "../components/error-line";
 import { ask, showStop, threadSource, useDaemon } from "../daemon";
 import { sessionId } from "../home/start";
 import { type Chip, chipsWritten, dropChips, handOff, leaveChips, useChips, withChips } from "../panel/chips";
@@ -22,7 +21,7 @@ import { answeringSource, SessionApprovals, SessionQuestions, useApprovalWaiting
 import { SessionLevel } from "./level";
 import { takesImages, useSessionModel } from "./model";
 import { modelScope } from "../../../shared/session/model";
-import { SessionNotices } from "./notices";
+import { SessionNotices, useRefusal } from "./notices";
 import { draftOf, givenError, keepDraft, loadDraft, onGiven, revOf, takeBack } from "./draft";
 import { useComposerCommands } from "./commands";
 import { payload, useComposerFiles } from "./files";
@@ -373,6 +372,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     return new Promise<void>((resolve, reject) => act({ kind: "move", qid, done: resolve }, args, reject));
   };
 
+  // On the notice strip, never inside the composer [D83]; with rows queued, the queue card says it.
+  useRefusal(id, "composer", stopError ?? (items.length === 0 ? error : null), () => (setStopError(null), setError(null)));
   const sendWaits = held ?? files.hold(typed.current) ?? (toSending ? `Send to ${toWorker?.name ?? "the worker"}` : undefined);
 
   return (
@@ -433,8 +434,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
           {toWorker && <ToWorkerChip worker={toWorker} sending={toSending} onClear={() => setTo(null)} />}
         </>
       }
-      // With nothing queued the queue card isn't there to say why a Resume was refused.
-      status={row?.optimizing ? <span className="min-w-0 truncate text-xs text-muted-foreground shimmer">Optimizing context…</span> : <ErrorLine error={stopError ?? (items.length === 0 ? error : null)} className="min-w-0 truncate" />}
+      status={row?.optimizing && <span className="min-w-0 truncate text-xs text-muted-foreground shimmer">Optimizing context…</span>}
       model={model}
       voice={<VoiceInput empty={empty && chips.length === 0 && files.tileIds.length === 0} onText={(text) => field.current?.type(text)} onSend={sendWaits === undefined ? () => submit(false) : undefined} />}
       send={<SendButton shell={shell && !toWorker} empty={empty && chips.length === 0 && files.tileIds.length === 0} running={busy || (commands && !empty)} canStop={(busy || waits) && !offline && !worker} canResume={resumable && !worker} to={toWorker?.name} blocked={sendWaits} onSend={() => submit(false)} onSendNew={inProject && !toWorker ? submitNew : undefined} onStop={stop} onResume={resuming || stopping ? undefined : resume} />}

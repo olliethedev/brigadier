@@ -3,11 +3,12 @@ import { useSyncExternalStore } from "react";
 import type { Agent } from "../../../shared/accounts";
 import { store as sharedStore } from "../../../shared/store";
 import { ask } from "../daemon";
+import { plain } from "../../../shared/session/run";
 
 /** A CLI command through the daemon [D40]; the reply's `error` (or `message`) on failure. */
 export function run(args: string[]): Promise<Record<string, any>> {
   return new Promise((resolve, reject) =>
-    ask({ op: "run", args }, (reply) => (reply.ok ? resolve(reply) : reject(new Error(reply.message ?? reply.error)))),
+    ask({ op: "run", args }, (reply) => (reply.ok ? resolve(reply) : reject(new Error(plain(String(reply.message ?? reply.error ?? "")))))),
   );
 }
 
