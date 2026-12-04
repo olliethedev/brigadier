@@ -53,7 +53,12 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
         open["threadId"] = id.into();
     }
     open["config"] = match spec.naked {
-        true => naked(spec),
+        true => {
+            // Its skills are back [D63]: those the library holds off stay off.
+            let home = super::super::cli_home(spec, ".codex", "");
+            skills_off(spec, &mut open, &[], &home, std::path::Path::new(&spec.cwd));
+            naked(spec)
+        }
         false => library(spec, &mut open),
     };
     // The ChatGPT app's computer-use plugins (`<plugin>@<marketplace>` in its plugin cache) go
@@ -129,10 +134,11 @@ const SEALED: &[&str] = &[
     "plugins",
 ];
 
-/// A worker's overrides: no plugins, apps, skills or MCP servers of its own [D89].
+/// A worker's overrides: no plugins, apps or MCP servers of its own [D89]; its skills, Codex's
+/// bundled ones among them, listed to it as to a lead; its plugins (computer use among them) and
+/// apps off [D62, D63, D28].
 fn naked(spec: &Spec) -> Value {
-    let mut config = json!({"features.plugins": false,
-        "features.apps": false, "skills.include_instructions": false, "skills.bundled.enabled": false});
+    let mut config = json!({"features.plugins": false, "features.apps": false});
     // Its servers can only be turned off by name: the user's and the project's; its plugins' go
     // with `features.plugins`.
     for server in servers(spec) {

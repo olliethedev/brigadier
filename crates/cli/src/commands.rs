@@ -23,13 +23,14 @@ fn kept(data: &Path, backend: &str, project: Option<&str>) -> Option<PathBuf> {
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let owner = arg(args, 1)?;
-    let (backend, project, listed, run) = if owner == HOME_DRAFT {
+    let (backend, project, listed, run, keep) = if owner == HOME_DRAFT {
         let backend = flag(args, "--backend").unwrap_or_default().to_string();
         (
             backend,
             flag(args, "--project").map(String::from),
             None,
             None,
+            false,
         )
     } else {
         let spec = core::load(data, owner)?;
@@ -47,11 +48,14 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         ) {
             a.locate(&run, list);
         }
-        (backend, spec.project, listed, Some(run))
+        // An empty list reads the kept one, and only a lead's is kept for the project: a worker's
+        // would wipe what Home shows [D60].
+        let listed = listed.filter(|l| l.as_array().is_some_and(|l| !l.is_empty()));
+        (backend, spec.project, listed, Some(run), !spec.naked)
     };
     let at = kept(data, &backend, project.as_deref());
     let mut commands = match (listed, &at) {
-        (Some(list), Some(at)) => {
+        (Some(list), Some(at)) if keep => {
             // shortcut: written as it's asked for; a list no composer asks for stays stale until one does.
             fs::create_dir_all(at.parent().unwrap())?;
             // By its path in the checkout: the project's other checkouts read the list too.
@@ -60,7 +64,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             core::write_atomic(at, &serde_json::to_vec(&inside)?)?;
             list
         }
-        (Some(list), None) => list,
+        (Some(list), _) => list,
         (None, at) => (at.as_ref())
             .and_then(|at| fs::read(at).ok())
             .and_then(|b| serde_json::from_slice(&b).ok())

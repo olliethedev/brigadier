@@ -84,15 +84,12 @@ pub fn retune(last: &Spec, next: &Spec) -> Retune {
 /// the `brigadier` line [D2025]. Its own messages between sessions off, so every one goes through
 /// Brigadier and shows in the thread [D2035]: none come in, and it can't list or message the
 /// others. A subagent's final result comes back without `SendMessage` [D311].
-/// A worker's launch: no MCP servers, skills or user settings, only the project's [D89], and
+/// A worker's launch: no MCP servers or user settings, only the project's [D89], Claude's own
+/// commands and skills kept [D60], and
 /// `servers`, Slack's when its project has it on [D586]. `standing` turns its Workflow tool off [D29].
 pub fn naked(argv: &mut Vec<String>, config: &str) {
     let flags = ["--strict-mcp-config", "--mcp-config", config];
-    let more = [
-        "--disable-slash-commands",
-        "--setting-sources",
-        "project,local",
-    ];
+    let more = ["--setting-sources", "project,local"];
     argv.extend(flags.into_iter().chain(more).map(String::from));
 }
 

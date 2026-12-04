@@ -242,6 +242,11 @@ pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String
                     settings[k] = user[k].clone();
                 }
             }
+            // Its commands and skills are back [D60]: those the library holds off stay off.
+            let skills = skills_held(spec, cwd);
+            if !skills.is_empty() {
+                settings["skillOverrides"] = skills.into();
+            }
             argv[at + 1] = settings.to_string();
         }
         return;
@@ -249,13 +254,7 @@ pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String
     let mut off = library(spec, cwd, argv, env);
     let (data, project) = (crate::data_of(spec), spec.project.as_deref());
     off.extend(library::own_off(&data, project, &profile(spec, Some(cwd))));
-    // Its own skills the library holds off here: `skillOverrides` (code.claude.com/docs/en/skills),
-    // which a plugin's skill doesn't take.
-    let hidden = library::hidden(&data, project);
-    let skills: Map<String, Value> = (super::commands::fixed(Some(cwd), Some(spec)).iter())
-        .filter(|k| hidden.has(k))
-        .filter_map(|k| Some((k["name"].as_str()?.to_string(), "off".into())))
-        .collect();
+    let skills = skills_held(spec, cwd);
     // Claude Code drops its Slack plugin's server for a claude.ai Slack connector at the same
     // address, even one not signed in; the plugin is the Slack Brigadier uses [D586, D768].
     if !slack(cwd).is_empty() {
@@ -273,6 +272,16 @@ pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String
         }
         argv[at + 1] = settings.to_string();
     }
+}
+
+/// Its own skills the library holds off here: `skillOverrides` (code.claude.com/docs/en/skills),
+/// which a plugin's skill doesn't take.
+fn skills_held(spec: &Spec, cwd: &Path) -> Map<String, Value> {
+    let hidden = library::hidden(&crate::data_of(spec), spec.project.as_deref());
+    (super::commands::fixed(Some(cwd), Some(spec)).iter())
+        .filter(|k| hidden.has(k))
+        .filter_map(|k| Some((k["name"].as_str()?.to_string(), "off".into())))
+        .collect()
 }
 
 /// The library at launch; the names of the user's own servers it turns off.
