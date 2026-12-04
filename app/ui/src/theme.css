@@ -2034,13 +2034,20 @@
   /* data-count has Chat in it. */
   --session-tab-count: max(attr(data-count type(<number>), 1) - 1, 1);
   --session-tab-width: clamp(var(--spacing-session-tab-min), var(--session-tab-room) / var(--session-tab-count), var(--spacing-session-tab-max));
-  /* The Devices panel's tabs (data-panel) share the whole row less "+" and their gaps: it has no Chat tab (D98). Each
-     wears the front tab's fill, 4 apart, with no rules between them (D104). */
+  /* The Devices panel's tabs (data-panel): all drawn as the front one (places.tsx), 4 apart, no rules (D104, D109); each
+     as wide as its title, from 90 to 240, shrinking only when crowded, then cut with "…". Its own stacking context, so
+     the fill (z -1) draws over the panel's ground. */
   &[data-panel] {
-    --session-tab-room: calc(100cqw - var(--spacing) * (10 + attr(data-count type(<number>), 1)));
     gap: var(--spacing);
-    & > .session-tab::after {
-      opacity: 1;
+    isolation: isolate;
+    & > .session-tab {
+      flex: 0 1 auto;
+      min-width: var(--spacing-session-tab-min);
+      max-width: var(--spacing-session-tab-max);
+      & .tab-title {
+        mask-image: none;
+        text-overflow: ellipsis;
+      }
     }
   }
   /* Chat's rule sits beside the strip's first tab, which isn't its sibling [D437]. */

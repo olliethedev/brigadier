@@ -121,7 +121,7 @@ export function DevicesPanel({ active }: { active: boolean }) {
         }}
       >
         <div className="@container flex h-10 shrink-0 items-center border-b border-divider px-1.5">
-          <div role="tablist" aria-label={W.devices} data-count={views.tabs.length + 1} data-panel className="session-tab-list hide-scrollbar flex h-8 min-w-0 items-center overflow-x-auto">
+          <div role="tablist" aria-label={W.devices} data-panel className="session-tab-list hide-scrollbar flex h-8 min-w-0 items-center overflow-x-auto">
             {views.tabs.map((id, index) => (
               <DeviceTab key={id} id={id} index={index} name={name(id)} front={id === front} />
             ))}
@@ -147,12 +147,15 @@ export function DevicesPanel({ active }: { active: boolean }) {
         </div>
       </DragDropProvider>
       {front ? (
-        // Each tab's view stays mounted, the ones behind paused on their last frame, so a switch never starts one over (D101).
-        views.tabs.map((id) => (
-          <div key={id} className={cx("flex min-h-0 flex-1 flex-col", id !== front && "hidden")}>
-            <DeviceView id={id} place="panel" active={active && id === front} onExpand={() => setExpanded(!views.expanded)} />
-          </div>
-        ))
+        // Each tab's view stays mounted and laid out, the ones behind invisible and paused on their last frame, so a switch
+        // never starts one over (D101) nor redraws a resized canvas (D110).
+        <div className="relative min-h-0 flex-1">
+          {views.tabs.map((id) => (
+            <div key={id} className={cx("absolute inset-0 flex flex-col", id !== front && "invisible")}>
+              <DeviceView id={id} place="panel" active={active && id === front} onExpand={() => setExpanded(!views.expanded)} />
+            </div>
+          ))}
+        </div>
       ) : (
         <EmptyState variant="centered" icon={Phone} title={W.noDevices} detail={W.noDevicesLine} className="m-auto" />
       )}
@@ -163,8 +166,9 @@ export function DevicesPanel({ active }: { active: boolean }) {
 /** A device's tab, drawn as a main-area tab is (D98); dragged to reorder, or out to a PiP or a window of its own (D77). */
 function DeviceTab({ id, index, name, front }: { id: string; index: number; name: string; front: boolean }) {
   const { ref, handleRef } = useSortable({ id, index, transition: SLIDE });
-  const icon = useHeld(id) ? <AgentCursor /> : <Phone className="size-icon-md shrink-0" />;
-  return <TabFace id={id} name={name} icon={icon} selected={front} separator={false} closing={false} fresh={false} onFresh={() => undefined} sortRef={ref} handleRef={handleRef} onSelect={() => showTab(id)} onClose={() => closeTab(id)} />;
+  // No icon but the agent's cursor while one drives it, as the panel's tabs were (D104): the room goes to the title (D109).
+  const icon = useHeld(id) ? <AgentCursor /> : null;
+  return <TabFace id={id} name={name} icon={icon} selected={front} look separator={false} closing={false} fresh={false} onFresh={() => undefined} sortRef={ref} handleRef={handleRef} onSelect={() => showTab(id)} onClose={() => closeTab(id)} />;
 }
 
 const PIP_MIN = 140;

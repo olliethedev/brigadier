@@ -32,8 +32,8 @@ function TabIcon({ owner, tab }: { owner: string; tab: Tab }) {
   return <Icon className="size-icon-md shrink-0" />;
 }
 
-/** A tab's face: its fill, rule and slides, its icon, title and ×. `menu`, its right-click menu. */
-export function TabFace({ id, name, icon, after, selected, separator, closing, fresh, onFresh, keycap, italic, folded, color, sortRef, handleRef, onSelect, onClose, onDoubleClick, onKeyDown, menu }: { id: string; name: string; icon: ReactNode; after?: ReactNode; selected: boolean; separator: boolean; closing: boolean; fresh: boolean; onFresh: () => void; keycap?: string | undefined; italic?: boolean; folded?: boolean; color?: string | undefined; sortRef?: Ref<HTMLDivElement>; handleRef?: Ref<HTMLButtonElement>; onSelect: () => void; onClose: () => void; onDoubleClick?: () => void; onKeyDown?: (event: ReactKeyboardEvent) => void; menu?: ReactNode }) {
+/** A tab's face: its fill, rule and slides, its icon, title and ×. `menu`, its right-click menu; `look`, drawn as the front tab whether or not it is. */
+export function TabFace({ id, name, icon, after, selected, look = selected, separator, closing, fresh, onFresh, keycap, italic, folded, color, sortRef, handleRef, onSelect, onClose, onDoubleClick, onKeyDown, menu }: { id: string; name: string; icon: ReactNode; after?: ReactNode; selected: boolean; look?: boolean; separator: boolean; closing: boolean; fresh: boolean; onFresh: () => void; keycap?: string | undefined; italic?: boolean; folded?: boolean; color?: string | undefined; sortRef?: Ref<HTMLDivElement>; handleRef?: Ref<HTMLButtonElement>; onSelect: () => void; onClose: () => void; onDoubleClick?: () => void; onKeyDown?: (event: ReactKeyboardEvent) => void; menu?: ReactNode }) {
   const shell = (
     <div
       ref={sortRef}
@@ -47,8 +47,8 @@ export function TabFace({ id, name, icon, after, selected, separator, closing, f
       data-folded={folded || undefined}
       aria-hidden={closing || folded || undefined}
       inert={closing || folded}
-      data-active={selected || undefined}
-      className={cx(TAB, LOOK(selected))}
+      data-active={look || undefined}
+      className={cx(TAB, LOOK(look))}
     />
   );
   const face = (
