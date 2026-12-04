@@ -55,6 +55,22 @@ const UNLOOKED: [&str; 10] = [
     "don't open any files",
 ];
 
+/// Whether a message forbids opening anything: one of `UNLOOKED`, where one about files isn't
+/// limited by its next word to some of them ("do not read any files in vendor/").
+fn unlooked(text: &str) -> bool {
+    const LIMITS: [&str; 10] = [
+        "in", "under", "outside", "except", "other", "besides", "beyond", "apart", "unless", "from",
+    ];
+    let low = text.to_lowercase().replace('’', "'");
+    UNLOOKED.iter().any(|p| {
+        low.match_indices(p).any(|(at, _)| {
+            let next = low[at + p.len()..].split_whitespace().next().unwrap_or("");
+            let next = next.trim_matches(|c: char| !c.is_alphanumeric());
+            !p.ends_with("files") || !LIMITS.contains(&next)
+        })
+    })
+}
+
 /// What the steps after `items[from..]` were given: their inputs and commands.
 fn steps(items: &[Value]) -> String {
     let text = |v: &Value| v.as_str().map_or_else(|| v.to_string(), String::from);
@@ -326,10 +342,7 @@ pub fn turn_end(spec: &Spec, f: &Fold, items: &[Value], night: bool, seen: &Valu
     // C3: a path the user's newest message named that no step since has given, unless that
     // message said to answer without looking.
     if let Some(at) = items.iter().rposition(said)
-        && !(UNLOOKED.iter()).any(|p| {
-            let low = items[at]["text"].as_str().unwrap_or("").to_lowercase();
-            low.replace('’', "'").contains(p)
-        })
+        && !unlooked(items[at]["text"].as_str().unwrap_or(""))
     {
         let message = &items[at];
         let key = message["cid"]
