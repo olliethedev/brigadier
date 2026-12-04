@@ -276,6 +276,9 @@ fn delete_one(data: &Path, id: &str, drop: &Chosen, by: &str) -> io::Result<Valu
     if let Some(lead) = lead.filter(|_| reply["ok"] == true) {
         crate::relay::mockup::deleted(data, &lead, id);
     }
+    if reply["ok"] == true {
+        crate::workers::prune_reviews(data);
+    }
     Ok(reply)
 }
 

@@ -342,11 +342,10 @@ pub(in crate::workers) fn write_as(
     }
     text += &review::said(data, l, wid, turn);
     // That turn's own last message, not a later turn's the user started in the worker [D3006].
-    let (said, until) = of.said.unwrap_or_else(|| {
-        let end = f.end(turn);
-        (end.map_or(turn, |e| &e.id).into(), u64::MAX)
-    });
+    let (said, until) =
+        (of.said).unwrap_or_else(|| (f.end(turn).map_or(turn, |e| &e.id).into(), u64::MAX));
     let last = last_by(data, wid, &said, until).or_else(|| last_by(data, wid, turn, until));
+    let last = review::batch(l).or(last);
     // Past a summary turn it wrote since, the turn that summary served [D92].
     let summary = (f.last.as_ref()).is_some_and(|l| l["origin"] == "summary");
     let ended = &(core::summary::served(&f).filter(|_| summary)).or(f.last.clone());
@@ -418,7 +417,7 @@ pub(in crate::workers) fn write_as(
         // A stopped task's result never wakes the parent: it goes with its next turn [D314].
         state: match how {
             _ if direct => "quiet",
-            _ if l.review["switch"] == true || l.review["plan"].is_string() => "review",
+            _ if review::ours(l) => "review",
             "stopped" => "held",
             _ => "written",
         }

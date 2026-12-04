@@ -9,6 +9,7 @@ mod files;
 mod model;
 mod opencode;
 pub mod overhead;
+pub mod review;
 mod rewind;
 pub mod setup;
 mod shell;

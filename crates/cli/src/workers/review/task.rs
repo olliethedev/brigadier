@@ -274,11 +274,23 @@ pub(crate) fn plan(
             "--reviewing takes no {f}: a review runs on your Review job, on another agent and company than the author's."
         )));
     }
+    // A discovery pass's candidates, to its fresh verifier: Rust's own start, after it [D38].
+    if let Some(find) = flags(VERIFY) {
+        return verify::plan(data, &find);
+    }
     let switch = flags(SWITCH).is_some();
-    let mut mark = json!({"of": of, "switch": switch});
+    let mut mark = json!({"of": of, "switch": switch, "stage": "find"});
     if let Some(id) = flags(plan::PLAN) {
-        mark["plan"] = id.into();
-        return plan::plan_of(data, me, mark);
+        mark["plan"] = id.clone().into();
+        let mut p = plan::plan_of(data, me, mark)?;
+        let key = job::key_of(&["plan", me, &id, &p.brief]);
+        // Its verifier checks the candidates against the plan itself, not its reviewer's account.
+        p.mark["task"] = format!(
+            "The plan review's brief, with the plan and its task:\n\n{}",
+            p.brief
+        )
+        .into();
+        return reserve(data, me, p, key, "plan", vec![]);
     }
     let given = match given.trim() {
         "" => String::new(),
@@ -305,26 +317,55 @@ pub(crate) fn plan(
         let task = task.map_or(String::new(), |t| {
             format!("\n\nIts task, as it was given:\n{}", t.trim_end())
         });
-        let brief = format!(
-            "Adversarial review of {}'s plan or merged work; your worktree is at its current head.{task}{given}\n\n{BRIEF}",
+        let facts = format!(
+            "It is of {}'s plan or merged work; your worktree is at its current head.{task}{given}",
             core::share::title(&spec)
         );
+        let brief = format!("Review {}\n\n{BRIEF}", facts.trim_start_matches("It is "));
         let title = "Adversarial review".into();
-        mark["heads"] = at(data, me);
-        return Ok(Plan {
+        let heads = at(data, me);
+        let key = job::key_of(&["session", me, given.trim(), &heads.to_string()]);
+        (mark["heads"], mark["task"]) = (heads.clone(), facts.into());
+        let base = heads[""].as_str().map(String::from);
+        let p = Plan {
             brief,
             title,
-            base: None,
+            base,
             authors,
             mark,
-        });
+        };
+        return reserve(data, me, p, key, "agent", vec![]);
     }
     let Some(l) = link(data, of).filter(|l| l.parent == me && moves(l)) else {
         return Err(refuse(
             "--reviewing takes one of your own workers, by its id, or `session`.",
         ));
     };
-    let waits = matches!(l.review["state"].as_str(), Some("running" | "glancing"));
+    // A review of it under way: this ask joins it, never a second reviewer [D18, #925].
+    let state = l.review["state"].as_str().unwrap_or("");
+    // Its turn ended and its result is held for the review, so it has no `last` yet.
+    if !switch && state == "running" {
+        let find = l.review["by"].as_str().and_then(|b| link(data, b));
+        if let Some(mut job) = find.and_then(|f| job::of(data, &f)) {
+            job::consume(data, &mut job, me, "agent");
+            return Err(job::joined(data, &mut job, me));
+        }
+    }
+    if !switch && state == "glancing" {
+        let mut a = l.clone();
+        let mut wants = a.review["wants"].as_array().cloned().unwrap_or_default();
+        if !wants.iter().any(|w| w == me) {
+            wants.push(me.into());
+        }
+        a.review["wants"] = wants.into();
+        let _ = save(data, of, &a);
+        return Err(
+            json!({"ok": true, "id": null, "existing": true, "text": format!(
+                "A quick look is deciding whether {of}'s change needs a review; your ask makes it one, never a second. Its verified findings come to you when it ends; end your turn."
+            )}),
+        );
+    }
+    let waits = matches!(state, "running" | "glancing");
     if !switch && (l.last.is_null() || waits) {
         return Err(refuse(&format!(
             "{of} hasn't ended. Wait for its result, then review it."
@@ -375,12 +416,16 @@ pub(crate) fn plan(
         false => String::new(),
         true => asked_since(data, of, &l, l.review["asked"].as_u64()),
     };
-    let brief = format!(
-        "Adversarial review of {} ({of}). Its task, as it was given:\n{}{since}\n\n{}{given}{}\n\n{BRIEF}",
+    let facts = format!(
+        "It is of {} ({of}). Its task, as it was given:\n{}{since}\n\n{}{given}{}",
         l.title,
         l.brief.trim_end(),
         work.trim_end(),
         crate::relay::mockup::brief_line(data, of)
+    );
+    let brief = format!(
+        "Review the work {}\n\n{BRIEF}",
+        facts.trim_start_matches("It is ")
     );
     let authors = match core::load(data, of) {
         Ok(spec) => authors(&spec),
@@ -391,7 +436,14 @@ pub(crate) fn plan(
         .iter()
         .map(|s| (s.repo.clone(), s.head.clone().into()));
     mark["heads"] = Value::Object(heads.collect());
-    Ok(Plan {
+    (mark["task"], mark["outside"]) = (facts.into(), json!(out));
+    mark["spans"] = (spans.iter())
+        .map(|s| json!({"repo": s.repo, "base": s.base, "head": s.head, "at": s.at}))
+        .collect();
+    let Some(key) = job::key("code", "", &spans, &out) else {
+        return Err(refuse(&format!("{of}'s commits couldn't be read.")));
+    };
+    let p = Plan {
         brief,
         title,
         // Its own worktree's head; a folder chat's reviewer takes each repository itself.
@@ -400,5 +452,40 @@ pub(crate) fn plan(
             .map(|s| s.head.clone()),
         authors,
         mark,
-    })
+    };
+    let how = if switch { "switch" } else { "agent" };
+    let wants = l.review["wants"].as_array().cloned().unwrap_or_default();
+    reserve(data, me, p, key, how, wants)
+}
+
+/// The change's job, once [D18]: a live one with this key is joined by `me` (the worker itself
+/// for the switch's), its reply in the refusal's place; else the plan, keyed, to be reserved.
+fn reserve(
+    data: &Path,
+    me: &str,
+    mut p: Plan,
+    key: String,
+    how: &str,
+    wants: Vec<Value>,
+) -> Result<Plan, Value> {
+    let to = match how {
+        "switch" => p.mark["of"].as_str().unwrap_or(me).to_string(),
+        _ => me.to_string(),
+    };
+    if let Some(mut job) = job::load(data, &key).filter(|j| job::live(data, j)) {
+        job::consume(data, &mut job, &to, how);
+        for w in wants.iter().filter_map(Value::as_str) {
+            job::consume(data, &mut job, w, "agent");
+        }
+        return Err(job::joined(data, &mut job, &to));
+    }
+    (p.mark["key"], p.mark["authors"]) = (key.into(), p.authors.clone().into());
+    p.mark["at"] = p.base.clone().into();
+    let mut consumers = vec![json!({"to": to, "how": how, "sent": false})];
+    consumers.extend(
+        (wants.iter().filter(|w| *w != to.as_str()))
+            .map(|w| json!({"to": w, "how": "agent", "sent": false})),
+    );
+    p.mark["consumers"] = consumers.into();
+    Ok(p)
 }

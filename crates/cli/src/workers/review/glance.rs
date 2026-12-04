@@ -95,6 +95,7 @@ fn full(data: &Path, l: &mut Link, wid: &str, why: &str) {
         Ok(by) => l.review["by"] = by.into(),
         Err(why) => off(data, l, wid, &why),
     }
+    already(data, l, wid);
     let _ = save(data, wid, l);
 }
 
@@ -131,6 +132,10 @@ fn apply(data: &Path, wid: &str, turn: &str, look: Look, at: &Value) {
     let same = now == l.review["seen"] && (at.is_null() || now == *at);
     let why = match look {
         _ if !same => "a quick look couldn't clear it (its commits moved)".into(),
+        // Its lead asked for a review while it looked: one it gets [D18].
+        _ if l.review["wants"].as_array().is_some_and(|w| !w.is_empty()) => {
+            "your lead asked for it".into()
+        }
         Look::No(name) => {
             let size = l.review["size"].as_str().unwrap_or("").to_string();
             let why = format!("{size}; a quick look by {name} found nothing sensitive");

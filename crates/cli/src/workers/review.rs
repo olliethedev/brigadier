@@ -15,10 +15,18 @@
 //! `tried`: the reviewers that failed or met their limit, each passed by for the next eligible
 //! one; only when none is left does the review not run.
 
+mod deliver;
 mod glance;
+mod job;
 mod line;
 mod plan;
 mod task;
+mod verify;
+use deliver::{act, already, verifier};
+pub(crate) use deliver::{batch, ours};
+
+pub(crate) use job::prune as prune_reviews;
+pub(crate) use job::{discovery, reserved};
 pub(crate) use plan::{plan_gone, plan_held};
 pub(crate) use task::{at, elsewhere, plan};
 
@@ -38,8 +46,9 @@ use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::Path;
 
-/// Its brief, fixed in Rust, verbatim [D3026] (w07).
-const BRIEF: &str = "Try to break it. For each finding give file:line and either a command with its output or a concrete input and the wrong result. Run every 'done when' and report pass or fail with output. Correctness, safety and missing work only, no style. If you find nothing real, say so. Don't commit.";
+/// Its brief where its agent has no review of its own to run, fixed in Rust: plain and factual,
+/// read first, only the check that settles a finding, never every done-when [D43; research/review §5].
+const BRIEF: &str = "Check this work against its task and the repository's rules. Read the code and trace the callers it affects first. Report only problems it introduced that can happen through real inputs and matter to a user: wrong or lost work, wrong order, broken permissions, data loss, a crash, or missing work the task asked for; not style. For each, give file:line, the condition, what happens and what should, and the evidence: a command with its output, or the code path. Run a check only when it alone settles a finding; `brigadier check \"<command>\"` reuses one already run on this exact content. No findings is a valid answer. Don't edit files or commit.";
 /// Proposed: in its fixed line, the merge sentence's place, so Rust reads its count [D74].
 pub(super) const FINDINGS: &str =
     "End your last message with one line: `Findings: N`, N the number of real findings.";
@@ -47,6 +56,8 @@ pub(super) const FINDINGS: &str =
 /// routing's pick): the reviewers passed by.
 const SWITCH: &str = "review-switch";
 const TRIED: &str = "review-tried";
+/// A verifier's start, naming the discovery reviewer whose candidates it checks [D38].
+const VERIFY: &str = "review-verify";
 
 /// What a review starts with: its brief and title, the commit its worktree is made at (none for
 /// `session`: the caller's head), the models whose work it reviews (`task::authors`), and its mark.
@@ -69,11 +80,27 @@ pub(crate) fn marked(data: &Path, plan: &Plan, rid: &str) {
     let Some(of) = plan.mark["of"].as_str().filter(|o| *o != "session") else {
         return;
     };
+    if plan.mark["stage"] == "verify" {
+        return;
+    }
     let busy = ["glancing", "running", "sending", "sent"];
     let open = |r: &Value| !busy.contains(&r["state"].as_str().unwrap_or(""));
     if let Some(mut l) = link(data, of).filter(|l| open(&l.review) && plan.mark["switch"] != true) {
         l.review = json!({"state": "agent", "by": rid});
         let _ = save(data, of, &l);
+    }
+}
+
+/// The lock for an agent's `--reviewing`, which reserves its review; the switch's, a plan's and a
+/// verifier's starts come from steps that hold it already, so they take none.
+pub(crate) fn hold(
+    data: &Path,
+    flags: &dyn Fn(&str) -> Option<String>,
+) -> io::Result<Option<fs::File>> {
+    let internal = [SWITCH, plan::PLAN, VERIFY];
+    match flags("--reviewing").is_some() && internal.iter().all(|f| flags(f).is_none()) {
+        true => lock(data).map(Some),
+        false => Ok(None),
     }
 }
 
@@ -83,8 +110,9 @@ fn save(data: &Path, id: &str, l: &Link) -> io::Result<()> {
     Ok(())
 }
 
-/// Held while a review moves on, across the daemon's pass and a parent's `wait`.
-fn lock(data: &Path) -> io::Result<fs::File> {
+/// Held while a review moves on, across the daemon's pass and a parent's `wait`; a review's
+/// reservation takes it once, in `make::start` or in the step that starts it, never twice.
+pub(crate) fn lock(data: &Path) -> io::Result<fs::File> {
     lock_at(&data.join("review.lock"))
 }
 
@@ -169,8 +197,10 @@ pub(super) fn holds(
                 Ok(by) => l.review["by"] = by.into(),
                 Err(why) => off(data, l, wid, &why),
             }
+            already(data, l, wid);
             let _ = save(data, wid, l);
-            (l.review["state"] != "running").then_some(how)
+            // Sent the batch of a review it joined: held for that fix turn as for its own.
+            (!matches!(l.review["state"].as_str(), Some("running" | "sent"))).then_some(how)
         }
         // Its reviewer's result is written with its next step, under this lock: none yet, it still
         // works or is being made, its start's failure too. One whose next step a restart cut
@@ -182,6 +212,11 @@ pub(super) fn holds(
                 .iter()
                 .any(|(_, x)| x.wid == by);
             if !ended && made.is_some_and(|x| x.state != "stopped") {
+                return None;
+            }
+            // Joined to a review another trigger started, maybe in another family: held till its batch.
+            let job = link(data, by).and_then(|f| job::of(data, &f));
+            if job.is_some_and(|j| j["batch"].is_null() && job::live(data, &j)) {
                 return None;
             }
             off(data, l, wid, "interrupted");
@@ -264,8 +299,12 @@ fn next(data: &Path, a: &Link, wid: &str) -> Result<String, String> {
     let tried = a.review["tried"].as_array().cloned().unwrap_or_default();
     let past = a.review["past"].as_array().cloned().unwrap_or_default();
     let new = |x: &str| tried.iter().all(|t| t["by"] != x) && past.iter().all(|p| p != x);
-    let made = (records(data, &a.parent).into_iter())
-        .find(|x| x.review["of"] == wid && x.review["switch"] == true && new(&x.wid));
+    let made = (records(data, &a.parent).into_iter()).find(|x| {
+        x.review["of"] == wid
+            && x.review["switch"] == true
+            && x.review["stage"] != "verify"
+            && new(&x.wid)
+    });
     if let Some(x) = made {
         return Ok(x.wid);
     }
@@ -313,14 +352,56 @@ pub(super) fn after(
     let next = {
         let Ok(_one) = lock(data) else { return };
         let path = result::path_of(data, &l.parent, wid, turn);
-        if path.exists() || result::write_as(data, l, wid, turn, how, error, of).is_err() {
+        // Said already, unless it's a verifier whose batch is still owed.
+        if path.exists() && !owed(data, l, wid) {
             return;
         }
-        act(data, l, wid, turn, how)
+        // A discovery pass's candidates go to a fresh verifier first; its own result waits for
+        // the batch, which its verifier's end writes [D38].
+        let mut l = link(data, wid).unwrap_or_else(|| l.clone());
+        if l.review["stage"] == "find" && l.review["key"].is_string() && how == "finished" {
+            if l.review["verify"].is_string() {
+                let job = job::of(data, &l).filter(|j| j["batch"].is_string());
+                if let Some(j) = job {
+                    let why = j["line"]
+                        .as_str()
+                        .filter(|w| w.starts_with("Review didn't"));
+                    deliver::found_result(data, &l, wid, l.review["findings"].as_u64(), why);
+                }
+                return;
+            }
+            l.review["held"] = turn.into();
+            let _ = save(data, wid, &l);
+            match verifier(data, &l, wid) {
+                Ok(_) => return,
+                Err(why) => {
+                    // No batch will come: the job ends here, so a later trigger starts it again.
+                    if let Some(mut job) = job::of(data, &l) {
+                        job["line"] =
+                            format!("Review didn't finish: its verifier couldn't start ({why})")
+                                .into();
+                        job::store(data, &job);
+                    }
+                    l.review["unverified"] = why.into();
+                    let _ = save(data, wid, &l);
+                }
+            }
+        }
+        if !path.exists() && result::write_as(data, &l, wid, turn, how, error, of).is_err() {
+            return;
+        }
+        act(data, &l, wid, turn, how)
     };
-    if let Some(of) = next {
+    for of in next {
         let _ = result::write_ended(data, &of, false);
     }
+}
+
+/// A verifier whose result was written but whose batch wasn't, as a restart cut it short: it still
+/// makes it, as its discovery reviewer and the authors wait on it.
+pub(super) fn owed(data: &Path, l: &Link, wid: &str) -> bool {
+    l.review["stage"] == "verify"
+        && job::of(data, l).is_some_and(|j| j["batch"].is_null() && j["verify"] == wid)
 }
 
 /// A reviewer says its findings once: the switch's or a plan's is over at its first end, an agent's
@@ -330,7 +411,7 @@ pub(super) fn once(data: &Path, l: &Link, wid: &str, turn: &str, ends: &mut Vec<
         let said = || last_by(data, wid, turn, e.at);
         e.how == "done" && said().is_some_and(|m| found(&m))
     };
-    if l.review["switch"] == true || l.review["plan"].is_string() {
+    if l.review["switch"] == true || l.review["plan"].is_string() || l.review["key"].is_string() {
         ends.truncate(1);
     } else if ends.len() > 1
         && let Some(i) = ends.iter().position(says)
@@ -367,97 +448,6 @@ pub(super) fn ran(data: &Path, l: &Link, wid: &str, turn: &str, end: u64) {
     }
 }
 
-/// Under the lock, after a reviewer's result: its note; under the switch, its findings to its
-/// worker as one peer message, which starts the fix turn, the next reviewer after one that failed
-/// or met its limit, or the worker whose result goes now.
-fn act(data: &Path, l: &Link, wid: &str, turn: &str, how: &str) -> Option<String> {
-    let of = l.review["of"].as_str().unwrap_or("");
-    let said = (how == "finished")
-        .then(|| last_of_turn(data, wid, turn))
-        .flatten();
-    let findings = said.as_deref().and_then(|t| count(t, "findings:"));
-    if l.review["plan"].is_string() {
-        plan::reviewed(data, l, how, said, findings);
-        return None;
-    }
-    let why = (how != "finished").then(|| format!("the reviewer {}", word(how)));
-    if l.review["switch"] != true {
-        own(data, l, wid, turn, findings, why.as_deref());
-        return None;
-    }
-    let reviewer = json!({"agent": l.ran["agent"], "model": l.ran["model"]});
-    let mut a =
-        link(data, of).filter(|a| a.review["by"] == wid && a.review["state"] == "running")?;
-    {
-        let model = l
-            .ran
-            .get("name")
-            .filter(|n| n.is_string())
-            .unwrap_or(&l.ran["model"]);
-        (a.review["model"], a.review["reviewer"]) = (model.clone(), reviewer);
-        a.review["findings"] = json!(findings);
-        match (why, findings, said) {
-            (Some(_), ..) if matches!(how, "failed" | "limit" | "refused") => {
-                let me = json!({"by": wid, "agent": l.ran["agent"], "model": l.ran["model"], "name": model, "how": how});
-                let mut tried = a.review["tried"].as_array().cloned().unwrap_or_default();
-                tried.push(me);
-                a.review["tried"] = tried.into();
-                match next(data, &a, of) {
-                    Ok(by) => {
-                        a.review["by"] = by.into();
-                        let _ = save(data, of, &a);
-                        return None;
-                    }
-                    Err(why) => off(data, &mut a, of, &why),
-                }
-            }
-            // Stopped or out of context, it ran: its review didn't finish (proposed) [NH-A11].
-            (Some(why), ..) => {
-                off(data, &mut a, of, &why);
-                a.review["line"] = format!("Review didn't finish: {why}").into();
-            }
-            (None, Some(0), _) => {
-                a.review["state"] = "done".into();
-                (a.review["head"], a.review["at"]) = task::heads(data, of);
-                a.review["line"] = reviewed(&a.review, None, None).into();
-                note(data, of, &a.review, [Some(0), None, None], None);
-            }
-            (None, _, None) => off(data, &mut a, of, "the reviewer ended without a message"),
-            (None, _, Some(said)) => {
-                let text = format!(
-                    "{}\n\nAbove are the findings {}, a reviewer, made reviewing your work adversarially. Fix the valid ones, commit, and merge as before; for each one you reject, give the reason. Don't reply to it: your last message goes to your parent.{} End it with one line: `Fixed: N, rejected: M`.",
-                    cut(said, 15 << 10),
-                    model.as_str().unwrap_or("another model"),
-                    crate::relay::mockup::triage_line(&a)
-                );
-                // Saved first: a send a restart cuts short is found by the reviewer's record.
-                a.review["state"] = "sending".into();
-                let _ = save(data, of, &a);
-                let sent = crate::peers::send(data, wid, &json!({"id": of}), &text, None, &|| true);
-                match sent["mid"].as_str().filter(|_| sent["ok"] == true) {
-                    // Its fix turn reports in place of the turn it held [D3006].
-                    Some(mid) => {
-                        (a.report, a.review["state"]) = (vec![mid.to_string()], "sent".into());
-                        let _ = save(data, of, &a);
-                        return None;
-                    }
-                    None => {
-                        let e = sent["error"].as_str().unwrap_or("it wasn't taken");
-                        off(
-                            data,
-                            &mut a,
-                            of,
-                            &format!("its findings couldn't be sent: {e}"),
-                        );
-                    }
-                }
-            }
-        }
-        let _ = save(data, of, &a);
-    }
-    Some(of.to_string())
-}
-
 /// A stop of a worker waiting on its review stops its reviewer too, and its own result goes on,
 /// quietly as any stop's [D330].
 pub(super) fn stop(data: &Path, top: &str, wid: &str, ended: &str) {
@@ -471,9 +461,14 @@ pub(super) fn stop(data: &Path, top: &str, wid: &str, ended: &str) {
         let _ = save(data, wid, &a);
         a.review["by"].as_str().unwrap_or("").to_string()
     };
-    // Its reviewer ends as it did, by the same hand [C76]; a quick look has none.
-    if !by.is_empty() {
-        let _ = super::end(data, top, &by, ended);
+    // Its reviewer and verifier end as it did, by the same hand [C76]; a quick look has none. Not
+    // a review it joined, which others asked for too.
+    let own = link(data, &by).filter(|f| f.review["of"] == wid && f.review["switch"] == true);
+    let verifier = own
+        .as_ref()
+        .and_then(|f| f.review["verify"].as_str().map(String::from));
+    for id in [own.map(|_| by), verifier].into_iter().flatten() {
+        let _ = super::end(data, top, &id, ended);
     }
     let _ = result::write_ended(data, wid, false);
 }
@@ -487,11 +482,13 @@ pub(super) fn said(data: &Path, l: &Link, wid: &str, turn: &str) -> String {
     let held = l.review["turn"]
         .as_str()
         .filter(|t| *t != turn && l.review["state"] == "done");
+    // The candidates its verifier dropped, or the unverified ones: the receipt, last [D38].
+    let receipt = l.review["receipt"].as_str().unwrap_or("");
     match held.and_then(|t| last_of_turn(data, wid, t)) {
         Some(m) => format!(
-            "{line}.\nIts last message before the review:\n{}\n",
+            "{line}.\n{receipt}Its last message before the review:\n{}\n",
             cut(m, 8 << 10).trim_end()
         ),
-        None => format!("{line}.\n"),
+        None => format!("{line}.\n{receipt}"),
     }
 }

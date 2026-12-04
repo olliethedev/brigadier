@@ -1,0 +1,269 @@
+//! One review job per change [D18, D38]: every trigger (the switch, `--reviewing`, a held plan,
+//! Overnight's) reserves it by the change's key under `review.lock`, and a second trigger of the
+//! same change joins the job instead of starting another reviewer. Each one that asked is a
+//! consumer and gets the verified batch once. `reviews/<key>.json` under the data folder:
+//! `{"key", "of", "kind", "find": <discovery wid>, "verify": <verifier wid>, "consumers": [{"to",
+//! "how": switch|agent|plan, "sent"}], "batch", "line"}`.
+
+use super::*;
+use sha2::{Digest, Sha256};
+
+fn path(data: &Path, key: &str) -> std::path::PathBuf {
+    data.join("reviews").join(format!("{key}.json"))
+}
+
+pub(super) fn load(data: &Path, key: &str) -> Option<Value> {
+    super::super::read_json(&path(data, key))
+}
+
+pub(super) fn store(data: &Path, job: &Value) {
+    let Some(key) = job["key"].as_str() else {
+        return;
+    };
+    let _ = fs::create_dir_all(data.join("reviews"));
+    let _ = write_json(&path(data, key), job);
+}
+
+/// The job a reviewer works in, by its own record's key.
+pub(super) fn of(data: &Path, l: &Link) -> Option<Value> {
+    load(data, l.review["key"].as_str()?)
+}
+
+/// `git` with its output as bytes, a diff's whitespace and binary parts kept.
+fn bytes(dir: &str, args: &[&str]) -> Option<Vec<u8>> {
+    let out = brigadier_frames::spawn::windowless("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .ok()?;
+    out.status.success().then_some(out.stdout)
+}
+
+/// The key of a change: its kind and scope, then by repository its identity and the exact bytes
+/// of its counted diff, whitespace kept (`--binary`, no patch-id normalising), then each file it
+/// edited outside its folders with its contents (#923). Not its commit range: the same change on
+/// another range is the same job. None where git can't read it, which is never a duplicate.
+pub(super) fn key(kind: &str, scope: &str, spans: &[task::Span], out: &[String]) -> Option<String> {
+    let mut h = Sha256::new();
+    for part in [kind, scope] {
+        h.update(part.as_bytes());
+        h.update([0]);
+    }
+    for s in spans {
+        let common = git(
+            &s.at,
+            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )?;
+        let common = fs::canonicalize(&common).map_or(common, |p| p.display().to_string());
+        let names = bytes(&s.at, &["diff", "--name-only", "-z", &s.base, &s.head])?;
+        let counted: Vec<String> = (names.split(|b| *b == 0))
+            .filter(|n| !n.is_empty())
+            .map(|n| String::from_utf8_lossy(n).into_owned())
+            .filter(|n| core::git::needs::counts(&s.at, n))
+            .collect();
+        h.update(s.repo.as_bytes());
+        h.update([0]);
+        h.update(common.as_bytes());
+        h.update([0]);
+        // Its base and head too: the same edit on other trees has other callers [plan NH-5.1].
+        for part in [&s.base, &s.head] {
+            h.update(part.as_bytes());
+            h.update([0]);
+        }
+        if !counted.is_empty() {
+            let mut args = vec![
+                "diff",
+                "--binary",
+                "--no-color",
+                "--no-ext-diff",
+                &s.base,
+                &s.head,
+                "--",
+            ];
+            args.extend(counted.iter().map(String::as_str));
+            h.update(bytes(&s.at, &args)?);
+        }
+        h.update([0]);
+    }
+    for p in out {
+        h.update(p.as_bytes());
+        h.update([0]);
+        h.update(fs::read(p).unwrap_or_else(|_| b"\0gone".to_vec()));
+        h.update([0]);
+    }
+    Some(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// A key of words alone: a session's review of its plan or merged work by what it was asked and
+/// where its checkouts were; a held plan's by its request.
+pub(super) fn key_of(parts: &[&str]) -> String {
+    let mut h = Sha256::new();
+    for p in parts {
+        h.update(p.as_bytes());
+        h.update([0]);
+    }
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A job that still stands: its discovery reviewer reserved and not stopped or failed for good, or
+/// finished with its batch. One that didn't run is no job: a new trigger starts it again.
+pub(super) fn live(data: &Path, job: &Value) -> bool {
+    if job["line"]
+        .as_str()
+        .is_some_and(|l| l.starts_with("Review didn't"))
+    {
+        return false;
+    }
+    let Some(find) = job["find"].as_str() else {
+        return false;
+    };
+    match link(data, find) {
+        Some(l) => {
+            let how = l.last["how"].as_str().unwrap_or("");
+            job["batch"].is_string() || l.last.is_null() || how == "finished"
+        }
+        // Reserved, its session still being made: its start's record stands for it.
+        None => job["parent"]
+            .as_str()
+            .is_some_and(|p| super::super::record(data, p, find).is_some()),
+    }
+}
+
+/// Deletes each job no session of it is left for, with its findings and receipt (ARCHITECTURE:
+/// a session's data goes with it): after a session's delete.
+pub(crate) fn prune(data: &Path) {
+    let gone = |id: &str| !core::session_dir(data, id).join("session.json").exists();
+    for e in fs::read_dir(data.join("reviews"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let Some(job) = super::super::read_json::<Value>(&e.path()) else {
+            continue;
+        };
+        let mut ids = vec![&job["find"], &job["verify"], &job["of"], &job["parent"]];
+        ids.extend(
+            job["consumers"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|c| &c["to"]),
+        );
+        if ids
+            .iter()
+            .filter_map(|v| v.as_str())
+            .filter(|id| *id != "session")
+            .all(gone)
+        {
+            let _ = fs::remove_file(e.path());
+            let _ = fs::remove_file(e.path().with_extension("candidates.md"));
+        }
+    }
+}
+
+/// Records `to` as a consumer of `job` once, and saves it.
+pub(super) fn consume(data: &Path, job: &mut Value, to: &str, how: &str) {
+    let list = job["consumers"].as_array().cloned().unwrap_or_default();
+    if list.iter().any(|c| c["to"] == to) {
+        return;
+    }
+    let mut list = list;
+    list.push(json!({"to": to, "how": how, "sent": false}));
+    job["consumers"] = list.into();
+    store(data, job);
+}
+
+/// What a second trigger of `job` is told: where its reviewer is, and when its batch comes; a
+/// finished one's batch at once. It's never a second reviewer [D18].
+pub(super) fn joined(data: &Path, job: &mut Value, me: &str) -> Value {
+    let find = job["find"].as_str().unwrap_or("").to_string();
+    let text = match job["batch"].as_str().map(String::from) {
+        Some(batch) => {
+            mark_sent(job, me);
+            store(data, job);
+            format!(
+                "This change was reviewed already ({find}), so it isn't reviewed again. Its verified findings:\n\n{batch}"
+            )
+        }
+        None => format!(
+            "This change is being reviewed already ({find}), so no second reviewer starts. Its verified findings come to you when it ends; end your turn."
+        ),
+    };
+    json!({"ok": true, "id": find, "existing": true, "text": text})
+}
+
+pub(super) fn mark_sent(job: &mut Value, to: &str) {
+    for c in job["consumers"].as_array_mut().into_iter().flatten() {
+        if c["to"] == to {
+            c["sent"] = true.into();
+        }
+    }
+}
+
+/// Under the lock, once `rid` is reserved for `mark`: a discovery reviewer is its change's job,
+/// with those who asked so far; a verifier is that job's second stage.
+pub(crate) fn reserved(data: &Path, me: &str, mark: &Value, rid: &str) {
+    let Some(key) = mark["key"].as_str() else {
+        return;
+    };
+    if mark["stage"] == "verify" {
+        let find = mark["found"].as_str().unwrap_or("");
+        if let Some(mut f) = link(data, find) {
+            f.review["verify"] = rid.into();
+            let _ = save(data, find, &f);
+        }
+        if let Some(mut job) = job::load(data, key) {
+            job["verify"] = rid.into();
+            job::store(data, &job);
+        }
+        return;
+    }
+    // One whose reviewer failed starts again under the same key: who asked stays, each owed the
+    // new attempt's batch.
+    let mut job = job::load(data, key).unwrap_or_else(|| json!({"key": key, "consumers": []}));
+    for c in job["consumers"].as_array_mut().into_iter().flatten() {
+        c["sent"] = false.into();
+    }
+    (job["of"], job["find"], job["verify"]) = (mark["of"].clone(), rid.into(), Value::Null);
+    job["parent"] = me.into();
+    (job["batch"], job["line"]) = (Value::Null, Value::Null);
+    job::store(data, &job);
+    for c in mark["consumers"].as_array().into_iter().flatten() {
+        job::consume(
+            data,
+            &mut job,
+            c["to"].as_str().unwrap_or(""),
+            c["how"].as_str().unwrap_or("agent"),
+        );
+    }
+}
+
+/// A change's discovery pass on its reviewer's own CLI, as that CLI's own review command with the
+/// reviewed range (Codex's `review/start`, Claude's `/code-review`, OpenCode's `review`), as a
+/// skill run's first message: its text and command. None for a plan, a session's work or a folder
+/// chat's several repositories, which take Brigadier's brief [D47, D60].
+pub(crate) fn discovery(
+    data: &Path,
+    me: &str,
+    a: &dyn core::adapters::Adapter,
+    effort: Option<&str>,
+    mark: &Value,
+) -> Option<(String, Value)> {
+    // Edits outside its folders aren't in a commit range: those take the brief, which names them.
+    if mark["outside"].as_array().is_some_and(|o| !o.is_empty()) {
+        return None;
+    }
+    let spans = mark["spans"].as_array().filter(|s| s.len() == 1)?;
+    let s = spans.first().filter(|s| s["repo"] == "")?;
+    let (base, head) = (s["base"].as_str()?, s["head"].as_str()?);
+    let task = mark["task"].as_str().unwrap_or("");
+    let (name, args) = core::adapters::review::command(a.name(), base, head, effort, task)?;
+    let (all, _) = crate::relay::skills::all(data, me);
+    let found = all.iter().find(|k| k["name"] == name);
+    let by = found.map(|k| &k["by"][a.name()]);
+    let kind = by.and_then(|b| b["kind"].as_str()).unwrap_or("command");
+    let path = by.map_or(Value::Null, |b| b["path"].clone());
+    let cmd = json!({"name": name, "kind": kind, "path": path, "args": args});
+    Some((format!("/{name} {args}").trim_end().to_string(), cmd))
+}

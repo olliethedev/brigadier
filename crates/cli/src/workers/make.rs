@@ -34,6 +34,11 @@ pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<
             "You're a worker at depth {depth}, the deepest allowed, so you can't start workers. Do it yourself, or use your own subagents."
         ));
     }
+    // A review is reserved once, under `review.lock` [D18].
+    let _review = match super::review::hold(data, flags) {
+        Ok(l) => l,
+        Err(e) => return refuse(&e.to_string()),
+    };
     // A review's brief is Rust's: the reviewed task, its commits, then the fixed one [D3026].
     let review = match flags("--reviewing") {
         Some(of) => match super::review::plan(data, me, &of, brief, flags) {
@@ -71,7 +76,9 @@ pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<
         Err(e) => return refuse(&e.to_string()),
     };
     // A review Brigadier itself starts takes the slot of the work that waits on it.
-    let own = |r: &super::review::Plan| r.mark["switch"] == true || r.mark["plan"].is_string();
+    let own = |r: &super::review::Plan| {
+        r.mark["switch"] == true || r.mark["plan"].is_string() || r.mark["stage"] == "verify"
+    };
     // Not on the daemon's pass, where Brigadier's own reviews start: it never waits on a probe [C66].
     if !review.as_ref().is_some_and(own) {
         routing::check_unchecked(data, &parent.cwd);
@@ -139,11 +146,24 @@ pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<
             .filter(|l| (!held || *l == "ask") && a.can().levels.contains(l))
             .or_else(|| models::default_level(a, held, &settings::get(data, "default_level")))
             .map(String::from);
+        // A change's discovery pass is its reviewer's own CLI review [D47, D60].
+        let mut mark = review.as_ref().map_or(Value::Null, |r| r.mark.clone());
+        let found = review
+            .as_ref()
+            .filter(|r| r.mark["stage"] == "find")
+            .and_then(|r| super::review::discovery(data, me, a, p.effort.as_deref(), &r.mark));
+        let brief = match found {
+            Some((text, cmd)) => {
+                mark["cmd"] = cmd;
+                text
+            }
+            None => brief.to_string(),
+        };
         let r = Record {
             wid,
             cid: control::new_cid(),
             title: title.clone(),
-            brief: brief.to_string(),
+            brief,
             at: log::now_ms(),
             depth: depth + 1,
             root: root.clone(),
@@ -160,7 +180,7 @@ pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<
             pick: p.ran,
             hold: p.hold,
             retry: retry.as_ref().map_or(Value::Null, |r| r.note.clone()),
-            review: review.as_ref().map_or(Value::Null, |r| r.mark.clone()),
+            review: mark,
             waits: false,
         };
         save(data, me, &r).map_err(|e| refuse(&e.to_string()))?;
@@ -172,6 +192,7 @@ pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<
     };
     if let Some(rv) = &review {
         super::review::marked(data, rv, &r.wid);
+        super::review::reserved(data, me, &r.review, &r.wid);
     }
     let (backend, model, effort) = (&r.backend, &r.model, &r.effort);
     let mut ran = r.pick.clone();
@@ -292,6 +313,15 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
     let lead = core::load(data, pid)?.level;
     let level = match (rank(&level), rank(&lead)) {
         (Some(w), Some(l)) if l < w => lead,
+        _ => level,
+    };
+    // A reviewer never runs wider than the code's author (D150, proposed).
+    let author = (r.review["of"].as_str()).filter(|o| *o != "session");
+    let author = author
+        .and_then(|o| core::load(data, o).ok())
+        .and_then(|s| s.level);
+    let level = match (rank(&level), rank(&author)) {
+        (Some(w), Some(a)) if a < w => author,
         _ => level,
     };
     let spec = match dir.join("session.json").exists() {
