@@ -91,7 +91,7 @@ pub(super) fn mcp_servers(folder: &std::path::Path) -> Vec<Value> {
 }
 
 /// JSON with comments and trailing commas, as plain JSON.
-fn jsonc(text: &str) -> String {
+pub(super) fn jsonc(text: &str) -> String {
     let (mut out, mut chars) = (String::new(), text.chars().peekable());
     let mut string = false;
     while let Some(c) = chars.next() {

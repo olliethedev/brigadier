@@ -349,7 +349,7 @@ pub fn unreached(spec: &Spec) -> Vec<String> {
 }
 
 /// A link to a folder: a junction on Windows, which needs no Developer Mode.
-fn link_dir(target: &Path, link: &Path) -> io::Result<()> {
+pub fn link_dir(target: &Path, link: &Path) -> io::Result<()> {
     #[cfg(unix)]
     return std::os::unix::fs::symlink(target, link);
     #[cfg(windows)]

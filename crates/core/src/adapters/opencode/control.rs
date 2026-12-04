@@ -5,11 +5,13 @@ use super::super::{ModelInfo, s};
 use crate::Spec;
 use serde_json::{Value, json};
 
+mod naked;
+
 /// Its inline config: the instructions file, and its compaction past the ceiling only, so
 /// Brigadier's cycle comes first and its own catches one turn that keeps growing: the room its
 /// model's window leaves above 1.2 × its line, never under 10% [D31; D65 Q13], else 10%; in the
-/// turn, as one counted path (proposed) [D31, D64]; for a worker also no MCP servers, skills or
-/// plugins, its `.claude` folders unread [D89].
+/// turn, as one counted path (proposed) [D31, D64]; a naked one in its own config folder
+/// (`naked`), and every one with Brigadier's guard last [D28].
 pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, String)>) -> Value {
     let mut config =
         json!({"instructions": [style.display().to_string()], "compaction": {"auto": false}});
@@ -42,22 +44,23 @@ pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, Strin
         }
         config["agent"] = json!({"general": agent, "explore": agent});
     }
-    if spec.naked {
-        let deny = |action| json!({"action": action, "resource": "*", "effect": "deny"});
-        config["policies"] = json!(["mcp.use", "skill.use", "plugin.use"].map(deny));
-        // Only its `.claude` skills: the user's global rules file stays [D99].
-        env.push(("OPENCODE_DISABLE_CLAUDE_CODE_SKILLS".into(), "1".into()));
-    } else {
-        if let Some(kit) = crate::library::kit(spec, &[]) {
-            library(&mut config, &kit, spec);
+    // A naked one reads none of the user's own servers: the library alone, the CLI's own
+    // built-in skills and commands kept [D60, D62].
+    let own = match spec.naked {
+        true => {
+            naked::launch(spec, &mut config, env);
+            vec![]
         }
-        // Its own servers the library holds off here, as stubs that never connect.
-        let own = super::commands::mcp_servers(std::path::Path::new(&spec.cwd));
-        let data = crate::data_of(spec);
-        for name in crate::library::own_off(&data, spec.project.as_deref(), &own) {
-            config["mcp"]["servers"][name] =
-                json!({"type": "local", "command": ["true"], "disabled": true});
-        }
+        false => super::commands::mcp_servers(std::path::Path::new(&spec.cwd)),
+    };
+    if let Some(kit) = crate::library::kit(spec, &[]) {
+        library(&mut config, &kit, &own);
+    }
+    // Its own servers the library holds off here, as stubs that never connect.
+    let data = crate::data_of(spec);
+    for name in crate::library::own_off(&data, spec.project.as_deref(), &own) {
+        config["mcp"]["servers"][name] =
+            json!({"type": "local", "command": ["true"], "disabled": true});
     }
     // Brigadier's own `show_draft`, never asked about: it only shows the user a message [D529, D530].
     if !spec.naked {
@@ -65,17 +68,17 @@ pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, Strin
         let command = json!([me.display().to_string(), "mcp-server"]);
         config["mcp"]["servers"]["brigadier"] = json!({"type": "local", "command": command});
     }
+    naked::guard(spec, &mut config);
     config
 }
 
 /// The library [D2043]: its skills' folder, which outranks the user's own of a name
 /// (opencode.ai/docs/skills#precedence), its local servers by their Brigadier names, and the
 /// user's own copy of each server off for this session (opencode.ai/docs/mcp-servers) [D407].
-fn library(config: &mut Value, kit: &crate::library::Kit, spec: &Spec) {
+fn library(config: &mut Value, kit: &crate::library::Kit, own: &[Value]) {
     config["skills"] = json!([kit.skills]);
     let mut mcp = serde_json::Map::new();
-    let own = super::commands::mcp_servers(std::path::Path::new(&spec.cwd));
-    let (given, off) = crate::library::split(&kit.servers, &own);
+    let (given, off) = crate::library::split(&kit.servers, own);
     for s in &given {
         let name = crate::library::named(s["name"].as_str().unwrap_or(""));
         // A remote one through the proxy, its own OAuth off; one only each agent signs in to keeps it.
