@@ -60,7 +60,7 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
   const account = choice?.provider === override?.provider ? override?.account ?? undefined
     : choice?.provider === defaultAgent ? defaultAccount : undefined;
   const options = (groups ?? []).filter((each) => !each.unavailable).flatMap((group) =>
-    group.models.filter((model) => !model.legacy).map((model) => ({ group, model })));
+    group.models.filter((model) => !model.legacy || (group.provider === choice?.provider && model.id === choice.model)).map((model) => ({ group, model })));
   const found = (each: ModelChoice) => groups?.find((group) => group.provider === each.provider)?.models.find((model) => model.id === each.model);
   const model = choice ? found(choice) : undefined;
   const actual = agent?.provider === override?.provider ? override?.account

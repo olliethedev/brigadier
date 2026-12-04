@@ -1,7 +1,7 @@
 // What ask.ts asks (a prompt, a confirm), drawn in the sheet in front, as iOS shows a sheet only over the one in front:
 // each Sheet and the app's root hold a host, the newest draws it [D144 D150].
 import { type ComponentRef, createContext, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ScrollView, StyleSheet, Text, TextInput, useWindowDimensions } from "react-native";
+import { ScrollView, type ScrollViewInstance, StyleSheet, Text, TextInput, useWindowDimensions } from "react-native";
 import { Check, MagnifyingGlassSmSearch } from "../../app/ui/src/icons";
 import { store } from "../../app/shared/store";
 import { asking, type Picking } from "./ask";
@@ -10,7 +10,7 @@ import { DialogButton } from "./Button";
 import { Card, Input } from "./kit";
 import { icon, ListRow } from "./sheets/group";
 import { color } from "./theme";
-import { asks, MenuItem, MenuLabel, MenuSheet, Sheet } from "./sheets/Sheet";
+import { asks, InView, MenuItem, MenuLabel, MenuSheet, Sheet, SheetScroll } from "./sheets/Sheet";
 
 const hosts = store<readonly object[]>([]);
 /** Inside what a host draws: its own Sheet holds no host. */
@@ -59,9 +59,10 @@ function Prompt({ title, initial = "", message, confirm = "Save", onDone }: { ti
 }
 
 /** A picker's sheet, as tall as its rows up to most of the screen: a search over a long list, a ✓ on the one in use;
- * the pick once it has gone. */
+ * the pick once it has gone. It opens scrolled to the one in use [D134]. */
 function Picker({ title, options, selected, Icon, note, onDone }: Picking & { onDone: (at: number | null) => void }) {
   const { height } = useWindowDimensions();
+  const scroll = useRef<ScrollViewInstance>(null);
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<number | null>(null);
   const needle = query.trim().toLowerCase();
@@ -69,12 +70,15 @@ function Picker({ title, options, selected, Icon, note, onDone }: Picking & { on
   return (
     <Sheet fit title={title} shut={picked !== null} onClose={() => onDone(picked)}>
       {options.length > 7 ? <Input label={`Search ${title.toLowerCase()}`} value={query} onChange={setQuery} icon={icon(MagnifyingGlassSmSearch)} autoCapitalize="none" autoCorrect={false} /> : null}
-      <ScrollView style={{ maxHeight: height * 0.55 }} keyboardShouldPersistTaps="handled" bounces={false}>
-        <Card inset={Icon ? 52 : 16}>
-          {shown.map(({ label, at }) => (
-            <ListRow key={at} icon={Icon ? icon(Icon) : undefined} title={label} end={at === selected ? <Check width={17} height={17} color={color.foreground} /> : undefined} label={at === selected ? `${label}, chosen` : label} onPress={() => setPicked(at)} />
-          ))}
-        </Card>
+      <ScrollView ref={scroll} style={{ maxHeight: height * 0.55 }} keyboardShouldPersistTaps="handled" bounces={false}>
+        <SheetScroll.Provider value={scroll}>
+          <Card inset={Icon ? 52 : 16}>
+            {shown.map(({ label, at }) => {
+              const row = <ListRow key={at} icon={Icon ? icon(Icon) : undefined} title={label} end={at === selected ? <Check width={17} height={17} color={color.foreground} /> : undefined} label={at === selected ? `${label}, chosen` : label} onPress={() => setPicked(at)} />;
+              return at === selected ? <InView key={at}>{row}</InView> : row;
+            })}
+          </Card>
+        </SheetScroll.Provider>
       </ScrollView>
       {shown.length === 0 ? <Text style={st.note}>Nothing matches</Text> : null}
       {note ? <Text style={st.note}>{note}</Text> : null}

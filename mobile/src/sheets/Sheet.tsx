@@ -9,7 +9,7 @@ import * as Haptics from "expo-haptics";
 import { isGlassEffectAPIAvailable, isLiquidGlassAvailable } from "expo-glass-effect";
 import { type ComponentType, createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { store } from "../../../app/shared/store";
-import { AccessibilityInfo, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { AccessibilityInfo, type HostInstance, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import type { IconProps } from "../../../app/ui/src/icons";
 import { DeskLabel } from "../desk";
@@ -96,6 +96,25 @@ export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, 
 // How many sheets are up, and whether what reads it is inside one.
 const sheetsUp = store(0);
 const InSheet = createContext(false);
+/** The scroll view a sheet's rows sit in, for InView; a picker with its own scroll view provides its own. */
+export const SheetScroll = createContext<{ current: ScrollViewInstance | null } | null>(null);
+
+/** A row the sheet opens scrolled to, once, when it would sit below the half-height sheet's fold (the model in use) [D134]. */
+export function InView({ children }: { children: ReactNode }) {
+  const scroll = useContext(SheetScroll);
+  const { height } = useWindowDimensions();
+  const here = useRef<HostInstance>(null);
+  const done = useRef(false);
+  const reveal = () => {
+    const inner = scroll?.current?.getInnerViewRef();
+    if (done.current || !inner) return;
+    done.current = true;
+    here.current?.measureLayout(inner, (_x, y, _w, h) => {
+      if (y + h > height / 2 - 48) scroll?.current?.scrollTo({ y: y - BAR - 8, animated: false });
+    });
+  };
+  return <View ref={here} onLayout={reveal}>{children}</View>;
+}
 /**
  * A glass sheet is up over this page's control: a white one there shines through as a bright blur, so it hides till
  * the sheet has gone [phone-polish D185]. Inside a sheet, false.
@@ -177,7 +196,9 @@ export function Sheet({ title, description, hero, footer, fit, pin, shut, follow
           </ScrollView>
         </Wide>
       ) : (
-        <ScrollView ref={scroll} {...following} style={st.page} contentContainerStyle={[st.card, hero && st.cardHero]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>{body}</ScrollView>
+        <ScrollView ref={scroll} {...following} style={st.page} contentContainerStyle={[st.card, hero && st.cardHero]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+          <SheetScroll.Provider value={scroll}>{body}</SheetScroll.Provider>
+        </ScrollView>
       )}
       {pinned && foot ? <SafeAreaView edges={["bottom"]} style={st.pinned}>{foot}</SafeAreaView> : null}
       <SheetBar title={hero ? "" : title} onClose={() => (inFlow ? inFlow.shut() : setOpen(false))} />

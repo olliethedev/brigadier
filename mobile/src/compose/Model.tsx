@@ -8,7 +8,7 @@ import { failure } from "../../../app/shared/session/run";
 import { Bolt, Check, ChevronDown, ChevronUp, MagnifyingGlassSmSearch, Star, StarFilled } from "../../../app/ui/src/icons";
 import * as Haptics from "expo-haptics";
 import { Card, Input } from "../kit";
-import { Sheet as Frame } from "../sheets/Sheet";
+import { InView, Sheet as Frame } from "../sheets/Sheet";
 import { group as g } from "../sheets/group";
 import { color, opacity, space, spacing, text, touch } from "../theme";
 import { cached, keep, readOrder } from "../cache";
@@ -150,10 +150,11 @@ function SwitchAsk({ id, to, groups, onDone }: { id: string; to: { op: string; c
  */
 function Sheet({ groups, own, login, value, onPick, onClose }: { groups: ModelGroup[]; own: string | undefined; login: string | undefined; value: ModelChoice; onPick: (choice: ModelChoice) => void; onClose: () => void }) {
   const stars = useSyncExternalStore(favorites.subscribe, favorites.get);
-  const [browsed, setBrowsed] = useState(own);
+  // It opens on the chat's agent and model, an older one with Older models open, its level checked [D134].
+  const [browsed, setBrowsed] = useState(value.provider);
   const group = groups.find((each) => each.provider === browsed);
   const agents = groups.filter((each) => each.provider === own || !each.unavailable);
-  const [older, setOlder] = useState(false);
+  const [older, setOlder] = useState(() => group?.models.find((model) => model.id === value.model)?.legacy === true);
   const [query, setQuery] = useState("");
   const needle = query.trim();
   const models = group?.models ?? [];
@@ -172,6 +173,8 @@ function Sheet({ groups, own, login, value, onPick, onClose }: { groups: ModelGr
   const hidden = listed.filter(isOld).length;
   const shown = older ? listed : listed.filter((model) => !isOld(model));
   const used = models.find(inUse);
+  // No level set runs at the model's default, so that one is checked.
+  const level = value.effort ?? used?.defaultEffort;
   const pick = (model: Model, also: { effort?: string; fast?: boolean } = {}, stay = false) => {
     const effort = effortOf(model, group!.provider, value, inUse(model), also.effort);
     onPick({ provider: group!.provider, model: model.id, effort, ...(model.fast && (also.fast ?? value.fast) ? { fast: true } : {}) });
@@ -181,7 +184,7 @@ function Sheet({ groups, own, login, value, onPick, onClose }: { groups: ModelGr
   };
   const row = (model: Model, mixed: boolean) => {
     const on = stars.includes(keyOf(model));
-    return (
+    const item = (
       <Pressable key={model.id} accessibilityRole="radio" accessibilityState={{ checked: inUse(model) }} onPress={() => pick(model)} style={({ pressed }) => [st.item, pressed && st.pressed]}>
         <ProviderMark mark={group?.mark} size={20} />
         <View style={{ flex: 1 }}>
@@ -196,6 +199,8 @@ function Sheet({ groups, own, login, value, onPick, onClose }: { groups: ModelGr
         </Pressable>
       </Pressable>
     );
+    // The model in use opens in view [D134].
+    return inUse(model) && !mixed ? <InView key={model.id}>{item}</InView> : item;
   };
   const fastOn = Boolean(value.fast && used?.fast);
   return (
@@ -252,10 +257,10 @@ function Sheet({ groups, own, login, value, onPick, onClose }: { groups: ModelGr
                 <Text style={g.empty}>{MODEL_WORDS.noEfforts}</Text>
               ) : (
                 <Card>
-                  {used.efforts.map((level) => (
-                    <Pressable key={level} accessibilityRole="radio" accessibilityState={{ checked: value.effort === level }} onPress={() => pick(used, { effort: level })} style={({ pressed }) => [st.item, pressed && st.pressed]}>
-                      <Text style={[st.name, { flex: 1 }]} numberOfLines={1}>{effortLabel(level)}</Text>
-                      {value.effort === level ? <Check width={17} height={17} color={color.link} /> : level === used.defaultEffort ? <Text style={g.detail}>{MODEL_WORDS.defaultEffort}</Text> : null}
+                  {used.efforts.map((each) => (
+                    <Pressable key={each} accessibilityRole="radio" accessibilityState={{ checked: level === each }} onPress={() => pick(used, { effort: each })} style={({ pressed }) => [st.item, pressed && st.pressed]}>
+                      <Text style={[st.name, { flex: 1 }]} numberOfLines={1}>{effortLabel(each)}</Text>
+                      {level === each ? <Check width={17} height={17} color={color.link} /> : each === used.defaultEffort ? <Text style={g.detail}>{MODEL_WORDS.defaultEffort}</Text> : null}
                     </Pressable>
                   ))}
                 </Card>
