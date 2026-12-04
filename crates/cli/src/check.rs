@@ -18,6 +18,9 @@ use std::process::{Command, Stdio};
 use std::sync::{Condvar, LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+mod seen;
+use seen::seen;
+
 pub const HELP: &str = include_str!("check.txt");
 
 /// How much of a check's output is kept and shown again in full [D152].
@@ -35,6 +38,7 @@ enum Slot {
         by: String,
         top: PathBuf,
         fp: String,
+        what: What,
     },
     Done {
         exit: i64,
@@ -42,8 +46,13 @@ enum Slot {
         by: String,
         at: u64,
         head: String,
+        what: What,
     },
 }
+
+/// A check's repository (the git folder its worktrees share), its folder in the checkout and its
+/// command: what another worktree of that repository runs to reuse it.
+type What = (PathBuf, PathBuf, String);
 
 static CACHE: LazyLock<(Mutex<HashMap<String, Slot>>, Condvar)> =
     LazyLock::new(|| (Mutex::new(HashMap::new()), Condvar::new()));
@@ -116,86 +125,6 @@ pub fn run(args: &[String], ask: &mut dyn FnMut(Vec<String>) -> io::Result<Value
             .to_string(),
     };
     json!({"ok": exit == 0, "text": said, "exit": exit})
-}
-
-/// The environment part of the key [D152], by a hash: the caller's values of the variables
-/// Brigadier starts every agent with (`setup::base_env`), but TMPDIR (one per session), its marks and
-/// a CLI's sign-in home; the build settings the caller exported; and, for PATH, the file each of the
-/// command's programs runs. What a CLI sets for itself in its shell (its markers, locale, pager)
-/// isn't there.
-fn seen(cmd: &str) -> String {
-    use brigadier_core::adapters::{all, setup::system_env};
-    let mut names: Vec<String> = ["HOME", "USER", "LANG"].map(String::from).into();
-    names.extend(system_env().into_iter().map(|(k, _)| k));
-    names.extend(all().iter().flat_map(|a| a.keys()));
-    // And the build and test settings the caller exported (`RUSTFLAGS=-Dwarnings`, `NODE_ENV`): a
-    // result under others isn't this check's. No CLI sets these in its shell, so sharing holds.
-    let build = |k: &str| {
-        let k = k.to_ascii_uppercase();
-        ["FLAGS", "_OPTIONS", "_OPTS", "_ENV"]
-            .iter()
-            .any(|s| k.ends_with(s))
-            || [
-                "CARGO_",
-                "RUST",
-                "NODE_",
-                "NPM_CONFIG_",
-                "PNPM_",
-                "YARN_",
-                "PYTHON",
-                "PIP_",
-                "GO",
-                "JAVA_",
-                "GRADLE_",
-                "MAVEN_",
-                "CC",
-                "CXX",
-                "CI",
-                "SDKROOT",
-                "DEVELOPER_DIR",
-                "MACOSX_DEPLOYMENT_TARGET",
-            ]
-            .iter()
-            .any(|p| k.starts_with(p))
-    };
-    names.extend(env::vars_os().filter_map(|(k, _)| k.into_string().ok().filter(|k| build(k))));
-    names.sort();
-    names.dedup();
-    let vars = names.iter().map(|k| match env::var_os(k) {
-        Some(v) => format!("{k}={}\0", v.to_string_lossy()),
-        None => format!("{k}\0"),
-    });
-    let path = env::var_os("PATH").unwrap_or_default();
-    let programs = (brigadier_core::adapters::programs(cmd).into_iter())
-        // Past wrappers and their options (`env A=1`, `timeout 60`), as `programs` reads them.
-        .filter_map(|part| {
-            let wrapper = |w: &str| {
-                let name = Path::new(w)
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or(w);
-                matches!(
-                    name,
-                    "timeout" | "env" | "nice" | "nohup" | "time" | "exec" | "command"
-                ) || w.starts_with(['-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'])
-                    || w.contains('=')
-            };
-            part.split_whitespace()
-                .find(|w| !wrapper(w))
-                .map(String::from)
-        })
-        .map(|w| {
-            let found = match w.contains('/') {
-                true => brigadier_frames::canonical(&w).ok(),
-                false => env::split_paths(&path)
-                    .map(|d| d.join(&w))
-                    .find(|f| f.is_file())
-                    .and_then(|f| brigadier_frames::canonical(f).ok()),
-            };
-            found.map_or(w, |f| f.to_string_lossy().into_owned()) + "\0"
-        });
-    let all: String = vars.chain(programs).collect();
-    hex([all.as_bytes()])
 }
 
 /// Runs `cmd` in the caller's shell, its output shown as it comes; its exit and output's tail.
@@ -293,7 +222,7 @@ fn begin(
     here: &dyn Fn() -> bool,
 ) -> Value {
     let not = |why: &str| json!({"ok": true, "said": format!("Not credited: {why}. It ran here and isn't kept.")});
-    let Some((top, _)) = top_and_head(dir) else {
+    let Some((top, _, repo)) = top_and_head(dir) else {
         return not("this folder isn't in a git checkout");
     };
     let fp = match lost::fingerprint(&top) {
@@ -305,10 +234,15 @@ fn begin(
         }
         Err(e) => return not(&format!("its snapshot couldn't be taken ({e})")),
     };
+    // Proposed: one repository's checkouts share by the folder's place in them, so a reviewer's
+    // worktree at the author's snapshot reuses the author's run; another clone never does [D45, D149].
+    let place = dir.strip_prefix(&top).unwrap_or(dir);
     let key = hex([
         fp.as_bytes(),
         b"\0",
-        dir.as_os_str().as_encoded_bytes(),
+        repo.as_os_str().as_encoded_bytes(),
+        b"\0",
+        place.as_os_str().as_encoded_bytes(),
         b"\0",
         seen.as_bytes(),
         b"\0",
@@ -333,6 +267,7 @@ fn begin(
                 by,
                 at,
                 head,
+                ..
             }) => {
                 let mins = now_ms().saturating_sub(*at) / 60_000;
                 // Named by its title too, so the caller knows whose run it reads [D152].
@@ -349,7 +284,7 @@ fn begin(
                     false => format!("session {by}{title}"),
                 };
                 let said = format!(
-                    "Reused, not run again: {who} ran it {mins} min ago at this snapshot (HEAD {}), in this folder, and it exited {exit}. Its whole output:",
+                    "Reused, not run again: {who} ran it {mins} min ago at this snapshot (HEAD {}), in this folder of this repository, and it exited {exit}. Its whole output:",
                     &head[..head.len().min(10)]
                 );
                 return json!({"ok": true, "exit": exit, "output": output, "said": said});
@@ -362,6 +297,7 @@ fn begin(
                 return not("the caller couldn't be found");
             };
             let (by, fp) = (me.to_string(), fp.clone());
+            let what = (repo.clone(), place.to_path_buf(), cmd.to_string());
             cache.insert(
                 key.clone(),
                 Slot::Running {
@@ -370,6 +306,7 @@ fn begin(
                     by,
                     top: top.clone(),
                     fp,
+                    what,
                 },
             );
             return json!({"ok": true, "key": key});
@@ -387,14 +324,16 @@ fn end(me: &str, key: &str, pid: i32, exit: i64, output: &str) -> Value {
     let ours = |s: Option<&Slot>| matches!(s, Some(Slot::Running { pid: p, by, .. }) if *p == pid && by == me);
     // Held as running till its last snapshot is taken, so no identical one starts meanwhile.
     let found = match lock.lock().unwrap().get(key) {
-        s @ Some(Slot::Running { top, fp, .. }) if ours(s) => Some((top.clone(), fp.clone())),
+        s @ Some(Slot::Running { top, fp, what, .. }) if ours(s) => {
+            Some((top.clone(), fp.clone(), what.clone()))
+        }
         _ => None,
     };
-    let Some((top, fp)) = found else {
+    let Some((top, fp, what)) = found else {
         return json!({"ok": true, "said": "Not credited: this run wasn't the one Brigadier was waiting for."});
     };
     let held = lost::fingerprint(&top).ok().flatten() == Some(fp);
-    let head = top_and_head(&top).map(|(_, h)| h).filter(|_| held);
+    let head = top_and_head(&top).map(|(_, h, _)| h).filter(|_| held);
     let mut cache = lock.lock().unwrap();
     let said = match (ours(cache.get(key)), head) {
         (true, Some(head)) => {
@@ -411,6 +350,7 @@ fn end(me: &str, key: &str, pid: i32, exit: i64, output: &str) -> Value {
                     by,
                     at,
                     head,
+                    what,
                 },
             );
             said
@@ -427,12 +367,49 @@ fn end(me: &str, key: &str, pid: i32, exit: i64, output: &str) -> Value {
     json!({"ok": true, "said": said})
 }
 
-/// The checkout's top folder and its HEAD, for a folder in it.
-fn top_and_head(dir: &Path) -> Option<(PathBuf, String)> {
+/// The checks kept for `dir`'s repository at commit `head`, each by its command, its folder in the
+/// checkout and its exit: for a reviewer's brief [D45, D149].
+pub fn kept_at(dir: &Path, head: &str) -> Vec<String> {
+    let Some((_, _, repo)) = top_and_head(dir) else {
+        return vec![];
+    };
+    let cache = CACHE.0.lock().unwrap();
+    let mut lines: Vec<String> = (cache.values())
+        .filter_map(|s| match s {
+            Slot::Done {
+                head: h,
+                what: (r, place, cmd),
+                exit,
+                ..
+            } if *r == repo && h == head => {
+                let at = match place.as_os_str().is_empty() {
+                    true => "its top folder".to_string(),
+                    false => format!("`{}`", place.display()),
+                };
+                // The command as it was, not a shell line: each CLI's shell quotes it its own way.
+                Some(format!("`{cmd}` in {at}, which exited {exit}"))
+            }
+            _ => None,
+        })
+        .collect();
+    lines.sort();
+    lines.dedup();
+    lines
+}
+
+/// The checkout's top folder, its HEAD and its repository (the git folder its worktrees share), for
+/// a folder in it.
+fn top_and_head(dir: &Path) -> Option<(PathBuf, String, PathBuf)> {
     let out = spawn::windowless("git")
         .arg("-C")
         .arg(dir)
-        .args(["rev-parse", "--show-toplevel", "HEAD"])
+        .args([
+            "rev-parse",
+            "--path-format=absolute",
+            "--show-toplevel",
+            "--git-common-dir",
+            "HEAD",
+        ])
         .stdin(Stdio::null())
         .output()
         .ok()
@@ -440,5 +417,6 @@ fn top_and_head(dir: &Path) -> Option<(PathBuf, String)> {
     let text = String::from_utf8(out.stdout).ok()?;
     let mut lines = text.lines();
     let top = brigadier_frames::canonical(lines.next()?).ok()?;
-    Some((top, lines.next()?.to_string()))
+    let repo = brigadier_frames::canonical(lines.next()?).ok()?;
+    Some((top, lines.next()?.to_string(), repo))
 }

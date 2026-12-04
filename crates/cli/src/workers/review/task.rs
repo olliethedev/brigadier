@@ -320,8 +320,12 @@ pub(crate) fn plan(
             format!("\n\nIts task, as it was given:\n{}", t.trim_end())
         });
         let facts = format!(
-            "It is of {}'s plan or merged work; your worktree is at its current head.{task}{given}",
-            core::share::title(&spec)
+            "It is of {}'s plan or merged work; your worktree is at its current head.{task}{given}{}",
+            core::share::title(&spec),
+            checked(&[(
+                spec.cwd.clone(),
+                at(data, me)[""].as_str().unwrap_or_default().into()
+            )])
         );
         let brief = format!(
             "Review {}\n\n{} {BRIEF}",
@@ -423,11 +427,12 @@ pub(crate) fn plan(
         true => asked_since(data, of, &l, l.review["asked"].as_u64()),
     };
     let facts = format!(
-        "It is of {} ({of}). Its task, as it was given:\n{}{since}\n\n{}{given}{}",
+        "It is of {} ({of}). Its task, as it was given:\n{}{since}\n\n{}{given}{}{}",
         l.title,
         l.brief.trim_end(),
         work.trim_end(),
-        crate::relay::mockup::brief_line(data, of)
+        crate::relay::mockup::brief_line(data, of),
+        checked(&(spans.iter().map(|s| (s.at.clone(), s.head.clone()))).collect::<Vec<_>>())
     );
     let brief = format!(
         "Review the work {}\n\n{} {BRIEF}",
@@ -463,4 +468,19 @@ pub(crate) fn plan(
     let how = if switch { "switch" } else { "agent" };
     let wants = l.review["wants"].as_array().cloned().unwrap_or_default();
     job::reserve(data, me, p, key, how, wants, again)
+}
+
+/// The checks already kept at the reviewed commits, `(folder in the checkout, commit)` each: run
+/// again as written from the reviewer's worktree, each reuses its result [D45, D149]. Proposed.
+fn checked(at: &[(String, String)]) -> String {
+    let lines: Vec<String> = (at.iter())
+        .flat_map(|(dir, head)| crate::check::kept_at(Path::new(dir), head))
+        .collect();
+    match lines.is_empty() {
+        true => String::new(),
+        false => format!(
+            "\n\nAlready run with `brigadier check` at this exact commit: {}. Where a finding needs one, run that command through `brigadier check` from that folder of your worktree: on the same files it prints the kept result instead of running again.",
+            lines.join("; ")
+        ),
+    }
 }

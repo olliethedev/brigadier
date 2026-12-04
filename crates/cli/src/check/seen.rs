@@ -1,0 +1,87 @@
+//! The environment part of a check's key [D152].
+
+use super::hex;
+use std::env;
+use std::path::Path;
+
+/// The environment part of the key [D152], by a hash: the caller's values of the variables
+/// Brigadier starts every agent with (`setup::base_env`), but TMPDIR (one per session), its marks and
+/// a CLI's sign-in home; the build settings the caller exported; and, for PATH, the file each of the
+/// command's programs runs. What a CLI sets for itself in its shell (its markers, locale, pager)
+/// isn't there.
+pub(super) fn seen(cmd: &str) -> String {
+    use brigadier_core::adapters::{all, setup::system_env};
+    let mut names: Vec<String> = ["HOME", "USER", "LANG"].map(String::from).into();
+    names.extend(system_env().into_iter().map(|(k, _)| k));
+    names.extend(all().iter().flat_map(|a| a.keys()));
+    // And the build and test settings the caller exported (`RUSTFLAGS=-Dwarnings`, `NODE_ENV`): a
+    // result under others isn't this check's. No CLI sets these in its shell, so sharing holds.
+    let build = |k: &str| {
+        let k = k.to_ascii_uppercase();
+        ["FLAGS", "_OPTIONS", "_OPTS", "_ENV"]
+            .iter()
+            .any(|s| k.ends_with(s))
+            || [
+                "CARGO_",
+                "RUST",
+                "NODE_",
+                "NPM_CONFIG_",
+                "PNPM_",
+                "YARN_",
+                "PYTHON",
+                "PIP_",
+                "GO",
+                "JAVA_",
+                "GRADLE_",
+                "MAVEN_",
+                "CC",
+                "CXX",
+                "CI",
+                "SDKROOT",
+                "DEVELOPER_DIR",
+                "MACOSX_DEPLOYMENT_TARGET",
+            ]
+            .iter()
+            .any(|p| k.starts_with(p))
+    };
+    names.extend(env::vars_os().filter_map(|(k, _)| k.into_string().ok().filter(|k| build(k))));
+    names.sort();
+    names.dedup();
+    let vars = names.iter().map(|k| match env::var_os(k) {
+        Some(v) => format!("{k}={}\0", v.to_string_lossy()),
+        // Unset counts as nothing: the list of names grows as the agent check finds more (OpenCode's
+        // keys), so a name alone would part two runs in one environment.
+        None => String::new(),
+    });
+    let path = env::var_os("PATH").unwrap_or_default();
+    let programs = (brigadier_core::adapters::programs(cmd).into_iter())
+        // Past wrappers and their options (`env A=1`, `timeout 60`), as `programs` reads them.
+        .filter_map(|part| {
+            let wrapper = |w: &str| {
+                let name = Path::new(w)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(w);
+                matches!(
+                    name,
+                    "timeout" | "env" | "nice" | "nohup" | "time" | "exec" | "command"
+                ) || w.starts_with(['-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'])
+                    || w.contains('=')
+            };
+            part.split_whitespace()
+                .find(|w| !wrapper(w))
+                .map(String::from)
+        })
+        .map(|w| {
+            let found = match w.contains('/') {
+                true => brigadier_frames::canonical(&w).ok(),
+                false => env::split_paths(&path)
+                    .map(|d| d.join(&w))
+                    .find(|f| f.is_file())
+                    .and_then(|f| brigadier_frames::canonical(f).ok()),
+            };
+            found.map_or(w, |f| f.to_string_lossy().into_owned()) + "\0"
+        });
+    let all: String = vars.chain(programs).collect();
+    hex([all.as_bytes()])
+}
