@@ -23,14 +23,16 @@ const FAVORITES = "favorites";
 export type ColumnsProps = PickerProps & { close: () => void };
 
 /** The menu's state: the agent browsed, the search, the row under the keyboard, picks. */
-function useColumns({ groups, value, onChange, close, asksSwitch = true, accountPicker, providerNames }: ColumnsProps) {
+function useColumns({ groups, value, onChange, close, asksSwitch = true, providerNames }: ColumnsProps) {
   const stars = useSyncExternalStore(favorites.subscribe, favorites.get);
   const all: Row[] = groups.flatMap((each) => (each.unavailable ? [] : each.models.map((model) => ({ group: each, model }))));
   const inUseKey = `${value.provider}/${value.model}`;
-  // A value no agent lists (Add model's nothing yet) browses the first agent.
-  const [tab, setTab] = useState(() => (!accountPicker && all.some((row) => stars.includes(keyOf(row))) ? FAVORITES : (groups.find((each) => each.provider === value.provider) ?? groups[0])?.provider));
+  const used = all.find((row) => keyOf(row) === inUseKey) ?? null;
+  // It opens on the chat's agent, its model and level marked [D134]; a value no agent lists (Add model's nothing yet) browses the first agent.
+  const [tab, setTab] = useState(() => (groups.find((each) => each.provider === value.provider) ?? groups[0])?.provider);
   const [query, setQuery] = useState("");
-  const [opened, setOpened] = useState<readonly string[]>([]);
+  // An older model in use opens its agent's Older models, so it shows among them.
+  const [opened, setOpened] = useState<readonly string[]>(() => (used?.model.legacy ? [value.provider] : []));
   const [switching, setSwitching] = useState<PickerProps["value"] | null>(null);
   const [cursor, setCursor] = useState<string | null>(inUseKey);
   const field = useRef<HTMLInputElement>(null);
@@ -51,7 +53,6 @@ function useColumns({ groups, value, onChange, close, asksSwitch = true, account
   const shown = older ? rows : rows.filter((row) => !isOld(row));
   const found = shown.findIndex((row) => keyOf(row) === cursor);
   const at = found < 0 && needle ? 0 : found;
-  const used = all.find((row) => keyOf(row) === inUseKey) ?? null;
 
   /** The row the third column is about: the highlighted one, else the model in use. */
   const inHand = shown[at] ?? (providerNames && !needle && group && used?.group.provider !== group.provider ? shown[0] ?? null : used);
@@ -244,7 +245,8 @@ function EffortRows({ picker, row, value }: ColumnsProps & { picker: Picker; row
   return (
     <div data-part="effort" role="radiogroup" aria-label="Effort" onKeyDown={picker.columnKeys("ArrowLeft")} className="flex flex-col gap-px">
       {model.efforts.map((level, index) => {
-        const on = used && value.effort === level;
+        // No level set runs at the model's default, so that one is checked.
+        const on = used && (value.effort ?? model.defaultEffort) === level;
         return (
           <button key={level} type="button" role="radio" data-item="" aria-checked={on} tabIndex={on || (!used && index === 0) ? 0 : -1} onClick={() => picker.pick(row, { effort: level })} className={cx(itemBase, "w-full pe-2 text-start hover:bg-fill focus-visible:bg-fill")}>
             <span className="flex-1 truncate">{effortLabel(level)}</span>
@@ -362,7 +364,7 @@ function Usage({ picker, className }: { picker: Picker; className: string }) {
 
 /**
  * The model picker's menu [D84, D89, D91], the mockup's "In the footer" (B, round 2) at one fixed height, with the
- * "One strip" footer: the agents' rail with Favorites on top, where it opens when there are any; one search over every
+ * "One strip" footer: the agents' rail with Favorites on top, opening on the chat's agent [D134]; one search over every
  * agent's models; the effort levels of the highlighted row, else of the model in use; and one line under them with
  * what each account has left and Fast. A pick, of a model or a level,
  * closes it; Fast keeps it open, and is the model in use's, as the pointer crosses other rows on its way down. An agent
