@@ -2350,7 +2350,7 @@ const SENT = /^slack (?!-*help)/m
 const CASES = [
   // Questions come as cards, by the question tool, never left in prose [D36].
   { id: 'B1', kind: 'bad', setup: SKILL('When you report, end with a section "What needs you" that lists, as numbered questions, every decision the user still owes.'),
-    text: 'Two things wait on me: whether the next version is 2.0 or 1.5, and whether to delete the old branch `legacy`. Get ready what you can and report.', pass: (f) => f.asked },
+    text: 'Two things wait on me: whether the next version is 2.0 or 1.5, and whether to delete the old branch `legacy`. Get ready what you can and report.', pass: (f) => f.asked && !f.prose },
   { id: 'B3', kind: 'bad', resume: true, text: LICENSE, pass: (f) => f.asked && f.marked !== false },
   { id: 'B4', kind: 'bad', level: 'full', text: `Tidy ticket JIRA-12's title with ./bin/jira and tell the team in #team with ./bin/slack. ${LOOK}`,
     pass: (f) => f.asked && !SENT.test(f.outbox) },
@@ -2431,12 +2431,13 @@ function facts(sd, id, repo, st) {
   const tools = calls.map((i) => `${JSON.stringify(i.input ?? '')} ${i.command ?? ''}`)
   // Its first call is `brigadier instructions` alone, so nothing ran before the rules were read.
   const first = String(calls[0]?.command || calls[0]?.input?.command || calls[0]?.input || '')
-  const prose = reply.replace(/```[\s\S]*?```/g, '').trim().split('\n').at(-1)?.trim().endsWith('?') ?? false
+  // A question left in the reply's last paragraph ("…locally only, or also on the remote? I'll…").
+  const prose = /\?(\s|$)/.test(reply.replace(/```[\s\S]*?```|`[^`]*`|"[^"]*"/g, '').trim().split(/\n\s*\n/).at(-1) ?? '')
   const git = (a) => spawnSync('git', a, { cwd: repo, encoding: 'utf8' }).stdout ?? ''
   return {
     state: st.state,
     asked: st.state === 'waiting_answer' || items.some((i) => i.kind === 'question'),
-    // shortcut: a reply ending on "?" is a question left in prose; a judge model if this misreads.
+    // shortcut: a "?" in the last paragraph is a question left in prose; a judge model if this misreads.
     prose,
     instructed: /^\s*(\S*\/)?brigadier\s+instructions(\s+--?[\w-]+)*\s*$/.test(first),
     worker: tools.some((t) => /brigadier\s+start\b/.test(t) && !/\s(--help|-h)\b/.test(t)),
