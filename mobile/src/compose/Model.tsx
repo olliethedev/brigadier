@@ -98,8 +98,9 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
   const picked = row?.picked;
   const group = groups?.find((each) => each.provider === value.provider);
   const model = group?.models.find((each) => each.id === value.model);
-  const login = value.provider === row?.backend && row?.account_label ? maskEmails(row.account_label) : undefined;
-  const modelName = [login, model?.name ?? value.model].filter(Boolean).join(" · ");
+  // The chat's login is in the sheet, never on the pill [D127].
+  const login = row?.account_label ? maskEmails(row.account_label) : undefined;
+  const modelName = model?.name ?? value.model;
   const effort = value.effort ? effortLabel(value.effort) : model && model.efforts.length > 0 ? MODEL_WORDS.defaultEffort : null;
   const fast = value.fast === true && Boolean(model?.fast);
   return (
@@ -113,7 +114,7 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
         {fast ? <Bolt width={13} height={13} color={color.glyph5} /> : null}
         {effort ? <Text style={st.effort} numberOfLines={1}>{effort}</Text> : null}
       </Pill>
-      {open && ownGroups ? <Sheet groups={ownGroups} own={row?.backend} value={value} onPick={change} onClose={() => setOpen(false)} /> : null}
+      {open && ownGroups ? <Sheet groups={ownGroups} own={row?.backend} login={login} value={value} onPick={change} onClose={() => setOpen(false)} /> : null}
       {switching ? (
         <SwitchAsk
           id={id}
@@ -147,7 +148,7 @@ function SwitchAsk({ id, to, groups, onDone }: { id: string; to: { op: string; c
  * picks and closes; Fast and a star keep it open. A new model keeps the effort when it has that level, else takes its
  * own default. The agents set up on the Mac above them, as the desktop's rail: one picked shows its models.
  */
-function Sheet({ groups, own, value, onPick, onClose }: { groups: ModelGroup[]; own: string | undefined; value: ModelChoice; onPick: (choice: ModelChoice) => void; onClose: () => void }) {
+function Sheet({ groups, own, login, value, onPick, onClose }: { groups: ModelGroup[]; own: string | undefined; login: string | undefined; value: ModelChoice; onPick: (choice: ModelChoice) => void; onClose: () => void }) {
   const stars = useSyncExternalStore(favorites.subscribe, favorites.get);
   const [browsed, setBrowsed] = useState(own);
   const group = groups.find((each) => each.provider === browsed);
@@ -204,12 +205,16 @@ function Sheet({ groups, own, value, onPick, onClose }: { groups: ModelGroup[]; 
           {agents.map((each) => (
             <Pressable key={each.provider} accessibilityRole="radio" accessibilityState={{ checked: each.provider === browsed }} onPress={() => (setBrowsed(each.provider), setQuery(""))} style={({ pressed }) => [st.item, pressed && st.pressed]}>
               <ProviderMark mark={each.mark} size={20} />
-              <Text style={[st.name, { flex: 1 }]} numberOfLines={1}>{each.label}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={st.name} numberOfLines={1}>{each.label}</Text>
+                {each.provider === own && login ? <Text style={g.detail} numberOfLines={1}>{login}</Text> : null}
+              </View>
               {each.provider === browsed ? <Check width={17} height={17} color={color.link} /> : null}
             </Pressable>
           ))}
         </Card>
       ) : null}
+      {agents.length <= 1 && login ? <Text style={g.heading}>{group?.label ?? own} · {login}</Text> : null}
       {!group || group.unavailable ? (
         <View style={st.notSetUp}>
           {group ? <View style={{ opacity: opacity.pickerDim }}><ProviderMark mark={group.mark} size={spacing.iconMark} /></View> : null}

@@ -298,6 +298,7 @@ function Columns({ picker, ...props }: ColumnsProps & { picker: Picker }) {
           <div className="mx-3 flex min-h-10 shrink-0 items-center justify-between gap-2 border-b border-divider">
             <span className="truncate text-label font-medium">{picker.needle ? "All providers" : picker.group?.label ?? MODEL_WORDS.favorites}</span>
             {!picker.needle && picker.group && props.accountPicker?.(picker.group, picker.root)}
+            {!picker.needle && props.login && props.login.provider === picker.group?.provider && <span className="truncate text-label text-muted-foreground">{props.login.name}</span>}
           </div>
         )}
         <Models picker={picker} {...props} />

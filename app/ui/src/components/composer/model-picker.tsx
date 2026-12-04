@@ -56,6 +56,8 @@ export type PickerProps = {
   providerNames?: boolean;
   labelContext?: string;
   accountPicker?: (group: ModelGroup, container: RefObject<HTMLDivElement | null>) => ReactNode;
+  /** A chat's login, named in the header over its agent's models, never on the pill [D127]. */
+  login?: { provider: string; name: string };
 };
 
 /**

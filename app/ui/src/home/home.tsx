@@ -142,7 +142,6 @@ export function HomeDraft() {
   const choices = providerAccounts ? accountChoices(providerAccounts) : [];
   const showAccount = Boolean(provider && (choices.length > 1 || override !== undefined || projectAccount !== undefined));
   const effective = override ?? projectAccount ?? agent?.account ?? providerAccounts?.accounts?.use;
-  const accountName = showAccount ? (choices.find((choice) => choice.value === effective)?.label ?? "Account unavailable") : undefined;
   // Keep the provider rail mounted when an account changes. Models from the previous account can't be picked.
   const pickerGroups = (groups ?? (listed?.project === id ? listed?.groups : null))?.map((group) => {
     const wanted = draft.accounts?.[group.provider] ?? accountFor(group.provider)
@@ -218,7 +217,6 @@ export function HomeDraft() {
         model={model}
         onModel={(choice) => setHomeDraft({ model: choice, modelPicked: true })}
         accountPicker={accountPicker}
-        accountName={accountName}
         pickerProvider={provider}
         accountBlocked={accountBlocked}
         accountWarning={fresh ? accountBlocked : undefined}

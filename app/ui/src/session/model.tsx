@@ -199,14 +199,13 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     });
   };
 
-  const activeLogin = value?.provider === row?.backend ? row?.account_label : undefined;
   const disabled = offline || starting || ownGroups === null || locked;
   if (!value) return null;
   return (
     <div className="flex min-w-0 items-center justify-end gap-2">
       <ErrorLine error={error ?? listError} className="min-w-0 truncate" />
       {picked && row?.running ? <span className="truncate text-sm text-muted-foreground">{afterTurn(groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend)}</span> : null}
-      <ModelPill groups={groups ?? []} value={value} onChange={change} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} accountName={activeLogin ? maskEmails(activeLogin) : undefined} />
+      <ModelPill groups={groups ?? []} value={value} onChange={change} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} login={row?.backend && row.account_label ? { provider: row.backend, name: maskEmails(row.account_label) } : undefined} />
       <SetUpAgentDialog
         name={setUp}
         onClose={() => {

@@ -76,7 +76,6 @@ export type HomeProps = {
   /** Why the models can't be listed. */
   modelError?: string | null;
   accountPicker?: PickerProps["accountPicker"];
-  accountName?: string;
   pickerProvider?: string;
   accountBlocked?: string;
   accountWarning?: string;
@@ -267,7 +266,7 @@ export function HomeView(props: HomeProps) {
       tiles={files.tilesRow}
       plus={extras.plus}
       level={props.level}
-      model={pickerModel && <ModelPill groups={props.groups ?? []} value={pickerModel} onChange={props.onModel} onSetUp={props.onSetUp} asksSwitch={false} disabled={modelDisabled} asked={chooseAsked} accountPicker={props.accountPicker} accountName={props.accountName} />}
+      model={pickerModel && <ModelPill groups={props.groups ?? []} value={pickerModel} onChange={props.onModel} onSetUp={props.onSetUp} asksSwitch={false} disabled={modelDisabled} asked={chooseAsked} accountPicker={props.accountPicker} />}
       voice={<VoiceInput empty={empty && files.tileIds.length === 0} onText={(text) => field.current?.type(text)} onSend={(blocked ?? files.hold(typed.current)) === undefined ? () => send(field.current?.parts() ?? []) : undefined} />}
       send={<SendButton empty={empty && files.tileIds.length === 0} running={false} canStop={false} blocked={blocked ?? files.hold(typed.current)} onSend={() => send(field.current?.parts() ?? [])} onStop={() => {}} />}
     >

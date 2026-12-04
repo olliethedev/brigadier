@@ -8,11 +8,10 @@ import { ModelPicker, modelWords, type PickerProps } from "./model-picker";
  * The model pill in the composer's footer: mark, model, ⚡ on Fast, effort; no chevron [D84]. It or ⌘. opens and closes
  * the menu over it, as does `asked` going up; the keyboard then goes back to the field.
  */
-export function ModelPill({ disabled, asked, accountName, ...picker }: PickerProps & { disabled?: boolean; asked?: number; accountName?: string }) {
+export function ModelPill({ disabled, asked, ...picker }: PickerProps & { disabled?: boolean; asked?: number }) {
   const box = useRef<HTMLSpanElement>(null);
-  const group = picker.groups.find((each) => each.provider === picker.value.provider);
-  const provider = group?.label ?? picker.value.provider;
-  const context = accountName?.startsWith(`${provider} `) ? accountName : [provider, accountName].filter(Boolean).join(" · ");
+  // The agent, never its login: that is in the menu, so the pill stays short [D127].
+  const context = picker.groups.find((each) => each.provider === picker.value.provider)?.label ?? picker.value.provider;
   const label = `${context}, ${picker.value.model ? modelWords(picker.groups, picker.value) : "Choose model"}`;
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
