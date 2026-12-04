@@ -20,6 +20,7 @@ import { prName, prPageHash, reviewChats } from "../pull-requests/route";
 import type { WorkIn } from "./pills";
 import { sendFailed } from "../thread/follow";
 import { placeOnOpen } from "../thread/place";
+import { carryMains } from "../device/views";
 
 /*
  * Home's draft and the sessions it starts [D30, D161]. Its project and model live in memory; its words are kept by
@@ -329,6 +330,7 @@ export function start(project: string | null, place: Place, model: ModelChoice, 
   keepDraft(daemonRun, key, EMPTY_DRAFT);
   window.location.hash = place.review ? prPageHash(place.review) : `#thread/${encodeURIComponent(id)}`;
   carryHome(id, () => runStart(entry));
+  if (!place.review) carryMains(HOME, id);
 }
 
 export const reviewTitle = (ref: string) => `Reviewing ${prName(ref)}`;

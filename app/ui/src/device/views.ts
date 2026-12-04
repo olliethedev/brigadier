@@ -135,6 +135,10 @@ export function useMainDevices(owner: string) {
   }, [loaded, read, tabs, now.mains, owner]);
 }
 
+/** Home's device tabs go with its other tabs to the session its first message makes (`start --carry-tabs`). */
+export const carryMains = (from: string, to: string) =>
+  views.mains.some((each) => each.owner === from) && change((now) => ({ ...now, mains: now.mains.map((each) => (each.owner === from ? { ...each, owner: to } : each)) }));
+
 export const showTab = (device: string) => change((now) => ({ ...now, active: device }));
 export const closeTab = (device: string) => change((now) => without(now, device));
 export const reorderTabs = (tabs: string[]) => change((now) => ({ ...now, tabs }));
