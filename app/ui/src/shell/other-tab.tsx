@@ -10,6 +10,7 @@ import { cx } from "../components/cx";
 import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { baseName } from "../files/tree";
 import { Pin, X } from "../icons";
+import { DeviceTabIcon } from "../device/places";
 import { FileIcon } from "../icons/file-types";
 import { EndMockupItem, LiveMockupTabIcon, useMockup } from "../mockup/live";
 import { BUTTON, BUTTON_CLOSABLE, CLOSE, Keycap, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE, TITLE_CLOSABLE } from "./chat-tab";
@@ -23,6 +24,7 @@ const nameOf = (tab: Tab) => (tab.kind === "attachment" ? (tab.target?.split("/"
 
 function TabIcon({ owner, tab }: { owner: string; tab: Tab }) {
   if (tab.kind === "browser") return <span className="relative flex shrink-0"><BrowserTabIcon tabId={tab.id} /><TabProfileDot owner={owner} tab={tab} /></span>;
+  if (tab.kind === "device") return <DeviceTabIcon owner={owner} />;
   if (tab.kind === "mockup") return <LiveMockupTabIcon owner={owner} worker={tab.target ?? ""} />;
   if ((tab.kind === "file" || tab.kind === "attachment") && tab.target !== undefined) return <FileIcon name={nameOf(tab)} />;
   const Icon = TAB_KINDS[tab.kind].icon;

@@ -7,6 +7,7 @@ import { EmptyState } from "../components/empty-state";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
 import { ask, useDaemon } from "../daemon";
+import { AgentCursor } from "../browser/tab-icon";
 import { Phone, Plus, X } from "../icons";
 import { DEVICE_WORDS as W, type Listed } from "../../../shared/device";
 import { bootOnShow, DeviceView } from "./live";
@@ -23,6 +24,8 @@ import {
   toPanel,
   toPip,
   toWindow,
+  setHolder,
+  useHeld,
   useViews,
   useViewsFromRust,
 } from "./views";
@@ -32,14 +35,33 @@ import {
  * tabs, one device shown at a time (D64); pictures in picture floating over the chat (D51); windows of their own (D57).
  */
 
-/** Every device, listed afresh when asked. */
-function useDevices(): [Listed[], () => void] {
+/** A session's main-area Device tab's icon: the agent's cursor while one drives its device (D75). */
+export function DeviceTabIcon({ owner }: { owner: string }) {
+  return useHeld(`tab:${owner}`) ? <AgentCursor /> : <Phone className="size-icon-md shrink-0" />;
+}
+
+/** Every device, listed afresh when asked; each one's holder goes to the store (D75). */
+function useDevices(active = false): [Listed[], () => void] {
   const { daemon } = useDaemon();
   const [devices, setDevices] = useState<Listed[]>([]);
-  const list = useCallback(() => ask({ op: "sim_devices" }, (reply) => reply.ok && setDevices(reply.devices)), []);
+  const list = useCallback(
+    () =>
+      ask({ op: "sim_devices" }, (reply) => {
+        if (!reply.ok) return;
+        setDevices(reply.devices);
+        for (const each of reply.devices as Listed[]) setHolder(each.id, each.holder);
+      }),
+    [],
+  );
   useEffect(() => {
     if (daemon) list();
   }, [daemon, list]);
+  // Read again while the panel shows, so a tab not in front learns who holds its device (D75).
+  useEffect(() => {
+    if (!daemon || !active) return;
+    const again = setInterval(list, 5000);
+    return () => clearInterval(again);
+  }, [daemon, active, list]);
   return [devices, list];
 }
 
@@ -59,7 +81,7 @@ function dropped(device: string, at: { x: number; y: number }, chatEnd: number):
 /** The Devices panel (D64): a tab per device with "+", the one in front live; Expand takes the whole area (D51). */
 export function DevicesPanel({ active }: { active: boolean }) {
   const { views } = useViews();
-  const [devices, list] = useDevices();
+  const [devices, list] = useDevices(active);
   const panel = useRef<HTMLDivElement>(null);
   const name = (id: string) => devices.find((each) => each.id === id)?.name ?? id;
   // A device added since the list was read (Add simulator, Add emulator) is read again for its name.
@@ -116,6 +138,7 @@ export function DevicesPanel({ active }: { active: boolean }) {
 
 function DeviceTabButton({ id, index, name, front, count }: { id: string; index: number; name: string; front: boolean; count: number }) {
   const { ref, isDragging } = useSortable({ id, index });
+  const held = useHeld(id);
   return (
     <div ref={ref} className={cx("group flex shrink-0 items-center rounded-control", front ? "bg-fill font-medium" : "text-muted-foreground hover:bg-fill", isDragging && "opacity-60")}>
       <button
@@ -124,9 +147,10 @@ function DeviceTabButton({ id, index, name, front, count }: { id: string; index:
         aria-selected={front}
         title={count > 1 ? W.dragHint : undefined}
         onClick={() => showTab(id)}
-        className="max-w-40 truncate py-1.5 ps-2.5 pe-1 outline-none"
+        className="flex max-w-40 items-center gap-1 py-1.5 ps-2.5 pe-1 outline-none"
       >
-        {name}
+        {held && <AgentCursor />}
+        <span className="truncate">{name}</span>
       </button>
       <button type="button" aria-label={`${W.close} ${name}`} onClick={() => closeTab(id)} className="me-1 rounded-control p-0.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 svg:size-icon-sm">
         <X />
@@ -144,7 +168,8 @@ export function Pips() {
   const { views } = useViews();
   const area = useRef<HTMLDivElement>(null);
   return (
-    <div ref={area} className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+    // A size container, so a PiP's width can follow the chat's height.
+    <div ref={area} style={{ containerType: "size" }} className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
       {views.pips.map((pip) => {
         const before = views.pips.filter((each) => each.corner === pip.corner && views.pips.indexOf(each) < views.pips.indexOf(pip));
         return <FloatingDevice key={pip.device} device={pip.device} corner={pip.corner} width={pip.width} offset={before.reduce((sum, each) => sum + (each.width * 19) / 9 + GAP, 0)} area={area} />;
@@ -201,7 +226,8 @@ function FloatingDevice({ device, corner, width, offset, area }: { device: strin
     <div
       ref={box}
       data-slot="device-pip"
-      style={style}
+      // Never taller than half the chat, so it can't bury the messages.
+      style={{ ...style, maxWidth: "calc(50cqh * 9 / 19)" }}
       className={cx("pointer-events-auto absolute flex flex-col", moving && !moving.edge && "cursor-grabbing")}
     >
       <DeviceView id={device} place="pip" grip={{ onPointerDown: (event) => start(event) }} />

@@ -10,7 +10,7 @@ import { fileManager } from "../../../shared/files";
 import { DEVICE_WORDS as W, type Control, type DeviceState, type Listed, type LogLine, type Platform, type SimInput, type SimPush } from "../../../shared/device";
 import type { Shape } from "./frame";
 import { cardKey, DeviceTab, FLAGS, type Flags, type Mod, type Place, type Zoom } from "./tab";
-import { around, closePip, closeTab, closeWindow, replaceTab, toPanel, toPip, toWindow, useViews } from "./views";
+import { around, closePip, closeTab, closeWindow, replaceTab, setHolder, toPanel, toPip, toWindow, useHeld, useViews } from "./views";
 
 /*
  * The Device tab, live (simulator.md "The tab"): the helper's frames over the daemon socket, H.264 through WebCodecs or
@@ -93,7 +93,14 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   const watch = useRef<string | null>(null);
   const shown = useRef<{ picture?: Picture; rot: number; turn: number }>({ rot: 0, turn: 0 });
 
-  const list = useCallback(() => ask({ op: "sim_devices" }, (reply) => setDevices(reply.ok ? reply.devices : { error: String(reply.error) })), []);
+  const list = useCallback(
+    () =>
+      ask({ op: "sim_devices" }, (reply) => {
+        setDevices(reply.ok ? reply.devices : { error: String(reply.error) });
+        if (reply.ok) for (const each of reply.devices as Listed[]) setHolder(each.id, each.holder);
+      }),
+    [],
+  );
   const all = Array.isArray(devices) ? devices : [];
   const device =
     (id !== undefined ? all.find((each) => each.id === id) : undefined) ??
@@ -117,12 +124,27 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     ask({ op: "sim_shape", device: device.id }, (reply) => reply.ok && setShape(reply.shape));
   }, [daemon, device?.id, device?.booted]);
   const watching = Boolean(daemon && active && shownPage && device?.booted && !held && !elsewhere);
-  // Only a watch hears its holder change: one held elsewhere is asked again till it's free.
+  // Who drives it now (D75): a watch hears it live, under `live:`; any view's last device list says it too.
+  const agent = watching && (state.kind === "live" || state.kind === "paused") ? (state.driver ?? null) : null;
+  const driven = useHeld(device?.id);
   useEffect(() => {
-    if (!held || !active || !daemon) return;
-    const again = setInterval(list, 3000);
+    if (!device) return;
+    setHolder(`live:${device.id}`, agent);
+    return () => setHolder(`live:${device.id}`, null);
+  }, [device?.id, agent]);
+  useEffect(() => {
+    if (place !== "tab" || !owner) return;
+    setHolder(`tab:${owner}`, driven ? "held" : null);
+    return () => setHolder(`tab:${owner}`, null);
+  }, [place, owner, driven]);
+  // Only a watch hears its holder change: one held elsewhere is asked again till it's free, any other unwatched one
+  // now and then, so its agent's cursor shows (D75).
+  const unwatched = Boolean(device?.booted && !watching);
+  useEffect(() => {
+    if (!daemon || !(held ? active : unwatched)) return;
+    const again = setInterval(list, held ? 3000 : 5000);
     return () => clearInterval(again);
-  }, [held, active, daemon, list]);
+  }, [held, active, unwatched, daemon, list]);
   const title = (id: string) => rows?.find((row) => row.id === id)?.title || W.agent;
 
   const paint = useCallback(() => {
@@ -350,6 +372,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       device={device}
       place={place}
       holder={device.holder ? title(device.holder) : null}
+      driven={driven}
       apps={apps.list}
       app={apps.app}
       state={shownState}

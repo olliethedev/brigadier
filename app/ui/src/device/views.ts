@@ -17,7 +17,7 @@ export type Bounds = { x: number; y: number; w: number; h: number };
 export type DeviceWindow = Bounds & { device: string };
 export type Views = { tabs: string[]; active: string | null; expanded: boolean; pips: Pip[]; windows: DeviceWindow[] };
 
-const PIP_WIDTH = 220;
+const PIP_WIDTH = 180;
 let rev = -1;
 let views: Views = { tabs: [], active: null, expanded: false, pips: [], windows: [] };
 let loaded = false;
@@ -105,6 +105,24 @@ export function toWindow(device: string, bounds: Bounds) {
 export const moveWindow = (device: string, bounds: Bounds) =>
   change((now) => ({ ...now, windows: now.windows.map((each) => (each.device === device ? { device, ...bounds } : each)) }));
 export const closeWindow = (device: string) => change((now) => without(now, device, { windows: true }));
+
+// The session holding each device, as its watch or the device list last told; `tab:<owner>` is a session's own
+// main-area Device tab (D75).
+const holders = new Map<string, string>();
+const heldListeners = new Set<() => void>();
+export function setHolder(key: string, holder: string | null | undefined) {
+  if ((holders.get(key) ?? null) === (holder ?? null)) return;
+  if (holder) holders.set(key, holder);
+  else holders.delete(key);
+  for (const listener of heldListeners) listener();
+}
+/** Whether an agent holds or drives the device (or a session's main-area device, `tab:<owner>`). */
+export function useHeld(key: string | undefined): boolean {
+  return useSyncExternalStore(
+    (listener) => (heldListeners.add(listener), () => void heldListeners.delete(listener)),
+    () => (key ? holders.has(key) || holders.has(`live:${key}`) : false),
+  );
+}
 
 /** A new window's bounds: `width`×`height`, centred on the screen point `at` (main clamps it to its display). */
 export const around = (at: { x: number; y: number }, width = 380, height = 820): Bounds => ({ x: Math.round(at.x - width / 2), y: Math.round(at.y - 20), w: width, h: height });

@@ -24,6 +24,7 @@ import { ProgressLine } from "../components/progress-line";
 import { ArrowLeft, ArrowRotateCw, ArrowUpRight, Check, ChevronDown, Download, ExternalLink, House, Minus, Phone, Plus, Spinner, X } from "../icons";
 import { Camera } from "../icons/browser";
 import { DragDots, MinimizeRight } from "../icons/note";
+import { AgentCursor } from "../browser/tab-icon";
 import { Banner } from "../browser/toolbar-parts";
 import { DeviceFrame, PLAIN, type Shape } from "./frame";
 import { pressOf, strokeOf } from "../shortcuts";
@@ -108,6 +109,7 @@ export function DeviceTab({
   device,
   place = "tab",
   holder,
+  driven,
   apps,
   app,
   state,
@@ -126,6 +128,8 @@ export function DeviceTab({
   place?: Place;
   /** The session holding it, shown under the header (D52). */
   holder?: string | null;
+  /** An agent holds or drives it: its orange cursor on the header (D75). */
+  driven?: boolean;
   apps: { id: string; name: string }[];
   app?: string;
   state: DeviceState;
@@ -188,6 +192,7 @@ export function DeviceTab({
           data-grip
           className="absolute inset-x-0 top-0 z-10 flex h-8 cursor-grab items-center gap-0.5 border-b border-divider bg-menu px-1.5 opacity-0 transition-opacity group-hover/pip:opacity-100 group-focus-within/pip:opacity-100"
         >
+          {driven && <AgentCursor />}
           <span className="min-w-0 flex-1 truncate text-xs font-medium">{device.name}</span>
           <Icon tip={W.backToPanel} keys={SHOWN.pip} onClick={() => on.move?.("panel")}>
             <MinimizeRight className="-scale-x-100" />
@@ -199,6 +204,11 @@ export function DeviceTab({
             <X />
           </Icon>
         </div>
+        {driven && (
+          <span className="pointer-events-none absolute start-2 top-2 z-10 transition-opacity group-hover/pip:opacity-0 group-focus-within/pip:opacity-0">
+            <AgentCursor />
+          </span>
+        )}
         <DeviceFrame shape={shape} ios={ios} landscape={landscape} live={live} className="w-full">
           {notice ? <div className="m-auto w-full px-3">{notice}</div> : screen}
         </DeviceFrame>
@@ -212,6 +222,7 @@ export function DeviceTab({
       {place === "window" ? (
         // Its own header holds the traffic lights, as the main window's does (D67); it drags the window.
         <div className={cx("app-drag flex h-10 shrink-0 items-center gap-1.5 border-b border-divider bg-chrome pe-1.5", MAC ? "ps-20" : "ps-3")}>
+          {driven && <AgentCursor />}
           <span className="min-w-0 truncate text-label font-medium">{device.name}</span>
           <span className="shrink-0 text-xs text-muted-foreground">{device.os}</span>
           <div className="flex-1" />
@@ -228,6 +239,7 @@ export function DeviceTab({
               <DragDots />
             </span>
           )}
+          {driven && <AgentCursor />}
           <Picker devices={devices} device={device} place={place} on={on} />
           <div className="flex-1" />
           {place === "tab" ? (
