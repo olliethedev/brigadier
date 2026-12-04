@@ -1660,7 +1660,7 @@ async function summaryDrill() {
   await settled('k1', 30000)
   // Its models listed, so the fake is an agent it may start.
   cli(['models', '--session', 'k1', '--fresh'], {}, 180000)
-  send('k1', "m1 out:40 ctx:40 brigadier:start+--agent+fake+--model+fake+'w+hang:20'")
+  send('k1', "m1 out:40 ctx:40 brigadier:start+--agent+fake+--model+fake+--title+Hang+'w+hang:20'")
   await waitFor(() => notes('k1').length, 60000)
   const result = (await waitFor(() => cli(['read', 'k1']).all.some((i) => i.kind === 'input' && i.origin?.startsWith('result:')), 60000)).ok
   await sleep(3000)
