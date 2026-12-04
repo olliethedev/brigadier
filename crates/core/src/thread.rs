@@ -442,6 +442,11 @@ impl Thread {
 
     fn add_as(&mut self, mut row: Value, id: Option<String>) -> usize {
         let at = self.items.len();
+        // Anything else of the turn: the CLI is past the thought it was writing, whose whole text may still come [D170].
+        if let Some(t) = self.thinking.filter(|&t| t < at && row["kind"] != "reasoning") {
+            self.items[t]["streaming"] = false.into();
+            self.changed_items.insert(t);
+        }
         let n = at as u64 + 1;
         if let Some(id) = &id {
             self.named.insert(id.clone(), at);

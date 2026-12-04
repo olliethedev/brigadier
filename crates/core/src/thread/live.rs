@@ -18,6 +18,11 @@ impl Thread {
 
     /// A piece of the thought being written: its row grows.
     pub(super) fn thought_delta(&mut self, piece: &str) {
+        // A piece with no words (Claude's thinking with its text left out) opens no thought: its whole one never comes,
+        // so the row would say Thinking till the turn's end, under a question too [D170].
+        if piece.is_empty() {
+            return;
+        }
         let at = match self.thinking.filter(|&at| at < self.items.len()) {
             Some(at) => at,
             None => self
