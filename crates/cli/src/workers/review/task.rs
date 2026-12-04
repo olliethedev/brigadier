@@ -130,10 +130,13 @@ pub(super) fn spans(data: &Path, wid: &str, since: &Value) -> Vec<Span> {
         .filter_map(|(repo, rec, at)| {
             let began = core::worktrees::lands(&rec).ok().flatten()?.base_commit;
             let since = since[repo.as_str()].as_str();
-            let base = since.map_or(began, String::from);
+            let base = since.map_or(began.clone(), String::from);
             let head = git(&at, &["rev-parse", "HEAD"])?;
-            let n = git(&at, &["rev-list", "--count", &format!("{base}..{head}")])?;
-            (n != "0").then_some(Span {
+            let range = git(&at, &["rev-list", &format!("{base}..{head}")])?;
+            // Its own commits only: merges or rebases onto others' work start no review [O18 N2, D65 Q3].
+            let own = crate::workers::result::own(&at, &began);
+            let mine = |c: &str| own.as_ref().is_none_or(|o| o.iter().any(|m| m == c));
+            range.lines().any(mine).then_some(Span {
                 repo,
                 base,
                 head,

@@ -10,19 +10,24 @@ use crate::fold::runs::Run;
 use serde_json::Value;
 use std::collections::HashSet;
 
-/// How its HEAD log names a commit the worktree made itself.
-const OWN: &[&str] = &[
-    "commit",
-    "rebase (pick)",
-    "rebase (reword)",
-    "rebase (edit)",
-    "rebase (squash)",
-    "rebase (fixup)",
-    "rebase (continue)",
-    "cherry-pick",
-    "revert",
-    "am",
-];
+/// Whether its HEAD log's `how` names a commit the worktree made itself, never one a merge, pull
+/// or rebase brought in: "rebase (pick)", older git's "rebase -i (pick)", "pull --rebase (pick)".
+pub fn made(how: &str) -> bool {
+    let steps = [
+        "(pick)",
+        "(reword)",
+        "(edit)",
+        "(squash)",
+        "(fixup)",
+        "(continue)",
+    ];
+    ["commit", "cherry-pick", "revert", "am"]
+        .iter()
+        .any(|w| how.starts_with(w))
+        || (["rebase", "pull"].iter().any(|w| how.starts_with(w))
+            && steps.iter().any(|s| how.contains(s)))
+}
+
 const DOCS: &[&str] = &[".md", ".mdx", ".rst", ".txt", ".adoc"];
 /// More changed lines than this in counted files outside tests, or files, is large.
 const LINES: u64 = 150;
@@ -76,7 +81,7 @@ pub fn span(repo: &str, dir: &str, base: &str, head: &str) -> Option<Span> {
     let log = String::from_utf8_lossy(&log).into_owned();
     let made: HashSet<&str> = (log.lines())
         .filter_map(|l| l.split_once(' '))
-        .filter(|(_, how)| OWN.iter().any(|o| how.starts_with(o)))
+        .filter(|(_, how)| made(how))
         .map(|(h, _)| h)
         .collect();
     let all = git(dir, &["rev-list", "--no-merges", &range], vec![])?;

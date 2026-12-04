@@ -21,7 +21,7 @@ use brigadier_core::{self as core};
 use brigadier_frames::log;
 pub use deliver::deliver;
 pub(crate) use deliver::settled;
-pub(super) use report::{Of, write, write_as};
+pub(super) use report::{Of, own, write, write_as};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap};

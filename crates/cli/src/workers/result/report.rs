@@ -48,22 +48,31 @@ pub(in crate::workers) fn own(dir: &str, start: &str) -> Option<Vec<String>> {
     if first != start {
         return None;
     }
-    let made = |why: &str| {
-        let picked = |w: &str| why.starts_with(w) && why.contains("(pick)");
-        (why.starts_with("commit") || why.starts_with("cherry-pick") || why.starts_with("revert"))
-            || picked("rebase")
-            || picked("pull")
-            || ["(reword)", "(squash)", "(fixup)", "(continue)"]
-                .iter()
-                .any(|x| why.starts_with("rebase") && why.contains(x))
-    };
     let mine: HashSet<&str> = (log.lines().filter_map(|l| l.split_once(' ')))
-        .filter(|(_, why)| made(why))
+        .filter(|(_, how)| core::git::needs::made(how))
         .map(|(sha, _)| sha)
         .collect();
     let range = git(dir, &["rev-list", &format!("{start}..HEAD")])?;
     let kept = range.lines().filter(|sha| mine.contains(sha));
     Some(kept.map(String::from).collect())
+}
+
+/// Its own commits in `range`, newest first, with up to 20 as `log --oneline` lines: what it merged
+/// or rebased onto of others' isn't counted [O18 N2, D65 Q3]. All of `range` where its reflog
+/// doesn't reach `start`.
+fn mine(dir: &str, start: Option<&str>, range: &str) -> (usize, Vec<String>) {
+    let own = start.and_then(|s| own(dir, s));
+    let all = git(dir, &["log", "--format=%H %h %s", range]).unwrap_or_default();
+    let mut lines: Vec<String> = (all.lines().filter_map(|l| l.split_once(' ')))
+        .filter(|(c, _)| own.as_ref().is_none_or(|o| o.iter().any(|m| m == c)))
+        .map(|(_, l)| l.into())
+        .collect();
+    let n = lines.len();
+    if n > 20 {
+        lines.truncate(20);
+        lines.push(format!("… {} more", n - 20));
+    }
+    (n, lines)
 }
 
 /// Writes one result: the sender's record, first, in the parent's folder [D54]. Then the worker's
@@ -222,22 +231,14 @@ pub(in crate::workers) fn write_as(
     let landed = core::worktrees::merged(&dir).unwrap_or(true);
     // Its own commits since it began; merged once they're all in the parent's branch [D97].
     let start = (core::worktrees::lands(&dir).ok().flatten()).map(|l| l.base_commit);
-    let made = start.as_ref().map_or(0, |c| {
-        let range = || git(&cwd, &["rev-list", "--count", &format!("{c}..HEAD")]);
-        (own(&cwd, c).map(|l| l.len()))
-            .or_else(|| range()?.parse().ok())
-            .unwrap_or(0)
-    });
+    let made = (start.as_deref()).map_or(0, |c| mine(&cwd, Some(c), &format!("{c}..HEAD")).0);
     let merged = landed && made > 0;
     let mut merge = String::new();
     if let (Some(branch), Some(base)) = (&branch, &base) {
         // Merged, its own commits are what it did; `base..HEAD` would be none.
         let from = start.as_deref().filter(|_| merged).unwrap_or(base);
-        let range = format!("{from}..HEAD");
-        let log = git_lines(&cwd, &["log", "--oneline", &range], 20);
-        let ahead = git(&cwd, &["rev-list", "--count", &format!("{base}..HEAD")]);
-        let ahead: usize = ahead.map_or(0, |n| n.parse().unwrap_or(0));
-        commits = if merged { made } else { ahead.min(made) };
+        let (ahead, log) = mine(&cwd, start.as_deref(), &format!("{from}..HEAD"));
+        commits = if merged { made } else { ahead };
         text += &match merged {
             true => format!("Its branch {branch}, from {base}: {made} commits\n"),
             false => format!("Its branch {branch}, from {base}: {ahead} commits not in {base}\n"),
@@ -274,7 +275,7 @@ pub(in crate::workers) fn write_as(
         if merged {
             text += &format!("It merged into {base}.\n");
             merge = format!("merged={base}");
-        } else if made > 0 {
+        } else if ahead > 0 {
             let to = core::load(data, &l.parent)
                 .map(|p| p.cwd)
                 .unwrap_or_default();
@@ -298,11 +299,9 @@ pub(in crate::workers) fn write_as(
         };
         let from = fork(&at, &base);
         let start = (core::worktrees::lands(&rec).ok().flatten()).map(|l| l.base_commit);
-        let made = git(&at, &["rev-list", "--count", &format!("{from}..HEAD")]);
-        let made: usize = made.map_or(0, |n| n.parse().unwrap_or(0));
-        let made = (start.and_then(|s| own(&at, &s))).map_or(made, |l| l.len().min(made));
+        let (made, log) = mine(&at, start.as_deref(), &format!("{from}..HEAD"));
         text += &format!("In {name}, its branch {branch}, from {base}: {made} commits\n");
-        for line in git_lines(&at, &["log", "--oneline", &format!("{from}..HEAD")], 20) {
+        for line in log {
             text += &format!("  {line}\n");
         }
         let dirty = git_lines(&at, &["status", "--porcelain"], 20);
