@@ -10,6 +10,9 @@ pub fn refusal(cli: &str) -> String {
     )
 }
 
+/// A heredoc body's mark, as the first character of its word.
+const BODY: char = '\0';
+
 /// Shells, whose `-c` script is read too.
 const SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "fish"];
 
@@ -41,10 +44,10 @@ const BEFORE: [(&str, &[&str]); 16] = [
 /// The agent CLI `command` starts as a program of its own, by an adapter's name, its program's name
 /// or the file the user chose for it in Settings, if any. Each part between `;`, `&&`, `|`, `(`, a
 /// backtick or a new line outside quotes, and each `$(…)` in double quotes, is read, past `NAME=value`s
-/// and wrappers (`command` too, but not its `-v` look-up); `sh -c`'s and `eval`'s script too; a
-/// comment or a heredoc's body isn't.
+/// redirections and wrappers (`command` too, but not its `-v` look-up); `sh -c`'s, `env -S`'s and
+/// `eval`'s script too, and a heredoc a shell reads; a comment, or a heredoc another program reads, isn't.
 // shortcut: a program an interpreter starts (python's subprocess, node's spawn) isn't read, nor a `$(…)` in an
-// unquoted heredoc's body; a PATH shim would catch them.
+// unquoted heredoc's body, nor a heredoc piped into a shell; a PATH shim would catch them.
 pub fn starts_agent(command: &str) -> Option<String> {
     let names: Vec<String> = (super::all().into_iter())
         .filter(|a| a.name() != "fake")
@@ -67,6 +70,28 @@ fn started(command: &str, names: &[String], depth: u8) -> Option<String> {
     parts(command).into_iter().find_map(|words| {
         let (mut words, mut takes): (_, &[&str]) = (words.into_iter(), &[]);
         while let Some(word) = words.next() {
+            // A redirection, its target with it or next.
+            let op = word.trim_start_matches(|c: char| c.is_ascii_digit());
+            if op.starts_with(['<', '>']) {
+                if op.chars().all(|c| "<>&|".contains(c)) {
+                    words.next();
+                }
+                continue;
+            }
+            // `env -S`'s string is a command line of its own.
+            if let Some(line) = (takes == BEFORE[0].1)
+                .then(|| word.strip_prefix("-S"))
+                .flatten()
+            {
+                let script = [line.to_string()]
+                    .into_iter()
+                    .chain(words)
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                return (depth < 4)
+                    .then(|| started(&script, names, depth + 1))
+                    .flatten();
+            }
             let file = word.rsplit('/').next().unwrap_or(&word).to_string();
             let assigns = word.find('=').is_some_and(|at| !word[..at].contains('/'));
             let length = word
@@ -78,10 +103,13 @@ fn started(command: &str, names: &[String], depth: u8) -> Option<String> {
                 continue;
             }
             if file == "eval" || SHELLS.contains(&file.as_str()) {
-                // Its script (`-c`'s, or eval's words), read as a command of its own.
+                // Its script (`-c`'s, a heredoc's it reads, or eval's words), read as a command of its own.
                 let script = match file.as_str() {
-                    "eval" => words.collect::<Vec<_>>().join(" "),
-                    _ => words.find(|w| !w.starts_with('-'))?,
+                    "eval" => words
+                        .filter(|w| !w.starts_with(BODY))
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                    _ => words.find(|w| !w.starts_with('-'))?.replacen(BODY, "", 1),
                 };
                 return (depth < 4)
                     .then(|| started(&script, names, depth + 1))
@@ -106,14 +134,15 @@ fn started(command: &str, names: &[String], depth: u8) -> Option<String> {
 
 /// Its parts, each its words, read as the shell reads them: quotes and backslashes taken off, a
 /// separator inside quotes a word's, but a `$(…)` or backtick inside double quotes a part of its
-/// own; comments and heredoc bodies dropped.
+/// own, its outer words kept; comments dropped; a heredoc's body a last word of the part that opens
+/// it, marked `BODY`.
 fn parts(command: &str) -> Vec<Vec<String>> {
     let c: Vec<char> = command.chars().chain([';']).collect();
     let (mut all, mut words, mut word, mut quote) = (vec![], vec![], String::new(), None);
-    // Each substitution opened inside double quotes: the quote to go back to, and its closer.
-    let mut inside: Vec<(Option<char>, char)> = vec![];
-    // Heredocs opened on this line, by their end words: their bodies start on the next.
-    let mut ends: Vec<String> = vec![];
+    // Each substitution opened inside double quotes: the quote, closer, words and word to go back to.
+    let mut inside: Vec<(Option<char>, char, Vec<String>, String)> = vec![];
+    // Heredocs opened on this line, by their end words and parts: their bodies start on the next.
+    let mut ends: Vec<(String, usize)> = vec![];
     let cut = |words: &mut Vec<String>, word: &mut String, all: &mut Vec<Vec<String>>| {
         if !word.is_empty() {
             words.push(std::mem::take(word));
@@ -139,22 +168,25 @@ fn parts(command: &str) -> Vec<Vec<String>> {
                 }
                 i += 1;
             }
-            (Some('"'), '$') if c.get(i) == Some(&'(') => {
-                i += 1;
-                inside.push((quote.take(), ')'));
-                cut(&mut words, &mut word, &mut all);
+            (Some('"'), '$' | '`') if ch == '`' || c.get(i) == Some(&'(') => {
+                i += usize::from(ch == '$');
+                let end = if ch == '$' { ')' } else { '`' };
+                inside.push((
+                    quote.take(),
+                    end,
+                    std::mem::take(&mut words),
+                    std::mem::take(&mut word),
+                ));
             }
-            (Some('"'), '`') => {
-                inside.push((quote.take(), '`'));
+            (None, ch) if inside.last().is_some_and(|(_, end, ..)| *end == ch) => {
                 cut(&mut words, &mut word, &mut all);
-            }
-            (None, ch) if inside.last().is_some_and(|(_, end)| *end == ch) => {
-                quote = inside.pop().and_then(|(q, _)| q);
-                cut(&mut words, &mut word, &mut all);
+                (quote, _, words, word) = inside.pop().expect("checked");
             }
             (Some(q), ch) if ch == q => quote = None,
             (Some(_), ch) => word.push(ch),
             (None, '\'' | '"') => quote = Some(ch),
+            // `>&2`, `2<&0`: a redirection's, not a separator.
+            (None, '&') if word.ends_with(['<', '>']) => word.push(ch),
             (None, '#') if word.is_empty() => {
                 while c.get(i).is_some_and(|n| *n != '\n') {
                     i += 1;
@@ -180,20 +212,27 @@ fn parts(command: &str) -> Vec<Vec<String>> {
                     }
                     i += 1;
                 }
-                ends.extend((!end.is_empty()).then_some(end));
+                // The part that opens it is the next cut: its words so far, or a cut before it.
+                ends.extend((!end.is_empty()).then_some((end, all.len())));
             }
             (None, '\n') if !ends.is_empty() => {
                 cut(&mut words, &mut word, &mut all);
-                for end in std::mem::take(&mut ends) {
+                for (end, at) in std::mem::take(&mut ends) {
+                    let mut body = String::from(BODY);
                     while i < c.len() {
                         let from = i;
                         while c.get(i).is_some_and(|n| *n != '\n') {
                             i += 1;
                         }
+                        let line: String = c[from..i].iter().collect();
                         i += 1;
-                        if c[from..i.min(c.len())].iter().collect::<String>().trim() == end {
+                        if line.trim() == end {
                             break;
                         }
+                        body.extend([line.as_str(), "\n"]);
+                    }
+                    if let Some(part) = all.get_mut(at) {
+                        part.push(body);
                     }
                 }
             }
