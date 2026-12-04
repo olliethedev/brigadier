@@ -26,6 +26,15 @@ pub(super) fn add(data: &Path, id: &str, dir: &Path, args: &[String]) -> io::Res
     }
     let shell = crate::has(args, "--shell").then(|| "wait".to_string());
     let is_shell = shell.is_some();
+    // The user's hand-typed command of another CLI's own, refused as a send refuses it [D175].
+    if origin.is_none() && to.is_none() && !is_shell {
+        let spec = core::load(data, id)?;
+        if let Some((error, why)) = crate::commands::others_own(data, &spec, None, &text) {
+            return Ok(Some(
+                json!({"ok": false, "result": "refused", "error": error, "message": why}),
+            ));
+        }
+    }
     let begun = || is_shell && crate::tabs::terminal::shell::begun(data, id, qid);
     let there = change(dir, |q| {
         // Handed to the agent already: a retry of it changes nothing [D75 T2].

@@ -159,7 +159,7 @@ fn elsewhere(data: &Path, me: &str, project: Option<&str>, cwd: Option<&Path>, l
         .into_iter()
         .filter(|a| a.name() != me && a.name() != "fake");
     for a in others.filter(|a| !a.relayed().is_empty() && a.exe().is_some()) {
-        let theirs = listed(data, a, project, cwd);
+        let theirs = listed(data, a, project, cwd, None);
         for name in a.relayed() {
             // A list kept before it had the command (Codex's mapped ones) reads its fixed one.
             let found = |l: Vec<Value>| a.lent(l).into_iter().find(|c| c["name"] == *name);
@@ -175,16 +175,17 @@ fn elsewhere(data: &Path, me: &str, project: Option<&str>, cwd: Option<&Path>, l
     }
 }
 
-/// An agent's list as last kept for the project, else its fixed one.
+/// An agent's list as last kept for the project, else its fixed one, `run`'s account's where given.
 fn listed(
     data: &Path,
     a: &dyn adapters::Adapter,
     project: Option<&str>,
     cwd: Option<&Path>,
+    run: Option<&core::Spec>,
 ) -> Vec<Value> {
     let kept = kept(data, a.name(), project).and_then(|at| fs::read(at).ok());
     (kept.and_then(|b| serde_json::from_slice(&b).ok()))
-        .unwrap_or_else(|| a.fixed_commands(cwd, None))
+        .unwrap_or_else(|| a.fixed_commands(cwd, run))
 }
 
 /// `text` as another installed agent's own built-in command the chat's agent (`on`, else the one
@@ -204,7 +205,8 @@ pub(crate) fn others_own(
     let me = on
         .or(Some(f.fold.backend.as_str()).filter(|b| !b.is_empty()))
         .unwrap_or(&spec.backend);
-    let cwd = PathBuf::from(core::as_run(spec, &f.fold, me, None).cwd);
+    let run = core::as_run(spec, &f.fold, me, None);
+    let cwd = PathBuf::from(&run.cwd);
     // By its name or an alias (Claude's `/review` is its `/code-review`).
     let named = |c: &Value| {
         c["name"] == name
@@ -220,7 +222,7 @@ pub(crate) fn others_own(
         .and_then(Value::as_array)
         .filter(|l| !l.is_empty())
         .cloned())
-    .or_else(|| adapters::get(me).map(|a| listed(data, a, project, Some(&cwd))));
+    .or_else(|| adapters::get(me).map(|a| listed(data, a, project, Some(&cwd), Some(&run))));
     // The library's skills on for the project are the chat's own too, listed by its CLI or not yet.
     let library = core::library::on_for(data, project);
     if mine.is_none_or(|l| has(&l))
@@ -234,7 +236,7 @@ pub(crate) fn others_own(
         .into_iter()
         .filter(|a| a.name() != me && a.name() != "fake");
     others.filter(|a| a.exe().is_some()).find_map(|a| {
-        let theirs = listed(data, a, project, Some(&cwd));
+        let theirs = listed(data, a, project, Some(&cwd), None);
         let label = a.label();
         (has(&theirs) && !has(&a.lent(theirs.clone()))).then(|| {
             (
