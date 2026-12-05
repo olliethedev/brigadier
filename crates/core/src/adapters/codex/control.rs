@@ -54,9 +54,14 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
         open["threadId"] = id.into();
     }
     open["config"] = library(spec, &mut open);
-    // The thread's own effort, which a mapped call (`review/start`) runs on; turns name their own.
+    // The thread's own effort and sandbox, which a mapped call (`review/start`) runs on; turns name
+    // their own.
     if let Some(effort) = &spec.effort {
         open["config"]["model_reasoning_effort"] = effort.as_str().into();
+    }
+    if sandbox == "workspace-write" {
+        open["config"]["sandbox_workspace_write.writable_roots"] = json!(roots(spec));
+        open["config"]["sandbox_workspace_write.exclude_tmpdir_env_var"] = true.into();
     }
     // The ChatGPT app's computer-use plugins (`<plugin>@<marketplace>` in its plugin cache) go
     // around `brigadier computer` and its worker hand-off: off for this thread only [D943].
@@ -348,6 +353,17 @@ pub fn command(spec: &Spec, name: &str) -> Result<Delivery, String> {
     }
 }
 
+/// The folders a workspace-write sandbox may write besides its own: a folder chat's copies commit
+/// into their repos' own git folders [D494]. Codex refuses a root with a link on its path, as
+/// TMPDIR's short name is: the real ones, and not TMPDIR, which Codex would add itself.
+fn roots(spec: &Spec) -> std::collections::BTreeSet<String> {
+    let mut roots = crate::folder::git_dirs(spec);
+    roots.extend(crate::background::writable(spec));
+    let real =
+        |r: &String| brigadier_frames::canonical(r).map_or(r.clone(), |p| p.display().to_string());
+    roots.iter().map(real).collect()
+}
+
 /// One line for the helper to send as `turn/start`. Level, model and effort ride on every turn, so
 /// Codex checks them with the prompt and refuses it whole if it can't apply them [D222].
 pub fn turn(spec: &Spec, text: &str) -> Value {
@@ -355,16 +371,8 @@ pub fn turn(spec: &Spec, text: &str) -> Value {
     let (text, call) = mapped::of(spec, text);
     let mut turn = json!({"input": input(spec, &text), "approvalPolicy": policy,
         "approvalsReviewer": reviewer, "sandboxPolicy": {"type": sandbox}, "clientUserMessageId": spec.cid});
-    // A folder chat's copies commit into their repos' own git folders [D494].
-    let mut roots = crate::folder::git_dirs(spec);
-    roots.extend(crate::background::writable(spec));
-    // Codex refuses a root with a link on its path, as TMPDIR's short name is: the real ones, and
-    // not TMPDIR, which Codex would add itself.
-    let real =
-        |r: &String| brigadier_frames::canonical(r).map_or(r.clone(), |p| p.display().to_string());
-    let roots: std::collections::BTreeSet<String> = roots.iter().map(real).collect();
     if sandbox == "workspaceWrite" {
-        turn["sandboxPolicy"]["writableRoots"] = json!(roots);
+        turn["sandboxPolicy"]["writableRoots"] = json!(roots(spec));
         turn["sandboxPolicy"]["excludeTmpdirEnvVar"] = true.into();
     }
     if let Some(model) = &spec.model {
