@@ -67,13 +67,25 @@ fn plugins(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<(String, Path
     all
 }
 
+/// Its skills; those it ships (`skills/.system`) are its own, on in its chats, never the library's [D191].
+pub(in crate::adapters::codex) fn skills(
+    cwd: Option<&Path>,
+    run: Option<&crate::Spec>,
+) -> Vec<Value> {
+    let mut skills = crate::adapters::files::skills_in(skill_roots(cwd, run));
+    for k in &mut skills {
+        let path = Path::new(k["path"].as_str().unwrap_or(""));
+        if path.ancestors().any(|a| a.ends_with("skills/.system")) {
+            k["bundled"] = true.into();
+        }
+    }
+    skills
+}
+
 /// Where it finds skills: the repo's, its home's and the user's `.agents` folders (ext/skills
 /// host_roots.rs), then each plugin's on as `<plugin>:<skill>` [D60]; computer use's left out, as
 /// its launches turn those plugins off [D943].
-pub(in crate::adapters::codex) fn skill_roots(
-    cwd: Option<&Path>,
-    run: Option<&crate::Spec>,
-) -> Vec<(PathBuf, String)> {
+fn skill_roots(cwd: Option<&Path>, run: Option<&crate::Spec>) -> Vec<(PathBuf, String)> {
     use crate::adapters::{cli_home, home_path, own_home};
     let home = run.map_or_else(|| own_home(".codex"), |s| cli_home(s, ".codex", ""));
     let data = run.map_or_else(crate::data_dir, crate::data_of);

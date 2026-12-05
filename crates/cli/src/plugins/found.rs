@@ -226,9 +226,10 @@ fn author(text: &str) -> String {
     })
 }
 
-/// Whether a listed skill is the user's own, in a folder: not one of an agent's plugin.
+/// Whether a listed skill is the user's own, in a folder: not one of an agent's plugin, nor one
+/// its CLI ships (`bundled`), which stays that CLI's own [D191, D192].
 fn ours(k: &Value) -> bool {
-    k["path"].is_string() && !str(&k["name"]).contains(':')
+    k["path"].is_string() && !str(&k["name"]).contains(':') && k["bundled"] != true
 }
 
 /// Whether a listed skill is the user's own of this name in the library.

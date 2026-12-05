@@ -247,9 +247,9 @@ impl Adapter for Codex {
         control::servers(spec)
     }
 
-    /// Its compact, the commands mapped to calls, and its skills, its plugins' too (`control::skill_roots`).
+    /// Its compact, the commands mapped to calls, and its skills, its plugins' too (`control::skills`).
     fn fixed_commands(&self, cwd: Option<&Path>, run: Option<&Spec>) -> Vec<Value> {
-        let skills = super::files::skills_in(control::skill_roots(cwd, run));
+        let skills = control::skills(cwd, run);
         events::own().into_iter().chain(skills).collect()
     }
     fn relayed(&self) -> &'static [&'static str] {
