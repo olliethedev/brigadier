@@ -10,9 +10,16 @@ use serde_json::{Map, Value, json};
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::sync::Mutex;
 
-static SETTINGS: Mutex<()> = Mutex::new(());
+/// Changes to settings.json one at a time, across threads and processes (per-agent checks run in
+/// several at once); held until dropped.
+fn one(data: &Path) -> io::Result<fs::File> {
+    fs::create_dir_all(data)?;
+    let lock = (fs::File::options().create(true).truncate(false).write(true))
+        .open(data.join("settings.lock"))?;
+    lock.lock()?;
+    Ok(lock)
+}
 
 const SWITCH: &[&str] = &["true", "false"];
 const SWITCH_OFF: &[&str] = &["false", "true"];
@@ -195,7 +202,7 @@ fn check_path(a: &dyn adapters::Adapter, path: &Path) -> io::Result<()> {
 /// app's did: the first check that lists one adds it to `models_off` and to `older_seen`, and the
 /// user's choice stands from then on. One a job, the images choice or Write with holds stays on.
 pub fn older_off(data: &Path, agent: &str, ids: &[&str]) -> io::Result<()> {
-    let _one = SETTINGS.lock().unwrap();
+    let _one = one(data)?;
     let mut saved = read(data);
     saved.as_object_mut().map(|o| o.remove("awake"));
     let seen = saved["older_seen"].as_array().cloned().unwrap_or_default();
@@ -248,7 +255,7 @@ pub fn awake(data: &Path, args: &[String]) -> io::Result<Value> {
 }
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
-    let _one = SETTINGS.lock().unwrap();
+    let _one = one(data)?;
     let mut saved = read(data);
     saved.as_object_mut().map(|o| o.remove("awake"));
     match args {

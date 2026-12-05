@@ -61,7 +61,7 @@ export function HomeDraft() {
   const reviewIn = useReviewProject(draft.review);
   const project = draft.review ? (projects?.find((each) => each.id === reviewIn) ?? null) : home;
 
-  const [listed, setListed] = useState<{ key: string; project: string | undefined; groups: LevelGroup[]; fresh: boolean } | null>(null);
+  const [listed, setListed] = useState<{ key: string; project: string | undefined; groups: LevelGroup[]; fresh: string[] } | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [setUp, setSetUp] = useState<string | null>(null);
   const asked = useRef(0);
@@ -83,27 +83,38 @@ export function HomeDraft() {
   // A session's own worktree isn't one Home offers, so its one-off is taken as it is [D152].
   const worktree = once?.worktree ?? known(picked, repo.info?.worktrees, (each) => each.path === picked);
   const groups = listed?.key === listKey ? listed.groups : null;
-  const fresh = listed?.key === listKey && listed.fresh;
+  // Each agent's group is fresh once its own check returns [D201]; one not listed (turned off) has none to wait for.
+  const freshOf = (provider: string | undefined) => listed?.key === listKey && provider !== undefined
+    && (listed.fresh.includes(provider) || !listed.groups.some((each) => each.provider === provider));
   const load = () => {
     const mine = ++asked.current;
     setListError(null);
-    const land = (reply: Record<string, any>, fresh: boolean) => {
+    const land = (reply: Record<string, any>, agent?: string) => {
       if (mine !== asked.current) return;
-      // Cache fills an empty picker or updates trust; otherwise the list already shown wins.
-      setListed((now) => !fresh && now?.key === listKey ? now : { key: listKey, project: id, groups: asGroups(reply.groups) as LevelGroup[], fresh });
-      if (fresh) setListError(null);
+      const got = asGroups(reply.groups) as LevelGroup[];
+      setListed((was) => {
+        const now = was?.key === listKey ? was : null;
+        // Cache fills an empty picker and says which agents are listed; a group already shown stays till its own check.
+        if (!agent) return { key: listKey, project: id, groups: got.map((each) => now?.groups.find((was) => was.provider === each.provider) ?? each), fresh: now?.fresh ?? [] };
+        // One agent's fresh check takes its group's place; the others stay as they are.
+        const shown = now?.groups ?? [];
+        const groups = shown.some((each) => each.provider === agent) ? shown.flatMap((each) => (each.provider === agent ? got : [each])) : [...shown, ...got];
+        return { key: listKey, project: id, groups, fresh: [...(now?.fresh ?? []), agent] };
+      });
     };
     const models = id ? ["models", "--project", id, "--older"] : ["models", "--older"];
     if (draft.accounts && Object.keys(draft.accounts).length) models.push("--accounts", JSON.stringify(draft.accounts));
-    run(models).then((reply) => land(reply, false), () => {});
-    run([...models, "--fresh"]).then(
-      (reply) => {
-        land(reply, true);
+    const failed = (cause: unknown) => mine === asked.current && setListError(errorText(cause));
+    // Each agent its own check, so one slow agent never holds up another's models [D201].
+    run(models).then((reply) => {
+      land(reply);
+      const agents = (asGroups(reply.groups) as LevelGroup[]).map((each) => each.provider);
+      Promise.all(agents.map((agent) => run([...models, "--fresh", "--agent", agent]).then((reply) => land(reply, agent)))).then(
         // A new model list changes the table's lines, and the read keeps each model's name for one renamed later.
-        readRouting().catch(() => {});
-      },
-      (cause) => mine === asked.current && setListError(errorText(cause)),
-    );
+        () => readRouting().catch(() => {}),
+        failed,
+      );
+    }, failed);
   };
   useEffect(() => {
     if (daemon) load();
@@ -124,10 +135,12 @@ export function HomeDraft() {
   const fixed = projectDefault != null || (preferred !== undefined && (draft.accounts?.[preferred] ?? accountFor(preferred)) !== undefined);
   const offered = fixed ? groups?.filter((each) => each.provider === preferred) : groups;
   const candidate = !fixed || draft.model?.provider === preferred ? draft.model : null;
+  // Only every offered agent's own check can disprove a pick.
+  const fresh = Boolean(offered?.every((each) => freshOf(each.provider)));
   const selected = startModel(candidate, !fixed || last?.backend === preferred ? last : undefined, offered, fresh)
     ?? (fixed ? candidate : null);
   const listedModel = groups?.find((group) => group.provider === selected?.provider)?.models.find((model) => model.id === selected?.model);
-  const model = selected && fresh && listedModel && selected.effort && !listedModel.efforts.includes(selected.effort)
+  const model = selected && freshOf(selected.provider) && listedModel && selected.effort && !listedModel.efforts.includes(selected.effort)
     ? { ...selected, effort: listedModel.defaultEffort ?? null }
     : selected;
   useEffect(() => {
@@ -146,7 +159,7 @@ export function HomeDraft() {
   const pickerGroups = (groups ?? (listed?.project === id ? listed?.groups : null))?.map((group) => {
     const wanted = draft.accounts?.[group.provider] ?? accountFor(group.provider)
       ?? accounts?.find((each) => each.name === group.provider)?.accounts?.use;
-    if (!fresh && wanted !== undefined && (wanted !== group.account || (!group.unavailable && !group.models.length))) {
+    if (!freshOf(group.provider) && wanted !== undefined && (wanted !== group.account || (!group.unavailable && !group.models.length))) {
       return { ...group, models: [], loading: true };
     }
     return group;
@@ -178,7 +191,7 @@ export function HomeDraft() {
     );
   };
   const verify = showAccount || projectDefault != null;
-  const accountBlocked = verify && !fresh ? listError ?? "Checking the selected agent and account…"
+  const accountBlocked = verify && !freshOf(provider) ? listError ?? "Checking the selected agent and account…"
     : verify && (!agent || agent.unavailable || !listedModel)
       ? agent?.error ?? "Choose an available agent and account to start this chat."
       : undefined;
@@ -219,7 +232,7 @@ export function HomeDraft() {
         accountPicker={accountPicker}
         pickerProvider={provider}
         accountBlocked={accountBlocked}
-        accountWarning={fresh ? accountBlocked : undefined}
+        accountWarning={freshOf(provider) ? accountBlocked : undefined}
         onSetUp={setSetUp}
         level={
           agent && (

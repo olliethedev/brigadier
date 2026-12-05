@@ -159,7 +159,7 @@ fn account_picks(
     Ok(picks)
 }
 
-/// `models [--session ID | --project P | --cwd D] [--fresh] [--all] [--older]`: the groups from each agent's last
+/// `models [--session ID | --project P | --cwd D] [--agent A] [--fresh] [--all] [--older]`: the groups from each agent's last
 /// check in that folder, at once; `--fresh` checks again first, for the page to ask after the first
 /// answer. Each carries its levels and the one a new session there starts on. Agents turned off
 /// and models hidden are left out, and those a rule bars unless `--all`; `--older` keeps the older
@@ -185,35 +185,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     {
         return Err(io::Error::other(why));
     }
-    let mut ask = vec!["agents".to_string()];
-    // No folder (a chat with no project): the home folder's check.
-    if !cwd.is_empty() {
-        ask.extend(["--cwd".into(), cwd.clone()]);
-    }
-    if !args.iter().any(|a| a == "--fresh") {
-        ask.push("--cached".into());
-    }
     let picks = account_picks(data, args, session.as_ref())?;
-    let checks = if picks.is_empty() {
-        setup::run(data, &ask)?["agents"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-    } else {
-        let folder = if cwd.is_empty() {
-            adapters::home_path("")
-        } else {
-            PathBuf::from(&cwd)
-        };
-        setup::agents_for(
-            data,
-            &folder,
-            setup::available(),
-            !args.iter().any(|a| a == "--fresh"),
-            &picks,
-        )?
-    };
-    let chosen = crate::settings::get(data, "default_level");
     // An agent turned off or a model hidden is left out, but a session keeps those it is on [D2079, D2082].
     let (own, on) = match session {
         Some((spec, f)) => {
@@ -229,6 +201,20 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         None => (vec![], vec![]),
     };
+    // Agents turned off aren't checked; `--agent` checks one, for a page to show each as it's done [D201].
+    let only = flag(args, "--agent");
+    let names = (setup::available().into_iter())
+        .filter(|a| only.is_none_or(|o| o == a.name()))
+        .filter(|a| crate::settings::enabled(data, a.name()) || own.iter().any(|b| b == a.name()))
+        .collect();
+    // No folder (a chat with no project): the home folder's check.
+    let folder = match cwd.is_empty() {
+        true => adapters::home_path(""),
+        false => PathBuf::from(&cwd),
+    };
+    let fresh = args.iter().any(|a| a == "--fresh");
+    let checks = setup::agents_for(data, &folder, names, !fresh, &picks)?;
+    let chosen = crate::settings::get(data, "default_level");
     let mut hidden = crate::settings::read(data)["models_off"]
         .as_array()
         .cloned()

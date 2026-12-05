@@ -135,7 +135,7 @@ pub(crate) fn check_unchecked(data: &Path, cwd: &str) {
     if missing.is_empty() {
         return place::recheck(data, cwd);
     }
-    // All missing: the app's own args, so a check it's running is reused (check.lock).
+    // All missing: the app's own args, so a check running is reused (its lock).
     let runs: Vec<Vec<String>> = match missing.len() == all.len() {
         true => vec![vec!["agents".into()]],
         false => (missing.iter())

@@ -1,4 +1,4 @@
-//! Serializes agent model checks and keeps them scoped to the selected accounts.
+//! Serializes each agent's model checks and keeps them scoped to the selected accounts.
 
 use super::{check, saved};
 use brigadier_core::{
@@ -22,8 +22,8 @@ fn now_ns() -> u64 {
         .as_nanos() as u64
 }
 
-/// The lock covers daemon threads and CLI processes, and dies with its holder. A caller that
-/// waited reuses checks completed since it arrived; an interrupted check is tried again.
+/// Each agent's check holds its own lock, so a slow agent never holds up another's models [D201].
+/// The lock covers daemon threads and CLI processes, and dies with its holder.
 pub(crate) fn agents(
     data: &Path,
     cwd: &Path,
@@ -41,38 +41,15 @@ pub(crate) fn agents_for(
     chosen: &BTreeMap<String, String>,
 ) -> io::Result<Vec<Value>> {
     let account = |a: &dyn Adapter| chosen.get(a.name()).map(String::as_str);
-    let shown = |a: &'static dyn Adapter| saved(data, a, cwd, account(a));
     if cached {
-        return Ok(names.into_iter().map(shown).collect());
+        return Ok(names.into_iter().map(|a| saved(data, a, cwd, account(a))).collect());
     }
     fs::create_dir_all(data.join("agents"))?;
-    // Its own file, not the lock's: Windows refuses a read of a locked file, even the holder's.
-    let done = data.join("agents/check.done");
-    let before = fs::read(&done).unwrap_or_default();
-    let lock = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(data.join("agents/check.lock"))?;
-    lock.lock()?;
-    let completed = fs::read(&done).unwrap_or_default();
-    let last: Value = serde_json::from_slice(&completed).unwrap_or_default();
-    if completed != before
-        && last["cwd"] == cwd.to_str().unwrap_or("")
-        && last["accounts"] == json!(chosen)
-        && names.iter().all(|a| {
-            last["names"]
-                .as_array()
-                .is_some_and(|v| v.iter().any(|n| n == a.name()))
-        })
-    {
-        return Ok(names.into_iter().map(shown).collect());
-    }
     setup::refresh();
-    let checks: Vec<Value> = thread::scope(|s| {
+    thread::scope(|s| {
         let checks: Vec<_> = names
             .iter()
-            .map(|a| s.spawn(move || check(data, *a, cwd, account(*a))))
+            .map(|a| s.spawn(move || one(data, *a, cwd, account(*a))))
             .collect();
         checks
             .into_iter()
@@ -80,10 +57,33 @@ pub(crate) fn agents_for(
                 t.join()
                     .unwrap_or_else(|_| Err(io::Error::other("agent check panicked")))
             })
-            .collect::<io::Result<_>>()
-    })?;
-    // Publish completion only after every cache was saved. A crash leaves waiters free to retry.
-    let completed = json!({"cwd": cwd, "accounts": chosen, "names": names.iter().map(|a| a.name()).collect::<Vec<_>>(), "at": now_ns()});
+            .collect()
+    })
+}
+
+/// One agent's check. A caller that waited reuses the check completed since it arrived; an
+/// interrupted one is tried again.
+fn one(data: &Path, a: &dyn Adapter, cwd: &Path, account: Option<&str>) -> io::Result<Value> {
+    // Its own file, not the lock's: Windows refuses a read of a locked file, even the holder's.
+    let done = data.join(format!("agents/check-{}.done", a.name()));
+    let before = fs::read(&done).unwrap_or_default();
+    let lock = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(data.join(format!("agents/check-{}.lock", a.name())))?;
+    lock.lock()?;
+    let completed = fs::read(&done).unwrap_or_default();
+    let last: Value = serde_json::from_slice(&completed).unwrap_or_default();
+    if completed != before
+        && last["cwd"] == cwd.to_str().unwrap_or("")
+        && last["account"] == json!(account)
+    {
+        return Ok(saved(data, a, cwd, account));
+    }
+    let checked = check(data, a, cwd, account)?;
+    // Published only after its cache was saved. A crash leaves waiters free to retry.
+    let completed = json!({"cwd": cwd, "account": account, "at": now_ns()});
     core::write_atomic(&done, completed.to_string().as_bytes())?;
-    Ok(checks)
+    Ok(checked)
 }
