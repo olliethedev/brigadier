@@ -362,7 +362,7 @@ fn go(data: &Path, wid: &str, entry: Option<&Value>, card: Option<&Value>) -> io
             let (account, kept) = placed.unwrap_or_else(|_| {
                 (
                     base.clone(),
-                    json!({"label": label(&accounts::load(data), &backend, &base)}),
+                    json!({"label": label(data, &accounts::load(data), &backend, &base)}),
                 )
             });
             let why = match fell_back(data, &parent, &pf, &backend, &account) {

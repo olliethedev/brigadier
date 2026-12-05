@@ -197,7 +197,7 @@ pub(super) fn place(
             .push(json!({"wid": wid, "at": now}));
         let _ = core::write_atomic(&data.join(RESERVED), held.to_string().as_bytes());
     }
-    let label = label(&v, name, &id);
+    let label = label(data, &v, name, &id);
     Ok((id, json!({"label": label, "quota": quota})))
 }
 

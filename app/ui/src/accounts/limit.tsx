@@ -38,8 +38,8 @@ export function SwitchRow({ item }: { item: Switch }) {
   const list = agent?.accounts?.list ?? [];
   const name = (id: string) => {
     const account = list.find((a) => a.id === id);
-    if (id === "") return "this computer's login";
-    return account?.name ? maskEmails(account.name) : (account?.check.email ? maskEmails(account.check.email) : "another account");
+    // The login by its email too, as the model menu names it, half hidden [D129, D133].
+    return account?.name ? maskEmails(account.name) : account?.check.email ? maskEmails(account.check.email) : id === "" ? "this computer's login" : "another account";
   };
   // Named as Rust names a side once switched: the account and its agent, or the agent alone with one login.
   const named = (id: string) => (agent?.accounts ? `${name(id)} (${label})` : label);

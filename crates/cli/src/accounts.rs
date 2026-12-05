@@ -14,7 +14,7 @@ mod link;
 pub(crate) mod reset;
 pub(crate) mod start;
 pub(crate) use start::{
-    check_as, fell_back, for_account, login_ok, picked, session_label, starting, tell, told,
+    check_as, fell_back, for_account, login_ok, named, picked, session_label, starting, tell, told,
 };
 
 pub(crate) static STORE: Mutex<()> = Mutex::new(());

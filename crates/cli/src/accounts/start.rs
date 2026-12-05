@@ -30,6 +30,15 @@ pub(crate) fn session_label(
     }
 }
 
+/// An account as a row names it [D129, D133]: the name it was given, else the email its last check
+/// read, which each app half hides; none for a login with neither.
+pub(crate) fn named(data: &Path, v: &Value, agent: &str, id: &str) -> Option<String> {
+    let given = accounts_of(v, agent)
+        .into_iter()
+        .find_map(|(x, n)| (x == id && !n.is_empty()).then_some(n));
+    given.or_else(|| usage::email(&usage::load(data), agent, id).map(String::from))
+}
+
 /// What `session_label` reads, loaded once for a pass over many sessions.
 pub(crate) fn label_facts(data: &Path) -> (Value, Value) {
     (load(data), usage::load(data))
@@ -107,7 +116,7 @@ pub(crate) fn fell_back(
         Some(Value::Bool(false)) => "is signed out",
         _ => "couldn't be checked",
     };
-    let name = switching::label(&v, a, id);
+    let name = switching::label(data, &v, a, id);
     if c.is_some_and(|c| c["profile_unavailable"] == true) {
         return Err(format!(
             "{name}'s linked profile folder is unavailable. Restore the folder or choose another account."

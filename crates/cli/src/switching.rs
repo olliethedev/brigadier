@@ -46,20 +46,15 @@ pub fn set(data: &Path, args: &[String]) -> io::Result<Value> {
 
 /// "Work (Claude Code)", "this computer's login (Claude Code)", or just the agent for one that
 /// keeps one login.
-pub(crate) fn label(v: &Value, a: &dyn Adapter, id: &str) -> String {
+pub(crate) fn label(data: &Path, v: &Value, a: &dyn Adapter, id: &str) -> String {
     if a.accounts().is_none() {
         return a.label().into();
     }
-    let name = accounts_of(v, a.name())
-        .into_iter()
-        .find(|(x, _)| x == id)
-        .map_or_else(|| id.to_string(), |(_, n)| n);
-    // shortcut: an unnamed added account isn't named by its email here, which takes a check; read it if it's missed.
-    let name = match (name.is_empty(), id.is_empty()) {
-        (false, _) => &name,
-        (true, true) => "this computer's login",
-        (true, false) => "another account",
-    };
+    let name = crate::accounts::named(data, v, a.name(), id);
+    let name = name.unwrap_or_else(|| match id.is_empty() {
+        true => "this computer's login".into(),
+        false => "another account".into(),
+    });
     format!("{name} ({})", a.label())
 }
 
@@ -189,7 +184,7 @@ fn attempt(
         }
         v
     };
-    let from = label(&v, a, &cur);
+    let from = label(data, &v, a, &cur);
     let mut target: Option<To>;
     let mut kind = "accounts";
     // The soonest a target out of room frees, for when no target has room.
@@ -245,7 +240,7 @@ fn attempt(
             // The user's own pick is no fallback [C38].
             ran["fell_back"] = Value::Null;
             (ran["label"], ran["quota"]) = (
-                crate::routing::account_label(&v, b, pick).into(),
+                crate::routing::account_label(data, &v, b, pick).into(),
                 Value::Null,
             );
         }
@@ -288,7 +283,7 @@ fn attempt(
             json!({"ok": false, "error": "no_target", "message": message, "until": soonest, "wait": wait}),
         );
     };
-    let to_label = label(&v, to, &account);
+    let to_label = label(data, &v, to, &account);
     let name = (model.as_deref()).and_then(|m| crate::routing::name_of(data, id, to.name(), m));
     // "Opus 5.5 had no account with room, so the next in Write code ran: Codex · GPT-6.1-Sol · High".
     // Only a move this switch made: a user's account pick keeps the start's note in the receipt.

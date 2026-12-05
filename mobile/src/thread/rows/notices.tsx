@@ -1,7 +1,7 @@
 // Notices, lines across the thread, compaction and the limit's switch, after the desktop's components/thread/{body,cards,line}.tsx and accounts/limit.tsx.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Text, View } from "react-native";
-import { type Account, maskEmails, OWN_LOGIN, type SwitchAgent } from "../../../../app/shared/accounts";
+import { accountName, type SwitchAgent } from "../../../../app/shared/accounts";
 import { Confirm } from "../../act/Confirm";
 import { DialogButton } from "../../Button";
 import { forMac, newId } from "../../compose/state";
@@ -89,28 +89,30 @@ export function SwitchRow({ item: change }: { item: Switch }) {
   // At its limit, or past an automatic switch that couldn't happen: its carry-on at the reset, as the session's row says.
   const live = change.state === "limit" || change.state === "failed";
   const carries = live ? rows.find((row) => row.id === open)?.reset : null;
-  const from = change.from || change.backend || (change.reason === "unresumable" ? "The agent" : "this account");
+  const { run } = forMac();
+  const [agents, setAgents] = useState<SwitchAgent[] | null>(null);
+  useEffect(() => void (live && open && run(["accounts"]).then((reply) => reply.ok !== false && setAgents(reply.agents ?? []))), [open, live]);
+  const agent = agents?.find((each) => each.name === change.backend);
+  const login = agent?.accounts?.list.find((each) => each.id === (change.account ?? ""));
+  // At its limit Rust names no side: the login as the desktop names it, by its email when known [D129, D133].
+  const from = change.from || (login && agent ? `${accountName(login)} (${agent.label})` : change.backend) || (change.reason === "unresumable" ? "The agent" : "this account");
   const { status, words = "", tip } = switchWords(change, change.state, from, carries);
-  const after = live && open ? <SwitchPast id={open} change={change} /> : undefined;
+  const after = live && open ? <SwitchPast id={open} change={change} agents={agents} /> : undefined;
   if (status !== undefined) return <Divider icon={Warning} iconGap={space(1.5)} tip={tip || undefined} after={after}>{words ? `${status} ${words}` : status}</Divider>;
   return <Divider tip={tip || undefined} live={change.state === "switching"} after={after}>{words}</Divider>;
 }
 
 /** The switch's links; none while the Mac keeps its accounts from this iPhone (Settings and accounts off). */
-function SwitchPast({ id, change }: { id: string; change: Switch }) {
-  const { run } = forMac();
-  const [agents, setAgents] = useState<SwitchAgent[] | null>(null);
+function SwitchPast({ id, change, agents }: { id: string; change: Switch; agents: SwitchAgent[] | null }) {
   const [ask, setAsk] = useState<{ to: string; args: string[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => void run(["accounts"]).then((reply) => reply.ok !== false && setAgents(reply.agents ?? [])), [id]);
   const agent = agents?.find((each) => each.name === change.backend);
-  const name = (account: Account) => account.name ? maskEmails(account.name) : (account.check.email ? maskEmails(account.check.email) : account.id === "" ? OWN_LOGIN : "another account");
   const others = (agent?.accounts?.list ?? []).filter((each) => each.id !== (change.account ?? "") && each.check.signed_in === true && each.check.kept_apart !== false);
   // Never Try again's automatic switch: where it goes is picked after the signature, so the phone names the account.
   const links =
     change.reason === "unresumable"
         ? [{ to: "Start a new conversation", args: ["switch", id, "--agent", change.backend ?? ""] }]
-        : others.map((each) => ({ to: `Switch to ${name(each)}`, args: ["switch", id, "--account", each.id, "--agent", change.backend ?? ""] }));
+        : others.map((each) => ({ to: `Switch to ${accountName(each)}`, args: ["switch", id, "--account", each.id, "--agent", change.backend ?? ""] }));
   if (!agents || !change.backend) return null;
   return (
     <>

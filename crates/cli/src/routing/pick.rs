@@ -204,7 +204,7 @@ pub(crate) fn resolve(
             model: Some(id.into()),
             effort: runs_at.clone(),
             account: Some(base.clone()).filter(|b| !b.is_empty()),
-            ran: json!({"job": name, "name": shown, "label": label(&v, a, &base), "quota": null,
+            ran: json!({"job": name, "name": shown, "label": label(data, &v, a, &base), "quota": null,
                 "effort": runs_at.or(m["default_effort"].as_str().map(String::from)), "capped": capped}),
             hold: Value::Null,
         };
