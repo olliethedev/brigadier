@@ -41,8 +41,8 @@ pub fn row(spec: &Spec, f: &Fold, worker: bool) -> Option<Value> {
     Some(due)
 }
 
-/// A limit its CLI gave no time for (a 429 with no reset): its account's usage read now, and the
-/// reset that read gives, or now where it shows room, noted in the log, unless the log moved
+/// A limit its CLI gave no time for (a 429 with no reset): its account's usage read, and the reset
+/// its latest reading gives, or now where it shows room, noted in the log, unless the log moved
 /// meanwhile; none read, none noted, never a guess [D74, D182]. Outside the fence: the read takes
 /// a few seconds.
 fn probe(data: &Path, id: &str, spec: &Spec, worker: bool) -> io::Result<()> {
@@ -68,17 +68,16 @@ fn probe(data: &Path, id: &str, spec: &Spec, worker: bool) -> io::Result<()> {
     let Ok(a) = crate::accounts::agent(b) else {
         return Ok(());
     };
-    let asked = log::now_ms();
     crate::accounts::check(a, data, &account, &spec.cwd);
-    // That read showing room on every window: the 429 was the server's, not the account's (Claude
-    // says "not your usage limit"), so it carries on now; its next 429 is asked again.
+    // Its latest reading (that check, or its runs' own limit events, as Claude's check reads none)
+    // showing room on every window of the model: the 429 was the server's, not the account's
+    // (Claude says "not your usage limit"), so it carries on now; its next 429 is asked again.
     let windows: Vec<_> = (crate::usage::of(data, b, &account).into_iter())
         .filter(|w| (w.models.as_ref()).is_none_or(|m| m.contains(&model)))
         .collect();
-    let room = !windows.is_empty()
-        && (windows.iter()).all(|w| w.at >= asked && w.used.is_some_and(|u| u < 100));
-    let Some(resets) = crate::usage::frees(data, b, &account, &model).or(room.then_some(asked))
-    else {
+    let room = !windows.is_empty() && (windows.iter()).all(|w| w.used.is_some_and(|u| u < 100));
+    let resets = crate::usage::frees(data, b, &account, &model);
+    let Some(resets) = resets.or(room.then(log::now_ms)) else {
         return Ok(());
     };
     let note = json!({"event": "limit_resets", "resets": resets});
