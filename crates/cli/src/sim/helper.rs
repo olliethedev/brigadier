@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -105,7 +105,8 @@ fn launch(data: &Path, here: &dyn Fn() -> bool, android: bool) -> Result<Link, S
         true => fetch::android(data, here)?,
         false => fetch::need(data, here)?,
     };
-    let mut child = Command::new(&exe)
+    // No console window of its own on Windows, where the daemon that starts it has none.
+    let mut child = brigadier_frames::spawn::windowless(&exe)
         .env("BRIGADIER_SIM_DATA", data)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
