@@ -233,8 +233,9 @@ impl Index {
             if key.2 != e.held.0 {
                 e.held = (key.2, crate::peers::held::row(&self.data, id));
             }
-            let auto = fold::switchable(&f.fold)
-                .is_some_and(|why| crate::wants(&self.data, &f.fold.backend, why));
+            let auto = fold::switchable(&f.fold).is_some_and(|why| {
+                crate::wants(&self.data, &f.fold.backend, why, f.fold.limit_on.as_deref())
+            });
             let holds = crate::workers::holds(&self.data, id, &f.fold, live.child.is_some());
             let worker = crate::workers::row(&dir, state.as_str().unwrap_or(""), &f.fold);
             // A worker's mark says working as its row does; a mockup's at work too.

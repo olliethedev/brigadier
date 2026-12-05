@@ -102,7 +102,17 @@ fn switchable(row: &Value) -> Option<&str> {
 
 /// Whether the daemon moves this limit on itself.
 fn moves(data: &Path, row: &Value, why: &str) -> bool {
-    !row["worker"].is_null() || brigadier::wants(data, row["backend"].as_str().unwrap_or(""), why)
+    // The account its limit came on, read only where nothing cheaper says yes.
+    let on = || {
+        let dir = brigadier_core::session_dir(data, row["id"].as_str().unwrap_or(""));
+        brigadier_core::fold(&dir, true)
+            .ok()
+            .and_then(|f| f.fold.limit_on)
+    };
+    let backend = row["backend"].as_str().unwrap_or("");
+    !row["worker"].is_null()
+        || brigadier::wants(data, backend, why, None)
+        || brigadier::wants(data, backend, why, on().as_deref())
 }
 
 /// One limit as `auto_switch` looks at it: its turn's end and the switching settings.

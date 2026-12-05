@@ -439,8 +439,12 @@ pub fn switch_settings(data: &Path) -> Value {
     v
 }
 
-/// Something to try: another account of the agent, or the move to the next agent [D182].
-pub fn wants(data: &Path, backend: &str, why: &str) -> bool {
+/// Something to try: another account of the agent, the move to the next agent, or the login past
+/// a removed account's limit (`on`, the account the limit came on) [D182, C40].
+pub fn wants(data: &Path, backend: &str, why: &str, on: Option<&str>) -> bool {
     let v = load(data);
-    why != "limited" || v["agents"] == true || accounts_of(&v, backend).len() > 1
+    why != "limited"
+        || v["agents"] == true
+        || accounts_of(&v, backend).len() > 1
+        || on.is_some_and(|a| !a.is_empty() && core::gone(data, a))
 }
