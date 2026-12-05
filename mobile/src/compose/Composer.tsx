@@ -181,9 +181,10 @@ export function Composer({ id }: { id: string }) {
   const turn = session?.after == null ? session?.turns.at(-1) : undefined;
   const onItsWay = sends(going).some((each) => each.stuck === undefined);
   const { running, busy, waits: resetWaits, resumable } = turnState(turn, row, onItsWay);
+  // A Stop that ended a reset wait ends with the wait, as one that ended a turn does with the turn.
   useEffect(() => {
-    if (!busy) setStopping(false);
-  }, [busy]);
+    if (!busy && !resetWaits) setStopping(false);
+  }, [busy, resetWaits]);
   const canSteer = row?.steer === true;
   // A worker's own tab has no Stop or Resume, no level, Overnight, /new or `!` [D293].
   const canStop = (busy || resetWaits) && connected && !worker;

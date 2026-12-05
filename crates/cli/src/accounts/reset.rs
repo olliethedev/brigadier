@@ -46,14 +46,14 @@ pub fn row(spec: &Spec, f: &Fold, worker: bool) -> Option<Value> {
 /// meanwhile; none read, none noted, never a guess [D74, D182]. Outside the fence: the read takes
 /// a few seconds.
 fn probe(data: &Path, id: &str, spec: &Spec, worker: bool) -> io::Result<()> {
-    // The log's length with the limit still given no time, its fold and its carry-on, else none.
-    let unknown = || -> io::Result<Option<(u64, core::fold::Fold, Value)>> {
+    // The log's length with the limit still given no time, and its fold, else none.
+    let unknown = || -> io::Result<Option<(u64, core::fold::Fold)>> {
         let ping = owner::call(data, id, json!({"op": "ping"}))?;
         let f = core::fold(&spec.dir, true)?.fold;
-        let due = row(spec, &f, worker).filter(|d| d["held"] == "unknown");
-        Ok((ping["len"].as_u64()).and_then(|len| Some((len, f, due?["cid"].clone()))))
+        let held = row(spec, &f, worker).is_some_and(|d| d["held"] == "unknown");
+        Ok(ping["len"].as_u64().filter(|_| held).map(|len| (len, f)))
     };
-    let Some((mut len, f, cid)) = unknown()? else {
+    let Some((mut len, f)) = unknown()? else {
         return Ok(());
     };
     let b = if f.backend.is_empty() {
@@ -72,7 +72,9 @@ fn probe(data: &Path, id: &str, spec: &Spec, worker: bool) -> io::Result<()> {
     crate::accounts::check(a, data, &account, &spec.cwd);
     // That read showing room on every window: the 429 was the server's, not the account's (Claude
     // says "not your usage limit"), so it carries on now; its next 429 is asked again.
-    let windows = crate::usage::of(data, b, &account);
+    let windows: Vec<_> = (crate::usage::of(data, b, &account).into_iter())
+        .filter(|w| (w.models.as_ref()).is_none_or(|m| m.contains(&model)))
+        .collect();
     let room = !windows.is_empty()
         && (windows.iter()).all(|w| w.at >= asked && w.used.is_some_and(|u| u < 100));
     let Some(resets) = crate::usage::frees(data, b, &account, &model).or(room.then_some(asked))
@@ -86,10 +88,10 @@ fn probe(data: &Path, id: &str, spec: &Spec, worker: bool) -> io::Result<()> {
         if reply["error"] != "changed" {
             break;
         }
-        // Only for the limit read: one on another account or model meanwhile has its own reset.
+        // Only for the limit read, its turn's end the same: a later one has its own reset.
         match unknown()? {
-            Some((now, g, c))
-                if c == cid
+            Some((now, g))
+                if g.finished == f.finished
                     && (g.limit.as_ref(), g.limit_on.as_ref(), g.backend.as_str())
                         == (f.limit.as_ref(), f.limit_on.as_ref(), f.backend.as_str())
                     && g.models.get(b) == f.models.get(b) =>
