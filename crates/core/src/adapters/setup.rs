@@ -159,12 +159,11 @@ pub fn memory(spec: &crate::Spec) -> bool {
     !spec.naked && saved["memory"] == "true"
 }
 
-/// `rest` in the CLI's home for this spec: the account's home when it runs on one, else `default`
-/// under HOME.
+/// `rest` in the CLI's home for this spec: the account's home when it runs on one, else its own.
 pub fn cli_home(spec: &crate::Spec, default: &str, rest: &str) -> PathBuf {
     match &spec.account {
         Some((_, home)) => home.join(rest),
-        None => super::home_path(default).join(rest),
+        None => super::own_home(default).join(rest),
     }
 }
 
@@ -441,10 +440,12 @@ pub fn base_env(spec: &crate::Spec, exe: &Path, keys: &[String]) -> Vec<(String,
     #[cfg(windows)]
     env.retain(|(_, v)| !v.is_empty());
     env.extend(system_env());
-    env.extend(
-        keys.iter()
-            .filter_map(|k| Some((k.clone(), login.vars.get(k)?.clone()))),
-    );
+    // And a CLI's own home the user set (CODEX_HOME), as in their terminal; an account's replaces it.
+    let homes = (super::all().into_iter()).filter_map(|a| Some(a.accounts()?.var.to_string()));
+    env.extend((keys.iter().cloned().chain(homes)).filter_map(|k| {
+        let v = login.vars.get(&k)?.clone();
+        Some((k, v))
+    }));
     if let Some((var, home)) = &spec.account {
         env.push((var.clone(), home.display().to_string()));
     }

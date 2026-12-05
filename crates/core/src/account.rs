@@ -95,7 +95,7 @@ pub(crate) fn linked_homes(data: &Path, agent: &str) -> Vec<PathBuf> {
 /// A CLI's own home and its linked profiles': every home its records may be in.
 pub(crate) fn cli_homes(agent: &str, default: &str) -> Vec<PathBuf> {
     let mut homes = linked_homes(&crate::data_dir(), agent);
-    homes.insert(0, adapters::home_path(default));
+    homes.insert(0, adapters::own_home(default));
     homes
 }
 
@@ -171,6 +171,58 @@ pub fn as_cleanup(spec: &Spec, f: &Fold, backend: &str, account: &str) -> Spec {
     run
 }
 
+/// On the computer's login, the home a session's conversations began in, where that's no longer
+/// its own (`own_home`): a CODEX_HOME changed or set since, or a build before it was passed on,
+/// which ran in the default home. Recorded at its first run, so it stays [D186, D35].
+fn own_kept(spec: &Spec, f: &Fold, backend: &str) -> Option<(String, PathBuf)> {
+    let (a, x) = adapters::get(backend).and_then(|a| Some((a, a.accounts()?)))?;
+    if !a.keys().iter().any(|k| k == x.var) || !spec.dir.is_dir() {
+        return None;
+    }
+    let file = spec.dir.join(format!("{backend}.home"));
+    let kept = std::fs::read_to_string(&file).ok().map(PathBuf::from);
+    // The conversation it resumes: on the login (before this build, the default home), on an
+    // account since removed (the home its history links led to), or none yet (its own now).
+    let on = (f.resume.get(backend))
+        .and_then(|id| f.convs.iter().find(|c| c.0 == backend && c.2 == *id));
+    let home = match (kept.filter(|h| h.is_absolute()), on) {
+        // On an account since removed: the home its history links led to, now the session's, so
+        // it wins over an older pin and a fork copies it.
+        (kept, Some((_, acc, _))) if gone(&data_of(spec), acc) => {
+            let linked = std::fs::read_to_string(unlinked_home(&spec.dir, acc)).ok();
+            let home = linked.map_or_else(|| adapters::home_path(x.home), PathBuf::from);
+            if kept.as_ref() != Some(&home) {
+                crate::write_atomic(&file, home.to_string_lossy().as_bytes()).ok()?;
+            }
+            home
+        }
+        (Some(home), _) => home,
+        (None, on) => {
+            // A login conversation from before this build ran in the default home; a new one, or
+            // one an account switch leaves for the login, runs in the login's own.
+            let home = match on {
+                Some((_, acc, _)) if acc.is_empty() => adapters::home_path(x.home),
+                _ => adapters::own_home(x.home),
+            };
+            // Whole or not at all, for a reader at once; any two write the same.
+            crate::write_atomic(&file, home.to_string_lossy().as_bytes()).ok()?;
+            home
+        }
+    };
+    (home != adapters::own_home(x.home)).then(|| (x.var.to_string(), home))
+}
+
+/// A fork's native conversations begin in its source's homes, which it keeps (`own_kept`): each
+/// agent's and each removed account's.
+pub fn keep_homes(src: &Path, fork: &Path) -> std::io::Result<()> {
+    for e in std::fs::read_dir(src)?.flatten() {
+        if e.file_name().to_string_lossy().ends_with(".home") && e.path().is_file() {
+            std::fs::copy(e.path(), fork.join(e.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
 /// The spec `backend` runs with now: the account and model its last switch set [D51]. `account`
 /// overrides the current one (a recorded conversation's, for delete); "" is the computer's login.
 pub fn as_run(spec: &Spec, f: &Fold, backend: &str, account: Option<&str>) -> Spec {
@@ -184,7 +236,11 @@ pub fn as_run(spec: &Spec, f: &Fold, backend: &str, account: Option<&str>) -> Sp
     run.account = id
         .filter(|id| !id.is_empty() && check_id(id).is_ok() && !gone(&data_of(spec), id))
         .zip(var)
-        .map(|(id, var)| (var.to_string(), account_home(&data_of(spec), id)));
+        .map(|(id, var)| (var.to_string(), account_home(&data_of(spec), id)))
+        .or_else(|| {
+            id.is_none_or(str::is_empty)
+                .then(|| own_kept(spec, f, backend))?
+        });
     if let Some(m) = f.models.get(backend) {
         run.model = Some(m.clone());
     } else if backend != spec.backend {

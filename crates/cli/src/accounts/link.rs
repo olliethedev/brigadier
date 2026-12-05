@@ -34,7 +34,7 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let home = fs::canonicalize(folder)?;
     fs::create_dir_all(data)?;
     let data_root = fs::canonicalize(data)?;
-    let default = fs::canonicalize(adapters::home_path(accounts.home)).ok();
+    let default = fs::canonicalize(adapters::own_home(accounts.home)).ok();
     if !home.is_dir()
         || home.starts_with(&data_root)
         || data_root.starts_with(&home)
@@ -95,14 +95,20 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
 }
 
 /// Before linked profile `id` is unlinked: each chat that ran there keeps where, so its delete
-/// still removes its files there [D35]. The chats on it now; None for a managed account.
+/// still removes its files there [D35]. The chats on it now; None for a managed account, whose
+/// chats keep the home its history links lead to, the login's when it was added [D186].
 pub(super) fn unlinking(
     data: &Path,
     a: &dyn Adapter,
     id: &str,
     ids: &[String],
 ) -> io::Result<Option<Vec<String>>> {
-    let Some(home) = external_home(data, id) else {
+    let linked = external_home(data, id);
+    let history = || {
+        let link = account_slot(data, id).join(a.accounts()?.links.first()?);
+        Some(fs::read_link(link).ok()?.parent()?.to_path_buf())
+    };
+    let Some(home) = linked.clone().or_else(history) else {
         return Ok(None);
     };
     let mut moved = vec![];
@@ -129,7 +135,7 @@ pub(super) fn unlinking(
         }
         moved.extend(now.then(|| s.clone()));
     }
-    Ok(Some(moved))
+    Ok(linked.map(|_| moved))
 }
 
 /// After the unlink: a chat that was on it starts a new conversation on this computer's login

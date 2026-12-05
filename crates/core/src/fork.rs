@@ -395,6 +395,7 @@ fn build(
     )?;
     fs::write(new.dir.join(FORKING), b"")?;
     write_atomic(&new.dir.join("title"), ask.title.as_bytes())?;
+    crate::account::keep_homes(&src.dir, &new.dir)?;
     let order = order(&src.dir, f);
     let left_out = if worktree && crate::folder::chat(src) {
         let each = repos::of(src, s.gone, &order, ask.at);

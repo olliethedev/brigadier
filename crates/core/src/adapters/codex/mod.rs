@@ -4,7 +4,7 @@ use super::Seed;
 use super::setup::{first_field, newest};
 use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Fork, Forked, Landing, Launch,
-    Retune, Rewound, Timing, base_env, cli_home, home_path, probe_as, s, version,
+    Retune, Rewound, Timing, base_env, cli_home, probe_as, s, version,
 };
 use crate::Spec;
 use crate::fold::Boundary;
@@ -166,6 +166,11 @@ impl Adapter for Codex {
             },
             ..listed
         })
+    }
+
+    /// A `CODEX_HOME` the user set goes on to Codex, and Brigadier reads that home too (`own_home`).
+    fn keys(&self) -> Vec<String> {
+        vec!["CODEX_HOME".into()]
     }
 
     /// `CODEX_HOME` holds its login, in `auth.json` or a keyring entry keyed by that folder
@@ -404,7 +409,9 @@ impl Adapter for Codex {
 
     fn diffs(&self, resume: &str, turn: u64) -> Option<Vec<Vec<(String, String)>>> {
         crate::check_id(resume).ok()?;
-        let path = rollouts(&home_path(".codex"), &[format!("-{resume}.jsonl")]).pop()?;
+        // Its home now, else the default one a session from before CODEX_HOME was passed keeps [D186].
+        let homes = [super::own_home(".codex"), super::home_path(".codex")];
+        let path = (homes.iter()).find_map(|h| rollouts(h, &[format!("-{resume}.jsonl")]).pop())?;
         let (mut turns, mut edits) = (0, vec![]);
         for v in std::fs::read_to_string(path)
             .ok()?
@@ -422,18 +429,6 @@ impl Adapter for Codex {
             }
         }
         (turns > turn).then_some(edits)
-    }
-}
-
-/// Its own delete: the thread's rows in its databases, its subagents' threads and its rollout. With
-/// no Codex to ask, only a home that's gone proves nothing is left [D35, D244].
-fn delete_thread(codex: &Codex, spec: &Spec, resume: &str) -> Result<(), String> {
-    match codex.exe() {
-        Some(exe) => models::delete(spec, &exe, &home_path(""), resume),
-        None if cli_home(spec, ".codex", "").exists() => {
-            Err("Codex isn't installed, so its record of this thread can't be removed.".into())
-        }
-        None => Ok(()),
     }
 }
 

@@ -15,7 +15,17 @@ pub(super) fn seen(cmd: &str) -> String {
     // so it would only part a Codex reviewer from its Claude author [D149].
     let mut names: Vec<String> = ["HOME", "USER"].map(String::from).into();
     names.extend(system_env().into_iter().map(|(k, _)| k));
-    names.extend(all().iter().flat_map(|a| a.keys()));
+    // Not a CLI's home (CODEX_HOME): an account's differs per session.
+    let homes: Vec<&str> = all()
+        .iter()
+        .filter_map(|a| Some(a.accounts()?.var))
+        .collect();
+    names.extend(
+        all()
+            .iter()
+            .flat_map(|a| a.keys())
+            .filter(|k| !homes.contains(&k.as_str())),
+    );
     // And the build and test settings the caller exported (`RUSTFLAGS=-Dwarnings`, `NODE_ENV`): a
     // result under others isn't this check's. No CLI sets these in its shell, so sharing holds.
     let build = |k: &str| {

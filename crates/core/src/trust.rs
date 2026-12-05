@@ -8,7 +8,7 @@
 //! that takes no lock can still write between the last re-read and the rename; that
 //! window is a known limit, accepted (D253).
 
-use crate::adapters::{self, Adapter, home_path};
+use crate::adapters::{self, Adapter};
 use crate::projects::{self, Project};
 use crate::{Spec, data_of};
 use serde::{Deserialize, Serialize};
@@ -130,11 +130,12 @@ fn files(
             continue;
         };
         let mut paths = vec![];
+        let mine = adapters::own_file(home, trust.default, trust.file);
         match only {
             Some((_, Some(h))) => paths.push(h.join(trust.file)),
             // A run is about to make this home if it's new, and may trust the folder itself [D182].
-            Some((_, None)) => paths.push(home_path(trust.default)),
-            None if home_path(home).is_dir() => paths.push(home_path(trust.default)),
+            Some((_, None)) => paths.push(mine),
+            None if adapters::own_home(home).is_dir() => paths.push(mine),
             None => {}
         }
         if only.is_none() {

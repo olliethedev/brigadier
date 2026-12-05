@@ -308,7 +308,7 @@ fn add(
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
     folder.create(&home)?;
-    let main = adapters::home_path(acc.home);
+    let main = adapters::own_home(acc.home);
     for link in acc.links {
         let target = main.join(link);
         // A history folder the CLI hasn't made yet is made now, so the account writes into it.

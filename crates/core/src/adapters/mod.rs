@@ -422,6 +422,30 @@ pub fn home_path(rest: &str) -> PathBuf {
     std::env::home_dir().unwrap_or_default().join(rest)
 }
 
+/// The computer's own login's home for the CLI whose default home is `default`: its home variable
+/// (Codex's `CODEX_HOME`) as the login shell has it, where the adapter passes that variable on to
+/// its CLI so both read one home; else `default` under HOME.
+pub fn own_home(default: &str) -> PathBuf {
+    let var = (all().into_iter())
+        .filter_map(|a| {
+            a.accounts()
+                .filter(|x| x.home == default)
+                .map(|x| (a, x.var))
+        })
+        .find(|(a, var)| a.keys().iter().any(|k| k == var));
+    var.and_then(|(_, var)| setup::login().vars.get(var).map(PathBuf::from))
+        .unwrap_or_else(|| home_path(default))
+}
+
+/// The computer's own login's `file`: in the home its variable points at, else `default` under HOME.
+pub fn own_file(home: &str, default: &str, file: &str) -> PathBuf {
+    let own = own_home(home);
+    match own == home_path(home) {
+        true => home_path(default),
+        false => own.join(file),
+    }
+}
+
 /// Text of a JSON line's field, or empty.
 pub fn s<'a>(v: &'a Value, path: &[&str]) -> &'a str {
     path.iter().fold(v, |v, k| &v[*k]).as_str().unwrap_or("")

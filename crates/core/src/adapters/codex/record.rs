@@ -1,6 +1,6 @@
 //! Codex's own session record (its rollout files): where they are and the diffs they keep.
 
-use super::super::{cli_home, drop_lines, s};
+use super::super::{Adapter, cli_home, drop_lines, home_path, s};
 use super::Codex;
 use crate::Spec;
 use rusqlite::{Connection, OpenFlags};
@@ -145,10 +145,22 @@ pub(super) fn clear_records(spec: &Spec, id: &str) {
     );
 }
 
+/// Its own delete: the thread's rows in its databases, its subagents' threads and its rollout. With
+/// no Codex to ask, only a home that's gone proves nothing is left [D35, D244].
+fn delete_thread(codex: &Codex, spec: &Spec, resume: &str) -> Result<(), String> {
+    match codex.exe() {
+        Some(exe) => super::models::delete(spec, &exe, &home_path(""), resume),
+        None if cli_home(spec, ".codex", "").exists() => {
+            Err("Codex isn't installed, so its record of this thread can't be removed.".into())
+        }
+        None => Ok(()),
+    }
+}
+
 /// One thread: Codex's delete, then its prompt history and name by thread id, and a writer lock a
 /// killed process left; one a live writer holds stays, by Codex's own rule [D35].
 pub(super) fn forget_thread(codex: &Codex, spec: &Spec, id: &str) -> Result<(), String> {
-    super::delete_thread(codex, spec, id)?;
+    delete_thread(codex, spec, id)?;
     clear_records(spec, id);
     for (file, key) in [
         ("history.jsonl", "session_id"),
