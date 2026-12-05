@@ -89,12 +89,12 @@ export type Account = {
 /** One usage limit: its name ("5-hour", "Weekly · Opus"), the whole percent used, and when it resets (ms). */
 export type Limit = { name: string; used: number; resets: number | null };
 
-/** An agent with its switching settings; `accounts` is null for one that keeps one login. `use`: the account new sessions start on. */
+/** An agent with its accounts; `accounts` is null for one that keeps one login. `use`: the account new sessions start on. */
 export type SwitchAgent = {
   name: string;
   label: string;
   installed: boolean;
-  accounts: { vendor: string; auto: boolean; use: string; list: Account[] } | null;
+  accounts: { vendor: string; use: string; list: Account[] } | null;
 };
 
 export type State = "checking" | "running" | "error" | "install" | "signIn" | "noModel" | "ready";
@@ -123,39 +123,24 @@ export function runFailure(run: Run | null | undefined, label: string): string |
 
 /** The overview's copy, for Settings search; the page renders this. */
 export const OVERVIEW_ROWS = {
-  switch: {
-    label: "Switch to another agent automatically",
-    description: "When every account of an agent is at its limit, work carries on with another agent. Off, it waits for the limit to reset.",
-  },
-  switchAccounts: {
-    label: "Switch accounts automatically",
-    description: "At a usage limit, work moves on to the next signed-in account of the agent with room. Off, you pick each time.",
-  },
-  carryOn: {
-    label: "Carry on when a limit resets",
-    description: "A chat stopped at a usage limit carries on by itself a minute after the limit resets. Off, it waits for you.",
-  },
   notSetUp: "Agents Brigadier can run that aren't installed yet",
 } as const;
 
-/** The desktop's one fallback row: the agent switch and carry-on as three choices. */
+/** The one fallback row, both apps' (proposed) [D182]: an agent's other signed-in accounts always go first; this is what happens once all are out. */
 export const AT_LIMIT = {
   label: "At a usage limit",
-  description: "What work does once every account of an agent is at its limit",
+  description: "Work moves to the agent's other signed-in accounts first. Once all are at their limit:",
   options: {
-    switch: { label: "Switch to another agent", hint: "Work carries on with another agent" },
-    wait: { label: "Wait, then carry on", hint: "Carries on by itself a minute after the limit resets" },
-    hold: { label: "Wait for me", hint: "Stays stopped until you carry on" },
+    wait: { label: "Wait for the reset", hint: "Carries on by itself a minute after the limit resets" },
+    switch: { label: "Move to the next agent", hint: "Carries on with the next agent in Routing, in a new conversation" },
   },
 } as const;
 
 /** "a", "a and b", "a, b and c". */
 export const listNames = (names: string[]) => (names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
-/** What turning on a switch at one's own risk, or removing an account, asks first. */
+/** What moving to the next agent, or removing an account, asks first. */
 export const SWITCH_ASKS = {
-  autoTitle: (label: string) => `Switch ${label} accounts automatically?`,
-  auto: (label: string, vendor: string | undefined) => `Switching ${label} accounts automatically to keep working past a usage limit may breach ${vendor}'s terms. You turn it on at your own risk.`,
   agentsTitle: "Switch to another agent automatically?",
   agents: (targets: string[]) =>
     `When an agent's accounts are all at their limit, the conversation goes to another vendor's agent${targets.length ? ` (${listNames(targets)})` : ""}, and that agent sees the whole thread, including what it read. You turn it on at your own risk.`,

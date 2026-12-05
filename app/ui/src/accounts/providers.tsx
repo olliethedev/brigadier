@@ -15,10 +15,9 @@ import { useDaemon } from "../daemon";
 import { ChevronRight, Plus } from "../icons";
 import { stateOf, useAgentSetup } from "../onboarding/agents";
 import { type Agent, checkAll, setEnabled, useAgents } from "../onboarding/api";
-import { setSetting, useSettings } from "../settings/api";
 import { SettingsPage, SettingsSection } from "../settings/parts";
 import { AgentPage } from "./agent-page";
-import { type Account, type SwitchAgent, accountChats, loadAccounts, removeAccount, setAgents, setAuto, useAccounts } from "./api";
+import { type Account, type SwitchAgent, accountChats, loadAccounts, removeAccount, setAgents, useAccounts } from "./api";
 import { AgentMark, CheckAgainButton, OVERVIEW_ROWS, PlanChip, ROW_TITLE, SetupLine, standing, useFailed } from "./parts";
 import { UsageMeter, tightest } from "./usage";
 import { AT_LIMIT, SWITCH_ASKS, accountName } from "../../../shared/accounts";
@@ -32,7 +31,7 @@ export const PROVIDERS_ROWS = {
 } as const;
 
 /** What turning a switch on, or removing an account, asks first [D51]. */
-export type Ask = { kind: "auto"; agent: SwitchAgent } | { kind: "agents" } | { kind: "remove"; agent: SwitchAgent; account: Account; chats?: number | null };
+export type Ask = { kind: "agents" } | { kind: "remove"; agent: SwitchAgent; account: Account; chats?: number | null };
 
 /** How often the accounts, and so their usage, are read again while Providers is open. */
 const USAGE_MS = 5 * 60_000;
@@ -71,15 +70,13 @@ export function ProvidersPage({ detail }: { detail?: string }) {
     setRechecking(false);
   };
   const switchAgentsTo = (on: boolean) => (on ? setAsk({ kind: "agents" }) : void act("agents", () => setAgents(false)));
-  const switchAccountsTo = (agent: SwitchAgent, on: boolean) => (on ? setAsk({ kind: "auto", agent }) : void act(`${agent.name}:auto`, () => setAuto(agent.name, false)));
 
   const confirm = async () => {
     if (!ask) return;
     setBusy(true);
-    const key = ask.kind === "remove" ? `${ask.agent.name}:remove` : ask.kind === "auto" ? `${ask.agent.name}:auto` : "agents";
+    const key = ask.kind === "remove" ? `${ask.agent.name}:remove` : "agents";
     await act(key, async () => {
-      if (ask.kind === "auto") await setAuto(ask.agent.name, true);
-      else if (ask.kind === "agents") await setAgents(true);
+      if (ask.kind === "agents") await setAgents(true);
       else {
         // A note (a sign-in kind it couldn't sign out) is no failure: the confirm already said so [AC-3].
         await removeAccount(ask.account.id);
@@ -104,7 +101,6 @@ export function ProvidersPage({ detail }: { detail?: string }) {
             setup={setup}
             failed={failed}
             act={act}
-            onSwitchAccounts={switchAccountsTo}
             onRemove={(owner, account) => {
               setAsk({ kind: "remove", agent: owner, account });
               // null: the count couldn't be read, so the confirm says what happens without one.
@@ -135,22 +131,14 @@ export function ProvidersPage({ detail }: { detail?: string }) {
         disabled={ask?.kind === "remove" && ask.chats === undefined}
         destructive={ask?.kind === "remove"}
         title={
-          ask?.kind === "auto"
-            ? SWITCH_ASKS.autoTitle(ask.agent.label)
-            : ask?.kind === "agents"
-              ? SWITCH_ASKS.agentsTitle
-              : ask?.kind === "remove"
-                ? SWITCH_ASKS.removeTitle(accountName(ask.account))
-                : null
+          ask?.kind === "agents" ? SWITCH_ASKS.agentsTitle : ask?.kind === "remove" ? SWITCH_ASKS.removeTitle(accountName(ask.account)) : null
         }
         description={
-          ask?.kind === "auto"
-            ? SWITCH_ASKS.auto(ask.agent.label, ask.agent.accounts?.vendor)
-            : ask?.kind === "agents"
-              ? SWITCH_ASKS.agents(targets)
-              : ask?.kind === "remove"
-                ? SWITCH_ASKS.remove(ask.agent.label, ask.account.check.kept_apart, ask.chats, ask.account.external)
-                : ""
+          ask?.kind === "agents"
+            ? SWITCH_ASKS.agents(targets)
+            : ask?.kind === "remove"
+              ? SWITCH_ASKS.remove(ask.agent.label, ask.account.check.kept_apart, ask.chats, ask.account.external)
+              : ""
         }
         confirm={ask?.kind === "remove" ? "Remove" : "Turn on"}
         onConfirm={() => void confirm()}
@@ -180,7 +168,6 @@ function Overview({
   setup: Setup;
 }) {
   const accounts = useAccounts().agents;
-  const carryOn = useSettings().value?.carry_on ?? true;
   const installed = (list ?? []).filter((agent) => stateOf(agent) !== "install");
   const missing = (list ?? []).filter((agent) => stateOf(agent) === "install");
   const settingUp = (agent: Agent) => Boolean(setup.starting[agent.name]) || Boolean(agent.setup?.running);
@@ -188,18 +175,14 @@ function Overview({
     <div className={cx("flex flex-col gap-10", !online && "opacity-disabled")}>
       <SettingsSection title="Fallback" setting="Fallback">
         <SettingsCard>
-          <SettingsRow label={AT_LIMIT.label} description={AT_LIMIT.description} error={failed.agents ?? failed.carry_on}>
+          <SettingsRow label={AT_LIMIT.label} description={AT_LIMIT.description} error={failed.agents}>
             <Select
               label={AT_LIMIT.label}
-              value={switchAgents ? "switch" : carryOn ? "wait" : "hold"}
+              value={switchAgents ? "switch" : "wait"}
               disabled={!online}
-              options={(["switch", "wait", "hold"] as const).map((value) => ({ value, ...AT_LIMIT.options[value] }))}
-              onChange={(next) => {
-                // Switch asks first and leaves carry-on as it was: it still holds once no agent has room.
-                if (next === "switch") return onSwitchAgents(true);
-                if (switchAgents) onSwitchAgents(false);
-                if (carryOn !== (next === "wait")) void act("carry_on", () => setSetting("carry_on", next === "wait"));
-              }}
+              options={(["wait", "switch"] as const).map((value) => ({ value, ...AT_LIMIT.options[value] }))}
+              // Moving on asks first [D182].
+              onChange={(next) => onSwitchAgents(next === "switch")}
             />
           </SettingsRow>
         </SettingsCard>

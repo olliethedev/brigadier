@@ -19,7 +19,7 @@ pub(crate) use start::{
 
 pub(crate) static STORE: Mutex<()> = Mutex::new(());
 
-/// `accounts.json`: the extra accounts, which agents switch accounts automatically, whether agents
+/// `accounts.json`: the extra accounts, whether agents
 /// switch, when each account last hit a limit, the account each agent's new sessions start on
 /// (`use`, none: the computer's login), the name given to each agent's computer login [D2082] and
 /// when each removed account went (`removed`, by id) [C40].
@@ -30,19 +30,13 @@ pub(crate) fn load(data: &Path) -> Value {
         .unwrap_or_default();
     let list = |k: &str| v[k].as_array().cloned().unwrap_or_default();
     let map = |k: &str| v[k].as_object().cloned().unwrap_or_default();
-    json!({"accounts": list("accounts"), "auto": list("auto"), "agents": v["agents"] == true,
+    json!({"accounts": list("accounts"), "agents": v["agents"] == true,
         "limited": map("limited"), "limited_at": map("limited_at"), "use": map("use"), "names": map("names"), "removed": map("removed")})
 }
 
 pub(crate) fn save(data: &Path, v: &Value) -> io::Result<()> {
     fs::create_dir_all(data)?;
     core::write_atomic(&data.join("accounts.json"), v.to_string().as_bytes())
-}
-
-pub(crate) fn listed(v: &Value, key: &str, agent: &str) -> bool {
-    v[key]
-        .as_array()
-        .is_some_and(|l| l.iter().any(|a| a == agent))
 }
 
 /// Agents that take part in switching: every real provider, and the fake one when its accounts
@@ -242,7 +236,7 @@ fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> Value {
                             }
                         }
                         let in_use = rows.iter().any(|r| r["id"] == picked.as_str() && (usable(&r["check"]) || r["external"] == true));
-                        json!({"vendor": acc.vendor, "list": rows, "auto": listed(v, "auto", a.name()),
+                        json!({"vendor": acc.vendor, "list": rows,
                             "use": if in_use { picked.as_str() } else { "" }})
                     });
                     json!({"name": a.name(), "label": a.label(), "installed": a.exe().is_some(), "accounts": rows})

@@ -17,7 +17,7 @@ import { Live } from "../kit";
 import { Skeleton } from "../Loader";
 import { color, space } from "../theme";
 import { Accounts } from "./Accounts";
-import { Chevron, Choice, Page, Row, Section, showSetting, shown, st, Toggle, UsageText, useChanges } from "./parts";
+import { Chevron, Choice, Page, Row, Section, shown, st, Toggle, UsageText, useChanges } from "./parts";
 import { change, keepSettings, keptOf, onOff, readOrder, RECHECK_MS, settings } from "./state";
 import { SetupBlock, setupArgs } from "./Setup";
 import type { Go } from "./Settings";
@@ -116,15 +116,14 @@ export function Providers({ go }: { go: Go }) {
       <Section title="Fallback">
         {/* The desktop's one choice for it [D53]: Switch asks first and leaves carry-on as it was. */}
         {!now ? <Checking /> : (
-          <Row label={AT_LIMIT.label} line={AT_LIMIT.description} error={failed.agents ?? failed.carry_on}>
+          <Row label={AT_LIMIT.label} line={AT_LIMIT.description} error={failed.agents}>
             <Choice
               label={AT_LIMIT.label}
-              value={switchAgents ? "switch" : now.carry_on ? "wait" : "hold"}
-              options={(["switch", "wait", "hold"] as const).map((value) => ({ value, ...AT_LIMIT.options[value] }))}
+              value={switchAgents ? "switch" : "wait"}
+              options={(["wait", "switch"] as const).map((value) => ({ value, ...AT_LIMIT.options[value] }))}
               onChange={(next) => {
                 if (next === "switch") return ask("agents", { title: SWITCH_ASKS.agentsTitle, body: SWITCH_ASKS.agents(others()), shown: `${AT_LIMIT.label}: ${AT_LIMIT.options.switch.label}`, args: ["switching", "--agents", "on"], confirm: "Turn on" }, again);
                 if (switchAgents) ask("agents", change(AT_LIMIT.label, AT_LIMIT.options[next].label, ["switching", "--agents", "off"]), again, showSwitch(false));
-                if (now.carry_on !== (next === "wait")) ask("carry_on", change(AT_LIMIT.label, AT_LIMIT.options[next].label, ["settings", "carry_on", String(next === "wait")]), keepSettings(macNow(), true), showSetting("carry_on", next === "wait"));
               }}
             />
           </Row>

@@ -14,8 +14,6 @@ export type Settings = {
   awake: "off" | "work" | "always";
   /** Keeping awake holds with the lid closed too [D333]. */
   awake_lid: boolean;
-  /** A chat at its usage limit carries on by itself at the reset, outside a night; on unless turned off [C34, C54]. */
-  carry_on: boolean;
   /** How deep workers may start workers, a guard against runaway recursion: a number, as Rust keeps it [D42, D65 Q17]. */
   depth: string;
   /** Each agent's own memory in sessions, off unless turned on; workers never [D2049]. */

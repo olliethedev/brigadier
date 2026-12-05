@@ -3,7 +3,7 @@
 //! from its job, kept for its life [D2037, D2040, D2041, D375]. A job out of quota holds the worker
 //! for the user's call [D2028, D342].
 
-use crate::accounts::{self, accounts_of, listed};
+use crate::accounts::{self, accounts_of};
 use crate::workers::{self, row::clock};
 use crate::{models, owner, settings, usage};
 use brigadier_core::{self as core, Spec, adapters, fold::Fold};
@@ -448,27 +448,33 @@ pub(crate) fn held(data: &Path, id: &str) -> bool {
     core::fold(&core::session_dir(data, id), true).is_ok_and(|f| f.fold.hold.is_some())
 }
 
-/// The entries after `agent`'s `model` on other agents, in the first job holding it, in the
-/// user's order, each one the user allows at the effort the rules let it run: the session limit
-/// switch's order [D2028, D376].
+/// The entries on other agents in the first job holding `agent`'s `model`, in the user's order,
+/// each one the user allows at the effort the rules let it run: the session limit switch's order
+/// [D2028, D376]. Those after it first; at the job's end, those above it, which the user ranks
+/// higher, so never a silent downgrade. Routing naming none, why, in words (proposed).
 pub(crate) fn after(
     data: &Path,
     agent: &str,
     model: &str,
-) -> Vec<(String, String, Option<String>)> {
+) -> Result<Vec<(String, String, Option<String>)>, String> {
     let groups = groups(data, None);
     let t = table(data, &groups);
     let rules = t["rules"].as_array().cloned().unwrap_or_default();
     let it = |e: &Value| e["agent"] == agent && e["model"] == model;
-    let Some(list) = (t["jobs"].as_array().into_iter().flatten())
+    let named = (model_of(&groups, agent, model).and_then(|m| m["name"].as_str()))
+        .unwrap_or(model)
+        .to_string();
+    let Some(job) = (t["jobs"].as_array().into_iter().flatten())
         .filter(|j| j["name"] != jobs::IMAGES)
-        .filter_map(|j| j["entries"].as_array())
-        .find(|l| l.iter().any(it))
+        .find(|j| j["entries"].as_array().is_some_and(|l| l.iter().any(it)))
     else {
-        return vec![];
+        return Err(format!(
+            "{named} is in no job in Settings › Routing, so no agent comes next. Add it to a job there."
+        ));
     };
+    let list = job["entries"].as_array().cloned().unwrap_or_default();
     let at = list.iter().position(it).unwrap_or(0);
-    (list.iter().skip(at + 1))
+    let found: Vec<_> = (list[at + 1..].iter().chain(&list[..at]))
         .filter(|e| e["agent"] != agent)
         .filter_map(|e| {
             let (a, id) = (str_of(e, "agent"), str_of(e, "model"));
@@ -476,5 +482,12 @@ pub(crate) fn after(
             let (effort, _) = effort_of(&rules, a, m, e["effort"].as_str()).ok()?;
             Some((a.to_string(), id.to_string(), effort))
         })
-        .collect()
+        .collect();
+    if found.is_empty() {
+        return Err(format!(
+            "{} in Settings › Routing has no model of another agent you allow, so no agent comes next.",
+            job["name"].as_str().unwrap_or("Its job")
+        ));
+    }
+    Ok(found)
 }

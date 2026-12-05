@@ -1,16 +1,16 @@
-// An agent's accounts on its page, as the desktop's accounts/account-rows.tsx: Switch accounts automatically, then the
+// An agent's accounts on its page, as the desktop's accounts/account-rows.tsx: the
 // computer's own login while signed in and each added account, its email masked, its plan and usage; a tap offers Use,
 // Sign in, Rename and Remove; then Add. Each change signed with no prompt; Remove asks first, as on the desktop.
 import { askText } from "../ask";
 import { useState } from "react";
 import { Pressable } from "react-native";
-import { type Account, type Agent, maskEmails, OVERVIEW_ROWS, OWN_LOGIN, planName, PROFILE_UNAVAILABLE, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
+import { type Account, type Agent, maskEmails, OWN_LOGIN, planName, PROFILE_UNAVAILABLE, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
 import { DotsHorizontal } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { color } from "../theme";
 import { forMac } from "../compose/state";
 import { MenuItem, MenuSheet } from "../sheets/Sheet";
-import { Row, Section, Toggle, UsageText, type useChanges } from "./parts";
+import { Row, Section, UsageText, type useChanges } from "./parts";
 import { change } from "./state";
 import { SetupBlock, SIZE } from "./Setup";
 
@@ -61,11 +61,6 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
   return (
     <>
       <Section title="Accounts" aside={kept ? "Usage refreshes every few minutes" : undefined}>
-        {kept ? (
-          <Row key="auto" label={OVERVIEW_ROWS.switchAccounts.label} line={OVERVIEW_ROWS.switchAccounts.description} error={failed.auto}>
-            <Toggle label={OVERVIEW_ROWS.switchAccounts.label} on={kept.auto} onChange={(on) => ask("auto", on ? { title: SWITCH_ASKS.autoTitle(name), body: SWITCH_ASKS.auto(name, kept.vendor), shown: `${OVERVIEW_ROWS.switchAccounts.label}: On`, args: ["switching", "--agent", agent.name, "--auto", "on"], confirm: "Turn on" } : change(OVERVIEW_ROWS.switchAccounts.label, "Off", ["switching", "--agent", agent.name, "--auto", "off"]), onChanged)} />
-          </Row>
-        ) : null}
         {rows.map((account) => {
           const inUse = account.id === (kept?.use ?? "");
           const limited = account.limited_until !== null && now < account.limited_until;

@@ -11,15 +11,14 @@ use std::io;
 use std::path::Path;
 
 /// The row's `reset`: its carry-on, or why it won't go by itself; none for a worker (routing's
-/// hold waits for it, D2028), archived or going, in a night (the night carries on, C17), with the setting off, or at
-/// no limit.
-pub fn row(data: &Path, spec: &Spec, f: &Fold, worker: bool) -> Option<Value> {
+/// hold waits for it, D2028), archived or going, in a night (the night carries on, C17), or at no
+/// limit. Always on: moving to another agent instead is the switch's, and Stop ends the wait [D182].
+pub fn row(spec: &Spec, f: &Fold, worker: bool) -> Option<Value> {
     let off = f.limit.is_none()
         || !f.turn.is_none()
         || worker
         || core::session::retired(&spec.dir).is_some()
-        || core::overnight::load(&spec.dir).night()
-        || crate::settings::get(data, "carry_on") != "true";
+        || core::overnight::load(&spec.dir).night();
     if off {
         return None;
     }
@@ -42,6 +41,38 @@ pub fn row(data: &Path, spec: &Spec, f: &Fold, worker: bool) -> Option<Value> {
     Some(due)
 }
 
+/// A limit its CLI gave no time for (a 429 with no reset): its account's usage read now, and the
+/// reset that read gives noted in the log, unless the log moved meanwhile; none read, none noted,
+/// never a guess [D74, D182]. Outside the fence: the read takes a few seconds.
+fn probe(data: &Path, id: &str, spec: &Spec, worker: bool) -> io::Result<()> {
+    let ping = owner::call(data, id, json!({"op": "ping"}))?;
+    let Some(len) = ping["len"].as_u64() else {
+        return Ok(());
+    };
+    let f = core::fold(&spec.dir, true)?.fold;
+    if row(spec, &f, worker).is_none_or(|d| d["held"] != "unknown") {
+        return Ok(());
+    }
+    let b = if f.backend.is_empty() {
+        &spec.backend
+    } else {
+        &f.backend
+    };
+    let account = f.limit_on.clone().unwrap_or_default();
+    let model = (f.models.get(b).cloned())
+        .or(spec.model.clone())
+        .unwrap_or_default();
+    let Ok(a) = crate::accounts::agent(b) else {
+        return Ok(());
+    };
+    crate::accounts::check(a, data, &account, &spec.cwd);
+    if let Some(resets) = crate::usage::frees(data, b, &account, &model) {
+        let note = json!({"event": "limit_resets", "resets": resets});
+        owner::call(data, id, json!({"op": "note", "data": note, "if_len": len}))?;
+    }
+    Ok(())
+}
+
 /// The last carry-on refused, `{cid, error}`, for the row's words.
 const REFUSED: &str = "reset.json";
 
@@ -50,6 +81,8 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     let spec = core::load(data, id)?;
     owner::ensure(data, &spec)?;
     crate::rewind::settled(data, &spec)?;
+    let worker = crate::workers::link(data, id).is_some();
+    probe(data, id, &spec, worker)?;
     let _fence = core::session::fence(data, &spec)?;
     // The log's length before it's read: a Stop or message landing meanwhile refuses the send.
     let ping = owner::call(data, id, json!({"op": "ping"}))?;
@@ -57,9 +90,8 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
         return Ok(not_due);
     };
     let f = core::fold(&spec.dir, true)?.fold;
-    let worker = crate::workers::link(data, id).is_some();
-    let Some(due) = row(data, &spec, &f, worker)
-        .filter(|d| d["due"].as_u64().is_some_and(|at| at <= log::now_ms()))
+    let Some(due) =
+        row(&spec, &f, worker).filter(|d| d["due"].as_u64().is_some_and(|at| at <= log::now_ms()))
     else {
         return Ok(not_due);
     };
@@ -77,7 +109,7 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
         // log length would take in a Stop meanwhile; the setting turned off leaves no mark there.
         if writes {
             let now = core::fold(&spec.dir, true)?.fold;
-            let still = row(data, &spec, &now, worker).is_some_and(|d| d["cid"] == cid);
+            let still = row(&spec, &now, worker).is_some_and(|d| d["cid"] == cid);
             if !still || now.cids.contains_key(cid) {
                 return Ok(json!({"ok": false, "error": "changed"}));
             }

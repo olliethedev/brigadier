@@ -102,7 +102,7 @@ pub struct Fold {
     pub limit: Option<String>,
     /// The account its limit, or its refused resume, came on: one removed since isn't its now [C40].
     pub limit_on: Option<String>,
-    /// When the limit resets (ms), if its CLI said [D74].
+    /// When the limit resets (ms), if its CLI said [D74], else as its account's usage read then said.
     #[serde(default)]
     pub resets: Option<u64>,
     /// The limit is an account out of credits, which no reset lifts.
@@ -483,6 +483,10 @@ impl Fold {
                 Some("confirmed") => self.confirmed(item),
                 Some("peer") if item["phase"] == "sent" => self.messaged(item),
                 Some("plan_review") => self.plan_review(item),
+                // A limit that came with no time: its account's usage read then gives it [D182].
+                Some("limit_resets") if self.limit.is_some() && self.resets.is_none() => {
+                    self.resets = item["resets"].as_u64()
+                }
                 Some("hold") => self.hold = (item["phase"] != "answered").then(|| item.clone()),
                 Some("mockup") => self.offered(item),
                 Some("owner_started") => self.owner_started(ts),

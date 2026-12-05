@@ -5,7 +5,7 @@
 pub mod rebirth;
 pub mod reconnect;
 
-use crate::accounts::{STORE, accounts_of, agent, agents, check, listed, load, save};
+use crate::accounts::{STORE, accounts_of, agent, agents, check, load, save};
 use crate::owner;
 use brigadier_core::adapters::Adapter;
 use brigadier_core::switch::{self, Target};
@@ -25,40 +25,23 @@ fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
 /// reset time: 5 hours, the shortest plan window (proposed).
 const SKIP_MS: u64 = 5 * 3600 * 1000;
 
-/// `switching [--agent A --auto on|off] [--agents on|off]`. The confirmation
-/// before turning one on is the app's; this only stores what was confirmed.
+/// `switching --agents on|off`: once every account of an agent is out, move to the next agent, or
+/// wait for the reset [D182]. The confirmation before turning it on is the app's.
 pub fn set(data: &Path, args: &[String]) -> io::Result<Value> {
     let _one = STORE.lock().unwrap();
     let mut v = load(data);
-    let on = |name: &str| -> io::Result<Option<bool>> {
-        match flag(args, name) {
-            None => Ok(None),
-            Some("on") => Ok(Some(true)),
-            Some("off") => Ok(Some(false)),
-            Some(x) => Err(io::Error::other(format!("{name} takes on or off, not {x}"))),
+    match flag(args, "--agents") {
+        None => {}
+        Some("on") => v["agents"] = true.into(),
+        Some("off") => v["agents"] = false.into(),
+        Some(x) => {
+            return Err(io::Error::other(format!(
+                "--agents takes on or off, not {x}"
+            )));
         }
-    };
-    if let Some(name) = flag(args, "--agent") {
-        let a = agent(name)?;
-        if let Some(value) = on("--auto")? {
-            if a.accounts().is_none() {
-                return Err(io::Error::other(format!(
-                    "{} keeps one login only",
-                    a.label()
-                )));
-            }
-            let list = v["auto"].as_array_mut().unwrap();
-            list.retain(|x| x != a.name());
-            if value {
-                list.push(a.name().into());
-            }
-        }
-    }
-    if let Some(value) = on("--agents")? {
-        v["agents"] = value.into();
     }
     save(data, &v)?;
-    Ok(json!({"ok": true, "auto": v["auto"], "agents": v["agents"]}))
+    Ok(json!({"ok": true, "agents": v["agents"]}))
 }
 
 /// "Work (Claude Code)", "this computer's login (Claude Code)", or just the agent for one that
@@ -108,6 +91,8 @@ pub fn switch_session(
         Ok(v) if v["ok"] == true => None,
         _ if retry && retryable(&r) => None,
         Ok(v) if matches!(v["error"].as_str(), Some("off" | "not_limited" | "held")) => None,
+        // Set to wait: the limit's row says when it carries on [D182].
+        Ok(v) if v["error"] == "no_target" && v["wait"] == true => None,
         Ok(v) => Some((v["message"].as_str().or(v["error"].as_str()).unwrap_or("")).to_string()),
         Err(e) => Some(e.to_string()),
     };
@@ -190,9 +175,14 @@ fn attempt(
     let v = {
         let _one = STORE.lock().unwrap();
         let mut v = load(data);
-        // Skipped until its CLI said it resets [D74].
+        // Skipped until its CLI, or its usage read, said it resets [D74].
         if why == "limited" && !left {
-            let until = f.resets.unwrap_or(log::now_ms() + SKIP_MS);
+            let model = (f.models.get(b).cloned())
+                .or(spec.model.clone())
+                .unwrap_or_default();
+            let until = (f.resets)
+                .or_else(|| crate::usage::frees(data, b, &cur, &model))
+                .unwrap_or(log::now_ms() + SKIP_MS);
             v["limited"][format!("{b}/{cur}")] = until.into();
             v["limited_at"][format!("{b}/{cur}")] = log::now_ms().into();
             save(data, &v)?;
@@ -200,10 +190,12 @@ fn attempt(
         v
     };
     let from = label(&v, a, &cur);
-    let mut target: Option<To> = None;
+    let mut target: Option<To>;
     let mut kind = "accounts";
     // The soonest a target out of room frees, for when no target has room.
     let mut soonest = None;
+    // Why no agent is next, where Routing names none: said plainly, not as "no room" (proposed).
+    let mut why_none = None;
     let mut ran = Value::Null;
     let link = crate::workers::link(data, id);
     // A reviewer's limit, or a fix turn's, is its end: never moved, its result goes on [D3026].
@@ -257,7 +249,7 @@ fn attempt(
                 Value::Null,
             );
         }
-    } else if why == "unresumable" && (!auto || listed(&v, "auto", b)) {
+    } else if why == "unresumable" {
         target = Some((a, cur.clone(), None, None));
     } else if !auto {
         return Ok(
@@ -277,20 +269,23 @@ fn attempt(
             }
             r.is_ok()
         };
-        if listed(&v, "auto", b) {
-            target = pick_account(data, &v, a, &skip, &spec.cwd, &now, &mut room)
-                .map(|id| (a, id, None, None));
-        }
+        // The agent's other signed-in accounts always go first [D182].
+        target = pick_account(data, &v, a, &skip, &spec.cwd, &now, &mut room)
+            .map(|id| (a, id, None, None));
         if target.is_none() && v["agents"] == true {
             kind = "agents";
-            target = pick_agent(data, &v, b, &now, &spec.cwd, &mut room)
-                .map(|(a, id, m, e)| (a, id, Some(m), e));
+            match pick_agent(data, &v, b, &now, &spec.cwd, &mut room) {
+                Ok(t) => target = t,
+                Err(why) => why_none = Some(why),
+            }
         }
     }
     ms["pick"] = lap().into();
     let Some((to, account, model, effort)) = target else {
+        let message = why_none.unwrap_or_else(|| "No other account or agent has room.".into());
+        let wait = v["agents"] != true;
         return Ok(
-            json!({"ok": false, "error": "no_target", "message": "No other account or agent has room.", "until": soonest}),
+            json!({"ok": false, "error": "no_target", "message": message, "until": soonest, "wait": wait}),
         );
     };
     let to_label = label(&v, to, &account);
@@ -314,12 +309,7 @@ fn attempt(
     // Asked again last: a setting turned off meanwhile stops an automatic switch [D51].
     let still = || {
         let v = load(data);
-        !auto
-            || match kind {
-                "agents" => v["agents"] == true,
-                "job" => true,
-                _ => listed(&v, "auto", b),
-            }
+        !auto || kind != "agents" || v["agents"] == true
     };
     let call = |req| owner::call(data, id, req);
     let mut target = Target {
@@ -412,9 +402,9 @@ fn pick_account(
 }
 
 /// The next entry on another agent in the first job that holds the session's model, in the user's
-/// order, on its login or, where it switches accounts automatically, an account with room; none
-/// and it stays at its limit [D2028, D376]. Sign-in
-/// counts only where the model needs it, which the agent's own model list already says [D43, D89].
+/// order, on the first of its accounts with room; none and it stays at its limit [D2028, D376];
+/// Routing naming no other agent, why, in words. Sign-in counts only where the model needs it,
+/// which the agent's own model list already says [D43, D89].
 fn pick_agent(
     data: &Path,
     v: &Value,
@@ -422,25 +412,21 @@ fn pick_agent(
     model: &str,
     cwd: &str,
     room: &mut Room,
-) -> Option<(&'static dyn Adapter, String, String, Option<String>)> {
-    let entries = crate::routing::after(data, from, model);
-    entries.into_iter().find_map(|(a, m, e)| {
+) -> Result<Option<To>, String> {
+    let entries = crate::routing::after(data, from, model)?;
+    Ok(entries.into_iter().find_map(|(a, m, e)| {
         let a = agents().find(|x| x.name() == a && x.exe().is_some())?;
-        let ids: Vec<String> = accounts_of(v, a.name())
-            .into_iter()
-            .map(|(id, _)| id)
-            .filter(|id| id.is_empty() || listed(v, "auto", a.name()))
-            .collect();
-        ids.into_iter().find_map(|id| {
+        let mut ids = accounts_of(v, a.name()).into_iter().map(|(id, _)| id);
+        ids.find_map(|id| {
             if !room(a, &id, &m) {
                 return None;
             }
             let c = check(a, data, &id, cwd);
             let listed = (c["models"].as_array().into_iter().flatten()).any(|x| x == m.as_str());
             (c["kept_apart"] == true && listed && room(a, &id, &m))
-                .then(|| (a, id, m.clone(), e.clone()))
+                .then(|| (a, id, Some(m.clone()), e.clone()))
         })
-    })
+    }))
 }
 
 /// Whether the settings let the daemon act on a limit of `backend`: read once per limit, so off
@@ -453,7 +439,8 @@ pub fn switch_settings(data: &Path) -> Value {
     v
 }
 
+/// Something to try: another account of the agent, or the move to the next agent [D182].
 pub fn wants(data: &Path, backend: &str, why: &str) -> bool {
     let v = load(data);
-    listed(&v, "auto", backend) || (why == "limited" && v["agents"] == true)
+    why != "limited" || v["agents"] == true || accounts_of(&v, backend).len() > 1
 }

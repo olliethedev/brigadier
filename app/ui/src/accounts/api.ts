@@ -185,12 +185,6 @@ const setAccounts = (args: string[], shown: (agents: SwitchAgent[]) => Partial<S
     () => run(args),
   ).then(() => {});
 
-/** Turns an agent's account switching on or off, shown at once. */
-export const setAuto = (name: string, on: boolean) =>
-  setAccounts(["switching", "--agent", name, "--auto", on ? "on" : "off"], (agents) => ({
-    agents: agents.map((agent) => (agent.name !== name ? agent : { ...agent, accounts: agent.accounts && { ...agent.accounts, auto: on } })),
-  }));
-
 export const setAgents = (on: boolean) => setAccounts(["switching", "--agents", on ? "on" : "off"], () => ({ switchAgents: on }));
 
 /** One agent's accounts changed at once by `change`. */

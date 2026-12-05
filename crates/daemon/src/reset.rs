@@ -11,13 +11,27 @@ use std::time::Duration;
 /// against the clock each pass, as a held worker's Wait is [D2028], so a Mac asleep at the reset
 /// carries on at its first pass awake, a restart loses nothing and a newer reset replaces an older
 /// one. Off the loop, once at a time per chat; the command checks it all again under its fence.
+/// A limit given no reset time is asked once: the command reads its account's usage for one.
 pub fn at_reset(data: &Path, rows: &BTreeMap<String, Value>) {
     static GOING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    static ASKED: Mutex<BTreeMap<String, Value>> = Mutex::new(BTreeMap::new());
     let now = brigadier_frames::log::now_ms();
-    let due = |r: &Value| {
-        r["state"] == "limited" && r["reset"]["due"].as_u64().is_some_and(|at| at <= now)
+    let mut asked = ASKED.lock().unwrap();
+    asked.retain(|id, _| rows.contains_key(id));
+    let mut due = |id: &String, r: &Value| {
+        let limited = r["state"] == "limited";
+        if limited && r["reset"]["held"] == "unknown" {
+            return asked.insert(id.clone(), r["finished"].clone()) != Some(r["finished"].clone());
+        }
+        limited && r["reset"]["due"].as_u64().is_some_and(|at| at <= now)
     };
-    for (id, _) in rows.iter().filter(|(_, r)| due(r)) {
+    let due: Vec<&String> = rows
+        .iter()
+        .filter(|(id, r)| due(id, r))
+        .map(|(id, _)| id)
+        .collect();
+    drop(asked);
+    for id in due {
         if !GOING.lock().unwrap().insert(id.clone()) {
             continue;
         }

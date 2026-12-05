@@ -25,7 +25,7 @@ const SWITCH: &[&str] = &["true", "false"];
 const SWITCH_OFF: &[&str] = &["false", "true"];
 
 /// Each setting: its key, its choices and its default, the first.
-const KEYS: [(&str, &[&str]); 21] = [
+const KEYS: [(&str, &[&str]); 20] = [
     // The level a new session starts on where its project is trusted [D187].
     ("default_level", &["auto", "ask", "full"]),
     // When a finished session sends a notice [D200, D2022].
@@ -80,8 +80,6 @@ const KEYS: [(&str, &[&str]); 21] = [
     ("message_layout", &["bubbles", "stacked"]),
     // Keeping awake holds with the lid closed too, off until turned on [D333].
     ("awake_lid", SWITCH_OFF),
-    // A chat at its usage limit carries on by itself at the reset, outside a night [C34, C54].
-    ("carry_on", SWITCH),
     // Settings › Git, the old app's: how commit messages and PRs are written, Brigadier's and the
     // agents' own, and AI co-author lines left out, on unless turned off (core's writer reads them).
     ("commit_style", STYLES),

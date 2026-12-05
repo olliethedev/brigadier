@@ -74,6 +74,20 @@ pub(crate) fn of(data: &Path, agent: &str, account: &str) -> Vec<Window> {
     found
 }
 
+/// When an account at its limit frees for `model`, by its kept samples: the latest reset of the
+/// windows it has used up whose reset is still ahead; none where no sample says [D74].
+pub(crate) fn frees(data: &Path, agent: &str, account: &str, model: &str) -> Option<u64> {
+    (of(data, agent, account).into_iter())
+        .filter(|w| w.used.is_some_and(|u| u >= 100))
+        .filter(|w| {
+            w.models
+                .as_ref()
+                .is_none_or(|m| m.iter().any(|x| x == model))
+        })
+        .filter_map(|w| w.resets)
+        .max()
+}
+
 /// Whether an account's last check found work can run on it (`accounts::usable`); None before.
 pub(crate) fn usable(data: &Path, agent: &str, account: &str) -> Option<bool> {
     load(data)[key(agent, account)]["usable"].as_bool()

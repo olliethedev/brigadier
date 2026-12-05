@@ -15,7 +15,7 @@ import { type Agent, changeAgentPath, checkOne, setEnabled, setModelOn } from ".
 import { SettingsPage, SettingsSection } from "../settings/parts";
 import { AccountRows } from "./account-rows";
 import { type Account, type SwitchAgent, loadAccounts } from "./api";
-import { AgentMark, CheckAgainButton, OVERVIEW_ROWS, PlanChip, ROW_LINE, ROW_TITLE, SetupLine, standing, versionText } from "./parts";
+import { AgentMark, CheckAgainButton, PlanChip, ROW_LINE, ROW_TITLE, SetupLine, standing, versionText } from "./parts";
 
 /**
  * An agent's page under Providers, the old app's [D2053]: Providers to go back, its mark, name and how it stands,
@@ -30,7 +30,6 @@ export function AgentPage({
   setup,
   failed,
   act,
-  onSwitchAccounts,
   onRemove,
 }: {
   agent: Agent;
@@ -40,7 +39,6 @@ export function AgentPage({
   setup: ReturnType<typeof useAgentSetup>;
   failed: Record<string, string>;
   act: (key: string, work: () => Promise<unknown>) => Promise<void>;
-  onSwitchAccounts: (agent: SwitchAgent, on: boolean) => void;
   onRemove: (agent: SwitchAgent, account: Account) => void;
 }) {
   const state = stateOf(agent);
@@ -86,16 +84,6 @@ export function AgentPage({
         </SettingsSection>
         <SettingsSection title="Accounts" setting="Accounts" aside={accounts?.accounts ? "Usage refreshes every few minutes" : undefined}>
           <SettingsCard>
-            {accounts?.accounts && (
-              <SettingsRow label={OVERVIEW_ROWS.switchAccounts.label} description={OVERVIEW_ROWS.switchAccounts.description} error={failed[`${agent.name}:auto`]}>
-                <Switch
-                  checked={accounts.accounts.auto}
-                  disabled={!online}
-                  aria-label={`Switch ${agent.label} accounts automatically`}
-                  onCheckedChange={(on) => onSwitchAccounts(accounts, on)}
-                />
-              </SettingsRow>
-            )}
             <AccountRows agent={agent} accounts={accounts} online={online} setup={setup} onRemove={(account) => accounts && onRemove(accounts, account)} />
           </SettingsCard>
           <ErrorLine error={failed[`${agent.name}:remove`]} className="px-1" />

@@ -60,7 +60,7 @@ pub(crate) fn recheck(data: &Path, cwd: &str) {
     let stale =
         |a: &dyn adapters::Adapter, id: &str| usage::usable_lately(data, a.name(), id).is_none();
     let agents: Vec<_> = (accounts::agents())
-        .filter(|a| listed(&v, "auto", a.name()) && a.accounts().is_some())
+        .filter(|a| a.accounts().is_some())
         .filter(|a| {
             accounts_of(&v, a.name())
                 .iter()
@@ -135,7 +135,7 @@ pub(super) fn place(
 ) -> Result<(String, Value), Option<u64>> {
     let name = a.name();
     let v = accounts::load(data);
-    let auto = listed(&v, "auto", name) && a.accounts().is_some();
+    let auto = a.accounts().is_some();
     let mut held = read(&data.join(RESERVED));
     prune(data, &mut held);
     let ids: Vec<String> = match auto {

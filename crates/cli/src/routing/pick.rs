@@ -355,7 +355,6 @@ pub(crate) fn next(
         .iter()
         .position(|e| e["agent"] == backend.as_str() && e["model"] == now.as_str());
     let same = json!({"agent": backend, "model": now, "effort": l.ran["effort"]});
-    let v = accounts::load(data);
     let mut out = vec![str_of(&l.ran, "name").to_string()];
     let mut by_why = vec![(out[0].clone(), FULL)];
     let mut soonest = None::<u64>;
@@ -377,8 +376,8 @@ pub(crate) fn next(
         let Some(adapter) = adapters::get(a).filter(|_| !images || m["draws"] == true) else {
             continue;
         };
-        // The same model only on another account, where its agent places by quota [D51].
-        if same && !listed(&v, "auto", a) {
+        // The same model only on another account, where its agent keeps several [D51, D182].
+        if same && adapter.accounts().is_none() {
             continue;
         }
         let Ok((runs_at, capped)) = effort_of(&rules, a, m, e["effort"].as_str()) else {
