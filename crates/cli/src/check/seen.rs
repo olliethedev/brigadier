@@ -11,7 +11,9 @@ use std::path::Path;
 /// isn't there.
 pub(super) fn seen(cmd: &str) -> String {
     use brigadier_core::adapters::{all, setup::system_env};
-    let mut names: Vec<String> = ["HOME", "USER", "LANG"].map(String::from).into();
+    // Not LANG: Brigadier starts every agent with one value, and Codex's shell sets its own (C.UTF-8),
+    // so it would only part a Codex reviewer from its Claude author [D149].
+    let mut names: Vec<String> = ["HOME", "USER"].map(String::from).into();
     names.extend(system_env().into_iter().map(|(k, _)| k));
     names.extend(all().iter().flat_map(|a| a.keys()));
     // And the build and test settings the caller exported (`RUSTFLAGS=-Dwarnings`, `NODE_ENV`): a
