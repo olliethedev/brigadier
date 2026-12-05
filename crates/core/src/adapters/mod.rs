@@ -339,6 +339,10 @@ pub trait Adapter: Sync {
     fn missed(&self, _spec: &Spec, _resume: &str, _cid: &str) -> bool {
         false
     }
+    /// Whether its own record of conversation `resume` is gone, so resuming would go on empty.
+    fn lost(&self, _spec: &Spec, _resume: &str) -> bool {
+        false
+    }
     /// Assistant texts and tool calls counted from the backend's own transcript.
     fn transcript(&self, _spec: &Spec, _resume: &str) -> Option<(u64, u64)> {
         None

@@ -78,10 +78,18 @@ fn sent(
         .and_then(|t| t.switch["why"].as_str())
         .filter(|why| matches!(*why, "rebirth" | "cut"));
     let cut = !renew && redo.map_or(origin == "system" && text.is_empty(), |why| why == "cut");
+    // Its CLI's record gone, with no child holding it: it renews as a rebirth does (D87).
+    let lost = child.is_none()
+        && !picking
+        && origin != "summary"
+        && backend.is_none()
+        && f.turn.is_none()
+        && crate::rebirth::lost(spec, f);
     // A summary input is past the line by definition: it goes to the old conversation [rev 3 §2.2].
     let reborn = !picking
         && origin != "summary"
         && (redo.is_some()
+            || lost
             || (backend.is_none() && f.turn.is_none() && (cut || crate::rebirth::renews(spec, f))));
     let mut replace = None;
     let picked_fold;
@@ -166,7 +174,8 @@ fn sent(
         } else {
             text
         };
-        match crate::handoff::build(spec, f, why, &last, a.label(), &b, None, after) {
+        let reason = if lost && !cut { "lost" } else { why };
+        match crate::handoff::build(spec, f, reason, &last, a.label(), &b, None, after) {
             Ok(seed) => {
                 let sent = match after.is_empty() {
                     true => seed,
@@ -176,6 +185,11 @@ fn sent(
                 change["quiet"] = (!cut && after.is_empty()).into(); // its reply kept out, as a summary's (proposed) [D76]
                 (Some(change), sent)
             }
+            // With no hand-off, a lost conversation starts fresh and its row says so (D87).
+            Err(_) if lost => (
+                Some(crate::rebirth::unresumed(spec, f, a.label(), after)),
+                after.to_string(),
+            ),
             Err(e) => return json!({"ok": false, "result": "refused", "error": e.to_string()}),
         }
     } else if handoff {

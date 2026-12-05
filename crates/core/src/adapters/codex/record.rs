@@ -1,5 +1,6 @@
 //! Codex's own session record (its rollout files): where they are and the diffs they keep.
 
+use super::super::setup::{first_field, newest};
 use super::super::{Adapter, cli_home, drop_lines, home_path, s};
 use super::Codex;
 use crate::Spec;
@@ -7,6 +8,19 @@ use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+/// The folder each rollout ran in, from its first line, linked profiles' too.
+pub(super) fn projects(name: &str) -> Vec<PathBuf> {
+    (crate::account::cli_homes(name, ".codex").iter())
+        .flat_map(|home| newest(&home.join("sessions"), ".jsonl", 3, 300))
+        .filter_map(|p| first_field(&p, &["payload", "cwd"]).map(PathBuf::from))
+        .collect()
+}
+
+/// Whether thread `resume` has no rollout: never took a turn, or its record was removed.
+pub(super) fn lost(spec: &Spec, resume: &str) -> bool {
+    rollouts(&cli_home(spec, ".codex", ""), &[format!("-{resume}.jsonl")]).is_empty()
+}
 
 /// Rollouts whose names end with one of `names`: they live under sessions/YYYY/MM/DD/.
 /// Per thread in Codex's home: its shell snapshots and generated images [D35].

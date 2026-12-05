@@ -9,6 +9,7 @@ mod grants;
 mod http;
 mod image;
 mod models;
+mod record;
 mod rewind;
 mod server;
 
@@ -477,24 +478,11 @@ impl Adapter for OpenCode {
         rewind::landed(self.exe(), self.env(spec), spec, resume, cut)
     }
 
+    fn lost(&self, _spec: &Spec, resume: &str) -> bool {
+        record::lost(resume)
+    }
+
     fn transcript(&self, spec: &Spec, resume: &str) -> Option<(u64, u64)> {
-        let out = self.run(spec, &["session", "export", resume]).ok()?;
-        let v: Value = serde_json::from_str(&out[out.find('{')?..]).ok()?;
-        let (mut texts, mut tools) = (0, 0);
-        for m in v["messages"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|m| s(m, &["type"]) == "assistant")
-        {
-            for p in m["content"].as_array().into_iter().flatten() {
-                match s(p, &["type"]) {
-                    "text" => texts += 1,
-                    "tool" => tools += 1,
-                    _ => {}
-                }
-            }
-        }
-        Some((texts, tools))
+        record::counts(self, spec, resume)
     }
 }

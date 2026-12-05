@@ -7,7 +7,7 @@
 //! tool-free turn, right after the turn ends, which the renewal carries [repo-merge D92; rev 3 §2.2].
 
 use crate::fold::Fold;
-use crate::{Spec, as_run};
+use crate::{Spec, adapters, as_run};
 use serde_json::{Value, json};
 
 /// Whether agents get their CLI's to-do tool, whose list the hand-off carries [D104, D116];
@@ -85,6 +85,24 @@ pub fn compacting(f: &Fold) -> bool {
 /// Whether the conversation goes on in a fresh one now, past its line or early [D31].
 pub fn renews(spec: &Spec, f: &Fold) -> bool {
     step(spec, f) == Some("rebirth")
+}
+
+/// Whether its CLI's own record of the conversation is gone, so a resume would go on empty,
+/// forgetting it all: it renews from the hand-off instead, as a rebirth does (D87, D119).
+pub fn lost(spec: &Spec, f: &Fold) -> bool {
+    let b = backend(spec, f);
+    (f.resume.get(b).zip(adapters::get(b)))
+        .is_some_and(|(r, a)| a.lost(&as_run(spec, f, b, None), r))
+}
+
+/// A lost conversation's record when no hand-off could be built: it starts fresh with `sent`
+/// alone, its row saying it couldn't be resumed (D87).
+pub fn unresumed(spec: &Spec, f: &Fold, label: &str, sent: &str) -> Value {
+    let mut change = record(spec, f, "unresumable", sent);
+    let note = format!("{label} couldn't resume this conversation · started a new one");
+    (change["note"], change["from_label"], change["to_label"]) =
+        (note.into(), label.into(), label.into());
+    change
 }
 
 /// The window `model` has in `b`'s list, as Brigadier last checked this folder's.

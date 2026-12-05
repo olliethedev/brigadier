@@ -84,7 +84,9 @@ pub fn switch(
     // Another agent or another account starts a new conversation from the hand-off: an old one
     // resumed under another account's organisation loses its thinking [D98].
     let same = f.accounts.get(from).map_or("", String::as_str) == to.account;
-    let fresh = to.backend != from || !same || why == "unresumable" || summary;
+    // So does one whose CLI's record is gone, which a resume would carry on empty (D87).
+    let lost = (f.resume.get(to.backend)).is_some_and(|r| a.lost(&run, r));
+    let fresh = to.backend != from || !same || why == "unresumable" || summary || lost;
     let began = std::time::Instant::now();
     // Written under the switch's guard, which then goes on from the note.
     let mut len = ping["len"].as_u64();

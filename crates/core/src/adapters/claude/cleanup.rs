@@ -2,6 +2,7 @@
 
 use super::Claude;
 use crate::Spec;
+use crate::adapters::setup::{first_field, newest};
 use crate::adapters::{Cut, Failed, Fork, Forked, Rewound, cli_home, drop_lines, s};
 use crate::fold::Boundary;
 use brigadier_frames::log;
@@ -188,6 +189,20 @@ pub(super) fn transcript(spec: &Spec, resume: &str) -> PathBuf {
         })
         .find(|path| path.exists())
         .unwrap_or_else(|| project_dir(spec).join(name))
+}
+
+/// Whether its transcript is gone. A fork's first launch resumes its source, whose transcript is in
+/// the source's folder.
+pub(super) fn lost(spec: &Spec, resume: &str) -> bool {
+    !spec.branch && !transcript(spec, resume).exists()
+}
+
+/// The folder each transcript was written in, from its first line, linked profiles' too.
+pub(super) fn projects(name: &str) -> Vec<PathBuf> {
+    (crate::account::cli_homes(name, ".claude").iter())
+        .flat_map(|home| newest(&home.join("projects"), ".jsonl", 1, 300))
+        .filter_map(|p| first_field(&p, &["cwd"]).map(PathBuf::from))
+        .collect()
 }
 
 /// Resolved through its nearest existing parent: delete removes a worktree before its files.

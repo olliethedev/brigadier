@@ -15,7 +15,6 @@ mod turn;
 mod updates;
 pub mod veto;
 
-use super::setup::{first_field, newest};
 use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Fork, Launch, ModelInfo, Retune,
     Rewound, Seed, Timing, Who, probe_as, s, version,
@@ -154,10 +153,7 @@ impl Adapter for Claude {
 
     /// The folder each transcript was written in, from its own record, linked profiles' too.
     fn projects(&self) -> Vec<PathBuf> {
-        (crate::account::cli_homes(self.name(), ".claude").iter())
-            .flat_map(|home| newest(&home.join("projects"), ".jsonl", 1, 300))
-            .filter_map(|p| first_field(&p, &["cwd"]).map(PathBuf::from))
-            .collect()
+        cleanup::projects(self.name())
     }
 
     fn per_turn(&self) -> bool {
@@ -488,6 +484,10 @@ impl Adapter for Claude {
     /// proves nothing: a steer's is kept only as text [D66].
     fn accepted(&self, spec: &Spec, resume: &str, cid: &str) -> bool {
         cleanup::holds(spec, resume, &super::uuid_of(cid))
+    }
+
+    fn lost(&self, spec: &Spec, resume: &str) -> bool {
+        cleanup::lost(spec, resume)
     }
 
     fn transcript(&self, spec: &Spec, resume: &str) -> Option<(u64, u64)> {

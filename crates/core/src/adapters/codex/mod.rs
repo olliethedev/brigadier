@@ -1,7 +1,6 @@
 //! Codex CLI: chat runs its app-server through Brigadier's helper, a thread per session [D159].
 
 use super::Seed;
-use super::setup::{first_field, newest};
 use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Fork, Forked, Landing, Launch,
     Retune, Rewound, Timing, base_env, cli_home, probe_as, s, version,
@@ -190,10 +189,7 @@ impl Adapter for Codex {
 
     /// The folder each rollout ran in, from its first line.
     fn projects(&self) -> Vec<PathBuf> {
-        (crate::account::cli_homes(self.name(), ".codex").iter())
-            .flat_map(|home| newest(&home.join("sessions"), ".jsonl", 3, 300))
-            .filter_map(|p| first_field(&p, &["payload", "cwd"]).map(PathBuf::from))
-            .collect()
+        record::projects(self.name())
     }
 
     fn per_turn(&self) -> bool {
@@ -259,9 +255,6 @@ impl Adapter for Codex {
     fn launch(&self, spec: &Spec, resume: Option<&str>, text: Option<&str>) -> Launch {
         let exe = self.exe().unwrap_or_default();
         let helper = brigadier_frames::beside("brigadier");
-        // A thread that never took a turn has no record, and Codex refuses to resume it.
-        let home = cli_home(spec, ".codex", "");
-        let resume = resume.filter(|id| !rollouts(&home, &[format!("-{id}.jsonl")]).is_empty());
         let mut open = control::open(spec, resume);
         // Its app-server's own flags for the library [D407].
         let flags = (open.as_object_mut()).and_then(|o| o.remove("launch"));
@@ -377,6 +370,10 @@ impl Adapter for Codex {
             models::drop_fork(spec, &exe, Path::new(&spec.cwd), &kept.conv, resume, at);
         }
         Landing::NotApplied
+    }
+
+    fn lost(&self, spec: &Spec, resume: &str) -> bool {
+        record::lost(spec, resume)
     }
 
     fn transcript(&self, spec: &Spec, resume: &str) -> Option<(u64, u64)> {

@@ -258,11 +258,14 @@ pub fn build(
 ) -> io::Result<String> {
     let id = spec.id.as_str();
     // An output's end goes only to the same agent's fresh conversation [D485].
-    let p = past(spec, matches!(why, "rebirth" | "cut"))?;
+    let p = past(spec, matches!(why, "rebirth" | "cut" | "lost"))?;
     let said = |e: &&Entry| matches!(e.from, "user" | "worker" | "peer");
     let reason = match why {
         "rebirth" | "cut" => "its context was getting full; this is a fresh one".to_string(),
         "unresumable" => format!("{from} couldn't resume it on this account"),
+        "lost" => format!(
+            "{from}'s own record of it is gone, so it couldn't be resumed; this is a fresh one"
+        ),
         "picked" | "switched" => format!("the user picked you to carry on from {from}"),
         "forked" => {
             "the user forked it at one of the agent's answers to try another way from there".into()
@@ -393,7 +396,7 @@ pub fn build(
             let cut = if cut { " A step it stopped while starting is listed as stopped: redo it if still needed." } else { "" };
             format!("{cause}; nobody refused anything.{cut} Any other that failed is listed as failed, the rest went through. {check} with the next step{asked}; don't redo what's done, nor what an older message asked. A step above that returned output gives its size and reference: take what you need from it, or for a file read only the lines you need, rather than running it again.")
         }
-        "rebirth" | "picked" | "forked" if !pending.is_empty() => "The new message follows: take it from here.".into(),
+        "rebirth" | "lost" | "picked" | "forked" if !pending.is_empty() => "The new message follows: take it from here.".into(),
         _ if last["outcome"] == "done" => "Your last turn was done. Read what's under \"Must read\" below, then say only that you're ready for the next message.".into(),
         _ if last["began"] == true => "The last turn stopped early. Check the files, carry on from where it stopped, and don't redo anything already done.".into(),
         _ => "The last message wasn't worked on yet. Do it now.".into(),
