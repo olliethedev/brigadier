@@ -138,7 +138,18 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     }
     // Another agent picked carries on from the hand-off; a stricter level, in the same
     // conversation, told why it stopped [D110, D70].
+    // A turn of the CLI's own review command (the user's `/review`, a reviewer's discovery) is no
+    // note's to carry on (Codex's runs as `review/start`, a task of its own): the stricter level
+    // runs that command again [D47, D91].
+    let backend = served["backend"].as_str().unwrap_or(&spec.backend);
+    let review = core::adapters::review::command(backend, "", "", None, "")
+        .map(|(name, _)| format!("command:{name}"));
+    let rerun = (served["parts"]["parts"].as_array().into_iter().flatten())
+        .any(|p| p["kind"] == "command" && p["id"].as_str() == review.as_deref());
     let msg = match why == "switch" && f.picked.is_none() {
+        true if rerun => {
+            core::message::again(&spec, served["text"].as_str().unwrap_or(""), &served["parts"])
+        }
         true => Message::plain(core::switch::STRICTER),
         false => Message::plain(""),
     };
