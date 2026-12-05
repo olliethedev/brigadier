@@ -144,8 +144,8 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     let backend = served["backend"].as_str().unwrap_or(&spec.backend);
     let review = core::adapters::review::command(backend, "", "", None, "")
         .map(|(name, _)| format!("command:{name}"));
-    let rerun = (served["parts"]["parts"].as_array().into_iter().flatten())
-        .any(|p| p["kind"] == "command" && p["id"].as_str() == review.as_deref());
+    let rerun = core::message::command(&served["parts"])
+        .is_some_and(|c| review.is_some() && c["id"].as_str() == review.as_deref());
     let msg = match why == "switch" && f.picked.is_none() {
         true if rerun => {
             core::message::again(&spec, served["text"].as_str().unwrap_or(""), &served["parts"])

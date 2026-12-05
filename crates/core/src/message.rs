@@ -47,6 +47,12 @@ impl Message {
     }
 }
 
+/// The command a message's draft runs natively: its first native chip, the one command a message
+/// sends [D54].
+pub fn command(parts: &Value) -> Option<&Value> {
+    (parts["parts"].as_array()?.iter()).find(|p| chips::native(p))
+}
+
 /// Home's draft files, until Send makes their session [D2022 #18].
 pub fn home(data: &Path) -> PathBuf {
     data.join("home-draft-attachments")
