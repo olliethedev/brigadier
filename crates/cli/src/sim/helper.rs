@@ -47,7 +47,7 @@ pub(super) fn call(
     req["id"] = id.into();
     let (tx, rx) = channel();
     let k = which(&req);
-    {
+    let pid = {
         let mut links = lock(&LINKS);
         let link = &mut links[k];
         if link
@@ -63,7 +63,8 @@ pub(super) fn call(
             *link = None;
             return Err("Brigadier Simulator stopped; nothing was sent. Try again.".into());
         }
-    }
+        l.child.id()
+    };
     match rx.recv_timeout(wait) {
         Ok(reply) if reply["ok"] == true => Ok(reply),
         Ok(reply) => Err(reply["error"].as_str().unwrap_or("Brigadier Simulator failed.").into()),
@@ -71,8 +72,15 @@ pub(super) fn call(
             Err("Brigadier Simulator stopped mid-call; it may or may not have been done: read the screen again.".into())
         }
         Err(RecvTimeoutError::Timeout) => {
-            // Stuck: it's ended, and the next call starts another.
-            if let Some(mut l) = lock(&LINKS)[k].take() {
+            // Every view shares the helper, so one slow call fails alone; only a helper that
+            // doesn't answer a ping either is stuck: it's ended, and the next call starts another.
+            if answers(k, pid, id) {
+                return Err(format!(
+                    "Brigadier Simulator didn't answer this in {} s; it may or may not have been done: read the screen again.",
+                    wait.as_secs()
+                ));
+            }
+            if let Some(mut l) = lock(&LINKS)[k].take_if(|l| l.child.id() == pid) {
                 let _ = l.child.kill();
             }
             Err(format!(
@@ -81,6 +89,33 @@ pub(super) fn call(
             ))
         }
     }
+}
+
+/// Whether helper `k`, still process `pid`, answers a `version` ping (its own queue in both
+/// helpers, so a slow device doesn't hold it) within 5 s. `late`, the call that timed out, is
+/// forgotten. One already gone or replaced isn't this call's to end.
+fn answers(k: usize, pid: u32, late: u64) -> bool {
+    let id = NEXT.fetch_add(1, Ordering::SeqCst);
+    let (tx, rx) = channel();
+    {
+        let mut links = lock(&LINKS);
+        let Some(l) = links[k].as_mut().filter(|l| l.child.id() == pid) else {
+            return true;
+        };
+        let mut waiting = lock(&l.waiting);
+        waiting.remove(&late);
+        waiting.insert(id, tx);
+        drop(waiting);
+        let ping = format!("{{\"id\":{id},\"op\":\"version\"}}\n");
+        if l.stdin.write_all(ping.as_bytes()).is_err() {
+            return false;
+        }
+    }
+    let ok = rx.recv_timeout(Duration::from_secs(5)).is_ok();
+    if let Some(l) = lock(&LINKS)[k].as_ref() {
+        lock(&l.waiting).remove(&id);
+    }
+    ok
 }
 
 /// `req` written to the running helper with no answer awaited: a live view's input, in order.

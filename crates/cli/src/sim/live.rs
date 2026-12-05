@@ -216,6 +216,8 @@ pub fn watch(
                 }
                 w.stream != id
             });
+            // A watch the helper was only slow on may still start: it's stopped again.
+            stop(&id, target);
             return answer(json!({"ok": false, "error": e}));
         }
         // Every view went while the helper started it: it stops again.
