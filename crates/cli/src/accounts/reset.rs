@@ -69,13 +69,17 @@ fn probe(data: &Path, id: &str, spec: &Spec, worker: bool) -> io::Result<()> {
         return Ok(());
     };
     crate::accounts::check(a, data, &account, &spec.cwd);
-    // Its latest reading (that check, or its runs' own limit events, as Claude's check reads none)
-    // showing room on every window of the model: the 429 was the server's, not the account's
-    // (Claude says "not your usage limit"), so it carries on now; its next 429 is asked again.
+    // The CLI saying the 429 was the server's, not the account's, and its latest reading (that
+    // check, or its runs' own limit events, as Claude's check reads none) showing room on every
+    // window of the model: it carries on now; its next 429 is asked again.
     let windows: Vec<_> = (crate::usage::of(data, b, &account).into_iter())
         .filter(|w| (w.models.as_ref()).is_none_or(|m| m.contains(&model)))
         .collect();
-    let room = !windows.is_empty() && (windows.iter()).all(|w| w.used.is_some_and(|u| u < 100));
+    // The CLI's own word on this limit that it is the server's: Claude's for a bare 429.
+    // shortcut: its words, until its stream marks a server throttle apart.
+    let server = (f.limit.as_deref()).is_some_and(|l| l.contains("not your usage limit"));
+    let room =
+        server && !windows.is_empty() && (windows.iter()).all(|w| w.used.is_some_and(|u| u < 100));
     let resets = crate::usage::frees(data, b, &account, &model);
     let Some(resets) = resets.or(room.then(log::now_ms)) else {
         return Ok(());
