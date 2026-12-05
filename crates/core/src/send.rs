@@ -392,8 +392,9 @@ pub(crate) fn unanswered(e: std::io::Error) -> Value {
 }
 
 /// An input written to an agent that acks is applied only once its reply names the command id
-/// [D222]: delivered on success, refused with the agent's reason on an error, and with no reply in
-/// time logged, so uncertain and never sent again by itself. Any other reply is returned as is.
+/// [D222]: delivered on success, refused with the agent's reason on an error, and with its agent
+/// gone, or no reply in time from one not answering, logged, so uncertain and never sent again by
+/// itself. Any other reply is returned as is.
 pub fn applied(dir: &std::path::Path, cid: &str, mut reply: Value) -> Value {
     if reply["result"] != "sent" {
         return reply;
@@ -446,7 +447,17 @@ pub fn applied(dir: &std::path::Path, cid: &str, mut reply: Value) -> Value {
                 Value::Null,
             );
         }
-        if started.elapsed() > wait {
+        // A turn of its own not begun, its host alive (checked above) and its agent not ended: the
+        // agent's reply settles it, however long its start takes (its servers, a loaded Mac)
+        // [D186]. A steer keeps the clock: one held by a Stop is answered only on Resume.
+        let answering = f.as_ref().is_some_and(|f| {
+            let f = &f.fold;
+            f.acking.contains_key(cid)
+                && f.child.as_ref().is_none_or(|c| !c.exited)
+                && f.turns()
+                    .any(|t| t.cid.as_deref() == Some(cid) && t.delivered.is_none())
+        });
+        if started.elapsed() > wait && !answering {
             break ("logged", "the agent didn't confirm it".into(), Value::Null);
         }
         thread::sleep(Duration::from_millis(50));
