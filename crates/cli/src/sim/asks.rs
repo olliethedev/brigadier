@@ -43,7 +43,7 @@ fn level(data: &Path, me: &str) -> (bool, Option<String>) {
     let Ok(f) = core::fold(&spec.dir, true) else {
         return (true, None);
     };
-    let turn = f.fold.turns.first();
+    let turn = f.fold.turn.as_ref();
     let backend = turn.map_or(f.fold.backend.as_str(), |t| t.backend.as_str());
     let backend = if backend.is_empty() {
         &spec.backend
