@@ -80,7 +80,8 @@ fn probe(data: &Path, id: &str, spec: &Spec, worker: bool) -> io::Result<()> {
     let server = (f.limit.as_deref()).is_some_and(|l| l.contains("not your usage limit"));
     let room =
         server && !windows.is_empty() && (windows.iter()).all(|w| w.used.is_some_and(|u| u < 100));
-    let resets = crate::usage::frees(data, b, &account, &model);
+    // A window used up that resets after the limit came explains it, even once that reset passed.
+    let resets = crate::usage::frees(data, b, &account, &model, f.finished);
     let Some(resets) = resets.or(room.then(log::now_ms)) else {
         return Ok(());
     };

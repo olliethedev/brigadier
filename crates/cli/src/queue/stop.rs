@@ -26,8 +26,12 @@ pub fn stop(data: &Path, id: &str, by: &str, from: Option<&str>) -> io::Result<V
         }
         match owner::call(data, id, json!({"op": "stop", "by": by, "from": from})) {
             Ok(v) => Ok(v),
-            // A cut-off worker's is logged, so its parent's next message waits for Resume.
-            Err(_) if matches!(by, "user" | "lead") && cut::stoppable(data, id) => {
+            // A cut-off worker's is logged, so its parent's next message waits for Resume; a
+            // chat's waiting for its limit's reset, so the daemon doesn't carry it on [D182].
+            Err(_)
+                if matches!(by, "user" | "lead")
+                    && (cut::stoppable(data, id) || waits(data, id)) =>
+            {
                 owner::ensure(data, &core::load(data, id)?)?;
                 owner::call(data, id, json!({"op": "stop", "by": by, "from": from}))
             }
@@ -45,4 +49,14 @@ pub fn stop(data: &Path, id: &str, by: &str, from: Option<&str>) -> io::Result<V
         Ok(())
     })?;
     stopped
+}
+
+/// A chat waiting at its usage limit, to carry on by itself: its host is gone by then.
+fn waits(data: &Path, id: &str) -> bool {
+    let Ok(spec) = core::load(data, id) else {
+        return false;
+    };
+    let worker = crate::workers::link(data, id).is_some();
+    core::fold(&spec.dir, true)
+        .is_ok_and(|f| crate::accounts::reset::row(&spec, &f.fold, worker).is_some())
 }

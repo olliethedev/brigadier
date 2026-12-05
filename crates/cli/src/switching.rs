@@ -181,7 +181,7 @@ fn attempt(
                 .or(spec.model.clone())
                 .unwrap_or_default();
             let until = (f.resets)
-                .or_else(|| crate::usage::frees(data, b, &cur, &model))
+                .or_else(|| crate::usage::frees(data, b, &cur, &model, log::now_ms()))
                 .unwrap_or(log::now_ms() + SKIP_MS);
             v["limited"][format!("{b}/{cur}")] = until.into();
             v["limited_at"][format!("{b}/{cur}")] = log::now_ms().into();
