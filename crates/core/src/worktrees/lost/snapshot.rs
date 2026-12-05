@@ -6,9 +6,9 @@ use std::path::Path;
 use std::{fs, io};
 
 /// Equal for two checkouts only when they hold one snapshot: its commit and every ignored file but
-/// build output (config such as `.env`), by path and bytes or link, and what each tracked link out of
-/// it reaches. None while it has an edit git sees or is told to skip, or an untracked file: no
-/// snapshot names that.
+/// build output (config such as `.env`), by path and bytes or link, what each tracked link out of it
+/// reaches, and which submodules are checked out. None while it has an edit git sees or is told to
+/// skip, or an untracked file: no snapshot names that.
 pub fn fingerprint(path: &Path) -> io::Result<Option<String>> {
     let edits = git(path, &["status", "--porcelain", "--untracked-files=all"])?;
     if !edits.is_empty() || !hidden(path)?.is_empty() {
@@ -28,13 +28,21 @@ pub fn fingerprint(path: &Path) -> io::Result<Option<String>> {
     // file from each worktree: what it reaches is part of the snapshot too.
     let top = fs::canonicalize(path)?;
     for entry in git(path, &["ls-files", "-s", "-z"])?.split('\0') {
-        let Some(("120000", rel)) = entry
+        let Some((mode, rel)) = entry
             .split_once('\t')
             .map(|(meta, rel)| (meta.split(' ').next().unwrap_or_default(), rel))
         else {
             continue;
         };
         let at = path.join(rel);
+        // A submodule left empty reads clean, as one checked out at its commit does: which it is counts.
+        if mode == "160000" {
+            hash.update(format!("\0{rel}\0sub{}\0", at.join(".git").exists()));
+            continue;
+        }
+        if mode != "120000" {
+            continue;
+        }
         if fs::canonicalize(&at).is_ok_and(|to| to.starts_with(&top)) {
             continue;
         }

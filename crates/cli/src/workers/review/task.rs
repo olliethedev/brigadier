@@ -323,6 +323,7 @@ pub(crate) fn plan(
             "It is of {}'s plan or merged work; your worktree is at its current head.{task}{given}{}",
             core::share::title(&spec),
             checked(&[(
+                String::new(),
                 spec.cwd.clone(),
                 at(data, me)[""].as_str().unwrap_or_default().into()
             )])
@@ -432,7 +433,9 @@ pub(crate) fn plan(
         l.brief.trim_end(),
         work.trim_end(),
         crate::relay::mockup::brief_line(data, of),
-        checked(&(spans.iter().map(|s| (s.at.clone(), s.head.clone()))).collect::<Vec<_>>())
+        checked(&(spans.iter())
+            .map(|s| (s.repo.clone(), s.at.clone(), s.head.clone()))
+            .collect::<Vec<_>>())
     );
     let brief = format!(
         "Review the work {}\n\n{} {BRIEF}",
@@ -472,9 +475,14 @@ pub(crate) fn plan(
 
 /// The checks already kept at the reviewed commits, `(folder in the checkout, commit)` each: run
 /// again as written from the reviewer's worktree, each reuses its result [D45, D149]. Proposed.
-fn checked(at: &[(String, String)]) -> String {
+/// `at`: each repository's name, its worktree and head; names prefix the lines when there are several.
+fn checked(at: &[(String, String, String)]) -> String {
     let lines: Vec<String> = (at.iter())
-        .flat_map(|(dir, head)| crate::check::kept_at(Path::new(dir), head))
+        .flat_map(|(repo, dir, head)| {
+            let named = at.len() > 1 && !repo.is_empty();
+            (crate::check::kept_at(Path::new(dir), head).into_iter())
+                .map(move |l| if named { format!("in {repo}, {l}") } else { l })
+        })
         .collect();
     match lines.is_empty() {
         true => String::new(),
