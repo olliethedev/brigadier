@@ -147,9 +147,11 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     let rerun = core::message::command(&served["parts"])
         .is_some_and(|c| review.is_some() && c["id"].as_str() == review.as_deref());
     let msg = match why == "switch" && f.picked.is_none() {
-        true if rerun => {
-            core::message::again(&spec, served["text"].as_str().unwrap_or(""), &served["parts"])
-        }
+        true if rerun => core::message::again(
+            &spec,
+            served["text"].as_str().unwrap_or(""),
+            &served["parts"],
+        ),
         true => Message::plain(core::switch::STRICTER),
         false => Message::plain(""),
     };

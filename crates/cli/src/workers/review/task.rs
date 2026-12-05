@@ -433,9 +433,11 @@ pub(crate) fn plan(
         l.brief.trim_end(),
         work.trim_end(),
         crate::relay::mockup::brief_line(data, of),
-        checked(&(spans.iter())
-            .map(|s| (s.repo.clone(), s.at.clone(), s.head.clone()))
-            .collect::<Vec<_>>())
+        checked(
+            &(spans.iter())
+                .map(|s| (s.repo.clone(), s.at.clone(), s.head.clone()))
+                .collect::<Vec<_>>()
+        )
     );
     let brief = format!(
         "Review the work {}\n\n{} {BRIEF}",

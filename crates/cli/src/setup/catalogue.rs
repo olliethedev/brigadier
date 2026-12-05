@@ -42,7 +42,10 @@ pub(crate) fn agents_for(
 ) -> io::Result<Vec<Value>> {
     let account = |a: &dyn Adapter| chosen.get(a.name()).map(String::as_str);
     if cached {
-        return Ok(names.into_iter().map(|a| saved(data, a, cwd, account(a))).collect());
+        return Ok(names
+            .into_iter()
+            .map(|a| saved(data, a, cwd, account(a)))
+            .collect());
     }
     fs::create_dir_all(data.join("agents"))?;
     setup::refresh();
