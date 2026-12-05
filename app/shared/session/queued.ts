@@ -106,7 +106,7 @@ export type ComposerRow = ModelRow & {
   steer?: boolean;
   running?: boolean;
   /** Its carry-on at its usage limit's reset, when due (Rust's `reset`) [C34, D182]. */
-  reset?: { due?: number | null } | null;
+  reset?: { due?: number | null; held?: string } | null;
   /** The last turn was the user's Stop: Resume carries it on, from Send or the queue [D373]. */
   resumable?: boolean;
   holding?: boolean;
