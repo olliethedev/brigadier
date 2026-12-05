@@ -89,20 +89,21 @@ pub fn renews(spec: &Spec, f: &Fold) -> bool {
 
 /// Whether its CLI's own record of the conversation is gone, so a resume would go on empty,
 /// forgetting it all: it renews from the hand-off instead, as a rebirth does (D87, D119).
-pub fn lost(spec: &Spec, f: &Fold) -> bool {
-    let b = backend(spec, f);
+/// `to`: the agent launched, else the session's.
+pub fn lost(spec: &Spec, f: &Fold, to: Option<&str>) -> bool {
+    let b = to.unwrap_or(backend(spec, f));
     (f.resume.get(b).zip(adapters::get(b)))
         .is_some_and(|(r, a)| a.lost(&as_run(spec, f, b, None), r))
 }
 
 /// A lost conversation's record when no hand-off could be built: it starts fresh with `sent`
 /// alone, its row saying it couldn't be resumed (D87).
-pub fn unresumed(spec: &Spec, f: &Fold, label: &str, sent: &str) -> Value {
+pub fn unresumed(spec: &Spec, f: &Fold, label: &str, sent: &str) -> (Option<Value>, String) {
     let mut change = record(spec, f, "unresumable", sent);
     let note = format!("{label} couldn't resume this conversation · started a new one");
     (change["note"], change["from_label"], change["to_label"]) =
         (note.into(), label.into(), label.into());
-    change
+    (Some(change), sent.into())
 }
 
 /// The window `model` has in `b`'s list, as Brigadier last checked this folder's.
