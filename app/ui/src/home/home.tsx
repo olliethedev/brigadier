@@ -27,6 +27,7 @@ import { SetUpAgentDialog } from "../session/set-up";
 import { discard, draftKey, pickHomeProject, retry, setHomeDraft, start, useHomeDraft, useHomeProject, useStarting } from "./start";
 import { useRepo } from "./branch";
 import { HomeView } from "./view";
+import { dropWarm, warmFor } from "./warm";
 import { prName } from "../pull-requests/route";
 import { useReviewProject } from "../pull-requests/review";
 
@@ -116,6 +117,8 @@ export function HomeDraft() {
       );
     }, failed);
   };
+  // Leaving Home ends the chat opened while typing there [D202].
+  useEffect(() => dropWarm, []);
   useEffect(() => {
     if (daemon) load();
     return () => { asked.current++; };
@@ -248,7 +251,10 @@ export function HomeDraft() {
         offline={!daemon}
         draft={key}
         initial={draftOf(key)}
-        onDraft={(text) => keepDraft(daemonRun, key, text)}
+        onDraft={(text) => {
+          keepDraft(daemonRun, key, text);
+          warmFor(id ?? null, workIn === "worktree" && !draft.review && project?.kind !== "folder", model ?? undefined, pick ?? agent?.level ?? undefined, showAccount ? effective : undefined);
+        }}
         loadDraft={() => loadDraft(daemonRun, key)}
         focus={draft.focus}
         onSend={(text, parts) => model && !accountBlocked && start(id ?? null, { workIn, base: base ?? repo.info?.current ?? null, worktree, review: draft.review }, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, showAccount ? effective : undefined)}

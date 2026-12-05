@@ -20,7 +20,7 @@ use std::{process, thread};
 
 /// The commands the app runs: those that reach a host, and providers and onboarding [D45]. The
 /// rest of the CLI prints to stdout or never returns.
-const ROUTED: [&str; 57] = [
+const ROUTED: [&str; 58] = [
     // Computer use: the helper's connection lives here [D913].
     "computer",
     // Settings › Simulators: its installs run here, polled for progress.
@@ -35,6 +35,8 @@ const ROUTED: [&str; 57] = [
     "command",
     "commands",
     "start",
+    // A new chat opened while its first message is typed [D202].
+    "warm",
     "peers",
     "seen",
     "rename",

@@ -93,12 +93,30 @@ pub fn read(dir: &Path) -> Option<Value> {
 pub struct Startup {
     launches: Vec<Value>,
     backend: String,
+    /// An agent started with no message (a chat opened ahead, `WARM`), up for the next one.
+    #[serde(default)]
+    ahead: bool,
 }
 
 impl Startup {
     pub fn push(&mut self, item: &Value) {
         if let Some(backend) = item["backend"].as_str() {
             self.backend = backend.into();
+        }
+        // A chat opened ahead: its first message's launch is the agent already up [D202].
+        let cli = adapters::get(&self.backend).map(|a| a.label());
+        match item["kind"].as_str() {
+            Some("spawned") => self.ahead = item["cid"].is_null(),
+            Some("exited" | "stopped") => self.ahead = false,
+            Some("input") if self.ahead && item["cid"].is_string() => {
+                self.ahead = false;
+                self.launches.push(
+                    json!({"ts": item["ts"], "cid": item["cid"], "wrapped": false,
+                    "cli": cli, "state": "done", "error": null}),
+                );
+                return;
+            }
+            _ => {}
         }
         if item["cid"].is_string()
             && (item["kind"] == "spawned"

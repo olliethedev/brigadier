@@ -369,7 +369,8 @@ fn roots(spec: &Spec) -> std::collections::BTreeSet<String> {
 pub fn turn(spec: &Spec, text: &str) -> Value {
     let (policy, reviewer, _, sandbox) = level(spec);
     let (text, call) = mapped::of(spec, text);
-    let mut turn = json!({"input": input(spec, &text), "approvalPolicy": policy,
+    // Its folder too: a thread opened before its worktree was made moves there [D202].
+    let mut turn = json!({"input": input(spec, &text), "approvalPolicy": policy, "cwd": spec.cwd,
         "approvalsReviewer": reviewer, "sandboxPolicy": {"type": sandbox}, "clientUserMessageId": spec.cid});
     if sandbox == "workspaceWrite" {
         turn["sandboxPolicy"]["writableRoots"] = json!(roots(spec));

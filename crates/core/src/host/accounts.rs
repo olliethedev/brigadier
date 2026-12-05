@@ -389,6 +389,11 @@ fn session_env(data: &Path, spec: &Spec) -> Result<Option<(String, String)>, Str
         project = of().map_err(|error| error.to_string())?;
     }
     let pick = project.as_ref().and_then(|p| p.github_account.clone());
+    // Opened ahead (`WARM`), its worktree isn't made yet: the project's checkout has its remote.
+    let target = match (spec.project.as_deref()).filter(|_| spec.dir.join(crate::WARM).exists()) {
+        Some(id) => Target::Project(id),
+        None => Target::session(&spec.id),
+    };
     // A folder chat's is for all its project's repositories, whichever it claimed: its own folder
     // is no checkout.
     let folder = project.filter(|p| p.kind == crate::folder::KIND);
@@ -397,12 +402,11 @@ fn session_env(data: &Path, spec: &Spec) -> Result<Option<(String, String)>, Str
             .map(|(_, r)| r)
             .collect(),
         None if pick.is_some() => {
-            let checkout = git::checkout(data, &Target::session(&spec.id))
-                .map_err(|error| error.to_string())?;
+            let checkout = git::checkout(data, &target).map_err(|error| error.to_string())?;
             vec![picked_repo(&checkout).map_err(|error| error.to_string())?]
         }
         None => {
-            let url = git::checkout(data, &Target::session(&spec.id))
+            let url = git::checkout(data, &target)
                 .and_then(|checkout| destination(&checkout).map(|(_, url)| url));
             match url {
                 Ok(url) => super::repo(&url).into_iter().collect(),

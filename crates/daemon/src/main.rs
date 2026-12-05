@@ -315,6 +315,7 @@ fn main() -> io::Result<()> {
         switch::rebirth(&data, &index.rows);
         switch::reconnect(&data, &index.rows);
         reset::at_reset(&data, &index.rows);
+        brigadier::sweep_warm(&data);
         brigadier::rewind::ends(&data, &index.rows, &mut finished);
         brigadier::archives(&data, &index.rows);
         brigadier::queue::drain(&data, &index.rows);

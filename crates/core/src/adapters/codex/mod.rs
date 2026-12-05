@@ -196,6 +196,10 @@ impl Adapter for Codex {
         false
     }
 
+    fn warms(&self) -> bool {
+        true
+    }
+
     /// Started at its first code-mode call, inside a turn; `node_repl`, the ChatGPT app's MCP server
     /// in Codex's config, again for each subagent's thread.
     fn helpers(&self) -> &[&str] {

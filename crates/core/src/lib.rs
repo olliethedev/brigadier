@@ -66,6 +66,7 @@ pub(crate) use account::starts_on;
 pub use account::{account_home, as_run, data_of, gone, leaving, marked, taken};
 pub use atomic::write_atomic;
 pub use kept::{fold, keep};
+pub use send::warm::{SWEPT, WARM, warm};
 pub use send::{
     Call, CallIn, Running, applied, level, reconnect, recover, relevel, send, with_back,
 };
@@ -278,10 +279,13 @@ pub fn ids(data: &Path) -> Vec<String> {
 }
 
 /// The ids with a session record: what's listed. A folder with none (one being made, or a removal
-/// cut short) isn't a session, though `ids` keeps it for deletes and sweeps (#928).
+/// cut short) isn't a session, though `ids` keeps it for deletes and sweeps (#928); nor is one
+/// opened ahead of its first message till Enter takes it (`WARM`).
 pub fn sessions(data: &Path) -> Vec<String> {
     let mut ids = ids(data);
-    ids.retain(|id| session_dir(data, id).join("session.json").exists());
+    let dir = |id: &String| session_dir(data, id);
+    let ahead = |id: &String| dir(id).join(WARM).exists() || dir(id).join(SWEPT).exists();
+    ids.retain(|id| dir(id).join("session.json").exists() && !ahead(id));
     ids
 }
 

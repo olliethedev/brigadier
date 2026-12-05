@@ -214,6 +214,10 @@ fn command(state: &Shared, c: &Value) -> Result<(), String> {
     if starts {
         let mut params = c["turn"].clone();
         params["threadId"] = thread.into();
+        // The folder it moved to, as Codex takes it for this turn and later ones [D202].
+        if let Some(cwd) = params["cwd"].as_str() {
+            st.cwd = cwd.into();
+        }
         let then = steer::carry(st, &mut params, cid);
         ask(st, "turn/start", params, then);
     } else if !c["steer"].is_null() || c["interrupt"] == true {

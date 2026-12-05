@@ -8,6 +8,7 @@ pub(crate) mod setup;
 pub(crate) use recover::{RECONNECT, RESUME};
 pub use recover::{reconnect, recover, with_back};
 pub use setup::relevel;
+pub mod warm;
 use setup::{idle, retuned};
 
 use crate::adapters::{Delivery, Retune};
@@ -15,9 +16,8 @@ use crate::fold::Fold;
 use crate::message::Message;
 use crate::{Spec, adapters, as_run, cli_version};
 use serde_json::{Value, json};
-use std::io;
-use std::thread;
 use std::time::{Duration, Instant};
+use std::{io, thread};
 
 pub type Call<'a> = &'a dyn Fn(Value) -> io::Result<Value>;
 /// The same, to any session's host, by its id.

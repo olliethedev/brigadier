@@ -205,6 +205,11 @@ pub trait Adapter: Sync {
     }
     /// True when each turn is its own process; false when one child reads every message.
     fn per_turn(&self) -> bool;
+    /// True when a turn can name its working folder: its agent opens before a new chat's worktree is
+    /// made, and the first turn moves it there [D202].
+    fn warms(&self) -> bool {
+        false
+    }
     /// True when its CLI keeps the strip's waiting messages in an inbox of its own, durable and
     /// cancellable: Enter hands each over at once, with `priority: "queue"`, and Edit, Delete and
     /// Send now go through that inbox until the CLI takes it in [D65 Q19].

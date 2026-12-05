@@ -13,13 +13,44 @@ use std::path::Path;
 use std::{fs, io};
 
 pub(crate) fn start(data: &Path, args: &[String]) -> io::Result<Value> {
-    let (spec, parts) = match ready(data, args).map_err(unsent)? {
+    // A chat opened ahead is this start's once it takes the mark, which the daemon's sweep takes
+    // the same way: one of them only [D202]. One the sweep took is being deleted: refused, its
+    // words given back. Refused a sign-in, before anything moved in, it's marked again.
+    let dir = arg(args, 1)
+        .map(|id| core::session_dir(data, id))
+        .map_err(unsent)?;
+    // The mark holds the GitHub login its agent was launched with.
+    let gh = fs::read_to_string(dir.join(core::WARM)).unwrap_or_default();
+    let warmed = fs::remove_file(dir.join(core::WARM)).is_ok();
+    if !warmed && dir.join(core::SWEPT).exists() {
+        return Err(unsent(io::Error::other(
+            "That chat was closed. Send it again.",
+        )));
+    }
+    let ready = ready(data, args, warmed).map_err(unsent);
+    if warmed && matches!(ready, Ok(Err(_))) {
+        let _ = fs::write(dir.join(core::WARM), &gh);
+    }
+    let (spec, parts) = match ready? {
         Ok(ready) => ready,
         // No account it could start on: refused before any host [C36].
         Err(refused) => return Ok(refused),
     };
     match flag(args, "--text") {
         Some(text) => {
+            // Codex runs a `/review` or `/goal` on its thread's own folder, not the turn's: the agent
+            // opened in the project's folder starts again, in the worktree [D202].
+            // Nor did it run setup scripts the project was given since: started again, they run.
+            let parts_of = parts["parts"].as_array().into_iter().flatten();
+            let project = (spec.project.as_deref()).and_then(|p| core::projects::get(data, p).ok());
+            let command = parts_of.clone().any(|p| p["kind"] == "command");
+            // Nor does its child have the token of a GitHub login picked since.
+            let login = project.as_ref().and_then(|p| p.github_account.clone());
+            let moved = login.unwrap_or_default() != gh;
+            if warmed && (command || moved || project.as_ref().is_some_and(scripts)) {
+                let unknown = json!({"event": "retuned", "setup": {"unknown": true}});
+                owner::call(data, &spec.id, json!({"op": "note", "data": unknown}))?;
+            }
             let cid = flag(args, "--cid").map_or_else(control::new_cid, String::from);
             let reply = control::send(data, &spec, text, parts, Some(&cid), None, None, false)?;
             Ok(core::applied(&spec.dir, &cid, reply))
@@ -28,9 +59,35 @@ pub(crate) fn start(data: &Path, args: &[String]) -> io::Result<Value> {
     }
 }
 
+/// Whether a new worktree's first launch runs the project's setup or background script first.
+fn scripts(p: &core::projects::Project) -> bool {
+    p.trusted == Some(true) && !(p.setup.trim().is_empty() && p.background.trim().is_empty())
+}
+
+/// `warm <id> <start's options>`: a new chat in a new worktree, its agent opened in the project's
+/// folder while its first message is typed, listed nowhere till `start <id>` takes it; a project
+/// with setup scripts isn't, for they run before the agent's first launch [D186, D202].
+pub(crate) fn warm(data: &Path, args: &[String]) -> io::Result<Value> {
+    let (spec, _) = match ready(data, args, false)? {
+        Ok(ready) => ready,
+        Err(refused) => return Ok(refused),
+    };
+    // With the Routing rules a launch carries, as a message's [D376].
+    let spec = crate::routing::told(data, &spec);
+    let folder = (spec.project.as_deref()).and_then(|p| core::projects::get(data, p).ok());
+    let f = core::fold(&spec.dir, true)?;
+    let call = |req| owner::call(data, &spec.id, req);
+    Ok(core::warm(
+        &spec,
+        &f.fold,
+        &call,
+        &folder.map(|p| p.folder).unwrap_or_default(),
+    ))
+}
+
 /// The session made, or loaded on a retry, with its files and worktree, and its host up; else the
 /// reply refusing it for want of a signed-in account.
-fn ready(data: &Path, args: &[String]) -> io::Result<Result<(Spec, Value), Value>> {
+fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec, Value), Value>> {
     let id = arg(args, 1)?;
     if [core::SETUP, core::TERM].iter().any(|p| id.starts_with(p)) {
         let kept = format!("{id:?} is kept for setup runs and terminals");
@@ -42,7 +99,7 @@ fn ready(data: &Path, args: &[String]) -> io::Result<Result<(Spec, Value), Value
         .filter_map(|w| w[1].split_once('='))
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect();
-    models::prepare_start(data, args)?;
+    models::prepare_start(data, args, warmed)?;
     // New project sessions have their own worktree unless Local checkout is chosen [D160].
     let (projects_lock, projects) = core::projects::locked(data)?;
     let project = flag(args, "--project")
@@ -60,6 +117,14 @@ fn ready(data: &Path, args: &[String]) -> io::Result<Result<(Spec, Value), Value
         return Err(io::Error::other(format!("unknown backend {backend}")));
     }
     let worktree = project.is_some() && !has(args, "--local");
+    let warm = args[0] == "warm";
+    let warms = adapters::get(backend).is_some_and(|a| a.warms());
+    if warm && (!warms || !worktree || project.as_ref().is_some_and(scripts) || has(args, "--text"))
+    {
+        return Err(io::Error::other(
+            "Only a new worktree's chat with no setup script, on an agent that can, opens ahead.",
+        ));
+    }
     // A chat with no project works in a folder of its own, gone with the session [D35, D388].
     let scratch = has(args, "--scratch").then(|| core::session_dir(data, id).join("scratch"));
     let cwd = models::start_cwd(data, args, project.as_ref());
@@ -86,7 +151,9 @@ fn ready(data: &Path, args: &[String]) -> io::Result<Result<(Spec, Value), Value
     if let Some(a) = adapters::get(backend) {
         core::level(&spec, a, core::projects::held(data, &spec)).map_err(io::Error::other)?;
     }
-    let fresh = !core::session_dir(data, id).join("session.json").exists();
+    let dir = core::session_dir(data, id);
+    // One opened ahead (`warm`) is made again by Enter's start, which takes it.
+    let fresh = !dir.join("session.json").exists() || warmed;
     let mut told = None;
     let spec = if fresh {
         let fixed = project.as_ref().and_then(|p| p.default_agent.as_deref())
@@ -111,6 +178,12 @@ fn ready(data: &Path, args: &[String]) -> io::Result<Result<(Spec, Value), Value
         models::check_start(data, &spec, project.as_ref(), account)?;
         plugins::sync(data);
         core::share::one_local(data, project.as_ref(), &spec)?;
+        // Marked before its record is written, so no list ever shows it.
+        if warm {
+            fs::create_dir_all(&dir)?;
+            let login = project.as_ref().and_then(|p| p.github_account.clone());
+            fs::write(dir.join(core::WARM), login.unwrap_or_default())?;
+        }
         core::create(data, &spec)?
     } else {
         core::load(data, id)?
@@ -129,7 +202,7 @@ fn ready(data: &Path, args: &[String]) -> io::Result<Result<(Spec, Value), Value
         fs::create_dir_all(dir)?;
     }
     let own = Path::new(&spec.cwd) == core::worktrees::path(data, id);
-    if let Some(project) = project.filter(|_| worktree && own) {
+    if let Some(project) = project.filter(|_| worktree && own && !warm) {
         let base = flag(args, "--base");
         let title = flag(args, "--text").map_or_else(
             || title::from(&fs::read_to_string(spec.dir.join("title")).unwrap_or_default()),
@@ -139,7 +212,7 @@ fn ready(data: &Path, args: &[String]) -> io::Result<Result<(Spec, Value), Value
         // A fresh session it undid goes too, what it took back with its draft; on a retry it
         // keeps its log and first message [D35]. Home's book undoes its own, its chat's draft
         // taken first [C80].
-        let undone = fresh && !has(args, "--home");
+        let undone = fresh && !warmed && !has(args, "--home");
         if made.is_err() && undone && !spec.dir.join(core::worktrees::RECORD).exists() {
             attach::back(data, &spec, &parts, has(args, "--carry-tabs"))?;
             fs::remove_dir_all(&spec.dir)?;
@@ -148,6 +221,43 @@ fn ready(data: &Path, args: &[String]) -> io::Result<Result<(Spec, Value), Value
     }
     drop(projects_lock);
     owner::ensure(data, &spec)?;
-    accounts::tell(data, id, told);
+    if !warm {
+        accounts::tell(data, id, told);
+    }
     Ok(Ok((spec, parts)))
+}
+
+/// How long a chat opened ahead may wait for Enter before the daemon deletes it: Home drops its own
+/// sooner; this is for one the app left (quit, crashed) [D202].
+const WARM_FOR: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// The daemon's pass, once a minute: each chat opened ahead and left past `WARM_FOR` is deleted,
+/// and each one a sweep took and a restart cut short.
+pub fn sweep_warm(data: &Path) {
+    static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap();
+    if last.is_some_and(|at| at.elapsed().as_secs() < 60) {
+        return;
+    }
+    *last = Some(std::time::Instant::now());
+    static GOING: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    for id in core::ids(data) {
+        let mark = fs::metadata(core::session_dir(data, &id).join(core::WARM));
+        let age = mark
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok());
+        let dir = core::session_dir(data, &id);
+        let swept = (age.is_some_and(|age| age > WARM_FOR)
+            && fs::rename(dir.join(core::WARM), dir.join(core::SWEPT)).is_ok())
+            || dir.join(core::SWEPT).exists();
+        if swept && !GOING.lock().unwrap().contains(&id) {
+            GOING.lock().unwrap().push(id.clone());
+            let data = data.to_path_buf();
+            std::thread::spawn(move || {
+                let _ = crate::run(&data, &["delete".into(), id.clone()]);
+                GOING.lock().unwrap().retain(|g| *g != id);
+            });
+        }
+    }
 }

@@ -41,10 +41,11 @@ fn start_folder(cwd: &str, project: Option<&core::projects::Project>) -> PathBuf
 }
 
 /// Warm the session's catalogue before start takes the projects lock.
-pub(crate) fn prepare_start(data: &Path, args: &[String]) -> io::Result<()> {
+/// `warmed`: a chat opened ahead, whose record isn't a retry's.
+pub(crate) fn prepare_start(data: &Path, args: &[String], warmed: bool) -> io::Result<()> {
     if args
         .get(1)
-        .is_some_and(|id| core::session_dir(data, id).join("session.json").exists())
+        .is_some_and(|id| core::session_dir(data, id).join("session.json").exists() && !warmed)
     {
         return Ok(());
     }

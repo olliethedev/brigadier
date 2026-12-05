@@ -193,6 +193,7 @@ pub use out::{heard, mask_json};
 pub use relay::mockup::Watch as MockupWatch;
 pub use settings::choices as setting_choices;
 pub use side::kept as side_kept;
+pub use start::sweep_warm;
 use start::start;
 pub use switching::{retryable, switch_settings, wants};
 pub use tabs::phone as phone_tabs;
@@ -243,6 +244,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             Some(_) => Err(io::Error::other(USAGE)),
             None => start(data, args),
         },
+        "warm" => start::warm(data, args),
         "send" => {
             let dir = core::session_dir(data, arg(args, 1)?);
             attach::book::going(&attach::book::Place::Session(dir, None), args, |a| {

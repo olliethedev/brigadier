@@ -21,6 +21,7 @@ import type { WorkIn } from "./pills";
 import { sendFailed } from "../thread/follow";
 import { placeOnOpen } from "../thread/place";
 import { carryMains } from "../device/views";
+import { takeWarm } from "./warm";
 
 /*
  * Home's draft and the sessions it starts [D30, D161]. Its project and model live in memory; its words are kept by
@@ -306,7 +307,8 @@ const placeArgs = ({ workIn, base, worktree }: Place): string[] =>
 
 /** Starts a session from the draft and opens it at once; the draft's text goes. With no project it's a chat in a folder of its own [D388]. */
 export function start(project: string | null, place: Place, model: ModelChoice, text: string, level?: string, parts?: string, overnight?: boolean, account?: string): void {
-  const id = sessionId();
+  // The chat opened while its words were typed, where it's this one's [D202].
+  const id = takeWarm(place.workIn === "worktree" && !place.review ? project : null, model, account) ?? sessionId();
   const cid = newId();
   const key = draftKey();
   const link = place.review && `\n\n${prUrl(place.review)}`;
