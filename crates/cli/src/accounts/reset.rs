@@ -42,8 +42,9 @@ pub fn row(spec: &Spec, f: &Fold, worker: bool) -> Option<Value> {
 }
 
 /// A limit its CLI gave no time for (a 429 with no reset): its account's usage read now, and the
-/// reset that read gives noted in the log, unless the log moved meanwhile; none read, none noted,
-/// never a guess [D74, D182]. Outside the fence: the read takes a few seconds.
+/// reset that read gives, or now where it shows room, noted in the log, unless the log moved
+/// meanwhile; none read, none noted, never a guess [D74, D182]. Outside the fence: the read takes
+/// a few seconds.
 fn probe(data: &Path, id: &str, spec: &Spec, worker: bool) -> io::Result<()> {
     // The log's length with the limit still given no time, its fold and its carry-on, else none.
     let unknown = || -> io::Result<Option<(u64, core::fold::Fold, Value)>> {
@@ -67,8 +68,15 @@ fn probe(data: &Path, id: &str, spec: &Spec, worker: bool) -> io::Result<()> {
     let Ok(a) = crate::accounts::agent(b) else {
         return Ok(());
     };
+    let asked = log::now_ms();
     crate::accounts::check(a, data, &account, &spec.cwd);
-    let Some(resets) = crate::usage::frees(data, b, &account, &model) else {
+    // That read showing room on every window: the 429 was the server's, not the account's (Claude
+    // says "not your usage limit"), so it carries on now; its next 429 is asked again.
+    let windows = crate::usage::of(data, b, &account);
+    let room = !windows.is_empty()
+        && (windows.iter()).all(|w| w.at >= asked && w.used.is_some_and(|u| u < 100));
+    let Some(resets) = crate::usage::frees(data, b, &account, &model).or(room.then_some(asked))
+    else {
         return Ok(());
     };
     let note = json!({"event": "limit_resets", "resets": resets});
