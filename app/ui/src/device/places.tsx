@@ -92,7 +92,9 @@ export function DevicesPanel({ active }: { active: boolean }) {
   const front = views.active && views.tabs.includes(views.active) ? views.active : views.tabs[0];
   const strip = useRef<HTMLDivElement>(null);
   // The front tab in sight, as the main tabs keep theirs (a new device's tab opens at the end).
-  useEffect(() => strip.current?.querySelector(`[data-tab-id="${CSS.escape(front ?? "")}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" }), [front]);
+  useEffect(() => {
+    strip.current?.querySelector(`[data-tab-id="${CSS.escape(front ?? "")}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [front]);
   const unopened = devices.filter((each) => !views.tabs.includes(each.id) && !views.pips.some((pip) => pip.device === each.id));
   const [booted, resting] = [unopened.filter((each) => each.booted), unopened.filter((each) => !each.booted)];
   // A new device opens here and boots as it shows, as the picker's Add does; with none yet, this is the only Add.
