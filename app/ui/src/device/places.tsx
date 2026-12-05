@@ -90,6 +90,9 @@ export function DevicesPanel({ active }: { active: boolean }) {
     if (unknown) list();
   }, [unknown, views.tabs.length, list]);
   const front = views.active && views.tabs.includes(views.active) ? views.active : views.tabs[0];
+  const strip = useRef<HTMLDivElement>(null);
+  // The front tab in sight, as the main tabs keep theirs (a new device's tab opens at the end).
+  useEffect(() => strip.current?.querySelector(`[data-tab-id="${CSS.escape(front ?? "")}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" }), [front]);
   const unopened = devices.filter((each) => !views.tabs.includes(each.id) && !views.pips.some((pip) => pip.device === each.id));
   const [booted, resting] = [unopened.filter((each) => each.booted), unopened.filter((each) => !each.booted)];
   // A new device opens here and boots as it shows, as the picker's Add does; with none yet, this is the only Add.
@@ -116,10 +119,13 @@ export function DevicesPanel({ active }: { active: boolean }) {
           }
         }}
       >
-        <div role="tablist" aria-label={W.devices} className="flex h-10 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-divider px-1.5 text-xs">
-          {views.tabs.map((id, index) => (
-            <DeviceTab key={id} id={id} index={index} name={name(id)} front={id === front} />
-          ))}
+        {/* "+" outside the tabs' scroll, so it stays in sight however many there are. */}
+        <div className="flex h-10 shrink-0 items-center gap-0.5 border-b border-divider px-1.5 text-xs">
+          <div ref={strip} role="tablist" aria-label={W.devices} className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
+            {views.tabs.map((id, index) => (
+              <DeviceTab key={id} id={id} index={index} name={name(id)} front={id === front} />
+            ))}
+          </div>
           <DropdownMenu onOpenChange={(open) => open && list()}>
             <DropdownMenuTrigger render={<TooltipIconButton tooltip={W.addDevice} size="icon-md" />}>
               <Plus />
