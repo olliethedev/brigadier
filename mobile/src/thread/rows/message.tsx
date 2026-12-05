@@ -1,7 +1,7 @@
 // The messages, after the desktop's components/thread/message.tsx and peers/message.tsx.
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { PASTE_LABEL, PR_FIX } from "../../../../app/shared/chips";
 import { UNKNOWN_SESSION, sentByCaption } from "../../../../app/shared/peers";
 import { kindOf } from "../../../../app/shared/session/composer";
@@ -140,16 +140,17 @@ function Bubble({ keep, text: words, chips, time, files, actions, under = false 
   const [more, setMore] = useKept(`${keep}:more`);
   const lines = words.split("\n");
   const folds = lines.length > FOLD_LINES;
+  const reader = useScreenReader();
   const bubble = words.trim() !== "" || !files;
-  // Only a bubble can be tapped to show them: a message of only files keeps its row in view.
-  const tucked = under && bubble;
+  // Only a bubble can be tapped to show them: a message of only files, or one VoiceOver reads, keeps its row in view.
+  const tucked = under && bubble && !reader;
   return (
     <View style={[st.user, stacked && st.stacked]}>
       <View style={[st.column, stacked && st.stacked]}>
         {files}
         {/* A message of only files (a paste, an image) has no bubble under them. */}
         {bubble && (
-          <Pressable disabled={!tucked} accessibilityHint={tucked ? "Shows its time, Copy and Edit" : undefined} onPress={() => setShown(!shown)} style={[st.bubble, stacked && { alignSelf: "stretch" }]}>
+          <Pressable accessible={false} disabled={!tucked} onPress={() => setShown(!shown)} style={[st.bubble, stacked && { alignSelf: "stretch" }]}>
             {/* A fold cut through a fence leaves it open, so it offers no Copy of half its code (as a reply still streaming). */}
             <Markdown bubble chips={chips} keep={keep} streaming={folds && !more} text={folds && !more ? lines.slice(0, FOLD_LINES).join("\n") : words} />
             {folds && (
@@ -170,6 +171,17 @@ function Bubble({ keep, text: words, chips, time, files, actions, under = false 
       </View>
     </View>
   );
+}
+
+/** Whether VoiceOver is on: its user reaches Copy and Edit in view, not by a tap on the bubble that it would read as one. */
+function useScreenReader() {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    void AccessibilityInfo.isScreenReaderEnabled().then(setOn);
+    const sub = AccessibilityInfo.addEventListener("screenReaderChanged", setOn);
+    return () => sub.remove();
+  }, []);
+  return on;
 }
 
 /** Another session's message, in the user's bubble, captioned with who sent it; never the user [D2034]. */
