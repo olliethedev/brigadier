@@ -45,14 +45,16 @@ pub fn row(spec: &Spec, f: &Fold, worker: bool) -> Option<Value> {
 /// reset that read gives noted in the log, unless the log moved meanwhile; none read, none noted,
 /// never a guess [D74, D182]. Outside the fence: the read takes a few seconds.
 fn probe(data: &Path, id: &str, spec: &Spec, worker: bool) -> io::Result<()> {
-    let ping = owner::call(data, id, json!({"op": "ping"}))?;
-    let Some(len) = ping["len"].as_u64() else {
+    // The log's length with the limit still given no time, else none.
+    let unknown = || -> io::Result<Option<(u64, core::fold::Fold)>> {
+        let ping = owner::call(data, id, json!({"op": "ping"}))?;
+        let f = core::fold(&spec.dir, true)?.fold;
+        let held = row(spec, &f, worker).is_some_and(|d| d["held"] == "unknown");
+        Ok(ping["len"].as_u64().filter(|_| held).map(|len| (len, f)))
+    };
+    let Some((mut len, f)) = unknown()? else {
         return Ok(());
     };
-    let f = core::fold(&spec.dir, true)?.fold;
-    if row(spec, &f, worker).is_none_or(|d| d["held"] != "unknown") {
-        return Ok(());
-    }
     let b = if f.backend.is_empty() {
         &spec.backend
     } else {
@@ -66,9 +68,20 @@ fn probe(data: &Path, id: &str, spec: &Spec, worker: bool) -> io::Result<()> {
         return Ok(());
     };
     crate::accounts::check(a, data, &account, &spec.cwd);
-    if let Some(resets) = crate::usage::frees(data, b, &account, &model) {
-        let note = json!({"event": "limit_resets", "resets": resets});
-        owner::call(data, id, json!({"op": "note", "data": note, "if_len": len}))?;
+    let Some(resets) = crate::usage::frees(data, b, &account, &model) else {
+        return Ok(());
+    };
+    let note = json!({"event": "limit_resets", "resets": resets});
+    // A line logged meanwhile (a note, a check) refuses it: asked again while the limit still holds.
+    for _ in 0..3 {
+        let reply = owner::call(data, id, json!({"op": "note", "data": note, "if_len": len}))?;
+        if reply["error"] != "changed" {
+            break;
+        }
+        match unknown()? {
+            Some((now, _)) => len = now,
+            None => break,
+        }
     }
     Ok(())
 }

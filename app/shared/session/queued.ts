@@ -105,6 +105,8 @@ export type ComposerRow = ModelRow & {
   queue?: { paused: boolean; items: RustQueued[]; editing?: { id: string; text: string; parts?: Draft; slot: number; to?: string; shell?: string } | null; /** The `!` commands what waits here goes after. */ running?: string[]; /** Stops so far: a push clicked before one never goes. */ stops?: number; /** A Stop is under way. */ stopping?: boolean } | null;
   steer?: boolean;
   running?: boolean;
+  /** Its carry-on at its usage limit's reset, when due (Rust's `reset`) [C34, D182]. */
+  reset?: { due?: number | null } | null;
   /** The last turn was the user's Stop: Resume carries it on, from Send or the queue [D373]. */
   resumable?: boolean;
   holding?: boolean;

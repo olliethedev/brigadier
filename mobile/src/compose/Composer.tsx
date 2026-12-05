@@ -180,13 +180,13 @@ export function Composer({ id }: { id: string }) {
   // The turn as the thread shows it, Rust's row until the thread is this session's (the desktop's session/turn.ts).
   const turn = session?.after == null ? session?.turns.at(-1) : undefined;
   const onItsWay = sends(going).some((each) => each.stuck === undefined);
-  const { running, busy, resumable } = turnState(turn, row, onItsWay);
+  const { running, busy, waits: resetWaits, resumable } = turnState(turn, row, onItsWay);
   useEffect(() => {
     if (!busy) setStopping(false);
   }, [busy]);
   const canSteer = row?.steer === true;
   // A worker's own tab has no Stop or Resume, no level, Overnight, /new or `!` [D293].
-  const canStop = busy && connected && !worker;
+  const canStop = (busy || resetWaits) && connected && !worker;
   const night = useNight(id, row);
   // Its turn's last questions are in the thread already, waiting or answered.
   const lastTurn = session?.turns.at(-1)?.id;
