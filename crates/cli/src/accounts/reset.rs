@@ -45,14 +45,14 @@ pub fn row(spec: &Spec, f: &Fold, worker: bool) -> Option<Value> {
 /// reset that read gives noted in the log, unless the log moved meanwhile; none read, none noted,
 /// never a guess [D74, D182]. Outside the fence: the read takes a few seconds.
 fn probe(data: &Path, id: &str, spec: &Spec, worker: bool) -> io::Result<()> {
-    // The log's length with the limit still given no time, else none.
-    let unknown = || -> io::Result<Option<(u64, core::fold::Fold)>> {
+    // The log's length with the limit still given no time, its fold and its carry-on, else none.
+    let unknown = || -> io::Result<Option<(u64, core::fold::Fold, Value)>> {
         let ping = owner::call(data, id, json!({"op": "ping"}))?;
         let f = core::fold(&spec.dir, true)?.fold;
-        let held = row(spec, &f, worker).is_some_and(|d| d["held"] == "unknown");
-        Ok(ping["len"].as_u64().filter(|_| held).map(|len| (len, f)))
+        let due = row(spec, &f, worker).filter(|d| d["held"] == "unknown");
+        Ok((ping["len"].as_u64()).and_then(|len| Some((len, f, due?["cid"].clone()))))
     };
-    let Some((mut len, f)) = unknown()? else {
+    let Some((mut len, f, cid)) = unknown()? else {
         return Ok(());
     };
     let b = if f.backend.is_empty() {
@@ -78,9 +78,17 @@ fn probe(data: &Path, id: &str, spec: &Spec, worker: bool) -> io::Result<()> {
         if reply["error"] != "changed" {
             break;
         }
+        // Only for the limit read: one on another account or model meanwhile has its own reset.
         match unknown()? {
-            Some((now, _)) => len = now,
-            None => break,
+            Some((now, g, c))
+                if c == cid
+                    && (g.limit.as_ref(), g.limit_on.as_ref(), g.backend.as_str())
+                        == (f.limit.as_ref(), f.limit_on.as_ref(), f.backend.as_str())
+                    && g.models.get(b) == f.models.get(b) =>
+            {
+                len = now
+            }
+            _ => break,
         }
     }
     Ok(())

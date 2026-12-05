@@ -11,17 +11,25 @@ use std::time::Duration;
 /// against the clock each pass, as a held worker's Wait is [D2028], so a Mac asleep at the reset
 /// carries on at its first pass awake, a restart loses nothing and a newer reset replaces an older
 /// one. Off the loop, once at a time per chat; the command checks it all again under its fence.
-/// A limit given no reset time is asked once: the command reads its account's usage for one.
+/// A limit given no reset time is asked every few minutes while it has none: the command reads its
+/// account's usage for one, and a read that failed or found none is tried again.
 pub fn at_reset(data: &Path, rows: &BTreeMap<String, Value>) {
     static GOING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
-    static ASKED: Mutex<BTreeMap<String, Value>> = Mutex::new(BTreeMap::new());
+    // Each chat's limit given no time, by its row's `finished`, and when it was last asked.
+    static ASKED: Mutex<BTreeMap<String, (Value, u64)>> = Mutex::new(BTreeMap::new());
+    const AGAIN_MS: u64 = 5 * 60 * 1000;
     let now = brigadier_frames::log::now_ms();
     let mut asked = ASKED.lock().unwrap();
     asked.retain(|id, _| rows.contains_key(id));
     let mut due = |id: &String, r: &Value| {
         let limited = r["state"] == "limited";
         if limited && r["reset"]["held"] == "unknown" {
-            return asked.insert(id.clone(), r["finished"].clone()) != Some(r["finished"].clone());
+            let fresh = (asked.get(id))
+                .is_none_or(|(at, when)| *at != r["finished"] || now >= when + AGAIN_MS);
+            if fresh {
+                asked.insert(id.clone(), (r["finished"].clone(), now));
+            }
+            return fresh;
         }
         limited && r["reset"]["due"].as_u64().is_some_and(|at| at <= now)
     };
