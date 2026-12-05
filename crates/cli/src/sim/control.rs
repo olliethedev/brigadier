@@ -17,6 +17,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 type Recording = (Option<Child>, PathBuf, SystemTime);
 static RECORDING: Mutex<Option<HashMap<String, Recording>>> = Mutex::new(None);
 /// Android's three animation scales before Slow animations, put back when it's turned off.
+/// Screenshots one at a time, so two at once can't both take the same free name on the Desktop.
+static SHOTS: Mutex<()> = Mutex::new(());
 static SCALES: Mutex<Option<HashMap<String, Vec<String>>>> = Mutex::new(None);
 const SCALE_KEYS: [&str; 3] = [
     "window_animation_scale",
@@ -29,11 +31,6 @@ pub(super) fn recording(udid: &str) -> Option<u64> {
     let all = lock(&RECORDING);
     let (_, _, at) = all.as_ref()?.get(udid)?;
     Some(at.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)
-}
-
-/// A stopped recording's reply: its file and its length in whole seconds, up to the stop (not the file's finishing).
-fn stopped(file: PathBuf, seconds: u64) -> Value {
-    json!({"path": file, "seconds": seconds})
 }
 
 /// How long it has recorded, read as Stop is asked for: finishing the file can take seconds more.
@@ -64,6 +61,15 @@ pub fn control(data: &Path, req: &Value) -> Value {
         }
         all.insert(d.udid.clone(), (None, PathBuf::new(), SystemTime::now()));
     }
+    // A Stop pressed while the recorder still starts waits for it (up to 30 s), so it isn't lost.
+    let starting = || (lock(&RECORDING).as_ref()?.get(&d.udid)).map(|r| r.1.as_os_str().is_empty());
+    for _ in 0..300 {
+        if what != "record" || start || starting() != Some(true) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let _one = (what == "screenshot").then(|| lock(&SHOTS));
     let done = match &d.serial {
         Some(serial) if d.android() => droid(data, serial, &d, what, req),
         _ => ios(data, &d, what, req),
@@ -95,15 +101,7 @@ fn desktop(name: &str, ext: &str) -> PathBuf {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
         now.map_or(0, |d| d.as_secs()).to_string()
     });
-    let clean: String = (name.chars())
-        .map(|c| {
-            if c.is_alphanumeric() || c == ' ' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .collect();
+    let clean = name.replace(|c: char| !c.is_alphanumeric() && c != ' ', "-");
     let dir = home.join("Desktop");
     // A second capture in the same second gets " 2", as macOS's own do.
     (1..)
@@ -210,7 +208,7 @@ fn ios(data: &Path, d: &simctl::Device, what: &str, req: &Value) -> Result<Value
                 .args(["-INT", &child.id().to_string()])
                 .status();
             let _ = child.wait();
-            Ok(stopped(file, seconds))
+            Ok(json!({"path": file, "seconds": seconds}))
         }
         "shutdown" => simctl::shutdown(udid).map(|_| json!({})),
         other => Err(format!("{other} isn't on iOS.")),
@@ -376,7 +374,7 @@ fn droid(
                 .ok_or("Nothing is recording on this device.")?;
             let seconds = length(at);
             android::adb(&["-s", serial, "emu", "screenrecord", "stop"], 60)?;
-            Ok(stopped(file, seconds))
+            Ok(json!({"path": file, "seconds": seconds}))
         }
         "shutdown" => emulator::shutdown(serial).map(|_| json!({})),
         other => Err(format!("{other} isn't on Android.")),
