@@ -3,7 +3,7 @@ export type A2uiAction = {
   name: string;
   source: string;
   context: Record<string, unknown>;
-  dataModel?: Record<string, unknown>;
+  userMessage?: string;
 };
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -16,7 +16,7 @@ export function isA2uiAction(value: unknown): value is A2uiAction {
     && typeof value.name === "string" && Boolean(value.name)
     && typeof value.source === "string" && Boolean(value.source)
     && record(value.context)
-    && (value.dataModel === undefined || record(value.dataModel));
+    && (value.userMessage === undefined || typeof value.userMessage === "string");
 }
 
 export function a2uiActionArgs(session: string, surfaceId: string, action: A2uiAction): string[] {
@@ -28,8 +28,8 @@ export function a2uiActionArgs(session: string, surfaceId: string, action: A2uiA
       name: action.name,
       timestamp: new Date().toISOString(),
       context: action.context,
+      userMessage: action.userMessage,
     },
-    dataModel: action.dataModel,
   };
   return ["a2ui", "action", session, surfaceId, JSON.stringify(message), "--cid", action.id];
 }
