@@ -79,6 +79,11 @@ export function General() {
             });
           }} />
         </Row>
+        <Row label={W.a2ui.label} line={W.a2ui.description} error={failed.a2ui}>
+          <Toggle label={W.a2ui.label} on={now.a2ui !== false} onChange={(on) => {
+            ask("a2ui", change(W.a2ui.label, onOff(on), ["settings", "a2ui", String(on)]), keepSettings(macNow(), true), showSetting("a2ui", on));
+          }} />
+        </Row>
       </Section>
       <Section title="Notifications">
         <Row label={W.notifyFinished.label} line={W.notifyFinished.description} error={failed.notify_finished}>

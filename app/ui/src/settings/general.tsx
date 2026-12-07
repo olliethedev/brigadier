@@ -11,7 +11,7 @@ import { useDaemon } from "../daemon";
 import { type UpdateStatus, errorText, setProfile, useProfile } from "../onboarding/api";
 import { startTour } from "../onboarding/tour";
 import { GENERAL_WORDS, KEEP_AWAKE, NOTICE_SOUNDS, NOTIFY_FINISHED } from "../../../shared/settings";
-import { type Settings, lidHint, lidShown, setChatLayout, setLid, setSetting, useLid, useSettings } from "./api";
+import { type Settings, lidHint, lidShown, loadSettings, setChatLayout, setLid, setSetting, useLid, useSettings } from "./api";
 import { ChatLayoutChoice } from "./chat-layout";
 import { sendNotice } from "./notices";
 import { SettingsPage, SettingsSection } from "./parts";
@@ -32,6 +32,7 @@ const SYSTEM_NOTICES =
 export const GENERAL_ROWS = {
   name: { label: "Your name", description: "What Brigadier calls you", section: "Thread" },
   chatLayout: GENERAL_WORDS.chatLayout,
+  a2ui: GENERAL_WORDS.a2ui,
   notifyFinished: GENERAL_WORDS.notifyFinished,
   needsYou: GENERAL_WORDS.needsYou,
   sound: { label: "Play a sound", description: `${PLATFORM === "darwin" ? "The sound below" : "The system's notification sound"} with each notification`, section: "Notifications" },
@@ -75,6 +76,8 @@ export function GeneralPage() {
   const { value: settings, error } = useSettings();
   const { daemon } = useDaemon();
   const live = useNoticeState();
+  // A paired phone can change the same settings while this page is closed.
+  useEffect(loadSettings, []);
   return (
     <SettingsPage title="General">
       {!settings ? (
@@ -127,6 +130,7 @@ export function GeneralPage() {
 /** How the thread is laid out, one choice for both settings, applied at once [D914, D915]. */
 function ThreadSection({ settings }: { settings: Settings }) {
   const save = useSave();
+  const widgets = useSave();
   return (
     <SettingsSection title="Thread">
       <SettingsCard>
@@ -141,6 +145,7 @@ function ThreadSection({ settings }: { settings: Settings }) {
             }}
           />
         </SettingsRow>
+        <SwitchRow row={GENERAL_ROWS.a2ui} checked={settings.a2ui !== false} save={widgets} onChange={(on) => setSetting("a2ui", on)} />
       </SettingsCard>
     </SettingsSection>
   );
