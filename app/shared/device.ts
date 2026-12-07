@@ -14,6 +14,9 @@ export type DeviceState =
   | { kind: "paused"; driver: string }
   | { kind: "bootTimedOut"; reason: string }
   | { kind: "helperFailed"; reason: string }
+  /** Its stream lost, reconnecting by itself on its last frame; input lost twice in a row. */
+  | { kind: "reconnecting" }
+  | { kind: "inputFailed"; reason: string }
   | { kind: "notDownloaded"; size: number }
   | { kind: "downloading"; done: number; size: number }
   | { kind: "downloadFailed"; reason: string }
@@ -32,14 +35,20 @@ export type LogLine = { at: string; error?: boolean; text: string };
 export type SimPush = { sim: string } & (
   /** `rot`: quarter turns left the picture already has (Android); `turn`: ones the page gives it (iOS's panel frame). */
   | { ev: "frame"; codec: "h264" | "png"; key: boolean; w: number; h: number; rot?: number; turn?: number; data: string }
+  /** A native view's screen (`native` in sim_watch): the app draws it from the device's surface, this its size and turns. */
+  | { ev: "frame"; codec: "native"; w: number; h: number; rot?: number; turn?: number }
+  /** The app's screens port couldn't take the screen: this view takes frames now. */
+  | { ev: "native"; ok: false; error: string }
   | { ev: "state"; state: DeviceState }
   | { ev: "logs"; lines: LogLine[] }
+  | { ev: "input"; ok: true }
+  | { ev: "input"; ok: false; error: string }
   /** The app picker: the apps sessions installed on the device, and the one launched last, whose logs follow. */
   | { ev: "apps"; apps: { id: string; name: string }[]; app: string | null }
   /** An agent's tap, 0–1 of the screen. */
   | { ev: "tap"; x: number; y: number }
-  /** The stream stopped: the helper died or the device went. Retry watches again. */
-  | { ev: "ended"; error: string }
+  /** A lost stream reattaches once. A failed automatic boot supplies its error directly. */
+  | { ev: "ended"; error: string; retry?: boolean; native?: boolean }
   /** The screen's own size, to a view that joined its device's stream while it started (D127). */
   | { ev: "full"; full: { w: number; h: number } }
 );
@@ -55,9 +64,12 @@ export type SimInput =
   | { button: { name: string; page?: number; usage?: number; phase?: "down" | "up" } }
   /** The owner's two fingers (Option-drag), 0–1 of the screen as `press`; a finger down takes the device over as a touch does. */
   | { touches: { id: number; x: number; y: number; down: boolean }[] }
-  | { paused: false }
+  /** `false` is Continue; `true` is Take over, as a first touch. */
+  | { paused: boolean }
   /** The decoder missed a key frame or lost its place: the next frame is one. */
   | { keyframe: true }
+  /** A native view out of sight, or back: the device's screen is handed to the app only while one is seen. */
+  | { wanted: boolean }
   /** The longest side the view shows, in device pixels: its device's stream is sent at the largest any view asks (D127). */
   | { side: number };
 
@@ -133,8 +145,18 @@ export const DEVICE_WORDS = {
   stop: "Stop",
   paused: (driver: string) => `You're using this device, so ${driver} is waiting.`,
   continue: "Continue",
+  // The driver's tag under every phone, and its cursor's name on the screen.
+  takeOver: "Take over",
+  openChat: "Open chat",
+  waitsForYou: "waits for you",
+  waits: "waits",
+  toBubble: "Make it a bubble",
+  fromBubble: (name: string) => `${name}: click to open, drag to move it`,
   bootTimedOut: "Boot timed out",
   helperFailed: "The device stopped responding",
+  reconnecting: "Reconnecting…",
+  inputFailed: "Touches aren't reaching the device",
+  reconnect: "Reconnect",
   retry: "Retry",
   notDownloaded: "Simulators aren't downloaded yet",
   notDownloadedLine: (size: number) => `Brigadier Simulator downloads once, ${mb(size)}.`,

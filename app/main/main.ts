@@ -15,6 +15,7 @@ import { connect } from "./connect";
 import { captureFile, serveCaptures } from "./captures";
 import { reloadAfterCrash, watchCrashes } from "./crashes";
 import { serveDeviceWindows } from "./device-windows";
+import { type ScreensAddon, serveScreens } from "./screens";
 import { type LocationAddon, useLocationAddon } from "./browser/browserPermissionsOs";
 import { serveNotices } from "./notices";
 import { type ScrollAddon, useScrollAddon, watchScrolls } from "./scrolls";
@@ -76,7 +77,7 @@ protocol.registerSchemesAsPrivileged([
 // The app's addon (crates/panel), loaded once. Loading it readies the folder picker: the first open panel of a run
 // loads its frameworks, about half a second, paid off the user's click so Choose folder and Change open at once (the
 // old app's warm_folder_picker) [D389]. It also tells Settings what macOS lets notices do [D611].
-let addon: ({ notifications?: () => string | null } & ScrollAddon & LocationAddon) | undefined;
+let addon: ({ notifications?: () => string | null } & ScrollAddon & LocationAddon & ScreensAddon) | undefined;
 function panel(): typeof addon {
   if (addon || process.platform !== "darwin") return addon;
   addon = {};
@@ -210,7 +211,7 @@ function serveUi(): void {
   });
 }
 
-function openWindow(): void {
+function openWindow(route = ""): void {
   // On macOS a first launch holds the window clear for the intro, which needs it transparent from birth.
   // Not behind: the intro's stage comes to the front above every window, so a test copy's intro shows unstaged.
   const hold = process.platform === "darwin" && !introSeen(dataDir) && !behind;
@@ -292,7 +293,7 @@ function openWindow(): void {
   // The Windows or Linux stand-in on a Mac has no traffic lights; the page draws its caption buttons.
   if (process.platform === "darwin" && platform !== "darwin") window.setWindowButtonVisibility(false);
   keepOnClose(window);
-  void window.loadURL(`${ORIGIN}/`);
+  void window.loadURL(`${ORIGIN}/${route}`);
 }
 
 
@@ -452,7 +453,8 @@ void app.whenReady().then(() => {
   serveNotices(panel);
   useLocationAddon(panel);
   serveTray();
-  serveDeviceWindows({ origin: ORIGIN, title: APP_NAME, background: themeBackground, foreground: themeForeground, platform, wire: (window) => connect(window, socketPath), openLink });
+  serveScreens(panel, introColours.clear);
+  serveDeviceWindows({ behind, origin: ORIGIN, title: APP_NAME, background: themeBackground, foreground: themeForeground, platform, wire: (window) => connect(window, socketPath), openLink, openMain: (route) => openWindow(route) });
   serveCaptures();
   serveUpdates();
   startDaemon();

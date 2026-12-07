@@ -3,6 +3,8 @@
 //! account; another agent's skill runs through `brigadier skill run`, other work through a worker.
 //! Brigadier's own launches (hosts, `skill run`, workers) start no shell command, so pass by.
 
+pub mod device;
+
 /// Its refusal, naming the CLI.
 pub fn refusal(cli: &str) -> String {
     format!(
@@ -70,7 +72,12 @@ pub fn starts_agent(command: &str) -> Option<String> {
         .flatten()
         .filter(|n| !n.is_empty())
         .collect();
-    started(command, &names, 0)
+    started(
+        command,
+        &|file, _| names.contains(&file.to_string()).then(|| file.into()),
+        0,
+        false,
+    )
 }
 
 /// What of `command` can run: all of it, as written, but a lone brief to Brigadier (a worker's brief,
@@ -97,7 +104,7 @@ fn lone(command: &str, depth: u8) -> Option<String> {
         return None;
     }
     let mut kept = vec![];
-    for (at, part) in parts(command).into_iter().enumerate() {
+    for (at, part) in parts(command, false).into_iter().enumerate() {
         let mut words = (part.iter()).skip_while(|w| {
             redirection(w).is_some() || w.find('=').is_some_and(|at| !w[..at].contains('/'))
         });
@@ -114,7 +121,21 @@ fn lone(command: &str, depth: u8) -> Option<String> {
             Some("brigadier")
                 if next(&mut words, &|s| PROSE.contains(&s))
                     && part.iter().all(|w| !w.contains('$')) => {}
-            Some("cd" | "true" | "pwd") => kept.push(part.join(" ")),
+            // A shell's `-c` script alone, as Codex gives each command (`bash -lc '…'`).
+            Some(sh) if SHELLS.contains(&sh) => {
+                let rest: Vec<&String> = words.collect();
+                let [options @ .., script] = rest.as_slice() else {
+                    return None;
+                };
+                let short = |o: &&String| o.starts_with('-') && !o.starts_with("--");
+                if !(options.iter().all(short) && options.iter().any(|o| o.contains('c'))) {
+                    return None;
+                }
+                kept.push(lone(script, depth + 1)?);
+            }
+            // Output read by the agent, as `brigadier keep "…" 2>&1 | tail -1` reads Brigadier's
+            // answer; their words are still read.
+            Some("cd" | "true" | "pwd" | "tail" | "head" | "echo") => kept.push(part.join(" ")),
             Some("builtin") if next(&mut words, &|s| OPTIONS.contains(&s)) => {
                 kept.push(part.join(" "))
             }
@@ -132,8 +153,11 @@ fn lone(command: &str, depth: u8) -> Option<String> {
     Some(kept.join(" ; "))
 }
 
-fn started(command: &str, names: &[String], depth: u8) -> Option<String> {
-    parts(command).into_iter().find_map(|words| {
+/// What a program `command` starts, with its words, gives `found`, as `starts_agent` reads it.
+type Found<'a> = &'a dyn Fn(&str, std::vec::IntoIter<String>) -> Option<String>;
+
+fn started(command: &str, found: Found, depth: u8, windows_paths: bool) -> Option<String> {
+    parts(command, windows_paths).into_iter().find_map(|words| {
         let (mut words, mut takes): (_, &[&str]) = (words.into_iter(), &[]);
         while let Some(word) = words.next() {
             if let Some(apart) = redirection(&word) {
@@ -193,7 +217,7 @@ fn started(command: &str, names: &[String], depth: u8) -> Option<String> {
                     }
                 };
                 return (depth < 4)
-                    .then(|| started(&script, names, depth + 1))
+                    .then(|| started(&script, found, depth + 1, windows_paths))
                     .flatten();
             }
             // `command -v claude` only looks it up; `command claude` runs it.
@@ -207,7 +231,7 @@ fn started(command: &str, names: &[String], depth: u8) -> Option<String> {
             if assigns || word.starts_with('-') || length || file == "command" {
                 continue;
             }
-            return names.contains(&file).then_some(file);
+            return found(&file, words);
         }
         None
     })
@@ -261,7 +285,7 @@ fn redirection(word: &str) -> Option<bool> {
 /// separator inside quotes a word's, but a `$(…)` or backtick inside double quotes a part of its
 /// own, its outer words kept; comments dropped; a heredoc's body a last word of the part that opens
 /// it, marked `BODY`.
-fn parts(command: &str) -> Vec<Vec<String>> {
+fn parts(command: &str, windows_paths: bool) -> Vec<Vec<String>> {
     let c: Vec<char> = command.chars().chain([';']).collect();
     let (mut all, mut words, mut word, mut quote) = (vec![], vec![], String::new(), None);
     // Each substitution opened inside double quotes: the quote, closer, words and word to go back to.
@@ -282,6 +306,8 @@ fn parts(command: &str) -> Vec<Vec<String>> {
         match (quote, ch) {
             (Some('\''), '\'') => quote = None,
             (Some('\''), ch) => word.push(ch),
+            // Windows paths can reach the device guard from cmd as well as a Unix-style shell.
+            (None, '\\') if windows_paths => word.push(ch),
             (Some('"') | None, '\\') => {
                 // A newline after it joins the lines; in double quotes only `$`, a backtick, `"`
                 // and `\` are escaped.
@@ -326,7 +352,7 @@ fn parts(command: &str) -> Vec<Vec<String>> {
                     .map(|at| at + 2)
                     .or_else(|| expansion.find('`').map(|at| at + 1))
                 {
-                    all.extend(parts(&expansion[at..]));
+                    all.extend(parts(&expansion[at..], windows_paths));
                 }
                 word.push_str(&expansion);
             }

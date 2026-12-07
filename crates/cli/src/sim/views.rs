@@ -2,7 +2,8 @@
 //! and the one in front (D64), whether it's expanded, each picture in picture's corner and width, each
 //! window's bounds and each main-area tab's session, in `sim-views.json` by project id ("" for Chats),
 //! so a relaunch puts them back. Every window's page hears each change, so one window's move shows in
-//! the others. A device another project has (owners.rs) is in no other project's layout.
+//! the others. A device another project has (owners.rs) is in no other project's layout. The main
+//! window keeps every project's device windows open, whichever project it shows (owner, 2026-12-07).
 
 use super::lock;
 use brigadier_core as core;
@@ -55,6 +56,9 @@ struct Pip {
     x: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     y: Option<i32>,
+    /// Shrunk to a bubble: its screen in a circle, opened again by a click.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    bubble: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -104,6 +108,21 @@ fn layout(data: &Path, all: &mut All, project: &str) -> Views {
     views
 }
 
+/// Each project's windows and rev, by project: projects since removed have none.
+fn every(data: &Path) -> Value {
+    let mut all = read(data);
+    let known = core::projects::list(data).unwrap_or_default();
+    let ids = all.projects.keys().cloned().collect::<Vec<_>>();
+    let ids = ids
+        .into_iter()
+        .filter(|id| id.is_empty() || known.iter().any(|p| &p.id == id));
+    let each = ids.map(|id| {
+        let views = layout(data, &mut all, &id);
+        (id, json!({"rev": views.rev, "windows": views.windows}))
+    });
+    Value::Object(each.collect())
+}
+
 fn state(views: &Views, project: &str) -> Value {
     let mut v = serde_json::to_value(views).unwrap_or_default();
     v["ok"] = true.into();
@@ -113,14 +132,42 @@ fn state(views: &Views, project: &str) -> Value {
 
 /// `{"op": "sim_views", "project", "main"?, "shows"?}` answers the project's layout and tells this page every later change
 /// (`main`: the main window's page, `shows`: the chat it shows);
+/// the main window's (`home`) also gets `every` project's windows, as it keeps them all open;
 /// `{"op": "sim_views", "project", "set": {tabs, active, expanded, pips, windows, mains}, "base": rev}` replaces it
-/// if `base` is still the rev; else it answers `stale` with the layout now, for the page to redo its change on.
-/// Each push names its project, for the pages showing it.
-pub fn views(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
+/// if `base` is still the rev; else it answers `stale` with the layout now, for the page to redo its change on;
+/// `{"op": "sim_views", "project", "window": device, "bounds"?: {x, y, w, h}}`: that project's device window moved,
+/// or closed, which sends its device home to the panel; one whose device moved on already changes nothing.
+/// Each push names its project, for the pages showing it and the main window's list of every window.
+/// The reply goes out under the lock pushes go out under, so no later change's push comes before it.
+pub fn views(data: &Path, conn: u64, req: &Value, out: &Sender<String>) {
     let _one = lock(&FILE);
+    let mut reply = answer(data, conn, req, out);
+    reply["re"] = req["id"].clone();
+    let _ = out.send(reply.to_string());
+}
+
+fn answer(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
     let project = req["project"].as_str().unwrap_or("");
     let mut all = read(data);
-    let views = layout(data, &mut all, project);
+    let mut views = layout(data, &mut all, project);
+    if let Some(device) = req["window"].as_str() {
+        let Some(at) = views.windows.iter().position(|w| w.device == device) else {
+            return state(&views, project);
+        };
+        let b = &req["bounds"];
+        let n = |k: &str| b[k].as_i64().unwrap_or_default();
+        if b.is_object() {
+            let w = &mut views.windows[at];
+            (w.x, w.y, w.w, w.h) = (n("x") as i32, n("y") as i32, n("w") as u32, n("h") as u32);
+        } else {
+            views.windows.remove(at);
+            views.tabs.retain(|t| t != device);
+            views.tabs.push(device.into());
+            views.active = Some(device.into());
+        }
+        let rev = views.rev;
+        return keep(data, all, project, views, rev, None);
+    }
     let Some(set) = req.get("set") else {
         let mut pages = lock(&PAGES);
         pages.retain(|p| p.conn != conn);
@@ -133,7 +180,11 @@ pub fn views(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value
             home: req["home"] == true,
             visible: req["visible"] != false,
         });
-        return state(&views, project);
+        let mut now = state(&views, project);
+        if req["home"] == true {
+            now["every"] = every(data);
+        }
+        return now;
     };
     if req["base"].as_u64() != Some(views.rev) {
         let mut now = state(&views, project);
@@ -201,19 +252,27 @@ pub(super) enum Spot<'a> {
     /// At this corner; None keeps the one it has, else the app's own default.
     Pip(Option<&'a str>),
     Window,
+    /// Where it is already, opening the Devices panel in this chat if the view is there or new.
+    Stay(&'a str),
     Hide,
 }
 
 /// What's true once a device is placed: where it was, and whether a main window shows its project
-/// and, for a tab, its chat.
+/// and, for a tab or the Devices panel, its chat.
 pub(super) struct Placed {
     pub was: Option<&'static str>,
+    /// Where it is now: `tab`, `panel`, `pip` or `window`; "" once hidden.
+    pub now: &'static str,
+    /// The chat whose tab or Devices panel comes forward.
+    pub chat: String,
     /// A picture in picture's corner now.
     pub corner: String,
     pub project_open: bool,
     pub chat_open: bool,
-    /// The main window has this project, whatever its page: it opens the project's device windows.
+    /// The main window has this project, whatever its page.
     pub home_open: bool,
+    /// The main window is open, whatever it shows: it opens every project's device windows.
+    pub main_open: bool,
     /// Its chat page is minimized or hidden.
     pub hidden: bool,
 }
@@ -244,66 +303,84 @@ pub(super) fn place(
     let (rev, was) = (views.rev, place_of(&views, device));
     let pip = (views.pips.iter().find(|p| p.device == device)).map(|p| (p.corner.clone(), p.width));
     let window = (views.windows.iter().find(|w| w.device == device)).map(|w| (w.x, w.y, w.w, w.h));
-    // Nowhere first, as the page's `without`: the panel's front tab falls to the one before it.
-    if let Some(at) = views.tabs.iter().position(|t| t == device) {
-        views.tabs.remove(at);
-        if views.active.as_deref() == Some(device) {
-            views.active = views.tabs.get(at.saturating_sub(1)).cloned();
-        }
-    }
-    views.pips.retain(|p| p.device != device);
-    views.windows.retain(|w| w.device != device);
-    views.mains.retain(|m| m.device != device);
     let d = device.to_string();
     let mut at = String::new();
-    let name = match spot {
-        Spot::Panel(_) => {
-            views.tabs.push(d.clone());
-            views.active = Some(d);
-            "panel"
+    let mut chat = String::new();
+    let name = match (spot, was) {
+        // Left where the owner has it, a window's bounds and a dropped PiP's spot with it: only brought in sight, the
+        // panel's tab in front, a main-area tab opened again in its chat, both in their place and order.
+        (Spot::Stay(owner), Some(was)) => {
+            at = pip.map(|p| p.0).unwrap_or_default();
+            if was == "panel" {
+                views.active = Some(d);
+                chat = owner.into();
+            }
+            if let Some(main) = views.mains.iter_mut().find(|m| m.device == device) {
+                main.open = true;
+                chat = main.owner.clone();
+            }
+            was
         }
-        Spot::Tab(owner) => {
-            views.mains.push(Main {
-                device: d,
-                owner: owner.into(),
-                open: true,
-            });
-            "tab"
+        (spot, _) => {
+            // Nowhere first, as the page's `without`: the panel's front tab falls to the one before it.
+            if let Some(at) = views.tabs.iter().position(|t| t == device) {
+                views.tabs.remove(at);
+                if views.active.as_deref() == Some(device) {
+                    views.active = views.tabs.get(at.saturating_sub(1)).cloned();
+                }
+            }
+            views.pips.retain(|p| p.device != device);
+            views.windows.retain(|w| w.device != device);
+            views.mains.retain(|m| m.device != device);
+            match spot {
+                Spot::Panel(owner) | Spot::Stay(owner) => {
+                    chat = owner.into();
+                    views.tabs.push(d.clone());
+                    views.active = Some(d);
+                    "panel"
+                }
+                Spot::Tab(owner) => {
+                    chat = owner.into();
+                    views.mains.push(Main {
+                        device: d,
+                        owner: owner.into(),
+                        open: true,
+                    });
+                    "tab"
+                }
+                Spot::Pip(corner) => {
+                    let (kept, width) = pip.unwrap_or(("tr".into(), 180));
+                    at = corner.map(String::from).unwrap_or(kept);
+                    let corner = at.clone();
+                    views.pips.push(Pip {
+                        device: d,
+                        corner,
+                        width,
+                        x: None,
+                        y: None,
+                        bubble: false,
+                    });
+                    "pip"
+                }
+                Spot::Window => {
+                    let (x, y, w, h) = window.unwrap_or((160, 80, 380, 820));
+                    views.windows.push(Window {
+                        device: d,
+                        x,
+                        y,
+                        w,
+                        h,
+                    });
+                    "window"
+                }
+                Spot::Hide => "",
+            }
         }
-        Spot::Pip(corner) => {
-            let (kept, width) = pip.unwrap_or(("tr".into(), 180));
-            at = corner.map(String::from).unwrap_or(kept);
-            let corner = at.clone();
-            views.pips.push(Pip {
-                device: d,
-                corner,
-                width,
-                x: None,
-                y: None,
-            });
-            "pip"
-        }
-        Spot::Window => {
-            let (x, y, w, h) = window.unwrap_or((160, 80, 380, 820));
-            views.windows.push(Window {
-                device: d,
-                x,
-                y,
-                w,
-                h,
-            });
-            "window"
-        }
-        Spot::Hide => "",
     };
     // An expanded Devices panel covers the chat, its tabs and PiPs with it: one placed there brings the chat back.
     if matches!(name, "tab" | "pip") {
         views.expanded = false;
     }
-    let chat = match spot {
-        Spot::Tab(chat) | Spot::Panel(chat) => chat,
-        _ => "",
-    };
     let show = (!name.is_empty()).then(|| json!({"device": device, "in": name, "chat": chat}));
     let kept = keep(data, all, project, views, rev, show);
     if kept["ok"] != true {
@@ -315,17 +392,16 @@ pub(super) fn place(
     let pages = lock(&PAGES);
     let homes = || pages.iter().filter(|p| p.home && p.project == project);
     let mains = || homes().filter(|p| p.main);
-    let owner = match spot {
-        Spot::Tab(owner) => owner,
-        _ => "",
-    };
     Ok(Placed {
         was,
+        now: name,
         corner: at,
         project_open: mains().next().is_some(),
-        chat_open: mains().any(|p| !owner.is_empty() && p.shows == owner),
+        chat_open: mains().any(|p| !chat.is_empty() && p.shows == chat),
         home_open: homes().next().is_some(),
+        main_open: pages.iter().any(|p| p.home),
         hidden: mains().next().is_some() && !mains().any(|p| p.visible),
+        chat,
     })
 }
 

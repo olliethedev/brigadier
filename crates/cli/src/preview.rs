@@ -137,6 +137,11 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
         (true, Some(p)) if has("--restart") => p.command.clone(),
         _ => command,
     };
+    if !has("--stop")
+        && let Some(why) = core::adapters::guard::device::drives(&command)
+    {
+        return Err(io::Error::other(why));
+    }
     if let Some(p) = live {
         stop(p)?;
     }

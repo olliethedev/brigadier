@@ -1295,6 +1295,11 @@
   left: attr(data-left px, 0px);
   top: attr(data-top px, 0px);
 }
+/* An Android model's device art in its own finish (Pixel 10's is blue), shown graphite like the drawn bodies' rim, so
+   no phone's colour competes with the driving project's (owner, 7 Dec). Its side buttons are still read from the art. */
+@utility device-skin {
+  filter: grayscale(1) brightness(0.7);
+}
 @utility device-size {
   width: attr(data-width px, 0px);
   height: attr(data-height px, 0px);
@@ -1327,6 +1332,46 @@
 }
 .device-video[data-turn="3"] {
   rotate: 90deg;
+}
+/* A screen the app draws itself under the page (device/native.ts): its <video> holds no picture, and what would paint
+   under the screen is cut away over its rect (data-hole-*, in the element's own pixels): an ancestor in the page's
+   colour is only cleared, as the window shows that colour; another keeps its colour round the hole; anything else is
+   masked out there. */
+.device-screen[data-native] .device-video {
+  visibility: hidden;
+}
+[data-screen-clear] {
+  background: none !important;
+}
+[data-screen-hole],
+[data-screen-under] {
+  --hole-x: attr(data-hole-x px, 0px);
+  --hole-y: attr(data-hole-y px, 0px);
+  --hole-w: attr(data-hole-w px, 0px);
+  --hole-h: attr(data-hole-h px, 0px);
+  --hole-r: attr(data-hole-r px, 0px);
+  --hole-band: linear-gradient(var(--hole-colour), var(--hole-colour));
+  /* Its corners rounded as the screen's: what's under them shows, not the hole. */
+  --hole-left: calc(var(--hole-x) + var(--hole-w) - var(--hole-r));
+  --hole-low: calc(var(--hole-y) + var(--hole-h) - var(--hole-r));
+  --hole-curve: transparent max(0px, calc(var(--hole-r) - 1px)), var(--hole-colour) var(--hole-r);
+  --hole-bands:
+    var(--hole-band) 0 0 / 100% max(0px, var(--hole-y)) no-repeat,
+    var(--hole-band) 0 calc(var(--hole-y) + var(--hole-h)) / 100% 100% no-repeat,
+    var(--hole-band) 0 var(--hole-y) / max(0px, var(--hole-x)) var(--hole-h) no-repeat,
+    var(--hole-band) calc(var(--hole-x) + var(--hole-w)) var(--hole-y) / 100% var(--hole-h) no-repeat,
+    radial-gradient(circle at 100% 100%, var(--hole-curve)) var(--hole-x) var(--hole-y) / var(--hole-r) var(--hole-r) no-repeat,
+    radial-gradient(circle at 0 100%, var(--hole-curve)) var(--hole-left) var(--hole-y) / var(--hole-r) var(--hole-r) no-repeat,
+    radial-gradient(circle at 100% 0, var(--hole-curve)) var(--hole-x) var(--hole-low) / var(--hole-r) var(--hole-r) no-repeat,
+    radial-gradient(circle at 0 0, var(--hole-curve)) var(--hole-left) var(--hole-low) / var(--hole-r) var(--hole-r) no-repeat;
+}
+[data-screen-hole] {
+  --hole-colour: attr(data-hole-colour type(<color>), transparent);
+  background: var(--hole-bands) !important;
+}
+[data-screen-under] {
+  --hole-colour: #000;
+  mask: var(--hole-bands);
 }
 @utility device-point-plane {
   width: min(100cqw, calc(100cqh * attr(data-ratio type(<number>), 1)));
@@ -1369,6 +1414,13 @@
   bottom: attr(data-bottom px, auto);
   width: attr(data-width px, auto);
   max-width: min(calc((100cqh - 60px) / attr(data-ratio type(<number>), 2.111)), calc(100cqw - 24px));
+}
+/* Where a moving PiP would snap (places.tsx), in the window's pixels. */
+@utility device-spot {
+  left: attr(data-left px, 0px);
+  top: attr(data-top px, 0px);
+  width: attr(data-width px, 0px);
+  height: attr(data-height px, 0px);
 }
 /* A mockup tab's floating bar, moved by its handle (mockup/bar.tsx). */
 @utility mockup-moved {
@@ -3038,6 +3090,72 @@
     stroke-width: 1.4;
     stroke-linejoin: round;
   }
+}
+/* A device's driver in its chat's project hue (sidebar/row.tsx TAGS, in order): its cursor's name, its bubble's ring. */
+[data-hue="0"] { --group: var(--color-tile-coral); }
+[data-hue="1"] { --group: var(--color-tile-mint); }
+[data-hue="2"] { --group: var(--color-tile-sunflower); }
+[data-hue="3"] { --group: var(--color-tile-violet); }
+[data-hue="4"] { --group: var(--color-tile-sky); }
+[data-hue="5"] { --group: var(--color-tile-tangerine); }
+[data-hue="6"] { --group: var(--color-tile-lime); }
+[data-hue="7"] { --group: var(--color-tile-pink); }
+[data-hue="8"] { --group: var(--color-tile-periwinkle); }
+[data-hue="9"] { --group: var(--color-tile-rose); }
+[data-hue] { --group-ink: var(--color-tile-ink); }
+/* The driving agent's cursor on a device's screen, where it last pressed (0–1 of the screen), named; faded while it waits (device/driver.tsx). */
+.device-agent-cursor {
+  position: absolute;
+  left: calc(attr(data-x type(<number>), 0.5) * 100%);
+  top: calc(attr(data-y type(<number>), 0.5) * 100%);
+  display: flex;
+  align-items: flex-start;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.35));
+  transition: left 200ms ease-out, top 200ms ease-out;
+  & svg {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+  }
+  & path {
+    fill: #1a1a1a;
+    stroke: #fff;
+    stroke-width: 1.4;
+    stroke-linejoin: round;
+  }
+  &[data-small] svg {
+    width: 16px;
+    height: 16px;
+  }
+  &[data-small] .brigadier-agent-name {
+    max-width: 112px;
+    font-size: 10px;
+    line-height: 14px;
+  }
+  &[data-waiting] {
+    opacity: 0.6;
+  }
+  /* Its name kept on the screen: to its right as far as the edge, or past the middle to its left, cut short where it must. */
+  right: 0;
+  & .brigadier-agent-name {
+    min-width: 0;
+  }
+  &[data-flip] {
+    left: 0;
+    right: calc((1 - attr(data-x type(<number>), 0.5)) * 100% - 20px);
+    flex-direction: row-reverse;
+    & .brigadier-agent-name {
+      margin: 14px -3px 0 0;
+    }
+  }
+  &[data-flip][data-small] {
+    right: calc((1 - attr(data-x type(<number>), 0.5)) * 100% - 16px);
+  }
+}
+/* A PiP shrunk to a bubble: ringed in its driver's hue, else the border's. */
+.device-bubble {
+  box-shadow: 0 0 0 3px var(--group, var(--color-border)), var(--shadow-overlay);
 }
 .brigadier-agent-name {
   margin: 14px 0 0 -3px;

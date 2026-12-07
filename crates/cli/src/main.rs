@@ -66,7 +66,8 @@ fn main() {
         return;
     }
     // The computer-use guards: every agent's shell hook, and Claude's shell prefix, which sees each
-    // command as it runs, a hook's rewrite included [D28, D929]; the hook also refuses an agent CLI.
+    // command as it runs, a hook's rewrite included [D28, D929]; the hook also refuses an agent CLI
+    // and a device's screen driven past `brigadier sim`.
     if hook.is_some_and(|h| h == "drive") {
         let input: serde_json::Value =
             serde_json::from_reader(std::io::stdin()).unwrap_or_default();
@@ -87,6 +88,11 @@ fn main() {
         // Another agent's CLI, started by the agent itself [D175].
         if let Some(cli) = brigadier_core::adapters::guard::starts_agent(&command) {
             eprintln!("{}", brigadier_core::adapters::guard::refusal(&cli));
+            process::exit(2);
+        }
+        // A device's screen, driven or read past `brigadier sim`.
+        if let Some(why) = brigadier_core::adapters::guard::device::drives(&command) {
+            eprintln!("{why}");
             process::exit(2);
         }
         return;
@@ -161,12 +167,12 @@ fn complain(text: impl Display) {
     let _ = writeln!(std::io::stderr(), "{text}");
 }
 
-/// `sim install`, `push` and `screenshot` name files from this shell's folder; the daemon has none.
+/// Simulator commands that take a file resolve it from this shell's folder.
 fn sim_paths(mut args: Vec<String>) -> Vec<String> {
     if args.first().map(String::as_str) != Some("sim") {
         return args;
     }
-    // --device is the one flag with a value these verbs take, before the verb or after it.
+    // --device can appear before the verb or after it.
     let words: Vec<usize> = (1..args.len())
         .filter(|&i| !args[i].starts_with("--") && args[i - 1] != "--device")
         .collect();
@@ -180,6 +186,22 @@ fn sim_paths(mut args: Vec<String>) -> Vec<String> {
             return args;
         }
         Some("install" | "screenshot") => 1,
+        Some("launch")
+            if words.get(1).is_some_and(|&i| {
+                let arg = &args[i];
+                brigadier::sim::artifact_extension(arg).is_some_and(|ext| {
+                    let path = std::path::Path::new(arg);
+                    arg.contains(['/', '\\'])
+                        || if ext == "app" {
+                            path.is_dir()
+                        } else {
+                            path.is_file()
+                        }
+                })
+            }) =>
+        {
+            1
+        }
         Some("push") => 2,
         // `set route <file>`, not `set route stop`.
         Some("set")
@@ -367,8 +389,8 @@ fn no_daemon(data: &Path, blocked: bool) -> Option<Value> {
     }
 }
 
-/// Claude's shell prefix [D28]: a command that drives the user's apps is refused (exit 1, so a hook
-/// refused never blocks a tool); any other runs as Claude runs it, a hook under `/bin/sh` and a
+/// Claude's shell prefix [D28] checks device commands on macOS and Linux, and Mac app commands on
+/// macOS. It refuses with exit 1; any other command runs as Claude runs it, a hook under `/bin/sh` and a
 /// Bash call under its own shell: `CLAUDE_CODE_SHELL`, else `$SHELL`, as bash or zsh, else the
 /// first zsh, then bash (code.claude.com/docs/en/env-vars).
 /// shortcut: a hook is told by `CLAUDE_PROJECT_DIR`, which Claude Code 2.1.336 sets for hooks and
@@ -376,17 +398,24 @@ fn no_daemon(data: &Path, blocked: bool) -> Option<Value> {
 #[cfg(unix)]
 fn shell(command: &str) -> ! {
     use std::os::unix::process::CommandExt;
-    if brigadier_core::adapters::claude::hooks::drives(command) {
+    if cfg!(target_os = "macos") && brigadier_core::adapters::claude::hooks::drives(command) {
         eprintln!("{}", brigadier_core::adapters::claude::hooks::DRIVE);
         process::exit(1);
     }
     let hook = env::var_os("CLAUDE_PROJECT_DIR").is_some();
     // The Bash tool's command as it runs, a user hook's rewrite included; a hook's own command is the user's [D175].
-    if let Some(cli) = (!hook)
+    if let Some(cli) = (cfg!(target_os = "macos") && !hook)
         .then(|| brigadier_core::adapters::guard::starts_agent(command))
         .flatten()
     {
         eprintln!("{}", brigadier_core::adapters::guard::refusal(&cli));
+        process::exit(1);
+    }
+    if let Some(why) = (!hook)
+        .then(|| brigadier_core::adapters::guard::device::drives(command))
+        .flatten()
+    {
+        eprintln!("{why}");
         process::exit(1);
     }
     let named = |v: &str| {

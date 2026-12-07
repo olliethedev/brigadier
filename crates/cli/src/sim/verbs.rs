@@ -60,7 +60,7 @@ fn words(args: &[String]) -> Result<Words<'_>, String> {
             // `set sms <from> "<text>"`: the text is the text, flag-shaped or not.
             v if w.verb == "set" && w.rest.len() == 2 && w.rest[0] == "sms" => w.rest.push(v),
             "--json" => w.json = true,
-            "--interactive" => w.flag.push(("--interactive", "")),
+            f @ ("--interactive" | "--ids") => w.flag.push((f, "")),
             // After `--`, all is the app's own arguments.
             "--" => w.rest.extend(&mut it),
             f if VALUED.contains(&f) => {
@@ -77,8 +77,9 @@ fn words(args: &[String]) -> Result<Words<'_>, String> {
     if args.iter().any(|a| a == "--errors") {
         w.flag.push(("--errors", ""));
     }
-    if w.verb != "snapshot" && (w.get("--interactive").is_some() || w.get("--query").is_some()) {
-        return Err("Only snapshot takes --interactive or --query.".into());
+    let snapshot_flags = ["--interactive", "--query", "--ids"];
+    if w.verb != "snapshot" && snapshot_flags.iter().any(|f| w.get(f).is_some()) {
+        return Err("Only snapshot takes --interactive, --query or --ids.".into());
     }
     if w.verb == "alert" {
         super::alert::action(&w.rest)?;
@@ -354,34 +355,26 @@ fn on_device(
         }
         "install" => {
             let app = arg(0, "the built .app's path")?;
-            let bundle = simctl::bundle_of(Path::new(app));
-            let new = (bundle.as_deref())
-                .is_some_and(|b| simctl::run(&["get_app_container", u, b, "app"], 30).is_err());
-            simctl::run(&["install", u, app], 300)?;
-            let id = bundle.as_deref().unwrap_or("?");
-            // Proven installed when the device has its container.
-            match bundle
-                .as_deref()
-                .map(|b| simctl::run(&["get_app_container", u, b, "app"], 30))
-            {
-                Some(Ok(_)) => Ok({
-                    records::installed(data, me, u, id, new);
-                    format!(
-                        "Done: installed {id} on {}; brigadier sim launch {id} next.",
-                        d.name
-                    )
-                }),
+            match records::install(data, me, d, app)? {
+                Some(id) => Ok(format!(
+                    "Done: installed {id} on {}; brigadier sim launch {id} next.",
+                    d.name
+                )),
                 _ => Ok(format!(
                     "Sent: simctl installed {app}, but its bundle id couldn't be read back."
                 )),
             }
         }
         "launch" => {
-            let bundle = arg(0, "the app's bundle id")?;
+            let id = records::launch_id(data, here, me, d, arg(0, "the bundle id or .app path")?)?;
+            let bundle = id.as_ref();
             let rest: Vec<String> = w.rest[1..].iter().map(|s| s.to_string()).collect();
             let name = (simctl::app_key(u, bundle, "CFBundleDisplayName"))
                 .or_else(|| simctl::app_key(u, bundle, "CFBundleName"));
             let armed = screen::arm(data, here, d).slow();
+            if let std::borrow::Cow::Owned(id) = &id {
+                records::installed_launch_ready(here, d, id)?;
+            }
             let pid = simctl::launch(u, bundle, &rest)?;
             super::tail::launched(data, d, bundle);
             // Its own screen, not the one it came up over.
@@ -426,6 +419,7 @@ fn on_device(
             &screen::read(data, here, me, d)?,
             w.get("--interactive").is_some(),
             w.get("--query"),
+            w.get("--ids").is_some(),
         ),
         "tap" | "swipe" | "pinch" | "twist" | "type" | "key" | "button" | "alert" => {
             act::act(data, here, me, d, w)

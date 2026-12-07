@@ -5,39 +5,35 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Pointer
 import { cx } from "../components/cx";
 import { CLOSE_UNPLACED } from "../shell/chat-tab";
 import { EmptyState } from "../components/empty-state";
-import { TooltipIconButton } from "../components/icon-button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
 import { useDaemon } from "../daemon";
 import { RowMark } from "../sidebar/row";
 import { AgentCursor } from "../browser/tab-icon";
-import { Phone, Plus } from "../icons";
+import { Phone } from "../icons";
 import { TabFace } from "../shell/other-tab";
 import { SENSORS } from "../shell/tab-bar";
 import { SLIDE } from "../shell/tab-group";
-import { DEVICE_WORDS as W, type Listed, type Platform } from "../../../shared/device";
-import { askClose, CloseDeviceDialog } from "./close";
-import { bootOnShow, DeviceView } from "./live";
+import { DEVICE_WORDS as W } from "../../../shared/device";
+import { askClose } from "./close";
+import { DeviceView } from "./live";
 import { PipWidth } from "./zoom";
-import { BootingRow, MAC, KEEP, MenusShown, SURFACE, Unbooted } from "./menus";
-import { useAddDevice } from "./add";
+import { BUBBLE, BUBBLE_TALL, nearest, type Spot, spotsIn } from "./spots";
+import { MenusShown } from "./menus";
+import { DevicePanelPicker } from "./panel-picker";
 import {
-  closeTab,
-  windowClosed,
   type Corner,
-  moveWindow,
   placePip,
   reorderTabs,
+  setBubble,
   setExpanded,
   showTab,
-  swap,
-  toPanel,
   toPip,
-  useDeviceList,
   useDeviceName,
+  useEveryWindow,
   useHeld,
   useHolder,
   useViews,
   useViewsFromRust,
+  windowHeard,
 } from "./views";
 
 /*
@@ -63,22 +59,6 @@ export function DeviceTabIcon({ owner, device, idle = <Phone className="size-ico
   return row?.mark === "working" ? <RowMark mark="working" label={row.title ?? ""} /> : held ? <AgentCursor /> : idle;
 }
 
-/** Every device, listed afresh when asked; each one's holder goes to the store (D75). */
-function useDevices(active = false): [Listed[], () => void] {
-  const { daemon } = useDaemon();
-  const [listed, list] = useDeviceList();
-  useEffect(() => {
-    if (daemon) list();
-  }, [daemon, list]);
-  // Read again while the panel shows, so a tab not in front learns who holds its device (D75).
-  useEffect(() => {
-    if (!daemon || !active) return;
-    const again = setInterval(list, 5000);
-    return () => clearInterval(again);
-  }, [daemon, active, list]);
-  return [Array.isArray(listed) ? listed : [], list];
-}
-
 /** A drop at a page point: over the chat, a PiP. A window of its own is Open in's alone (D120). */
 function dropped(device: string, at: { x: number; y: number }, chatEnd: number): boolean {
   if (at.x < chatEnd) {
@@ -90,14 +70,8 @@ function dropped(device: string, at: { x: number; y: number }, chatEnd: number):
 
 /** The Devices panel (D64): a tab per device with "+", the one in front live; Expand takes the whole area (D51). */
 export function DevicesPanel({ active, owner }: { active: boolean; owner: string }) {
-  const { views, project } = useViews();
-  const [devices, list] = useDevices(active);
+  const { views } = useViews();
   const panel = useRef<HTMLDivElement>(null);
-  // A device added since the list was read (Add simulator, Add emulator) is read again for its name.
-  const unknown = views.tabs.some((id) => !devices.some((each) => each.id === id));
-  useEffect(() => {
-    if (unknown) list();
-  }, [unknown, views.tabs.length, list]);
   const front = views.active && views.tabs.includes(views.active) ? views.active : views.tabs[0];
   const strip = useRef<HTMLDivElement>(null);
   // The front tab in sight, as the main tabs keep theirs (a new device's tab opens at the end), and again as a tab's
@@ -108,21 +82,6 @@ export function DevicesPanel({ active, owner }: { active: boolean; owner: string
     for (const tab of strip.current?.children ?? []) sizes.observe(tab);
     return () => sizes.disconnect();
   }, [front, views.tabs]);
-  const unopened = devices.filter((each) => !views.tabs.includes(each.id) && !views.pips.some((pip) => pip.device === each.id));
-  const [booting, booted, resting] = [unopened.filter((each) => each.booting), unopened.filter((each) => each.booted && !each.booting), unopened.filter((each) => !each.booted && !each.booting)];
-  // Add's chooser; the new device opens here as Creating and boots as it shows, as the picker's Add does; with none
-  // yet, this is the only Add.
-  const adder = useAddDevice();
-  const add = (platform: Platform) =>
-    adder.open(platform, {
-      placed: toPanel,
-      made: (temp, real) => {
-        if (!real) return closeTab(temp);
-        bootOnShow.add(real);
-        swap(temp, real);
-        list();
-      },
-    });
   return (
     <div ref={panel} data-slot="devices-panel" data-resting={active ? undefined : ""} className="flex min-h-0 flex-1 flex-col">
       <DragDropProvider
@@ -153,38 +112,9 @@ export function DevicesPanel({ active, owner }: { active: boolean; owner: string
               <DeviceTab key={id} id={id} index={index} front={id === front} />
             ))}
           </div>
-          <DropdownMenu onOpenChange={(open) => open && list()}>
-            <DropdownMenuTrigger render={<TooltipIconButton tooltip={W.addDevice} size="icon-md" className="shrink-0" />}>
-              <Plus />
-            </DropdownMenuTrigger>
-            {/* Its end under "+", never flipped: "+" sits at the panel's end once tabs fill the row. */}
-            <DropdownMenuContent align="end" collisionAvoidance={KEEP} className={cx("min-w-60", SURFACE)}>
-              {unopened.length === 0 && devices.length > 0 && <DropdownMenuLabel>{W.noMore}</DropdownMenuLabel>}
-              {/* As the picker: booted ones listed, the rest a submenu per kind (D117). */}
-              {booting.length > 0 && <DropdownMenuLabel>{W.bootingNow}</DropdownMenuLabel>}
-              {booting.map((each) => (
-                <BootingRow key={each.id} device={each} onClick={() => toPanel(each.id)} />
-              ))}
-              {booted.length > 0 && <DropdownMenuLabel>{W.booted}</DropdownMenuLabel>}
-              {booted.map((each) => (
-                <DropdownMenuItem key={each.id} onClick={() => toPanel(each.id)}>
-                  <span className="flex w-4 shrink-0 justify-center">
-                    <span className="size-1.5 rounded-full bg-success" />
-                  </span>
-                  <span className="min-w-0 flex-1 truncate">{each.name}</span>
-                  <DropdownMenuShortcut>{each.os}</DropdownMenuShortcut>
-                </DropdownMenuItem>
-              ))}
-              {resting.length > 0 && <DropdownMenuLabel>{W.available}</DropdownMenuLabel>}
-              <Unbooted devices={resting} pick={(id) => (bootOnShow.add(id), toPanel(id))} />
-              {devices.length > 0 && <DropdownMenuSeparator />}
-              {MAC && <DropdownMenuItem onClick={() => add("ios")}>{W.addSimulator}</DropdownMenuItem>}
-              <DropdownMenuItem onClick={() => add("android")}>{W.addEmulator}</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <DevicePanelPicker active={active} owner={owner} />
         </div>
       </DragDropProvider>
-      {adder.dialog}
       {front ? (
         // Each tab's view stays mounted and laid out, the ones behind invisible and paused on their last frame, so a switch
         // never starts one over (D101) nor redraws a resized canvas (D110).
@@ -202,7 +132,6 @@ export function DevicesPanel({ active, owner }: { active: boolean; owner: string
       ) : (
         <EmptyState variant="centered" icon={Phone} title={W.noDevices} detail={W.noDevicesLine} className="m-auto" />
       )}
-      <CloseDeviceDialog key={project} />
     </div>
   );
 }
@@ -230,8 +159,9 @@ function DeviceTab({ id, index, front }: { id: string; index: number; front: boo
 const PIP_MIN = 140;
 const PIP_MAX = 520;
 const GAP = 12;
-/** The bar above a PiP's phone and the gap under it (tab.tsx h-8, gap-1; theme.css device-pip). */
+/** The driver's tag under a PiP's phone and the gap above it (tab.tsx, driver.tsx; theme.css device-pip). */
 const BAR = 36;
+const BUTTONS = 40; // Its buttons' column beside it (tab.tsx's -start-10, -end-10).
 /** How far its resize handles reach past its edges (HANDLES), kept inside the chat's area too. */
 const REACH = 12;
 const clamp = (value: number, least: number, most: number) => Math.min(Math.max(value, least), Math.max(most, least));
@@ -246,7 +176,7 @@ const HANDLES: { x: -1 | 0 | 1; y: -1 | 0 | 1; className: string }[] = [
   { x: -1, y: 0, className: "inset-y-0 -start-2 w-2 cursor-ew-resize" },
   { x: 1, y: 0, className: "inset-y-0 -end-2 w-2 cursor-ew-resize" },
   { x: -1, y: -1, className: "-start-3 -top-3 size-3 cursor-nwse-resize" },
-  { x: 1, y: 1, className: "-end-3 -bottom-3 size-3 cursor-nwse-resize" },
+  { x: 1, y: 1, className: "-end-4 -bottom-4 flex size-5 cursor-nwse-resize items-end justify-end p-0.5 text-muted-foreground hover:text-foreground" },
   { x: 1, y: -1, className: "-end-3 -top-3 size-3 cursor-nesw-resize" },
   { x: -1, y: 1, className: "-start-3 -bottom-3 size-3 cursor-nesw-resize" },
 ];
@@ -278,9 +208,9 @@ export function Pips({ active = true, below = false }: { active?: boolean; below
   // left one's steps clear of its bar (`stepped`, `step`): at the top a bar's height further down, drawn over it; at
   // the bottom, with the bars on top, so its own bar is a bar's height above the left one's top, drawn under it. Where
   // that step would pass the chat's far edge, both corners' narrow to sit side by side instead (`wide`).
-  const wide = new Map(views.pips.map((each) => [each.device, each.width]));
+  const wide = new Map(views.pips.map((each) => [each.device, each.bubble ? BUBBLE : each.width]));
   const most = new Map<string, number>();
-  const tallOf = (pip: (typeof views.pips)[number]) => BAR + (wide.get(pip.device) ?? pip.width) * (ratios[pip.device] ?? 19 / 9);
+  const tallOf = (pip: (typeof views.pips)[number]) => (pip.bubble ? BUBBLE_TALL : BAR + (wide.get(pip.device) ?? pip.width) * (ratios[pip.device] ?? 19 / 9));
   const stacked = new Map<string, { offset: number; aside: number }>();
   const stack = (corner: string) => views.pips.filter((each) => each.corner === corner && each.x === undefined);
   const reach = new Map<string, number>();
@@ -289,7 +219,7 @@ export function Pips({ active = true, below = false }: { active?: boolean; below
   const step = (side: string, across: number, first: (typeof views.pips)[number]) => (side === "t" ? BAR + GAP : Math.max(0, across - tallOf(first) + BAR + GAP));
   for (const side of ["t", "b"]) {
     const [start, end] = [stack(`${side}l`), stack(`${side}r`)];
-    const widest = (pips: typeof start) => Math.max(0, ...pips.map((each) => each.width));
+    const widest = (pips: typeof start) => Math.max(0, ...pips.map((each) => wide.get(each.device) ?? each.width));
     if (!room || !start.length || !end.length || widest(start) + GAP + widest(end) <= room.width - 2 * GAP) continue;
     if (step(side, Math.max(...start.map(tallOf)), end[0]) + Math.max(...end.map(tallOf)) <= room.height - 2 * GAP) continue;
     const half = (room.width - 3 * GAP) / 2;
@@ -322,15 +252,15 @@ export function Pips({ active = true, below = false }: { active?: boolean; below
     // A size container, so a PiP's width can follow the chat's height.
     <div ref={area} className={cx("device-pips pointer-events-none absolute inset-x-0 bottom-0 z-20 overflow-hidden", below ? "top-17" : "top-0")}>
       {drawn.map((pip) => (
-        <FloatingDevice key={pip.device} active={active} device={pip.device} corner={pip.corner} width={wide.get(pip.device) ?? pip.width} most={most.get(pip.device)} onRatio={heardRatio} at={pip.x === undefined || pip.y === undefined ? undefined : { x: pip.x, y: pip.y }} {...(stacked.get(pip.device) ?? { offset: 0, aside: 0 })} area={area} room={room} />
+        <FloatingDevice key={pip.device} active={active} device={pip.device} bubble={pip.bubble} corner={pip.corner} width={wide.get(pip.device) ?? pip.width} most={most.get(pip.device)} onRatio={heardRatio} at={pip.x === undefined || pip.y === undefined ? undefined : { x: pip.x, y: pip.y }} {...(stacked.get(pip.device) ?? { offset: 0, aside: 0 })} area={area} room={room} />
       ))}
     </div>
   );
 }
 
-function FloatingDevice({ active, device, corner, width, most, onRatio, at, offset, aside, area, room }: { active: boolean; device: string; corner: Corner; width: number; most?: number; onRatio: (device: string, ratio: number) => void; at?: { x: number; y: number }; offset: number; aside: number; area: React.RefObject<HTMLDivElement | null>; room?: DOMRect }) {
+function FloatingDevice({ active, device, bubble, corner, width, most, onRatio, at, offset, aside, area, room }: { active: boolean; device: string; bubble?: boolean; corner: Corner; width: number; most?: number; onRatio: (device: string, ratio: number) => void; at?: { x: number; y: number }; offset: number; aside: number; area: React.RefObject<HTMLDivElement | null>; room?: DOMRect }) {
   // While dragged or resized: where it is, in the window's pixels (fixed, so it can pass over the sidebar), and by which handle.
-  const [moving, setMoving] = useState<{ x: number; y: number; w: number; handle?: Handle } | null>(null);
+  const [moving, setMoving] = useState<{ x: number; y: number; w: number; handle?: Handle; spots?: Spot[]; near?: Spot; h?: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const [top, left] = [corner[0] === "t", corner[1] === "l"];
   // Where it was dropped, moved in only as far as a smaller window or a wider right panel needs (D107, D121): inside the
@@ -374,8 +304,10 @@ function FloatingDevice({ active, device, corner, width, most, onRatio, at, offs
     const from = { x: event.clientX, y: event.clientY, left: own.left, top: own.top, w: own.width, h: own.height };
     // The phone's height to its width, and the bar's, which count in its bounds (BAR).
     const [k, bar] = [phone.height / phone.width, own.height - phone.height];
-    let now = { x: from.left, y: from.top, w: from.w, handle };
-    setMoving(now);
+    let now: NonNullable<typeof moving> = { x: from.left, y: from.top, w: from.w, handle };
+    // While it moves, where it would snap (spotsIn), the near one brighter; a resize keeps its place.
+    const spots = handle ? undefined : spotsIn(room, from.w, from.h, GAP);
+    setMoving({ ...now, spots, h: from.h });
     // Kept inside the chat's area, left of the right panels; the sidebar may be crossed (D107).
     const onMove = (move: PointerEvent) => {
       const [dx, dy] = [move.clientX - from.x, move.clientY - from.y];
@@ -399,15 +331,19 @@ function FloatingDevice({ active, device, corner, width, most, onRatio, at, offs
         const y = topStays ? from.top : from.top + from.h - h;
         now = { ...now, w, x: clamp(x, 0, room.right - REACH - w), y: clamp(y, room.top + REACH, room.bottom - REACH - h) };
       }
-      setMoving(now);
+      setMoving({ ...now, spots, h: from.h, near: spots && nearest(spots, now) });
     };
-    const onUp = () => {
+    const onUp = (up: PointerEvent) => {
       removeEventListener("pointermove", onMove);
       removeEventListener("pointerup", onUp);
       setMoving(null);
+      // A bubble pressed and let go where it was opens again; one dragged moves, its width still the open PiP's.
+      if (bubble && Math.hypot(up.clientX - from.x, up.clientY - from.y) < 4) return setBubble(device, false);
+      const near = spots && nearest(spots, now);
+      if (near) now = { ...now, ...near };
       const middle = { x: now.x - room.left + now.w / 2, y: now.y - room.top + (bar + now.w * k) / 2 };
       const next = `${middle.y < room.height / 2 ? "t" : "b"}${middle.x < room.width / 2 ? "l" : "r"}` as Corner;
-      placePip(device, next, now.w, now);
+      placePip(device, next, bubble ? undefined : now.w, now);
     };
     addEventListener("pointermove", onMove);
     addEventListener("pointerup", onUp);
@@ -417,45 +353,62 @@ function FloatingDevice({ active, device, corner, width, most, onRatio, at, offs
   // Placed by theme.css's device-pip, which also keeps it no taller than the chat, GAP clear of its edges; in its
   // corner's stack at `offset`, in the column `aside` from the corner (Pips), kept inside the chat.
   const free = moving ?? (fit && { ...fit, w: width });
-  const place = free ? { "data-left": free.x, "data-top": free.y, "data-width": free.w } : { [`data-${left ? "left" : "right"}`]: GAP + (room ? clamp(aside, 0, room.width - 2 * GAP - width) : aside), [`data-${top ? "top" : "bottom"}`]: GAP + (room ? clamp(offset, 0, room.height - 2 * GAP - tall) : offset), "data-width": width };
+  const across = room ? clamp(aside, 0, room.width - 2 * GAP - width) : aside;
+  // Its buttons go beside it, before it in the chat's right half, else on the side with room; with room on neither, inside it.
+  const [w, x] = free ? [free.w, free.x] : room ? [Math.min(width, room.width - 2 * GAP), left ? room.left + GAP + across : room.right - GAP - across - Math.min(width, room.width - 2 * GAP)] : [width];
+  const fits = (side: "before" | "after") => !room || x === undefined || (side === "before" ? x - room.left : room.right - x - w) >= BUTTONS;
+  const bar = (x !== undefined && room ? x + w / 2 > room.left + room.width / 2 : !left) ? (fits("before") ? "before" : fits("after") ? "after" : "inside") : fits("after") ? "after" : fits("before") ? "before" : "inside";
+  const place = free ? { "data-left": free.x, "data-top": free.y, "data-width": free.w } : { [`data-${left ? "left" : "right"}`]: GAP + across, [`data-${top ? "top" : "bottom"}`]: GAP + (room ? clamp(offset, 0, room.height - 2 * GAP - tall) : offset), "data-width": width };
   return (
-    // Never part of the window's drag band, which Electron keeps over whatever is stacked on it (theme.css [D716]).
+    <>
+    {moving?.spots?.map((spot, i) => (
+      <div key={i} aria-hidden data-left={spot.x} data-top={spot.y} data-width={moving.w} data-height={moving.h} className={cx("device-spot pointer-events-none fixed rounded-card border-2 border-dashed", spot === moving.near ? "border-foreground bg-fill" : "border-input")} />
+    ))}
+    {/* Never part of the window's drag band, which Electron keeps over whatever is stacked on it (theme.css [D716]). */}
     <div
       ref={box}
       data-slot="device-pip"
       {...place}
       data-ratio={ratio}
       onPointerDown={(event) => start(event)}
-      className={cx("device-pip app-no-drag pointer-events-auto flex flex-col", free ? "fixed" : "absolute", moving && !moving.handle && "cursor-grabbing")}
+      className={cx("device-pip app-no-drag pointer-events-auto flex flex-col", free ? "fixed" : "absolute", moving && !moving.handle ? "cursor-grabbing" : "cursor-grab")}
     >
       {/* No line or colour: only the cursor says it resizes. Under the device, drawn after: a body button standing past
           its edge takes the press there, the rest of the edge still resizes. */}
-      {HANDLES.map((handle) => (
-        <div key={handle.className} aria-hidden onPointerDown={(event) => start(event, handle)} className={cx("absolute", handle.className)} />
-      ))}
-      <PipWidth value={{ width: moving?.w ?? width, most }}>
+      {!bubble &&
+        HANDLES.map((handle) => (
+          <div key={handle.className} aria-hidden onPointerDown={(event) => start(event, handle)} className={cx("absolute", handle.className)}>
+            {/* The bottom right one drawn, so it's found. */}
+            {handle.x === 1 && handle.y === 1 && (
+              <svg viewBox="0 0 10 10" className="size-2.5">
+                <path d="M9 1 L1 9 M9 5 L5 9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+              </svg>
+            )}
+          </div>
+        ))}
+      <PipWidth value={{ width: moving?.w ?? width, most, bar, bubble, toBubble: (to) => setBubble(device, to) }}>
         <DeviceView id={device} place="pip" active={active} />
       </PipWidth>
     </div>
+    </>
   );
 }
 
-/** The main window keeps the device windows to the layout, and hears one closed, moved or resized (D57). */
+/**
+ * The main window keeps every project's device windows to their layouts, open whichever project it shows (owner, 2026-12-07),
+ * and hears one closed, moved or resized (D57).
+ */
 export function useDeviceWindows(): void {
   useViewsFromRust(true);
-  const { views, loaded, project } = useViews();
-  // Its project's windows: another project's close as it shows (owner, 2026-12-06).
+  const every = useEveryWindow();
+  // A removed project's windows close; its saved layout stays, as before.
+  const projects = useDaemon().projects?.map((each) => each.id).join("\n");
   useEffect(() => {
-    if (loaded) window.brigadier?.deviceWindows(views.windows.map((each) => ({ ...each, project })));
-  }, [loaded, views.windows, project]);
-  useEffect(
-    () =>
-      window.brigadier?.onDeviceWindow((what, device, bounds) => {
-        if (what === "closed") windowClosed(device);
-        else if (bounds) moveWindow(device, bounds);
-      }),
-    [],
-  );
+    if (!every || projects === undefined) return;
+    const list = Object.entries(every).filter(([project]) => project === "" || projects.split("\n").includes(project)).flatMap(([project, each]) => each.windows.map((window) => ({ ...window, project })));
+    window.brigadier?.deviceWindows(list.filter((each, at) => list.findIndex((other) => other.device === each.device) === at));
+  }, [every, projects]);
+  useEffect(() => window.brigadier?.onDeviceWindow((what, device, project, bounds) => windowHeard(device, project, what === "closed" ? undefined : bounds)), []);
 }
 
 /** A device's own window (D67): its header, then the card; it hears the layout as every window does. */

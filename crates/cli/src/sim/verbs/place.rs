@@ -89,7 +89,7 @@ pub(in crate::sim) fn run(
     }
     let into = match w.get("--in") {
         None if corner.is_some() => "pip",
-        None => "panel",
+        None => "",
         Some(at @ ("tab" | "panel" | "pip" | "window")) => at,
         Some(other) => {
             return Err(format!(
@@ -107,10 +107,11 @@ pub(in crate::sim) fn run(
         (_, "tab") => Spot::Tab(&chat),
         (_, "pip") => Spot::Pip(corner),
         (_, "window") => Spot::Window,
-        _ => Spot::Panel(&chat),
+        (_, "panel") => Spot::Panel(&chat),
+        _ => Spot::Stay(&chat),
     };
-    let panel = matches!(spot, Spot::Panel(_));
     let placed = views::place(data, project, &d.udid, spot)?;
+    let into = placed.now;
     let off = match d.booted {
         true => "",
         // What the device is, never what its view draws, which only the page knows once it has read the device again.
@@ -132,12 +133,15 @@ pub(in crate::sim) fn run(
         });
     }
     // The Devices panel in front of Files, kept for the next launch too; an open window turns to it as it hears the move.
-    if panel {
-        let args = ["panel", &chat, "view", "device"].map(String::from);
+    if into == "panel" {
+        let args = ["panel", &placed.chat, "view", "device"].map(String::from);
         crate::panel::run(data, &args).map_err(|e| e.to_string())?;
     }
     let at = match into {
-        "tab" => format!("a Device tab of the chat \"{}\"", title(&rows, &chat)),
+        "tab" => format!(
+            "a Device tab of the chat \"{}\"",
+            title(&rows, &placed.chat)
+        ),
         "pip" => format!(
             "a picture in picture at the chat's {} corner",
             corner_words(&placed.corner)
@@ -149,13 +153,16 @@ pub(in crate::sim) fn run(
         Some(was) if was != into => format!(" (moved from {})", where_words(was)),
         _ => String::new(),
     };
-    // By the surface's own window: a device window is opened by the main window whatever its page shows; the panel, a
-    // PiP and a tab are in its chat page, which can be minimized or hidden. It's said so, never brought forward.
+    // By the surface's own window: a device window is opened by the main window whatever project or page it shows; the
+    // panel, a PiP and a tab are in its chat page, which can be minimized or hidden. It's said so, never brought forward.
     let seen = match () {
+        _ if into == "window" && !placed.main_open => {
+            " It can't be seen now: no Brigadier window is open; its window opens when one is."
+        }
+        _ if into == "window" => "",
         _ if !placed.home_open => {
             " It can't be seen now: no Brigadier window shows this project; it's there when one does."
         }
-        _ if into == "window" => "",
         _ if !placed.project_open => {
             " It can't be seen now: the Brigadier window shows another page, not this project's chat; it's there when the chat shows."
         }
@@ -164,6 +171,9 @@ pub(in crate::sim) fn run(
         }
         _ if into == "tab" && !placed.chat_open => {
             " It can't be seen now: that chat isn't the one shown; its tab opens when the owner opens it."
+        }
+        _ if into == "panel" && !placed.chat_open => {
+            " It can't be seen now: that chat isn't the one shown; its Devices panel opens when the owner opens it."
         }
         _ => "",
     };

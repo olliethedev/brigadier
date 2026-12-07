@@ -5,6 +5,9 @@
 //! until Continue, as the browser's takeover does.
 
 use super::{android, helper, holder, lock, verbs};
+pub use lag::write_queued;
+pub use picker::launch;
+pub(super) use recovery::{helper_gone, shutting_down};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::Path;
@@ -12,10 +15,18 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
+use takeover::pause;
 pub(super) use takeover::{held, owner_pressed, taken, wait_for_owner};
-use takeover::{pause, resume};
 
+mod input;
+mod lag;
+mod native;
+use native::{refused, reshared, shared};
+mod picker;
+mod recovery;
 mod takeover;
+mod upgrade;
+pub use input::input;
 
 struct Watch {
     conn: u64,
@@ -32,12 +43,19 @@ struct Watch {
     /// Body buttons and two fingers this view holds down, by name, each as its release: sent if the
     /// view goes first.
     held: HashMap<String, Value>,
+    /// The app's screens port this view's page shows the screen through, natively, instead of frames;
+    /// `wanted` false while it's out of sight, so the helper hands it nothing then.
+    native: Option<String>,
+    wanted: bool,
+    video: lag::VideoQueue,
 }
 
 static WATCHES: Mutex<Option<HashMap<String, Watch>>> = Mutex::new(None);
 /// Each PNG stream's last frame: a view joining a still screen paints it at once.
 static LAST: Mutex<Option<HashMap<String, Value>>> = Mutex::new(None);
 static NEXT: AtomicU64 = AtomicU64::new(1);
+/// Each stream's last native line (its surface's size and turn): a native view joining it hears it at once.
+static NATIVE: Mutex<Option<HashMap<String, Value>>> = Mutex::new(None);
 /// Held from a change of a stream's views to its size posted, so the helper hears sizes in order.
 static SIZING: Mutex<()> = Mutex::new(());
 
@@ -109,16 +127,22 @@ pub fn devices(data: &Path, project: &str) -> Value {
     }
 }
 
-/// `{"op": "sim_watch", "device", "side"?}`: answers `{"re", "ok", "watch", "platform", "full"}`,
-/// then pushes until `unwatch` or the connection goes.
-pub fn watch(
-    data: &Path,
-    conn: u64,
-    device: &str,
-    shown: Option<u32>,
-    re: Value,
-    out: Sender<String>,
-) {
+pub struct WatchRequest<'a> {
+    pub device: &'a str,
+    pub side: Option<u32>,
+    pub native: Option<String>,
+    pub again: bool,
+}
+
+/// `{"op": "sim_watch", "device", "side"?, "again"?}`: answers `{"re", "ok", "watch", "platform", "full"}`,
+/// then pushes until `unwatch` or the connection goes. `again`: the view's own reconnect, not the owner's open.
+pub fn watch(data: &Path, conn: u64, request: WatchRequest<'_>, re: Value, out: Sender<String>) {
+    let WatchRequest {
+        device,
+        side: shown,
+        native,
+        again,
+    } = request;
     let answer = |v: Value| {
         let mut v = v;
         v["re"] = re.clone();
@@ -127,7 +151,7 @@ pub fn watch(
     // A view switched back to starts at once from a list read in the last 10 s (the page polls every
     // 5) that showed the device booted; one that stopped since fails at the helper's start.
     let recent = match lock(&SEEN).as_ref() {
-        Some((at, all)) if at.elapsed() < Duration::from_secs(10) => {
+        Some((at, all)) if !again && at.elapsed() < Duration::from_secs(10) => {
             all.iter().find(|d| d.udid == device && d.booted).cloned()
         }
         _ => None,
@@ -147,48 +171,62 @@ pub fn watch(
     if !d.booted {
         return answer(json!({"ok": false, "error": "The device isn't booted."}));
     }
-    let target = match super::droid::target(&d) {
+    let mut target = match super::droid::view(&d) {
         Ok(t) => t,
         Err(e) => return answer(json!({"ok": false, "error": e})),
     };
+    if let Err(error) = helper::prepare(data, &target, again) {
+        return answer(json!({"ok": false, "error": error}));
+    }
     let id = format!("{conn}.{}", NEXT.fetch_add(1, Ordering::SeqCst));
-    // One helper stream per device: another view of it joins, and its key frame ask paints it.
+    let native = native.filter(|service| {
+        cfg!(target_os = "macos") && service.starts_with("sh.brigadier.screens.")
+    });
+    let native_error =
+        (native.is_some() && target["adb"].is_string()).then_some("Android gRPC is unavailable.");
+    let native = native.filter(|_| native_error.is_none());
+    // Android keeps its native capture separate from the encoded stream.
     let sizing = lock(&SIZING);
     let (joined, post) = {
         let mut all = lock(&WATCHES);
         let map = all.get_or_insert_default();
         let joined = map
             .values()
-            .find(|w| w.udid == d.udid)
-            .map(|w| (w.stream.clone(), w.full.clone()));
+            .find(|w| w.udid == d.udid && (!d.android() || w.native.is_some() == native.is_some()))
+            .map(|w| (w.stream.clone(), w.full.clone(), w.target.clone()));
         let stream = joined.as_ref().map_or(id.clone(), |j| j.0.clone());
         let was = side(map, &stream);
+        let had = shared(map, &stream);
         let w = Watch {
             conn,
             udid: d.udid.clone(),
-            target: target.clone(),
+            target: joined.as_ref().map_or(&target, |j| &j.2).clone(),
             out: out.clone(),
             stream: stream.clone(),
             side: shown,
             full: joined.as_ref().map_or(Value::Null, |j| j.1.clone()),
             held: HashMap::new(),
+            native: native.clone(),
+            wanted: true,
+            video: lag::VideoQueue::default(),
         };
         map.insert(id.clone(), w);
-        (
-            joined.is_some(),
-            resized(map, &stream, was).filter(|_| joined.is_some()),
-        )
+        let changed = [resized(map, &stream, was), reshared(map, &stream, &had)];
+        let post: Vec<Value> = match joined {
+            Some(_) => changed.into_iter().flatten().collect(),
+            None => vec![],
+        };
+        (joined.is_some(), post)
     };
-    if let Some(req) = post {
+    for req in post {
         let _ = helper::post(req);
     }
     drop(sizing);
     if !joined {
-        let mut req = target.clone();
-        req["op"] = "watch".into();
-        req["watch"] = id.as_str().into();
-        req["side"] = shown.unwrap_or(0).into();
-        let started = helper::call(data, &|| true, req, Duration::from_secs(20));
+        let started = match &native {
+            Some(service) => native::start(data, &target, &id, device, shown.unwrap_or(0), service),
+            None => upgrade::start(data, &d, &id, &mut target, shown.unwrap_or(0)),
+        };
         if let Ok(reply) = &started {
             let full = json!({"w": reply["w"], "h": reply["h"]});
             let _sizing = lock(&SIZING);
@@ -204,15 +242,23 @@ pub fn watch(
                     }
                 }
                 // Views that joined while it started may show it larger.
-                resized(map, &id, shown.unwrap_or(0))
+                [
+                    resized(map, &id, shown.unwrap_or(0)),
+                    reshared(
+                        map,
+                        &id,
+                        &(native.iter().cloned().collect(), native.is_none()),
+                    ),
+                ]
             };
-            if let Some(req) = post {
+            for req in post.into_iter().flatten() {
                 let _ = helper::post(req);
             }
         }
         if let Err(e) = started {
             // Views that joined meanwhile end with it.
-            let ended = json!({"ev": "ended", "error": e});
+            let native_failed = d.android() && native.is_some();
+            let ended = json!({"ev": "ended", "error": e, "native": native_failed});
             lock(&WATCHES).get_or_insert_default().retain(|o, w| {
                 if w.stream == id && *o != id {
                     push(w, o, ended.clone());
@@ -220,7 +266,7 @@ pub fn watch(
                 w.stream != id
             });
             stop(&id, target); // A watch the helper was only slow on may still start: it's stopped again.
-            return answer(json!({"ok": false, "error": e}));
+            return answer(json!({"ok": false, "error": e, "native": native_failed}));
         }
         // Every view went while the helper started it: it stops again.
         if !lock(&WATCHES)
@@ -233,8 +279,14 @@ pub fn watch(
         }
     }
     let platform = if d.android() { "android" } else { "ios" };
-    let full = (lock(&WATCHES).get_or_insert_default().get(&id)).map(|w| w.full.clone());
-    answer(json!({"ok": true, "watch": id, "platform": platform, "full": full}));
+    let full = lock(&WATCHES)
+        .get_or_insert_default()
+        .get(&id)
+        .map_or(Value::Null, |w| w.full.clone());
+    answer(json!({
+        "ok": true, "watch": id, "platform": platform, "full": full,
+        "native": native.is_some(), "nativeError": native_error,
+    }));
     if let Some(w) = lock(&WATCHES).get_or_insert_default().get(&id) {
         push(w, &id, json!({"ev": "state", "state": state(&d.udid)}));
     }
@@ -247,23 +299,27 @@ pub fn unwatch(id: &str) {
     let mut all = lock(&WATCHES);
     let map = all.get_or_insert_default();
     let was = map.get(id).map_or(0, |w| side(map, &w.stream));
+    let had = (map.get(id)).map_or_else(Default::default, |w| shared(map, &w.stream));
     let Some(w) = map.remove(id) else { return };
     let last = !map.values().any(|o| o.stream == w.stream);
-    let post = resized(map, &w.stream, was);
+    let post = [resized(map, &w.stream, was), reshared(map, &w.stream, &had)];
     drop(all);
     for up in w.held.into_values() {
         let _ = helper::post(up);
     }
     if last {
         stop(&w.stream, w.target);
-    } else if let Some(req) = post {
-        let _ = helper::post(req);
+    } else {
+        for req in post.into_iter().flatten() {
+            let _ = helper::post(req);
+        }
     }
 }
 
 /// To the helper the stream went to: an Android watch's `grpc` routes it there.
 fn stop(stream: &str, mut req: Value) {
     lock(&LAST).get_or_insert_default().remove(stream);
+    lock(&NATIVE).get_or_insert_default().remove(stream);
     req["op"] = "unwatch".into();
     req["watch"] = stream.into();
     let _ = helper::post(req);
@@ -279,141 +335,6 @@ pub fn leave(conn: u64) {
     super::views::leave(conn);
 }
 
-/// `{"op": "sim_input", "watch", "press" | "key" | "button" | "paused" | "keyframe"}`, from this connection's view.
-pub fn input(conn: u64, req: &Value) -> Value {
-    let id = req["watch"].as_str().unwrap_or("");
-    let (udid, target, stream) = match lock(&WATCHES).get_or_insert_default().get(id) {
-        Some(w) if w.conn == conn => (w.udid.clone(), w.target.clone(), w.stream.clone()),
-        _ => return json!({"ok": false, "error": "not_watching"}),
-    };
-    if req["paused"] == false {
-        resume(&udid);
-        return json!({"ok": true});
-    }
-    // The view shows another size: its stream's is the largest any of its views shows.
-    if let Some(s) = req.get("side") {
-        let _sizing = lock(&SIZING);
-        let post = {
-            let mut all = lock(&WATCHES);
-            let map = all.get_or_insert_default();
-            let was = side(map, &stream);
-            if let Some(w) = map.get_mut(id) {
-                w.side = s.as_u64().map(|n| n as u32);
-            }
-            resized(map, &stream, was)
-        };
-        return match post.map(helper::post) {
-            Some(Err(e)) => json!({"ok": false, "error": e}),
-            _ => json!({"ok": true}),
-        };
-    }
-    // The owner's first touch, key or button while an agent holds the device is the take-over.
-    let (b, key) = (&req["button"], req.get("key").is_some());
-    // Two fingers (Option-drag) as one: a finger down is the take-over.
-    let two = (req["touches"].as_array().into_iter().flatten()).any(|p| p["down"] == true);
-    let owners =
-        req["press"]["phase"] == "down" || key || two || (b.is_object() && b["phase"] != "up");
-    if owners && holder::holder(&udid).is_some() {
-        pause(&udid);
-    }
-    let input = [("press", &req["press"]), ("button", b)]
-        .into_iter()
-        .find(|(_, v)| v.is_object());
-    let mut call = target;
-    if let Some((op, v)) = input {
-        call["op"] = op.into();
-        for k in ["phase", "x", "y", "edge", "name", "page", "usage", "hold"] {
-            call[k] = v[k].clone();
-        }
-        // A body button's down is kept as its release, till its up.
-        if op == "button" && v["phase"].is_string() {
-            let (name, mut up) = (
-                v["name"].as_str().unwrap_or_default().to_string(),
-                call.clone(),
-            );
-            up["phase"] = "up".into();
-            if let Some(w) = lock(&WATCHES).get_or_insert_default().get_mut(id) {
-                match v["phase"] == "down" {
-                    true => w.held.insert(name, up),
-                    false => w.held.remove(&name),
-                };
-            }
-        }
-    } else if let Some(k) = req.get("key") {
-        call["op"] = "key".into();
-        call["key"] = k["key"].clone();
-        call["mods"] = k["mods"].clone();
-    } else if let Some(t) = req.get("touches") {
-        call["op"] = "touches".into();
-        call["points"] = t.clone();
-        // Down, both fingers' lift is kept as a body button's release is, till they lift.
-        let mut up = call.clone();
-        for p in up["points"].as_array_mut().into_iter().flatten() {
-            p["down"] = false.into();
-        }
-        if let Some(w) = lock(&WATCHES).get_or_insert_default().get_mut(id) {
-            match two {
-                true => w.held.insert("two fingers".into(), up),
-                false => w.held.remove("two fingers"),
-            };
-        }
-    } else if req["keyframe"] == true {
-        // A decoder that missed the stream's first key frame, or lost its place, asks for another.
-        // A PNG stream's last frame is whole: this view alone gets it again.
-        let last = lock(&LAST).get_or_insert_default().get(&stream).cloned();
-        if let Some(frame) = last {
-            if let Some(w) = lock(&WATCHES).get_or_insert_default().get(id) {
-                push(w, id, frame);
-            }
-            return json!({"ok": true});
-        }
-        call["op"] = "keyframe".into();
-        call["watch"] = stream.into();
-    } else {
-        return json!({"ok": false, "error": "no input"});
-    }
-    // Any of the owner's input, phase or not: the helper marks the device before queueing it, so an
-    // agent's gesture running on the queue lifts at its next step.
-    if call["op"] != "keyframe" {
-        call["owner"] = true.into();
-    }
-    match helper::post(call) {
-        Ok(()) => json!({"ok": true}),
-        Err(e) => json!({"ok": false, "error": e}),
-    }
-}
-
-/// `{"op": "sim_launch", "watch", "app"}`: the tab's picker launches `app` on its view's device, the
-/// owner's act as a touch is, so an agent holding the device waits.
-pub fn launch(data: &Path, conn: u64, req: &Value) -> Value {
-    let udid = match lock(&WATCHES)
-        .get_or_insert_default()
-        .get(req["watch"].as_str().unwrap_or(""))
-    {
-        Some(w) if w.conn == conn => w.udid.clone(),
-        _ => return json!({"ok": false, "error": "not_watching"}),
-    };
-    let app = req["app"].as_str().unwrap_or("");
-    let found = verbs::devices().map(|all| all.into_iter().find(|d| d.udid == udid));
-    let Ok(Some(d)) = found else {
-        return json!({"ok": false, "error": "The device went."});
-    };
-    if holder::holder(&udid).is_some() {
-        pause(&udid);
-    }
-    let done = match &d.serial {
-        Some(s) if d.android() => android::launch(s, app).map(drop),
-        _ => super::simctl::launch(&udid, app, &[]).map(drop),
-    };
-    match done {
-        Ok(()) => {
-            super::tail::launched(data, &d, app);
-            json!({"ok": true})
-        }
-        Err(e) => json!({"ok": false, "error": e}),
-    }
-}
-
 /// An agent's tap at 0–1 `x, y` shows on every view of the device.
 pub(super) fn tapped(udid: &str, x: f64, y: f64) {
     tell(udid, json!({"ev": "tap", "x": x, "y": y}));
@@ -421,23 +342,60 @@ pub(super) fn tapped(udid: &str, x: f64, y: f64) {
 
 /// A helper line with an `ev`: a stream's `frame` for each of its views, or its `ended`.
 pub(super) fn event(mut v: Value) {
+    if v["ev"] == "hostQuit" {
+        recovery::host_quit();
+        return;
+    }
+    if v["ev"] == "input" {
+        let id = v["view"].take();
+        if let Some(id) = id.as_str()
+            && let Some(w) = lock(&WATCHES).get_or_insert_default().get(id)
+        {
+            push(w, id, v);
+        }
+        return;
+    }
     let Some(stream) = v["watch"].as_str().map(String::from) else {
         return;
     };
+    if v["ev"] == "deviceDown" {
+        recovery::device_down(stream);
+        return;
+    }
     v.as_object_mut().map(|o| o.remove("watch"));
+    if v["ev"] == "refused" {
+        return refused(&stream, &v);
+    }
     let ended = v["ev"] == "ended";
+    let native = v["codec"] == "native";
     match ended {
-        true => drop(lock(&LAST).get_or_insert_default().remove(&stream)),
+        true => {
+            lock(&LAST).get_or_insert_default().remove(&stream);
+            lock(&NATIVE).get_or_insert_default().remove(&stream);
+        }
         false if v["codec"] == "png" => drop(
             lock(&LAST)
                 .get_or_insert_default()
                 .insert(stream.clone(), v.clone()),
         ),
+        false if native => drop(
+            lock(&NATIVE)
+                .get_or_insert_default()
+                .insert(stream.clone(), v.clone()),
+        ),
         false => {}
     }
-    lock(&WATCHES)
-        .get_or_insert_default()
-        .retain(|id, w| w.stream != stream || (push(w, id, v.clone()) && !ended));
+    let frame = v["ev"] == "frame";
+    lock(&WATCHES).get_or_insert_default().retain(|id, w| {
+        if w.stream != stream || (frame && w.native.is_some() != native) {
+            return true;
+        }
+        if frame && !native {
+            lag::push(w, id, v.clone())
+        } else {
+            push(w, id, v.clone()) && !ended
+        }
+    });
 }
 
 /// The H.264 switch or Linux's codec install changed: replace each Android stream without stopping its
@@ -450,7 +408,7 @@ pub(super) fn codec_changed(data: &Path) {
         let mut all = lock(&WATCHES);
         let map = all.get_or_insert_default();
         (map.values())
-            .filter(|w| w.target.get("grpc").is_some())
+            .filter(|w| w.target["grpc"].is_string())
             .map(|w| {
                 let mut target = w.target.clone();
                 target["side"] = side(map, &w.stream).into();
@@ -479,22 +437,4 @@ pub(super) fn codec_changed(data: &Path) {
             stop(&stream, target);
         }
     }
-}
-
-/// A helper died: each of its views ends with words; the page's Retry watches again, which starts another.
-pub(super) fn helper_gone(android: bool) {
-    let mut all = lock(&WATCHES);
-    let mut last = lock(&LAST);
-    all.get_or_insert_default().retain(|id, w| {
-        let its = w.target.get("grpc").is_some() == android;
-        if its {
-            last.get_or_insert_default().remove(&w.stream);
-            push(
-                w,
-                id,
-                json!({"ev": "ended", "error": "Brigadier Simulator stopped."}),
-            );
-        }
-        !its
-    });
 }

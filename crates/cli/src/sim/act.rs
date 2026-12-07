@@ -133,17 +133,23 @@ pub(super) fn act(
                     let most = Duration::from_secs(3);
                     before = screen::settled(data, here, me, d, most, armed, Some(&focus))?;
                     // The keyboard can come up a moment before the risen field reads as focused.
-                    let found = |s: &Screen| landed(s, n, was.as_ref(), at).is_some();
-                    if !found(&before) && !before.owner {
+                    let field_at = |s: &Screen| {
+                        landed(s, n, was.as_ref(), at).filter(|n| {
+                            arg.strip_prefix("id:")
+                                .is_none_or(|id| s.get(*n).is_some_and(|e| e.id == id))
+                        })
+                    };
+                    if field_at(&before).is_none() && !before.owner {
                         let more = Duration::from_secs(1);
-                        before = screen::wait_for(data, here, me, d, more, &found)?;
+                        before =
+                            screen::wait_for(data, here, me, d, more, &|s| field_at(s).is_some())?;
                     }
                     if before.owner {
                         return Ok(format!(
                             "Sent: tapped the field, {OWNER}; nothing was typed."
                         ));
                     }
-                    let field = landed(&before, n, was.as_ref(), at);
+                    let field = field_at(&before);
                     // Keys go to the focused field: another one has it, or none took it, so none are sent.
                     match (field, focused(&before)) {
                         (Some(_), _) => {}
@@ -255,6 +261,12 @@ pub(super) fn after(
     let want = |s: &Screen| expect.is_some_and(|t| fresh(before.as_ref(), s, t));
     let most = Duration::from_secs(if expect.is_some() { 8 } else { 3 });
     let wanted = expect.map(|_| &want as &dyn Fn(&Screen) -> bool);
+    // Run's next step can send input immediately while the old screen is still sliding out.
+    let armed = if w.verb == "tap" && expect.is_some() && !w.batch {
+        armed.prove_early()
+    } else {
+        armed
+    };
     let now = screen::settled(data, here, me, d, most, armed, wanted)?;
     let changed = before
         .as_ref()
@@ -272,7 +284,7 @@ pub(super) fn after(
         ));
     }
     if let Some(t) = expect {
-        // Done only on a read both settled and holding the words.
+        // The proving read can finish a tap during the frame wait.
         return Ok(match want(&now) {
             true if now.settled => format!("Done: {what}; \"{t}\" is on the screen. {changed}"),
             true => format!(
