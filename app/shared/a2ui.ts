@@ -19,8 +19,20 @@ export function isA2uiAction(value: unknown): value is A2uiAction {
     && (value.userMessage === undefined || typeof value.userMessage === "string");
 }
 
+export type A2uiActionMessage = {
+  version: "1.0";
+  action: {
+    surfaceId: string;
+    sourceComponentId: string;
+    name: string;
+    timestamp: string;
+    context: Record<string, unknown>;
+    userMessage?: string;
+  };
+};
+
 export function a2uiActionArgs(session: string, surfaceId: string, action: A2uiAction): string[] {
-  const message = {
+  const message: A2uiActionMessage = {
     version: "1.0",
     action: {
       surfaceId,
