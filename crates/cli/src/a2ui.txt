@@ -1,6 +1,6 @@
 Use an inline widget when a form, comparison, chart, table, or another Playground component makes the answer easier to use. Give conversational replies in text. Use a concise widget with the component designed for the job. Identify illustrative data and cite the source for observed data.
 
-brigadier a2ui catalog                  List components, functions, and design guidance.
+brigadier a2ui catalog                  Check newWidgets and list components, functions, and design guidance.
 brigadier a2ui catalog COMPONENT        Read the exact schema for one component or function.
 brigadier a2ui list                     Find widgets already in this session.
 brigadier a2ui show JSON [--fallback TEXT]

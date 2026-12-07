@@ -28,11 +28,6 @@ pub fn standing(spec: &Spec) -> String {
     let head = format!("{} {}", crate::writer::style(COMMITS), LINE.trim());
     let repos = crate::folder::standing(spec).map_or(String::new(), |r| format!("{r}\n\n"));
     let own = if spec.naked { WORKER } else { LEAD };
-    let widgets = if crate::a2ui::enabled(&crate::data_of(spec)) {
-        A2UI.trim_end()
-    } else {
-        ""
-    };
-    let gap = if widgets.is_empty() { "" } else { " " };
-    format!("{head}{gap}{widgets}\n\n{repos}{own}")
+    // Existing widgets can still be used when creation is disabled. The command checks the live setting.
+    format!("{head} {}\n\n{repos}{own}", A2UI.trim_end())
 }
