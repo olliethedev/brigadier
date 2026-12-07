@@ -1,6 +1,8 @@
 # electron-builder pulls in Squirrel's installer, which Brigadier doesn't use; its build script stays off.
 allowBuilds:
   electron-winstaller: false
+  # The A2UI renderer's transitive install telemetry isn't needed at runtime.
+  '@scarf/scarf': false
 
 # Dev-tooling advisories (electron-builder); its own ranges stop at tar 7 and minimatch 10.
 overrides:
