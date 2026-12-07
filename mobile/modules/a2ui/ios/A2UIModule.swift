@@ -98,7 +98,11 @@ final class A2UIView: ExpoView, WKNavigationDelegate {
         guard ready else { return }
         switch type {
         case "height":
-            if let height = json["height"] as? Double, height.isFinite, height >= 0 { onHeight(["height": ceil(height)]) }
+            if let height = json["height"] as? Double, height.isFinite, height >= 0 {
+                let limit = 6000.0
+                web?.scrollView.isScrollEnabled = height > limit
+                onHeight(["height": min(ceil(height), limit)])
+            }
         case "action":
             if let action = json["action"] as? [String: Any] { onAction(["action": action]) }
         case "draft":
