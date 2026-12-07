@@ -17,6 +17,8 @@ pub(super) fn verb(
     d: &Device,
     w: &Words,
 ) -> Result<String, String> {
+    // Each step of a run too: the emulator may have gone, and another taken its serial.
+    verify(d)?;
     let s = d.serial.as_deref().unwrap_or("");
     let arg = |i: usize, what: &str| {
         w.rest
@@ -33,25 +35,22 @@ pub(super) fn verb(
         }
         "install" => {
             let apk = arg(0, "the built .apk's path")?;
-            match android::install(s, apk)? {
-                Some((p, new)) => {
-                    records::installed(data, me, &d.udid, &p, new);
-                    Ok(format!("Done: installed {p} on {}; brigadier sim launch {p} next.", d.name))
-                }
-                None => Ok(format!("Sent: adb installed {apk}, but its package couldn't be read back.")),
-            }
+            let (p, new) = android::install(s, apk)?;
+            records::installed(data, me, &d.udid, &p, new);
+            Ok(format!("Done: installed {p} on {}; brigadier sim launch {p} next.", d.name))
         }
         "launch" => {
             let p = arg(0, "the app's package")?;
-            let before = screen::read(data, here, me, d).ok();
+            let armed = screen::arm(data, here, d).slow();
             let pid = android::launch(s, p)?;
             super::tail::launched(data, d, p);
             // Not running yet the moment `am start` returns, on a slow boot.
             let pid = if pid.is_empty() { "not read yet".into() } else { pid };
             let front = |sc: &Screen| !sc.items.is_empty() && sc.app == p;
-            let sc = screen::settled(data, here, me, d, Duration::from_secs(10), before.as_ref(), Some(&front))?;
+            let sc = screen::settled(data, here, me, d, Duration::from_secs(10), armed, Some(&front))?;
             let shown = if w.batch { String::new() } else { screen::shown(&d.name, &sc) };
             Ok(match sc.settled && front(&sc) {
+                _ if sc.owner => format!("Sent: launched {p} (pid {pid}), {}.\n{shown}", screen::OWNER),
                 true => format!("Done: launched {p} (pid {pid}).\n{shown}"),
                 false => format!(
                     "Sent: launched {p} (pid {pid}), but its screen isn't up yet: snapshot again.\n{shown}"
@@ -60,12 +59,14 @@ pub(super) fn verb(
         }
         "open" => {
             let url = arg(0, "a URL")?;
-            let before = screen::read(data, here, me, d).ok();
+            let before = screen::before(data, here, me, d, w.batch).ok();
+            let armed = screen::arm(data, here, d).slow();
             android::open(s, url)?;
-            act::after(data, here, me, d, before, w, &format!("opened {url}"), None)
+            act::after(data, here, me, d, before, w, &format!("opened {url}"), None, armed)
         }
         "snapshot" => screen::snapshot(&d.name, &screen::read(data, here, me, d)?, w.get("--interactive").is_some(), w.get("--query")),
-        "tap" | "swipe" | "type" | "key" | "button" | "alert" => act::act(data, here, me, d, w),
+        "tap" | "swipe" | "pinch" | "twist" | "type" | "key" | "button" | "alert" => act::act(data, here, me, d, w),
+        "set" => super::control::set(data, here, d, &w.rest),
         "screenshot" => {
             let file = act::screenshot_file(data, me)?;
             android::screenshot(s, &file)?;
@@ -91,10 +92,11 @@ pub(super) fn verb(
         }
         "location" => {
             let at = arg(0, "lat,lon")?;
-            let Some((lat, lon)) = at.split_once(',') else {
-                return Err("Not sent: an emulator's location is set as lat,lon; it can't be cleared.".into());
+            let Some((lat, lon)) = super::control::place(at) else {
+                return Err("Not sent: an emulator's location is set as lat,lon (each a number on Earth); it can't be cleared.".into());
             };
-            android::location(s, lat.trim(), lon.trim())?;
+            super::control::stop_route(&d.udid);
+            android::location(s, &lat.to_string(), &lon.to_string())?;
             Ok(format!("Sent: the location {at} to the emulator's GPS."))
         }
         "push" => Err("Not sent: Android emulators have no simulated push; send a real one through your push service.".into()),
@@ -112,6 +114,24 @@ pub(super) fn verb(
     }
 }
 
+/// Before a call or a step reads or changes anything, and before each input: a listed serial may
+/// since be another emulator's (verbs.rs keeps the list 10 s), or the emulator gone.
+pub(super) fn verify(d: &Device) -> Result<(), String> {
+    let serial = d.serial.as_deref().unwrap_or("");
+    let avd = avd_of(serial).or_else(|| {
+        let name = android::adb(&["-s", serial, "emu", "avd", "name"], 10).ok()?;
+        Some(name.lines().next()?.trim().to_string())
+    });
+    if avd.as_deref() == Some(d.udid.as_str()) {
+        return Ok(());
+    }
+    super::verbs::forget();
+    Err(format!(
+        "Not sent: {} is gone from {serial} (shut down, or another emulator has the serial now): brigadier sim list.",
+        d.name
+    ))
+}
+
 /// An agent's input: through the emulator's own gRPC, as the live view's, so it doesn't wait on adb's
 /// shell; by adb when the gRPC isn't open (an emulator started without it) or the screen is turned
 /// from the panel's frame, which the gRPC's touches are in, or the helper isn't there to send it.
@@ -123,6 +143,7 @@ pub(super) fn input(
     mut req: Value,
     wait: Duration,
 ) -> Result<(), String> {
+    verify(d)?;
     if let Ok(t) = target(d) {
         req["grpc"] = t["grpc"].clone();
         req["token"] = t["token"].clone();
@@ -137,6 +158,15 @@ pub(super) fn input(
     android::input(serial, &req)
 }
 
+/// The guest's own turn, 0 to 3 quarters to the left (`dumpsys window`'s mRotation): the emulator's
+/// says how the device is held, and an app that won't go upside down keeps its last.
+pub(super) fn rotation(d: &Device) -> Option<u8> {
+    let out = android::shell(d.serial.as_deref()?, &["dumpsys", "window", "displays"], 10).ok()?;
+    (out.split("mRotation=").skip(1))
+        .find_map(|v| v.chars().next()?.to_digit(10))
+        .map(|n| n as u8)
+}
+
 /// What the helper's ops take to reach `d`: its `udid`, or an emulator's `grpc` and `token`.
 pub(super) fn target(d: &super::simctl::Device) -> Result<Value, String> {
     if !d.android() {
@@ -147,8 +177,27 @@ pub(super) fn target(d: &super::simctl::Device) -> Result<Value, String> {
     Ok(json!({"grpc": format!("127.0.0.1:{port}"), "token": token}))
 }
 
+/// The running emulator's gRPC token: another emulator on the serial has another.
+pub(super) fn token(serial: &str) -> Option<String> {
+    grpc(serial).map(|(_, t)| t)
+}
+
 /// A running emulator's gRPC port and token, from its discovery ini (`-grpc-use-token`).
 fn grpc(serial: &str) -> Option<(u16, String)> {
+    let text = running(serial)?;
+    Some((
+        android::ini(&text, "grpc.port")?.parse().ok()?,
+        android::ini(&text, "grpc.token")?,
+    ))
+}
+
+/// The AVD a running emulator says it is, from its discovery ini.
+fn avd_of(serial: &str) -> Option<String> {
+    android::ini(&running(serial)?, "avd.name")
+}
+
+/// The discovery ini of the emulator at `serial`.
+fn running(serial: &str) -> Option<String> {
     let console = serial.strip_prefix("emulator-")?;
     let dir = match std::env::consts::OS {
         "macos" => PathBuf::from(std::env::var_os("HOME")?).join("Library/Caches/TemporaryItems"),
@@ -161,10 +210,6 @@ fn grpc(serial: &str) -> Option<(u16, String)> {
         .filter_map(Result::ok)
         .find_map(|e| {
             let text = fs::read_to_string(e.path()).ok()?;
-            (ini(&text, "port.serial")? == console).then_some(())?;
-            Some((
-                ini(&text, "grpc.port")?.parse().ok()?,
-                ini(&text, "grpc.token")?,
-            ))
+            (ini(&text, "port.serial")? == console).then_some(text)
         })
 }

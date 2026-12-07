@@ -1,5 +1,7 @@
 /** A device view's picture: how it's drawn, and the last one handed between its views in a window. */
-import { useCallback, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+
+import type { Edge } from "../../../shared/device";
 
 export type Picture = VideoFrame | ImageBitmap;
 
@@ -21,6 +23,22 @@ export function placed(canvas: HTMLCanvasElement) {
   return { left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, width, height, box };
 }
 
+/** An image already turned by `rot` quarter turns (the emulator's SkinRotation): where a point on it is unturned. */
+export function unturn(u: number, v: number, rot: number): [number, number] {
+  return rot === 1 ? [1 - v, u] : rot === 2 ? [1 - u, 1 - v] : rot === 3 ? [v, 1 - u] : [u, v];
+}
+
+/**
+ * The system edge a press at `u`, `v` of the screen as shown starts from: the home indicator's band at the bottom,
+ * a sliver at each side; as the unturned screen's edge, which is the one the device takes. None elsewhere.
+ */
+export function edgeOf(u: number, v: number, rot: number): Edge | undefined {
+  const side = v >= 0.96 ? [0.5, 1] : u <= 0.02 ? [0, 0.5] : u >= 0.98 ? [1, 0.5] : undefined;
+  if (!side) return undefined;
+  const [x, y] = unturn(side[0]!, side[1]!, rot);
+  return y === 0 ? "top" : y === 1 ? "bottom" : x === 0 ? "left" : "right";
+}
+
 // A view's last frame, handed to its device's next view in this window, so a move to another place shows it at once, not
 // Starting up (D107). Taken only within a second, so a view opened later never shows an old frame as live.
 // shortcut: one frame per device stays held until its next view, or for good if none comes; fine at a few devices.
@@ -40,6 +58,22 @@ declare const MediaStreamTrackGenerator: { new (init: { kind: "video" }): MediaS
 export const sizeOf = (picture: Picture) => (picture instanceof VideoFrame ? { w: picture.displayWidth, h: picture.displayHeight } : { w: picture.width, h: picture.height });
 
 /** Shows a view's picture in its video, turned by `turn` quarter turns; its canvas takes the touches. */
+/** Calls `then` at each change of the display's density (its window moved to another display), till the stop it returns. */
+export function onDensity(then: () => void): () => void {
+  let query: MediaQueryList;
+  const changed = () => (listen(), then());
+  const listen = () => (query = matchMedia(`(resolution: ${devicePixelRatio}dppx)`)).addEventListener("change", changed, { once: true });
+  listen();
+  return () => query.removeEventListener("change", changed);
+}
+
+/** The display's density, heard again as it changes: Pixel accurate sizes by it. */
+export function useDensity(): number {
+  const [density, setDensity] = useState(devicePixelRatio);
+  useEffect(() => onDensity(() => setDensity(devicePixelRatio)), []);
+  return density;
+}
+
 export function usePainter(shown: RefObject<{ picture?: Picture; rot: number; turn: number }>) {
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const video = useRef<HTMLVideoElement | null>(null);
@@ -73,11 +107,14 @@ export function usePainter(shown: RefObject<{ picture?: Picture; rot: number; tu
       paint();
       const heard = new ResizeObserver(() => (paint(), measure(view)));
       heard.observe(view);
+      // Another display's density asks another size at the same CSS size.
+      const unheard = onDensity(() => measure(view));
       return () => {
         // Removing a focused canvas fires no blur, so its hold on the app menu's keys (live.tsx onFocus) ends here.
         if (document.activeElement === view) window.brigadier?.ignoreMenuKeys(false);
         canvas.current = null;
         heard.disconnect();
+        unheard();
         clearTimeout(settle.current);
       };
     },

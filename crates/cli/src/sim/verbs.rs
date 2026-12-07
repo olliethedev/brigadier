@@ -7,6 +7,12 @@ use super::screen::{self, Screen};
 use super::simctl::{self, Device};
 use super::{act, android, asks, droid, emulator, helper, holder, lock, owners, records};
 use crate::agent::refuse;
+mod known;
+mod list;
+mod place;
+use known::known;
+pub(super) use known::{devices, forget};
+use list::list;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
@@ -15,27 +21,16 @@ use std::time::Duration;
 mod batch;
 
 /// Flags that take a value.
-const VALUED: [&str; 8] = [
-    "--device", "--expect", "--last", "--app", "--grep", "--ms", "--for", "--query",
+const VALUED: [&str; 12] = [
+    "--device", "--expect", "--last", "--app", "--grep", "--ms", "--for", "--query", "--edge",
+    "--at", "--in", "--corner",
 ];
 /// Verbs that change the device: they hold it, and at Ask they ask once a turn.
-const ACTS: [&str; 15] = [
-    "boot",
-    "shutdown",
-    "install",
-    "launch",
-    "open",
-    "tap",
-    "swipe",
-    "type",
-    "key",
-    "location",
-    "push",
-    "appearance",
-    "button",
-    "run",
-    "alert",
-];
+const ACTS: &str = "boot shutdown install launch open tap swipe pinch twist type key set location push appearance button run alert permission";
+
+fn acts(verb: &str) -> bool {
+    ACTS.split(' ').any(|a| a == verb)
+}
 
 pub(super) struct Words<'a> {
     pub verb: &'a str,
@@ -62,6 +57,8 @@ fn words(args: &[String]) -> Result<Words<'_>, String> {
     let mut it = args.iter().map(String::as_str);
     while let Some(a) = it.next() {
         match a {
+            // `set sms <from> "<text>"`: the text is the text, flag-shaped or not.
+            v if w.verb == "set" && w.rest.len() == 2 && w.rest[0] == "sms" => w.rest.push(v),
             "--json" => w.json = true,
             "--interactive" => w.flag.push(("--interactive", "")),
             // After `--`, all is the app's own arguments.
@@ -95,15 +92,20 @@ pub(super) fn run(
     args: &[String],
     rows: &dyn Fn() -> Vec<Value>,
     here: &dyn Fn() -> bool,
+    lead: Option<&str>,
 ) -> Value {
     let w = match words(args) {
         Ok(w) => w,
         Err(e) => return refuse(&e),
     };
-    let done = verb(data, me, &w, rows, here).map(|text| match helper::unchecked() {
-        Some(note) if ACTS.contains(&w.verb) || w.verb == "snapshot" => format!("{text}\n{note}"),
-        _ => text,
-    });
+    if let Some(job) = lead.filter(|_| !place::LEADS.contains(&w.verb)) {
+        return refuse(&place::lead_refusal(job));
+    }
+    let done =
+        verb(data, me, &w, rows, here, lead.is_some()).map(|text| match helper::unchecked() {
+            Some(note) if acts(w.verb) || w.verb == "snapshot" => format!("{text}\n{note}"),
+            _ => text,
+        });
     match done {
         Ok(text) if w.json => json!({"ok": true, "result": crate::agent::cap(&text)}),
         Ok(text) => json!({"ok": true, "text": crate::agent::cap(&text)}),
@@ -131,9 +133,13 @@ fn device(me: &str, w: &Words, all: &[Device]) -> Result<Device, String> {
     let mine = all
         .iter()
         .find(|x| holder::holder(&x.udid).as_deref() == Some(me));
-    let free: Vec<&Device> = (all.iter())
+    let mut free: Vec<&Device> = (all.iter())
         .filter(|x| x.booted && holder::holder(&x.udid).is_none_or(|h| h == me))
         .collect();
+    // Seeing one (show, hide, a screenshot, logs) needs no hold, so another's will do; a shutdown's is refused naming it.
+    if free.is_empty() && (!acts(w.verb) || w.verb == "shutdown") {
+        free = all.iter().filter(|x| x.booted).collect();
+    }
     // `boot android` or `boot ios`; else an iPhone, else an emulator: one that's down first.
     let kind = w.rest.first().copied().unwrap_or("");
     let fits = |x: &&Device| match kind {
@@ -180,6 +186,7 @@ fn verb(
     w: &Words,
     rows: &dyn Fn() -> Vec<Value>,
     here: &dyn Fn() -> bool,
+    lead: bool,
 ) -> Result<String, String> {
     let steps = (w.verb == "run")
         .then(|| batch::parse(&w.rest))
@@ -189,32 +196,62 @@ fn verb(
         .ok()
         .and_then(|s| s.project)
         .unwrap_or_default();
-    let (all, others) = owners::visible(data, &project, devices()?);
+    // The list as it was in the last 10 s, read afresh when it can't name the device or the verb
+    // changes it.
+    let named =
+        |x: &Device, n: &str| x.udid.eq_ignore_ascii_case(n) || x.name.eq_ignore_ascii_case(n);
+    let mut listed = match ["list", "boot", "shutdown"].contains(&w.verb) {
+        true => devices()?,
+        false => known()?,
+    };
+    // Unnamed, the device is the one `me` holds, else the one booted: a device booted since the
+    // list was read would make that two, so only one held lets the list stand.
+    let miss = match w.get("--device") {
+        Some(n) => !listed.iter().any(|x| named(x, n) && x.booted),
+        None => {
+            !(listed.iter()).any(|x| x.booted && holder::holder(&x.udid).as_deref() == Some(me))
+        }
+    };
+    if miss && w.verb != "list" {
+        listed = devices()?;
+    }
+    let (all, others) = owners::visible(data, &project, listed);
     if w.verb == "list" {
         return Ok(list(me, &all, rows));
     }
-    if let Some(named) = w.get("--device") {
-        let is =
-            |x: &Device| x.udid.eq_ignore_ascii_case(named) || x.name.eq_ignore_ascii_case(named);
+    if let Some(name) = w.get("--device") {
+        let is = |x: &Device| named(x, name);
         if !all.iter().any(is)
             && let Some((d, p)) = others.iter().find(|(x, _)| is(x))
         {
             return Err(owners::refusal(data, p, &d.name));
         }
     }
-    if !ACTS.contains(&w.verb) && !["snapshot", "screenshot", "logs"].contains(&w.verb) {
+    let sees = ["snapshot", "screenshot", "logs", "show", "hide"];
+    if !acts(w.verb) && !sees.contains(&w.verb) {
         return Err(format!("No verb `{}`: brigadier sim --help.", w.verb));
     }
     let d = device(me, w, &all)?;
     let busy = holder::one_at_a_time(&d.udid);
-    let _one = ACTS.contains(&w.verb).then(|| lock(&busy));
+    let _one = acts(w.verb).then(|| lock(&busy));
     owners::check(data, &project, &d.udid)?;
-    if ACTS.contains(&w.verb) {
-        if let Err(other) = holder::take(me, &d.udid) {
-            let title = (rows().iter())
-                .find(|r| r["id"] == other.as_str())
-                .and_then(|r| r["title"].as_str().map(String::from))
-                .unwrap_or(other);
+    if ["show", "hide"].contains(&w.verb) {
+        return place::run(data, me, &project, &d, w, rows);
+    }
+    if acts(w.verb) {
+        // A lead's boot and shutdown hold nothing, so its worker's first tap finds the device free.
+        let held = match lead && ["boot", "shutdown"].contains(&w.verb) {
+            true => holder::holder(&d.udid).filter(|h| h != me && w.verb == "shutdown"),
+            false => holder::take(me, &d.udid).err(),
+        };
+        if let Some(other) = held {
+            let title = place::title(&rows(), &other);
+            if w.verb == "shutdown" {
+                return Err(format!(
+                    "Not sent: {} is held by the session \"{title}\" till its turn ends; it can shut it down itself.",
+                    d.name
+                ));
+            }
             return Err(format!(
                 "Not sent: the {} simulator is in use by the session \"{title}\". Boot another with brigadier sim boot --device \"<name>\" (brigadier sim list).",
                 d.name
@@ -225,6 +262,10 @@ fn verb(
     }
     if !here() {
         return Err("Stopped.".into());
+    }
+    // A snapshot starts the reader; logs and screenshots don't.
+    if w.verb == "snapshot" {
+        holder::read(me, &d.udid);
     }
     if w.verb == "boot" || d.booted {
         owners::claim(data, &project, &d.udid)?;
@@ -246,8 +287,10 @@ fn verb(
             false => simctl::boot(&d.udid)?,
         }
         owed(data);
+        forget();
+        let next = place::after_boot(lead, me, &d.udid, &rows());
         return Ok(format!(
-            "Done: {} is booted and settled ({} s). It's yours till your turn ends; brigadier sim install <app> next.",
+            "Done: {} is booted and settled ({} s). {next}",
             label(&d),
             at.elapsed().as_secs()
         ));
@@ -258,10 +301,18 @@ fn verb(
             d.name, d.name
         ));
     }
-    match steps {
+    if d.android() {
+        droid::verify(&d)?;
+    }
+    let done = match steps {
         Some(steps) => batch::run(data, here, me, &d, &steps),
         None => on_device(data, here, me, &d, w),
+    };
+    // It went down, or was shut down: the next call lists afresh.
+    if w.verb == "shutdown" || done.as_ref().is_err_and(|e| e.contains("booted")) {
+        forget();
     }
+    done
 }
 
 /// The device is held and approved for the whole call, including every step of a run.
@@ -272,9 +323,16 @@ fn on_device(
     d: &Device,
     w: &Words,
 ) -> Result<String, String> {
+    // The owner has it: the last read may not be the screen once they give it back.
+    if super::live::taken(&d.udid) {
+        screen::drop_kept(me, &d.udid);
+    }
     super::live::wait_for_owner(&d.udid)?;
     if !here() {
         return Err("Not sent: stopped.".into());
+    }
+    if w.verb == "permission" {
+        return super::tools::permission(d, &w.rest);
     }
     if d.android() {
         return droid::verb(data, here, me, d, w);
@@ -323,27 +381,22 @@ fn on_device(
             let rest: Vec<String> = w.rest[1..].iter().map(|s| s.to_string()).collect();
             let name = (simctl::app_key(u, bundle, "CFBundleDisplayName"))
                 .or_else(|| simctl::app_key(u, bundle, "CFBundleName"));
-            let before = screen::read(data, here, me, d).ok();
+            let armed = screen::arm(data, here, d).slow();
             let pid = simctl::launch(u, bundle, &rest)?;
             super::tail::launched(data, d, bundle);
             // Its own screen, not the one it came up over.
             let front =
                 |s: &Screen| !s.items.is_empty() && name.as_ref().is_none_or(|n| &s.app == n);
-            let s = screen::settled(
-                data,
-                here,
-                me,
-                d,
-                Duration::from_secs(10),
-                before.as_ref(),
-                Some(&front),
-            )?;
+            let most = Duration::from_secs(10);
+            let s = screen::settled(data, here, me, d, most, armed, Some(&front))?;
             let shown = if w.batch {
                 String::new()
             } else {
                 screen::shown(&d.name, &s)
             };
+            let owner = screen::OWNER;
             Ok(match s.settled && front(&s) {
+                _ if s.owner => format!("Sent: launched {bundle} (pid {pid}), {owner}.\n{shown}"),
                 true => format!("Done: launched {bundle} (pid {pid}).\n{shown}"),
                 false => format!(
                     "Sent: launched {bundle} (pid {pid}), but its screen isn't up yet: snapshot again.\n{shown}"
@@ -352,10 +405,21 @@ fn on_device(
         }
         "open" => {
             let url = arg(0, "a URL")?;
-            let before = screen::read(data, here, me, d).ok();
+            let before = screen::before(data, here, me, d, w.batch).ok();
             simctl::approve_url(u, url, w.get("--app"))?;
+            let armed = screen::arm(data, here, d).slow();
             simctl::run(&["openurl", u, url], 30)?;
-            act::after(data, here, me, d, before, w, &format!("opened {url}"), None)
+            act::after(
+                data,
+                here,
+                me,
+                d,
+                before,
+                w,
+                &format!("opened {url}"),
+                None,
+                armed,
+            )
         }
         "snapshot" => screen::snapshot(
             &d.name,
@@ -363,21 +427,23 @@ fn on_device(
             w.get("--interactive").is_some(),
             w.get("--query"),
         ),
-        "tap" | "swipe" | "type" | "key" | "button" | "alert" => act::act(data, here, me, d, w),
+        "tap" | "swipe" | "pinch" | "twist" | "type" | "key" | "button" | "alert" => {
+            act::act(data, here, me, d, w)
+        }
+        "set" => super::control::set(data, here, d, &w.rest),
         "screenshot" => {
             let file = act::screenshot_file(data, me)?;
             simctl::run(&["io", u, "screenshot", &file], 30)?;
             Ok(format!("Saved {file}"))
         }
         "logs" => act::logs(u, w),
-        "location" => {
-            let at = arg(0, "lat,lon or clear")?;
-            match at {
-                "clear" => simctl::run(&["location", u, "clear"], 30)?,
-                _ => simctl::run(&["location", u, "set", at], 30)?,
-            };
-            Ok(format!("Done: the location is {at}."))
-        }
+        // A bad place is refused before a replaying route stops (simctl::location stops it).
+        "location" => match arg(0, "lat,lon or clear")? {
+            at if at == "clear" || super::control::place(at).is_some() => simctl::location(u, at),
+            at => Err(format!(
+                "Not sent: {at} isn't lat,lon (each a number on Earth) or clear."
+            )),
+        },
         "push" => {
             let (bundle, file) = (
                 arg(0, "the app's bundle id")?,
@@ -407,54 +473,6 @@ fn refused(v: &Value) -> String {
         .or(v["error"].as_str())
         .unwrap_or("Not sent.")
         .into()
-}
-
-fn list(me: &str, all: &[Device], rows: &dyn Fn() -> Vec<Value>) -> String {
-    let rows = rows();
-    let held = |d: &Device| match holder::holder(&d.udid) {
-        Some(h) if h == me => " · yours".to_string(),
-        Some(h) => {
-            let t = rows
-                .iter()
-                .find(|r| r["id"] == h.as_str())
-                .and_then(|r| r["title"].as_str());
-            format!(" · in use by \"{}\"", t.unwrap_or(&h))
-        }
-        None => String::new(),
-    };
-    let lines: Vec<String> = (all.iter())
-        .map(|d| {
-            format!(
-                "{} · {} · {}{} · {}",
-                d.name,
-                d.os,
-                if d.booted { "booted" } else { "shut down" },
-                held(d),
-                d.udid
-            )
-        })
-        .collect();
-    match lines.is_empty() {
-        true => "No simulators or emulators: Settings › Simulators installs them.".into(),
-        false => lines.join("\n"),
-    }
-}
-
-/// iOS Simulators (on a Mac with Xcode) and Android emulators (with an SDK), iOS first.
-pub(super) fn devices() -> Result<Vec<Device>, String> {
-    let ios = match cfg!(target_os = "macos") {
-        true => simctl::devices(),
-        false => Ok(vec![]),
-    };
-    let android = android::devices();
-    match ios {
-        Ok(mut all) => {
-            all.extend(android);
-            Ok(all)
-        }
-        Err(e) if android.is_empty() => Err(e),
-        Err(_) => Ok(android),
-    }
 }
 
 /// Takes `app` off `device` if it's up; whether it's gone.

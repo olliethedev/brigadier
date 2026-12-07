@@ -1,4 +1,4 @@
-import type { HTMLAttributes, KeyboardEvent, ReactNode } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
@@ -10,20 +10,25 @@ import { ArrowLeft, ArrowRotateCw, ArrowUpRight, Download, ExternalLink, House, 
 import { Camera } from "../icons/browser";
 import { DragDots } from "../icons/note";
 import { Cursor } from "../icons/settings";
-import { Undo } from "../icons/thread";
+import { Terminal, Undo } from "../icons/thread";
 import { AgentCursor } from "../browser/tab-icon";
 import { Banner } from "../browser/toolbar-parts";
 import { Captures, Elapsed } from "./capture";
-import { DeviceFrame, PLAIN, type Shape } from "./frame";
+import { useDeviceDrop } from "./drop";
+import { DeviceLogs } from "./logs";
+import { MenuDevice } from "./permissions";
+import { type BodyButton, DeviceFrame, PLAIN, type Shape } from "./frame";
 import { DeviceMenu, EditMenu, KEYS, type KeyName, MAC, OpenIn, Picker, SHOWN, ViewMenu } from "./menus";
+import { useDensity } from "./picture";
 import type { Where } from "./views";
 import { pressOf, strokeOf } from "../shortcuts";
-import { DEVICE_WORDS as W, type Control, type Device, type DeviceState, type LogLine, type Platform, percent } from "../../../shared/device";
+import { DEVICE_WORDS as W, type Control, type Device, type DeviceButton, type DeviceState, type LogLine, type Platform, type Toggles, percent } from "../../../shared/device";
+import { DEVICE_TOOL_WORDS as T } from "../../../shared/device-tools";
 
 /** Where a device view sits (simulator.md "Several device views at once"): a main-area tab (D56), the Devices panel (D64), a picture in picture or a window of its own (D57). */
 export type Place = "tab" | "panel" | "pip" | "window";
-/** "fit" fills the card; a number is the size against physical (1: one CSS pixel per device point). */
-export type Zoom = "fit" | number;
+/** "fit" fills the card; "pixel" shows one device pixel per screen pixel; a number is the size against Point accurate (1: one CSS pixel per device point). */
+export type Zoom = "fit" | "pixel" | number;
 export type Mod = "shift" | "ctrl" | "alt" | "meta";
 /** The menus' toggles as this view last set them. */
 export type Flags = { hardwareKeyboard: boolean; showKeyboard: boolean; slow: boolean; statusBar: "live" | "941" | "full"; macClipboard: boolean; /** When the recording under way started, in ms since 1970. */ recording: number | null };
@@ -35,16 +40,24 @@ export type DeviceActions = {
   add?: (platform: Platform) => void;
   shutDown?: () => void;
   app?: (id: string) => void;
-  button?: (name: "home" | "back" | "rotate") => void;
+  button?: (name: DeviceButton) => void;
+  /** A button on the device's body, down at the press and up at the lift. */
+  bodyButton?: (button: BodyButton, phase: "down" | "up") => void;
   /** An Edit chord, as the device's own keyboard would send it. */
   chord?: (key: string, mods: Mod[]) => void;
   paste?: () => void;
-  control?: (control: Control) => void;
+  control?: (control: Control, then?: () => void) => void;
+  /** The `sim set` names this device has, for the Device menu's Conditions. */
+  conditions?: () => Promise<string[]>;
+  /** Its Conditions toggles as it has them now. */
+  toggles?: () => Promise<Toggles>;
   flags?: (next: Partial<Flags>) => void;
   addMedia?: () => void;
   getClipboard?: () => void;
   sendClipboard?: () => void;
   zoom?: (to: Zoom | "in" | "out") => void;
+  /** In a PiP, whether Point or Pixel accurate's size fits the chat's area. */
+  fits?: (to: 1 | "pixel") => boolean;
   /** Panel ↔ PiP ↔ window ↔ back; from a main-area tab, into the panel. */
   move?: (to: Where) => void;
   expand?: () => void;
@@ -67,7 +80,7 @@ const EDIT: Record<"undo" | "redo" | "cut" | "copy" | "selectAll", [string, Mod[
 /**
  * A device card: one iOS Simulator or Android emulator, its screen in a device frame (simulator.md "The tab", D65).
  * Its header holds the picker and where it can go; then who holds it, the Edit, Device and View menus with zoom, the
- * phone, and a floating pill: Back (Android), Home, Rotate, Screenshot, Record. A PiP shows the phone alone, its header
+ * phone, and a floating pill: Back (Android), Home, Rotate, Screenshot, Record. A PiP shows the phone with a bar above it
  * on hover; a window has its own header (D67). live.tsx puts the helper's frames on a canvas where `screen` is.
  */
 export function DeviceTab({
@@ -81,12 +94,12 @@ export function DeviceTab({
   state,
   screen,
   shape = PLAIN,
-  landscape,
+  turns = 0,
   logs,
   zoom = "fit",
   physical,
+  scale,
   flags = FLAGS,
-  grip,
   point,
   on = {},
 }: {
@@ -104,21 +117,34 @@ export function DeviceTab({
   screen?: ReactNode;
   /** The device's screen as read from its data, which its frame is drawn around (D70). */
   shape?: Shape;
-  landscape?: boolean;
+  /** Quarter turns left the device is turned. */
+  turns?: number;
   logs: LogLine[];
   zoom?: Zoom;
-  /** The phone's width at physical size, in CSS pixels, once a frame came. */
+  /** The screen's width at Point accurate, in CSS pixels: its width in device points. */
   physical?: number;
+  /** The screen's native pixels to a device point, for Pixel accurate. */
+  scale?: number;
   flags?: Flags;
-  /** The header's drag handle: the panel's tab drags, a PiP moves. */
-  grip?: HTMLAttributes<HTMLElement>;
   point?: { pointing: boolean; count: number; toggle: () => void; stop: () => void };
   on?: DeviceActions;
 }) {
   const live = state.kind === "live" || state.kind === "paused";
   const notice = live ? null : <Notice state={state} action={on.action} />;
   const ios = device.platform === "ios";
-  const width = zoom !== "fit" && physical ? Math.round(physical * zoom) : undefined;
+  // Pixel accurate: a device pixel to each of the display's, whichever display it's on now.
+  const density = useDensity();
+  const width = zoom !== "fit" && physical ? physical * (zoom === "pixel" ? (scale ?? 1) / density : zoom) : undefined;
+  const onButton = live ? on.bodyButton : undefined;
+  // Every view's Logs toggle opens the one list; the wide main-area tab starts with it open.
+  const [showLogs, setShowLogs] = useState(place === "tab");
+  const logsButton = (
+    <Icon tip={showLogs ? T.hideLogs : T.showLogs} pressed={showLogs} onClick={() => setShowLogs(!showLogs)}>
+      <Terminal />
+    </Icon>
+  );
+  // A file from Finder dropped anywhere on the view installs or adds it (drop.tsx); the gallery's views have no device.
+  const drop = useDeviceDrop(device, live && Boolean(on.control));
 
   // The card's keys while it has focus; the rest go on to the app, or to the device from its screen.
   function keys(event: KeyboardEvent<HTMLDivElement>) {
@@ -144,6 +170,7 @@ export function DeviceTab({
     if (name === "zoomOut") return on.zoom?.("out");
     if (name === "fit") return on.zoom?.("fit");
     if (name === "physical") return on.zoom?.(1);
+    if (name === "pixel") return on.zoom?.("pixel");
     if (name === "softwareKeyboard") return ios ? on.control?.({ control: "softwareKeyboard" }) : false;
     if (name === "pip") return place === "pip" ? on.move?.("panel") : place === "panel" ? on.move?.("pip") : false;
     if (name === "window") return place === "window" ? false : on.move?.("window");
@@ -155,38 +182,43 @@ export function DeviceTab({
 
   if (place === "pip") {
     return (
-      <div data-pane="device" data-place="pip" tabIndex={-1} onKeyDown={keys} className="group/pip relative flex min-h-0 flex-1 flex-col outline-none">
-        {/* A glass pill over the island's place, the clock and icons either side left clear; it drags the PiP (D100). */}
+      <MenuDevice value={device.id}>
+      <div data-pane="device" data-place="pip" tabIndex={-1} onKeyDown={keys} {...drop.handlers} className="group/pip relative flex min-h-0 flex-1 flex-col gap-1 outline-none">
+        {/* Its bar, above the phone and off its screen, shown on hover or focus; it and the bezel drag the PiP (places.tsx). */}
         <div
-          {...grip}
           data-grip
-          className="absolute inset-x-3 top-2 z-10 mx-auto flex h-8 w-fit min-w-0 cursor-grab items-center gap-0.5 rounded-full bg-menu ps-2 pe-0.5 text-foreground shadow-overlay backdrop-blur-popover opacity-0 transition-opacity group-hover/pip:opacity-100 group-focus-within/pip:opacity-100"
+          className="flex h-8 shrink-0 cursor-grab items-center gap-0.5 rounded-full bg-menu ps-2 pe-0.5 text-foreground shadow-overlay backdrop-blur-popover opacity-0 transition-opacity group-hover/pip:opacity-100 group-focus-within/pip:opacity-100"
         >
-          {/* Its handle, so the pill reads as what moves it (D121). */}
+          {/* Its handle, so the bar reads as what moves it (D121). */}
           <DragDots className="h-3.5 w-2.5 shrink-0 text-muted-foreground" />
           {driven && <AgentCursor />}
           <span className="min-w-0 flex-1 truncate ps-1 text-xs font-medium">{device.name}</span>
+          {logsButton}
           <OpenIn place={place} on={on} />
           <Icon tip={W.backToPanel} onClick={on.close}>
             <Undo />
           </Icon>
         </div>
         {driven && (
-          <span className="pointer-events-none absolute start-2 top-2 z-10 transition-opacity group-hover/pip:opacity-0 group-focus-within/pip:opacity-0">
+          <span className="pointer-events-none absolute start-2 top-0 flex h-8 items-center transition-opacity group-hover/pip:opacity-0 group-focus-within/pip:opacity-0">
             <AgentCursor />
           </span>
         )}
-        <DeviceFrame shape={shape} ios={ios} landscape={landscape} live={live} className="w-full">
+        <DeviceFrame shape={shape} ios={ios} turns={turns} live={live} width={width} onButton={onButton} className={width ? undefined : "w-full"}>
           {notice ? <div className="m-auto w-full px-3">{notice}</div> : screen}
         </DeviceFrame>
+        {showLogs && <DeviceLogs logs={logs} pip />}
         <Captures device={device.id} />
+        {drop.overlay}
       </div>
+      </MenuDevice>
     );
   }
 
   const grey = !live && "pointer-events-none opacity-disabled";
   return (
-    <div data-pane="device" data-place={place} onKeyDown={keys} className="@container flex min-h-0 flex-1 flex-col">
+    <MenuDevice value={device.id}>
+    <div data-pane="device" data-place={place} onKeyDown={keys} {...drop.handlers} className="@container flex min-h-0 flex-1 flex-col">
       {place === "window" ? (
         // Its own header holds the traffic lights, as the main window's does (D67); it drags the window. The window's own
         // ground with no rule under it, its title centred as a Mac window's, so header and card are one surface (D76).
@@ -233,9 +265,10 @@ export function DeviceTab({
       )}
       <div className={cx("flex h-8 shrink-0 items-center gap-0.5 px-1.5 text-label", grey)}>
         <EditMenu ios={ios} flags={flags} on={on} run={run} />
-        <DeviceMenu ios={ios} flags={flags} apps={apps} app={app} on={on} run={run} />
+        <DeviceMenu ios={ios} action={shape.action !== false} flags={flags} apps={apps} app={app} on={on} run={run} />
         <ViewMenu place={place} on={on} run={run} />
         <div className="flex-1" />
+        {logsButton}
         <Icon tip={W.zoomOut} keys={SHOWN.zoomOut} onClick={() => on.zoom?.("out")}>
           <Minus />
         </Icon>
@@ -243,7 +276,10 @@ export function DeviceTab({
           {W.fit}
         </button>
         <button type="button" onClick={() => on.zoom?.(1)} className={cx("rounded-control px-1.5 py-1 text-xs", zoom === 1 ? "bg-fill" : "text-muted-foreground hover:bg-fill")}>
-          1×
+          {W.point}
+        </button>
+        <button type="button" onClick={() => on.zoom?.("pixel")} className={cx("rounded-control px-1.5 py-1 text-xs", zoom === "pixel" ? "bg-fill" : "text-muted-foreground hover:bg-fill")}>
+          {W.pixel}
         </button>
         <Icon tip={W.zoomIn} keys={SHOWN.zoomIn} onClick={() => on.zoom?.("in")}>
           <Plus />
@@ -256,7 +292,7 @@ export function DeviceTab({
           </Button>
         </Banner>
       )}
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col @2xl:flex-row">
         <div data-slot="device-screen" className={cx("relative flex min-w-0 flex-1 flex-col items-center gap-3 p-4", width ? "overflow-auto" : "justify-center", state.kind === "live" && state.driver && "pt-14")}>
           {state.kind === "live" && state.driver && (
             // The browser's agent pill, hanging from the pane's top; the owner's first touch is the take-over.
@@ -275,10 +311,11 @@ export function DeviceTab({
           <DeviceFrame
             shape={shape}
             ios={ios}
-            landscape={landscape}
+            turns={turns}
             live={live}
             width={width}
-            className={width ? "m-auto" : landscape ? "max-h-full w-full min-h-0" : "max-w-full min-h-0 flex-1"}
+            onButton={onButton}
+            className={width ? "m-auto" : cx("min-h-0 flex-1", turns % 2 ? "w-full" : "max-w-full")}
           >
             {notice ? <div className="m-auto w-full px-5">{notice}</div> : screen}
           </DeviceFrame>
@@ -313,33 +350,18 @@ export function DeviceTab({
             )}
           </div>
           <Captures device={device.id} />
+          {drop.overlay}
         </div>
-        {/* The logs show beside the screen in the wide main-area tab only. */}
-        {place === "tab" && (
-          <aside aria-label={W.logs} className="hidden w-80 shrink-0 flex-col border-l border-divider @3xl:flex">
-            <div className="flex h-control-lg shrink-0 items-center px-3 text-label font-medium">{W.logs}</div>
-            {logs.length === 0 ? (
-              <EmptyState title={W.noLogs} className="px-3" />
-            ) : (
-              <ol className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 font-mono text-code">
-                {logs.map((line, at) => (
-                  <li key={at} className={cx("wrap-break-word", line.error && "text-destructive")}>
-                    <span className="text-muted-foreground">{line.at} </span>
-                    {line.text}
-                  </li>
-                ))}
-              </ol>
-            )}
-          </aside>
-        )}
+        {showLogs && <DeviceLogs logs={logs} />}
       </div>
     </div>
+    </MenuDevice>
   );
 }
 
-function Icon({ tip, keys, round, className, onClick, children }: { tip: string; keys?: string; round?: boolean; className?: string; onClick?: () => void; children: ReactNode }) {
+function Icon({ tip, keys, round, pressed, className, onClick, children }: { tip: string; keys?: string; round?: boolean; pressed?: boolean; className?: string; onClick?: () => void; children: ReactNode }) {
   return (
-    <TooltipIconButton tooltip={tip} shortcut={keys} size="icon-md" className={cx(round && "rounded-capsule", className)} onClick={onClick}>
+    <TooltipIconButton tooltip={tip} shortcut={keys} size="icon-md" pressed={pressed} className={cx(round && "rounded-capsule", pressed && "bg-fill", className)} onClick={onClick}>
       {children}
     </TooltipIconButton>
   );

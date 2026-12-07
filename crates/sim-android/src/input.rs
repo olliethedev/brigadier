@@ -2,6 +2,44 @@
 
 use super::{Emu, lock, pb, words};
 use pb::keyboard_event::KeyEventType;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// By emulator, when its owner last took it over, in the order requests came; each request is
+/// stamped with that order as it comes, before it waits in its emulator's queue.
+static TAKEN: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
+static CAME: AtomicU64 = AtomicU64::new(1);
+
+/// Stamps a request as it comes. The owner's input (the view's, marked `owner` and posted with no
+/// id: a press or two fingers down, a key, a button or the menus' Shake) takes the emulator over
+/// then, not when its turn in the queue comes, so an agent's gesture ahead of it stops at its next
+/// step.
+pub(super) fn came(req: &mut Value) {
+    let at = CAME.fetch_add(1, Ordering::Relaxed);
+    req["came"] = at.into();
+    let down = |p: &Value| p["down"] != false;
+    let owner = (req["owner"] == true || req["id"].is_null())
+        && match req["op"].as_str() {
+            Some("press") => req["phase"] == "down",
+            Some("touches") => req["points"].as_array().is_some_and(|p| p.iter().any(down)),
+            Some("key" | "take") => true,
+            Some("button") => req["phase"] != "up",
+            _ => false,
+        };
+    if owner {
+        let grpc = req["grpc"].as_str().unwrap_or("").to_string();
+        lock(&TAKEN).get_or_insert_default().insert(grpc, at);
+    }
+}
+
+/// Whether the owner took the emulator over since this agent's request came.
+pub(super) fn taken(req: &Value) -> bool {
+    let at = req["came"].as_u64().unwrap_or(0);
+    (lock(&TAKEN).as_ref()).and_then(|t| t.get(req["grpc"].as_str().unwrap_or("")).copied())
+        > Some(at)
+}
 
 /// The owner's live input goes on one stream per emulator, as Android Studio's: in order, without a
 /// call for each event; one that ended opens again with the next event. An agent's is a call each, so
@@ -112,4 +150,30 @@ pub(super) async fn text(e: &Emu, text: &str) -> Result<(), String> {
         let _ = c.set_clipboard(was).await;
     }
     pasted
+}
+
+/// The agent's points, read on the screen as the guest shows it turned `turns` quarters to the
+/// left (`screen` its size as read), in the panel's own pixels, which the emulator's touches are in:
+/// `size`, the panel's upright.
+pub(crate) fn panel(
+    (nw, nh): (f64, f64),
+    screen: Option<(f64, f64)>,
+    points: &Value,
+    turns: i64,
+) -> Vec<(i32, i32)> {
+    let (dw, dh) = if turns % 2 == 1 { (nh, nw) } else { (nw, nh) };
+    let (w, h) = screen.unwrap_or((dw, dh));
+    (points.as_array().into_iter().flatten())
+        .map(|p| {
+            let x = (p[0].as_f64().unwrap_or(0.0) * dw / w).clamp(0.0, dw - 1.0);
+            let y = (p[1].as_f64().unwrap_or(0.0) * dh / h).clamp(0.0, dh - 1.0);
+            let (px, py) = match turns {
+                1 => (nw - 1.0 - y, x),
+                2 => (nw - 1.0 - x, nh - 1.0 - y),
+                3 => (y, nh - 1.0 - x),
+                _ => (x, y),
+            };
+            (px as i32, py as i32)
+        })
+        .collect()
 }

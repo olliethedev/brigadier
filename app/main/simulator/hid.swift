@@ -118,11 +118,34 @@ final class HID {
     Thread.sleep(forTimeInterval: 0.08)
   }
 
+  /// The system edge a stroke starts from, carried on each of its contacts (idb's SimulatorHIDTypes.swift): from
+  /// `bottom` a drag goes home, or held before the lift opens the app switcher. The flag decides, not the position,
+  /// and it is the unrotated panel's edge.
+  static func edge(_ name: String?) -> UInt64 {
+    ["top": 1, "left": 2, "bottom": 3, "right": 4][name ?? ""] ?? 0
+  }
+
   /// One finger along `points` (screen points) over `ms`: a single point is a tap.
-  func touch(_ points: [[Double]], ms: Double, screen: (width: Double, height: Double, scale: Double)) throws {
+  /// A point of the screen as the agent read it, `shown` its size in points, as 0–1 of the panel. An app laid out in
+  /// landscape reads landscape frames on a portrait panel: they're unturned by the device's quarter turns left
+  /// (Frames.turns), as the view's `unturn` does; a turn made outside Brigadier is taken as one.
+  static func ratio(_ p: [Double], shown: [Double]?, udid: String, screen: (width: Double, height: Double, scale: Double)) -> [String: Any] {
+    let (w, h) = (screen.width / screen.scale, screen.height / screen.scale)
+    guard let shown, shown.count == 2, shown[0] > 0, shown[1] > 0, (shown[0] > shown[1]) != (w > h) else {
+      return ["x": p[0] / w, "y": p[1] / h]
+    }
+    Frames.lock.lock()
+    let turns = Frames.turns[udid] ?? 0
+    Frames.lock.unlock()
+    let (u, v) = (p[0] / shown[0], p[1] / shown[1])
+    let (x, y) = turns % 4 == 3 ? (v, 1 - u) : (1 - v, u)
+    return ["x": x, "y": y]
+  }
+
+  func touch(_ points: [[Double]], ms: Double, edge: String? = nil, shown: [Double]? = nil, udid: String = "", screen: (width: Double, height: Double, scale: Double)) throws {
     func event(_ p: [Double], _ type: UInt64) throws {
-      let ratio = ["x": p[0] * screen.scale / screen.width, "y": p[1] * screen.scale / screen.height]
-      try send("IndigoDigitizerEvent", ["pointOne": ratio, "eventType": type, "edge": UInt64(0), "target": UInt64(0)])
+      let ratio = HID.ratio(p, shown: shown, udid: udid, screen: screen)
+      try send("IndigoDigitizerEvent", ["pointOne": ratio, "eventType": type, "edge": HID.edge(edge), "target": UInt64(0)])
     }
     let path = points.count == 1 ? [points[0], points[0]] : points
     let gap = max(ms, 16) / 1000 / Double(path.count - 1)
@@ -137,9 +160,9 @@ final class HID {
   }
 
   /// One phase of the owner's live touch, at 0–1 of the screen: sent at once, never waited on.
-  func press(_ phase: String, x: Double, y: Double) throws {
+  func press(_ phase: String, x: Double, y: Double, edge: String? = nil) throws {
     let type: UInt64 = phase == "down" ? 0 : phase == "up" ? 2 : 1
-    try send("IndigoDigitizerEvent", ["pointOne": ["x": x, "y": y], "eventType": type, "edge": UInt64(0), "target": UInt64(0)])
+    try send("IndigoDigitizerEvent", ["pointOne": ["x": x, "y": y], "eventType": type, "edge": HID.edge(edge), "target": UInt64(0)])
   }
 
   /// Each stroke's modifiers down, its key down and up, the modifiers up.
@@ -157,16 +180,93 @@ final class HID {
     if wait { flush() }
   }
 
-  func button(_ name: String) throws {
-    // Consumer page usages: Menu is home, Power the side button.
-    let usages: [String: UInt64] = ["eject": 0xB8, "home": 0x40, "lock": 0x30, "side": 0x30, "siri": 0xCF, "volumeup": 0xE9, "volumedown": 0xEA]
-    guard let code = usages[name.lowercased()] else {
-      throw Failure(words: "No button `\(name)`: home, lock, siri, volumeup or volumedown.")
+  /// Each named button's HID usage page, usage and hold (ms). Action toggles Silent only held 1.2 s, Siri
+  /// listens at 0.8 s (SimDeck's DFPrivateSimulatorDisplayBridge.m; Xcode's chrome.json for Action's page).
+  static let buttons: [String: (page: UInt64, usage: UInt64, hold: Double)] = [
+    "home": (0x0C, 0x40, 50), "lock": (0x0C, 0x30, 50), "side": (0x0C, 0x30, 50), "siri": (0x0C, 0xCF, 800),
+    "volumeup": (0x0C, 0xE9, 50), "volumedown": (0x0C, 0xEA, 50), "eject": (0x0C, 0xB8, 50), "action": (0x0B, 0x2D, 1200),
+  ]
+
+  /// A button by name, or by its HID usage page and usage as a device body's chrome names it. `phase` `down` or
+  /// `up` is the owner's live press, sent at once; `press` is both, held `hold` ms or the button's own. `switcher`
+  /// is home twice, each held 60 ms with 60 ms between (SimDeck's).
+  func button(_ name: String, page: UInt64? = nil, usage: UInt64? = nil, phase: String = "press", hold: Double? = nil) throws {
+    func state(_ page: UInt64, _ code: UInt64, _ state: UInt64) throws {
+      try send("IndigoButtonEvent", ["usagePage": page, "usageCode": code, "state": state])
     }
-    try send("IndigoButtonEvent", ["usagePage": UInt64(0x0C), "usageCode": code, "state": UInt64(1)])
-    Thread.sleep(forTimeInterval: 0.05)
-    try send("IndigoButtonEvent", ["usagePage": UInt64(0x0C), "usageCode": code, "state": UInt64(2)])
+    let key = name.lowercased().replacingOccurrences(of: "-", with: "")
+    if key == "switcher", usage == nil {
+      for _ in 0..<2 {
+        try state(0x0C, 0x40, 1)
+        Thread.sleep(forTimeInterval: 0.06)
+        try state(0x0C, 0x40, 2)
+        Thread.sleep(forTimeInterval: 0.06)
+      }
+      return flush()
+    }
+    let known = HID.buttons[key]
+    guard let code = usage ?? known?.usage else {
+      throw Failure(words: "No button `\(name)`: home, switcher, lock, volume-up, volume-down, action, siri or shake.")
+    }
+    let page = usage == nil ? known?.page ?? 0x0C : page ?? 0x0C
+    if phase != "up" { try state(page, code, 1) }
+    if phase == "press" { Thread.sleep(forTimeInterval: (hold ?? known?.hold ?? 50) / 1000) }
+    if phase != "down" { try state(page, code, 2) }
+    if phase == "press" { flush() }
+  }
+
+  /// Two fingers along `a` and `b` (screen points) over `ms`: one digitizer event carries both, as idb's
+  /// DTUHIDModels.swift and SimulatorDigitizerHIDTransport.swift send them.
+  /// The owner's input, marked on the stdin thread as it's read (main.swift), stops this at its next step: both
+  /// fingers lift there, and the owner's input waiting on the device's queue goes next. `since` is the owner's count
+  /// as this gesture was read, so input that came while it waited on the queue stops it before its first contact.
+  func fingers(_ a: [[Double]], _ b: [[Double]], ms: Double, since: Int, shown: [Double]?, udid: String, screen: (width: Double, height: Double, scale: Double)) throws {
+    let n = min(a.count, b.count)
+    guard n >= 2 else { throw Failure(words: "Not sent: each finger needs a path.") }
+    let at = { (p: [Double]) in HID.ratio(p, shown: shown, udid: udid, screen: screen) }
+    let event = { (i: Int, type: UInt64) in
+      try self.send("IndigoDigitizerEvent", ["pointOne": at(a[i]), "pointTwo": at(b[i]), "eventType": type, "edge": UInt64(0), "target": UInt64(0)])
+    }
+    let gap = max(ms, 16) / 1000 / Double(n - 1)
+    for i in 0..<n {
+      if i > 0 { Thread.sleep(forTimeInterval: gap) }
+      if Owner.count(udid) != since {
+        if i > 0 { try event(i - 1, 2) }
+        flush()
+        throw Failure(words: "Stopped: the owner took this device over. Wait for them to press Continue, then snapshot again.")
+      }
+      try event(i, i == 0 ? 0 : i == n - 1 ? 2 : 1)
+    }
     flush()
+  }
+
+  /// How many of the owner's inputs each device has had: a gesture that read one count stops once it changes.
+  enum Owner {
+    private static var counts = [String: Int]()
+    private static let lock = NSLock()
+    static func mark(_ udid: String) {
+      lock.lock()
+      counts[udid, default: 0] += 1
+      lock.unlock()
+    }
+    static func count(_ udid: String) -> Int {
+      lock.lock()
+      defer { lock.unlock() }
+      return counts[udid, default: 0]
+    }
+  }
+
+  /// Whether the owner's two fingers are down now.
+  private var two = false
+  /// The owner's two fingers (the view's Option-drag), each `{x, y, down}` at 0–1 of the screen: sent at once.
+  func touches(_ points: [[String: Any]]) throws {
+    guard points.count >= 2 else { throw Failure(words: "Two fingers are two points.") }
+    let down = points.contains { $0["down"] as? Bool != false }
+    guard down || two else { return }
+    let type: UInt64 = down ? (two ? 1 : 0) : 2
+    two = down
+    let at = { (p: [String: Any]) -> [String: Any] in ["x": p["x"] as? Double ?? 0, "y": p["y"] as? Double ?? 0] }
+    try send("IndigoDigitizerEvent", ["pointOne": at(points[0]), "pointTwo": at(points[1]), "eventType": type, "edge": UInt64(0), "target": UInt64(0)])
   }
 
   /// Turns the device as Simulator.app does: a GSEvent to the guest's PurpleWorkspacePort (idb's SimulatorPurpleHID,

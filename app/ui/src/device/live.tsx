@@ -8,14 +8,16 @@ import { ask, simHandlers, useDaemon } from "../daemon";
 import { Phone } from "../icons";
 import { run } from "../onboarding/api";
 import { DEVICE_WORDS as W, type Control, type DeviceState, type LogLine, type Platform, type SimInput, type SimPush } from "../../../shared/device";
-import { codecOf, handed, placed, sizeOf, take, usePainter, type Picture } from "./picture";
+import { codecOf, edgeOf, handed, placed, sizeOf, take, unturn, usePainter, type Picture } from "./picture";
 import type { Shape } from "./frame";
 import { captured } from "./capture";
 import { useDevicePoint } from "./point";
-import { cardKey, DeviceTab, FLAGS, type Flags, type Mod, type Place, type Zoom } from "./tab";
+import { useTwoFingers } from "./fingers";
+import { cardKey, DeviceTab, FLAGS, type Flags, type Mod, type Place } from "./tab";
+import { useZoom } from "./zoom";
 import { inPlace, making, standIn, useAddDevice, useBootFrom } from "./add";
 import { askClose } from "./close";
-import { around, closeTab, setHolder, swap, toMain, toPanel, toPip, toWindow, useDeviceList, useHeld, useHolder, useViews, type Where } from "./views";
+import { around, closeTab, setHolder, swap, toMain, toPanel, toPip, toWindow, useDeviceList, useHeld, useHolder, useShownTimes, useViews, type Where } from "./views";
 
 /*
  * The Device tab, live (simulator.md "The tab"): the helper's frames over the daemon socket, H.264 through WebCodecs or
@@ -25,18 +27,6 @@ import { around, closeTab, setHolder, swap, toMain, toPanel, toPip, toWindow, us
 
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "Dead", "Process", "Unidentified"]);
 const LOG_CAP = 500;
-
-/** An image already turned by `rot` quarter turns (the emulator's SkinRotation): where a point on it is unturned. */
-function unturn(u: number, v: number, rot: number): [number, number] {
-  return rot === 1 ? [1 - v, u] : rot === 2 ? [1 - u, 1 - v] : rot === 3 ? [v, 1 - u] : [u, v];
-}
-
-const STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3];
-/**
- * Device points per frame pixel. shortcut: iOS phones are 3×, smaller screens 2×; an Android phone is taken as 412 dp
- * wide. Ask the device for its scale (simctl's device type, `wm density`) if physical size reads wrong on one.
- */
-const scaleOf = (platform: Platform, w: number, h: number) => (platform === "ios" ? (Math.min(w, h) >= 1000 ? 3 : 2) : Math.min(w, h) / 412);
 
 /** Whether the page is shown: a minimized window or hidden tab stops its streams (simulator.md "Load"). */
 function useShown() {
@@ -58,18 +48,19 @@ const failed = (cause: unknown) => showToast(String(cause instanceof Error ? cau
  * A device, live. In a main-area tab (`place` "tab") it's the session's device, as S.4's (D56); elsewhere it's `id`,
  * in the current project, whoever holds it (D52). `active` false (a hidden tab, a closed panel) stops the stream.
  */
-export function DeviceView({ owner, id, place = "tab", active = true, grip, onExpand }: { owner?: string; id?: string; place?: Place; active?: boolean; grip?: Parameters<typeof DeviceTab>[0]["grip"]; onExpand?: () => void }) {
+export function DeviceView({ owner, id, place = "tab", active = true, onExpand }: { owner?: string; id?: string; place?: Place; active?: boolean; onExpand?: () => void }) {
   const { daemon, rows } = useDaemon();
   const { views, project } = useViews();
   const shownPage = useShown();
-  const [zoom, setZoom] = useState<Zoom>("fit");
   const [took] = useState(() => take(id));
   const [size, setSize] = useState<{ w: number; h: number } | undefined>(took && sizeOf(took.picture));
   const [flags, setFlags] = useState<Flags>(FLAGS);
   const [devices, list] = useDeviceList();
   const [picked, setPicked] = useState<string>();
   const [state, setState] = useState<DeviceState>({ kind: took ? "live" : "starting" });
-  const [landscape, setLandscape] = useState(took ? (sizeOf(took.picture).w > sizeOf(took.picture).h) !== (took.turn % 2 === 1) : false);
+  // How far the device is turned, in quarters left: its frames' `rot` (picture.ts), on either platform.
+  const [turns, setTurns] = useState(took ? took.rot % 4 : 0);
+  const landscape = turns % 2 === 1;
   const [logs, setLogs] = useState<LogLine[]>([]);
   const [apps, setApps] = useState<{ list: { id: string; name: string }[]; app?: string }>({ list: [] });
   const [bootAt, setBootAt] = useState<number>();
@@ -84,8 +75,6 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   const { canvas, canvasRef, side, videoRef, put, replay } = usePainter(shown);
   const sideNow = useRef(side);
   sideNow.current = side;
-  // The screen's own size, as the helper said: the frames are sized to the views (D127), so physical size reads this.
-  const [full, setFull] = useState<{ w: number; h: number }>();
   const adder = useAddDevice();
 
   const all = Array.isArray(devices) ? devices : [];
@@ -105,20 +94,27 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   const held = mine && device?.holder && device.holder !== owner ? device.holder : null;
   // A device in its own window rests elsewhere, with Show here (D57).
   const elsewhere = place !== "window" && Boolean(device && views.windows.some((each) => each.device === device.id));
-  // Read again when it comes back from its window: it may have booted or shut down there.
+  // Read again when it comes back from its window, or an agent shows it again: it may have booted or shut down meanwhile.
+  const reshown = useShownTimes(device?.id);
   useEffect(() => {
     if (daemon && !elsewhere) list();
-  }, [daemon, list, elsewhere]);
-  // Its screen's shape, for its frame (D70); an emulator's cut-out is known once it runs.
-  useEffect(() => {
-    if (!daemon || !device || standIn(device.id)) return;
-    setShape(undefined);
-    ask({ op: "sim_shape", project, device: device.id }, (reply) => reply.ok && setShape(reply.shape));
-  }, [daemon, project, device?.id, device?.booted]);
+  }, [daemon, list, elsewhere, reshown]);
   // Booting, whoever asked: a device reads as booted while it still boots, and a stream then would start too soon.
   const bootFrom = useBootFrom(device, all, id, bootAt);
   const booting = bootFrom !== undefined;
+  // Its screen's shape, for its frame (D70); an emulator's cut-out and corners are known once it runs, so it's read
+  // again when booting ends, the AVD's sizes kept meanwhile, and when the stream's proportions change: a foldable
+  // folded or opened shows another screen (a turn or a smaller stream keeps them).
+  const proportion = size && Math.round((100 * Math.min(size.w, size.h)) / Math.max(size.w, size.h));
+  useEffect(() => setShape(undefined), [device?.id]);
+  useEffect(() => {
+    if (!daemon || !device || standIn(device.id)) return;
+    let current = true;
+    ask({ op: "sim_shape", project, device: device.id }, (reply) => current && reply.ok && setShape(reply.shape));
+    return () => void (current = false);
+  }, [daemon, project, device?.id, device?.booted, booting, proportion]);
   const bootFailed = bootError?.id === device?.id ? bootError : undefined;
+  const { zoom, physical, zoomTo, fits } = useZoom(shape, turns, place, device?.id, canvas);
   const watching = Boolean(daemon && active && shownPage && device?.booted && !booting && !bootFailed && !held && !elsewhere);
   const point = useDevicePoint(owner, project, device?.id, watching && Boolean(shown.current.picture) && (place === "tab" || place === "panel") && (state.kind === "live" || state.kind === "paused"), canvas, shown);
   // Who drives it now (D75): a watch hears it live, under `live:`, "" for nobody, once it has said; any view's last device list says it too.
@@ -154,7 +150,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     if (!late) return;
     [shown.current.rot, shown.current.turn] = [late.rot, late.turn];
     const { w, h } = sizeOf(late.picture);
-    setSize({ w, h }), setLandscape(w > h !== (late.turn % 2 === 1));
+    setSize({ w, h }), setTurns(late.rot % 4);
     setState((was) => (was.kind === "starting" ? { kind: "live" } : was)), put(late.picture);
   }, []);
   // Gone from this place: its last frame goes to its next view (above). Before the reset below, which then finds none.
@@ -174,7 +170,6 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   useEffect(
     () => () => {
       setState({ kind: "starting" });
-      setFull(undefined);
       shown.current.picture?.close();
       shown.current = { rot: 0, turn: 0 };
     },
@@ -195,10 +190,14 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     let askedKey = false;
     let skipping = false;
     let pngs = 0;
-    const show = (picture: Picture) => {
+    // Each frame's turns, by its timestamp, till it's decoded: the picture and how it's turned show together, so a
+    // press meanwhile never maps through the next frame's turn.
+    const turns = new Map<number, [number, number]>();
+    const show = (picture: Picture, [rot, turn]: [number, number]) => {
       const { w: pw, h: ph } = sizeOf(picture);
       setSize((was) => (was?.w === pw && was.h === ph ? was : { w: pw, h: ph }));
-      setLandscape(pw > ph !== (shown.current.turn % 2 === 1));
+      setTurns(rot % 4);
+      [shown.current.rot, shown.current.turn] = [rot, turn];
       put(picture);
     };
     const keyframe = () => {
@@ -212,7 +211,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       if (codec && `${codec} ${push.w}x${push.h}` !== configured) {
         if (decoder && decoder.state !== "closed") decoder.close();
         decoder = new VideoDecoder({
-          output: show,
+          output: (frame) => (show(frame, turns.get(frame.timestamp) ?? [shown.current.rot, shown.current.turn]), turns.forEach((_, at) => at <= frame.timestamp && turns.delete(at))),
           // A lost place starts again from the next key frame.
           error: () => ((configured = ""), (askedKey = false), keyframe()),
         });
@@ -223,17 +222,19 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       if (!decoder || decoder.state !== "configured") return keyframe();
       // A decoder falling behind skips to the next key frame rather than showing ever later frames (Orca caps at 8).
       if (!push.key && (skipping || decoder.decodeQueueSize > 3)) return ((skipping = true), keyframe());
-      decoder.decode(new EncodedVideoChunk({ type: push.key ? "key" : "delta", timestamp: Math.round(performance.now() * 1000), data }));
+      const timestamp = Math.round(performance.now() * 1000);
+      turns.set(timestamp, [push.rot ?? push.turn ?? 0, push.turn ?? 0]);
+      decoder.decode(new EncodedVideoChunk({ type: push.key ? "key" : "delta", timestamp, data }));
     };
     const handler = (frame: Record<string, any>) => {
       if (frame.sim !== mine) return;
       const push = frame as SimPush;
       if (push.ev === "frame") {
-        [shown.current.rot, shown.current.turn] = [push.rot ?? push.turn ?? 0, push.turn ?? 0];
         if (push.codec === "h264") return h264(push);
         // The newest PNG only: one still decoding when a newer lands is dropped.
         const n = ++pngs;
-        void createImageBitmap(new Blob([Uint8Array.fromBase64(push.data)], { type: "image/png" })).then((bitmap) => (n === pngs && mine ? show(bitmap) : bitmap.close()));
+        const at: [number, number] = [push.rot ?? push.turn ?? 0, push.turn ?? 0];
+        void createImageBitmap(new Blob([Uint8Array.fromBase64(push.data)], { type: "image/png" })).then((bitmap) => (n === pngs && mine ? show(bitmap, at) : bitmap.close()));
       } else if (push.ev === "state") {
         // Live with no driver, from the watch itself: nobody holds it, whatever the last list said.
         setState(push.state), setTold(true), push.state.kind === "live" && !push.state.driver && setHolder(device.id, null);
@@ -247,7 +248,6 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       }
       else if (push.ev === "tap") ring(push.x, push.y);
       else if (push.ev === "ended") setState({ kind: "helperFailed", reason: push.error });
-      else if (push.ev === "full" && push.full.w) setFull(push.full);
     };
     simHandlers.add(handler);
     const asked = sideNow.current;
@@ -256,7 +256,6 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       if (gone) return reply.ok && ask({ op: "sim_watch", watch: reply.watch, stop: true });
       if (!reply.ok) return setState({ kind: "helperFailed", reason: String(reply.error) });
       mine = watch.current = reply.watch;
-      if (reply.full?.w) setFull(reply.full);
       // Resized while it started.
       if (sideNow.current !== asked && sideNow.current) ask({ op: "sim_input", watch: mine, side: sideNow.current });
       // Frames that came before this answer were dropped, the first key frame among them.
@@ -265,6 +264,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     return () => {
       gone = true;
       simHandlers.delete(handler);
+      // Body buttons still held are let go by the daemon as the watch ends (live.rs).
       if (mine) ask({ op: "sim_watch", watch: mine, stop: true });
       mine = watch.current = null;
       if (decoder && decoder.state !== "closed") decoder.close();
@@ -297,11 +297,16 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     mark.animate([{ transform: "scale(0.4)", opacity: 0.9 }, { transform: "scale(1.3)", opacity: 0 }], { duration: 320, easing: "ease-out" }).finished.finally(() => mark.remove());
   }
 
+  // The stroke's edge, picked at its press and kept to its lift; each contact maps through the turn shown then.
+  const edge = useRef<ReturnType<typeof edgeOf>>(undefined);
+  const two = useTwoFingers(send, () => shown.current.rot);
   function press(phase: "down" | "move" | "up", event: PointerEvent<HTMLCanvasElement>) {
     const at = placed(event.currentTarget);
     const clamp = (n: number) => Math.min(1, Math.max(0, n));
-    const [x, y] = unturn(clamp((event.clientX - at.left) / at.width), clamp((event.clientY - at.top) / at.height), shown.current.rot);
-    send({ press: { phase, x, y } });
+    const [u, v] = [clamp((event.clientX - at.left) / at.width), clamp((event.clientY - at.top) / at.height)];
+    if (phase === "down") edge.current = device?.platform === "ios" ? edgeOf(u, v, shown.current.rot) : undefined;
+    const [x, y] = unturn(u, v, shown.current.rot);
+    send({ press: { phase, x, y, ...(edge.current && { edge: edge.current }) } });
   }
 
   function key(event: KeyboardEvent<HTMLCanvasElement>) {
@@ -372,21 +377,12 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
         ? () => void (window.location.hash = `#thread/${encodeURIComponent(held ?? "")}`)
         : () => (list(), setState({ kind: "starting" }), setAttempt((n) => n + 1));
 
-  const control = (each: Control, then?: (reply: Record<string, any>) => void) =>
-    ask({ op: "sim_control", project, device: device.id, ...each }, (reply) => (reply.ok ? then?.(reply) : failed(reply.error)));
+  // `after` comes once the answer's in, refused or not.
+  const control = (each: Control, then?: (reply: Record<string, any>) => void, after?: () => void) =>
+    ask({ op: "sim_control", project, device: device.id, ...each }, (reply) => (reply.ok ? then?.(reply) : failed(reply.error), after?.()));
   // A screenshot or recording lands on the Desktop, as Claude's do, and its thumbnail shows (D131).
   const saved = (reply: Record<string, any>) => captured(device.id, String(reply.path), typeof reply.seconds === "number" ? reply.seconds : undefined);
   const clipboard = () => navigator.clipboard.readText().catch(() => "");
-  const screen = full ?? size;
-  const physical = screen ? (landscape ? Math.max(screen.w, screen.h) : Math.min(screen.w, screen.h)) / scaleOf(device.platform, screen.w, screen.h) : undefined;
-  const zoomTo = (to: Zoom | "in" | "out") => {
-    if (to !== "in" && to !== "out") return setZoom(to);
-    // From fit, the steps start at the size the frame shows now.
-    const frame = canvas.current?.parentElement?.parentElement;
-    const now = zoom !== "fit" ? zoom : frame && physical ? frame.getBoundingClientRect().width / physical : 1;
-    const next = to === "in" ? STEPS.find((step) => step > now + 0.01) : STEPS.findLast((step) => step < now - 0.01);
-    if (next) setZoom(next);
-  };
   const move = (to: Where) => {
     if (to === "panel") return toPanel(device.id);
     if (to === "pip") return toPip(device.id);
@@ -410,12 +406,12 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       app={apps.app}
       state={shownState}
       shape={shape}
-      landscape={landscape}
+      turns={turns}
       logs={logs}
       zoom={zoom}
       physical={physical}
+      scale={shape?.scale}
       flags={{ ...flags, recording: device.recording ?? null }}
-      grip={grip}
       point={point.available ? point : undefined}
       screen={
         <div className="device-screen relative h-full w-full">
@@ -432,15 +428,17 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
             onPointerDown={(event) => {
               if (event.button !== 0) return;
               event.currentTarget.setPointerCapture(event.pointerId);
-              event.currentTarget.focus();
-              press("down", event);
+              // Not scrolled into view: a zoomed screen taller than its view would move under the press it maps.
+              event.currentTarget.focus({ preventScroll: true });
+              if (!two.down(event)) press("down", event);
             }}
-            onPointerMove={(event) => event.currentTarget.hasPointerCapture(event.pointerId) && press("move", event)}
-            onPointerUp={(event) => event.currentTarget.hasPointerCapture(event.pointerId) && press("up", event)}
-            onPointerCancel={(event) => press("up", event)}
+            onPointerMove={(event) => two.move(event) || (event.currentTarget.hasPointerCapture(event.pointerId) && press("move", event))}
+            onPointerUp={(event) => two.up(event) || (event.currentTarget.hasPointerCapture(event.pointerId) && press("up", event))}
+            onPointerCancel={(event) => two.up(event) || press("up", event)}
             onKeyDown={point.pointing ? undefined : key}
           />
           {point.overlay}
+          {two.rings}
         </div>
       }
       on={{
@@ -463,26 +461,31 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
           if (!flags.macClipboard) return chord();
           void clipboard().then((text) => control({ control: "setClipboard", text }, chord));
         },
-        control: (each: Control) =>
+        control: (each: Control, then?: () => void) =>
           control(each, (reply) => {
             if (each.control === "screenshot" || (each.control === "record" && !each.value)) saved(reply);
             // Rust's word, so every view of the device shows it, however many come and go.
             if (each.control === "record") list();
-          }),
+            if (each.control === "set" && !String(reply.text).startsWith("Done")) showToast(String(reply.text));
+            // The volume as the device reads it after the press (control.rs).
+            if (each.control === "button") showToast(String(reply.text));
+          }, then),
+        conditions: () => new Promise((then) => control({ control: "conditions" }, (reply) => then(reply.names ?? []))),
+        toggles: () => new Promise((then) => control({ control: "toggles" }, (reply) => then(reply.state ?? {}))),
         flags: (next: Partial<Flags>) => setFlags((was) => ({ ...was, ...next })),
         addMedia: () =>
           void window.brigadier?.pickFile(W.addMedia).then((path) => path && control({ control: "addMedia", path }, () => showToast(W.added, { tone: "success" }))),
         getClipboard: () => control({ control: "clipboard" }, (reply) => void navigator.clipboard.writeText(String(reply.text ?? "")).then(() => showToast(W.gotClipboard))),
         sendClipboard: () => void clipboard().then((text) => control({ control: "setClipboard", text }, () => showToast(W.sentClipboard))),
         zoom: zoomTo,
+        fits,
         move,
         expand: onExpand,
         // The panel's × closes it; anywhere else, home to the panel (D77).
         close: () => (place === "panel" ? askClose(device.id, device.name) : toPanel(device.id)),
-        app: (id) =>
-          watch.current &&
-          ask({ op: "sim_launch", watch: watch.current, app: id }, (reply) => reply.ok || showToast(String(reply.error), { tone: "error" })),
-        button: (name) => send({ button: name }),
+        app: (id) => watch.current && ask({ op: "sim_launch", watch: watch.current, app: id }, (reply) => reply.ok || showToast(String(reply.error), { tone: "error" })),
+        button: (name) => send({ button: { name } }),
+        bodyButton: (each, phase) => send({ button: { name: each.name, ...(device.platform === "ios" && { page: each.page, usage: each.usage }), phase } }),
         continue: () => send({ paused: false }),
         stop: () => driver && run(["stop", driver]).catch(failed),
         action,

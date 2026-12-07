@@ -156,7 +156,8 @@ fn phone(name: &str, display: &str, image: &str, abi: &str) -> Result<String, St
             "x86_64"
         };
         // Android Studio's Pixel 10 (D72): by its device name the emulator turns on the Pixel 10's own rounded
-        // corners and punch-hole, which the view's frame then reads. Without hw.keyboard key events do nothing.
+        // corners and punch-hole, which the view's frame then reads. Without hw.keyboard key events do nothing;
+        // without hw.mainKeys=no SystemUI's edge-back gesture is off, so a side swipe does nothing.
         write(
             dir.join("config.ini"),
             format!(
@@ -165,7 +166,7 @@ fn phone(name: &str, display: &str, image: &str, abi: &str) -> Result<String, St
                  tag.display=Google APIs\nPlayStore.enabled=false\nhw.device.name=pixel_10\n\
                  hw.lcd.width=1080\nhw.lcd.height=2424\nhw.lcd.density=420\nhw.ramSize=2048\n\
                  hw.cpu.ncore=4\n\
-                 disk.dataPartition.size=6G\nhw.gpu.enabled=yes\nhw.keyboard=yes\n"
+                 disk.dataPartition.size=6G\nhw.gpu.enabled=yes\nhw.keyboard=yes\nhw.mainKeys=no\n"
             ),
         )?;
     }
@@ -182,6 +183,24 @@ fn phone(name: &str, display: &str, image: &str, abi: &str) -> Result<String, St
         ),
     )?;
     Ok(name.into())
+}
+
+/// A phone Install or Add made before it had `hw.mainKeys=no` gets it, so its side swipes go back; the user's
+/// own are left as they are.
+pub(super) fn main_keys(data: &Path, avd: &str) {
+    let install = fs::read_to_string(data.join("sim-records/avd-name")).unwrap_or_default();
+    let ours = install.trim() == avd || super::records::avds_added(data).iter().any(|a| a == avd);
+    let Some(home) = android::avd_home().filter(|_| ours) else {
+        return;
+    };
+    let ini = fs::read_to_string(home.join(format!("{avd}.ini"))).unwrap_or_default();
+    let at = android::ini(&ini, "path").map_or(home.join(format!("{avd}.avd")), PathBuf::from);
+    let config = at.join("config.ini");
+    if let Ok(text) = fs::read_to_string(&config)
+        && android::ini(&text, "hw.mainKeys").is_none()
+    {
+        let _ = fs::write(&config, format!("{}\nhw.mainKeys=no\n", text.trim_end()));
+    }
 }
 
 /// The phone image Install set up, else one an emulator already there (Android Studio's) runs, with its

@@ -2,6 +2,7 @@
 // answer per line on stdout, matched by `id`. It only reaches devices; refs, diffs, settling and
 // approval are the daemon's.
 import Foundation
+import IOSurface
 
 let out = NSLock()
 
@@ -27,8 +28,8 @@ struct Failure: Error { let words: String }
 /// The CoreSimulator versions this helper was checked on; on any other it still tries, and says so.
 let checked = ["1174.21"]
 
-/// Per device, calls go one at a time; the element walk has one queue of its own, as its
-/// translator is the process's.
+/// Per device, calls go one at a time; its element walk has a queue of its own, so a read doesn't
+/// wait behind input. A settle's `quiet` and `settle` wait on neither (screen.swift).
 var queues: [String: DispatchQueue] = [:]
 let queuesLock = NSLock()
 func queue(_ udid: String) -> DispatchQueue {
@@ -84,17 +85,33 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     try HID.connection(device).button("eject")
     return [:]
   case "slowAnimations":
-    typealias S = @convention(c) (AnyObject, Selector, UInt64, NSString, UnsafeMutablePointer<NSError?>?) -> Bool
-    typealias P = @convention(c) (AnyObject, Selector, NSString, UnsafeMutablePointer<NSError?>?) -> Bool
-    let name = "com.apple.UIKit.SimulatorSlowMotionAnimationState" as NSString
-    var error: NSError?
-    let set = try Private.imp(device, "darwinNotificationSetState:name:error:", as: S.self)(device, NSSelectorFromString("darwinNotificationSetState:name:error:"), req["value"] as? Bool == true ? 1 : 0, name, &error)
-    let post = try Private.imp(device, "postDarwinNotification:error:", as: P.self)
-    let posted = set && post(device, NSSelectorFromString("postDarwinNotification:error:"), name, &error)
-    guard posted else { throw Failure(words: "Slow animations didn't change: \(error?.localizedDescription ?? "no reason given").") }
+    try darwin(device, "com.apple.UIKit.SimulatorSlowMotionAnimationState", state: req["value"] as? Bool == true ? 1 : 0)
+    return [:]
+  // Biometrics' names are the daemon's (sim/control/ios.rs); this only posts them.
+  case "notify":
+    try darwin(device, req["name"] as? String ?? "", state: (req["state"] as? NSNumber)?.uint64Value)
+    return [:]
+  case "memoryWarning":
+    // idb's SimulatorMemoryCommands.swift: every app gets didReceiveMemoryWarning.
+    let sel = NSSelectorFromString("simulateMemoryWarning")
+    guard device.responds(to: sel) else { throw Failure(words: "This Xcode's simulator has no memory warning.") }
+    device.perform(sel)
+    return [:]
+  case "picture":
+    return ["picture": try picture(device)]
+  case "fingers":
+    guard let paths = req["paths"] as? [[[Double]]], paths.count == 2, paths.joined().allSatisfy({ $0.count == 2 }) else {
+      throw Failure(words: "Not sent: two paths, one a finger.")
+    }
+    let udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
+    try HID.connection(device).fingers(paths[0], paths[1], ms: req["ms"] as? Double ?? 400, since: req["since"] as? Int ?? 0, shown: req["screen"] as? [Double], udid: udid,
+      screen: Sim.screen(device))
+    return [:]
+  case "touches":
+    try HID.connection(device).touches(req["points"] as? [[String: Any]] ?? [])
     return [:]
   case "press":
-    try HID.connection(device).press(req["phase"] as? String ?? "", x: req["x"] as? Double ?? 0, y: req["y"] as? Double ?? 0)
+    try HID.connection(device).press(req["phase"] as? String ?? "", x: req["x"] as? Double ?? 0, y: req["y"] as? Double ?? 0, edge: req["edge"] as? String)
     return [:]
   case "key":
     // The owner's key: a character types as itself, a named key with its modifiers as a combo.
@@ -110,18 +127,25 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     return [:]
   case "elements":
     return try Elements.read(device)
+  case "hit": return try Elements.hit(device, x: req["x"] as? Double ?? 0, y: req["y"] as? Double ?? 0)
+  case "front": return try Elements.front(device)
+  case "quiet":
+    return ["quiet": try Pulse.arm(device)]
   case "touch":
     guard let points = req["points"] as? [[Double]], !points.isEmpty, points.allSatisfy({ $0.count == 2 }) else {
       throw Failure(words: "No points to touch.")
     }
-    try HID.connection(device).touch(points, ms: req["ms"] as? Double ?? 60, screen: Sim.screen(device))
+    let udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
+    try HID.connection(device).touch(points, ms: req["ms"] as? Double ?? 60, edge: req["edge"] as? String, shown: req["screen"] as? [Double], udid: udid,
+      screen: Sim.screen(device))
     return [:]
   case "keys":
+    // Not waited on: the agent's settle counts the frames they cause (screen.swift Pulse).
     let hid = try HID.connection(device)
     if let text = req["text"] as? String {
-      try hid.keys(try Keyboard.strokes(text))
+      try hid.keys(try Keyboard.strokes(text), wait: false)
     } else if let combo = req["combo"] as? String {
-      try hid.keys([try Keyboard.combo(combo)])
+      try hid.keys([try Keyboard.combo(combo)], wait: false)
     } else {
       throw Failure(words: "No keys to send.")
     }
@@ -142,21 +166,70 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     Frames.lock.unlock()
     for f in views { f.queue.async { f.key = true; f.capture() } }
     return [:]
+  case "button" where req["name"] as? String == "shake":
+    // As Simulator's Shake (idb's SimulatorHardwareCommands.swift): apps get motionEnded(.motionShake).
+    try darwin(device, "com.apple.UIKit.SimulatorShake")
+    return [:]
   case "button":
-    try HID.connection(device).button(req["name"] as? String ?? "")
+    let number = { (k: String) in req[k] as? NSNumber }
+    try HID.connection(device).button(req["name"] as? String ?? "", page: number("page")?.uint64Value, usage: number("usage")?.uint64Value,
+      phase: req["phase"] as? String ?? "press", hold: number("hold")?.doubleValue)
     return [:]
   default:
     throw Failure(words: "No helper op `\(op)`.")
   }
 }
 
+/// Posts a darwin notification inside the device, its state set first when given (idb, AppleSimulatorUtils).
+func darwin(_ device: NSObject, _ name: String, state: UInt64? = nil) throws {
+  typealias S = @convention(c) (AnyObject, Selector, UInt64, NSString, UnsafeMutablePointer<NSError?>?) -> Bool
+  typealias P = @convention(c) (AnyObject, Selector, NSString, UnsafeMutablePointer<NSError?>?) -> Bool
+  let (set, post) = ("darwinNotificationSetState:name:error:", "postDarwinNotification:error:")
+  var error: NSError?
+  let stated = try state.map { try Private.imp(device, set, as: S.self)(device, NSSelectorFromString(set), $0, name as NSString, &error) } ?? true
+  guard stated, try Private.imp(device, post, as: P.self)(device, NSSelectorFromString(post), name as NSString, &error) else {
+    throw Failure(words: "The device didn't take \(name): \(error?.localizedDescription ?? "no reason given").")
+  }
+}
+
+/// The screen's picture as a hash of a coarse grid, each channel's low bits dropped: fingers.rs's proof that a gesture
+/// changed the content, as the Android helper's `picture`.
+func picture(_ device: NSObject) throws -> String {
+  let surfaces = try Frames.ports(device).compactMap { $0.perform(NSSelectorFromString("framebufferSurface"))?.takeUnretainedValue() }
+    .map { unsafeBitCast($0, to: IOSurface.self) }
+  guard let s = surfaces.max(by: { IOSurfaceGetWidth($0) * IOSurfaceGetHeight($0) < IOSurfaceGetWidth($1) * IOSurfaceGetHeight($1) }),
+    IOSurfaceGetBytesPerElement(s) == 4, IOSurfaceLock(s, .readOnly, nil) == 0
+  else { throw Failure(words: "The screen's picture didn't read.") }
+  defer { IOSurfaceUnlock(s, .readOnly, nil) }
+  let (w, h, row, base) = (IOSurfaceGetWidth(s), IOSurfaceGetHeight(s), IOSurfaceGetBytesPerRow(s), IOSurfaceGetBaseAddress(s))
+  var hash: UInt64 = 14_695_981_039_346_656_037
+  for r in 0..<100 {
+    for c in 0..<50 {
+      let px = base.load(fromByteOffset: (r * h / 100) * row + (c * w / 50) * 4, as: UInt32.self) & 0xF0F0_F0F0
+      hash = (hash ^ UInt64(px)) &* 1_099_511_628_211
+    }
+  }
+  return String(format: "%016llx", hash)
+}
+
 Thread.detachNewThread {
   while let line = readLine() {
     guard let data = line.data(using: .utf8),
-      let req = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let id = req["id"]
+      var req = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let id = req["id"]
     else { continue }
-    let key = (req["op"] as? String) == "elements" ? "ax" : (req["udid"] as? String ?? "")
-    queue(key).async {
+    let op = req["op"] as? String ?? ""
+    if op == "settle" {
+      Pulse.settle(req, id)
+      continue
+    }
+    // The owner's live input (live.rs), before it queues: an agent's gesture on the queue stops for it.
+    if req["owner"] as? Bool == true {
+      HID.Owner.mark(req["udid"] as? String ?? "")
+    }
+    // An agent's gesture takes the owner's count as it arrives, not as it starts after the queue ahead of it.
+    if op == "fingers" { req["since"] = HID.Owner.count(req["udid"] as? String ?? "") }
+    let key = (op == "elements" ? "ax." : "") + (req["udid"] as? String ?? "")
+    (op == "quiet" ? DispatchQueue.global(qos: .userInteractive) : queue(key)).async {
       do {
         var body = try handle(req)
         body["ok"] = true

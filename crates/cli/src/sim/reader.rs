@@ -32,11 +32,17 @@ pub(super) fn one_at_a_time(serial: &str) -> Arc<Mutex<()>> {
 /// `{"windows": [as `android layout --flat`'s], "focus": "<front package>"}`, read just now. The caller
 /// holds one_at_a_time.
 pub(super) fn read(data: &Path, serial: &str) -> Option<Value> {
+    read_as(data, serial, "read")
+}
+
+/// As `read`, for `what`: `read all` keeps every visible node, containers too, with its depth, and each
+/// window's layer.
+pub(super) fn read_as(data: &Path, serial: &str, what: &str) -> Option<Value> {
     let at = server()?;
     let pin = fetch::reader()?;
     // Its version in its name: another build's is never asked.
     let name = format!("brigadier-reader-{}", &pin[..12]);
-    if let Ok(v) = ask(&at, serial, &name, "read") {
+    if let Ok(v) = ask(&at, serial, &name, what) {
         return Some(v);
     }
     // Stopped when it failed, so Google's tool can read.
@@ -51,7 +57,7 @@ pub(super) fn read(data: &Path, serial: &str) -> Option<Value> {
         let until = Instant::now() + Duration::from_secs(5);
         loop {
             thread::sleep(Duration::from_millis(50));
-            match ask(&at, serial, &name, "read") {
+            match ask(&at, serial, &name, what) {
                 Err(_) if Instant::now() < until => {}
                 r => return r,
             }
@@ -79,10 +85,10 @@ fn start(serial: &str, dex: &Path, name: &str) -> Result<(), String> {
     android::adb(&["-s", serial, "shell", &run], 15).map(drop)
 }
 
-/// Ends any reader on the device, ours and the one Google's `android layout` leaves running, and
-/// with them their hold on UiAutomation; Google's starts its own again on its next call.
+/// Ends Brigadier's reader on the device, and with it its hold on UiAutomation. Google's, which the
+/// owner's own `android layout` may be using, is left.
 pub(super) fn stop(serial: &str) {
-    let kill = "for p in $(pidof brigadier-reader); do kill $p; done; am force-stop com.android.cli.interact.instrumentation; true";
+    let kill = "for p in $(pidof brigadier-reader); do kill $p; done; true";
     let _ = android::adb(&["-s", serial, "shell", kill], 15);
 }
 

@@ -6,6 +6,7 @@
 
 // Each platform's H.264 encoder, one `Encoder` interface and `wanted()`; PNG when it's off or refuses
 // (D27, D40, D60, D91).
+mod device;
 #[cfg(target_os = "macos")]
 mod h264;
 #[cfg(target_os = "linux")]
@@ -16,6 +17,7 @@ mod h264;
 mod h264;
 mod input;
 mod keys;
+mod quiet;
 #[cfg(any(windows, target_os = "linux"))]
 mod yuv;
 #[allow(clippy::all)]
@@ -29,6 +31,7 @@ use pb::emulator_controller_client::EmulatorControllerClient;
 use pb::{
     image_format::ImgFormat, keyboard_event::KeyEventType, physical_model_value::PhysicalType,
 };
+use quiet::{quiet, settle};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::Write;
@@ -52,12 +55,15 @@ impl tonic::service::Interceptor for Auth {
 type Client = EmulatorControllerClient<InterceptedService<Channel, Auth>>;
 
 /// A `touch` on a screen turned from the panel's frame: the daemon sends it by adb instead (droid.rs).
-const TURNED: &str = "turned";
+pub(crate) const TURNED: &str = "turned";
 
-/// One emulator: its client, its screen in pixels in its natural frame, and the turns Rotate made.
+/// One emulator: its client, its panel in pixels in its natural frame (the agent's touches are in it),
+/// the part of it the pictures show (a foldable's folded is less: device.rs reads it again; the
+/// owner's presses are on it), and the turns Rotate made.
 struct Emu {
     client: Client,
-    size: (f64, f64),
+    size: Mutex<(f64, f64)>,
+    view: Mutex<(f64, f64)>,
     turns: Mutex<u32>,
     input: Mutex<Option<tokio::sync::mpsc::UnboundedSender<pb::InputEvent>>>,
 }
@@ -113,10 +119,12 @@ async fn emu(req: &Value) -> Result<Arc<Emu>, String> {
     let mut client = EmulatorControllerClient::with_interceptor(channel, Auth(auth))
         .max_decoding_message_size(64 << 20);
     let status = client.get_status(()).await.map_err(words)?.into_inner();
+    // Emulator 37.3.10 leaves platform_config empty: the hardware config has the same keys.
+    #[allow(deprecated)]
+    let hardware = status.hardware_config.map(|h| h.entry).unwrap_or_default();
     let px = |k: &str| {
-        status
-            .platform_config
-            .get(k)
+        (status.platform_config.get(k))
+            .or_else(|| hardware.iter().find(|e| e.key == k).map(|e| &e.value))
             .and_then(|v| v.parse::<f64>().ok())
     };
     let size = (
@@ -125,7 +133,8 @@ async fn emu(req: &Value) -> Result<Arc<Emu>, String> {
     );
     let e = Arc::new(Emu {
         client,
-        size,
+        size: Mutex::new(size),
+        view: Mutex::new(size),
         turns: Mutex::new(0),
         input: Mutex::new(None),
     });
@@ -138,10 +147,11 @@ async fn emu(req: &Value) -> Result<Arc<Emu>, String> {
 }
 
 async fn stream(e: &Emu, raw: bool, shown: u32) -> Result<tonic::Streaming<pb::Image>, String> {
-    // A square box: the emulator fits the screen in it, so turned it's as sharp as upright. Half the
-    // screen at most, and no more than the views show (D127).
-    let half = (e.size.0.max(e.size.1) / 2.0) as u32;
-    let side = if shown > 0 { shown.min(half) } else { half };
+    // A square box: the emulator fits the screen in it, so turned it's as sharp as upright. No more
+    // than the views show (D127), up to the screen's own size for Pixel accurate; half with none said.
+    let size = *lock(&e.view);
+    let full = size.0.max(size.1) as u32;
+    let side = if shown > 0 { shown.min(full) } else { full / 2 };
     let format = [ImgFormat::Png, ImgFormat::Rgb888][usize::from(raw)];
     let format = pb::ImageFormat {
         format: format as i32,
@@ -165,6 +175,7 @@ async fn watch(id: String, e: Arc<Emu>, shown: u32) -> Result<(), String> {
         let id = for_task;
         let mut enc: Option<h264::Encoder> = None;
         let mut last: Option<pb::Image> = None;
+        let mut seen = (0, 0, 0);
         let error = loop {
             // A key frame asked for on a still screen is the last frame again.
             let (img, key) = tokio::select! {
@@ -191,6 +202,20 @@ async fn watch(id: String, e: Arc<Emu>, shown: u32) -> Result<(), String> {
             };
             let f = img.format.clone().unwrap_or_default();
             let rot = f.rotation.map_or(0, |r| r.rotation);
+            // Frames of another shape than the view's, as a fold opens or closes from the emulator's own
+            // controls: the view again, so the owner's presses land on the screen shown.
+            if seen != (f.width, f.height, rot) {
+                seen = (f.width, f.height, rot);
+                let (w, h) = if rot % 2 == 1 {
+                    (f.height, f.width)
+                } else {
+                    (f.width, f.height)
+                };
+                let (w, h, view) = (w as f64, h as f64, *lock(&e.view));
+                if (w * view.1 - h * view.0).abs() > 0.02 * w * view.1 {
+                    let _ = device::resize(&e).await;
+                }
+            }
             if raw {
                 if enc.as_ref().is_none_or(|x| x.size != (f.width, f.height)) {
                     enc = h264::Encoder::new(&id, f.width, f.height);
@@ -260,21 +285,31 @@ async fn handle(req: &Value) -> Result<Value, String> {
         }
         return Ok(json!({}));
     }
+    match op {
+        "quiet" => return quiet(req).await,
+        "settle" => return settle(req).await,
+        _ => {}
+    }
     let e = emu(req).await?;
+    if device::OPS.contains(&op) || req["name"] == "shake" {
+        return device::op(&e, op, req).await;
+    }
     match op {
         // The screen's own size: the page's physical zoom reads it, as the frames are smaller.
         "watch" => {
             let id = req["watch"].as_str().ok_or("No watch id.")?.into();
             let side = req["side"].as_u64().unwrap_or(0) as u32;
             watch(id, e.clone(), side).await?;
-            return Ok(json!({"w": e.size.0, "h": e.size.1}));
+            let size = *lock(&e.view);
+            return Ok(json!({"w": size.0, "h": size.1}));
         }
         "press" => {
+            let size = *lock(&e.view);
             let at = |k: &str, n: f64| (req[k].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * n) as i32;
             touch(
                 &e,
-                at("x", e.size.0),
-                at("y", e.size.1),
+                at("x", size.0),
+                at("y", size.1),
                 req["phase"] != "up",
                 true,
             )
@@ -282,22 +317,7 @@ async fn handle(req: &Value) -> Result<Value, String> {
         }
         // An agent's tap or swipe, in pixels of the screen as it read (`screen`).
         "touch" => {
-            let (w, h) = (
-                req["screen"][0].as_f64().unwrap_or(e.size.0),
-                req["screen"][1].as_f64().unwrap_or(e.size.1),
-            );
-            // The emulator's touches are in the panel's unturned frame; a turned screen goes by adb.
-            if (w > h) != (e.size.0 > e.size.1) {
-                return Err(TURNED.into());
-            }
-            let points: Vec<(i32, i32)> = (req["points"].as_array().into_iter().flatten())
-                .map(|p| {
-                    let v = |i: usize, n: f64, of: f64| {
-                        (p[i].as_f64().unwrap_or(0.0) * n / of).clamp(0.0, n) as i32
-                    };
-                    (v(0, e.size.0, w), v(1, e.size.1, h))
-                })
-                .collect();
+            let points = device::pixels(&e, req, &req["points"])?;
             let (Some(first), Some(last)) = (points.first(), points.last()) else {
                 return Err("No points.".into());
             };
@@ -364,7 +384,13 @@ async fn handle(req: &Value) -> Result<Value, String> {
                 let k = keys::w3c(other).ok_or(format!(
                     "Not sent: there's no {other} key on Android: brigadier sim --help."
                 ))?;
-                key(&e, &k, KeyEventType::Keypress, false).await?
+                // A body's button goes down at the press and up at the lift, so a hold is held (live.rs).
+                let kind = match req["phase"].as_str() {
+                    Some("down") => KeyEventType::Keydown,
+                    Some("up") => KeyEventType::Keyup,
+                    _ => KeyEventType::Keypress,
+                };
+                key(&e, &k, kind, false).await?
             }
         },
         // The Device menu's clipboard, through the emulator's own (simulator.md "Controls").
@@ -381,15 +407,40 @@ async fn handle(req: &Value) -> Result<Value, String> {
     Ok(json!({}))
 }
 
+fn reply(req: &Value, done: Result<Value, String>) {
+    if req["id"].is_null() {
+        return;
+    }
+    let mut body = match done {
+        Ok(mut body) => {
+            body["ok"] = true.into();
+            body
+        }
+        Err(e) => json!({"ok": false, "error": e}),
+    };
+    body["id"] = req["id"].clone();
+    line(&body);
+}
+
 #[tokio::main]
 async fn main() {
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     // Input for one emulator goes in the order it came; each emulator's calls run one at a time.
     let mut queues: HashMap<String, tokio::sync::mpsc::UnboundedSender<Value>> = HashMap::new();
     while let Ok(Some(text)) = lines.next_line().await {
-        let Ok(req) = serde_json::from_str::<Value>(&text) else {
+        let Ok(mut req) = serde_json::from_str::<Value>(&text) else {
             continue;
         };
+        input::came(&mut req);
+        // The owner pressed outside the view's stream (the menus' Volume rows): only marked.
+        if req["op"] == "take" {
+            continue;
+        }
+        // A settle waits beside the input it times, never behind it.
+        if req["op"] == "quiet" || req["op"] == "settle" {
+            tokio::spawn(async move { reply(&req, handle(&req).await) });
+            continue;
+        }
         // A key frame or size asked for doesn't wait behind an agent's swipe.
         let at = match req["op"] == "keyframe" || req["op"] == "size" {
             true => "keyframe".into(),
@@ -399,19 +450,7 @@ async fn main() {
             let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
             tokio::spawn(async move {
                 while let Some(req) = rx.recv().await {
-                    let reply = handle(&req).await;
-                    if req["id"].is_null() {
-                        continue;
-                    }
-                    let mut body = match reply {
-                        Ok(mut body) => {
-                            body["ok"] = true.into();
-                            body
-                        }
-                        Err(e) => json!({"ok": false, "error": e}),
-                    };
-                    body["id"] = req["id"].clone();
-                    line(&body);
+                    reply(&req, handle(&req).await);
                 }
             });
             tx

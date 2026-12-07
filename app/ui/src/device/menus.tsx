@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ComponentProps } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
 import { DropdownMenu as Menu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "../components/menu";
 import { TooltipIconButton } from "../components/icon-button";
@@ -7,9 +7,10 @@ import { PictureInPicture, TabPlace } from "../icons/note";
 import { Undo } from "../icons/thread";
 import { cx } from "../components/cx";
 import { pressOf } from "../shortcuts";
-import { DEVICE_WORDS as W, type Control, type Device } from "../../../shared/device";
+import { DEVICE_WORDS as W, type Conditions as Known, type Control, type Device, type DeviceButton } from "../../../shared/device";
 import type { DeviceActions, Flags, Place } from "./tab";
 import type { Where } from "./views";
+import { PermissionsMenu } from "./permissions";
 
 /* A device card's keys and menus (simulator.md "Controls"): Open in, the picker, Edit, Device and View. */
 export const MAC = window.brigadier ? window.brigadier.platform === "darwin" : /Mac/.test(navigator.platform);
@@ -23,7 +24,8 @@ export const KEYS = {
   zoomIn: "CmdOrCtrl+=",
   zoomOut: "CmdOrCtrl+-",
   fit: "CmdOrCtrl+0",
-  physical: "CmdOrCtrl+1",
+  physical: "CmdOrCtrl+Shift+1",
+  pixel: "CmdOrCtrl+Shift+2",
   softwareKeyboard: "CmdOrCtrl+K",
   pip: "CmdOrCtrl+Alt+P",
   window: "CmdOrCtrl+Alt+N",
@@ -74,8 +76,24 @@ export function OpenIn({ place, on, className }: { place: Place; on: DeviceActio
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" collisionAvoidance={KEEP} className={cx("min-w-52", SURFACE)}>
         {places(place, on)}
+        {place === "pip" && <Accurate on={on} />}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** A PiP's Point and Pixel accurate, which size the PiP itself: greyed where that size doesn't fit the chat's area. */
+function Accurate({ on }: { on: DeviceActions }) {
+  return (
+    <>
+      <DropdownMenuSeparator />
+      {(["physical", "pixel"] as const).map((name) => (
+        <DropdownMenuItem key={name} disabled={!on.fits?.(name === "pixel" ? name : 1)} onClick={() => on.zoom?.(name === "pixel" ? name : 1)}>
+          {name === "pixel" ? W.pixelAccurate : W.physical}
+          <DropdownMenuShortcut>{SHOWN[name]}</DropdownMenuShortcut>
+        </DropdownMenuItem>
+      ))}
+    </>
   );
 }
 
@@ -202,10 +220,155 @@ export function EditMenu({ ios, flags, on, run }: MenuProps) {
   );
 }
 
-export function DeviceMenu({ ios, flags, apps, app, on, run }: MenuProps & { apps: { id: string; name: string }[]; app?: string }) {
-  const control = (each: Control) => on.control?.(each);
+/** The device's own buttons, each `brigadier sim key`'s name; Home and Rotate are on the pill. */
+function Buttons({ ios, action, on }: { ios: boolean; action: boolean; on: DeviceActions }) {
+  const press = (title: string, name: DeviceButton) => item(title, () => on.button?.(name));
+  // An emulator's volume through adb's key event: the live button only shows the panel (control.rs).
+  const volume = (title: string, name: DeviceButton) => (ios ? press(title, name) : item(title, () => on.control?.({ control: "button", name })));
   return (
-    <DropdownMenu>
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>{W.buttons}</DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className={cx("min-w-48", SURFACE)}>
+        {press(W.lock, "lock")}
+        {volume(W.volumeUp, "volume-up")}
+        {volume(W.volumeDown, "volume-down")}
+        {ios && action && press(W.actionButton, "action")}
+        {ios && press(W.siri, "siri")}
+        {!ios && press(W.back, "back")}
+        {press(W.switcher, "switcher")}
+        {press(W.shake, "shake")}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
+/**
+ * A row per `brigadier sim set` name the device has (Rust's list: a platform's own, posture on a foldable), each
+ * calling the same set. A toggle's tick and the battery are the device's as last read; a change shows at once and
+ * is read again once its answer comes, so a refused one goes back.
+ */
+function Conditions({ ios, known, on, mark, read }: { ios: boolean; known: Known; on: DeviceActions; mark: (state: Known["state"]) => void; read: () => void }) {
+  const { names, state } = known;
+  const set = (what: string, ...value: string[]) => on.control?.({ control: "set", what, value }, read);
+  const sub = (title: string, rows: ReactNode) => (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>{title}</DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className={cx("min-w-48", SURFACE)}>{rows}</DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+  const tick = (title: string, what: string, words = (on: boolean) => [on ? "on" : "off"]) => (
+    <DropdownMenuCheckboxItem checked={state[what] === true} disabled={state[what] === undefined} onCheckedChange={(on) => (mark({ ...state, [what]: on }), set(what, ...words(on)))}>
+      {title}
+    </DropdownMenuCheckboxItem>
+  );
+  // Each sends only what changed: a level alone keeps the charger as it is, the charger alone the level.
+  const battery = state.battery;
+  const level = (next: number) => (battery && mark({ ...state, battery: { ...battery, level: next } }), set("battery", String(next)));
+  const charger = (charging: boolean) => battery && (mark({ ...state, battery: { ...battery, charging } }), set("battery", charging ? "charging" : "unplugged"));
+  const has = (name: string) => names.includes(name);
+  const route = () => void window.brigadier?.pickFile(W.routeFile).then((path) => path && set("route", path));
+  return (
+    <>
+      {has("biometric") &&
+        sub(
+          W.biometrics,
+          <>
+            {ios && tick(W.enrolled, "biometric", (on) => ["enrolled", on ? "on" : "off"])}
+            {item(W.matching, () => set("biometric", "match"))}
+            {item(W.nonMatching, () => set("biometric", "nomatch"))}
+          </>,
+        )}
+      {has("location") &&
+        sub(
+          W.location,
+          <>
+            {W.places.map((place) => (
+              <DropdownMenuItem key={place.name} onClick={() => set("location", place.at)}>
+                {place.name}
+              </DropdownMenuItem>
+            ))}
+            {ios && item(W.clearLocation, () => set("location", "clear"))}
+            <DropdownMenuSeparator />
+            {ios &&
+              W.scenarios.map((name) => (
+                <DropdownMenuItem key={name} onClick={() => set("route", name)}>
+                  {name}
+                </DropdownMenuItem>
+              ))}
+            {item(W.routeFile, route)}
+            {item(W.stopRoute, () => set("route", "stop"))}
+          </>,
+        )}
+      {has("battery") &&
+        sub(
+          W.battery,
+          <>
+            <DropdownMenuRadioGroup value={String(battery?.level ?? "")} onValueChange={(next: string) => level(Number(next))}>
+              {W.levels.map((level) => (
+                <DropdownMenuRadioItem key={level} value={String(level)}>
+                  {`${level}%`}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuCheckboxItem checked={battery?.charging ?? false} disabled={!battery} onCheckedChange={charger}>
+              {W.charging}
+            </DropdownMenuCheckboxItem>
+          </>,
+        )}
+      {has("signal") && sub(W.signal, [4, 3, 2, 1, 0].map((n) => <DropdownMenuItem key={n} onClick={() => set("signal", String(n))}>{W.bars(n)}</DropdownMenuItem>))}
+      {has("data") && tick(W.mobileData, "data")}
+      {has("wifi") && tick(W.wifi, "wifi")}
+      {has("airplane") && tick(W.airplane, "airplane")}
+      {has("call") && item(W.incomingCall, () => set("call", W.caller))}
+      {has("call") && item(W.hangUp, () => set("call", "hangup"))}
+      {has("sms") && item(W.sms, () => set("sms", W.caller, W.smsText))}
+      {has("posture") &&
+        sub(
+          W.posture,
+          (["closed", "half", "open"] as const).map((each) => (
+            <DropdownMenuItem key={each} onClick={() => set("posture", each)}>
+              {W.postures[each]}
+            </DropdownMenuItem>
+          )),
+        )}
+      {has("sensor") && sub(W.sensors, W.sensorRows.map((row) => <DropdownMenuItem key={row.name} onClick={() => set("sensor", row.sensor, row.value)}>{row.name}</DropdownMenuItem>))}
+      {/* The app in front as it's sent (an empty app), whichever it is: never the one Brigadier launched last. */}
+      {has("trim-memory") &&
+        sub(
+          W.trimMemory,
+          W.trims.map((row) => (
+            <DropdownMenuItem key={row.level} onClick={() => set("trim-memory", "", row.level)}>
+              {row.name}
+            </DropdownMenuItem>
+          )),
+        )}
+      {has("memory") && item(W.memoryWarning, () => set("memory", "warning"))}
+      {has("contrast") && tick(W.contrast, "contrast")}
+      {has("reduce-motion") && tick(W.reduceMotion, "reduce-motion")}
+      {has("text-size") && sub(W.textSize, W.textSizes.map((scale) => <DropdownMenuItem key={scale} onClick={() => set("text-size", String(scale))}>{W.percent(scale)}</DropdownMenuItem>))}
+    </>
+  );
+}
+
+const NONE: Known = { names: [], state: {} };
+
+export function DeviceMenu({ ios, action, flags, apps, app, on, run }: MenuProps & { action: boolean; apps: { id: string; name: string }[]; app?: string }) {
+  const control = (each: Control) => on.control?.(each);
+  // Asked each time the menu opens, the toggles after each change too. The card can show another device since, so
+  // its rows go till this device's answer comes, and an answer to an older ask is dropped.
+  const [known, setKnown] = useState<Known>(NONE);
+  const asked = useRef(0);
+  const read = (fresh: boolean) => {
+    const n = ++asked.current;
+    if (fresh) {
+      setKnown(NONE);
+      void on.conditions?.().then((names) => n === asked.current && setKnown((was) => ({ ...was, names })));
+    }
+    void on.toggles?.().then((state) => n === asked.current && setKnown((was) => ({ ...was, state })));
+  };
+  return (
+    <DropdownMenu onOpenChange={(open) => open && read(true)}>
       <DropdownMenuTrigger className={MENU_TRIGGER}>{W.deviceMenu}</DropdownMenuTrigger>
       <DropdownMenuContent align="start" collisionAvoidance={KEEP} className={cx("min-w-60", SURFACE)}>
         <DropdownMenuSub>
@@ -237,6 +400,7 @@ export function DeviceMenu({ ios, flags, apps, app, on, run }: MenuProps & { app
           </DropdownMenuSubContent>
         </DropdownMenuSub>
         {item(W.addMedia, on.addMedia)}
+        <PermissionsMenu ios={ios} app={app} apps={apps} />
         <DropdownMenuCheckboxItem checked={flags.slow} onCheckedChange={(value) => (on.flags?.({ slow: value }), control({ control: "slowAnimations", value }))}>
           {W.slowAnimations}
         </DropdownMenuCheckboxItem>
@@ -267,6 +431,10 @@ export function DeviceMenu({ ios, flags, apps, app, on, run }: MenuProps & { app
             </DropdownMenuSubContent>
           </DropdownMenuSub>
         )}
+        <DropdownMenuSeparator />
+        <Buttons ios={ios} action={action} on={on} />
+        {known.names.length > 0 && <DropdownMenuLabel>{W.conditions}</DropdownMenuLabel>}
+        <Conditions ios={ios} known={known} on={on} mark={(state) => setKnown((was) => ({ ...was, state }))} read={() => read(false)} />
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -281,6 +449,7 @@ export function ViewMenu({ place, on, run }: Omit<MenuProps, "ios" | "flags"> & 
         {item(W.zoomOut, () => run("zoomOut"), SHOWN.zoomOut)}
         {item(W.zoomFit, () => run("fit"), SHOWN.fit)}
         {item(W.physical, () => run("physical"), SHOWN.physical)}
+        {item(W.pixelAccurate, () => run("pixel"), SHOWN.pixel)}
         <DropdownMenuSeparator />
         {place === "panel" && item(W.expand, on.expand)}
         <DropdownMenuSub>

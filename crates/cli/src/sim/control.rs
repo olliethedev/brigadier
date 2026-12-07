@@ -5,8 +5,15 @@
 
 use super::create::Booting;
 pub use super::create::create;
+mod ios;
+mod reads;
+mod route;
+mod set;
+mod state;
 use super::{android, droid, emulator, helper, lock, simctl, verbs};
+pub(super) use route::{place, stop as stop_route};
 use serde_json::{Value, json};
+pub(super) use set::set;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -39,8 +46,12 @@ fn length(at: SystemTime) -> u64 {
     at.elapsed().map(|d| d.as_secs()).unwrap_or(0)
 }
 
-/// `{"op": "sim_control", "device", "control", "value"?, "path"?, "text"?}`.
+/// `{"op": "sim_control", "device", "control", "value"?, "path"?, "text"?}`; `control: "set"` with
+/// `what` and its `value` words.
 pub fn control(data: &Path, req: &Value) -> Value {
+    if let Some(done) = super::tools::quick(data, req) {
+        return done;
+    }
     let id = req["device"].as_str().unwrap_or("");
     let found = verbs::devices().map(|all| all.into_iter().find(|d| d.udid == id));
     let d = match found {
@@ -54,6 +65,9 @@ pub fn control(data: &Path, req: &Value) -> Value {
             return json!({"ok": true});
         }
         return json!({"ok": false, "error": format!("{} isn't running.", d.name)});
+    }
+    if let Some(done) = super::tools::control(data, &d, what, req) {
+        return done;
     }
     let start = what == "record" && req["value"] == true;
     if start {
@@ -74,7 +88,44 @@ pub fn control(data: &Path, req: &Value) -> Value {
         std::thread::sleep(Duration::from_millis(100));
     }
     let _one = (what == "screenshot").then(|| lock(&SHOTS));
+    // Every device condition, the agents' `sim set` too: `what` and its words (set.rs).
+    let mut words: Vec<String> = match &req["value"] {
+        Value::Array(v) => v
+            .iter()
+            .filter_map(|w| w.as_str().map(String::from))
+            .collect(),
+        Value::String(w) => vec![w.clone()],
+        _ => vec![],
+    };
+    // The menu's Trim memory (an empty app): the app in front as it's sent, as Permissions' is.
+    if req["what"] == "trim-memory" && words.first().is_some_and(|w| w.is_empty()) {
+        match super::tools::front_app(data, &d) {
+            Ok(app) => words[0] = app,
+            Err(e) => return json!({"ok": false, "error": e}),
+        }
+    }
+    let mut args = vec![req["what"].as_str().unwrap_or("")];
+    args.extend(words.iter().map(String::as_str));
     let done = match &d.serial {
+        _ if what == "set" => set(data, &|| true, &d, &args).map(|text| json!({"text": text})),
+        _ if what == "conditions" => Ok(json!({"names": conditions(&d)})),
+        _ if what == "toggles" => Ok(json!({"state": state::state(&d)})),
+        // The menu's Volume rows: adb's key event changes the level, as `sim key` does (the live
+        // view's button through the emulator's gRPC only shows the volume panel), and reads it back
+        // as `sim key` does. The owner's press: an agent holding the device pauses, as at the view.
+        Some(serial) if d.android() && what == "button" => {
+            super::live::owner_pressed(&d.udid);
+            // An agent's two fingers running in the helper lift at their next step (input.rs).
+            if let Ok(mut take) = droid::target(&d) {
+                take["op"] = "take".into();
+                let _ = helper::post(take);
+            }
+            let name = req["name"].as_str().unwrap_or("");
+            let send = |v: Value| android::input(serial, &v);
+            (super::act::read_back(data, &|| true, &d, name, &send))
+                .unwrap_or_else(|| Err(format!("Not sent: no {name} row.")))
+                .map(|text| json!({"text": text}))
+        }
         Some(serial) if d.android() => droid(data, serial, &d, what, req),
         _ => ios(data, &d, what, req),
     };
@@ -88,6 +139,22 @@ pub fn control(data: &Path, req: &Value) -> Value {
         }
         Err(e) => json!({"ok": false, "error": e}),
     }
+}
+
+/// The menus' Conditions: the `set` names this device has, posture only where its AVD has a hinge.
+fn conditions(d: &simctl::Device) -> Vec<&'static str> {
+    if !d.android() {
+        return set::IOS.to_vec();
+    }
+    let config = android::avd_home().and_then(|home| {
+        let registered = std::fs::read_to_string(home.join(format!("{}.ini", d.udid)));
+        let dir = android::avd_dir(&home, &d.udid, &registered.unwrap_or_default());
+        std::fs::read_to_string(dir.join("config.ini")).ok()
+    });
+    let folds = config.and_then(|c| android::ini(&c, "hw.sensor.hinge")) == Some("yes".into());
+    (set::ANDROID.into_iter())
+        .filter(|n| *n != "posture" || folds)
+        .collect()
 }
 
 /// A new file on the Desktop: "<device> <date time>[ <n>].<ext>".
