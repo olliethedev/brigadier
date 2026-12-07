@@ -22,7 +22,7 @@ import { STORAGE_ROWS, StoragePage } from "./storage";
  */
 
 /** A row search finds; `section` is the part of the page it sits in. */
-export type SettingsRowCopy = { readonly label: string; readonly description?: string; readonly section?: string };
+export type SettingsRowCopy = { readonly label: string; readonly description?: string; readonly section?: string; /** Its old names, still found by search. */ readonly formerly?: readonly string[] };
 
 /** A group of the nav; "end" is the last, untitled. */
 type SettingsGroup = "Personal" | "Agents" | "Browser" | "end";
@@ -58,7 +58,7 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
     ? [{ id: "computerUse", label: "Computer Use", icon: Cursor, group: "Agents", component: ComputerUsePage, rows: Object.values(computerUseRows) } as const]
     : []),
   // iOS Simulators and Android emulators for agents, and their installs.
-  { id: "simulators", label: SIMULATOR_WORDS.title, icon: Phone, group: "Agents", component: SimulatorsPage, rows: [SIMULATOR_WORDS.helper, SIMULATOR_WORDS.xcode, SIMULATOR_WORDS.runtime, SIMULATOR_WORDS.androidSdk].map((label) => ({ label })) },
+  { id: "simulators", label: SIMULATOR_WORDS.title, icon: Phone, group: "Agents", component: SimulatorsPage, rows: [SIMULATOR_WORDS.helper, SIMULATOR_WORDS.xcode, SIMULATOR_WORDS.runtime, SIMULATOR_WORDS.androidSdk, SIMULATOR_WORDS.buildTools].map((label) => ({ label })) },
   { id: "browser", label: "Browser", icon: Globe, group: "Browser", component: BrowserPage, rows: Object.values(BROWSER_ROWS) },
   // Importing reads other browsers' profiles, each system's own way (crates/browser-data).
   { id: "browserImport", label: "Import Browser Data", icon: Download, group: "Browser", component: BrowserImportPage, rows: Object.values(BROWSER_IMPORT_ROWS) },
@@ -81,6 +81,6 @@ export function searchSettings(query: string): SettingsSearchResult[] {
   const matches = (text: string) => words.every((word) => text.toLowerCase().includes(word));
   return [
     ...SETTINGS_PAGES.filter((page) => matches([page.label, ...(page.formerly ?? [])].join(" "))).map((page) => ({ page, row: null })),
-    ...SETTINGS_PAGES.flatMap((page) => page.rows.filter((row) => matches(`${row.label} ${row.description ?? ""} ${row.section ?? ""}`)).map((row) => ({ page, row }))),
+    ...SETTINGS_PAGES.flatMap((page) => page.rows.filter((row) => matches(`${row.label} ${row.description ?? ""} ${row.section ?? ""} ${row.formerly?.join(" ") ?? ""}`)).map((row) => ({ page, row }))),
   ];
 }

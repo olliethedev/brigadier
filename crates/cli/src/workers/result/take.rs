@@ -136,8 +136,15 @@ pub(super) fn said(data: &Path, pid: &str, r: &Res) -> String {
             && !super::gone(data, &r.wid)
     };
     // One its host's death ended has nothing left to wait on.
-    let more =
-        r.how != "asks" && r.end != u64::MAX && link(data, &r.wid).is_some_and(|l| !l.paused);
+    let l = link(data, &r.wid);
+    let more = r.how != "asks" && r.end != u64::MAX && l.as_ref().is_some_and(|l| !l.paused);
+    // Brigadier cut it, not its work, as its row says: its own record, of this very run (#929).
+    let cut = l.is_some_and(|l| l.last["cut"] == true && l.last["at"] == r.at);
+    let how = if r.how == "failed" && cut {
+        "cut"
+    } else {
+        &r.how
+    };
     let tail = match more {
         true if !crate::workers::over_but(data, pid, &r.wid, &r.id) => ":open",
         true if wakes() => ":wakes",
@@ -147,7 +154,7 @@ pub(super) fn said(data: &Path, pid: &str, r: &Res) -> String {
         "" => String::new(),
         m => format!(":{m}"),
     };
-    format!("{}:{}{merge}{tail}", r.how, r.wid)
+    format!("{how}:{}{merge}{tail}", r.wid)
 }
 
 /// The hop a result carries, by its command id in the parent.
@@ -169,6 +176,96 @@ pub fn reported<'a>(l: &'a Link, f: &'a Fold) -> Vec<String> {
         t.clone()
     };
     l.report.iter().map(on).collect()
+}
+
+/// The turn of `wid` its usage limit cut with no result written: a routed worker's limit isn't its
+/// end, so none was; a reviewer's and a fix turn's were [D2041, D3026]. A wake's is the turn it
+/// carried on. None at no limit.
+pub fn cut_short(data: &Path, wid: &str, f: &Fold) -> Option<String> {
+    let l = link(data, wid)?;
+    let last = f.last.as_ref().filter(|_| f.limit.is_some())?;
+    let turn = last[if last["origin"] == "agent" {
+        "of"
+    } else {
+        "id"
+    }]
+    .as_str()?;
+    (!path_of(data, &l.parent, wid, turn).exists()).then(|| turn.to_string())
+}
+
+/// The message `cid` goes after `turn`'s limit reset, to finish it too: its own turn reports for
+/// both, one result, as a rebirth's fresh turn reports for the one it cut. Moved before it's sent,
+/// as a rebirth's is, so the message never goes with the report left behind.
+pub fn carry_cut(data: &Path, wid: &str, f: &Fold, turn: &str, cid: &str) -> std::io::Result<()> {
+    let Some(mut l) = link(data, wid) else {
+        return Ok(());
+    };
+    let now = reported(&l, f);
+    if !now.iter().any(|n| n == turn) {
+        return Ok(());
+    }
+    l.report = (l.report.iter().zip(&now))
+        .filter(|(_, n)| *n != turn)
+        .map(|(r, _)| r.clone())
+        .collect();
+    if !l.report.iter().any(|r| r == cid) {
+        l.report.push(cid.into());
+    }
+    write_json(&core::session_dir(data, wid).join("worker.json"), &l)
+}
+
+/// A switch of `wid` at its fix turn's limit hands over to the message sent since (`fix`), or
+/// carries the fix turn on (none): marked once its fence found the log as read, by a caller holding
+/// the queue lock a parent's message is added in.
+pub fn handing(data: &Path, wid: &str, fix: Option<&str>) -> std::io::Result<()> {
+    relinked(data, wid, |l| {
+        let was = l.review["handed"].as_str() == fix;
+        l.review["handed"] = fix.into();
+        !was
+    })
+}
+
+/// The fix turn whose limit reported, handed over to the message sent since: that message reports
+/// alone once the hand-over ended done; one that failed reports as the fix turn's [D3026].
+pub(super) fn handed(data: &Path, wid: &str, l: &Link, f: &Fold) -> std::io::Result<bool> {
+    let fix = l.review["handed"]
+        .as_str()
+        .filter(|h| l.review["fix"] == *h);
+    let Some(fix) = fix.filter(|h| l.report.iter().any(|r| r == h)) else {
+        return Ok(false);
+    };
+    // Only a switch's hand-over: one marked whose switch never launched leaves no such turn.
+    let Some(on) = f.carried.get(fix).filter(|on| on.starts_with("sw-")) else {
+        return Ok(false);
+    };
+    let done = (f.ends.get(on).and_then(|e| e.last())).is_some_and(|e| e.how == "done");
+    if !done || f.turns().any(|t| &t.id == on) || !path_of(data, &l.parent, wid, fix).exists() {
+        return Ok(false);
+    }
+    relink(data, wid, |l| {
+        let was = l.report.len();
+        l.report.retain(|r| r != fix);
+        l.report.len() != was
+    })?;
+    Ok(true)
+}
+
+/// Changes `wid`'s link under its queue lock, as a parent's message adds its report there.
+fn relink(data: &Path, wid: &str, f: impl FnOnce(&mut Link) -> bool) -> std::io::Result<()> {
+    let _lock = queue::hold(&core::session_dir(data, wid))?.0;
+    relinked(data, wid, f)
+}
+
+/// The same, for a caller that holds the lock.
+fn relinked(data: &Path, wid: &str, f: impl FnOnce(&mut Link) -> bool) -> std::io::Result<()> {
+    let dir = core::session_dir(data, wid);
+    let Some(mut l) = link(data, wid) else {
+        return Ok(());
+    };
+    match f(&mut l) {
+        true => write_json(&dir.join("worker.json"), &l),
+        false => Ok(()),
+    }
 }
 
 /// Whether a turn `wid` reports is still on its way or running, or ended with its result held

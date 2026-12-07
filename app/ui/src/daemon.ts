@@ -6,6 +6,7 @@ import type { Session } from "./thread/item";
 import { applyThreadFrame, mergePage } from "../../shared/thread";
 import { setMockups, showMockups } from "./mockup/store";
 import { pruneUncertain } from "./session/uncertain";
+import { store } from "./thread/left";
 import { asStopped, markStop } from "./thread/stopping";
 import type { Source } from "./thread/thread";
 
@@ -76,8 +77,32 @@ function set(next: Partial<View>): void {
   for (const listener of listeners) listener();
 }
 
+// Sessions shown before Rust has made them (a start from Home, a fork, a send as new): their own commands (tabs, draft,
+// seen, chips…) wait for the start's answer, or with `listed` for Rust's list to show the session, then go in order, so
+// none is refused as "no session" meanwhile [D30]. One gone (given back, deleted) answers each as a dropped link, which
+// no caller shows as an error, never sending it to a session Rust deleted.
+type Held = { request: object; onReply?: (frame: Record<string, any>) => void };
+const unmadeRuns = new Map<string, { held: Held[]; listed: boolean }>();
+export const holdRuns = (id: string, listed = false) => void (unmadeRuns.has(id) || unmadeRuns.set(id, { held: [], listed }));
+export function releaseRuns(id: string, gone = false): void {
+  const waiting = unmadeRuns.get(id);
+  unmadeRuns.delete(id);
+  for (const { request, onReply } of waiting?.held ?? []) gone ? onReply?.({ ok: false, error: "disconnected" }) : ask(request, onReply);
+}
+
 /** Sends a request to the daemon; `onReply` gets its answer, or a disconnected error. */
 export function ask(request: object, onReply?: (frame: Record<string, any>) => void): number {
+  const { op, args } = request as { op?: string; args?: unknown[] };
+  // The session a command is about: `<command> <id>`, or `models --session <id>`.
+  const named = args?.[1] === "--session" ? args[2] : args?.[1];
+  // What settles a start (recover, delete) never waits for it; Stop goes once Rust lists the session, as its first turn
+  // can wait on the agent long after it's made.
+  const now = ["start", "recover", "delete"].includes(String(args?.[0])) || (args?.[0] === "stop" && rows.has(String(named)));
+  const waiting = op === "run" && !now ? unmadeRuns.get(String(named)) : undefined;
+  if (waiting) {
+    waiting.held.push({ request, onReply });
+    return 0;
+  }
   if (!view.daemon) {
     onReply?.({ ok: false, error: "disconnected" });
     return 0;
@@ -99,6 +124,7 @@ export function setBrowserHandler(handler: typeof onBrowser): void {
 function setThread(next: ThreadState | undefined, nextSession = session): void {
   thread = next;
   session = nextSession;
+  if (next?.status === "ready" && nextSession) keepReach(next.id, reachOf(nextSession));
   for (const listener of threadListeners) listener();
 }
 
@@ -127,6 +153,24 @@ function paging(result: Paged): void {
 /** The rows a session holds, for its snapshot to reach: from its first (1 once its whole history is in) to its end [D516]. */
 const reachOf = (held: Session | null | undefined): { from?: number; to?: number } =>
   held ? { from: held.before ?? 1, to: held.after ?? undefined } : {};
+
+/**
+ * The rows each session held, in this window's sessionStorage, which outlives the page: reloaded after its renderer
+ * died (main.ts), a session opens on the same rows, so the place kept in thread/left.ts is on them again.
+ */
+const REACH = "thread-reach";
+const reached: Record<string, { from?: number; to?: number }> = (() => {
+  try {
+    return JSON.parse(sessionStorage.getItem(REACH) ?? "{}");
+  } catch {
+    return {};
+  }
+})();
+function keepReach(id: string, reach: { from?: number; to?: number }): void {
+  if (reached[id]?.from === reach.from && reached[id]?.to === reach.to) return;
+  reached[id] = reach;
+  store(REACH, reached);
+}
 
 function watch(reach: { from?: number; to?: number } = {}): void {
   threadN = undefined;
@@ -169,7 +213,7 @@ export function openThread(id: string): void {
   [before, after, newerLater] = [kept?.before ?? null, kept?.after ?? null, false];
   showMockups(id);
   setThread({ id, status: "loading" }, kept);
-  watch(reachOf(kept));
+  watch(kept ? reachOf(kept) : reached[id]);
 }
 
 function applyThread(frame: Record<string, any>): void {
@@ -243,6 +287,7 @@ function listed(frame: Record<string, any>, prune: boolean): void {
   if (frame.indexing) return set({ indexing: all, projects: known, lid: frame.lid, usage: frame.usage });
   if (prune) pruneUncertain(new Set(rows.keys()));
   set({ rows: all, indexing: undefined, projects: known, lid: frame.lid, usage: frame.usage });
+  for (const [id, { listed }] of unmadeRuns) if (listed && rows.has(id)) releaseRuns(id);
 }
 
 /** How long after the page loads a daemon that hasn't answered yet counts as still starting. */
@@ -291,6 +336,16 @@ export const connected = (): Promise<void> =>
     listeners.add(check);
     check();
   });
+
+/** A project's folder icon as Rust found it (its `logo`), by id, so a badge redraws only when it changes. */
+export const useProjectLogo = (id: string | undefined): string | null | undefined =>
+  useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => (id === undefined ? undefined : projects.get(id)?.logo),
+  );
 
 export const useDaemon = (): View =>
   useSyncExternalStore(

@@ -5,7 +5,8 @@
 
 mod archive;
 
-use self::archive::{STOPPED, archive, fetch};
+use self::archive::{STOPPED, archive};
+pub(super) use self::archive::{Zip, fetch};
 use super::android;
 use super::setup::{REPO, android_cli, cli, curl};
 use serde_json::{Value, json};
@@ -94,7 +95,7 @@ pub(super) fn install(
     fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
     let done = thread::scope(|s| {
         let fetches: Vec<_> = (missing.iter())
-            .map(|(_, z)| s.spawn(|| fetch(z, &stage.join(&z.sha1), &got, &stop)))
+            .map(|(_, z)| s.spawn(|| fetch(z, &stage.join(&z.sum), &got, &stop)))
             .collect();
         // Each unpacks once its zip and those before it are in: the image needs the emulator.
         // shortcut: `android sdk install` takes a finished zip from `.sdk/arch/<sha1>`, its own
@@ -121,7 +122,7 @@ pub(super) fn install(
                 }
                 let arch = sdk.join(".sdk/arch");
                 fs::create_dir_all(&arch).map_err(|e| e.to_string())?;
-                fs::rename(stage.join(&z.sha1), arch.join(&z.sha1)).map_err(|e| e.to_string())?;
+                fs::rename(stage.join(&z.sum), arch.join(&z.sum)).map_err(|e| e.to_string())?;
                 step(data, &sdk, &["sdk", "install", p], &tick)?;
             }
             Ok(())

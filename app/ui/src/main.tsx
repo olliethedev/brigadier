@@ -33,7 +33,7 @@ import { AddProjectHost } from "./projects/add-project";
 import { listenToMenu } from "./projects/store";
 import { FeedbackDialog } from "./feedback/dialog";
 import { FolderDrop } from "./shell/folder-drop";
-import { useProjects } from "./projects/projects";
+import { useAllProjects, useProjects } from "./projects/projects";
 import { RemoveProjectHost } from "./projects/remove";
 import { ProjectSettingsHost } from "./projects/settings";
 import { ArchivedPage } from "./sessions/archived";
@@ -131,6 +131,11 @@ function App() {
   useEffect(() => {
     if (loaded) endLaunchScreen(Boolean(playsIntro));
   }, [loaded, playsIntro]);
+  // A page that died comes back where it was (thread/left.ts, Rust's tabs and drafts); the work never stopped. Asked
+  // once the launch screen goes, so the line isn't over before it shows; main keeps it until then.
+  useEffect(() => {
+    if (loaded) void window.brigadier?.recovered?.().then((yes) => yes && showToast("The window stopped unexpectedly and reloaded. Your chats kept running."));
+  }, [loaded]);
   if (hash === "#states") return <Demo />;
   if (!profile.value) return null;
   if (!profile.value.onboarded) return <Onboarding profile={profile.value} />;
@@ -254,8 +259,8 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
 // Home is a new session's draft [D161], a project's or Chats', with its own tabs [D706].
 function Home({ children }: { children: ReactNode }) {
   const { project } = useHomeDraft();
-  const projects = useProjects();
-  // A removed project's draft goes with it.
+  const projects = useAllProjects();
+  // A removed project's draft goes with it, once its Remove has gone through.
   const gone = project !== null && projects !== undefined && !projects.some((each) => each.id === project);
   useLayoutEffect(() => setHomeDraft({ review: undefined, ...(gone && { project: null }) }), [gone]);
   return (

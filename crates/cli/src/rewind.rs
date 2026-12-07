@@ -1,7 +1,7 @@
 //! `rewind <id> <cid> --preview | --op OP [--restore | --undo]` [D384, D1196]: what the app calls, and the two
 //! passes that keep it honest. Takes the queue's lock, then core's fence, through to the end.
 
-use crate::{arg, flag, has, owner, queue};
+use crate::{arg, flag, has, owner, queue, workers};
 use brigadier_core::fold::{self, Owner};
 use brigadier_core::{self as core, Spec, check_id};
 use brigadier_frames::{log, procs};
@@ -18,11 +18,23 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let spec = core::load(data, id)?;
     check_id(cid)?;
     settled(data, &spec)?;
+    cut_left(data, &spec)?;
     let live =
         |s: &Spec, f: &fold::Fold| fold::live(f, owner::state(data, &s.id), &s.dir, &procs::all());
+    // The workers the dropped turns started are cut off with them, and what they merged goes back
+    // with the files [D384].
+    let cut = workers::rewound::after(data, id, cid);
     if has(args, "--preview") {
         let f = core::fold(&spec.dir, true)?.fold;
-        return Ok(core::rewind::preview(data, &spec, &f, cid, &live));
+        let landed = workers::rewound::merged(data, id, &cut);
+        let mut reply = core::rewind::preview(data, &spec, &f, cid, &live, &landed.paths);
+        if reply["ok"] == true {
+            reply["workers"] = json!(workers::rewound::stops(data, id, &cut));
+            // Only those with a file the restore puts back.
+            let going = serde_json::from_value(reply["paths"].clone()).unwrap_or_default();
+            reply["merges"] = json!(workers::rewound::merges(data, id, &landed, &going));
+        }
+        return Ok(reply);
     }
     let op = flag(args, "--op").ok_or_else(|| io::Error::other(crate::USAGE))?;
     check_id(op)?;
@@ -37,16 +49,21 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         return core::rewind::undo_restore(data, &spec, op, &live);
     }
     let call = |req| owner::call(data, id, req);
-    let restore = has(args, "--restore");
+    let merged = (has(args, "--restore")).then(|| workers::rewound::merged(data, id, &cut).paths);
     let before = mockups(&spec.dir);
-    let done = core::rewind::apply(data, &spec, op, cid, restore, &call, &live)?;
+    workers::rewound::begin(data, id, op, &cut)?;
+    let done = core::rewind::apply(data, &spec, op, cid, merged.as_ref(), &call, &live)?;
+    // Taken under the queue's lock, so no other rewind of this session comes between; done
+    // outside it, as a worker's stop takes its family's lock, which Archive takes before this.
+    let due = workers::rewound::due(data, id, Some(op));
     drop(_queue);
+    workers::rewound::finish(data, id, due);
     // A mockup started after the point ends as End mockup ends it; its built code stays
     // [mockup-rebuild D107].
     let after = mockups(&spec.dir);
     let own = |w: &&String| core::mockup::of_worker(&spec.dir, w).is_some();
     for wid in before.iter().filter(|w| !after.contains(w)).filter(own) {
-        let ended = crate::relay::mockup::end(data, wid)
+        let ended = crate::relay::mockup::end(data, wid, false)
             .and_then(|_| crate::tabs::gone(data, id, "mockup", wid));
         if let Err(e) = ended {
             eprintln!("brigadierd: rewind {id}: ending mockup {wid}: {e}");
@@ -89,10 +106,31 @@ pub fn settle_held(data: &Path, spec: &Spec) -> io::Result<()> {
     Ok(())
 }
 
+/// The workers a rewind cut off whose cut a crash or a failed stop left unfinished: found under
+/// the queue's lock, cut off outside it. At the daemon's start, and before the next rewind.
+fn cut_left(data: &Path, spec: &Spec) -> io::Result<()> {
+    if workers::rewound::pending(data, &spec.id) {
+        let due = {
+            let _queue = queue::hold(&spec.dir)?;
+            workers::rewound::due(data, &spec.id, None)
+        };
+        workers::rewound::finish(data, &spec.id, due);
+    }
+    Ok(())
+}
+
 /// At the daemon's start, once: no client may be back before a crash is cleared up.
 pub fn sweep(data: &Path) {
     for id in core::rewind::cut_short(data) {
         if let Err(e) = core::load(data, &id).and_then(|s| settled(data, &s)) {
+            eprintln!("brigadierd: rewind {id}: {e}");
+        }
+    }
+    for id in core::ids(data)
+        .into_iter()
+        .filter(|id| workers::rewound::pending(data, id))
+    {
+        if let Err(e) = core::load(data, &id).and_then(|s| cut_left(data, &s)) {
             eprintln!("brigadierd: rewind {id}: {e}");
         }
     }

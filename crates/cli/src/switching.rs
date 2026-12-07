@@ -5,7 +5,7 @@
 pub mod rebirth;
 pub mod reconnect;
 
-use crate::accounts::{STORE, accounts_of, agent, agents, check, load, save};
+use crate::accounts::{STORE, accounts_of, agent, agents, check, load, save, usable};
 use crate::owner;
 use brigadier_core::adapters::Adapter;
 use brigadier_core::switch::{self, Target};
@@ -326,6 +326,10 @@ fn attempt(
         !auto || kind != "agents" || v["agents"] == true
     };
     let call = |req| owner::call(data, id, req);
+    // A fix turn its limit ended, reported already, isn't carried on: a message sent since goes
+    // next [D3026].
+    let fixed = (link.as_ref()).is_some_and(|l| crate::workers::fix_ended(l, &f));
+    let next = fixed.then(|| crate::queue::first(&spec.dir)).flatten();
     let mut target = Target {
         backend: to.name(),
         account: &account,
@@ -335,6 +339,7 @@ fn attempt(
         label: &to_label,
         from: &from,
         moved: moved.as_deref(),
+        next: next.as_deref(),
         ms,
         connections: Value::Null,
     };
@@ -345,10 +350,20 @@ fn attempt(
     if some("gained") || some("lost") {
         target.connections = c;
     }
+    // A fix turn's queue lock is taken before the fence, as a send and a rewind take them [JR-FX2].
+    let fix = link.as_ref().filter(|l| l.review["fix"].is_string());
+    let queue = fix.map(|_| crate::queue::hold(&spec.dir)).transpose()?;
     let (_fence, again) = match fenced(data, &spec, id, &ping)? {
         Ok(fenced) => fenced,
         Err(changed) => return Ok(changed),
     };
+    // The fix turn reported its limit; the message going next reports the rest, alone [D3026].
+    // Marked only once the fence found the log as read: a stale switch launches nothing.
+    if let Some(l) = fix {
+        let fix = l.review["fix"].as_str().filter(|_| next.is_some());
+        crate::workers::handing(data, id, fix)?;
+    }
+    drop(queue);
     // Whoever picked it, never onto an account Remove is taking or took away, read under the
     // fence that Remove waits out [C40].
     let kept = accounts_of(&load(data), to.name())
@@ -400,8 +415,8 @@ fn fenced(
 /// it runs under full. Asked again after its check, whose read is the newest.
 type Room<'a> = dyn FnMut(&dyn Adapter, &str, &str) -> bool + 'a;
 
-/// The next account of the same agent, in order, that isn't the current one, has room for
-/// `model`, and is signed in with a kind its home keeps apart (proposed).
+/// The next account of the same agent, in order, that isn't on the current one's login, has room
+/// for `model`, and is signed in with a kind its home keeps apart (proposed).
 fn pick_account(
     data: &Path,
     v: &Value,
@@ -411,14 +426,16 @@ fn pick_account(
     model: &str,
     room: &mut Room,
 ) -> Option<String> {
+    let same = |id: &str| crate::usage::same_login(&crate::usage::load(data), a.name(), id, cur);
     accounts_of(v, a.name())
         .into_iter()
         .map(|(id, _)| id)
         .filter(|id| id != cur)
         .find(|id| {
-            room(a, id, model) && {
+            // One last seen on the current login is asked first: it may be on another by now.
+            (same(id) || room(a, id, model)) && {
                 let c = check(a, data, id, cwd);
-                c["signed_in"] == true && c["kept_apart"] == true && room(a, id, model)
+                usable(&c) && !same(id) && room(a, id, model)
             }
         })
 }

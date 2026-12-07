@@ -13,8 +13,9 @@ use std::path::Path;
 pub(super) const REFS: &str = "refs/brigadier/freed/";
 
 /// Frees the session's worktree [D180]: its changes are committed to its branch as a checkpoint
-/// first, and if that fails nothing is removed and the error says why. Then the worktree and its
-/// registration go; the branch and this record stay, for a restore or a delete. Under `lock`.
+/// first, kept there while archived and undone by restore, and if that fails nothing is removed and
+/// the error says why. Then the worktree and its registration go; the branch and this record stay,
+/// for a restore or a delete. Under `lock`.
 pub fn free(dir: &Path) -> io::Result<()> {
     free_as(dir, true)
 }
@@ -26,20 +27,33 @@ pub fn free_anyway(dir: &Path) -> io::Result<()> {
 }
 
 fn free_as(dir: &Path, checked: bool) -> io::Result<()> {
-    let Some(owned) = read(dir)? else {
+    let Some(mut owned) = read(dir)? else {
         return Ok(());
     };
-    if let Some(path) = live(&owned) {
-        checkpoint::commit(&owned, path)?;
-        modes::keep(dir, path)?;
+    checkpoint::keep(dir, &mut owned)?;
+    let aside = || {
+        if let Some(path) = live(&owned) {
+            modes::keep(dir, path)?;
+        }
+        // Checked last, counting one that came in meanwhile; then what a free cut short set aside.
+        if checked {
+            busy::in_use(dir, &[dir])?;
+        }
+        drop_aside(dir, &owned)?;
+        // Whole, in one step: a free cut short then never checkpoints a folder half removed.
+        live(&owned).map_or(Ok(()), |path| set_aside(dir, &owned, path))
+    };
+    // Refused with its folder still there, its checkpoint is undone: the work is as it was, and a
+    // try again takes it as it is then. One a crash cut short keeps it, to go on with.
+    if let Err(e) = aside() {
+        let Some(path) = live(&owned).map(Path::to_path_buf) else {
+            return Err(e);
+        };
+        return match checkpoint::restored(dir, &mut owned, &path)? {
+            Some(note) => err(format!("{e} {note}")),
+            None => Err(e),
+        };
     }
-    // Checked last, counting one that came in meanwhile; then what a free cut short set aside.
-    if checked {
-        busy::in_use(dir, &[dir])?;
-    }
-    drop_aside(dir, &owned)?;
-    // Whole, in one step: a free cut short then never checkpoints a folder half removed.
-    live(&owned).map_or(Ok(()), |path| set_aside(dir, &owned, path))?;
     unregister(&owned)?;
     drop_aside(dir, &owned)
 }
@@ -143,6 +157,7 @@ pub fn shed(dir: &Path) -> io::Result<()> {
 /// Delete's part: the ref goes, but one `unmerged` that Keep branch keeps comes back as its
 /// branch first [D181].
 pub(super) fn settle(dir: &Path, owned: &mut Owned, drop: bool) -> io::Result<()> {
+    checkpoint::forget_all(dir, Path::new(&owned.repo), owned.checkpoint.as_ref())?;
     let Some(freed) = owned.freed.clone() else {
         return Ok(());
     };

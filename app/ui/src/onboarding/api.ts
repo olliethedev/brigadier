@@ -12,7 +12,20 @@ export function run(args: string[]): Promise<Record<string, any>> {
   );
 }
 
-export type AppUpdate = { current: string; version: string; waiting: boolean; state: "available" | "downloading" | "ready"; error?: string } | null;
+/** Brigadier's own update (app/main/update.ts): its download's bytes, speed and size, and its release notes' points. */
+export type AppUpdate = {
+  current: string;
+  version: string;
+  waiting: boolean;
+  state: "available" | "downloading" | "ready";
+  percent?: number;
+  transferred?: number;
+  total?: number;
+  speed?: number;
+  size?: number;
+  notes: string[];
+  error?: string;
+} | null;
 /** Settings › Updates: why updates are off, or the last check's progress (app/main/update.ts). */
 export type UpdateStatus = {
   status:
@@ -39,6 +52,8 @@ declare global {
       /** The app menu's commands for the page: "open-folders" (with the paths picked), "add-project", "new-session". */
       onMenu(listener: (command: string, paths?: string[]) => void): () => void;
       onDaemonWarning(pid: number | undefined, listener: (warning: boolean) => void): () => void;
+      /** Whether this load is the reload after the page died (main/crashes.ts), told once. */
+      recovered?(): Promise<boolean>;
       /** A scroll's news, for swiping [D3110]: it is a mouse's, its fingers lifted (momentum may follow), or it ended. */
       onScroll(listener: (news: "mouse" | "lift" | "end") => void): () => void;
       closesTab(on: boolean): void;
