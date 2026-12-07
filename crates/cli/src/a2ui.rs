@@ -6,6 +6,7 @@ use std::io;
 use std::path::Path;
 
 const HELP: &str = include_str!("a2ui.txt");
+const MACROS: &str = include_str!("../../../app/shared/a2ui/macros.json");
 
 pub(super) fn agent(data: &Path, id: &str, args: &[String]) -> Value {
     agent_command(data, id, args)
@@ -34,11 +35,13 @@ fn agent_command(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
         }
         [arg, name] if arg == "catalog" => {
             let catalog = a2ui::catalog();
+            let macros: Value = serde_json::from_str(MACROS).map_err(io::Error::other)?;
             let definition = catalog["components"]
                 .get(name)
                 .or_else(|| catalog["functions"].get(name))
+                .or_else(|| macros.get(name))
                 .ok_or_else(|| {
-                    io::Error::other("No Playground component or function by that name.")
+                    io::Error::other("No Playground component, function, or macro by that name.")
                 })?;
             Ok(json!({"ok":true,"definition":definition}))
         }
