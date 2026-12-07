@@ -133,7 +133,13 @@ if (helper) {
 } else {
   const npm = JSON.parse(run("pnpm", ["licenses", "list", "--prod", "--json"], root));
   section("npm packages in the app: its interface, bundled, and its updater", Object.values(npm).flat().flatMap((p) => p.versions.map((version, i) =>
-    ({ name: p.name, version, licence: p.license, files: licenceFiles(p.paths[i] ?? p.paths[0]) })))
+    ({
+      name: p.name,
+      version,
+      // khroma 2.1.0 publishes its MIT text in license and omits it from package.json.
+      licence: p.name === "khroma" && version === "2.1.0" && p.license === "Unknown" ? "MIT" : p.license,
+      files: licenceFiles(p.paths[i] ?? p.paths[0]),
+    })))
     .sort((a, b) => a.name.localeCompare(b.name)));
 }
 

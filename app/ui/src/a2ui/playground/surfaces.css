@@ -1,0 +1,187 @@
+@layer components {
+  /* Base card: every boxed component uses it. */
+  .a2-card {
+    background:
+      linear-gradient(180deg, var(--a2-card-sheen), transparent 40%),
+      var(--a2-surface);
+    border: 1px solid var(--a2-line);
+    border-radius: var(--a2-radius);
+    box-shadow: var(--a2-card-shadow);
+  }
+  /* Inset well inside a card (rows, chips, mini panels). */
+  .a2-well {
+    background: oklch(var(--ink) / 3%);
+    border: 1px solid var(--a2-line);
+    border-radius: 10px;
+  }
+  /* A heading's context line: sentence case, quiet, never a tracked uppercase kicker. */
+  .a2-label {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--muted-foreground);
+  }
+  .a2-chart {
+    color: var(--a2-chart-ink);
+  }
+  .a2-chart svg text {
+    font-family: var(--font-sans);
+  }
+}
+
+/* Gen UI sizes every h2 to h4 inside a surface (1.5, 1.25 and 1em, all 600), unlayered, so it outranks the
+   catalog's own Tailwind sizes: a Heading came out at one size whatever its level, and a table's title at
+   20px beside a 13.5px chart title. Headings take their own type back here, and one that sets none keeps the
+   page's. Kept at one element's specificity so a design system's heading rules still win, and off Markdown,
+   which sizes its own headings (below). */
+:where(.a2ui-surface) :is(h2, h3, h4):where(:not(.a2-md *)) {
+  font-size: revert-layer;
+  font-weight: revert-layer;
+  line-height: revert-layer;
+}
+
+/* Markdown + code inside surfaces */
+.a2-md > * + * {
+  margin-top: 0.6em;
+}
+.a2-md h1,
+.a2-md h2,
+.a2-md h3 {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.a2-md h1 {
+  font-size: 18px;
+}
+.a2-md h2 {
+  font-size: 16px;
+}
+.a2-md h3 {
+  font-size: 14px;
+}
+.a2-md ul {
+  list-style: disc;
+  padding-left: 1.2em;
+}
+.a2-md ol {
+  list-style: decimal;
+  padding-left: 1.3em;
+}
+.a2-md li + li {
+  margin-top: 0.25em;
+}
+.a2-md li::marker {
+  color: var(--muted-foreground);
+}
+.a2-md a {
+  color: var(--a2-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in oklch, var(--a2-accent) 40%, transparent);
+}
+.a2-md strong {
+  font-weight: 600;
+  color: var(--foreground);
+}
+.a2-md code {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.88em;
+  padding: 0.1em 0.35em;
+  border-radius: 5px;
+  background: oklch(var(--ink) / 7%);
+}
+.a2-md blockquote {
+  border-left: 2px solid var(--a2-line-strong);
+  padding-left: 0.9em;
+  color: var(--muted-foreground);
+}
+.a2-md table {
+  width: 100%;
+  font-size: 12.5px;
+  border-collapse: collapse;
+}
+.a2-md th,
+.a2-md td {
+  border-bottom: 1px solid var(--a2-line);
+  padding: 6px 8px;
+  text-align: left;
+}
+.a2-code {
+  --sh-class: oklch(0.55 0.14 70);
+  --sh-identifier: oklch(0.3 0.02 285);
+  --sh-sign: oklch(0.5 0.02 285);
+  --sh-property: oklch(0.48 0.12 235);
+  --sh-entity: oklch(0.5 0.13 160);
+  --sh-jsxliterals: oklch(0.4 0.05 285);
+  --sh-string: oklch(0.5 0.12 150);
+  --sh-keyword: oklch(0.5 0.18 300);
+  --sh-comment: oklch(0.58 0.015 285);
+}
+.dark .a2-code {
+  --sh-class: oklch(0.82 0.12 75);
+  --sh-identifier: oklch(0.9 0.02 285);
+  --sh-sign: oklch(0.65 0.02 285);
+  --sh-property: oklch(0.78 0.1 225);
+  --sh-entity: oklch(0.8 0.13 160);
+  --sh-jsxliterals: oklch(0.85 0.05 285);
+  --sh-string: oklch(0.8 0.12 150);
+  --sh-keyword: oklch(0.74 0.16 300);
+  --sh-comment: oklch(0.55 0.02 285);
+}
+
+/* Grid: exact column count, collapsing by the width of its own container (not the viewport). */
+.a2-grid {
+  grid-template-columns: repeat(var(--g, 3), minmax(0, 1fr));
+}
+.a2-grid[data-cols="1"] {
+  --g: 1;
+}
+.a2-grid[data-cols="2"] {
+  --g: 2;
+}
+.a2-grid[data-cols="3"] {
+  --g: 3;
+}
+.a2-grid[data-cols="4"] {
+  --g: 4;
+}
+@container (max-width: 520px) {
+  .a2-grid[data-cols="4"] {
+    --g: 2;
+  }
+}
+@container (max-width: 400px) {
+  .a2-grid[data-cols="3"] {
+    --g: 2;
+  }
+}
+@container (max-width: 260px) {
+  .a2-grid {
+    --g: 1;
+  }
+}
+
+/* Horizontal-scroll tables: fade the edge that still hides columns. */
+[data-slot="table-container"] {
+  scrollbar-width: thin;
+}
+[data-slot="table-container"][data-fade="right"] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+}
+[data-slot="table-container"][data-fade="left"] {
+  mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent);
+}
+[data-slot="table-container"][data-fade="both"] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 36px,
+    #000 calc(100% - 36px),
+    transparent
+  );
+}
+.a2-md table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: nowrap;
+}
