@@ -20,6 +20,7 @@ import { VoiceModelRow } from "./voice";
 
 // The system's own settings app, which opens at its notifications page; Linux's desktops differ, so there the rows only say so.
 const PLATFORM = window.brigadier?.platform;
+const RECHECK_MS = 2000;
 const SETTINGS_APP = PLATFORM === "darwin" ? "System Settings" : PLATFORM === "win32" ? "Settings" : null;
 const SYSTEM_NOTICES =
   PLATFORM === "darwin"
@@ -76,8 +77,21 @@ export function GeneralPage() {
   const { value: settings, error } = useSettings();
   const { daemon } = useDaemon();
   const live = useNoticeState();
-  // A paired phone can change the same settings while this page is closed.
-  useEffect(loadSettings, []);
+  // A paired phone can change the same settings while this page is open.
+  useEffect(() => {
+    if (!daemon) return;
+    let closed = false;
+    let timer: number;
+    const refresh = async () => {
+      await loadSettings();
+      if (!closed) timer = window.setTimeout(refresh, RECHECK_MS);
+    };
+    void refresh();
+    return () => {
+      closed = true;
+      window.clearTimeout(timer);
+    };
+  }, [daemon]);
   return (
     <SettingsPage title="General">
       {!settings ? (

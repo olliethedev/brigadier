@@ -19,11 +19,11 @@ let saving: Promise<unknown> = Promise.resolve();
 let reading = 0;
 const show = () => confirmed && settings.set({ value: pending.reduce<Settings>((all, change) => ({ ...all, ...change }), confirmed) });
 
-/** Read on connect or when General opens. A later read or local save takes precedence. */
-export function loadSettings(): void {
+/** A later read or local save takes precedence. */
+export async function loadSettings(): Promise<void> {
   if (pending.length) return;
   const request = ++reading;
-  run(["settings"]).then(
+  await run(["settings"]).then(
     (reply) => {
       if (request !== reading) return;
       confirmed = reply as Settings;
