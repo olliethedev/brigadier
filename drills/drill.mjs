@@ -2947,6 +2947,7 @@ async function a2uiDrill() {
   const creation = (id) => ({ version, createSurface: { surfaceId: id, catalogId } })
   const update = (path, value) => ({ version, updateDataModel: { surfaceId, path, value } })
   try {
+    await daemonList(10000)
     report.default_on = (await run('settings'))?.a2ui === true
     await asksSession(id, 'widget tool_sleep:7')
     const created = await show([creation(surfaceId), { version, updateComponents: { surfaceId, components: [
@@ -2997,6 +2998,20 @@ async function a2uiDrill() {
     cli(['send', id, 'next widget tool_sleep:4'])
     await waitFor(() => BUSY.has(status([id])[id]?.state), 10000)
     report.new_allowed = (await show(creation('next-widget'))).ok === true
+    report.queued = (await action(submitted, 'a2ui-stale'))?.result === 'queued'
+      && (await action(submitted, 'a2ui-stale-steer'))?.result === 'queued'
+    report.deleted = (await show({ version, deleteSurface: { surfaceId } })).ok === true
+    const steered = await run('queue', id, 'steer', 'a2ui-stale-steer')
+    report.stale_steer_refused = steered?.ok === false && steered?.message === 'This widget is unavailable.'
+    const dispatched = () => asksItems(id).some((item) => item.kind === 'input' && item.cid?.startsWith('a2ui-stale'))
+    let stale
+    for (const deadline = now() + 10000; now() < deadline; await sleep(100)) {
+      const sessions = (await daemonCall({ op: 'subscribe' }))?.rows
+      const queue = sessions?.find((row) => row.id === id)?.queue?.items
+      stale = queue?.find((item) => item.id === 'a2ui-stale')
+      if (stale?.error || dispatched()) break
+    }
+    report.stale_refused = stale?.error === 'This widget is unavailable.' && !dispatched()
     const pass = Object.values(report).every(Boolean)
     log({ summary: 'a2ui', pass, ...report })
     if (!pass) process.exitCode = 1

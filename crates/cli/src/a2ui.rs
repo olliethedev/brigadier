@@ -84,6 +84,28 @@ fn read(dir: &Path) -> io::Result<Thread> {
     ))
 }
 
+/// Re-check a queued or immediate action against the same log the host will append to.
+pub(super) fn guard(dir: &Path, req: &mut Value, ping: &Value) -> io::Result<()> {
+    let action = &req["parts"]["a2ui"];
+    let surface = action["action"]["surfaceId"]
+        .as_str()
+        .ok_or_else(|| io::Error::other("Invalid A2UI action."))?;
+    let len = ping["len"]
+        .as_u64()
+        .ok_or_else(|| io::Error::other("The session log is unavailable."))?;
+    let thread = read(dir)?;
+    let known = req["cid"]
+        .as_str()
+        .is_some_and(|cid| thread.status_fold().cids.contains_key(cid));
+    if !known {
+        thread.a2ui_action(surface, action)?;
+    }
+    if req["if_len"].is_null() {
+        req["if_len"] = len.into();
+    }
+    Ok(())
+}
+
 fn show(data: &Path, id: &str, messages: Vec<Value>, fallback: Option<&str>) -> io::Result<Value> {
     let spec = core::load(data, id)?;
     let mut saved = core::thread::Saved::view(&spec.dir);

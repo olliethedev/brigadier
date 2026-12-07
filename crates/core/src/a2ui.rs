@@ -197,6 +197,10 @@ pub(crate) fn change<'a>(
             _ => require(open, "This widget is unavailable.")?,
         }
     }
+    // A terminal delete keeps only its tombstone, even after the live widget filled its budget.
+    if !open {
+        return Ok(surface);
+    }
     require(
         previous.len() + batch.len() <= MAX_MESSAGES
             && previous
@@ -220,7 +224,8 @@ pub fn action(surface: &str, raw: &str) -> io::Result<Value> {
 pub(crate) fn check_action(surface: &str, value: &Value) -> io::Result<()> {
     let action = &value["action"];
     require(
-        fields(value, &["version", "action"])
+        value.to_string().len() <= MAX_ACTION
+            && fields(value, &["version", "action"])
             && value["version"] == "1.0"
             && fields(
                 action,
