@@ -4,7 +4,7 @@
 // client sees.
 //
 //   BIN=<dir with brigadier, brigadier-host, brigadier-fake, brigadier-procs, brigadierd> node drills/drill.mjs <drill> [minutes]
-//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, asksupgrade, continuity, device
+//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, asksupgrade, continuity, a2ui, device
 //   killloop: BUILDS=<dir>:<dir> (; on Windows) rotates in more builds; OLD_BIN=<dir> adds hosts and the first
 //   daemon from a previous release's code.
 //
@@ -2928,6 +2928,85 @@ const asksShown = async (id) => ((await daemonCall({ op: 'peek', session: id }, 
 const asksMark = async (id) => (await daemonCall({ op: 'subscribe' }, 3000))?.rows?.find((row) => row.id === id)?.mark
 const WAITS = "Waiting for the user's yes: Run this script on example.test?"
 
+// A user submits one widget's fields, including after new widgets have been disabled.
+async function a2uiDrill() {
+  freshData('a2ui')
+  startDaemon()
+  const report = {}
+  const run = (...args) => daemonCall({ op: 'run', args }, 10000)
+  const peek = (session) => daemonCall({ op: 'peek', session }, 5000)
+  const rows = async (session) => (await peek(session))?.session?.items ?? []
+  const id = 'widget-chat'
+  const version = '1.0'
+  const surfaceId = 'rollout'
+  const catalogId = 'https://copilotkit.ai/a2ui/catalogs/playground/v1'
+  const show = async (messages) => {
+    const reply = await asksAgent(id, ['a2ui', 'show', JSON.stringify(messages)])
+    try { return JSON.parse(reply.out) } catch { return { error: reply.out } }
+  }
+  const creation = (id) => ({ version, createSurface: { surfaceId: id, catalogId } })
+  const update = (path, value) => ({ version, updateDataModel: { surfaceId, path, value } })
+  try {
+    report.default_on = (await run('settings'))?.a2ui === true
+    await asksSession(id, 'widget tool_sleep:7')
+    const created = await show([creation(surfaceId), { version, updateComponents: { surfaceId, components: [
+      { id: 'root', component: 'Column', children: ['answer', 'submit'] },
+      { id: 'answer', component: 'TextField', label: 'Answer', value: { '@path': '/answer' } },
+      { id: 'submit', component: 'Button', label: 'Submit', onClick: { event: {
+        name: 'submit', context: { answer: { '@path': '/answer' } },
+      } } },
+    ] } }])
+    const original = (await rows(id)).find((row) => row.kind === 'a2ui')
+    report.streamed = created.ok === true && original?.surfaceId === surfaceId
+      && (await peek(id)).session.turns.some((turn) => turn.id === original.turnId && turn.status === 'running')
+
+    report.off = (await run('settings', 'a2ui', 'false'))?.a2ui === false
+    report.new_blocked = (await show(creation('blocked'))).error?.includes('A2UI is off') === true
+    report.updated_while_off = (await show(update('/status', 'ready'))).ok === true
+    report.malformed_refused = (await show({ version, updateComponents: { surfaceId, components: [
+      { id: 'root', component: 'Script' },
+    ] } })).error?.includes('Invalid A2UI') === true
+    await asksIdle(id)
+
+    const submitted = { version, action: { surfaceId, sourceComponentId: 'submit', name: 'submit',
+      timestamp: new Date().toISOString(), context: { answer: 'Wednesday' } } }
+    const action = (event, op) => run('a2ui', 'action', id, surfaceId, JSON.stringify(event), '--cid', op)
+    report.foreign_surface_refused = (await action({ ...submitted, action: {
+      ...submitted.action, surfaceId: 'another-surface',
+    } }, 'foreign'))?.ok === false
+    report.extra_context_refused = (await action({ ...submitted, action: {
+      ...submitted.action, context: { answer: 'Wednesday', privateDraft: 'unfinished' },
+    } }, 'extra'))?.ok === false
+    const sent = await action(submitted, 'a2ui-submit')
+    const replay = await action(submitted, 'a2ui-submit')
+    await asksIdle(id)
+    const history = (await rows(id))
+    const updated = history.find((row) => row.kind === 'a2ui')
+    report.submitted_once = sent?.ok === true && replay?.dup === true
+      && history.filter((row) => row.role === 'user' && row.cid === 'a2ui-submit').length === 1
+      && history.some((row) => row.role === 'assistant' && row.text?.includes('"answer":"Wednesday"'))
+    report.restored = updated?.id === original?.id
+      && updated?.messages.some((message) => message.updateDataModel?.path === '/answer'
+        && message.updateDataModel.value === 'Wednesday')
+      && history.some((row) => row.role === 'assistant' && row.text?.includes('ok widget'))
+
+    // A fresh thread fold must recover the same row and submitted field from the session log.
+    const folded = cli(['thread', id]).out.items?.find((row) => row.kind === 'a2ui')
+    report.replayed = JSON.stringify(folded) === JSON.stringify(updated)
+    report.reenabled = (await run('settings', 'a2ui', 'true'))?.a2ui === true
+    cli(['send', id, 'next widget tool_sleep:4'])
+    await waitFor(() => BUSY.has(status([id])[id]?.state), 10000)
+    report.new_allowed = (await show(creation('next-widget'))).ok === true
+    const pass = Object.values(report).every(Boolean)
+    log({ summary: 'a2ui', pass, ...report })
+    if (!pass) process.exitCode = 1
+  } finally {
+    stopAll()
+    stopDaemon()
+    if (process.env.KEEP !== '1') drop(DATA)
+  }
+}
+
 async function asksDrill() {
   process.env.BRIGADIER_REBIRTH_AT = '50000' // for the hand-off below
   freshData('asks')
@@ -3765,6 +3844,6 @@ if (['killloop', 'hang'].includes(drill)) {
   for (const f of fs.readdirSync(BIN)) if (/^brigadier[\w-]*(\.exe)?$/.test(f)) fs.copyFileSync(`${BIN}/${f}`, `${own}/${f}`)
   BIN = own
 }
-const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, asksupgrade: asksUpgrade, continuity: () => continuity(...process.argv.slice(3)), device: deviceDrill }[drill]
-if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, asksupgrade, continuity <arm> [seed] [backend], device')
+const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, asksupgrade: asksUpgrade, a2ui: a2uiDrill, continuity: () => continuity(...process.argv.slice(3)), device: deviceDrill }[drill]
+if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, asksupgrade, continuity <arm> [seed] [backend], a2ui, device')
 await run()

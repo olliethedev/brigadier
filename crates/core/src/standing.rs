@@ -13,6 +13,7 @@ pub const LEAD: &str = include_str!("standing/lead.txt");
 /// always there [D33], the rule files through `brigadier instructions` [D58], diagrams [D53].
 const WORKER: &str = include_str!("standing/worker.txt");
 pub const HELP: &str = include_str!("standing/help.txt");
+const A2UI: &str = include_str!("standing/a2ui.txt");
 
 /// The standing text an adapter passes at launch: the commit style (as Settings › Git has it), the
 /// line, a folder chat's repos [D494], then the lead's prompt or a worker's. Every launch is naked;
@@ -27,5 +28,11 @@ pub fn standing(spec: &Spec) -> String {
     let head = format!("{} {}", crate::writer::style(COMMITS), LINE.trim());
     let repos = crate::folder::standing(spec).map_or(String::new(), |r| format!("{r}\n\n"));
     let own = if spec.naked { WORKER } else { LEAD };
-    format!("{head}\n\n{repos}{own}")
+    let widgets = if crate::a2ui::enabled(&crate::data_of(spec)) {
+        A2UI.trim_end()
+    } else {
+        ""
+    };
+    let gap = if widgets.is_empty() { "" } else { " " };
+    format!("{head}{gap}{widgets}\n\n{repos}{own}")
 }
