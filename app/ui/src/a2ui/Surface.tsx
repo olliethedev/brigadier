@@ -9,6 +9,7 @@ import type { SurfaceMessage, SurfaceUpdate } from "./bridge";
 interface SurfaceProps extends SurfaceUpdate {
   fallback?: string;
   sessionId?: string;
+  rowId?: string;
   onAction?: (action: A2uiAction) => void;
   onError?: () => void;
 }
@@ -18,11 +19,11 @@ const draftLimit = 64;
 const surfacePage = new URL("./a2ui.html", document.baseURI).href;
 
 export function A2uiSurface(props: SurfaceProps) {
-  return <Frame key={JSON.stringify([props.sessionId, props.surfaceId])} {...props} />;
+  return <Frame key={JSON.stringify([props.sessionId, props.rowId, props.surfaceId])} {...props} />;
 }
 
-function Frame({ surfaceId, sessionId, messages, theme = "dark", readOnly, pending, onAction, onError, fallback }: SurfaceProps) {
-  const draftKey = JSON.stringify([sessionId, surfaceId]);
+function Frame({ surfaceId, sessionId, rowId, messages, theme = "dark", readOnly, pending, onAction, onError, fallback }: SurfaceProps) {
+  const draftKey = JSON.stringify([sessionId, rowId, surfaceId]);
   const initialDraft = useRef(drafts.get(draftKey));
   const frame = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
@@ -95,7 +96,7 @@ function Frame({ surfaceId, sessionId, messages, theme = "dark", readOnly, pendi
     <iframe
       ref={frame}
       src={surfacePage}
-      sandbox="allow-scripts"
+      sandbox="allow-scripts allow-forms"
       title="Interactive reply"
       loading="eager"
       referrerPolicy="no-referrer"
