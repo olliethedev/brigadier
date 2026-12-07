@@ -4,7 +4,7 @@
 
 The bundled [Playground catalog](https://a2ui.open.bot/catalog.json), widget
 implementations, composition guidance and macro templates come from the
-[CopilotKit A2UI Playground](https://github.com/CopilotKit/CopilotKit/tree/main/examples/showcases/a2ui-playground).
+[CopilotKit A2UI Playground](https://github.com/CopilotKit/CopilotKit/tree/3e521eaa3f75f27e17ab09dc91b4da0f1a960293/examples/showcases/a2ui-playground).
 
 ```
 The MIT License
@@ -29,6 +29,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
+
+## Natural Earth
+
+The offline A2UI map includes coastline shapes derived from the public-domain
+[Natural Earth 1:110m Land dataset](https://github.com/nvkelso/natural-earth-vector/blob/v5.1.2/geojson/ne_110m_land.geojson).
 
 ## @openai/apps-sdk-ui 0.2.2
 

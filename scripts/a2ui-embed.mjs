@@ -42,12 +42,16 @@ export async function buildA2uiEmbed() {
   });
   const { output } = Array.isArray(bundle) ? bundle[0] : bundle;
   const script = quoteEndTag(output.find((file) => file.type === "chunk").code, "script");
-  const styles = quoteEndTag(output.find((file) => file.fileName.endsWith(".css")).source.toString(), "style");
+  const compiledCss = output.find((file) => file.fileName.endsWith(".css")).source.toString();
+  const theme = await readFile(at("../app/ui/src/theme.css"), "utf8");
+  const embedTheme = theme.match(/\/\* A2UI embed styles \*\/([\s\S]+?)\/\* End of A2UI embed styles \*\//)?.[1];
+  if (!embedTheme) throw new Error("A2UI embed styles are missing from theme.css");
+  const styles = quoteEndTag(compiledCss + embedTheme, "style");
   const license = await readFile(at("../app/ui/src/a2ui/playground/LICENSE"), "utf8");
   const digest = createHash("sha256").update(script).digest("base64");
   const policy = `default-src 'none'; script-src 'sha256-${digest}'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; form-action 'none'; base-uri 'none'`;
   return `<!doctype html>
-<html lang="en" class="dark">
+<html lang="en" class="dark" data-a2ui-page>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

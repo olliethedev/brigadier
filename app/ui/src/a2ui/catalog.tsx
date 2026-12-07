@@ -48,11 +48,9 @@ function HtmlView({ html, title, height, width }: RenderProps) {
       sandbox=""
       srcDoc={sanitized}
       title={typeof title === "string" ? title : "HTML content"}
-      className="a2-card block max-w-full"
-      style={{
-        width: typeof width === "number" ? width : "100%",
-        height: typeof height === "number" ? Math.max(64, Math.min(height, 720)) : 360,
-      }}
+      className={`a2-card block max-w-full ${typeof width === "number" ? "" : "w-full"}`}
+      width={typeof width === "number" ? width : undefined}
+      height={typeof height === "number" ? Math.max(64, Math.min(height, 720)) : 360}
     />
   );
 }

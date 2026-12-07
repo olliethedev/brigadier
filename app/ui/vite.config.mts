@@ -20,7 +20,7 @@ export default defineConfig({
       configureServer(server) {
         let embed: Promise<string> | undefined;
         server.watcher.on("change", (path) => {
-          if (path.includes("/a2ui/")) embed = undefined;
+          if (path.includes("/a2ui/") || path === `${server.config.root}/src/theme.css`) embed = undefined;
         });
         server.middlewares.use("/a2ui.html", async (_req, res, next) => {
           try {

@@ -109,7 +109,7 @@ function RenderSurface({ surfaceId, messages, readOnly, pending, edits }: Surfac
     runtime.forwardEvent = async (event) => {
       const current = latest.current;
       if (event.surfaceId === surfaceId && !current.readOnly && !current.pending && navigator.userActivation?.isActive) {
-        const action: A2uiAction & { userMessage?: string } = {
+        const action: A2uiAction = {
           id: randomUUID(),
           name: event.name,
           source: event.componentId,

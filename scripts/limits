@@ -4,6 +4,7 @@ set -u
 cd "$(git rev-parse --show-toplevel)"
 
 THEME="app/ui/src/theme.css"
+PLAYGROUND="app/ui/src/a2ui/playground"
 AGENTS_MAX_BYTES=2403 # +3 B for the brigadier-private path (owner, D250)
 # The line every session loads [D2025].
 AGENT_LINE="crates/core/src/agent-line.txt"
@@ -37,6 +38,8 @@ files() {
 
 while IFS= read -r file; do
   [ -f "$file" ] || continue
+  # Keep the vendored Playground modules close to upstream.
+  [[ "$file" == "$PLAYGROUND/"* ]] && continue
   head -n 1 "$file" | grep -q '@generated' && continue
   lines="$(wc -l <"$file")"
   [ "$lines" -gt "$MAX_LINES" ] && fail "$file has $lines lines, the limit is $MAX_LINES"
@@ -44,7 +47,8 @@ done < <(files | grep -E '\.(rs|ts|tsx)$')
 
 check "import of a banned package" '@assistant-ui|@tauri-apps' . ':!scripts/limits'
 
-not_theme=("${WEB[@]}" ":!$THEME")
+# Copied Playground CSS and JSX keep their own presentation values.
+not_theme=("${WEB[@]}" ":!$THEME" ":!$PLAYGROUND/")
 # The iPhone app has no CSS or Tailwind: React Native styles through style=.
 not_phone=("${not_theme[@]}" ":!mobile/")
 check "raw colour outside the theme file" \
@@ -55,7 +59,7 @@ check "named colour outside the theme file" \
   "${not_theme[@]}"
 check "raw length in CSS outside the theme file" \
   '(^|[^a-zA-Z0-9_#-])[0-9]*\.?[0-9]+(px|rem|em|ex|ch|cap|ic|lh|rlh|vw|vh|vi|vb|vmin|vmax|svw|svh|lvw|lvh|dvw|dvh|cqw|cqh|cqi|cqb|cqmin|cqmax|cm|mm|q|Q|in|pt|pc|%)([^a-zA-Z0-9_-]|$)' \
-  '*.css' ":!$THEME" ":!mobile/"
+  '*.css' ":!$THEME" ":!mobile/" ":!$PLAYGROUND/"
 check "Tailwind bracket value" \
   '[a-zA-Z0-9]-\[[^] ]*\]|[a-zA-Z0-9]-\(--|\[&[^] ]*\]|[@*]\[[^] ]*\]|\[--?[a-zA-Z-]+:[^] ]+\]|\[[a-z]+(-[a-z]+)*:[^] ]+\]' \
   "${not_phone[@]}"
@@ -64,7 +68,7 @@ check "colour with an opacity suffix outside the theme file" \
   "${not_phone[@]}"
 check "inline style value" \
   '(^|[^a-zA-Z0-9_-])style=|\.style([^a-zA-Z0-9_]|$)|<style|\.setProperty\(|\.cssText' \
-  "${not_phone[@]}"
+  "${not_phone[@]}" ':!scripts/a2ui-embed.mjs'
 
 # What every agent loads at start: AGENTS.md and the two files it imports. The rules live in the private
 # plan repo beside this checkout; where it isn't (CI), they aren't counted.

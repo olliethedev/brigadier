@@ -99,7 +99,8 @@ function Frame({ surfaceId, sessionId, messages, theme = "dark", readOnly, pendi
       title="Interactive reply"
       loading="eager"
       referrerPolicy="no-referrer"
-      style={{ display: "block", width: "100%", height, border: 0, colorScheme: theme }}
+      height={height}
+      className="block w-full border-0"
     />
     {incomplete && <p role="status" className="text-sm text-muted-foreground">
       {fallback || "Part of the interactive reply could not be shown."}
