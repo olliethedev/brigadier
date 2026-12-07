@@ -2,6 +2,7 @@
 // its verbs answer, and fields painted out of its pictures. The values stay here in the main process, in memory, for
 // as long as the tab lives, and no call returns them. Best effort by nature: a value the page shows as text in another
 // form, or a field nothing can recognise, passes.
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -18,6 +19,19 @@ const scriptBody = agentScript.trim().replace(/;$/, "");
 /** The agent's script, for what runs it elsewhere: the eval verb's answer and the picker's description. */
 export const agentScriptBody = scriptBody;
 const call = (op: object) => `(${scriptBody})(${JSON.stringify(op)}, ${shownUrl.toString()})`;
+
+/** The debugger's own getEventListeners sees delegated listeners too, without changing the page's input handlers. */
+export const EDIT_LISTENERS = `(() => {
+  let at = document.activeElement;
+  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+  if (!at || at.isContentEditable || !['INPUT', 'TEXTAREA'].includes(at.tagName)) return true;
+  const edits = ['beforeinput', 'input', 'change', 'select', 'selectionchange'];
+  for (; at; at = at.assignedSlot || at.parentNode || at.host || (at === document ? window : null)) {
+    const listeners = getEventListeners(at);
+    if (edits.some((kind) => listeners[kind]?.length)) return true;
+  }
+  return false;
+})()`;
 
 /** The most handlers a look takes, past any page's own controls, so a control late in a long page is seen at its click too. */
 const HANDLED_MOST = 10_000;
@@ -51,7 +65,8 @@ export function runScript(guest: WebContents, op: object): Promise<unknown> {
 }
 
 type Rect = { x: number; y: number; width: number; height: number };
-type Sweep = { fields: Rect[]; values: string[]; width: number; frames: { origin: string; rect: Rect }[] };
+type Viewport = { width: number; height: number; scale: number; resize: number };
+type Sweep = Viewport & { fields: Rect[]; values: string[]; x: number; y: number; frames: { origin: string; rect: Rect }[] };
 
 /** A value this short would blank ordinary text wherever it occurs. */
 const SHORTEST = 3;
@@ -90,7 +105,7 @@ const originOf = (url: string, fallback: string) => {
 };
 
 /** The page's password fields and every frame's, with what they hold kept. Rejects if the page itself can't be looked at. */
-async function sweep(guest: WebContents): Promise<{ rects: Rect[]; width: number }> {
+async function sweep(guest: WebContents): Promise<Viewport & { rects: Rect[]; x: number; y: number }> {
   const main = await runScript(guest, { kind: "sweep" }) as Sweep;
   keep(guest.id, main.values);
   const rects = [...main.fields];
@@ -111,7 +126,8 @@ async function sweep(guest: WebContents): Promise<{ rects: Rect[]; width: number
     const matching = main.frames.filter((frame) => suspects.has(frame.origin));
     rects.push(...(matching.length > 0 ? matching : main.frames).map((frame) => frame.rect));
   }
-  return { rects, width: main.width };
+  const { width, height, scale, resize, x, y } = main;
+  return { rects, width, height, scale, resize, x, y };
 }
 
 /** Looks for values soon: a page that logs often is looked at once for a burst. */
@@ -168,8 +184,10 @@ export async function sweptAndScrubbed<T>(guest: WebContents, answer: () => T | 
 }
 
 function paint(image: NativeImage, rects: readonly Rect[], pageWidth: number): Buffer {
+  if (image.isEmpty()) throw new Error("The page drew nothing to take a picture of.");
   const scaleFactor = image.getScaleFactors()[0] ?? 1;
   const { width, height } = image.getSize(scaleFactor);
+  if (rects.length === 0 && width === pageWidth && scaleFactor === 1) return image.toPNG();
   const bitmap = image.toBitmap({ scaleFactor });
   const scale = width / pageWidth;
   for (const rect of rects) {
@@ -188,7 +206,9 @@ function paint(image: NativeImage, rects: readonly Rect[], pageWidth: number): B
       }
     }
   }
-  return nativeImage.createFromBitmap(bitmap, { width, height, scaleFactor }).toPNG({ scaleFactor });
+  const painted = nativeImage.createFromBitmap(bitmap, { width, height });
+  // In CSS pixels, as Playwright's `scale: "css"`: a Retina picture is four times the bytes and no more use to a model.
+  return (width === pageWidth ? painted : painted.resize({ width: pageWidth, quality: "good" })).toPNG();
 }
 
 /** How long a page gets to draw its first frame, and how often it's asked. */
@@ -227,7 +247,7 @@ export function keepAwake(guest: WebContents): void {
  * no surface to take (UnknownVizError), or the last one they drew. It draws while it's kept awake, and the page's first
  * frame takes a moment, and for some a take that fails: one taken before the page drew again is thrown away.
  */
-async function pictureOf(guest: WebContents): Promise<NativeImage> {
+export async function pictureOf(guest: WebContents): Promise<NativeImage> {
   let asked = Promise.resolve();
   let drew = false;
   const ask = () => {
@@ -255,30 +275,163 @@ async function pictureOf(guest: WebContents): Promise<NativeImage> {
   }
 }
 
-/** How often a page that navigates under its picture is taken again. */
+/**
+ * A webview draws only what shows: a CDP capture of anything else comes out blank, and captureBeyondViewport spins some
+ * pages' renderer for good (Wikipedia's). So a part out of view goes in pieces the viewport's size, each scrolled into
+ * view, its password fields looked for there, and the page scrolled back after, unless it went to another meanwhile.
+ * A part in view is taken where it is. `mayScroll` false (a tab the caller may only read) refuses a part out of view.
+ * Its `fields` are where password fields showed in the pieces, in document coordinates. While in pieces an overlay
+ * scrollbar is hidden, and in each piece after the first what is fixed is see-through and what is sticky stays in its
+ * place, so neither covers a seam: by a stylesheet of the user's over the page's own, for marks the page can read
+ * meanwhile, all gone after.
+ */
+export async function captureClipped(guest: WebContents, clip: Rect & { scale: number }, viewport: { width: number; height: number }, mayScroll = true): Promise<{ image: NativeImage; fields: Rect[] }> {
+  const { width, height } = clip;
+  if (width * height > 64 * 1024 * 1024) throw new Error("The page is too large to take in one picture.");
+  const scrolled = async () => {
+    const [x, y, wide, tall] = await guest.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{ code: "[scrollX, scrollY, document.documentElement.scrollWidth, document.documentElement.scrollHeight]" }]) as number[];
+    return { x, y, wide, tall };
+  };
+  const scroll = async (x: number, y: number) => {
+    keepAwake(guest);
+    const shown = guest.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{ code: `scrollTo({ left: ${x}, top: ${y}, behavior: "instant" }), ${FRAMES}` }]);
+    await Promise.race([shown, new Promise((resolve) => setTimeout(resolve, DRAW_MS))]);
+    return scrolled();
+  };
+  const marks = shotMarks();
+  const restyle = (code: string) => guest.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{ code }]);
+  const start = await scrolled();
+  let now = start;
+  let moved = false;
+  const onMoved = () => { moved = true; };
+  const fields: Rect[] = [];
+  // The debugger's clip is in the zoomed page's pixels; the clip here, the scroll and the viewport are in CSS pixels.
+  const zoom = guest.getZoomFactor();
+  // Down to the page's end now, as a page can shrink as it scrolls (Wikipedia's, by its header), and with a pixel's
+  // slack, as at a zoom the furthest scroll is fractional and the viewport given rounded down.
+  const shows = (region: Rect) => region.x >= now.x - 1 && region.y >= now.y - 1 && Math.min(region.x + region.width, now.wide) <= now.x + viewport.width + 1 && Math.min(region.y + region.height, now.tall) <= now.y + viewport.height + 1;
+  // As captureInPieces decides; a tab the caller may only read isn't restyled.
+  const restyles = mayScroll && !(width <= viewport.width && height <= viewport.height);
+  let pieces = 0;
+  const capture = async (region: typeof clip) => {
+    const scrolls = !shows(region);
+    if (scrolls) {
+      if (!mayScroll) throw new Error("That part of the page is out of view, and this tab isn't yours to scroll. Take what shows, or open the page in your own tab.");
+      now = await scroll(region.x, region.y);
+      if (moved) throw new Error("The page went to another while its picture was taken.");
+      if (!shows(region)) throw new Error("The page keeps its scrolling to set places, so this part of it can't be taken. Take what shows instead.");
+    }
+    // In each piece after the first, after its scroll, as a page makes parts fixed by where it has scrolled (Wikipedia's
+    // contents button), and before its password fields are looked for, as a sticky one put in its place moves.
+    const restyled = restyles && pieces++ > 0;
+    if (restyled) await restyle(marks.unstuck);
+    if (scrolls || restyled) {
+      const look = await sweep(guest);
+      fields.push(...look.rects.map((rect) => ({ ...rect, x: rect.x + look.x, y: rect.y + look.y })));
+    }
+    // A page that draws no frame, as behind another tab, never answers: given up on, so the captures after it go on.
+    const taken = guest.debugger.sendCommand("Page.captureScreenshot", {
+      format: "png", clip: { x: region.x * zoom, y: region.y * zoom, width: region.width * zoom, height: region.height * zoom, scale: region.scale },
+    }) as Promise<{ data: string }>;
+    const answer = await Promise.race([taken, new Promise<null>((resolve) => setTimeout(() => resolve(null), DRAW_MS))]);
+    if (!answer) throw new Error("The page drew nothing to take a picture of, as when its tab is behind another. Bring it to the front, or try again.");
+    const image = nativeImage.createFromBuffer(Buffer.from(answer.data, "base64"));
+    if (image.isEmpty()) throw new Error("The page drew nothing to take a picture of.");
+    return image;
+  };
+  guest.on("did-navigate", onMoved);
+  let sheet: string | undefined;
+  try {
+    if (restyles) {
+      sheet = await guest.insertCSS(marks.sheet, { cssOrigin: "user" });
+      await restyle(marks.started);
+    }
+    return { image: await captureInPieces(clip, viewport, capture), fields };
+  } finally {
+    // Still listening: a page gone to meanwhile gets neither the old one's marks nor its scroll.
+    if (!moved && !guest.isDestroyed()) await restyle(marks.back).catch(() => {});
+    if (sheet && !guest.isDestroyed()) await guest.removeInsertedCSS(sheet).catch(() => {});
+    if (now !== start && !moved && !guest.isDestroyed()) await scroll(start.x, start.y).catch(() => {});
+    guest.off("did-navigate", onMoved);
+  }
+}
+
+// What a picture in pieces marks, each element by kinds in an attribute named afresh for it, so none of the page's
+// own matches, kept in the isolated world's own global, which a document the page went to meanwhile hasn't: there
+// `unstuck` refuses. The user's !important outranks the page's own, inline too.
+function shotMarks() {
+  const name = `data-brigadier-shot-${randomUUID().slice(0, 8)}`;
+  const marking = `const mark = (element, what) => { const was = (element.getAttribute("${name}") ?? "").split(" ").filter(Boolean); if (was.includes(what)) return; if (!was.length) window.__brigadierMarked.push(element); element.setAttribute("${name}", [...was, what].join(" ")); };`;
+  return {
+    sheet: `:root[${name}~="bar"] { scrollbar-width: none !important; } [${name}~="fixed"] { opacity: 0 !important; } [${name}~="sticky"] { position: relative !important; top: auto !important; right: auto !important; bottom: auto !important; left: auto !important; }`,
+    // An overlay scrollbar, as macOS's, shows over the page; a classic one is beside it, out of the clip, and hiding
+    // it would widen the page past the clip.
+    started: `{ window.__brigadierMarked = []; ${marking} if (innerWidth === document.documentElement.clientWidth) mark(document.documentElement, "bar"); }`,
+    // A sticky part is held where it is by relative, so what it places inside it stays there.
+    unstuck: `{ if (!window.__brigadierMarked) throw new Error("The page went to another while its picture was taken."); ${marking} for (const element of document.querySelectorAll("*")) { const { position } = getComputedStyle(element); if (position === "fixed") mark(element, "fixed"); else if (position === "sticky") mark(element, "sticky"); } }`,
+    back: `for (const element of (window.__brigadierMarked ?? []).splice(0)) element.removeAttribute("${name}");`,
+  };
+}
+
+async function captureInPieces(clip: Rect & { scale: number }, viewport: { width: number; height: number }, capture: (region: typeof clip) => Promise<NativeImage>): Promise<NativeImage> {
+  const { width, height } = clip;
+  if (width <= viewport.width && height <= viewport.height) return capture(clip);
+
+  const bitmap = Buffer.alloc(width * height * 4);
+  for (let top = 0; top < height; top += viewport.height) {
+    const rows = Math.min(viewport.height, height - top);
+    for (let left = 0; left < width; left += viewport.width) {
+      const columns = Math.min(viewport.width, width - left);
+      const image = await capture({ ...clip, x: clip.x + left, y: clip.y + top, width: columns, height: rows });
+      const size = image.getSize();
+      const tile = size.width === columns && size.height === rows ? image : image.resize({ width: columns, height: rows });
+      const pixels = tile.toBitmap();
+      const stride = columns * 4;
+      for (let row = 0; row < rows; row++) {
+        pixels.copy(bitmap, ((top + row) * width + left) * 4, row * stride, (row + 1) * stride);
+      }
+    }
+  }
+  return nativeImage.createFromBitmap(bitmap, { width, height });
+}
+
+/** How many pictures to try if the page navigates or resizes. */
 const TAKES = 3;
+
+/** A viewport picture, or a clipped one with its origin and the password fields its pieces showed, in document coordinates. */
+type Picture = { image: NativeImage; width: number; origin?: { x: number; y: number }; fields?: Rect[] };
 
 /**
  * The page's picture for an agent and the address it is of, its password fields painted out, by looks before and after
- * it, so a field that moves while it is taken stays covered. All three are of one document: a page that navigates
- * meanwhile is taken again, then refused. A page that can't be looked at gives no picture.
+ * it, so a field that moves while it is taken stays covered. The two looks must match the picture's document and
+ * viewport. A page that navigates or resizes is taken again, then refused. A page that can't be looked at gives no picture.
  */
-export async function pictureForAgent(guest: WebContents): Promise<{ png: Buffer; url: string }> {
+export async function pictureForAgent(guest: WebContents, take: (width: number) => Promise<Picture>): Promise<{ png: Buffer; url: string }> {
   let moved = false;
   const onMoved = () => { moved = true; };
   guest.on("did-navigate", onMoved);
   try {
-    for (let take = 0; take < TAKES; take++) {
+    for (let attempt = 0; attempt < TAKES; attempt++) {
       moved = false;
       const before = await sweep(guest).catch(() => null);
-      const image = await pictureOf(guest);
+      if (moved) continue;
+      if (!before) throw new Error("The page's password fields couldn't be found, so no picture was taken. Try again in a moment.");
+      const taken = await take(before.width).then((shot) => ({ shot }), (error: unknown) => ({ error }));
+      if (moved) continue;
       const url = guest.getURL();
       const after = await sweep(guest).catch(() => null);
       if (moved) continue;
-      if (!before || !after) throw new Error("The page's password fields couldn't be found, so no picture was taken. Try again in a moment.");
-      return { png: paint(image, [...before.rects, ...after.rects], after.width), url };
+      if (!after) throw new Error("The page's password fields couldn't be found, so no picture was taken. Try again in a moment.");
+      if (before.width !== after.width || before.height !== after.height || before.scale !== after.scale || before.resize !== after.resize) continue;
+      if ("error" in taken) throw taken.error;
+      const { shot } = taken;
+      const origin = shot.origin;
+      const rects = [before, after].flatMap(({ rects, x, y }) =>
+        origin ? rects.map((rect) => ({ ...rect, x: rect.x + x - origin.x, y: rect.y + y - origin.y })) : rects);
+      if (origin) rects.push(...(shot.fields ?? []).map((rect) => ({ ...rect, x: rect.x - origin.x, y: rect.y - origin.y })));
+      return { png: paint(shot.image, rects, shot.width), url };
     }
-    throw new Error("The page went to another while its picture was taken, so none was kept. Try again once it has loaded.");
+    throw new Error("The page changed while its picture was taken, so none was kept. Try again in a moment.");
   } finally {
     guest.off("did-navigate", onMoved);
   }
