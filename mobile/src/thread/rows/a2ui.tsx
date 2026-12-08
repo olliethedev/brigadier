@@ -1,6 +1,7 @@
 import { useRef, useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
 import { a2uiActionArgs, type A2uiAction } from "../../../../app/shared/a2ui";
+import { A2UI_WORDS } from "../../../../app/shared/words";
 import type { Item } from "../../../../app/shared/thread";
 import { forMac } from "../../compose/state";
 import { macNow } from "../../link";
@@ -39,7 +40,7 @@ export function A2uiRow({ item, session, mac }: { item: Extract<Item, { kind: "a
     <View style={{ gap: space(1.5) }}>
       <A2uiSurface key={draftKey} draftKey={draftKey} surfaceId={surfaceId} messages={item.messages}
         fallback={item.fallback} pending={pending} onAction={readOnly ? undefined : submit} />
-      {!item.inherited && readOnly ? <ErrorLine error="Reconnect to use this widget." /> : null}
+      {!item.inherited && readOnly ? <ErrorLine error={A2UI_WORDS.reconnect} /> : null}
       <ErrorLine error={error} />
     </View>
   );

@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 
 import type { A2uiAction } from "../../../shared/a2ui";
+import { A2UI_WORDS } from "../../../shared/words";
 import { binding, eventOf, ids, options, records, string, table, type Fields } from "../../../shared/a2ui/surface";
 import { useSurface, type WidgetView } from "../../../shared/a2ui/use-surface";
 import { ChevronRightAlt } from "../icons";
@@ -28,7 +29,7 @@ export function A2uiSurface({ surfaceId, messages, draftKey, fallback, pending, 
 }) {
   const view = useSurface({ surfaceId, messages, draftKey, pending, onAction });
   return view ? <div role="group" aria-label="Interactive reply" className="min-w-0"><Widget id="root" view={view} /></div>
-    : <p role="status" className="text-sm text-muted-foreground">{fallback || "Waiting for the interactive reply…"}</p>;
+    : <p role="status" className="text-sm text-muted-foreground">{fallback || A2UI_WORDS.waiting}</p>;
 }
 
 function Tabs({ tabs, label, render }: { tabs: Fields[]; label: string; render: (id: unknown) => ReactNode }) {
