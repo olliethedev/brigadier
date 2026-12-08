@@ -45,27 +45,14 @@ impl Thread {
             .flatten()
             .find(|component| component["id"] == action["sourceComponentId"])
             .ok_or_else(unavailable)?;
-        if source["component"] == "FollowUp"
-            && source.get("onFollowUp").is_none_or(Value::is_null)
-            && action["name"] == "follow_up"
-        {
-            return action_updates(
-                surface,
-                source,
-                "onFollowUp",
-                &Value::Null,
-                &action["context"],
-            );
-        }
         let component = source["component"].as_str().unwrap_or("");
         let props = &a2ui::catalog()["components"][component]["properties"];
         let mut result = Err(unavailable());
         for (prop, value) in source.as_object().into_iter().flatten() {
-            if prop != "onVisible"
-                && props[prop]["$ref"] == "common_types.json#/$defs/Action"
+            if props[prop]["$ref"] == "common_types.json#/$defs/Action"
                 && value["event"]["name"] == action["name"]
             {
-                result = action_updates(surface, source, prop, &value["event"], &action["context"]);
+                result = action_updates(surface, &value["event"], &action["context"]);
                 if result.is_ok() {
                     break;
                 }
@@ -148,84 +135,15 @@ impl Thread {
     }
 }
 
-/// The standard FollowUp and EntityCard add one string argument from the clicked choice.
-fn generated_field(source: &Value, prop: &str) -> Option<&'static str> {
-    match (source["component"].as_str(), prop) {
-        (Some("FollowUp"), "onFollowUp") => Some("message"),
-        (Some("EntityCard"), "onAction") => Some("label"),
-        _ => None,
-    }
-}
-
-fn dynamic(value: &Value) -> bool {
-    value["@path"].is_string() || value["@call"].is_string()
-}
-
-fn matches_choice(source: &Value, key: &str, value: &Value) -> bool {
-    if !value.is_string() {
-        return false;
-    }
-    let choices = if key == "message" {
-        &source["items"]
-    } else {
-        &source["actions"]
-    };
-    // A dynamic value has the same input boundary as a bound context field. Only the
-    // argument the catalog sends is accepted, and it never writes back to the model.
-    dynamic(choices)
-        || choices.as_array().is_some_and(|choices| {
-            choices
-                .iter()
-                .take(if key == "label" { 3 } else { usize::MAX })
-                .any(|choice| {
-                    if dynamic(choice) {
-                        return true;
-                    }
-                    if key == "label"
-                        && choice["href"].as_str().is_some_and(|href| !href.is_empty())
-                    {
-                        return false;
-                    }
-                    let field = match key {
-                        "message" if choice.is_string() => choice,
-                        "message" => choice
-                            .get("message")
-                            .filter(|v| !v.is_null())
-                            .unwrap_or(&choice["label"]),
-                        _ => &choice["label"],
-                    };
-                    field == value || dynamic(field)
-                })
-        })
-}
-
-fn action_updates(
-    surface: &str,
-    source: &Value,
-    prop: &str,
-    event: &Value,
-    context: &Value,
-) -> io::Result<Vec<Value>> {
-    let generated = generated_field(source, prop);
-    if let Some(key) = generated
-        && event["context"].get(key).is_none()
-        && !matches_choice(source, key, &context[key])
-    {
-        return Err(io::Error::other(
-            "This choice is no longer available on the widget.",
-        ));
-    }
+fn action_updates(surface: &str, event: &Value, context: &Value) -> io::Result<Vec<Value>> {
     let mut updates = vec![];
     for (key, value) in context.as_object().into_iter().flatten() {
         let Some(binding) = event["context"].get(key) else {
-            if generated == Some(key.as_str()) {
-                continue;
-            }
             return Err(io::Error::other(
                 "The widget action has an unexpected context field.",
             ));
         };
-        if !dynamic(binding) && binding != value {
+        if !binding["@path"].is_string() && binding != value {
             return Err(io::Error::other("A fixed widget action value changed."));
         }
         // Each directly bound field was explicitly submitted in this action. Other fields

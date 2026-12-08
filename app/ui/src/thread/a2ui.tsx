@@ -15,6 +15,7 @@ export function A2uiRow({ item }: { item: Extract<Item, { kind: "a2ui" }> }) {
   const sending = useRef(false);
   const sessionId = session?.id;
   const { surfaceId } = item;
+  const draftKey = JSON.stringify([sessionId, item.id, surfaceId]);
   const canAct = sessionId !== undefined && !session?.offline && !item.inherited;
 
   const send = useCallback(async (action: A2uiAction) => {
@@ -37,8 +38,8 @@ export function A2uiRow({ item }: { item: Extract<Item, { kind: "a2ui" }> }) {
     <div className="min-w-0" aria-busy={pending}>
       <Suspense fallback={<p className="text-sm text-muted-foreground" role="status">Loading widget…</p>}>
         <Surface
-          sessionId={sessionId}
-          rowId={item.id}
+          key={draftKey}
+          draftKey={draftKey}
           surfaceId={surfaceId}
           messages={item.messages}
           fallback={item.fallback}

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Makes ios/ from app.json and the native modules, ready to open in Xcode; needs Node, pnpm and CocoaPods. Build and upload [D68]:
+# Makes ios/ from app.json and the native module, ready to open in Xcode; needs Node and CocoaPods. Build and upload [D68]:
 # 1. mobile/scripts/ios, then open mobile/ios/Brigadier.xcworkspace.
 # 2. Product › Archive with team SYNCRA, SRL (not Personal Team), then Distribute App › App Store Connect › Upload
 #    (not TestFlight Internal Only: App Review refuses those builds; this one reaches TestFlight too).
@@ -8,7 +8,5 @@
 # libsodium or the like) [D74].
 set -e
 cd "$(dirname "$0")/.."
-pnpm --dir .. install --frozen-lockfile
-pnpm --dir .. build:a2ui-embed
 npm ci
 npx expo prebuild --platform ios --clean

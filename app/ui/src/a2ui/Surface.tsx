@@ -1,110 +1,120 @@
-import { useEffect, useRef, useState } from "react";
-import { isA2uiAction } from "../../../shared/a2ui";
+import { useId, useState, type ReactNode } from "react";
+
 import type { A2uiAction } from "../../../shared/a2ui";
-import type { A2uiDraft } from "../../../shared/a2ui-draft";
-import { openLink } from "../browser/links";
-import { safeLink, surfaceUpdateType } from "./bridge";
-import type { SurfaceMessage, SurfaceUpdate } from "./bridge";
+import { binding, eventOf, ids, options, records, string, table, type Fields } from "../../../shared/a2ui/surface";
+import { useSurface, type WidgetView } from "../../../shared/a2ui/use-surface";
+import { ChevronRightAlt } from "../icons";
+import { Button } from "../components/button";
+import { CheckboxRow } from "../components/checkbox-row";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
+import { Grid } from "../components/grid";
+import { Input } from "../components/input";
+import { Radio, RadioGroup } from "../components/radio";
+import { Section } from "../components/section";
+import { Segmented } from "../components/segmented";
+import { Select } from "../components/select";
+import { SettingsCard } from "../components/settings-card";
+import { Switch } from "../components/switch";
+import { Table } from "../components/table";
+import { Textarea } from "../components/textarea";
 
-interface SurfaceProps extends SurfaceUpdate {
+export function A2uiSurface({ surfaceId, messages, draftKey, fallback, pending, onAction }: {
+  surfaceId: string;
+  messages: readonly unknown[];
+  draftKey: string;
   fallback?: string;
-  sessionId?: string;
-  rowId?: string;
+  pending: boolean;
   onAction?: (action: A2uiAction) => void;
-  onError?: () => void;
+}) {
+  const view = useSurface({ surfaceId, messages, draftKey, pending, onAction });
+  return view ? <div role="group" aria-label="Interactive reply" className="min-w-0"><Widget id="root" view={view} /></div>
+    : <p role="status" className="text-sm text-muted-foreground">{fallback || "Waiting for the interactive reply…"}</p>;
 }
 
-const drafts = new Map<string, A2uiDraft>();
-const draftLimit = 64;
-const surfacePage = new URL("./a2ui.html", document.baseURI).href;
-
-export function A2uiSurface(props: SurfaceProps) {
-  return <Frame key={JSON.stringify([props.sessionId, props.rowId, props.surfaceId])} {...props} />;
+function Tabs({ tabs, label, render }: { tabs: Fields[]; label: string; render: (id: unknown) => ReactNode }) {
+  const [selected, setSelected] = useState("0");
+  const choices = tabs.map((tab, index) => ({ value: String(index), label: string(tab.title) }));
+  const active = tabs[Number(selected)] ?? tabs[0];
+  return active ? (
+    <div className="flex min-w-0 flex-col gap-2">
+      <Segmented label={label} value={tabs[Number(selected)] ? selected : "0"} options={choices} onChange={setSelected} fill />
+      {render(active.child)}
+    </div>
+  ) : null;
 }
 
-function Frame({ surfaceId, sessionId, rowId, messages, theme = "dark", readOnly, pending, onAction, onError, fallback }: SurfaceProps) {
-  const draftKey = JSON.stringify([sessionId, rowId, surfaceId]);
-  const initialDraft = useRef(drafts.get(draftKey));
-  const frame = useRef<HTMLIFrameElement>(null);
-  const [ready, setReady] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [incomplete, setIncomplete] = useState(false);
-  const [height, setHeight] = useState(1);
-  const settings = useRef({ onAction, onError, pending, readOnly });
-  settings.current = { onAction, onError, pending, readOnly };
+function Widget({ id, view }: { id: string; view: WidgetView }) {
+  const htmlId = useId();
+  const node = view.nodes.get(id);
+  if (!node) return null;
+  const get = (name: string) => view.value(node[name]);
+  const text = (name: string) => string(get(name));
+  const render = (child: unknown) => typeof child === "string" ? <Widget key={child} id={child} view={view} /> : null;
+  const children = () => ids(get("children")).map(render);
+  const label = text("label");
+  const disabled = view.disabled || get("disabled") === true;
+  const locked = disabled || !binding(node.value)?.length;
+  const change = (next: unknown) => view.change(node.value, next);
 
-  useEffect(() => {
-    function receive(event: MessageEvent<SurfaceMessage>) {
-      if (event.source !== frame.current?.contentWindow || event.origin !== "null") return;
-      const message = event.data;
-      if (!message || typeof message !== "object") return;
-      switch (message.type) {
-        case "ready":
-          clearTimeout(timeout);
-          setReady(true);
-          break;
-        case "height":
-          if (Number.isFinite(message.height) && message.height >= 1) {
-            setHeight(Math.min(Math.ceil(message.height), 6000));
-          }
-          break;
-        case "action": {
-          const current = settings.current;
-          if (!current.pending && !current.readOnly && isA2uiAction(message.action)) current.onAction?.(message.action);
-          break;
-        }
-        case "draft": {
-          drafts.delete(draftKey);
-          if (message.draft) drafts.set(draftKey, message.draft);
-          const oldest = drafts.keys().next().value;
-          if (oldest && drafts.size > draftLimit) drafts.delete(oldest);
-          break;
-        }
-        case "link": {
-          const url = safeLink(message.url);
-          if (url) openLink(url);
-          break;
-        }
-        case "error":
-          setIncomplete(true);
-          settings.current.onError?.();
-          break;
-      }
+  switch (node.component) {
+    case "Column": return <div className="flex min-w-0 flex-col gap-3">{children()}</div>;
+    case "Row": return <div className="flex min-w-0 flex-wrap items-start gap-3">{children()}</div>;
+    case "Grid": return <Grid>{children()}</Grid>;
+    case "Card": return <SettingsCard padded split={false}>{text("title") && <h3 className="text-base font-medium">{text("title")}</h3>}{children()}</SettingsCard>;
+    case "Section": return <Section title={text("title")}>{children()}</Section>;
+    case "Title": return <h3 className="text-base font-medium wrap-anywhere">{text("text")}</h3>;
+    case "Text": {
+      const variant = text("variant");
+      if (variant === "h1" || variant === "h2" || variant === "h3") return <h3 className="text-base font-medium wrap-anywhere">{text("text")}</h3>;
+      return <p className={variant === "caption" ? "text-xs whitespace-pre-wrap wrap-anywhere text-muted-foreground" : "text-sm whitespace-pre-wrap wrap-anywhere"}>{text("text")}</p>;
     }
-    window.addEventListener("message", receive);
-    const timeout = setTimeout(() => setFailed(true), 12_000);
-    return () => {
-      window.removeEventListener("message", receive);
-      clearTimeout(timeout);
-    };
-  }, [draftKey]);
-
-  useEffect(() => setIncomplete(false), [messages]);
-
-  useEffect(() => {
-    if (!ready) return;
-    const update = {
-      type: surfaceUpdateType, surfaceId, messages, theme,
-      readOnly: readOnly || !onAction, pending, draft: initialDraft.current,
-    };
-    frame.current?.contentWindow?.postMessage(update, "*");
-  }, [ready, surfaceId, messages, theme, readOnly, pending, onAction]);
-
-  if (failed && !ready) return <p role="status">{fallback || "The interactive reply could not load."}</p>;
-  return <>
-    {!ready && <p role="status" className="text-sm text-muted-foreground">Loading widget…</p>}
-    <iframe
-      ref={frame}
-      src={surfacePage}
-      sandbox="allow-scripts allow-forms"
-      title="Interactive reply"
-      loading="eager"
-      referrerPolicy="no-referrer"
-      height={height}
-      className="block w-full border-0"
-    />
-    {incomplete && <p role="status" className="text-sm text-muted-foreground">
-      {fallback || "Part of the interactive reply could not be shown."}
-    </p>}
-  </>;
+    case "Divider": return <hr className="w-full border-divider" />;
+    case "Button": return <Button className="w-fit max-w-full" variant={text("variant") === "secondary" ? "secondary" : "default"} disabled={disabled || !string(eventOf(node).name)} onClick={() => view.submit(node)}>{label}</Button>;
+    case "CheckBox": return <CheckboxRow label={label} checked={get("value") === true} disabled={locked} onCheckedChange={change} />;
+    case "Switch": return (
+      <div className="flex items-center gap-2 text-sm">
+        <Switch id={htmlId} checked={get("value") === true} disabled={locked} onCheckedChange={change} />
+        <label htmlFor={htmlId}>{label}</label>
+      </div>
+    );
+    case "TextField":
+    case "TextArea": {
+      const props = { id: htmlId, value: text("value"), disabled: locked, placeholder: text("placeholder") };
+      return (
+        <div className="flex min-w-0 flex-col gap-1 text-sm">
+          <label htmlFor={htmlId}>{label}</label>
+          {node.component === "TextField" ? <Input {...props} onValueChange={change} /> : <Textarea {...props} onChange={event => change(event.currentTarget.value)} />}
+        </div>
+      );
+    }
+    case "RadioGroup": return (
+      <RadioGroup aria-label={label} value={text("value")} disabled={locked} onValueChange={change} className="flex flex-col gap-2">
+        {label && <span className="text-sm">{label}</span>}
+        {options(get("options")).map(option => <label key={option.value} className="flex items-center gap-2 text-sm"><Radio value={option.value} />{option.label}</label>)}
+      </RadioGroup>
+    );
+    case "Select": return <Select label={label} value={text("value")} options={options(get("options"))} disabled={locked} onChange={change} placeholder="Choose" align="start" />;
+    case "SegmentedControl": return <Segmented label={label} value={text("value")} options={options(get("options"))} disabled={locked} onChange={change} fill />;
+    case "Tabs": return <Tabs label={label || "Tabs"} tabs={records(get("tabs"))} render={render} />;
+    case "Accordion": return (
+      <div className="flex min-w-0 flex-col gap-2">
+        {records(get("items")).map((item, index) => (
+          <Collapsible key={index}>
+            <CollapsibleTrigger className="group flex max-w-full cursor-pointer items-center gap-2 rounded-control text-start text-sm focus-visible:focus-ring">
+              <ChevronRightAlt className="size-icon-sm shrink-0 chevron-motion group-aria-expanded:rotate-90" />
+              <span className="wrap-anywhere">{string(item.title)}</span>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <div className="flex min-w-0 flex-col gap-2 ps-5 pt-2">
+                {typeof item.text === "string" && <p className="text-sm whitespace-pre-wrap wrap-anywhere text-muted-foreground">{item.text}</p>}
+                {render(item.child)}
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
+        ))}
+      </div>
+    );
+    case "Table": return <Table title={text("title")} {...table(get("columns"), get("rows"))} />;
+    default: return null;
+  }
 }

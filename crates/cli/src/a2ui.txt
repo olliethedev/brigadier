@@ -1,11 +1,6 @@
-Use an inline widget when a form, comparison, chart, table, or another Playground component makes the answer easier to use. Give conversational replies in text. Use a concise widget with the component designed for the job. Identify illustrative data and cite the source for observed data.
-
-brigadier a2ui catalog                  Check newWidgets and list components, functions, and design guidance.
-brigadier a2ui catalog NAME             Read the schema for one component, function, or macro.
-brigadier a2ui list                     Find widgets already in this session.
+brigadier a2ui catalog [Component]  Read the desktop and iPhone catalog or one component's properties.
+brigadier a2ui list                 List the interactive replies in this session.
 brigadier a2ui show JSON [--fallback TEXT]
-  JSON is an A2UI 1.0 object or an array for one surface. Send createSurface with a unique surfaceId and the Playground catalogId, then updateComponents with a component whose id is "root". Stream further updateComponents or updateDataModel operations as needed. A component uses "id", "component", and the properties from its schema. Bind a value with {"@path":"/field"}. References to children are component IDs. Keep every update for a widget on its original surfaceId, including updates made after the user submits it or asks for a refinement. If new widgets are disabled, write a text reply or update a widget already in the thread.
+  Give an A2UI 1.0 message or a batch for one surface. Create it with a unique surfaceId and the catalogId from catalog. Send components as a flat list with a component named "root" by id. Children are component IDs. Send further component or model updates to the original surfaceId, including after a user submits it. If new widgets are off, reply in text or update an existing widget.
 
-For forms, bind input values to model fields and define a catalog action such as Button.onClick or Form.onSubmit with {"event":{"name":"submit","context":{"answer":{"@path":"/answer"}}}}. The user action submits only the declared context in the next user input. Context values bound to absolute field paths are saved back to those model fields. Markup, executable code, and direct tool or permission requests belong in the normal agent flow.
-
-The inference macros WeatherReport, FlightCard, and ProductCard also work as component shorthand. WeatherReport takes location, optional unit, and forecast with current, hourly, daily, and optional source. Supply Celsius temperatures and get forecast data through the session's usual tools. FlightCard takes airline, from, to, depart, and arrive. ProductCard takes name and price. Use `brigadier a2ui catalog` for the public wire components.
+Bind a field with {"@path":"/field"}. A Button can submit {"onClick":{"event":{"name":"save","context":{"field":{"@path":"/field"}}}}}. Edits stay on the device until submitted. Include only the fields the button needs. Give a short fallback when the reply needs to make sense without a widget.

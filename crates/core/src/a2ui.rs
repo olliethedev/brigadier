@@ -5,10 +5,7 @@ use std::io;
 use std::path::Path;
 use std::sync::LazyLock;
 
-mod macros;
-
 pub const KEY: &str = "a2ui";
-const CATALOG_ID: &str = "https://copilotkit.ai/a2ui/catalogs/playground/v1";
 static CATALOG: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../app/shared/a2ui/catalog.json"))
         .expect("the bundled A2UI catalog is JSON")
@@ -35,9 +32,8 @@ pub fn read(raw: &str) -> io::Result<Vec<Value>> {
         Value::Array(messages) => messages,
         message => vec![message],
     };
-    let expanded = macros::expand(batch).map_err(io::Error::other)?;
-    messages(&expanded)?;
-    Ok(expanded)
+    messages(&batch)?;
+    Ok(batch)
 }
 
 fn parse(raw: &str, limit: usize) -> io::Result<Value> {
@@ -88,7 +84,7 @@ fn components(value: &Value) -> bool {
                     && CATALOG["components"].get(name).is_some()
                     && component
                         .get("@catalogId")
-                        .is_none_or(|catalog| catalog == CATALOG_ID)
+                        .is_none_or(|catalog| catalog == &CATALOG["catalogId"])
             })
     })
 }
@@ -108,6 +104,7 @@ pub(crate) fn operation(message: &Value) -> Option<(&str, &Value)> {
 pub(crate) fn path(path: &str) -> bool {
     path.len() <= 2048
         && (path.is_empty() || path.starts_with('/'))
+        && path.split('/').count() <= 33
         && path
             .split('/')
             .all(|part| !matches!(part, "__proto__" | "prototype" | "constructor"))
@@ -144,7 +141,7 @@ pub(crate) fn messages(batch: &[Value]) -> io::Result<&str> {
                             "sendDataModel",
                             "metadata",
                         ],
-                    ) && body["catalogId"] == CATALOG_ID
+                    ) && body["catalogId"] == CATALOG["catalogId"]
                         && body.get("components").is_none_or(components)
                         && body.get("dataModel").is_none_or(Value::is_object)
                         && body.get("sendDataModel").is_none_or(Value::is_boolean)
@@ -164,7 +161,7 @@ pub(crate) fn messages(batch: &[Value]) -> io::Result<&str> {
                 _ => false,
             }
         });
-        require(valid, "Invalid A2UI 1.0 operation or Playground component.")?;
+        require(valid, "Invalid A2UI 1.0 operation or Brigadier component.")?;
     }
     Ok(surface.as_str().unwrap())
 }

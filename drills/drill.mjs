@@ -2939,7 +2939,7 @@ async function a2uiDrill() {
   const id = 'widget-chat'
   const version = '1.0'
   const surfaceId = 'rollout'
-  const catalogId = 'https://copilotkit.ai/a2ui/catalogs/playground/v1'
+  const catalogId = 'https://brigadier.sh/a2ui/catalogs/basic/v1'
   const show = async (messages) => {
     const reply = await asksAgent(id, ['a2ui', 'show', JSON.stringify(messages)])
     try { return JSON.parse(reply.out) } catch { return { error: reply.out } }

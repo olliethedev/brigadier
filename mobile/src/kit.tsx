@@ -1,12 +1,12 @@
 // The desktop's kit (app/ui/src/components: switch.tsx, select.tsx with menu.tsx's surface, segmented.tsx, input.tsx) for
 // the phone, its shapes, colours and states at a touch size, one place every page takes them from [phone-polish D62 D89 D90].
 import React, { Children, Fragment, isValidElement, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
-import { Animated, Easing, Modal, Pressable, StyleSheet, Text, TextInput, type TextInputProps, type TextStyle, useWindowDimensions, View, type ViewStyle } from "react-native";
+import { Animated, Easing, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, type TextInputProps, type TextStyle, useWindowDimensions, View, type ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
 import { Check, ChevronDown } from "../../app/ui/src/icons";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { StateDot } from "./StateDot";
-import { color, opacity, radius, shadow, space } from "./theme";
+import { color, opacity, radius, shadow, space, text, touch } from "./theme";
 
 const EASE = Easing.bezier(0, 0, 0.2, 1);
 
@@ -135,6 +135,59 @@ export function Card({ children, inset = 16, style }: { children: ReactNode; ins
         </Fragment>
       ))}
     </View>
+  );
+}
+
+/** A labeled check or radio choice with a full touch target. */
+export function Choice({ label, checked, disabled, radio, onPress }: {
+  label: string; checked: boolean; disabled?: boolean; radio?: boolean; onPress: () => void;
+}) {
+  return (
+    <Pressable accessibilityRole={radio ? "radio" : "checkbox"} accessibilityState={{ checked, disabled }}
+      disabled={disabled} onPress={onPress} style={{ minHeight: touch, flexDirection: "row", alignItems: "center", gap: space(2), opacity: disabled ? opacity.disabled : 1 }}>
+      <View style={{
+        width: space(4.5), height: space(4.5), borderRadius: radio ? radius.capsule : radius.sm,
+        borderWidth: StyleSheet.hairlineWidth, borderColor: checked ? color.toggleOn : color.border,
+        backgroundColor: checked ? color.toggleOn : undefined, alignItems: "center", justifyContent: "center",
+      }}>
+        {checked ? radio ? <View style={{ width: space(1.5), height: space(1.5), borderRadius: radius.capsule, backgroundColor: color.foreground }} />
+          : <Check width={12} height={12} color={color.foreground} /> : null}
+      </View>
+      <Text style={[text.sm, { color: color.foreground, flexShrink: 1 }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** Cards that wrap where the phone's available width is too small. */
+export function Grid({ children }: { children: ReactNode }) {
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(3) }}>
+      {Children.map(children, child => <View style={{ flexBasis: "45%", flexGrow: 1, minWidth: space(32), maxWidth: "100%" }}>{child}</View>)}
+    </View>
+  );
+}
+
+export function Table({ title, headings, cells }: { title?: string; headings: readonly string[]; cells: readonly (readonly string[])[] }) {
+  if (!headings.length) return null;
+  const cell = { width: space(28), paddingHorizontal: space(2), paddingVertical: space(2) };
+  return (
+    <Card style={{ overflow: "hidden" }}>
+      <View>
+        {title ? <Text accessibilityRole="header" style={[text.sm, { color: color.foreground, padding: space(3) }]}>{title}</Text> : null}
+        <ScrollView horizontal>
+          <View>
+            <View style={{ flexDirection: "row", backgroundColor: color.fillSubtle }}>
+              {headings.map((heading, index) => <Text key={index} accessibilityRole="header" style={[text.xs, cell, { color: color.mutedForeground }]}>{heading}</Text>)}
+            </View>
+            {cells.map((row, index) => (
+              <View key={index} style={{ flexDirection: "row", borderTopWidth: StyleSheet.hairlineWidth, borderColor: color.divider }}>
+                {row.map((value, column) => <Text key={column} accessibilityLabel={`${headings[column]}: ${value}`} style={[text.sm, cell, { color: color.foreground }]}>{value}</Text>)}
+              </View>
+            ))}
+          </View>
+        </ScrollView>
+      </View>
+    </Card>
   );
 }
 

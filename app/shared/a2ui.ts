@@ -6,19 +6,6 @@ export type A2uiAction = {
   userMessage?: string;
 };
 
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-export function isA2uiAction(value: unknown): value is A2uiAction {
-  return record(value)
-    && typeof value.id === "string" && Boolean(value.id)
-    && typeof value.name === "string" && Boolean(value.name)
-    && typeof value.source === "string" && Boolean(value.source)
-    && record(value.context)
-    && (value.userMessage === undefined || typeof value.userMessage === "string");
-}
-
 export type A2uiActionMessage = {
   version: "1.0";
   action: {

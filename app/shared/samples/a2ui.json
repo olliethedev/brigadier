@@ -17,7 +17,7 @@
           "version": "1.0",
           "createSurface": {
             "surfaceId": "checks",
-            "catalogId": "https://copilotkit.ai/a2ui/catalogs/playground/v1"
+            "catalogId": "https://brigadier.sh/a2ui/catalogs/basic/v1"
           }
         },
         {
