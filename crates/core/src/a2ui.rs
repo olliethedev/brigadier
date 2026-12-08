@@ -1,5 +1,7 @@
 //! A2UI v1.0 wire validation before widget data crosses into a session or its renderer.
 
+pub(crate) mod surface;
+
 use serde_json::Value;
 use std::io;
 use std::path::Path;

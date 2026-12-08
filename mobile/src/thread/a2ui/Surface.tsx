@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import type { A2uiAction } from "../../../../app/shared/a2ui";
+import { A2UI_WORDS } from "../../../../app/shared/words";
 import { binding, eventOf, ids, options, records, scalar, string, table, type Fields } from "../../../../app/shared/a2ui/surface";
 import { percent, skeletonRows, sparkData } from "../../../../app/shared/a2ui/chart";
 import { useSurface, type WidgetView } from "../../../../app/shared/a2ui/use-surface";
@@ -22,7 +23,7 @@ export function A2uiSurface({ surfaceId, messages, draftKey, fallback, pending, 
 }) {
   const view = useSurface({ surfaceId, messages, draftKey, pending, onAction });
   return view ? <Widget id="root" scope={draftKey} view={view} /> : (
-    <Text accessibilityLiveRegion="polite" style={styles.quiet}>{fallback || "Waiting for the interactive reply…"}</Text>
+    <Text accessibilityLiveRegion="polite" style={styles.quiet}>{fallback || A2UI_WORDS.waiting}</Text>
   );
 }
 
