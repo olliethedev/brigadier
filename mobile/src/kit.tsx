@@ -3,8 +3,9 @@
 import React, { Children, Fragment, isValidElement, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { Animated, Easing, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, type TextInputProps, type TextStyle, useWindowDimensions, View, type ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
-import { Check, ChevronDown } from "../../app/ui/src/icons";
+import { ArrowDown, ArrowDownUp, ArrowUp, Check, ChevronDown } from "../../app/ui/src/icons";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
+import { useTable, type TableProps } from "../../app/shared/a2ui/table";
 import { StateDot } from "./StateDot";
 import { color, fontWeight, mono, opacity, radius, shadow, space, text, touch } from "./theme";
 
@@ -167,23 +168,56 @@ export function Grid({ children }: { children: ReactNode }) {
   );
 }
 
-export function Table({ title, headings, cells }: { title?: string; headings: readonly string[]; cells: readonly (readonly string[])[] }) {
-  if (!headings.length) return null;
+export function WebLink({ href, label, onOpen }: { href?: string; label: string; onOpen: (url: string) => void }) {
+  return href ? (
+    <Text accessibilityRole="link" onPress={() => onOpen(href)} style={[text.sm, { color: color.link, textDecorationLine: "underline" }]}>
+      {label || href}
+    </Text>
+  ) : <Text style={[text.sm, { color: color.foreground }]}>{label}</Text>;
+}
+
+export function Table({ title, columns, cells, searchable, onOpen }: TableProps & { onOpen: (url: string) => void }) {
+  const table = useTable({ columns, cells, searchable });
+  if (!columns.length) return null;
   const cell = { width: space(28), paddingHorizontal: space(2), paddingVertical: space(2) };
   return (
     <Card style={{ overflow: "hidden" }}>
       <View>
         {title ? <Text accessibilityRole="header" style={[text.sm, { color: color.foreground, padding: space(3) }]}>{title}</Text> : null}
-        <ScrollView horizontal>
+        {searchable ? (
+          <Input label={title ? `Search ${title}` : "Search table"} placeholder="Search table" value={table.query} onChange={table.search}
+            autoCapitalize="none" style={{ paddingHorizontal: space(3), paddingBottom: space(2) }} />
+        ) : null}
+        <ScrollView horizontal keyboardShouldPersistTaps="handled">
           <View>
             <View style={{ flexDirection: "row", backgroundColor: color.fillSubtle }}>
-              {headings.map((heading, index) => <Text key={index} accessibilityRole="header" style={[text.xs, cell, { color: color.mutedForeground }]}>{heading}</Text>)}
+              {columns.map(({ key, label, sortable }, column) => {
+                const direction = table.sort?.key === key ? table.sort.direction : undefined;
+                const Icon = direction === "ascending" ? ArrowUp : direction === "descending" ? ArrowDown : ArrowDownUp;
+                return sortable ? (
+                  <Pressable key={column} accessibilityRole="button"
+                    accessibilityLabel={direction ? `Sort by ${label}, sorted ${direction}` : `Sort by ${label}`}
+                    onPress={() => table.order(key)} style={[cell, { minHeight: touch, flexDirection: "row", alignItems: "center", gap: space(1) }]}>
+                    <Text style={[text.xs, { flexShrink: 1, color: color.foreground }]}>{label}</Text>
+                    <Icon width={14} height={14} color={color.mutedForeground} />
+                  </Pressable>
+                ) : (
+                  <Text key={column} accessibilityRole="header" style={[text.xs, cell, { color: color.mutedForeground }]}>{label}</Text>
+                );
+              })}
             </View>
-            {cells.map((row, index) => (
+            {table.rows.map((row, index) => (
               <View key={index} style={{ flexDirection: "row", borderTopWidth: StyleSheet.hairlineWidth, borderColor: color.divider }}>
-                {row.map((value, column) => <Text key={column} accessibilityLabel={`${headings[column]}: ${value}`} style={[text.sm, cell, { color: color.foreground }]}>{value}</Text>)}
+                {row.map((value, column) => (
+                  <View key={column} style={cell}>
+                    {value.href ? <WebLink href={value.href} label={value.text} onOpen={onOpen} /> : (
+                      <Text accessibilityLabel={`${columns[column]?.label}: ${value.text}`} style={[text.sm, { color: color.foreground }]}>{value.text}</Text>
+                    )}
+                  </View>
+                ))}
               </View>
             ))}
+            {searchable && !table.rows.length ? <Text accessibilityLiveRegion="polite" style={[text.sm, { padding: space(3), color: color.mutedForeground }]}>No matching rows</Text> : null}
           </View>
         </ScrollView>
       </View>

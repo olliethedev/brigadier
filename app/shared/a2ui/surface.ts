@@ -141,10 +141,13 @@ export function options(value: unknown) {
   });
 }
 
-export function table(columns: unknown, rows: unknown) {
-  const names = records(columns).slice(0, 12).filter(column => typeof column.key === "string" && typeof column.label === "string");
-  return {
-    headings: names.map(column => string(column.label)),
-    cells: records(rows).map(row => names.map(column => scalar(row[string(column.key)]))),
-  };
+/** Widgets only navigate to explicit HTTPS destinations, using the clients' chat link handling. */
+export function httpsHref(value: unknown): string | undefined {
+  if (typeof value !== "string" || !/^https:\/\//i.test(value)) return;
+  try {
+    const url = new URL(value);
+    if (url.protocol === "https:" && !url.username && !url.password) return url.href;
+  } catch {
+    return;
+  }
 }

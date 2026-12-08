@@ -2,13 +2,15 @@ import { useState, type ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import type { A2uiAction } from "../../../../app/shared/a2ui";
-import { binding, eventOf, ids, options, records, scalar, string, table, type Fields } from "../../../../app/shared/a2ui/surface";
+import { binding, eventOf, httpsHref, ids, options, records, scalar, string, type Fields } from "../../../../app/shared/a2ui/surface";
+import { table } from "../../../../app/shared/a2ui/table";
 import { percent, skeletonRows, sparkData } from "../../../../app/shared/a2ui/chart";
 import { useSurface, type WidgetView } from "../../../../app/shared/a2ui/use-surface";
+import { openLink } from "../../browser/links";
 import { Chart } from "../../Chart";
 import { Skeleton } from "../../Loader";
 import { DialogButton } from "../../Button";
-import { Badge, Card, Choice, EmptyState, Grid, Heading, Input, Kbd, KeyValueList, Progress, Segmented, Select, Stat, Switch, Table, Timeline } from "../../kit";
+import { Badge, Card, Choice, EmptyState, Grid, Heading, Input, Kbd, KeyValueList, Progress, Segmented, Select, Stat, Switch, Table, Timeline, WebLink } from "../../kit";
 import { color, space, text } from "../../theme";
 import { Opening, Words } from "../rows/parts";
 
@@ -100,7 +102,8 @@ function Widget({ id, scope, view }: { id: string; scope: string; view: WidgetVi
         ))}
       </View>
     );
-    case "Table": return <Table title={words("title")} {...table(value("columns"), value("rows"))} />;
+    case "Link": return <WebLink label={words("text")} href={httpsHref(value("href"))} onOpen={openLink} />;
+    case "Table": return <Table title={words("title")} searchable={value("searchable") === true} {...table(value("columns"), value("rows"))} onOpen={openLink} />;
     case "Badge": {
       const tone = words("tone");
       return <Badge label={words("text")} tone={tone === "success" || tone === "warning" || tone === "destructive" ? tone : undefined} />;

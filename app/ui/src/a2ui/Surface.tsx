@@ -1,7 +1,8 @@
 import { useId, useState, type ReactNode } from "react";
 
 import type { A2uiAction } from "../../../shared/a2ui";
-import { binding, eventOf, ids, options, records, scalar, string, table, type Fields } from "../../../shared/a2ui/surface";
+import { binding, eventOf, httpsHref, ids, options, records, scalar, string, type Fields } from "../../../shared/a2ui/surface";
+import { table } from "../../../shared/a2ui/table";
 import { percent, skeletonRows, sparkData } from "../../../shared/a2ui/chart";
 import { useSurface, type WidgetView } from "../../../shared/a2ui/use-surface";
 import { ChevronRightAlt } from "../icons";
@@ -26,6 +27,7 @@ import { SettingsCard } from "../components/settings-card";
 import { Switch } from "../components/switch";
 import { Table } from "../components/table";
 import { Textarea } from "../components/textarea";
+import { WebLink } from "../components/web-link";
 
 export function A2uiSurface({ surfaceId, messages, draftKey, fallback, pending, onAction }: {
   surfaceId: string;
@@ -128,7 +130,8 @@ function Widget({ id, view }: { id: string; view: WidgetView }) {
         ))}
       </div>
     );
-    case "Table": return <Table title={text("title")} {...table(get("columns"), get("rows"))} />;
+    case "Link": return <WebLink text={text("text")} href={httpsHref(get("href"))} />;
+    case "Table": return <Table title={text("title")} searchable={get("searchable") === true} {...table(get("columns"), get("rows"))} />;
     case "Badge": {
       const tone = text("tone");
       return <Badge variant={tone === "success" || tone === "warning" || tone === "destructive" ? tone : "secondary"}>{text("text")}</Badge>;

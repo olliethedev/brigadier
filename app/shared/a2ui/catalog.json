@@ -1,6 +1,6 @@
 {
   "catalogId": "https://brigadier.sh/a2ui/catalogs/basic/v1",
-  "instructions": "Use the same component tree on desktop and iPhone. Children are IDs. A value can be a literal or {\"@path\":\"/field\"}. Bind editable fields and explicitly include the chosen fields in the submit button's event context. Table cells are plain strings, numbers or booleans. Give charts ordered data as x/y points, with an optional series name. Use a chart only when it helps a user compare values.",
+  "instructions": "Use the same component tree on desktop and iPhone. Children are IDs. A value can be a literal or {\"@path\":\"/field\"}. Bind editable fields and explicitly include the chosen fields in the submit button's event context. Table cells can be strings, numbers, booleans, or links with text and an HTTPS href. For a ticket queue, enable searchable and mark useful columns sortable. Use Link for a separate HTTPS link. Give charts ordered data as x/y points, with an optional series name. Use a chart only when it helps a user compare values.",
   "components": {
     "Column": {"properties":{"children":{"type":"array","items":{"type":"string"}}}},
     "Row": {"properties":{"children":{"type":"array","items":{"type":"string"}}}},
@@ -20,7 +20,8 @@
     "Tabs": {"properties":{"label":{"type":"string"},"tabs":{"type":"array","items":{"type":"object","properties":{"title":{"type":"string"},"child":{"type":"string"}}}}}},
     "SegmentedControl": {"properties":{"label":{"type":"string"},"value":{"type":"string"},"options":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"value":{"type":"string"}}}},"disabled":{"type":"boolean"}}},
     "Divider": {"properties":{}},
-    "Table": {"properties":{"title":{"type":"string"},"columns":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"label":{"type":"string"}}}},"rows":{"type":"array","items":{"type":"object","additionalProperties":{"type":["string","number","boolean","null"]}}}}},
+    "Table": {"properties":{"title":{"type":"string"},"searchable":{"type":"boolean"},"columns":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"label":{"type":"string"},"sortable":{"type":"boolean"}}}},"rows":{"type":"array","items":{"type":"object","additionalProperties":{"anyOf":[{"type":["string","number","boolean","null"]},{"type":"object","properties":{"text":{"type":"string"},"href":{"type":"string","format":"uri"}},"required":["text","href"],"additionalProperties":false}]}}}}},
+    "Link": {"properties":{"text":{"type":"string"},"href":{"type":"string","format":"uri"}}},
     "Badge": {"properties":{"text":{"type":"string"},"tone":{"enum":["secondary","success","warning","destructive"]}}},
     "Kbd": {"properties":{"text":{"type":"string"}}},
     "Progress": {"properties":{"label":{"type":"string"},"value":{"type":"number","minimum":0,"maximum":100}}},
