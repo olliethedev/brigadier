@@ -496,3 +496,4 @@ export const NO_TURN_WORDS = {
 /** What the Review tab says of a scope with nothing in it, and of one file's diff. */
 export const REVIEW_WORDS = { noChanges: "No changes", binary: "binary", binaryFile: "Binary file not shown", noContentChanges: "No content changes", loading: "Loading the diff…" } as const;
 export const couldntReadDiff = (error: string) => `Couldn't read this diff: ${error}`;
+export const A2UI_WORDS = { waiting: "Waiting for the interactive reply…", reconnect: "Reconnect to use this widget." };
