@@ -1,7 +1,9 @@
-import { records, scalar, string } from "./surface";
+import { fields, scalar, string } from "./surface";
 
 export const chartWidth = 480;
 export const chartHeight = 154;
+const MAX_POINTS = 24;
+const MAX_SERIES = 4;
 
 type Point = { label: string; value: number; x: number; y: number };
 type Series = { label: string; points: Point[]; path: string; color: number };
@@ -9,26 +11,28 @@ type Bar = Point & { color: number; top: number; height: number; width: number }
 
 export const percent = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : 0;
 export const skeletonRows = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? Math.max(1, Math.min(6, Math.round(value))) : 3;
-export const sparkData = (value: unknown) => Array.isArray(value) ? value.slice(0, 24).map((y, x) => ({ x: x + 1, y })) : [];
+export const sparkData = (value: unknown) => Array.isArray(value) ? value.slice(-MAX_POINTS).map((y, index, window) => ({ x: value.length - window.length + index + 1, y })) : [];
 
 /** Shared geometry for the desktop's SVG and the phone's native drawing. */
 export function chart(value: unknown, bars: boolean) {
-  const labels: string[] = [];
-  const names: string[] = [];
   const rows = new Map<string, Map<string, number>>();
-  for (const row of records(value)) {
+  for (const entry of Array.isArray(value) ? value : []) {
+    const row = fields(entry);
     const label = scalar(row.x);
     const name = string(row.series);
     const y = row.y;
     if (!label || typeof y !== "number" || !Number.isFinite(y)) continue;
-    if (!rows.has(label) && labels.length < 24) {
-      labels.push(label);
-      rows.set(label, new Map());
-    }
-    if (!names.includes(name) && names.length < 4) names.push(name);
-    if (names.includes(name)) rows.get(label)?.set(name, y);
+    const points = rows.get(label) ?? new Map();
+    points.set(name, y);
+    rows.set(label, points);
   }
-  const all = [...rows.values()].flatMap(row => [...row.values()]);
+  const window = [...rows.entries()].slice(-MAX_POINTS);
+  const labels = window.map(([label]) => label);
+  const names = [...new Set(window.flatMap(([, points]) => [...points.keys()]))].slice(0, MAX_SERIES);
+  const all = window.flatMap(([, points]) => names.flatMap(name => {
+    const y = points.get(name);
+    return y === undefined ? [] : [y];
+  }));
   if (!all.length) return;
   const scale = Math.max(...all.map(Math.abs)) || 1;
   const numbers = all.map(value => value / scale);
