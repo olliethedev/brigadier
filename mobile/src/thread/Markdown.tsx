@@ -60,7 +60,7 @@ function ChipWord({ chip }: { chip: Named }) {
 }
 
 /** A link that opens in Brigadier's browser (src/browser/links.ts), mail in Mail; an image's path shows it; a `#section` or any other path can't open on the phone, so it reads as text. */
-export function MarkdownLink({ url, children }: { url: string; children: ReactNode }) {
+function Link({ url, children }: { url: string; children: ReactNode }) {
   const view = useContext(ViewImage);
   const { onLink, chips } = useContext(Look);
   const chip = url.startsWith("chip:") ? chips?.[Number(url.slice(5))] : undefined;
@@ -82,6 +82,8 @@ export function MarkdownLink({ url, children }: { url: string; children: ReactNo
     </Text>
   );
 }
+export { Link as MarkdownLink };
+
 type Tagged = ReactElement<{ node?: Node; className?: string; children?: ReactNode; style?: TextStyle }>;
 const tagOf = (child: ReactNode) => (isValidElement(child) ? ((child as Tagged).props.node?.tagName ?? (typeof child.type === "string" ? child.type : undefined)) : undefined);
 const elements = (children: ReactNode) => Children.toArray(children).filter(isValidElement) as Tagged[];
@@ -329,7 +331,7 @@ const components: Components = {
   },
   // A link to a session the Mac lists is its ref, as the desktop's; a web, mail or anchor link stays a link.
   a: ({ href, children }) => {
-    const link = <MarkdownLink url={href ?? ""}>{children}</MarkdownLink>;
+    const link = <Link url={href ?? ""}>{children}</Link>;
     return !href || /^(https?:|mailto:|#|chip:)/i.test(href) ? link : <RefWord word={linkPath(href)} label={children} plain={link} />;
   },
   img: ({ src, alt }) => <Link url={String(src ?? "")}>{alt || String(src ?? "").split("/").pop()}</Link>,
