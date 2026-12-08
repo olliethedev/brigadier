@@ -1,5 +1,6 @@
 brigadier a2ui catalog [Component]  Read the desktop and iPhone catalog or one component's properties.
 brigadier a2ui list                 List the interactive replies in this session.
+brigadier a2ui images               List sent raster attachments and their IDs for Image.
 brigadier a2ui show JSON [--fallback TEXT]
   Give an A2UI 1.0 message or a batch for one surface. Create it with a unique surfaceId and the catalogId from catalog. Send components as a flat list with a component named "root" by id. Children are component IDs. Send further component or model updates to the original surfaceId, including after a user submits it. If new widgets are off, reply in text or update an existing widget.
 

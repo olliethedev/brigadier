@@ -1,12 +1,17 @@
-import { useId, useState, type ReactNode } from "react";
+import { useContext, useId, useState, type ReactNode } from "react";
 
 import type { A2uiAction } from "../../../shared/a2ui";
-import { binding, eventOf, httpsHref, ids, options, records, scalar, string, type Fields } from "../../../shared/a2ui/surface";
+import { attachmentId, binding, calloutTone, eventOf, httpsHref, ids, options, records, scalar, sliderValues, string, type Fields, type WidgetNode } from "../../../shared/a2ui/surface";
+import { fieldKey, FormFields, useWidgetForm } from "../../../shared/a2ui/form";
 import { table } from "../../../shared/a2ui/table";
 import { percent, skeletonRows, sparkData } from "../../../shared/a2ui/chart";
 import { useSurface, type WidgetView } from "../../../shared/a2ui/use-surface";
+import { SessionOfThread } from "../accounts/limit";
 import { ChevronRightAlt } from "../icons";
 import { Badge } from "../components/badge";
+import { Callout } from "../components/callout";
+import { ErrorLine } from "../components/error-line";
+import { SentWidgetImage } from "../components/thread/image";
 import { Chart } from "../components/chart";
 import { EmptyState } from "../components/empty-state";
 import { Kbd } from "../components/kbd";
@@ -54,8 +59,24 @@ function Tabs({ tabs, label, render }: { tabs: Fields[]; label: string; render: 
   ) : null;
 }
 
+function WidgetForm({ node, view, children }: { node: WidgetNode; view: WidgetView; children: ReactNode }) {
+  const { scope, disabled, unmatchedError } = useWidgetForm(node, view);
+  return (
+    <FormFields value={scope}>
+      <form aria-label={string(view.value(node.label)) || undefined} noValidate
+        onSubmit={event => { event.preventDefault(); scope.submit(); }} className="flex min-w-0 flex-col gap-3">
+        {children}
+        <ErrorLine error={unmatchedError ? "Fill in the required fields before submitting." : undefined} />
+        <Button type="submit" className="w-fit max-w-full" disabled={disabled}>{string(view.value(node.submitLabel)) || "Submit"}</Button>
+      </form>
+    </FormFields>
+  );
+}
+
 function Widget({ id, view }: { id: string; view: WidgetView }) {
   const htmlId = useId();
+  const form = useContext(FormFields);
+  const owner = useContext(SessionOfThread)?.id;
   const node = view.nodes.get(id);
   if (!node) return null;
   const get = (name: string) => view.value(node[name]);
@@ -68,6 +89,39 @@ function Widget({ id, view }: { id: string; view: WidgetView }) {
   const change = (next: unknown) => view.change(node.value, next);
 
   switch (node.component) {
+    case "Form": return <WidgetForm node={node} view={view}>{children()}</WidgetForm>;
+    case "Alert":
+    case "Callout": {
+      const alert = node.component === "Alert";
+      const action = text("actionLabel");
+      return (
+        <Callout title={text("title")} message={text(alert ? "message" : "text")} tone={calloutTone(get("tone"))} alert={alert}>
+          {!alert && action && string(eventOf(node).name) && (
+            <Button variant="secondary" size="sm" className="mt-1 w-fit max-w-full" disabled={disabled} onClick={() => view.submit(node)}>{action}</Button>
+          )}
+        </Callout>
+      );
+    }
+    case "Slider": {
+      const range = sliderValues(get("value"), get("min"), get("max"), get("step"));
+      if (!range) return null;
+      const unit = text("unit");
+      const shown = unit ? `${range.value} ${unit}` : String(range.value);
+      return (
+        <div className="flex min-w-0 flex-col gap-1 text-sm">
+          <div className="flex items-baseline justify-between gap-2">
+            <label htmlFor={htmlId}>{label}</label>
+            <span className="shrink-0 text-muted-foreground tabular-nums">{shown}</span>
+          </div>
+          <input id={htmlId} type="range" {...range} aria-valuetext={unit ? shown : undefined} disabled={locked}
+            onChange={event => change(event.currentTarget.valueAsNumber)} className="w-full accent-link focus-visible:focus-ring disabled:opacity-disabled" />
+        </div>
+      );
+    }
+    case "Image": {
+      const attachment = attachmentId(get("attachmentId"));
+      return <SentWidgetImage key={JSON.stringify([owner, attachment])} owner={owner} attachment={attachment} description={text("description")} />;
+    }
     case "Column": return <div className="flex min-w-0 flex-col gap-3">{children()}</div>;
     case "Row": return <div className="flex min-w-0 flex-wrap items-start gap-3">{children()}</div>;
     case "Grid": return <Grid>{children()}</Grid>;
@@ -90,11 +144,19 @@ function Widget({ id, view }: { id: string; view: WidgetView }) {
     );
     case "TextField":
     case "TextArea": {
-      const props = { id: htmlId, value: text("value"), disabled: locked, placeholder: text("placeholder") };
+      const key = fieldKey(node.value);
+      const error = key === undefined ? undefined : form?.errors.get(key);
+      const props = {
+        id: htmlId, value: text("value"), disabled: locked, placeholder: text("placeholder"),
+        "aria-required": key === undefined ? undefined : form?.required.has(key),
+        "aria-invalid": error ? true : undefined,
+        "aria-describedby": error ? `${htmlId}-error` : undefined,
+      };
       return (
         <div className="flex min-w-0 flex-col gap-1 text-sm">
           <label htmlFor={htmlId}>{label}</label>
           {node.component === "TextField" ? <Input {...props} onValueChange={change} /> : <Textarea {...props} onChange={event => change(event.currentTarget.value)} />}
+          {error && <div id={`${htmlId}-error`}><ErrorLine error={error} /></div>}
         </div>
       );
     }

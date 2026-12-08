@@ -59,7 +59,10 @@ export function binding(value: unknown) {
   return typeof path === "string" ? pointer(path) : undefined;
 }
 
-export const eventOf = (node: WidgetNode) => fields(fields(node.onClick ?? node.action).event);
+export const eventOf = (node: WidgetNode) => {
+  const action = node.component === "Form" ? node.onSubmit : node.component === "Callout" ? node.onAction : node.onClick ?? node.action;
+  return fields(fields(action).event);
+};
 
 export function resolveValue(value: unknown, model: unknown) {
   const path = binding(value);
@@ -74,6 +77,7 @@ export function childIds(node: WidgetNode, model: unknown) {
     case "Grid":
     case "Card":
     case "Section":
+    case "Form":
       return ids(value("children"));
     case "Accordion":
       return records(value("items")).map(item => string(item.child)).filter(Boolean);
@@ -120,11 +124,13 @@ export function readSurface(surfaceId: string, messages: readonly unknown[]): Su
 export function validTree(surface: Surface, model: unknown) {
   const parents = new Set<string>();
   let remaining = 256;
-  function visit(id: string): boolean {
+  function visit(id: string, inForm = false): boolean {
     const node = surface.nodes.get(id);
     if (!node || parents.size >= 24 || parents.has(id) || --remaining < 0) return false;
+    const form = node.component === "Form";
+    if (form && inForm) return false;
     parents.add(id);
-    const valid = childIds(node, model).every(visit);
+    const valid = childIds(node, model).every(child => visit(child, inForm || form));
     parents.delete(id);
     return valid;
   }
@@ -151,3 +157,21 @@ export function httpsHref(value: unknown): string | undefined {
     return;
   }
 }
+
+export function attachmentId(value: unknown): string | undefined {
+  return typeof value === "string" && /^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$/.test(value) ? value : undefined;
+}
+
+export function sliderValues(value: unknown, min: unknown, max: unknown, step: unknown) {
+  const number = (n: unknown, otherwise: number) => typeof n === "number" && Number.isFinite(n) ? n : otherwise;
+  const minimum = number(min, 0);
+  const maximum = number(max, 100);
+  const span = maximum - minimum;
+  if (!Number.isFinite(span) || span <= 0) return;
+  const increment = number(step, 1);
+  return { min: minimum, max: maximum, step: increment > 0 ? Math.min(span, increment) : Math.min(span, 1), value: Math.max(minimum, Math.min(maximum, number(value, minimum))) };
+}
+
+export type CalloutTone = "info" | "success" | "warning" | "error";
+export const calloutTone = (value: unknown): CalloutTone =>
+  value === "success" || value === "warning" || value === "error" ? value : "info";

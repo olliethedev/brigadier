@@ -1,29 +1,34 @@
-import { useState, type ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
+import Slider from "@expo/ui/community/slider";
 import { StyleSheet, Text, View } from "react-native";
 
 import type { A2uiAction } from "../../../../app/shared/a2ui";
-import { binding, eventOf, httpsHref, ids, options, records, scalar, string, type Fields } from "../../../../app/shared/a2ui/surface";
+import { attachmentId, binding, calloutTone, eventOf, httpsHref, ids, options, records, scalar, sliderValues, string, type Fields, type WidgetNode } from "../../../../app/shared/a2ui/surface";
+import { fieldKey, FormFields, useWidgetForm } from "../../../../app/shared/a2ui/form";
 import { table } from "../../../../app/shared/a2ui/table";
 import { percent, skeletonRows, sparkData } from "../../../../app/shared/a2ui/chart";
 import { useSurface, type WidgetView } from "../../../../app/shared/a2ui/use-surface";
 import { openLink } from "../../browser/links";
+import { Callout } from "../../Callout";
 import { Chart } from "../../Chart";
 import { Skeleton } from "../../Loader";
 import { DialogButton } from "../../Button";
 import { Badge, Card, Choice, EmptyState, Grid, Heading, Input, Kbd, KeyValueList, Progress, Segmented, Select, Stat, Switch, Table, Timeline, WebLink } from "../../kit";
-import { color, space, text } from "../../theme";
-import { Opening, Words } from "../rows/parts";
+import { color, radius, space, text } from "../../theme";
+import { ThreadImage } from "../Image";
+import { ErrorLine, Opening, Words } from "../rows/parts";
 
-export function A2uiSurface({ surfaceId, messages, draftKey, fallback, pending, onAction }: {
+export function A2uiSurface({ surfaceId, messages, draftKey, session, fallback, pending, onAction }: {
   surfaceId: string;
   messages: readonly unknown[];
   draftKey: string;
+  session?: string;
   fallback?: string;
   pending: boolean;
   onAction?: (action: A2uiAction) => void;
 }) {
   const view = useSurface({ surfaceId, messages, draftKey, pending, onAction });
-  return view ? <Widget id="root" scope={draftKey} view={view} /> : (
+  return view ? <Widget id="root" scope={draftKey} view={view} session={session} /> : (
     <Text accessibilityLiveRegion="polite" style={styles.quiet}>{fallback || "Waiting for the interactive reply…"}</Text>
   );
 }
@@ -39,12 +44,28 @@ function Tabs({ tabs, label, render }: { tabs: Fields[]; label: string; render: 
   ) : null;
 }
 
-function Widget({ id, scope, view }: { id: string; scope: string; view: WidgetView }) {
+function WidgetForm({ node, view, children }: { node: WidgetNode; view: WidgetView; children: ReactNode }) {
+  const { scope, disabled, unmatchedError } = useWidgetForm(node, view);
+  return (
+    <FormFields value={scope}>
+      <View style={styles.stack}>
+        {children}
+        <ErrorLine error={unmatchedError ? "Fill in the required fields before submitting." : null} />
+        <View style={styles.button}>
+          <DialogButton title={string(view.value(node.submitLabel)) || "Submit"} disabled={disabled} onPress={scope.submit} />
+        </View>
+      </View>
+    </FormFields>
+  );
+}
+
+function Widget({ id, scope, view, session }: { id: string; scope: string; view: WidgetView; session?: string }) {
+  const form = useContext(FormFields);
   const node = view.nodes.get(id);
   if (!node) return null;
   const value = (name: string) => view.value(node[name]);
   const words = (name: string) => string(value(name));
-  const render = (child: unknown) => typeof child === "string" ? <Widget key={child} id={child} scope={scope} view={view} /> : null;
+  const render = (child: unknown) => typeof child === "string" ? <Widget key={child} id={child} scope={scope} view={view} session={session} /> : null;
   const children = () => ids(value("children")).map(render);
   const label = words("label");
   const disabled = view.disabled || value("disabled") === true;
@@ -52,6 +73,44 @@ function Widget({ id, scope, view }: { id: string; scope: string; view: WidgetVi
   const change = (next: unknown) => view.change(node.value, next);
 
   switch (node.component) {
+    case "Form": return <WidgetForm node={node} view={view}>{children()}</WidgetForm>;
+    case "Alert":
+    case "Callout": {
+      const alert = node.component === "Alert";
+      const action = words("actionLabel");
+      return (
+        <Callout title={words("title")} message={words(alert ? "message" : "text")} tone={calloutTone(value("tone"))} alert={alert}>
+          {!alert && action && string(eventOf(node).name) ? (
+            <View style={styles.button}>
+              <DialogButton title={action} variant="secondary" disabled={disabled} onPress={() => view.submit(node)} />
+            </View>
+          ) : null}
+        </Callout>
+      );
+    }
+    case "Slider": {
+      const range = sliderValues(value("value"), value("min"), value("max"), value("step"));
+      if (!range) return null;
+      const unit = words("unit");
+      return (
+        <View style={styles.field}>
+          <View style={[styles.row, { justifyContent: "space-between" }]}>
+            <Text style={styles.body}>{label}</Text>
+            <Text style={styles.quiet}>{unit ? `${range.value} ${unit}` : range.value}</Text>
+          </View>
+          <Slider accessibilityLabel={label} minimumValue={range.min} maximumValue={range.max} step={range.step}
+            value={range.value} disabled={locked} minimumTrackTintColor={color.link} onValueChange={change} />
+        </View>
+      );
+    }
+    case "Image": {
+      const attachment = attachmentId(value("attachmentId"));
+      const description = words("description");
+      return attachment && session ? (
+        <ThreadImage key={JSON.stringify([session, attachment])} owner={session} attachment={attachment} label={description || "Attachment"}
+          sentRaster whole fit style={styles.image} />
+      ) : <Text style={styles.quiet}>{description ? `Image unavailable · ${description}` : "Image unavailable"}</Text>;
+    }
     case "Column": return <View style={styles.stack}>{children()}</View>;
     case "Row": return <View style={styles.row}>{children()}</View>;
     case "Grid": return <Grid>{children()}</Grid>;
@@ -73,12 +132,20 @@ function Widget({ id, scope, view }: { id: string; scope: string; view: WidgetVi
     case "CheckBox": return <Choice label={label} checked={value("value") === true} disabled={locked} onPress={() => change(value("value") !== true)} />;
     case "Switch": return <View style={styles.row}><Switch label={label} on={value("value") === true} disabled={locked} onChange={change} /><Text style={styles.body}>{label}</Text></View>;
     case "TextField":
-    case "TextArea": return (
-      <View style={styles.field}>
-        <Text style={styles.body}>{label}</Text>
-        <Input label={label} value={words("value")} placeholder={words("placeholder")} editable={!locked} multiline={node.component === "TextArea"} onChange={change} />
-      </View>
-    );
+    case "TextArea": {
+      const key = fieldKey(node.value);
+      const required = key !== undefined && form?.required.has(key);
+      const error = key === undefined ? undefined : form?.errors.get(key);
+      const multiline = node.component === "TextArea";
+      return (
+        <View style={styles.field}>
+          <Text style={styles.body}>{label}</Text>
+          <Input label={label} accessibilityHint={error || (required ? "Required" : undefined)} error={error}
+            value={words("value")} placeholder={words("placeholder")} editable={!locked} multiline={multiline} onChange={change}
+            returnKeyType={form && !multiline ? "done" : undefined} onSubmitEditing={!multiline ? form?.submit : undefined} />
+        </View>
+      );
+    }
     case "RadioGroup": return (
       <View accessibilityRole="radiogroup" accessibilityLabel={label}>
         {label ? <Text style={styles.body}>{label}</Text> : null}
@@ -132,5 +199,6 @@ const styles = StyleSheet.create({
   body: { ...text.sm, color: color.foreground, flexShrink: 1 },
   quiet: { ...text.xs, color: color.mutedForeground },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: color.divider },
+  image: { width: "100%", aspectRatio: 16 / 9, borderRadius: radius.image },
   button: { alignSelf: "flex-start" },
 });

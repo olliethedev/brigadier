@@ -63,6 +63,27 @@ export function ImageRow({ item }: { item: Made }) {
   );
 }
 
+/** A generated widget can preview a sent image from its own session. */
+export function SentWidgetImage({ owner, attachment, description }: {
+  owner?: string; attachment?: string; description: string;
+}) {
+  const [size, setSize] = useState<Size | null>(null);
+  const [broken, setBroken] = useState(false);
+  if (!owner || !attachment || broken) {
+    return <p className="text-sm text-muted-foreground">{description ? `Image unavailable · ${description}` : "Image unavailable"}</p>;
+  }
+  const url = `/a2ui-image/${encodeURIComponent(owner)}/${attachment}`;
+  const name = description || "Attachment";
+  return (
+    <ImagePreview url={url} name={name}>
+      <button type="button" aria-label={`Open image: ${name}`} className={cx("block w-full cursor-zoom-in overflow-hidden rounded-image focus-visible:focus-ring", widthOf(size))}>
+        <img src={url} alt={name} onError={() => setBroken(true)}
+          onLoad={event => setSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} className="block h-auto w-full" />
+      </button>
+    </ImagePreview>
+  );
+}
+
 /** Its size once it can be drawn, so it never shows broken; null when it can't. */
 export async function drawable(url: string): Promise<Size | null> {
   const picture = new Image();

@@ -2958,6 +2958,15 @@ async function a2uiDrill() {
       } } },
     ] } }])
     const original = (await rows(id)).find((row) => row.kind === 'a2ui')
+    const formId = 'schedule-form'
+    const form = await show({ version, createSurface: { ...creation(formId).createSurface,
+      dataModel: { title: '', duration: 30 }, components: [
+        { id: 'root', component: 'Form', children: ['title', 'duration'], required: { title: 'Enter a title.' },
+          onSubmit: { event: { name: 'schedule', context: { title: { '@path': '/title' }, duration: { '@path': '/duration' } } } } },
+        { id: 'title', component: 'TextField', label: 'Title', value: { '@path': '/title' } },
+        { id: 'duration', component: 'Slider', label: 'Duration', value: { '@path': '/duration' }, min: 15, max: 60, step: 15 },
+      ] } })
+    report.form_created = form.ok === true
     report.streamed = created.ok === true && original?.surfaceId === surfaceId
       && (await peek(id)).session.turns.some((turn) => turn.id === original.turnId && turn.status === 'running')
 
@@ -2994,6 +3003,20 @@ async function a2uiDrill() {
     // A fresh thread fold must recover the same row and submitted field from the session log.
     const folded = cli(['thread', id]).out.items?.find((row) => row.kind === 'a2ui')
     report.replayed = JSON.stringify(folded) === JSON.stringify(updated)
+    const submitForm = (title, cid) => run('a2ui', 'action', id, formId, JSON.stringify({
+      version, action: { surfaceId: formId, sourceComponentId: 'root', name: 'schedule',
+        timestamp: new Date().toISOString(), context: { title, duration: 45 } },
+    }), '--cid', cid)
+    const blank = await submitForm('  ', 'form-blank')
+    report.form_required = blank?.ok === false
+      && (blank.message ?? blank.error)?.includes('Fill in the required fields')
+    const valid = await submitForm('Coastal workshop', 'form-valid')
+    await asksIdle(id)
+    const formHistory = await rows(id)
+    report.form_submitted = valid?.ok === true
+      && !formHistory.some((row) => row.cid === 'form-blank')
+      && formHistory.some((row) => row.surfaceId === formId && row.messages.some((message) =>
+        message.updateDataModel?.path === '/duration' && message.updateDataModel.value === 45))
     report.reenabled = (await run('settings', 'a2ui', 'true'))?.a2ui === true
     cli(['send', id, 'next widget tool_sleep:4'])
     await waitFor(() => BUSY.has(status([id])[id]?.state), 10000)

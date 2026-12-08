@@ -37,7 +37,7 @@ export function A2uiRow({ item, session, mac }: { item: Extract<Item, { kind: "a
 
   return (
     <View style={{ gap: space(1.5) }}>
-      <A2uiSurface key={draftKey} draftKey={draftKey} surfaceId={surfaceId} messages={item.messages}
+      <A2uiSurface key={draftKey} draftKey={draftKey} session={session} surfaceId={surfaceId} messages={item.messages}
         fallback={item.fallback} pending={pending} onAction={readOnly ? undefined : submit} />
       {!item.inherited && readOnly ? <ErrorLine error="Reconnect to use this widget." /> : null}
       <ErrorLine error={error} />

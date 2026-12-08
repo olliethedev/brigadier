@@ -2,8 +2,8 @@
 
 use brigadier_core::{self as core, a2ui, thread::Thread};
 use serde_json::{Value, json};
-use std::io;
 use std::path::Path;
+use std::{fs, io};
 
 const HELP: &str = include_str!("a2ui.txt");
 
@@ -40,6 +40,30 @@ fn agent_command(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
                 .collect();
             ids.sort_unstable();
             Ok(json!({"ok":true,"surfaces":ids}))
+        }
+        [arg] if arg == "images" => {
+            let dir = core::load(data, id)?.dir.canonicalize()?;
+            let sent = core::message::sent(&dir);
+            let mut images: Vec<_> = fs::read_dir(&sent)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|entry| {
+                    let id = entry.file_name().into_string().ok()?;
+                    let file = core::message::file_in(&sent, &id)?;
+                    if !core::message::is_image(&file)
+                        || file.canonicalize().ok()? != file
+                        || !file.is_file()
+                    {
+                        return None;
+                    }
+                    Some((id, file.file_name()?.to_string_lossy().into_owned()))
+                })
+                .collect();
+            images.sort_unstable();
+            Ok(
+                json!({"ok":true,"images":images.into_iter().map(|(id, name)| json!({"attachmentId":id,"name":name})).collect::<Vec<_>>() }),
+            )
         }
         [arg, raw, rest @ ..] if arg == "show" => {
             let fallback = match rest {

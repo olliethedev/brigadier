@@ -52,6 +52,19 @@ impl Thread {
             if props[prop]["$ref"] == "common_types.json#/$defs/Action"
                 && value["event"]["name"] == action["name"]
             {
+                if component == "Form"
+                    && source["required"].as_object().is_some_and(|required| {
+                        required.keys().any(|key| {
+                            action["context"][key]
+                                .as_str()
+                                .is_none_or(|text| text.trim().is_empty())
+                        })
+                    })
+                {
+                    return Err(io::Error::other(
+                        "Fill in the required fields before submitting.",
+                    ));
+                }
                 result = action_updates(surface, &value["event"], &action["context"]);
                 if result.is_ok() {
                     break;
