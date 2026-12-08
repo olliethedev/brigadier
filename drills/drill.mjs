@@ -3007,7 +3007,7 @@ async function a2uiDrill() {
     report.queued = (await action(submitted, 'a2ui-stale'))?.result === 'queued'
       && (await action(submitted, 'a2ui-stale-steer'))?.result === 'queued'
     const queued = (await daemonCall({ op: 'subscribe' }))?.rows?.find(row => row.id === id)?.queue?.items
-    report.queued_parts = Array.isArray(queued?.find(item => item.id === 'a2ui-stale')?.draft?.attachmentIds)
+    report.queued_parts = Array.isArray(queued?.find(item => item.id === 'a2ui-stale')?.parts?.attachmentIds)
     report.unreachable_refused = (await show(update('/children', ['answer', 'day']))).ok === true
       && (await action(submitted, 'unreachable-submit'))?.ok === false
     report.disabled_refused = (await show([update('/children', children), update('/disabled', true)])).ok === true
