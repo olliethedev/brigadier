@@ -2,7 +2,8 @@ import { useTable, type TableProps } from "../../../shared/a2ui/table";
 import { ArrowDown, ArrowDownUp, ArrowUp } from "../icons";
 import { Button } from "./button";
 import { Input } from "./input";
-import { WebLink } from "./web-link";
+import { TABLE_WORDS } from "../../../shared/words";
+import { Anchor } from "../thread/markdown";
 
 /** A table of facts in a reply. Column headers and reading order stay available at narrow widths. */
 export function Table({ title, columns, cells, searchable }: TableProps) {
@@ -12,7 +13,7 @@ export function Table({ title, columns, cells, searchable }: TableProps) {
     <div className="min-w-0 rounded-settings border border-divider">
       {searchable && (
         <div className="p-2">
-          <Input type="search" aria-label={title ? `Search ${title}` : "Search table"} placeholder="Search table" value={table.query} onValueChange={table.search} />
+          <Input type="search" aria-label={title ? `Search ${title}` : TABLE_WORDS.search} placeholder={TABLE_WORDS.search} value={table.query} onValueChange={table.search} />
         </div>
       )}
       <div className="overflow-x-auto rounded-settings">
@@ -36,11 +37,11 @@ export function Table({ title, columns, cells, searchable }: TableProps) {
           <tbody>
             {table.rows.map((row, index) => (
               <tr key={index} className="border-t border-divider">
-                {row.map((cell, column) => <td key={column} className="px-3 py-2 align-top wrap-anywhere"><WebLink text={cell.text} href={cell.href} /></td>)}
+                {row.map((cell, column) => <td key={column} className="px-3 py-2 align-top wrap-anywhere">cell.href ? <Anchor href={cell.href} className="text-chat-link hover:text-link-hover focus-visible:focus-ring">{cell.text || cell.href}</Anchor> : cell.text</td>)}
               </tr>
             ))}
             {searchable && !table.rows.length && (
-              <tr><td colSpan={columns.length} className="px-3 py-2 text-muted-foreground"><span role="status">No matching rows</span></td></tr>
+              <tr><td colSpan={columns.length} className="px-3 py-2 text-muted-foreground"><span role="status">{TABLE_WORDS.empty}</span></td></tr>
             )}
           </tbody>
         </table>

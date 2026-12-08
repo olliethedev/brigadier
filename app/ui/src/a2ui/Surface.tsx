@@ -28,7 +28,7 @@ import { SettingsCard } from "../components/settings-card";
 import { Switch } from "../components/switch";
 import { Table } from "../components/table";
 import { Textarea } from "../components/textarea";
-import { WebLink } from "../components/web-link";
+import { Anchor } from "../thread/markdown";
 
 export function A2uiSurface({ surfaceId, messages, draftKey, fallback, pending, onAction }: {
   surfaceId: string;
@@ -131,7 +131,11 @@ function Widget({ id, view }: { id: string; view: WidgetView }) {
         ))}
       </div>
     );
-    case "Link": return <WebLink text={text("text")} href={httpsHref(get("href"))} />;
+    case "Link": {
+      const href = httpsHref(get("href"));
+      const label = text("text");
+      return href ? <Anchor href={href} className="text-chat-link wrap-anywhere hover:text-link-hover focus-visible:focus-ring">{label || href}</Anchor> : <span>{label}</span>;
+    }
     case "Table": return <Table title={text("title")} searchable={get("searchable") === true} {...table(get("columns"), get("rows"))} />;
     case "Badge": {
       const tone = text("tone");
