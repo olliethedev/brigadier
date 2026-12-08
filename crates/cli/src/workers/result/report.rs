@@ -132,6 +132,12 @@ pub(in crate::workers) fn write_as(
     let unended = of.end == u64::MAX || (of.end == 0 && f.turns().any(|t| t.id == turn));
     // Brigadier stopped it, overnight or the like: cut off, as by a host's end.
     let cut = unended || logged.is_some_and(|e| e.how == "interrupted") || of.by.is_some();
+    // Whose `brigadier stop` it was: its parent's, or a session above it.
+    let stopper = match l.last["who"].as_str() {
+        Some(w) if w == l.parent => "was stopped by you (`brigadier stop`)".to_string(),
+        Some(w) => format!("was stopped by session {w} (`brigadier stop`)"),
+        None => "was stopped".into(),
+    };
     let word = match how {
         "finished" => "finished",
         "stopped" if l.last["by"] == "user" => "was ended by the user",
@@ -139,7 +145,7 @@ pub(in crate::workers) fn write_as(
         "stopped" if l.last["by"] != "agent" && of.by.as_deref() == Some("user") => {
             "was stopped by the user"
         }
-        "stopped" => "was stopped",
+        "stopped" => &stopper,
         "limit" => "stopped at a usage limit",
         "context" if of.by.as_deref() == Some("stall") => {
             "stopped: its context kept filling with no progress"
@@ -272,14 +278,46 @@ pub(in crate::workers) fn write_as(
     // That turn's own last message, not a later turn's the user started in the worker [D3006].
     let (said, until) =
         (of.said).unwrap_or_else(|| (f.end(turn).map_or(turn, |e| &e.id).into(), u64::MAX));
-    let last = (review::batch(l).or(held))
-        .or_else(|| last_by(data, wid, &said, until).or_else(|| last_by(data, wid, turn, until)));
+    // A late wake's own words only: its turn's were in that turn's result already.
+    let turns = || last_by(data, wid, turn, until).filter(|_| !of.late);
+    let own = last_by(data, wid, &said, until).or_else(turns);
+    let last = (review::batch(l).or(held)).or_else(|| own.clone());
+    // A late wake that said nothing and changed nothing its turn's result shows is that result
+    // again: not sent. A new outcome or repo change differs above, so it goes.
+    // Its newest one, a late one's too: a wake that recovers from a failed one differs from it.
+    let newest = || {
+        super::all(data, &l.parent)
+            .into_iter()
+            .rev()
+            .map(|(_, r)| r)
+    };
+    let repeat = (of.late && how == "finished" && last.is_none())
+        .then(|| newest().find(|r| r.wid == wid && r.turn == turn))
+        .flatten()
+        // The same lines, past its Checks lines at `head`.
+        .filter(|r| r.text.get(..head) == text.get(..head))
+        .filter(|r| {
+            r.text
+                .get(head..)
+                .is_some_and(|t| t.contains(&text[head..]))
+        });
+    if let Some(r) = repeat {
+        // Its wake settled all the same (`told`, `over` see the file); a string, read as no result.
+        let path = path_of(data, &l.parent, wid, &format!("{turn}.{}", of.end));
+        let _one = review::lock_at(&core::session_dir(data, &l.parent).join("results.lock"))?;
+        return match path.exists() {
+            true => Ok(()),
+            false => write_json(&path, &format!("repeats {}", r.id)),
+        };
+    }
     // Past a summary turn it wrote since, the turn that summary served [D92].
     let summary = (f.last.as_ref()).is_some_and(|l| l["origin"] == "summary");
     let ended = &(core::summary::served(&f).filter(|_| summary)).or(f.last.clone());
     let (said, checks) = measured(&dir, &f, turn, (ended.as_ref()).filter(|e| e["id"] == turn));
     text += &said;
-    let checks = checks + &unchecked(last.as_deref()).unwrap_or_default();
+    // Its fix turn's own caveat first, as Checks above is that turn's: the held report's is older.
+    let unsure = unchecked(own.as_deref()).or_else(|| unchecked(last.as_deref()));
+    let checks = checks + &unsure.unwrap_or_default();
     text.insert_str(head, &checks);
     // A failure that passes by itself: the parent may try it again [D340].
     let why = (ended.as_ref()).filter(|e| how == "failed" && e["id"] == turn);
