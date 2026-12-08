@@ -2,10 +2,13 @@ import { useState, type ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import type { A2uiAction } from "../../../../app/shared/a2ui";
-import { binding, eventOf, ids, options, records, string, table, type Fields } from "../../../../app/shared/a2ui/surface";
+import { binding, eventOf, ids, options, records, scalar, string, table, type Fields } from "../../../../app/shared/a2ui/surface";
+import { percent, skeletonRows, sparkData } from "../../../../app/shared/a2ui/chart";
 import { useSurface, type WidgetView } from "../../../../app/shared/a2ui/use-surface";
+import { Chart } from "../../Chart";
+import { Skeleton } from "../../Loader";
 import { DialogButton } from "../../Button";
-import { Card, Choice, Grid, Heading, Input, Segmented, Select, Switch, Table } from "../../kit";
+import { Badge, Card, Choice, EmptyState, Grid, Heading, Input, Kbd, KeyValueList, Progress, Segmented, Select, Stat, Switch, Table, Timeline } from "../../kit";
 import { color, space, text } from "../../theme";
 import { Opening, Words } from "../rows/parts";
 
@@ -98,6 +101,22 @@ function Widget({ id, scope, view }: { id: string; scope: string; view: WidgetVi
       </View>
     );
     case "Table": return <Table title={words("title")} {...table(value("columns"), value("rows"))} />;
+    case "Badge": {
+      const tone = words("tone");
+      return <Badge label={words("text")} tone={tone === "success" || tone === "warning" || tone === "destructive" ? tone : undefined} />;
+    }
+    case "Kbd": return <Kbd label={words("text")} />;
+    case "Progress": return <Progress label={label || "Progress"} value={percent(value("value"))} />;
+    case "Timeline": return <Timeline events={records(value("items")).map(event => ({
+      title: string(event.title), time: string(event.time), detail: string(event.description), current: event.status === "current",
+    }))} />;
+    case "Skeleton": return <Skeleton rows={skeletonRows(value("rows"))} words={label || "Loading"} />;
+    case "EmptyState": return <EmptyState title={words("title")} detail={words("description")} />;
+    case "Stat": return <Stat label={label} value={scalar(value("value"))} delta={words("delta")} />;
+    case "KeyValueList": return <KeyValueList title={words("title")} items={records(value("items")).map(item => ({ label: string(item.label), value: scalar(item.value) }))} />;
+    case "LineChart":
+    case "BarChart": return <Chart title={words("title")} subtitle={words("subtitle")} data={value("data")} kind={node.component === "LineChart" ? "line" : "bar"} />;
+    case "Sparkline": return <Chart title={label} subtitle={scalar(value("value"))} data={sparkData(value("values"))} kind="sparkline" />;
     default: return null;
   }
 }

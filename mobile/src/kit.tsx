@@ -6,7 +6,7 @@ import * as Haptics from "expo-haptics";
 import { Check, ChevronDown } from "../../app/ui/src/icons";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { StateDot } from "./StateDot";
-import { color, opacity, radius, shadow, space, text, touch } from "./theme";
+import { color, fontWeight, mono, opacity, radius, shadow, space, text, touch } from "./theme";
 
 const EASE = Easing.bezier(0, 0, 0.2, 1);
 
@@ -190,6 +190,103 @@ export function Table({ title, headings, cells }: { title?: string; headings: re
     </Card>
   );
 }
+
+export function Stat({ label, value, delta }: { label: string; value: string; delta?: string }) {
+  return (
+    <View style={{ flexGrow: 1, minWidth: space(24), maxWidth: "100%" }}>
+      <Card>
+        <View style={{ padding: space(3), gap: space(1) }}>
+          <Text style={[text.xs, dataStyles.quiet]}>{label}</Text>
+          <Text style={[text.lg, dataStyles.ink, { fontVariant: ["tabular-nums"] }]}>{value}</Text>
+          {delta ? <Text style={[text.xs, dataStyles.quiet]}>{delta}</Text> : null}
+        </View>
+      </Card>
+    </View>
+  );
+}
+
+export function KeyValueList({ title, items }: { title?: string; items: readonly { label: string; value: string }[] }) {
+  return (
+    <View style={{ gap: space(2) }}>
+      {title ? <Heading title={title} /> : null}
+      <Card>
+        {items.map((item, index) => (
+          <View key={index} style={{ flexDirection: "row", justifyContent: "space-between", gap: space(2), padding: space(3) }}>
+            <Text style={[text.sm, dataStyles.quiet, { flexShrink: 1 }]}>{item.label}</Text>
+            <Text style={[text.sm, dataStyles.ink, { flexShrink: 1, textAlign: "right" }]}>{item.value}</Text>
+          </View>
+        ))}
+      </Card>
+    </View>
+  );
+}
+
+export function Badge({ label, tone }: { label: string; tone?: "success" | "warning" | "destructive" }) {
+  const fill = tone === "success" ? color.successWash : tone === "warning" ? color.warningWash : tone === "destructive" ? color.destructiveWash : color.muted;
+  const ink = tone === "success" ? color.success : tone === "warning" ? color.warning : tone === "destructive" ? color.destructive : color.foreground;
+  return <Text style={[text.xs, { alignSelf: "flex-start", overflow: "hidden", borderRadius: radius.capsule, backgroundColor: fill, color: ink, paddingHorizontal: space(2), paddingVertical: space(0.5) }]}>{label}</Text>;
+}
+
+export function Kbd({ label }: { label: string }) {
+  return <Text style={[text.xs, dataStyles.quiet, { alignSelf: "flex-start", fontFamily: mono, backgroundColor: color.fill, borderColor: color.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.sm, paddingHorizontal: space(1) }]}>{label}</Text>;
+}
+
+export function Progress({ label, value }: { label: string; value: number }) {
+  return (
+    <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: 100, now: value }} style={{ gap: space(1.5) }}>
+      {label ? <Text style={[text.sm, dataStyles.ink]}>{label}</Text> : null}
+      <View style={{ height: space(1), borderRadius: radius.capsule, backgroundColor: color.fillHover, overflow: "hidden" }}>
+        <View style={{ height: "100%", width: `${value}%`, backgroundColor: color.progress }} />
+      </View>
+    </View>
+  );
+}
+
+export function EmptyState({ title, detail }: { title: string; detail?: string }) {
+  return (
+    <View style={{ gap: space(1), paddingVertical: space(3) }}>
+      <Text style={[text.sm, dataStyles.ink]}>{title}</Text>
+      {detail ? <Text style={[text.xs, dataStyles.quiet]}>{detail}</Text> : null}
+    </View>
+  );
+}
+
+export function Timeline({ events }: { events: readonly { title: string; time: string; detail?: string; current?: boolean }[] }) {
+  return (
+    <View>
+      {events.map((event, index) => {
+        const last = index === events.length - 1;
+        return (
+          <View key={index} style={dataStyles.event}>
+            <Text style={dataStyles.time}>{event.time}</Text>
+            <View style={dataStyles.rail} accessible={false}>
+              <View style={[dataStyles.dot, event.current && dataStyles.now]} />
+              {!last && <View style={dataStyles.join} />}
+            </View>
+            <View style={[dataStyles.what, !last && { paddingBottom: space(3) }]}>
+              <Text style={[dataStyles.title, event.current && { fontWeight: fontWeight.medium }]}>{event.title}</Text>
+              {event.detail ? <Text style={dataStyles.detail}>{event.detail}</Text> : null}
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+const dataStyles = StyleSheet.create({
+  ink: { color: color.foreground },
+  quiet: { color: color.mutedForeground },
+  event: { flexDirection: "row", gap: space(2) },
+  time: { width: space(11), paddingTop: 3, textAlign: "right", fontFamily: mono, fontSize: 13, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
+  rail: { width: space(3), alignItems: "center" },
+  dot: { marginTop: 7, width: space(2), height: space(2), borderRadius: radius.capsule, backgroundColor: color.timelinePast },
+  now: { backgroundColor: color.foreground, boxShadow: `0 0 0 4px ${color.input}` },
+  join: { width: 1, flex: 1, backgroundColor: color.scrim },
+  what: { flex: 1, gap: space(0.5) },
+  title: { fontSize: 17, color: color.timelineTitle },
+  detail: { fontSize: 15, lineHeight: 20, color: color.mutedForeground },
+});
 
 /**
  * The pairing stills' look for a page's top [D105 D122]: a card with the thing's line-art, its name, how it stands now

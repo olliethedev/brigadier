@@ -1,9 +1,18 @@
 import { useId, useState, type ReactNode } from "react";
 
 import type { A2uiAction } from "../../../shared/a2ui";
-import { binding, eventOf, ids, options, records, string, table, type Fields } from "../../../shared/a2ui/surface";
+import { binding, eventOf, ids, options, records, scalar, string, table, type Fields } from "../../../shared/a2ui/surface";
+import { percent, skeletonRows, sparkData } from "../../../shared/a2ui/chart";
 import { useSurface, type WidgetView } from "../../../shared/a2ui/use-surface";
 import { ChevronRightAlt } from "../icons";
+import { Badge } from "../components/badge";
+import { Chart } from "../components/chart";
+import { EmptyState } from "../components/empty-state";
+import { Kbd } from "../components/kbd";
+import { ProgressLine } from "../components/progress-line";
+import { Skeleton } from "../components/skeleton";
+import { KeyValueList, Stat } from "../components/stat";
+import { Timeline } from "../components/timeline";
 import { Button } from "../components/button";
 import { CheckboxRow } from "../components/checkbox-row";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
@@ -120,6 +129,31 @@ function Widget({ id, view }: { id: string; view: WidgetView }) {
       </div>
     );
     case "Table": return <Table title={text("title")} {...table(get("columns"), get("rows"))} />;
+    case "Badge": {
+      const tone = text("tone");
+      return <Badge variant={tone === "success" || tone === "warning" || tone === "destructive" ? tone : "secondary"}>{text("text")}</Badge>;
+    }
+    case "Kbd": return <Kbd>{text("text")}</Kbd>;
+    case "Progress": {
+      const progress = percent(get("value"));
+      return <ProgressLine title={label || "Progress"} done={progress} total={100} meta={`${progress}%`} />;
+    }
+    case "Timeline": return <Timeline events={records(get("items")).map((event, index) => ({
+      id: String(index), title: string(event.title), time: string(event.time), detail: string(event.description),
+      when: event.status === "current" ? "now" : "past",
+    }))} />;
+    case "Skeleton": return (
+      <div className="flex flex-col gap-2" role="status" aria-label={label || "Loading"}>
+        {Array.from({ length: skeletonRows(get("rows")) }, (_, index) =>
+          <Skeleton key={index} className="h-4 w-full" />)}
+      </div>
+    );
+    case "EmptyState": return <EmptyState as="div" variant="centered" title={text("title")} detail={text("description")} />;
+    case "Stat": return <Stat label={label} value={scalar(get("value"))} delta={text("delta")} />;
+    case "KeyValueList": return <KeyValueList title={text("title")} items={records(get("items")).map(item => ({ label: string(item.label), value: scalar(item.value) }))} />;
+    case "LineChart":
+    case "BarChart": return <Chart title={text("title")} subtitle={text("subtitle")} data={get("data")} kind={node.component === "LineChart" ? "line" : "bar"} />;
+    case "Sparkline": return <Chart title={label} subtitle={scalar(get("value"))} data={sparkData(get("values"))} kind="sparkline" />;
     default: return null;
   }
 }
