@@ -1,5 +1,4 @@
 import { useContext, useState, type ReactNode } from "react";
-import Slider from "@expo/ui/community/slider";
 import { StyleSheet, Text, View } from "react-native";
 
 import type { A2uiAction } from "../../../../app/shared/a2ui";
@@ -10,11 +9,11 @@ import { table } from "../../../../app/shared/a2ui/table";
 import { percent, skeletonRows, sparkData } from "../../../../app/shared/a2ui/chart";
 import { useSurface, type WidgetView } from "../../../../app/shared/a2ui/use-surface";
 import { MarkdownLink } from "../Markdown";
-import { Callout } from "../../Callout";
+import { NoticeRow } from "../rows/notices";
 import { Chart } from "../../Chart";
 import { Skeleton } from "../../Loader";
 import { DialogButton } from "../../Button";
-import { Badge, Card, Choice, EmptyState, Grid, Heading, Input, Kbd, KeyValueList, Progress, Segmented, Select, Stat, Switch, Table, Timeline } from "../../kit";
+import { Badge, Card, Choice, EmptyState, Grid, Heading, Input, Kbd, KeyValueList, Progress, Segmented, Select, Slider, Stat, Switch, Table, Timeline } from "../../kit";
 import { color, radius, space, text } from "../../theme";
 import { ThreadImage } from "../Image";
 import { ErrorLine, Opening, Words } from "../rows/parts";
@@ -46,12 +45,12 @@ function Tabs({ tabs, label, render }: { tabs: Fields[]; label: string; render: 
 }
 
 function WidgetForm({ node, view, children }: { node: WidgetNode; view: WidgetView; children: ReactNode }) {
-  const { scope, disabled, unmatchedError } = useWidgetForm(node, view);
+  const { scope, disabled, invalid } = useWidgetForm(node, view);
   return (
     <FormFields value={scope}>
       <View style={styles.stack}>
         {children}
-        <ErrorLine error={unmatchedError ? "Fill in the required fields before submitting." : null} />
+        <ErrorLine error={invalid ? A2UI_WORDS.required : null} />
         <View style={styles.button}>
           <DialogButton title={string(view.value(node.submitLabel)) || "Submit"} disabled={disabled} onPress={scope.submit} />
         </View>
@@ -80,29 +79,20 @@ function Widget({ id, scope, view, session }: { id: string; scope: string; view:
       const alert = node.component === "Alert";
       const action = words("actionLabel");
       return (
-        <Callout title={words("title")} message={words(alert ? "message" : "text")} tone={calloutTone(value("tone"))} alert={alert}>
+        <View style={styles.field}>
+          <NoticeRow text={[words("title"), words(alert ? "message" : "text")].filter(Boolean).join(" · ")}
+            level={calloutTone(value("tone"))} announce={alert} />
           {!alert && action && string(eventOf(node).name) ? (
             <View style={styles.button}>
               <DialogButton title={action} variant="secondary" disabled={disabled} onPress={() => view.submit(node)} />
             </View>
           ) : null}
-        </Callout>
+        </View>
       );
     }
     case "Slider": {
       const range = sliderValues(value("value"), value("min"), value("max"), value("step"));
-      if (!range) return null;
-      const unit = words("unit");
-      return (
-        <View style={styles.field}>
-          <View style={[styles.row, { justifyContent: "space-between" }]}>
-            <Text style={styles.body}>{label}</Text>
-            <Text style={styles.quiet}>{unit ? `${range.value} ${unit}` : range.value}</Text>
-          </View>
-          <Slider accessibilityLabel={label} minimumValue={range.min} maximumValue={range.max} step={range.step}
-            value={range.value} disabled={locked} minimumTrackTintColor={color.link} onValueChange={change} />
-        </View>
-      );
+      return range ? <Slider label={label} unit={words("unit")} range={range} disabled={locked} onChange={change} /> : null;
     }
     case "Image": {
       const attachment = attachmentId(value("attachmentId"));
@@ -110,7 +100,7 @@ function Widget({ id, scope, view, session }: { id: string; scope: string; view:
       return attachment && session ? (
         <ThreadImage key={JSON.stringify([session, attachment])} owner={session} attachment={attachment} label={description || "Attachment"}
           sentRaster whole fit style={styles.image} />
-      ) : <Text style={styles.quiet}>{description ? `Image unavailable · ${description}` : "Image unavailable"}</Text>;
+      ) : <Text style={styles.quiet}>{A2UI_WORDS.unavailableImage(description)}</Text>;
     }
     case "Column": return <View style={styles.stack}>{children()}</View>;
     case "Row": return <View style={styles.row}>{children()}</View>;

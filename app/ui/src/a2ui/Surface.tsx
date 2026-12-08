@@ -10,7 +10,8 @@ import { useSurface, type WidgetView } from "../../../shared/a2ui/use-surface";
 import { SessionOfThread } from "../accounts/limit";
 import { ChevronRightAlt } from "../icons";
 import { Badge } from "../components/badge";
-import { Callout } from "../components/callout";
+import { NoticeRow } from "../components/thread/cards";
+import { Slider } from "../components/slider";
 import { ErrorLine } from "../components/error-line";
 import { SentWidgetImage } from "../components/thread/image";
 import { Chart } from "../components/chart";
@@ -61,13 +62,13 @@ function Tabs({ tabs, label, render }: { tabs: Fields[]; label: string; render: 
 }
 
 function WidgetForm({ node, view, children }: { node: WidgetNode; view: WidgetView; children: ReactNode }) {
-  const { scope, disabled, unmatchedError } = useWidgetForm(node, view);
+  const { scope, disabled, invalid } = useWidgetForm(node, view);
   return (
     <FormFields value={scope}>
       <form aria-label={string(view.value(node.label)) || undefined} noValidate
         onSubmit={event => { event.preventDefault(); scope.submit(); }} className="flex min-w-0 flex-col gap-3">
         {children}
-        <ErrorLine error={unmatchedError ? "Fill in the required fields before submitting." : undefined} />
+        <ErrorLine error={invalid ? A2UI_WORDS.required : undefined} />
         <Button type="submit" className="w-fit max-w-full" disabled={disabled}>{string(view.value(node.submitLabel)) || "Submit"}</Button>
       </form>
     </FormFields>
@@ -96,28 +97,17 @@ function Widget({ id, view }: { id: string; view: WidgetView }) {
       const alert = node.component === "Alert";
       const action = text("actionLabel");
       return (
-        <Callout title={text("title")} message={text(alert ? "message" : "text")} tone={calloutTone(get("tone"))} alert={alert}>
-          {!alert && action && string(eventOf(node).name) && (
-            <Button variant="secondary" size="sm" className="mt-1 w-fit max-w-full" disabled={disabled} onClick={() => view.submit(node)}>{action}</Button>
-          )}
-        </Callout>
+        <NoticeRow text={[text("title"), text(alert ? "message" : "text")].filter(Boolean).join(" · ")}
+          level={calloutTone(get("tone"))} announce={alert} link={
+            !alert && action && string(eventOf(node).name) ? (
+              <Button variant="link-blue" size="inline" className="ms-2" disabled={disabled} onClick={() => view.submit(node)}>{action}</Button>
+            ) : undefined
+          } />
       );
     }
     case "Slider": {
       const range = sliderValues(get("value"), get("min"), get("max"), get("step"));
-      if (!range) return null;
-      const unit = text("unit");
-      const shown = unit ? `${range.value} ${unit}` : String(range.value);
-      return (
-        <div className="flex min-w-0 flex-col gap-1 text-sm">
-          <div className="flex items-baseline justify-between gap-2">
-            <label htmlFor={htmlId}>{label}</label>
-            <span className="shrink-0 text-muted-foreground tabular-nums">{shown}</span>
-          </div>
-          <input id={htmlId} type="range" {...range} aria-valuetext={unit ? shown : undefined} disabled={locked}
-            onChange={event => change(event.currentTarget.valueAsNumber)} className="w-full accent-link focus-visible:focus-ring disabled:opacity-disabled" />
-        </div>
-      );
+      return range ? <Slider label={label} unit={text("unit")} range={range} disabled={locked} onChange={change} /> : null;
     }
     case "Image": {
       const attachment = attachmentId(get("attachmentId"));

@@ -10,7 +10,7 @@ import { cx } from "../cx";
 import { ErrorLine } from "../error-line";
 import { ImageContextMenu, ImagePreview } from "../image-viewer";
 import { showToast } from "../toast";
-import { IMAGE_WORDS } from "../../../../shared/words";
+import { A2UI_WORDS, IMAGE_WORDS } from "../../../../shared/words";
 import { pathOf } from "../../../../shared/markdown";
 import { fileManager } from "../../../../shared/files";
 
@@ -70,7 +70,7 @@ export function SentWidgetImage({ owner, attachment, description }: {
   const [size, setSize] = useState<Size | null>(null);
   const [broken, setBroken] = useState(false);
   if (!owner || !attachment || broken) {
-    return <p className="text-sm text-muted-foreground">{description ? `Image unavailable · ${description}` : "Image unavailable"}</p>;
+    return <p className="text-sm text-muted-foreground">{A2UI_WORDS.unavailableImage(description)}</p>;
   }
   const url = `/a2ui-image/${encodeURIComponent(owner)}/${attachment}`;
   const name = description || "Attachment";

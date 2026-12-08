@@ -14,15 +14,13 @@ export function useWidgetForm(node: WidgetNode, view: WidgetView) {
   const errors = new Map<string, string>();
   const required = new Set<string>();
   let invalid = false;
-  let unmatched = false;
   for (const [name, message] of Object.entries(fields(node.required))) {
     const bound = context[name];
     const key = fieldKey(bound);
     if (key !== undefined) required.add(key);
     if (!string(view.value(bound)).trim()) {
       invalid = true;
-      if (key === undefined) unmatched = true;
-      else if (attempted) errors.set(key, string(message) || "This field is required.");
+      if (attempted && key !== undefined) errors.set(key, string(message) || "This field is required.");
     }
   }
   const disabled = view.disabled || !string(event.name);
@@ -31,5 +29,5 @@ export function useWidgetForm(node: WidgetNode, view: WidgetView) {
     setAttempted(true);
     if (!invalid) view.submit(node);
   };
-  return { scope: { errors, required, submit }, disabled, unmatchedError: attempted && unmatched };
+  return { scope: { errors, required, submit }, disabled, invalid: attempted && invalid };
 }

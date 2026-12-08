@@ -162,7 +162,9 @@ export function attachmentId(value: unknown): string | undefined {
   return typeof value === "string" && /^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$/.test(value) ? value : undefined;
 }
 
-export function sliderValues(value: unknown, min: unknown, max: unknown, step: unknown) {
+export type SliderRange = { min: number; max: number; step: number; value: number };
+
+export function sliderValues(value: unknown, min: unknown, max: unknown, step: unknown): SliderRange | undefined {
   const number = (n: unknown, otherwise: number) => typeof n === "number" && Number.isFinite(n) ? n : otherwise;
   const minimum = number(min, 0);
   const maximum = number(max, 100);

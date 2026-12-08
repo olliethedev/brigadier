@@ -2,9 +2,11 @@
 // the phone, its shapes, colours and states at a touch size, one place every page takes them from [phone-polish D62 D89 D90].
 import React, { Children, Fragment, isValidElement, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { Animated, Easing, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, type TextInputProps, type TextStyle, useWindowDimensions, View, type ViewStyle } from "react-native";
+import BaseSlider from "@expo/ui/community/slider";
 import * as Haptics from "expo-haptics";
 import { ArrowDown, ArrowDownUp, ArrowUp, Check, ChevronDown } from "../../app/ui/src/icons";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
+import type { SliderRange } from "../../app/shared/a2ui/surface";
 import { useTable, type TableProps } from "../../app/shared/a2ui/table";
 import { TABLE_WORDS } from "../../app/shared/words";
 import { MarkdownLink } from "./thread/Markdown";
@@ -23,6 +25,22 @@ export function Switch({ label, on, disabled, onChange }: { label: string; on: b
         <Animated.View style={[k.thumb, { transform: [{ translateX: at.interpolate({ inputRange: [0, 1], outputRange: [THUMB_GAP, TRACK.width - THUMB - THUMB_GAP] }) }] }]} />
       </Animated.View>
     </Pressable>
+  );
+}
+
+/** The phone's native range control, with the same label and current value as the desktop. */
+export function Slider({ label, unit, range, disabled, onChange }: {
+  label: string; unit?: string; range: SliderRange; disabled?: boolean; onChange: (value: number) => void;
+}) {
+  return (
+    <View style={{ gap: space(1) }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space(2) }}>
+        <Text style={[text.sm, { color: color.foreground, flexShrink: 1 }]}>{label}</Text>
+        <Text style={[text.sm, { color: color.mutedForeground }]}>{unit ? `${range.value} ${unit}` : range.value}</Text>
+      </View>
+      <BaseSlider accessibilityLabel={label} minimumValue={range.min} maximumValue={range.max} step={range.step}
+        value={range.value} disabled={disabled} minimumTrackTintColor={color.link} onValueChange={onChange} />
+    </View>
   );
 }
 

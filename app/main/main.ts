@@ -116,8 +116,8 @@ function attachmentFile(pathname: string): string | null {
 
 /** A generated widget may display only a raster file already sent in its session. */
 function sentRaster(pathname: string): string | null {
-  const [, , owner = "", id = "", extra] = pathname.split("/");
-  if (extra !== undefined || !PLAIN.test(owner) || !PLAIN.test(id)) return null;
+  const [, kind, owner = "", id = "", extra] = pathname.split("/");
+  if (kind !== "a2ui-image" || extra !== undefined || !PLAIN.test(owner) || !PLAIN.test(id)) return null;
   try {
     const folder = path.join(realpathSync(dataDir), "sessions", owner, "attachments", id);
     const [entry] = readdirSync(folder, { withFileTypes: true });
@@ -352,7 +352,7 @@ function openLink(url: string): void {
 ipcMain.on("open-link", (_event, url: string) => openLink(url));
 // Saves a copy of a sent file where the user picks, starting in Downloads, as the old image viewer's Download [D2098].
 ipcMain.handle("save-attachment", async (event, at: string, name: string) => {
-  const file = attachmentFile(at) ?? noteImage(at) ?? captureFile(at);
+  const file = attachmentFile(at) ?? sentRaster(at) ?? noteImage(at) ?? captureFile(at);
   if (!file) throw new Error("This file is no longer here");
   const window = BrowserWindow.fromWebContents(event.sender);
   // A shown name ("Image #1", "photo.png (2)") keeps the file's own extension.

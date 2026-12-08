@@ -8,6 +8,7 @@ import { type ComponentType, useEffect, useRef, useState, useSyncExternalStore }
 import { ActivityIndicator, Alert, Animated, FlatList, Image as Native, type ImageStyle, Modal, Platform, Pressable, ScrollView, type ScrollViewInstance, Share, type StyleProp, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import * as Haptics from "expo-haptics";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { A2UI_WORDS } from "../../../app/shared/words";
 import { Download, type IconProps, X } from "../../../app/ui/src/icons";
 import { Glass } from "../Glass";
 import { ask, fromBase64, macNow, toBase64 } from "../link";
@@ -130,7 +131,7 @@ export function ThreadImage({ set, style, whole, fit, ...picture }: Picture & { 
   const [broken, setBroken] = useState(false);
   const [shape, setShape] = useState<number | null>(null);
   const sized = fit && shape ? [style as object, { aspectRatio: shape, maxWidth: shape >= 2 ? "100%" : shape > 1.01 ? space(120) : space(100) }] : style;
-  if (failed || broken) return <Text style={[text.sm, { color: color.mutedForeground }]}>Image unavailable · {picture.label}</Text>;
+  if (failed || broken) return <Text style={[text.sm, { color: color.mutedForeground }]}>{A2UI_WORDS.unavailableImage(picture.label)}</Text>;
   if (!uri) return <View accessibilityRole="image" accessibilityLabel={picture.label} style={[style as object, { backgroundColor: color.fill }]} />;
   const images = set && set.length > 1 ? set.map((each) => ({ ...each, owner: each.owner ?? from })) : [{ ...picture, owner: from }];
   return (
