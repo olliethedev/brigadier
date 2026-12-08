@@ -93,7 +93,12 @@ function Widget({ id, view }: { id: string; view: WidgetView }) {
         {options(get("options")).map(option => <label key={option.value} className="flex items-center gap-2 text-sm"><Radio value={option.value} />{option.label}</label>)}
       </RadioGroup>
     );
-    case "Select": return <Select label={label} value={text("value")} options={options(get("options"))} disabled={locked} onChange={change} placeholder="Choose" align="start" />;
+    case "Select": return (
+      <div className="flex min-w-0 flex-col gap-1 text-sm">
+        <label htmlFor={htmlId}>{label}</label>
+        <Select id={htmlId} label={label} value={text("value")} options={options(get("options"))} disabled={locked} onChange={change} placeholder="Choose" align="start" />
+      </div>
+    );
     case "SegmentedControl": return <Segmented label={label} value={text("value")} options={options(get("options"))} disabled={locked} onChange={change} fill />;
     case "Tabs": return <Tabs label={label || "Tabs"} tabs={records(get("tabs"))} render={render} />;
     case "Accordion": return (
