@@ -1,7 +1,10 @@
 //! A widget owns one row in the turn that created it. Later turns can update that row.
 
 use super::Thread;
-use crate::a2ui;
+use crate::a2ui::{
+    self,
+    surface::{Surface, binding},
+};
 use serde_json::{Value, json};
 use std::io;
 
@@ -37,41 +40,48 @@ impl Thread {
             .ok_or_else(|| io::Error::other("This widget is unavailable."))?;
         let action = &submitted["action"];
         let unavailable = || io::Error::other("This action is no longer available on the widget.");
-        let source = messages
+        let current = Surface::read(messages).ok_or_else(unavailable)?;
+        let reachable = current.reachable().ok_or_else(unavailable)?;
+        let source = reachable
             .iter()
-            .rev()
-            .filter_map(a2ui::operation)
-            .filter_map(|(_, body)| body["components"].as_array())
-            .flatten()
-            .find(|component| component["id"] == action["sourceComponentId"])
+            .copied()
+            .find(|node| node["id"] == action["sourceComponentId"])
+            .filter(|node| current.value(&node["disabled"]) != true)
             .ok_or_else(unavailable)?;
-        let component = source["component"].as_str().unwrap_or("");
-        let props = &a2ui::catalog()["components"][component]["properties"];
-        let mut result = Err(unavailable());
-        for (prop, value) in source.as_object().into_iter().flatten() {
-            if props[prop]["$ref"] == "common_types.json#/$defs/Action"
-                && value["event"]["name"] == action["name"]
+        let component = source["component"].as_str();
+        let event = &match component {
+            Some("Button") => source
+                .get("onClick")
+                .filter(|value| !value.is_null())
+                .unwrap_or(&source["action"]),
+            Some("Form") => &source["onSubmit"],
+            Some("Callout")
+                if current
+                    .value(&source["actionLabel"])
+                    .as_str()
+                    .is_some_and(|label| !label.is_empty()) =>
             {
-                if component == "Form"
-                    && source["required"].as_object().is_some_and(|required| {
-                        required.keys().any(|key| {
-                            action["context"][key]
-                                .as_str()
-                                .is_none_or(|text| text.trim().is_empty())
-                        })
-                    })
-                {
-                    return Err(io::Error::other(
-                        "Fill in the required fields before submitting.",
-                    ));
-                }
-                result = action_updates(surface, &value["event"], &action["context"]);
-                if result.is_ok() {
-                    break;
-                }
+                &source["onAction"]
             }
+            _ => return Err(unavailable()),
+        }["event"];
+        if event["name"] != action["name"] {
+            return Err(unavailable());
         }
-        let updates = result?;
+        if component == Some("Form")
+            && source["required"].as_object().is_some_and(|required| {
+                required.keys().any(|key| {
+                    action["context"][key]
+                        .as_str()
+                        .is_none_or(|text| text.trim().is_empty())
+                })
+            })
+        {
+            return Err(io::Error::other(
+                "Fill in the required fields before submitting.",
+            ));
+        }
+        let updates = action_updates(surface, event, &action["context"], &current, &reachable)?;
         if !updates.is_empty() {
             a2ui::change(messages, &updates, false)?;
         }
@@ -148,24 +158,27 @@ impl Thread {
     }
 }
 
-fn action_updates(surface: &str, event: &Value, context: &Value) -> io::Result<Vec<Value>> {
+fn action_updates(
+    surface: &str,
+    event: &Value,
+    context: &Value,
+    current: &Surface<'_>,
+    reachable: &[&Value],
+) -> io::Result<Vec<Value>> {
     let mut updates = vec![];
     for (key, value) in context.as_object().into_iter().flatten() {
-        let Some(binding) = event["context"].get(key) else {
+        let Some(property) = event["context"].get(key) else {
             return Err(io::Error::other(
                 "The widget action has an unexpected context field.",
             ));
         };
-        if !binding["@path"].is_string() && binding != value {
-            return Err(io::Error::other("A fixed widget action value changed."));
-        }
-        // Each directly bound field was explicitly submitted in this action. Other fields
-        // in the renderer's model stay local, and computed context is input only.
-        if let Some(path) = binding["@path"].as_str()
-            && path.len() > 1
-            && a2ui::path(path)
+        if let Some(at) = binding(property)
+            && at.len() > 1
+            && current.editable(reachable, at, value)?
         {
-            updates.push(json!({"version":"1.0","updateDataModel":{"surfaceId":surface,"path":path,"value":value}}));
+            updates.push(json!({"version":"1.0","updateDataModel":{"surfaceId":surface,"path":at,"value":value}}));
+        } else if current.value(property) != value {
+            return Err(io::Error::other("A fixed widget action value changed."));
         }
     }
     Ok(updates)

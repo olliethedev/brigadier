@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useContext, useRef, useState } from "react";
 
 import { a2uiActionArgs, type A2uiAction } from "../../../shared/a2ui";
+import { A2UI_WORDS } from "../../../shared/words";
 import { SessionOfThread } from "../accounts/limit";
 import { ErrorLine } from "../components/error-line";
 import { daemonRun, failure } from "../session/composer";
@@ -47,7 +48,7 @@ export function A2uiRow({ item }: { item: Extract<Item, { kind: "a2ui" }> }) {
           pending={pending}
         />
       </Suspense>
-      {session?.offline && !item.inherited && <p className="text-sm text-muted-foreground">Reconnect to use this widget.</p>}
+      {session?.offline && !item.inherited && <p className="text-sm text-muted-foreground">{A2UI_WORDS.reconnect}</p>}
       <ErrorLine error={error} size="sm" />
     </div>
   );

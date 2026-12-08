@@ -2944,18 +2944,21 @@ async function a2uiDrill() {
     const reply = await asksAgent(id, ['a2ui', 'show', JSON.stringify(messages)])
     try { return JSON.parse(reply.out) } catch { return { error: reply.out } }
   }
-  const creation = (id) => ({ version, createSurface: { surfaceId: id, catalogId } })
+  const creation = (id, dataModel) => ({ version, createSurface: { surfaceId: id, catalogId, dataModel } })
   const update = (path, value) => ({ version, updateDataModel: { surfaceId, path, value } })
+  const children = ['answer', 'day', 'submit']
+  const submit = { id: 'submit', component: 'Button', label: 'Submit', disabled: { '@path': '/disabled' },
+    onClick: { event: { name: 'submit', context: { answer: { '@path': '/answer' }, day: { '@path': '/day' } } } } }
   try {
     await daemonList(10000)
     report.default_on = (await run('settings'))?.a2ui === true
     await asksSession(id, 'widget tool_sleep:7')
-    const created = await show([creation(surfaceId), { version, updateComponents: { surfaceId, components: [
-      { id: 'root', component: 'Column', children: ['answer', 'submit'] },
+    const created = await show([creation(surfaceId, { children, options: [{ label: 'Wednesday', value: 'wed' }] }),
+    { version, updateComponents: { surfaceId, components: [
+      { id: 'root', component: 'Column', children: { '@path': '/children' } },
       { id: 'answer', component: 'TextField', label: 'Answer', value: { '@path': '/answer' } },
-      { id: 'submit', component: 'Button', label: 'Submit', onClick: { event: {
-        name: 'submit', context: { answer: { '@path': '/answer' } },
-      } } },
+      { id: 'day', component: 'Select', label: 'Day', value: { '@path': '/day' }, options: { '@path': '/options' } },
+      submit,
     ] } }])
     const original = (await rows(id)).find((row) => row.kind === 'a2ui')
     const formId = 'schedule-form'
@@ -2979,7 +2982,7 @@ async function a2uiDrill() {
     await asksIdle(id)
 
     const submitted = { version, action: { surfaceId, sourceComponentId: 'submit', name: 'submit',
-      timestamp: new Date().toISOString(), context: { answer: 'Wednesday' } } }
+      timestamp: new Date().toISOString(), context: { answer: 'Wednesday', day: 'wed' } } }
     const action = (event, op) => run('a2ui', 'action', id, surfaceId, JSON.stringify(event), '--cid', op)
     report.foreign_surface_refused = (await action({ ...submitted, action: {
       ...submitted.action, surfaceId: 'another-surface',
@@ -2987,6 +2990,9 @@ async function a2uiDrill() {
     report.extra_context_refused = (await action({ ...submitted, action: {
       ...submitted.action, context: { answer: 'Wednesday', privateDraft: 'unfinished' },
     } }, 'extra'))?.ok === false
+    const withContext = context => ({ ...submitted, action: { ...submitted.action, context } })
+    report.null_text_refused = (await action(withContext({ answer: null, day: 'wed' }), 'null-text'))?.ok === false
+    report.invalid_choice_refused = (await action(withContext({ answer: 'Wednesday', day: 'fri' }), 'wrong-day'))?.ok === false
     const sent = await action(submitted, 'a2ui-submit')
     const replay = await action(submitted, 'a2ui-submit')
     await asksIdle(id)
@@ -3023,6 +3029,12 @@ async function a2uiDrill() {
     report.new_allowed = (await show(creation('next-widget'))).ok === true
     report.queued = (await action(submitted, 'a2ui-stale'))?.result === 'queued'
       && (await action(submitted, 'a2ui-stale-steer'))?.result === 'queued'
+    const queued = (await daemonCall({ op: 'subscribe' }))?.rows?.find(row => row.id === id)?.queue?.items
+    report.queued_parts = Array.isArray(queued?.find(item => item.id === 'a2ui-stale')?.parts?.attachmentIds)
+    report.unreachable_refused = (await show(update('/children', ['answer', 'day']))).ok === true
+      && (await action(submitted, 'unreachable-submit'))?.ok === false
+    report.disabled_refused = (await show([update('/children', children), update('/disabled', true)])).ok === true
+      && (await action(submitted, 'disabled-submit'))?.ok === false
     report.deleted = (await show({ version, deleteSurface: { surfaceId } })).ok === true
     const steered = await run('queue', id, 'steer', 'a2ui-stale-steer')
     report.stale_steer_refused = steered?.ok === false && steered?.message === 'This widget is unavailable.'

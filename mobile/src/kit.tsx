@@ -6,6 +6,8 @@ import * as Haptics from "expo-haptics";
 import { ArrowDown, ArrowDownUp, ArrowUp, Check, ChevronDown } from "../../app/ui/src/icons";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { useTable, type TableProps } from "../../app/shared/a2ui/table";
+import { TABLE_WORDS } from "../../app/shared/words";
+import { MarkdownLink } from "./thread/Markdown";
 import { StateDot } from "./StateDot";
 import { color, fontWeight, mono, opacity, radius, shadow, space, text, touch } from "./theme";
 
@@ -168,15 +170,7 @@ export function Grid({ children }: { children: ReactNode }) {
   );
 }
 
-export function WebLink({ href, label, onOpen }: { href?: string; label: string; onOpen: (url: string) => void }) {
-  return href ? (
-    <Text accessibilityRole="link" onPress={() => onOpen(href)} style={[text.sm, { color: color.link, textDecorationLine: "underline" }]}>
-      {label || href}
-    </Text>
-  ) : <Text style={[text.sm, { color: color.foreground }]}>{label}</Text>;
-}
-
-export function Table({ title, columns, cells, searchable, onOpen }: TableProps & { onOpen: (url: string) => void }) {
+export function Table({ title, columns, cells, searchable }: TableProps) {
   const table = useTable({ columns, cells, searchable });
   if (!columns.length) return null;
   const cell = { width: space(28), paddingHorizontal: space(2), paddingVertical: space(2) };
@@ -185,7 +179,7 @@ export function Table({ title, columns, cells, searchable, onOpen }: TableProps 
       <View>
         {title ? <Text accessibilityRole="header" style={[text.sm, { color: color.foreground, padding: space(3) }]}>{title}</Text> : null}
         {searchable ? (
-          <Input label={title ? `Search ${title}` : "Search table"} placeholder="Search table" value={table.query} onChange={table.search}
+          <Input label={title ? `Search ${title}` : TABLE_WORDS.search} placeholder={TABLE_WORDS.search} value={table.query} onChange={table.search}
             autoCapitalize="none" style={{ paddingHorizontal: space(3), paddingBottom: space(2) }} />
         ) : null}
         <ScrollView horizontal keyboardShouldPersistTaps="handled">
@@ -210,14 +204,14 @@ export function Table({ title, columns, cells, searchable, onOpen }: TableProps 
               <View key={index} style={{ flexDirection: "row", borderTopWidth: StyleSheet.hairlineWidth, borderColor: color.divider }}>
                 {row.map((value, column) => (
                   <View key={column} style={cell}>
-                    {value.href ? <WebLink href={value.href} label={value.text} onOpen={onOpen} /> : (
+                    {value.href ? <MarkdownLink url={value.href}>{value.text || value.href}</MarkdownLink> : (
                       <Text accessibilityLabel={`${columns[column]?.label}: ${value.text}`} style={[text.sm, { color: color.foreground }]}>{value.text}</Text>
                     )}
                   </View>
                 ))}
               </View>
             ))}
-            {searchable && !table.rows.length ? <Text accessibilityLiveRegion="polite" style={[text.sm, { padding: space(3), color: color.mutedForeground }]}>No matching rows</Text> : null}
+            {searchable && !table.rows.length ? <Text accessibilityLiveRegion="polite" style={[text.sm, { padding: space(3), color: color.mutedForeground }]}>{TABLE_WORDS.empty}</Text> : null}
           </View>
         </ScrollView>
       </View>

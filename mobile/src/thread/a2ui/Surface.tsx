@@ -3,17 +3,18 @@ import Slider from "@expo/ui/community/slider";
 import { StyleSheet, Text, View } from "react-native";
 
 import type { A2uiAction } from "../../../../app/shared/a2ui";
+import { A2UI_WORDS } from "../../../../app/shared/words";
 import { attachmentId, binding, calloutTone, eventOf, httpsHref, ids, options, records, scalar, sliderValues, string, type Fields, type WidgetNode } from "../../../../app/shared/a2ui/surface";
 import { fieldKey, FormFields, useWidgetForm } from "../../../../app/shared/a2ui/form";
 import { table } from "../../../../app/shared/a2ui/table";
 import { percent, skeletonRows, sparkData } from "../../../../app/shared/a2ui/chart";
 import { useSurface, type WidgetView } from "../../../../app/shared/a2ui/use-surface";
-import { openLink } from "../../browser/links";
+import { MarkdownLink } from "../Markdown";
 import { Callout } from "../../Callout";
 import { Chart } from "../../Chart";
 import { Skeleton } from "../../Loader";
 import { DialogButton } from "../../Button";
-import { Badge, Card, Choice, EmptyState, Grid, Heading, Input, Kbd, KeyValueList, Progress, Segmented, Select, Stat, Switch, Table, Timeline, WebLink } from "../../kit";
+import { Badge, Card, Choice, EmptyState, Grid, Heading, Input, Kbd, KeyValueList, Progress, Segmented, Select, Stat, Switch, Table, Timeline } from "../../kit";
 import { color, radius, space, text } from "../../theme";
 import { ThreadImage } from "../Image";
 import { ErrorLine, Opening, Words } from "../rows/parts";
@@ -29,7 +30,7 @@ export function A2uiSurface({ surfaceId, messages, draftKey, session, fallback, 
 }) {
   const view = useSurface({ surfaceId, messages, draftKey, pending, onAction });
   return view ? <Widget id="root" scope={draftKey} view={view} session={session} /> : (
-    <Text accessibilityLiveRegion="polite" style={styles.quiet}>{fallback || "Waiting for the interactive reply…"}</Text>
+    <Text accessibilityLiveRegion="polite" style={styles.quiet}>{fallback || A2UI_WORDS.waiting}</Text>
   );
 }
 
@@ -169,8 +170,12 @@ function Widget({ id, scope, view, session }: { id: string; scope: string; view:
         ))}
       </View>
     );
-    case "Link": return <WebLink label={words("text")} href={httpsHref(value("href"))} onOpen={openLink} />;
-    case "Table": return <Table title={words("title")} searchable={value("searchable") === true} {...table(value("columns"), value("rows"))} onOpen={openLink} />;
+    case "Link": {
+      const href = httpsHref(value("href"));
+      const label = words("text");
+      return href ? <MarkdownLink url={href}>{label || href}</MarkdownLink> : <Text style={styles.body}>{label}</Text>;
+    }
+    case "Table": return <Table title={words("title")} searchable={value("searchable") === true} {...table(value("columns"), value("rows"))} />;
     case "Badge": {
       const tone = words("tone");
       return <Badge label={words("text")} tone={tone === "success" || tone === "warning" || tone === "destructive" ? tone : undefined} />;
