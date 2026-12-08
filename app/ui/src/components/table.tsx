@@ -37,7 +37,7 @@ export function Table({ title, columns, cells, searchable }: TableProps) {
           <tbody>
             {table.rows.map((row, index) => (
               <tr key={index} className="border-t border-divider">
-                {row.map((cell, column) => <td key={column} className="px-3 py-2 align-top wrap-anywhere">cell.href ? <Anchor href={cell.href} className="text-chat-link hover:text-link-hover focus-visible:focus-ring">{cell.text || cell.href}</Anchor> : cell.text</td>)}
+                {row.map((cell, column) => <td key={column} className="px-3 py-2 align-top wrap-anywhere">{cell.href ? <Anchor href={cell.href} className="text-chat-link hover:text-link-hover focus-visible:focus-ring">{cell.text || cell.href}</Anchor> : cell.text}</td>)}
               </tr>
             ))}
             {searchable && !table.rows.length && (
