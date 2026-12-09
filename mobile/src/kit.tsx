@@ -6,7 +6,7 @@ import * as Haptics from "expo-haptics";
 import { Check, ChevronDown } from "../../app/ui/src/icons";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { StateDot } from "./StateDot";
-import { color, opacity, radius, shadow, space, text, touch } from "./theme";
+import { color, container, opacity, radius, shadow, space, text, touch } from "./theme";
 
 const EASE = Easing.bezier(0, 0, 0.2, 1);
 
@@ -146,8 +146,8 @@ export function Choice({ label, checked, disabled, radio, onPress }: {
     <Pressable accessibilityRole={radio ? "radio" : "checkbox"} accessibilityState={{ checked, disabled }}
       disabled={disabled} onPress={onPress} style={{ minHeight: touch, flexDirection: "row", alignItems: "center", gap: space(2), opacity: disabled ? opacity.disabled : 1 }}>
       <View style={{
-        width: space(4.5), height: space(4.5), borderRadius: radio ? radius.capsule : radius.sm,
-        borderWidth: StyleSheet.hairlineWidth, borderColor: checked ? color.toggleOn : color.border,
+        width: space(4.5), height: space(4.5), borderRadius: radio ? radius.capsule : radius.checkbox,
+        borderWidth: 1, borderColor: checked ? color.toggleOn : color.input,
         backgroundColor: checked ? color.toggleOn : undefined, alignItems: "center", justifyContent: "center",
       }}>
         {checked ? radio ? <View style={{ width: space(1.5), height: space(1.5), borderRadius: radius.capsule, backgroundColor: color.foreground }} />
@@ -158,11 +158,12 @@ export function Choice({ label, checked, disabled, radio, onPress }: {
   );
 }
 
-/** Cards that wrap where the phone's available width is too small. */
+/** One column, two from the desktop's card-narrow width (grid.tsx): a phone's thread is narrower, so its cards stack. */
 export function Grid({ children }: { children: ReactNode }) {
+  const [wide, setWide] = useState(false);
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(3) }}>
-      {Children.map(children, child => <View style={{ flexBasis: "45%", flexGrow: 1, minWidth: space(32), maxWidth: "100%" }}>{child}</View>)}
+    <View onLayout={event => setWide(event.nativeEvent.layout.width >= container.cardNarrow)} style={{ flexDirection: "row", flexWrap: "wrap", gap: space(3) }}>
+      {Children.map(children, child => <View style={{ flexBasis: wide ? "45%" : "100%", flexGrow: 1, maxWidth: "100%" }}>{child}</View>)}
     </View>
   );
 }
