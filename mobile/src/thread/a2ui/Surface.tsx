@@ -1,4 +1,4 @@
-import { useContext, useState, type ReactNode } from "react";
+import { startTransition, useContext, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import type { A2uiAction } from "../../../../app/shared/a2ui";
@@ -57,6 +57,28 @@ function WidgetForm({ node, view, children }: { node: WidgetNode; view: WidgetVi
         </View>
       </View>
     </FormFields>
+  );
+}
+
+/**
+ * A widget's text field keeps its own text while it is typed in: handed the widget's value on every key, the native field
+ * could get back an older one as the widget redraws (a dropped key, a jumping caret). The widget's data follows as a
+ * transition; a blur hands it over at once, before a button reads it. Not typed in, a new value (a reset, the agent's
+ * update) starts the field over.
+ */
+function WidgetText({ value, onChange, ...props }: ComponentProps<typeof Input> & { value: string }) {
+  const typed = useRef(value);
+  const [typing, setTyping] = useState(false);
+  const [field, setField] = useState({ value, key: 0 });
+  if (!typing && value !== field.value && value !== typed.current) {
+    typed.current = value;
+    setField({ value, key: field.key + 1 });
+  }
+  return (
+    <Input key={field.key} {...props} defaultValue={field.value}
+      onChange={next => { typed.current = next; startTransition(() => onChange(next)); }}
+      onFocus={event => { setTyping(true); props.onFocus?.(event); }}
+      onBlur={event => { setTyping(false); onChange(typed.current); props.onBlur?.(event); }} />
   );
 }
 
@@ -132,7 +154,7 @@ function Widget({ id, scope, view, session }: { id: string; scope: string; view:
       return (
         <View style={styles.field}>
           <Text style={styles.body}>{label}</Text>
-          <Input label={label} accessibilityHint={error || (required ? "Required" : undefined)} error={error}
+          <WidgetText label={label} accessibilityHint={error || (required ? "Required" : undefined)} error={error}
             value={words("value")} placeholder={words("placeholder")} editable={!locked} multiline={multiline} onChange={change}
             returnKeyType={form && !multiline ? "done" : undefined} onSubmitEditing={!multiline ? form?.submit : undefined} />
         </View>
