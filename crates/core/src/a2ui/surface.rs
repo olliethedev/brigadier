@@ -6,11 +6,11 @@ use std::collections::HashMap;
 use std::io;
 
 pub(crate) struct Surface<'a> {
-    pub model: Value,
+    model: Value,
     nodes: HashMap<&'a str, &'a Value>,
 }
 
-pub(crate) fn binding(value: &Value) -> Option<&str> {
+fn binding(value: &Value) -> Option<&str> {
     value["@path"].as_str().filter(|p| path(p))
 }
 
@@ -43,13 +43,7 @@ impl<'a> Surface<'a> {
     }
 
     pub fn value<'v>(&'v self, property: &'v Value) -> &'v Value {
-        let Some(at) = binding(property) else {
-            return property;
-        };
-        if at == "/" {
-            return &self.model;
-        }
-        self.model.pointer(at).unwrap_or(&Value::Null)
+        resolve(&self.model, property)
     }
 
     pub fn reachable(&self) -> Option<Vec<&'a Value>> {
@@ -94,39 +88,122 @@ impl<'a> Surface<'a> {
         valid
     }
 
-    /// A path bound to a control is editable. Other context bindings read the current model.
-    pub fn editable(&self, nodes: &[&Value], at: &str, value: &Value) -> io::Result<bool> {
-        let mut editable = false;
-        for node in nodes {
-            if binding(&node["value"]) != Some(at) {
+    /// Rebuild submitted context from the model and only the typed, reachable control edits.
+    /// A parent binding may carry edited descendants and unchanged read-only siblings.
+    pub fn apply_submission<'v>(
+        &mut self,
+        nodes: &[&'a Value],
+        expected: &Value,
+        submitted: &'v Value,
+    ) -> io::Result<Vec<(&'a str, &'v Value)>> {
+        let mut model = self.model.clone();
+        let mut edits = Vec::new();
+        let mut context = Vec::new();
+        for (key, value) in submitted.as_object().into_iter().flatten() {
+            let property = expected.get(key).ok_or_else(|| {
+                io::Error::other("The widget action has an unexpected context field.")
+            })?;
+            context.push((property, value));
+            let Some(prefix) = binding(property).map(parts) else {
                 continue;
-            }
-            let valid = match node["component"].as_str() {
-                Some("TextField" | "TextArea") => value.is_string(),
-                Some("CheckBox" | "Switch") => value.is_boolean(),
-                Some("Slider") => value.as_f64().is_some_and(|value| {
-                    let min = self.value(&node["min"]).as_f64().unwrap_or(0.0);
-                    let max = self.value(&node["max"]).as_f64().unwrap_or(100.0);
-                    (min..=max).contains(&value)
-                }),
-                Some("Select" | "RadioGroup" | "SegmentedControl") => {
-                    value.as_str().is_some_and(|choice| {
-                        !choice.is_empty()
-                            && entries(self.value(&node["options"]))
-                                .take(128)
-                                .any(|option| option["value"] == choice)
-                    })
-                }
-                _ => continue,
             };
-            if !valid {
-                return Err(io::Error::other(
-                    "The widget action has an invalid field value.",
-                ));
+            for node in nodes {
+                let Some(at) = binding(&node["value"]).filter(|p| p.len() > 1) else {
+                    continue;
+                };
+                let path = parts(at);
+                let Some(relative) = path.strip_prefix(prefix.as_slice()) else {
+                    continue;
+                };
+                let Some(proposed) = lookup(value, relative) else {
+                    continue;
+                };
+                let changed = !same(self.value(&node["value"]), proposed);
+                if (changed || relative.is_empty())
+                    && self.valid_edit(node, proposed)?
+                    && changed
+                    && !edits.iter().any(|(path, _)| *path == at)
+                {
+                    write(&mut model, &path, proposed);
+                    edits.push((at, proposed));
+                }
             }
-            editable = true;
         }
-        Ok(editable)
+        if context
+            .into_iter()
+            .any(|(property, value)| !same(resolve(&model, property), value))
+        {
+            return Err(io::Error::other("A fixed widget action value changed."));
+        }
+        self.model = model;
+        Ok(edits)
+    }
+
+    fn valid_edit(&self, node: &Value, value: &Value) -> io::Result<bool> {
+        let valid = match node["component"].as_str() {
+            Some("TextField" | "TextArea") => value.is_string(),
+            Some("CheckBox" | "Switch") => value.is_boolean(),
+            Some("Slider") => value.as_f64().is_some_and(|value| {
+                let min = self.value(&node["min"]).as_f64().unwrap_or(0.0);
+                let max = self.value(&node["max"]).as_f64().unwrap_or(100.0);
+                (min..=max).contains(&value)
+            }),
+            Some("Select" | "RadioGroup" | "SegmentedControl") => {
+                value.as_str().is_some_and(|choice| {
+                    !choice.is_empty()
+                        && entries(self.value(&node["options"]))
+                            .take(128)
+                            .any(|option| option["value"] == choice)
+                })
+            }
+            _ => return Ok(false),
+        };
+        if valid {
+            Ok(true)
+        } else {
+            Err(io::Error::other(
+                "The widget action has an invalid field value.",
+            ))
+        }
+    }
+}
+
+fn resolve<'a>(model: &'a Value, property: &'a Value) -> &'a Value {
+    match binding(property) {
+        Some("/" | "") => model,
+        Some(path) => model.pointer(path).unwrap_or(&Value::Null),
+        None => property,
+    }
+}
+
+fn lookup<'a>(mut value: &'a Value, parts: &[String]) -> Option<&'a Value> {
+    for key in parts {
+        value = if let Some(items) = value.as_array() {
+            let at = key.parse::<usize>().ok()?;
+            if at.to_string() != *key {
+                return None;
+            }
+            items.get(at)?
+        } else {
+            value.get(key)?
+        };
+    }
+    Some(value)
+}
+
+/// JavaScript sends one number representation, including inside objects and arrays.
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(a), Value::Number(b)) => a.as_f64() == b.as_f64(),
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b))
+        }
+        (Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len()
+                && a.iter()
+                    .all(|(key, a)| b.get(key).is_some_and(|b| same(a, b)))
+        }
+        _ => a == b,
     }
 }
 

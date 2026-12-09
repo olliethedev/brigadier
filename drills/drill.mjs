@@ -2940,10 +2940,11 @@ async function a2uiDrill() {
   const version = '1.0'
   const surfaceId = 'rollout'
   const catalogId = 'https://brigadier.sh/a2ui/catalogs/basic/v1'
-  const show = async (messages) => {
-    const reply = await asksAgent(id, ['a2ui', 'show', JSON.stringify(messages)])
+  const showRaw = async (raw) => {
+    const reply = await asksAgent(id, ['a2ui', 'show', raw])
     try { return JSON.parse(reply.out) } catch { return { error: reply.out } }
   }
+  const show = (messages) => showRaw(JSON.stringify(messages))
   const creation = (id, dataModel) => ({ version, createSurface: { surfaceId: id, catalogId, dataModel } })
   const update = (path, value) => ({ version, updateDataModel: { surfaceId, path, value } })
   const children = ['answer', 'day', 'submit']
@@ -2961,6 +2962,26 @@ async function a2uiDrill() {
       submit,
     ] } }])
     const original = (await rows(id)).find((row) => row.kind === 'a2ui')
+    report.streamed = created.ok === true && original?.surfaceId === surfaceId
+      && (await peek(id)).session.turns.some((turn) => turn.id === original.turnId && turn.status === 'running')
+
+    const reviewId = 'reviewed-widget'
+    const reviewModel = { hold: true, settings: { name: 'Avery', plan: 'sample', rate: 42.0 }, amount: 42.0 }
+    const reviewButton = (id, context) => ({ id, component: 'Button', label: id, onClick: { event: { name: id, context } } })
+    const reviewMessages = [creation(reviewId, reviewModel), { version, updateComponents: {
+      surfaceId: reviewId, components: [
+        { id: 'root', component: 'Column', children: ['hold', 'name', 'switch', 'parent', 'number'] },
+        { id: 'hold', component: 'CheckBox', label: 'Hold', value: { '@path': '/hold' } },
+        { id: 'name', component: 'TextField', label: 'Name', value: { '@path': '/settings/name' } },
+        { ...reviewButton('switch', { hold: { '@path': '/hold' } }), disabled: { '@path': '/hold' } },
+        reviewButton('parent', { settings: { '@path': '/settings' } }),
+        reviewButton('number', { amount: { '@path': '/amount' }, literal: { values: [42.0] } }),
+      ],
+    } }]
+    // The agent's JSON can use decimal spelling that JavaScript removes when sending it back.
+    const decimal = JSON.stringify(reviewMessages).replace('"amount":42', '"amount":42.0')
+      .replace('"rate":42', '"rate":42.0').replace('[42]', '[42.0]')
+    report.review_widget = (await showRaw(decimal)).ok === true
     const formId = 'schedule-form'
     const form = await show({ version, createSurface: { ...creation(formId).createSurface,
       dataModel: { title: '', duration: 30 }, components: [
@@ -3009,6 +3030,21 @@ async function a2uiDrill() {
     // A fresh thread fold must recover the same row and submitted field from the session log.
     const folded = cli(['thread', id]).out.items?.find((row) => row.kind === 'a2ui')
     report.replayed = JSON.stringify(folded) === JSON.stringify(updated)
+    const reviewSend = (name, context, cid) => run('a2ui', 'action', id, reviewId, JSON.stringify({
+      version, action: { surfaceId: reviewId, sourceComponentId: name, name, timestamp: new Date().toISOString(), context },
+    }), '--cid', cid)
+    report.review_disabled_refused = (await reviewSend('switch', { hold: true }, 'hold-stays'))?.ok === false
+    report.review_bound_disabled = (await reviewSend('switch', { hold: false }, 'hold-cleared'))?.ok === true
+    await asksIdle(id)
+    report.review_parent_tamper_refused = (await reviewSend('parent', { settings: { name: 'Kai', plan: 'changed', rate: 42 } }, 'changed-plan'))?.ok === false
+    report.review_parent_type_refused = (await reviewSend('parent', { settings: { name: 7, plan: 'sample', rate: 42 } }, 'invalid-name'))?.ok === false
+    report.review_parent = (await reviewSend('parent', { settings: { name: 'Kai', plan: 'sample', rate: 42 } }, 'changed-name'))?.ok === true
+    await asksIdle(id)
+    report.review_numbers = (await reviewSend('number', { amount: 42, literal: { values: [42] } }, 'numbers-match'))?.ok === true
+    await asksIdle(id)
+    const reviewed = (await rows(id)).find(row => row.surfaceId === reviewId)
+    report.review_only_changed_fields = reviewed.messages.some(message => message.updateDataModel?.path === '/settings/name' && message.updateDataModel.value === 'Kai')
+      && !reviewed.messages.some(message => ['/settings', '/settings/plan', '/amount'].includes(message.updateDataModel?.path))
     const submitForm = (title, cid) => run('a2ui', 'action', id, formId, JSON.stringify({
       version, action: { surfaceId: formId, sourceComponentId: 'root', name: 'schedule',
         timestamp: new Date().toISOString(), context: { title, duration: 45 } },
