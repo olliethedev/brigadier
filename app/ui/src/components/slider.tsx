@@ -1,5 +1,5 @@
 import { Slider as BaseSlider } from "@base-ui/react/slider";
-import type { SliderRange } from "../../../shared/a2ui/surface";
+import type { SliderRange } from "../../../shared/a2ui/slider";
 
 export function Slider({ label, unit, range, disabled, onChange }: {
   label: string; unit?: string; range: SliderRange; disabled?: boolean; onChange: (value: number) => void;

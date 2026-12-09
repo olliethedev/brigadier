@@ -3,7 +3,8 @@ import { StyleSheet, Text, View } from "react-native";
 
 import type { A2uiAction } from "../../../../app/shared/a2ui";
 import { A2UI_WORDS } from "../../../../app/shared/words";
-import { attachmentId, binding, calloutTone, eventOf, httpsHref, ids, options, records, scalar, sliderValues, string, type Fields, type WidgetNode } from "../../../../app/shared/a2ui/surface";
+import { attachmentId, binding, calloutTone, eventOf, httpsHref, ids, options, records, scalar, string, type Fields, type WidgetNode } from "../../../../app/shared/a2ui/surface";
+import { sliderValues } from "../../../../app/shared/a2ui/slider";
 import { fieldKey, FormFields, useWidgetForm } from "../../../../app/shared/a2ui/form";
 import { table } from "../../../../app/shared/a2ui/table";
 import { percent, skeletonRows, sparkData } from "../../../../app/shared/a2ui/chart";

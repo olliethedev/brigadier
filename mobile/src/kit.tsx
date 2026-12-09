@@ -6,7 +6,7 @@ import BaseSlider from "@expo/ui/community/slider";
 import * as Haptics from "expo-haptics";
 import { ArrowDown, ArrowDownUp, ArrowUp, Check, ChevronDown } from "../../app/ui/src/icons";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
-import type { SliderRange } from "../../app/shared/a2ui/surface";
+import { snapSlider, type SliderRange } from "../../app/shared/a2ui/slider";
 import { useTable, type TableProps } from "../../app/shared/a2ui/table";
 import { TABLE_WORDS } from "../../app/shared/words";
 import { MarkdownLink } from "./thread/Markdown";
@@ -39,7 +39,7 @@ export function Slider({ label, unit, range, disabled, onChange }: {
         <Text style={[text.sm, { color: color.mutedForeground }]}>{unit ? `${range.value} ${unit}` : range.value}</Text>
       </View>
       <BaseSlider accessibilityLabel={label} minimumValue={range.min} maximumValue={range.max} step={range.step}
-        value={range.value} disabled={disabled} minimumTrackTintColor={color.link} onValueChange={onChange} />
+        value={range.value} disabled={disabled} minimumTrackTintColor={color.link} onValueChange={value => onChange(snapSlider(range, value))} />
     </View>
   );
 }

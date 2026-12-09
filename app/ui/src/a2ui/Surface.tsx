@@ -2,7 +2,8 @@ import { useContext, useId, useState, type ReactNode } from "react";
 
 import type { A2uiAction } from "../../../shared/a2ui";
 import { A2UI_WORDS } from "../../../shared/words";
-import { attachmentId, binding, calloutTone, eventOf, httpsHref, ids, options, records, scalar, sliderValues, string, type Fields, type WidgetNode } from "../../../shared/a2ui/surface";
+import { attachmentId, binding, calloutTone, eventOf, httpsHref, ids, options, records, scalar, string, type Fields, type WidgetNode } from "../../../shared/a2ui/surface";
+import { sliderValues } from "../../../shared/a2ui/slider";
 import { fieldKey, FormFields, useWidgetForm } from "../../../shared/a2ui/form";
 import { table } from "../../../shared/a2ui/table";
 import { percent, skeletonRows, sparkData } from "../../../shared/a2ui/chart";

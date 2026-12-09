@@ -162,18 +162,6 @@ export function attachmentId(value: unknown): string | undefined {
   return typeof value === "string" && /^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$/.test(value) ? value : undefined;
 }
 
-export type SliderRange = { min: number; max: number; step: number; value: number };
-
-export function sliderValues(value: unknown, min: unknown, max: unknown, step: unknown): SliderRange | undefined {
-  const number = (n: unknown, otherwise: number) => typeof n === "number" && Number.isFinite(n) ? n : otherwise;
-  const minimum = number(min, 0);
-  const maximum = number(max, 100);
-  const span = maximum - minimum;
-  if (!Number.isFinite(span) || span <= 0) return;
-  const increment = number(step, 1);
-  return { min: minimum, max: maximum, step: increment > 0 ? Math.min(span, increment) : Math.min(span, 1), value: Math.max(minimum, Math.min(maximum, number(value, minimum))) };
-}
-
 export type CalloutTone = "info" | "success" | "warning" | "error";
 export const calloutTone = (value: unknown): CalloutTone =>
   value === "success" || value === "warning" || value === "error" ? value : "info";
