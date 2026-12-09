@@ -1,10 +1,7 @@
 //! A widget owns one row in the turn that created it. Later turns can update that row.
 
 use super::Thread;
-use crate::a2ui::{
-    self,
-    surface::{Surface, binding},
-};
+use crate::a2ui::{self, surface::Surface};
 use serde_json::{Value, json};
 use std::io;
 
@@ -40,15 +37,13 @@ impl Thread {
             .ok_or_else(|| io::Error::other("This widget is unavailable."))?;
         let action = &submitted["action"];
         let unavailable = || io::Error::other("This action is no longer available on the widget.");
-        let current = Surface::read(messages).ok_or_else(unavailable)?;
+        let mut current = Surface::read(messages).ok_or_else(unavailable)?;
         let reachable = current.reachable().ok_or_else(unavailable)?;
         let source = reachable
             .iter()
             .copied()
             .find(|node| node["id"] == action["sourceComponentId"])
-            .filter(|node| {
-                node["component"] == "Button" && current.value(&node["disabled"]) != true
-            })
+            .filter(|node| node["component"] == "Button")
             .ok_or_else(unavailable)?;
         let event = &source
             .get("onClick")
@@ -57,7 +52,13 @@ impl Thread {
         if event["name"] != action["name"] {
             return Err(unavailable());
         }
-        let updates = action_updates(surface, event, &action["context"], &current, &reachable)?;
+        let edits = current.apply_submission(&reachable, &event["context"], &action["context"])?;
+        if current.value(&source["disabled"]) == true {
+            return Err(unavailable());
+        }
+        let updates: Vec<_> = edits.into_iter().map(|(path, value)| {
+            json!({"version":"1.0","updateDataModel":{"surfaceId":surface,"path":path,"value":value}})
+        }).collect();
         if !updates.is_empty() {
             a2ui::change(messages, &updates, false)?;
         }
@@ -132,30 +133,4 @@ impl Thread {
             self.changed_items.insert(at);
         }
     }
-}
-
-fn action_updates(
-    surface: &str,
-    event: &Value,
-    context: &Value,
-    current: &Surface<'_>,
-    reachable: &[&Value],
-) -> io::Result<Vec<Value>> {
-    let mut updates = vec![];
-    for (key, value) in context.as_object().into_iter().flatten() {
-        let Some(property) = event["context"].get(key) else {
-            return Err(io::Error::other(
-                "The widget action has an unexpected context field.",
-            ));
-        };
-        if let Some(at) = binding(property)
-            && at.len() > 1
-            && current.editable(reachable, at, value)?
-        {
-            updates.push(json!({"version":"1.0","updateDataModel":{"surfaceId":surface,"path":at,"value":value}}));
-        } else if current.value(property) != value {
-            return Err(io::Error::other("A fixed widget action value changed."));
-        }
-    }
-    Ok(updates)
 }
